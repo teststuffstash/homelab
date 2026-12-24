@@ -31,8 +31,8 @@
 #   # the image is built+pushed by CI in the teststuffstash/agent-coordinator repo — no manual build.
 #   # LLM auth = the ADR-087 ref rail (FU-066d): the pod holds ref:agent-coordinator/coordinator-claude,
 #   # the egress proxy injects the subscription token — no raw ~1y token in any pod.
-#   # PLATFORM stack, headless: the session admits through the agent-gateway instead (FU-270; the
-#   # coordinator-gateway-session block), the ref rail kept as its transition fallback.
+#   # A stack in the /sessions set, headless: the session admits through the agent-gateway instead
+#   # (FU-270; the coordinator-gateway-session block), and waits when it cannot.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # Jail (cockpit) uses tofu/kubeconfig; inside the reflex pod the file doesn't exist (gitignored,
@@ -101,9 +101,7 @@ fi
 # goal-decompose items (deleted in the sweep).
 # Override-rule home: docs/spikes/model-routing-history.md §M10.
 # A session the gateway admits asks the route NOTHING (#5043, #4822): the in-pod coord_gw_claude runs
-# on the gateway's own model, and the routed answer would only feed the transition fallback
-# (coord_old_claude, which runs only when the gateway refuses or fails closed) — whose own default,
-# opus (or GOAL_MODEL for goal-decompose), is enough there. "Admitted" is the test the
+# on the gateway's own model or not at all. "Admitted" is the test the
 # coordinator-gateway-session block makes: a stack in the /sessions set (gw_stack_in_set), headless
 # (--item/--janitor/--run/--run-tick — RUN_CMD is not set yet here for the first two), not --launch.
 # Stacks outside the set, and any --model launch, resolve exactly as before.
@@ -250,11 +248,11 @@ if [ -n "${LOOP_NS_ARG:-}" ]; then
   # homelab#617: split assignment from export so the curl status reaches the || guard. If `export`
   # masks the curl's exit (the old form), a blind coordinator starts. The assignment propagates
   # the failure, triggering the abort.
-  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator\" || { _brc=\$?; curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator\" && echo \"loop-git-token: git broker failed (curl exit \$_brc) — old proxy served\" >&2; })\" || { echo 'FATAL: loop-git token fetch refused/failed — not running blind'; exit 1; }; export GH_TOKEN; "
+  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator\")\" || { echo 'FATAL: loop-git token fetch refused/failed — not running blind'; exit 1; }; export GH_TOKEN; "
   # homelab#1095/ADR-119: the issues-only homelab INTAKE token (dedup-and-extend on the platform
   # repo). NON-FATAL by design — absent/refused degrades to the old create-only behavior, never a
   # new hard dependency (the #1136 clone-token precedent).
-  LOOP_FETCH="${LOOP_FETCH}GH_TOKEN_INTAKE=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=intake\" || { _brc=\$?; curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=intake\" && echo \"loop-git-token: git broker failed (curl exit \$_brc) — old proxy served\" >&2; })\" || { echo 'WARN: intake token fetch failed — homelab issue mutations degrade to create-only (homelab#1095)'; GH_TOKEN_INTAKE=\"\"; }; export GH_TOKEN_INTAKE; "
+  LOOP_FETCH="${LOOP_FETCH}GH_TOKEN_INTAKE=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=intake\")\" || { echo 'WARN: intake token fetch failed — homelab issue mutations degrade to create-only (homelab#1095)'; GH_TOKEN_INTAKE=\"\"; }; export GH_TOKEN_INTAKE; "
   # <<<REPLAY:loop-fetch-guard<<<
 else
   LOOP_FETCH=""
@@ -416,12 +414,11 @@ SNIP
 # Gated like the worker's knob (GW_KNOB_ENV below — the same set test, gw_stack_in_set): a STACK in the /sessions set and
 # a HEADLESS claude session (an interactive exec has no pod command to admit in; a --launch pod runs
 # no LLM, unchanged). The model is the gateway's (role coordinator; a goal-decompose / -checkpoint
-# item asks for the heavy tier, the router's reasoning class); the scan's --model is the fallback's.
-# Verdicts: dispatch → claude on the dispatch env; defer (rc 1) → the tick defers as the FU-088
-# latch defers it today (no claude, exit 0, no doorbell); refused before any request (rc 2) or
-# fail closed (rc 3) → FU-270: transition fallback — one loud line, then TODAY's path: the FU-088
-# latch (asked in-pod now) and claude on the old proxy (the manifest's ANTHROPIC_* env). Deleted
-# when the old proxy retires; until then a gateway outage never stops the loop.
+# item asks for the heavy tier, the router's reasoning class); the scan's --model is not used.
+# Verdicts: dispatch → claude on the dispatch env; defer (rc 1) → the tick defers (no claude, exit 0,
+# no doorbell); refused before any request (rc 2) or fail closed (rc 3) → the same, with one line
+# naming the reason. There is no other path: the scan is level-triggered, so a later tick finds the
+# item again, and a gateway that is down is the GatewayAbsent alert's to report.
 # >>>REPLAY:coordinator-gateway-session>>>
 # The set (GW_SESSIONS_STACKS) is the helper's; a replay composition has no $HERE (agent-session.sh's idiom).
 . "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
@@ -434,12 +431,7 @@ if [ -n "$GW_COORD" ]; then
   # Launcher-expanded (shell-inert by construction: a DNS-1123 pod name, a tier word, the flags),
   # then the in-pod functions as static text.
   COORD_GW_FN="CS_GW_STACK='${STACK}'; CS_GW_TASK='${POD}'; CS_GW_TIER='${_gw_tier}'; CS_REST_FLAGS='${REST_FLAGS}'; CS_BRIEF='${BRIEF_PATH}'
-coord_old_claude() { ${GO_CTX_ENV}claude -p ${COMMON_FLAGS} \"\$(cat /work/coord-run)\"; }
 $(cat <<'SNIP'
-coord_old_gate() {   # FU-270: transition fallback — the launcher's FU-088 rail gate, asked in-pod
-  case "${MODEL:-}" in opencode-go/*) return 0;; esac
-  SUBSCRIPTION_TIER=dispatch bash "${COORD_HOMELAB:-/work/homelab}/agents/subscription-latch.sh"
-}
 coord_codex() {   # the codex arm: agent-codex on the dispatch env (\$@), prompt = brief + run
   local _p _pf _log="${TMPDIR:-/tmp}/codex-run.jsonl" _rc
   if ! command -v agent-codex >/dev/null 2>&1; then
@@ -467,9 +459,9 @@ coord_codex() {   # the codex arm: agent-codex on the dispatch env (\$@), prompt
   return "$_rc"
 }
 coord_gw_claude() {
-  local _rc=0 _envf="${TMPDIR:-/tmp}/coord-gw.env" _e=()
-  if ! . "${COORD_HOMELAB:-/work/homelab}/agents/gateway-admit.sh"; then _rc=2
-  elif ! gw_preflight_caller; then _rc=2
+  local _rc=0 _envf="${TMPDIR:-/tmp}/coord-gw.env" _e=() _why=""
+  if ! . "${COORD_HOMELAB:-/work/homelab}/agents/gateway-admit.sh"; then _rc=2; _why="agents/gateway-admit.sh did not load"
+  elif ! gw_preflight_caller; then _rc=2; _why="no usable gateway caller token"
   else
     gw_admit --stack "$CS_GW_STACK" --role coordinator --task "$CS_GW_TASK" --tier "$CS_GW_TIER" \
       --harnesses claude,codex --env-file "$_envf" || _rc=$?
@@ -487,13 +479,9 @@ coord_gw_claude() {
       echo "→ coordinator tick deferred — gateway: ${GW_DEFER_REASON} (retry_after=${GW_RETRY_AFTER}s)"
       return 0;;
   esac
-  echo "gateway admission refused rc=${_rc} — old-proxy fallback" >&2   # FU-270: transition fallback
-  if ! coord_old_gate; then
-    CS_DEFERRED=1
-    echo "→ coordinator tick deferred — subscription rate-limited (FU-088 latch)"
-    return 0
-  fi
-  coord_old_claude
+  CS_DEFERRED=1   # refused or fail closed: the same wait as a defer
+  echo "→ coordinator tick deferred — gateway admission failed rc=${_rc}: ${_why:-${GW_DEFER_REASON:-the request was refused}}"
+  return 0
 }
 SNIP
 )"
@@ -535,7 +523,7 @@ detach_post() {
   # it waits on (circles#31 spin, 2026-08-06). Fail-open: an unreachable latch rings as before.
   if [ -n "${CS_DOORBELL_JSON:-}" ]; then
     if [ -n "${CS_DEFERRED:-}" ]; then
-      # FU-270: the session deferred IN-POD (the gateway's defer, or the fallback's FU-088 latch) —
+      # FU-270: the session deferred IN-POD (the gateway deferred, refused or failed closed) —
       # the same no-ring rule as a latched tick: ringing would re-dispatch work that defers again.
       echo "→ coordinator doorbell SKIPPED — this session deferred; cron backstop owns it"
     elif ! SUBSCRIPTION_TIER=dispatch bash /work/homelab/agents/subscription-latch.sh 2>/dev/null; then
@@ -589,13 +577,13 @@ fi
 # same branch, deliberately.
 # FU-270: a GATEWAY session (the coordinator-gateway-session block) is not gated here either — the
 # gateway's admission walk IS its capacity answer (as for a worker ride under the knob), asked
-# in-pod; the FU-088 latch is consulted there only on the transition fallback.
+# in-pod, and the FU-088 latch is not consulted there.
 case "${LAUNCH:+launch}${GW_COORD:+gateway}:${MODEL:-}" in
   launch:*)
     echo "→ launch pod (homelab#1910): no LLM session — the worker launcher probes its own FU-088 gates"
     ;;
   gateway:*)
-    echo "→ coordinator session admits through the agent-gateway in-pod (FU-270) — the FU-088 latch gates only its old-proxy fallback"
+    echo "→ coordinator session admits through the agent-gateway in-pod (FU-270) — the FU-088 latch does not gate it"
     ;;
   :opencode-go/*)
     echo "→ coordinator tick on the Go rail (${MODEL}) — the Anthropic FU-088 latch does not gate it"

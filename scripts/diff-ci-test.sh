@@ -145,14 +145,15 @@ sel "$(pinbase)" "$E" "$K" "$C" "$G" agents/agent-session.sh
 is pin-swap+agents clause-replay true
 
 # 10. the retro island's suite row runs for every path the suite reads outside islands/retro/ (homelab#3442)
-for p in agents/issue_body.py agents/retro_activity.py agents/retro_findings.py agents/retro_guard_expr.py \
+for p in agents/issue_body.py agents/retro-project.sh agents/retro_activity.py agents/retro_findings.py agents/retro_guard_expr.py \
   agents/retro_pipeline.py agents/retro_queue.py agents/retro-report-floor.sh agents/retro-session.sh \
   agents/retro-cadence-test.sh agents/retro-activity-test.py agents/retro-findings-test.py \
   agents/retro-pipeline-test.py agents/coordinator/retro-argo.yaml agents/replay/run.sh \
   docs/agents/retros/2026-11-16-platform-r12-opus.md gateway/scripts/lib/snippets.sh \
   agents/replay/stubs/x agents/replay/fixtures/retro-quiet-guard/x \
   agents/replay/fixtures/retro-cell-report/x agents/replay/fixtures/retro-activity-window/x \
-  agents/replay/fixtures/retro-harvest/x \
+  agents/replay/fixtures/retro-harvest/x agents/replay/fixtures/retro-harvest-push/x \
+  agents/replay/fixtures/retro-push-belt/x \
   islands/retro/scripts/ci.sh scripts/uv-sync-retry.sh; do
   sel nope "$p"
   is "retro-row $p" bash-islands-retro-scripts-ci-sh true

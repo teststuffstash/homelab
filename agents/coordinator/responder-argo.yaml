@@ -39,13 +39,14 @@
 #                one comment that is also the last word. homelab#103 had been closed by the
 #                operator and reopened by this lane FIVE times since 2026-08-05; #100 and #121
 #                three times each.
-#   capacity   = Sensor rateLimit 6/min + subscription-capacity semaphore (on the `respond` step) + the FU-088 latch
-#                + the FU-149 DAILY BUDGET LATCH (agents/responder-budget.sh): a binding
-#                RESPONDER_DAILY_MAX=12 sessions/day — counted from WRITE-ONCE `spawn-<date>-<fp>`
-#                keys (2026-10-20; the old count read fp- values later runs overwrite) — checked
-#                before any per-alert work and again before each spawn, fail-CLOSED, with a gauge on the pushgateway and an INFO alert
-#                (ResponderTriageBudgetExhausted) when triage stops. It replaces the FU-113(c)
-#                incident cap, which had an `INC_SEEN == 0` escape hatch and so was never binding.
+#   capacity   = Sensor rateLimit 6/min + subscription-capacity semaphore (on the `respond` step) + the
+#                agent-gateway's admission (every triage; no other path — anything but a dispatch is a WAIT)
+#                + the FU-149 DAILY BUDGET (agents/responder-budget.sh): a binding
+#                RESPONDER_DAILY_MAX=12 sessions/day. A slot (`spawn-<date>-<fp>-<run>`) is TAKEN against
+#                the ledger's resourceVersion just before the gateway is asked, KEPT as the session's
+#                record when it admits and GIVEN BACK when it does not, so a wait costs no budget (#5328).
+#                Fail-CLOSED, with a gauge on the pushgateway and an INFO alert
+#                (ResponderTriageBudgetExhausted) when triage stops.
 #   window     = the DECLARED WINDOW (agents/seat-window.sh; FU-230, ruling 2026-10-09): a `now` alert a
 #                live window NAMES waits ONE grace (the window-grace step — 10 min, no semaphore) for
 #                the seat to CLAIM it with an Alertmanager silence; claimed → no session, unclaimed →
@@ -173,8 +174,8 @@ spec:
               dest: spec.arguments.parameters.0.value
 ---
 # The respond WorkflowTemplate — per NEW fingerprint (or per same-onset+host GROUP of a payload's
-# fingerprints, the deep dig's key — see ONE SESSION PER GROUP): one inline triage session (model via /route
-# role:responder; fallback sonnet when the proxy is unreachable — G-A 9, issue #782).
+# fingerprints, the deep dig's key — see ONE SESSION PER GROUP): one inline triage session, on the model the
+# agent-gateway's admission names (role: responder).
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -298,8 +299,15 @@ spec:
             printf '%s\n' "$WAIT" | while IFS="$(printf '\t')" read -r gfp gname gid greason; do
               # FU-113(a): a deliberate wait is a marker, never silence; `deferred-` is the value
               # meta-alert-crosscheck.sh already reads as "will be retried", and respond overwrites it.
-              kubectl -n agent-coordinator patch cm responder-seen --type merge \
-                -p "{\"data\":{\"fp-$gfp\":\"deferred-$TODAY\"}}" >/dev/null 2>&1 || true
+              # Never over a mark that reads as triaged today, and only against the state just read.
+              for _try in 1 2 3 4 5; do
+                gcm="$(kubectl -n agent-coordinator get cm responder-seen -o json 2>/dev/null)" || break
+                gpatch="$(printf '%s' "$gcm" | jq -c --arg k "fp-$gfp" --arg d "$TODAY" '
+                    ((.data // {})[$k] // "") as $s | select(($s == $d or ($s | startswith($d + "|"))) | not)
+                    | {metadata: {resourceVersion: .metadata.resourceVersion}, data: {($k): ("deferred-" + $d)}}')" || break
+                [ -n "$gpatch" ] || break
+                kubectl -n agent-coordinator patch cm responder-seen --type merge -p "$gpatch" >/dev/null 2>&1 && break
+              done
               echo "window-grace: $gname ($gfp) is named by declared window $gid ($greason) and no silence claims it — GRACE: one retry in 10m, then respond triages it unless the window claims it"
             done
             exit 1
@@ -307,7 +315,7 @@ spec:
           requests: { cpu: "10m", memory: "32Mi" }
           limits: { memory: "256Mi" } # +tmpfs var-run-argo (167 MB argoexec, homelab#4204): peak + 170 MB within 90 % of the limit
     # ── THE RETRY WRAPPER (FU-198 ruling, operator-approved design-agents sitting 2026-10-14) ────
-    # The FU-113(b) retry — the one that waits out the FU-088 latch, i.e. waits for CAPACITY — lives
+    # The FU-113(b) retry — the one that waits for the gateway to admit, i.e. waits for CAPACITY — lives
     # HERE, on a steps template that holds NO semaphore, and NOT on the `respond` leaf that does.
     # Whether Argo releases a template-level lock during a retry backoff was asserted, not observed:
     # 2026-10-09 01:50–04:50Z five `respond-*` in backoff held all five slots (`ArgoLockPlaneWedged`,
@@ -323,8 +331,8 @@ spec:
         - - name: triage
             template: respond
             arguments: { parameters: [ { name: payload, value: "{{inputs.parameters.payload}}" } ] }
-      # FU-113(b): the responder must not trust the alert edge to refire — a latch-deferred triage
-      # EXITS 1 and Argo re-runs the leaf below with backoff (15m→2h, 6 tries ≈ the FU-088 window).
+      # FU-113(b): the responder must not trust the alert edge to refire — a triage that waits
+      # EXITS 1 and Argo re-runs the leaf below with backoff (15m, doubling, 6 tries ≈ 15 h 45 min).
       # The 24h fp ledger + deferred-markers keep retries idempotent; retries exhausted = a Failed
       # workflow, visible in Argo + the crosscheck belt.
       retryStrategy:
@@ -353,13 +361,9 @@ spec:
           # Payload rides an env var, NOT shell interpolation — an apostrophe in an alert
           # annotation must not break quoting (k8s env delivery is byte-safe).
           - { name: PAYLOAD, value: "{{inputs.parameters.payload}}" }
-          # FU-270: the agent-gateway admits each PLATFORM-routed triage (the deep dig's wiring,
-          # deep-dig-argo.yaml); the ref rail below stays the old-proxy path for every other stack
-          # and for the transition fallback.
+          # FU-270: the agent-gateway admits every triage (a stack outside its set as `platform`). The
+          # pod carries no LLM address or credential of its own: the dispatch env is the only one.
           - { name: AGENT_GATEWAY, value: "sessions" }
-          # Subscription auth via the ADR-087 ref rail (the reviewer pattern — never the raw token).
-          - { name: ANTHROPIC_BASE_URL, value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic" }
-          - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:agent-coordinator/coordinator-claude" }
           - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
           # The declared-window gate re-reads silences here (FU-230 grace). In-cluster service DNS,
           # the fix-debounce pod's verified path — never the LAN VIP.
@@ -709,40 +713,29 @@ spec:
             TODAY="$(date -u +%Y-%m-%d)"
             # FU-113(a): every non-triaging outcome writes a LEDGER MARKER (value forms that do
             # NOT satisfy the triage dedup or consume the cap) — a silent defer/skip was
-            # indistinguishable from a drop (2026-07-27 postmortem). (b): a latch defer exits 1
+            # indistinguishable from a drop (2026-07-27 postmortem). (b): a triage that WAITS exits 1
             # so Argo's retryStrategy re-runs THIS workflow — never trust the edge to refire.
-            # homelab#439: --pick-rail mode — when ANY rail is clear the triage proceeds.
-            rail="$(SUBSCRIPTION_TIER=dispatch bash /work/homelab/agents/subscription-latch.sh --pick-rail)" || rail=""
-            if [ -z "$rail" ]; then
-              jq -r '.alerts[]? | select(.status == "firing") | .fingerprint // empty' "$SCRATCH/alerts.json" \
-                | while read -r dfp; do [ -n "$dfp" ] && kubectl -n agent-coordinator patch cm responder-seen \
-                    --type merge -p "{\"data\":{\"fp-$dfp\":\"deferred-$TODAY\"}}" >/dev/null 2>&1 || true; done
-              echo "triage DEFERRED — both rails latched (FU-088); markers written, exit 1 → Argo retries with backoff (FU-113b)"; exit 1
-            fi
-            # Log which rail we're on (Go rail only when Anthropic is latched)
-            case "$rail" in opencode-go/*) echo "→ Anthropic latched — serving triage on the Go rail ($rail)";; esac
-            # The latch's pick is the payload's OLD-PROXY rail; a gateway-admitted session records its
-            # own rail per alert (FU-270, at the claude call), so the loop resets from this each time.
-            LATCH_RAIL="$rail"
+            # The ledger's one reader and writer for slots and guarded markers: `mark` never replaces
+            # a mark that reads as triaged today, whichever run wrote it.
+            budget() { RESPONDER_DAILY_MAX="${RESPONDER_DAILY_MAX:-12}" bash /work/homelab/agents/responder-budget.sh "$@" </dev/null; }
+            payload_fps() { jq -r '.alerts[]? | select(.status == "firing") | .fingerprint // empty' "$SCRATCH/alerts.json"; }
 
             # ── FU-149: THE DAILY BUDGET, CHECKED FIRST AND BINDING ─────────────────────────
-            # This runs BEFORE any per-alert work because it is the only gate that bounds the DAY.
-            # Its predecessor (FU-113c) was subordinate: `N_TODAY >= 12 AND INC_SEEN == 0` blocks a
-            # NEW incident once twelve are spent while leaving repeats of an already-seen incident
-            # unbounded — so the ceiling could be passed without ever being hit. There is no escape
-            # clause here: over budget means no session, whatever the alert is.
-            # Exits 0, not 1: a day-long budget is not something Argo's 15m→2h retry can outwait,
-            # and alerts are level-triggered (repeat_interval ≤3h) so nothing is lost by dropping.
-            # Markers are written per FU-113(a) so a deliberate stop is distinguishable from a drop
-            # — WITHOUT them meta-alert-crosscheck.sh would read this as stuck machinery.
-            # The operator-facing signal is the ResponderTriageBudgetExhausted info alert, which
-            # carries `triage: none` so it can never consume the budget it is reporting on.
-            if ! RESPONDER_DAILY_MAX="${RESPONDER_DAILY_MAX:-12}" bash /work/homelab/agents/responder-budget.sh; then
-              jq -r '.alerts[]? | select(.status == "firing") | .fingerprint // empty' "$SCRATCH/alerts.json" \
-                | while read -r bfp; do [ -n "$bfp" ] && kubectl -n agent-coordinator patch cm responder-seen \
-                    --type merge -p "{\"data\":{\"fp-$bfp\":\"budget-$TODAY\"}}" >/dev/null 2>&1 || true; done
-              echo "triage BLOCKED — daily LLM budget exhausted (FU-149); markers written, no session spawned"; exit 0
-            fi
+            # Over budget means no session, whatever the alert is. USED UP (all MAX slots are session
+            # records) exits 0: a day-long budget is not something Argo's retry can outwait, and alerts
+            # are level-triggered (repeat_interval ≤3h). Slots that are only TAKEN may come back, so
+            # they do not stop the run here: the take before each gateway request decides. An
+            # UNREADABLE ledger waits. Markers are written per FU-113(a) so meta-alert-crosscheck.sh
+            # does not read a deliberate stop as stuck machinery. The operator-facing signal is the
+            # ResponderTriageBudgetExhausted info alert, which carries `triage: none`.
+            _brc=0; budget || _brc=$?
+            case "$_brc" in
+              0) ;;
+              1) budget mark budget "" $(payload_fps) || true
+                 echo "triage BLOCKED — daily LLM budget exhausted (FU-149); markers written, no session spawned"; exit 0;;
+              *) budget mark deferred "" $(payload_fps) || true
+                 echo "triage WAITS — the budget ledger cannot be read; exit 1 → Argo retries with backoff (FU-113b)"; exit 1;;
+            esac
 
             kubectl -n agent-coordinator get cm responder-seen >/dev/null 2>&1 \
               || kubectl -n agent-coordinator create cm responder-seen >/dev/null 2>&1 || true
@@ -810,11 +803,22 @@ spec:
             # per-alert, the old behaviour (rule #6: never fail INTO fewer sessions than the evidence).
             GROUPKEYS="$(bash /work/homelab/agents/deep-dig-select.sh group-keys < "$SCRATCH/alerts.json" 2>/dev/null || true)"
             : > "$SCRATCH/group-leaders"
+            # This run's name on the slots it takes: a run touches only its own.
+            RUN="$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
 
             # </dev/null on the claude call below: a piped while-read loop's stdin IS the
             # remaining alerts — claude eats them and a multi-alert group triages only its
             # first member (found live 2026-07-27 by meta-alert-crosscheck.sh, run 1).
-            jq -c '.alerts[] | select(.status == "firing")' "$SCRATCH/alerts.json" | while read -r a; do
+            jq -c '.alerts[] | select(.status == "firing")' "$SCRATCH/alerts.json" | {
+            # A WAIT ends the run: this alert, its subject and every alert still unread in the pipe read
+            # `deferred-`, so Argo's retry (or the next notification) triages what is left.
+            wait_out() { # <reason>
+              _behind="$(jq -r '.fingerprint // empty' 2>/dev/null || true)"
+              budget mark deferred "$SUBJ_KEY" "$FP" $_behind || true
+              echo "triage WAITS — $NAME ($FP) got no session: $1; markers written, exit 1 → Argo retries with backoff (FU-113b)"
+              exit 1
+            }
+            while read -r a; do
               FP="$(printf '%s' "$a" | jq -r '.fingerprint // empty')"
               NAME="$(printf '%s' "$a" | jq -r '.labels.alertname // "unknown-alert"')"
               [ -n "$FP" ] || FP="$(printf '%s' "$a" | jq -r '.labels | tostring' | sha256sum | cut -c1-16)"
@@ -1053,7 +1057,7 @@ spec:
               SUBJ_KEY="subj-$(printf '%s' "$NAME|$SUBJ" | sha256sum | cut -c1-16)"
               SUBJ_SEEN="$(kubectl -n agent-coordinator get cm responder-seen -o jsonpath="{.data.$SUBJ_KEY}" 2>/dev/null || true)"
               if [ "$SUBJ_SEEN" = "triaged-$TODAY" ]; then
-                kubectl -n agent-coordinator patch cm responder-seen --type merge -p "{\"data\":{\"fp-$FP\":\"subjdup-$TODAY\"}}" >/dev/null 2>&1 || true
+                budget mark subjdup "" "$FP" || true
                 echo "→ $NAME ($FP): subject $SUBJ already triaged today — skip (the open issue is the record; a second session would only re-comment)"; continue
               fi
 
@@ -1210,32 +1214,25 @@ spec:
               # `INC_SEEN == 0` clause it used to carry was the escape hatch that made the cap
               # non-binding (FU-149).
               INCIDENT="$NAME/${_ns:--}"
-              # Re-checked per alert, not just once per workflow: a single Alertmanager group can
-              # carry many firing alerts, and the pre-loop gate cannot see the budget being spent
-              # BY THIS LOOP. The script re-reads the ledger, which already contains the entries
-              # written by earlier iterations, so N alerts in one payload cannot overshoot.
-              if ! RESPONDER_DAILY_MAX="${RESPONDER_DAILY_MAX:-12}" bash /work/homelab/agents/responder-budget.sh; then
-                kubectl -n agent-coordinator patch cm responder-seen --type merge -p "{\"data\":{\"fp-$FP\":\"budget-$TODAY\"}}" >/dev/null 2>&1 || true
-                echo "⚠ daily LLM triage budget exhausted (FU-149) — $NAME ($FP) NOT triaged (marker written; raise RESPONDER_DAILY_MAX or fix the storm)"; continue
-              fi
-              # `spawn-<today>-<fp>` is WRITE-ONCE: the FU-149 budget counts these keys (responder-budget.sh),
-              # because the `fp-` value below is re-marked by later runs (subjdup-/window-/…) and used to take
-              # the spawn record with it — 15 sessions against a cap of 12 on 2026-10-20.
-              kubectl -n agent-coordinator patch cm responder-seen --type merge -p "{\"data\":{\"fp-$FP\":\"$TODAY|$INCIDENT\",\"spawn-$TODAY-$FP\":\"$TODAY|$INCIDENT\"}}" >/dev/null 2>&1 \
-                || echo "WARN: ledger patch failed — fp-issue search is the remaining dedup belt"
+              # Re-checked per alert: a payload can carry many, and a used-up day is said here before
+              # any of the reads below are spent. The binding count is the `take` before the gateway.
+              _brc=0; budget || _brc=$?
+              case "$_brc" in
+                0) ;;
+                1) budget mark budget "" "$FP" || true
+                   echo "⚠ daily LLM triage budget exhausted (FU-149) — $NAME ($FP) NOT triaged (marker written; raise RESPONDER_DAILY_MAX or fix the storm)"; continue;;
+                *) wait_out "the budget ledger cannot be read";;
+              esac
               # >>>REPLAY:responder-group-leader>>>
               GROUP_NOTE=""
               GSIBS=""; [ -z "$GKEY" ] || GSIBS="$(printf '%s\n' "$GROUPKEYS" | awk -F'\t' -v k="$GKEY" -v f="$FP" '$2 == k && $1 != f { printf "  - %s (%s) fp %s\n", $3, $4, $1 }' || true)"
               if [ -n "$GSIBS" ]; then
-                printf '%s\t%s\n' "$GKEY" "$FP" >> "$SCRATCH/group-leaders"
                 GROUP_NOTE="
             ⚠ THIS ALERT LEADS A GROUP. It arrived in one Alertmanager payload with the alerts below, same onset hour and same host ($GKEY) — the deep dig's correlation key. They get NO session of their own: YOUR triage is the record for all of them. Diagnose the group as one story first (a shared cause — a node, a dependency, a deploy — explains them all at once); if one of them is plainly a DIFFERENT problem, name it in its own line 'GROUP-OUTLIER: <fp> — <why>' so the record says so, and file for it separately only under its own subject (the one-subject-per-thread rule still holds):
             $GSIBS"
                 echo "→ $NAME ($FP): leads group $GKEY — $(printf '%s' "$GSIBS" | grep -c .) sibling(s) ride this session"
               fi
               # <<<REPLAY:responder-group-leader<<<
-              kubectl -n agent-coordinator patch cm responder-seen --type merge -p "{\"data\":{\"$SUBJ_KEY\":\"triaged-$TODAY\"}}" >/dev/null 2>&1 \
-                || echo "WARN: subject ledger patch failed — a repeat of $SUBJ may re-triage today"
 
               printf '%s' "$a" > "$SCRATCH/alert-one.json"
 
@@ -1440,29 +1437,42 @@ spec:
               # Touched HERE, immediately before the run, so a multi-alert payload never uploads a
               # predecessor's transcript into this alert's prefix.
               : > "$SCRATCH/ts-mark"; : > "$SCRATCH/triage.log"
-              # FU-270: the agent-gateway admits this session — PLATFORM-ROUTED alerts only (the route
-              # default above; every other stack's triage stays on the old proxy, the helper's gate).
-              # agents/gateway-admit.sh's UNBOUND lane shape: the dispatch env rides `env` onto the
-              # claude call, overriding the pod's old-proxy ANTHROPIC_*. A gateway DEFER defers like the
-              # latch does above — but the ledger already reads this alert (and its subject) as triaged
-              # today, so both are re-marked `deferred-` (a value neither dedup matches) and the exit 1
-              # hands the payload to Argo's retry; the write-once spawn- key stays, so a deferring
-              # gateway spends budget and cannot loop past the FU-149 cap. rc 4 = the old path (knob
-              # off, another stack, or the FU-270 transition fallback, logged by the helper).
-              rail="$LATCH_RAIL"; TS_MODEL=""; _gw=0
-              gw_admit_lane "$SCRATCH/gw-llm.env" --stack "$ROUTE_STACK" --role responder --task "alert-$FP" || _gw=$?
-              case "$_gw" in
-                0) trap gw_release EXIT; rail="gateway:$GW_RAIL"; TS_MODEL="$GW_WIRE_MODEL";;
-                1) kubectl -n agent-coordinator patch cm responder-seen --type merge -p "{\"data\":{\"fp-$FP\":\"deferred-$TODAY\",\"$SUBJ_KEY\":\"deferred-$TODAY\"}}" >/dev/null 2>&1 || true
-                   echo "triage DEFERRED — the gateway deferred $NAME ($FP) [$GW_DEFER_REASON]; markers written, exit 1 → Argo retries with backoff (FU-113b)"; exit 1;;
+              # ── A SLOT, THEN THE GATEWAY, THEN THE RECORD (#5328) ──────────────────────────────
+              # The slot is taken against the ledger state it was counted from, KEPT as the session's
+              # record only when the gateway admits (and only then do the alert and subject read as
+              # triaged), and GIVEN BACK on every other answer. A run killed in between leaves a slot
+              # that stops counting after five minutes.
+              _trc=0; _take="$(budget take "$FP" "$SUBJ_KEY" "$RUN")" || _trc=$?
+              case "$_trc" in
+                0) TODAY="$_take";; # the slot's UTC day, also in a run that started before midnight
+                1) budget mark budget "" "$FP" || true
+                   echo "⚠ daily LLM triage budget exhausted (FU-149) — $NAME ($FP) NOT triaged (marker written)"; continue;;
+                4) [ "$_take" = alert ] || budget mark subjdup "" "$FP" || true
+                   echo "→ $NAME ($FP): $_take already triaged today by another run — skip"; continue;;
+                *) wait_out "${_take:-the budget ledger failed}";;
               esac
-              [ -n "$TS_MODEL" ] || TS_MODEL="$(case "$rail" in opencode-go/*) echo "$rail";; *) _rm="$(bash /work/homelab/agents/resolve-model.sh --role responder --fallback sonnet)"; eval "$(python3 /work/homelab/agents/model_id.py --shell "$_rm")"; echo "${MODEL_MODEL:-$_rm}";; esac)"
-              # The routed answer is a rail-prefixed id (`claude/sonnet`); the claude CLI takes the BARE
-              # alias — parse through the ONE parser (model_id.py), coordinator-session.sh's exact move
-              # (FU-127, PR#813). Passed verbatim, EVERY triage session since 2026-09-01 19:24 died at
-              # model selection ("There's an issue with the selected model (claude/sonnet)") while the
-              # workflow still Succeeded — 8/12 of the daily budget spent on sessions that never ran,
-              # 156 in the 7 days Loki holds, and no alert consumer sees a WARN inside a green run.
+              # agents/gateway-admit.sh's UNBOUND lane shape: the dispatch env rides `env` onto the
+              # claude call. A stack outside the /sessions set is admitted as `platform`; its route and
+              # target repo stay as computed. There is no other path: any answer but a dispatch waits.
+              GW_STACK="$ROUTE_STACK"; gw_stack_in_set "$GW_STACK" || GW_STACK=platform
+              TS_MODEL=""; rail=""; _gw=0; GW_DEFER_REASON=""
+              gw_admit_lane "$SCRATCH/gw-llm.env" --stack "$GW_STACK" --role responder --task "alert-$FP" || _gw=$?
+              if [ "$_gw" != 0 ]; then
+                budget give "$TODAY" "$FP" "$RUN" || true
+                case "$_gw" in
+                  1) wait_out "the gateway deferred [$GW_DEFER_REASON]";;
+                  *) wait_out "the gateway did not admit [${GW_DEFER_REASON:-refused before the request}]";;
+                esac
+              fi
+              trap gw_release EXIT; rail="gateway:$GW_RAIL"; TS_MODEL="$GW_WIRE_MODEL"
+              _krc=0; _kept="$(budget keep "$TODAY" "$FP" "$SUBJ_KEY" "$RUN" "$INCIDENT")" || _krc=$?
+              if [ "$_krc" != 0 ]; then
+                gw_release
+                budget give "$TODAY" "$FP" "$RUN" || true
+                wait_out "${_kept:-the record could not be written}"
+              fi
+              # A group leader is registered only now, with its session on record.
+              [ -z "$GSIBS" ] || printf '%s\t%s\n' "$GKEY" "$FP" >> "$SCRATCH/group-leaders"
               env "${GW_LLM_ENV[@]}" claude -p "You are the RESPONDER (homelab docs/agents/roles.md): triage ONE firing Prometheus alert.
 
             THE ALERT (JSON): $(cat "$SCRATCH/alert-one.json")
@@ -1510,11 +1520,7 @@ spec:
                 --model "$TS_MODEL" --permission-mode bypassPermissions --max-turns 40 </dev/null 2>&1 \
                 | tee "$SCRATCH/triage.log" \
                 || echo "WARN: triage session failed for $NAME ($FP) — alert still routes to HA; refire re-triages tomorrow" | tee -a "$SCRATCH/triage.log"
-              gw_release   # FU-270: this alert's gateway session (no-op on the old path); the trap is the backstop
-              # The model resolution moved ABOVE the call (TS_MODEL) so the manifest can record
-              # which model actually ran. It is the same one-parser expression, not a second read:
-              # passing the routed answer verbatim is what killed EVERY triage session for a week
-              # (2026-09-01 → PR#1522, 8 of 12 daily slots spent on sessions that never started).
+              gw_release   # FU-270: this alert's gateway session; the trap is the backstop
               # Capture FIRST, belts after: a failure in the reopen/verdict blocks below must not
               # be able to cost the transcript, which is the whole FU-210 property.
               _ts_session
@@ -1742,6 +1748,7 @@ spec:
               # no artifact at all.
               _ts_finding "${VVERD:-none}" "${VHIT:+$VREPO#$VHIT}" "${VREPO:-$ROUTE_REPO}"
             done
+            }
         resources:
           requests: { cpu: "100m", memory: "256Mi" }
           limits: { memory: "1Gi" }

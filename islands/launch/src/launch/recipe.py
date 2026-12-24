@@ -56,8 +56,9 @@ def _splice(text: str, card: str) -> tuple[str, str] | None:
     return None
 
 
-def choose_recipe(recipe: str, labels: list[str], card: str, exists: Exists, read: Read, lint: Lint,
-                  reproduce: str) -> Recipe | Refusal:
+def pick_recipe(recipe: str, labels: list[str], exists: Exists, read: Read, lint: Lint,
+                reproduce: str) -> Recipe | Refusal:
+    """The choice alone: the class's file or the default, which must parse; no card in it yet."""
     out: list[str] = []
     path = recipe
     cls = next((lb[len("task/"):] for lb in labels if lb.startswith("task/")), None)
@@ -71,14 +72,27 @@ def choose_recipe(recipe: str, labels: list[str], card: str, exists: Exists, rea
     rc, first = lint(text)
     if rc != 0:
         return Refusal(2, f"FATAL: {path} is not parseable YAML — {first} (reproduce: {reproduce} {path})")
+    return Recipe(path, text, "none", out)
+
+
+def splice_recipe(picked: Recipe, card: str, lint: Lint) -> Recipe:
+    """The picked recipe with the card in it, or as it was with the `WARN` that says why; `lines` are this step's."""
+    path, text = picked.path, picked.text
     spliced = _splice(text, card)
     if spliced is None:
-        out.append(f"WARN: {path} has no {MARKER} marker and no instructions: key — "
-                   "this ride goes without the environment card")
-        return Recipe(path, text, "none", out)
+        return Recipe(path, text, "none", [f"WARN: {path} has no {MARKER} marker and no instructions: key — "
+                                           "this ride goes without the environment card"])
     new_text, kind = spliced
     if lint(new_text)[0] != 0:
-        out.append(f"WARN: the environment-card splice broke {path}'s YAML — riding the un-carded recipe "
-                   "(launcher bug, not repo content)")
-        return Recipe(path, text, "none", out)
-    return Recipe(path, new_text, kind, out)
+        return Recipe(path, text, "none", [f"WARN: the environment-card splice broke {path}'s YAML — riding the "
+                                           "un-carded recipe (launcher bug, not repo content)"])
+    return Recipe(path, new_text, kind, [])
+
+
+def choose_recipe(recipe: str, labels: list[str], card: str, exists: Exists, read: Read, lint: Lint,
+                  reproduce: str) -> Recipe | Refusal:
+    picked = pick_recipe(recipe, labels, exists, read, lint, reproduce)
+    if isinstance(picked, Refusal):
+        return picked
+    done = splice_recipe(picked, card, lint)
+    return Recipe(done.path, done.text, done.card, [*picked.lines, *done.lines])

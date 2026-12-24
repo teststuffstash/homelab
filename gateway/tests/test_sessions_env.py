@@ -4,18 +4,27 @@ table, the context window and the policy guard. Header == argnames, description 
 
 from __future__ import annotations
 
+import copy
 import json
+import sqlite3
 
 import pytest
 
 from agent_gateway.config import Policy, PolicyError
 from agent_gateway.logging import looks_like_credential
+from agent_gateway.pull import POD_NAME_EXTRA, Review
 
 from ._codex_world import fresh_report
-from ._rows import NULL, POLICY, body_of, enter_world, expect, inputs
-from .conftest import POLICY_FIXTURE, SELF_URL, attach_json, given, open_session, rule, then, when
+from ._rows import DASH, NULL, POLICY, body_of, enter_world, expect, inputs
+from .conftest import POLICY_FIXTURE, SELF_URL, attach_json, err, given, open_session, rule, then, when
 
-pytestmark = rule("GW-SESSIONS-ENV")
+
+def spec_row(test):
+    """The GW-SESSIONS-ENV label, per test: only a case that proves a spec row carries it (the join ratchet counts
+    any other labelled case as unspecified)."""
+    for mark in rule("GW-SESSIONS-ENV"):
+        test = mark(test)
+    return test
 
 TOKEN = "the session token"
 OPENAI_V1 = f"{SELF_URL}/openai/v1"
@@ -34,6 +43,7 @@ CLAUDE_ROWS = [
 ]
 
 
+@spec_row
 @pytest.mark.parametrize(("world", "rail", "var", "expected_value"), CLAUDE_ROWS)
 async def test_the_claude_env(gw, world, rail, var, expected_value):
     enter_world(world)
@@ -54,6 +64,7 @@ OPENCODE_ROWS = [
 ]
 
 
+@spec_row
 @pytest.mark.parametrize(("world", "path", "expected_value"), OPENCODE_ROWS)
 async def test_the_opencode_env(gw, world, path, expected_value):
     enter_world(world)
@@ -76,6 +87,7 @@ GOOSE_ROWS = [
 ]
 
 
+@spec_row
 @pytest.mark.parametrize(("world", "var", "expected_value"), GOOSE_ROWS)
 async def test_the_goose_env(gw, world, var, expected_value):
     enter_world(world)
@@ -102,6 +114,7 @@ async def _codex_dispatch(codex_app, codex_gw, clock) -> dict:
         return await open_session(codex_gw, **body)
 
 
+@spec_row
 @pytest.mark.parametrize(("world", "var", "expected_value"), CODEX_ROWS)
 async def test_the_codex_env(codex_app, codex_gw, clock, world, var, expected_value):
     enter_world(world)
@@ -134,6 +147,7 @@ def _shape(env: dict, expected_absent: str) -> dict:
     return {"present": ", ".join(env), "absent": expected_absent if not hits else f"present: {', '.join(hits)}"}
 
 
+@spec_row
 @pytest.mark.parametrize(("world", "harness", "expected_present", "expected_absent"), SHAPE_ROWS)
 async def test_exactly_these_vars(gw, world, harness, expected_present, expected_absent):
     enter_world(world)
@@ -143,6 +157,7 @@ async def test_exactly_these_vars(gw, world, harness, expected_present, expected
     expect(_shape(env, expected_absent), present=expected_present, absent=expected_absent)
 
 
+@spec_row
 @pytest.mark.parametrize(("world", "harness", "expected_present", "expected_absent"), CODEX_SHAPE_ROWS)
 async def test_exactly_these_vars_codex(codex_app, codex_gw, clock, world, harness, expected_present, expected_absent):
     enter_world(world)
@@ -175,6 +190,7 @@ def _env_leaves(env: dict) -> list[tuple[str, str]]:
     return out
 
 
+@spec_row
 @pytest.mark.parametrize(("world", "harnesses", "expected_credential_shaped_values"), KEY_ROWS)
 async def test_no_env_value_is_a_real_key(gw, world, harnesses, expected_credential_shaped_values):
     enter_world(world)
@@ -216,6 +232,7 @@ CTX_ROWS = [
 ]
 
 
+@spec_row
 @pytest.mark.parametrize(("world", "role", "harness", "rail", "tier", "expected_context_tokens", "expected_decision", "expected_reason"), CTX_ROWS)
 async def test_context_tokens(gw, app, vendor, world, role, harness, rail, tier, expected_context_tokens, expected_decision, expected_reason):
     enter_world(world)
@@ -245,6 +262,7 @@ LOAD_ROWS = [
 ]
 
 
+@spec_row
 @pytest.mark.parametrize(("world", "context_tokens", "expected_load"), LOAD_ROWS)
 def test_the_policy_refuses_a_go_context_tokens(world, context_tokens, expected_load):
     enter_world(world)
@@ -257,4 +275,185 @@ def test_the_policy_refuses_a_go_context_tokens(world, context_tokens, expected_
             load = "loaded"
         except PolicyError as e:
             load = "refused, naming context_tokens" if "context_tokens" in str(e) else f"refused: {e}"
+    expect({"load": load}, load=expected_load)
+
+
+# -- a role's effort level (§A role's effort level) ------------------------------------------------------
+EFFORT = "CLAUDE_CODE_EFFORT_LEVEL"
+CLAUDE_KEYS = "ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL"
+LEVELLED_KEYS = f"{CLAUDE_KEYS}, {EFFORT}"
+BIND = {"namespace": "platform-agents", "serviceaccount": "agentstack-worker", "pod": "fixer-1"}
+SA_TOKEN = "sa.jwt.fixture-projected-token"
+
+
+def _with_effort(policy: Policy, role: str, level: str) -> Policy:
+    """The policy document with `roles.<role>.effort` added (`—` = none), loaded as the gateway loads it."""
+    doc = copy.deepcopy(policy.raw)
+    if level != DASH:
+        doc["roles"][role]["effort"] = level
+    return Policy.from_dict(doc)
+
+
+def _set_effort(app, role: str, level: str) -> None:
+    """Given: the running gateway's policy gives `role` this level — the one thing a policy change swaps here."""
+    svc = app.state.sessions
+    with given(f"roles.{role}.effort = {level}"):
+        svc.policy = _with_effort(svc.policy, role, level)
+
+
+EFFORT_ROWS = [
+    pytest.param("policy-default", "reviewer", DASH, "claude", POLICY, CLAUDE_KEYS, DASH, id="no level: claude's three vars and no more"),
+    pytest.param("policy-default", "reviewer", "low", "claude", POLICY, LEVELLED_KEYS, "low", id="a role's level is claude's fourth var ⚖"),
+    pytest.param("policy-default", "reviewer", "low", "claude", "opencode", LEVELLED_KEYS, "low", id="claude on the Go rail gets the level too ⚖"),
+    pytest.param("policy-default", "worker", "low", "opencode", POLICY, "OPENCODE_CONFIG_CONTENT", DASH, id="a role's level does not reach an opencode session ⚖"),
+    pytest.param("policy-default", "worker", "low", "goose", "openrouter", "OPENAI_BASE_URL, OPENAI_API_KEY, GOOSE_PROVIDER, GOOSE_MODEL", DASH,
+                 id="a role's level does not reach a goose session ⚖"),
+]
+CODEX_EFFORT_ROWS = [
+    pytest.param("policy-codex", "prober", "low", "codex", "codex", "OPENAI_BASE_URL, OPENAI_API_KEY, CODEX_MODEL", DASH,
+                 id="a role's level does not reach a codex session ⚖"),
+]
+
+
+async def _effort_case(app, gw, role, role_effort, harness, rail, expected_env_keys, expected_effort):
+    inputs(role=role, role_effort=role_effort, harness=harness, rail=rail)
+    _set_effort(app, role, role_effort)
+    body = body_of(role=role, harness=harness, rail=rail)
+    with when(f"POST /sessions {body} → dispatch"):
+        env = (await open_session(gw, **body))["env"]
+    expect({"env_keys": ", ".join(env), "effort": env.get(EFFORT)}, env_keys=expected_env_keys, effort=expected_effort)
+
+
+@spec_row
+@pytest.mark.parametrize(("world", "role", "role_effort", "harness", "rail", "expected_env_keys", "expected_effort"), EFFORT_ROWS)
+async def test_a_roles_effort_level(app, gw, world, role, role_effort, harness, rail, expected_env_keys, expected_effort):
+    enter_world(world)
+    await _effort_case(app, gw, role, role_effort, harness, rail, expected_env_keys, expected_effort)
+
+
+@spec_row
+@pytest.mark.parametrize(("world", "role", "role_effort", "harness", "rail", "expected_env_keys", "expected_effort"), CODEX_EFFORT_ROWS)
+async def test_a_roles_effort_level_codex(codex_app, codex_gw, clock, world, role, role_effort, harness, rail, expected_env_keys, expected_effort):
+    enter_world(world)
+    with given("codex headroom observed fresh: 20 % / 64 % (the rail's admission gate)"):
+        codex_app.state.codex.headroom.observe(fresh_report(clock))
+    await _effort_case(codex_app, codex_gw, role, role_effort, harness, rail, expected_env_keys, expected_effort)
+
+
+# -- the walk picks rail and harness ----------------------------------------------------------------------
+WALK_ROWS = [
+    pytest.param("policy-codex", "worker", "low", "0/3/2", "claude", LEVELLED_KEYS, "low", id="a worker the walk hands to claude gets its role's level ⚖"),
+    pytest.param("policy-codex", "reviewer", "low", "5/3/0", "codex", "OPENAI_BASE_URL, OPENAI_API_KEY, CODEX_MODEL", DASH,
+                 id="a reviewer the walk hands to codex gets none ⚖"),
+]
+
+
+@spec_row
+@pytest.mark.parametrize(("world", "role", "role_effort", "active", "expected_harness", "expected_env_keys", "expected_effort"), WALK_ROWS)
+async def test_the_level_follows_the_walks_harness(codex_app, codex_gw, clock, world, role, role_effort, active,
+                                                   expected_harness, expected_env_keys, expected_effort):
+    enter_world(world)
+    inputs(role=role, role_effort=role_effort, active=active)
+    with given("codex headroom observed fresh: 20 % / 64 % (the rail's admission gate)"):
+        codex_app.state.codex.headroom.observe(fresh_report(clock))
+    with given(f"active sessions anthropic/opencode/codex = {active}"):
+        for rail, n in zip(("anthropic", "opencode", "codex"), (int(x) for x in active.split("/")), strict=True):
+            for i in range(n):
+                codex_app.state.store.create_session(
+                    id=f"held-{rail}-{i}", token_hash=f"held-{rail}-{i}", stack="platform", role="worker", task="held", rail=rail,
+                    harness="claude", model="m", created_at=clock.t, expires_at=clock.t + 3600)
+    _set_effort(codex_app, role, role_effort)
+    with when(f"POST /sessions (role {role}, no harness, no rail) → dispatch"):
+        doc = await open_session(codex_gw, role=role)
+    env = doc["env"]
+    expect({"harness": doc["harness"], "env_keys": ", ".join(env), "effort": env.get(EFFORT)},
+           harness=expected_harness, env_keys=expected_env_keys, effort=expected_effort)
+
+
+# -- the level a session keeps: bound at the admission, handed over at the pull ----------------------------
+PULL_ROWS = [
+    pytest.param("policy-default", "low", "low", LEVELLED_KEYS, "low", id="the pull hands over the level env_keys announced"),
+    pytest.param("policy-default", "low", DASH, LEVELLED_KEYS, "low", id="a level removed before the pull is still handed over ⚖"),
+    pytest.param("policy-default", DASH, "high", CLAUDE_KEYS, DASH, id="a level set after the admission waits for the next session ⚖"),
+]
+
+
+async def _bound_reviewer(gw, reviews) -> dict:
+    reviews.tokens[SA_TOKEN] = Review(True, "system:serviceaccount:platform-agents:agentstack-worker",
+                                           ("agent-gateway",), {POD_NAME_EXTRA: ("fixer-1",)})
+    return await open_session(gw, role="reviewer", harness="claude", bind=BIND)
+
+
+async def _pull(gw, sid: str):
+    return await gw.post(f"/sessions/{sid}/env", headers={"authorization": f"Bearer {SA_TOKEN}"})
+
+
+@spec_row
+@pytest.mark.parametrize(("world", "role_effort_at_admission", "role_effort_at_pull", "expected_env_keys", "expected_effort"), PULL_ROWS)
+async def test_the_level_a_bound_session_keeps(app, gw, reviews, world, role_effort_at_admission, role_effort_at_pull,
+                                              expected_env_keys, expected_effort):
+    enter_world(world)
+    inputs(role_effort_at_admission=role_effort_at_admission, role_effort_at_pull=role_effort_at_pull)
+    before = app.state.sessions.policy
+    _set_effort(app, "reviewer", role_effort_at_admission)
+    with given("a bound reviewer session (harness claude)"):
+        doc = await _bound_reviewer(gw, reviews)
+    app.state.sessions.policy = before
+    _set_effort(app, "reviewer", role_effort_at_pull)
+    with when(f"POST /sessions/{doc['session']['id']}/env with the bound pod's token"):
+        env = (await _pull(gw, doc["session"]["id"])).json()["env"]
+    expect({"env_keys": ", ".join(doc["env_keys"]), "effort": env.get(EFFORT)}, env_keys=expected_env_keys, effort=expected_effort)
+
+
+async def test_a_failed_read_of_the_level_leaves_the_env_undelivered(app, gw, reviews, store, monkeypatch):
+    enter_world("policy-default")
+    _set_effort(app, "reviewer", "low")
+    with given("a bound reviewer session; the store's read of its level fails once"):
+        sid = (await _bound_reviewer(gw, reviews))["session"]["id"]
+        read = store.session_effort
+        faults = [sqlite3.OperationalError("disk I/O error")]
+
+        def once(session_id):
+            if faults:
+                raise faults.pop()
+            return read(session_id)
+
+        monkeypatch.setattr(store, "session_effort", once)
+    with when("the pod pulls, and pulls again"):
+        first = await _pull(gw, sid)
+        delivered = store.get_session(sid).env_delivered_at
+        app.state.sessions.ride.down = False  # the outage flag the fault set: the store answers again
+        second = await _pull(gw, sid)
+    with then("the first pull fails with nothing marked; the next hands over the env with its level"):
+        assert (first.status_code, err(first), delivered) == (503, "store-unavailable", None)
+        assert (second.status_code, second.json()["env"][EFFORT]) == (200, "low")
+
+
+# -- the policy load --------------------------------------------------------------------------------------
+def _loads(level: str) -> str:
+    return f"loads; the loaded policy's roles.reviewer.effort = {level}"
+
+
+REFUSED = "PolicyError, naming roles.reviewer.effort"
+EFFORT_LOAD_ROWS = [
+    *(pytest.param("policy-default", v, _loads(v), id=f"the level {v} loads") for v in ("low", "medium", "high", "xhigh", "max")),
+    pytest.param("policy-default", NULL, _loads("none"), id="a null level is no level ⚖"),
+    pytest.param("policy-default", "", REFUSED, id="an empty level refuses the load ⚖"),
+    pytest.param("policy-default", "hihg", REFUSED, id="a word that is no level refuses the load ⚖"),
+    pytest.param("policy-default", "auto", REFUSED, id="auto refuses the load ⚖"),
+]
+
+
+@spec_row
+@pytest.mark.parametrize(("world", "role_effort", "expected_load"), EFFORT_LOAD_ROWS)
+def test_the_policy_loads_a_roles_effort(world, role_effort, expected_load):
+    enter_world(world)
+    inputs(role_effort=role_effort)
+    doc = json.loads(POLICY_FIXTURE.read_text(encoding="utf-8"))
+    doc["roles"]["reviewer"]["effort"] = {NULL: None}.get(role_effort, role_effort)
+    with when(f"Policy.from_dict(policy-default with roles.reviewer.effort = {role_effort})"):
+        try:
+            load = _loads(Policy.from_dict(doc).roles["reviewer"].effort or "none")
+        except PolicyError as e:
+            load = REFUSED if "roles.reviewer.effort" in str(e) else f"refused: {e}"
     expect({"load": load}, load=expected_load)

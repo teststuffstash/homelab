@@ -247,16 +247,16 @@ MAP=(
   # The facts page's cases also read the facts check, the selector's island list and the facts files.
   # The transcripts and metrics rows read the transcripts Workspace, the egress policy and the launcher.
   "-- bash islands/intake/scripts/ci.sh:^(scripts/uv-sync-retry\.sh$|islands/intake/(specs/|specs-tests/|scripts/((ci|facts-check|intake-select|pipeline-publish|sitting)\.sh|intake-wait-ledger\.py)$)|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token|intake-git|intake-read-git|garage-workspace|egress-cnp)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
-  # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155); its only input
-  # is the script. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
-  "specs-review-self-test:^agents/specs-reviewer-session\.sh$"
+  # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155) + the pack
+  # reduction's cases; its inputs are the script, the helper it sources and agents/specs-pack/. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
+  "specs-review-self-test:^agents/(specs-reviewer-session\.sh$|pr-last-edited\.sh$|specs-pack/)"
   # pr-open's refusals, stamp and base against a throwaway repo + stubbed devbox/gh (workflow.md
   # §Gate A); its only input is the script. Its ci.yaml step lands operator-direct, like the row above.
   "pr-open-self-test:^agents/pr-open\.sh$"
   "-- tofu fmt -check -recursive tofu/:^tofu/"
   # the retro island's tests root (Goal #3384): uv sync --frozen + ruff + pytest over the replay oracle.
   # CI runs it as the "Retro island suite" step (#3391).
-  "-- bash islands/retro/scripts/ci.sh:^(islands/retro/|scripts/uv-sync-retry\.sh$|agents/(issue_body|retro_activity|retro_findings|retro_guard_expr|retro_pipeline|retro_queue)\.py$|agents/(retro-report-floor|retro-session|retro-cadence-test)\.sh$|agents/retro-(activity|findings|pipeline)-test\.py$|agents/coordinator/retro-argo\.yaml$|agents/replay/(run\.sh$|stubs/|fixtures/retro-(quiet-guard|cell-report|activity-window|harvest)/)|docs/agents/retros/2026-11-16-platform-r12-opus\.md$|gateway/scripts/lib/snippets\.sh$)"
+  "-- bash islands/retro/scripts/ci.sh:^(islands/retro/|scripts/uv-sync-retry\.sh$|agents/(issue_body|retro_activity|retro_findings|retro_guard_expr|retro_pipeline|retro_queue)\.py$|agents/(retro-project|retro-report-floor|retro-session|retro-cadence-test)\.sh$|agents/retro-(activity|findings|pipeline)-test\.py$|agents/coordinator/retro-argo\.yaml$|agents/replay/(run\.sh$|stubs/|fixtures/retro-(quiet-guard|cell-report|activity-window|harvest|harvest-push|push-belt)/)|docs/agents/retros/2026-11-16-platform-r12-opus\.md$|gateway/scripts/lib/snippets\.sh$)"
   "follow-ups-lint:^docs/"
   # docs-graph-lint's INPUTS are wider than .md: checks #4/#4b read §-code refs out of
   # *.md/*.sh/*.py/*.yaml/*.yml (code comments included) and resolve them against living .md,

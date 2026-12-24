@@ -25,7 +25,7 @@ from launch.goal_walk import UNREADABLE_LINE, parent_call
 from launch.ground_rules import UNAVAILABLE
 from launch.ride_card import NOT_SET, Dispatch, ride_card
 from page import table_under
-from test_base_read_cases import parse_in_place
+from test_base_read_cases import PARSER
 from test_card_cases import DEFAULT_RIDE, DEFAULT_RULES, card_of, ended
 from test_card_facts_cases import inputs_of
 from test_docker_daemon_cases import fp_conflict as _docker_fp
@@ -159,7 +159,7 @@ def _parent_answers(cells: dict[str, str]) -> tuple[list, list[str]]:
     for a in answers:
         if isinstance(a, dict):
             a["title"] = TITLE
-            a["body"] = a["body"].removesuffix("x\n") + BODY
+            a["body"] = a["body"].removesuffix("x\n") + BODY  # each issue of `answers_of` names its own repo
     calls: list[str] = []
     at = n
     for a in answers:
@@ -235,7 +235,7 @@ def test_the_ride_a_dispatchs_card_is_written_for(row) -> None:
 
     admission = {"GW_HARNESS": cells["harness"], "GW_MODEL": cells["model"], "GW_WIRE_MODEL": "unused"}
     with allure.step("when the dispatch's ride and card are derived"):
-        result = ride_card(dispatch, admission, reaches, served, read_parent, read_rules, parse_in_place, read,
+        result = ride_card(dispatch, admission, reaches, served, read_parent, read_rules, str(PARSER), read,
                            _read_file(cells), lambda image: DIGEST)
 
     with allure.step("then the parent reads made are the ones the row states, each once"):

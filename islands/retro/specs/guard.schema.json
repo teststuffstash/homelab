@@ -38,13 +38,20 @@
   },
   "$defs": {
     "verdict": {
-      "description": "the exit code of retro_pipeline.py prepare or retro_guard_expr.py, as the guard branches on it",
+      "description": "the three verdicts the guard branches on, as exit codes: those of the command retro_island.guard_expr, and 0 and 3 of the prepare command; every other exit code of prepare ($defs.prepare_exit) is read as 1, FAIL",
       "oneOf": [
         { "const": 0, "description": "FIRE" },
         { "const": 3, "description": "QUIET" },
         { "const": 1, "description": "FAIL" }
       ],
       "x-requirements": ["RETRO-GUARD-LEDGER", "RETRO-GUARD-EXPR"]
+    },
+    "prepare_exit": {
+      "description": "the exit code of the prepare command as the ledger guard reads it: 0 and 3 are the verdicts of those values ($defs.verdict); every other value is FAIL",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "x-requirements": ["RETRO-GUARD-LEDGER"]
     },
     "prometheus_response": {
       "description": "GET /api/v1/query answer; FIRE iff status=success and max(sample) > 0; QUIET iff all samples 0; FAIL otherwise (no sample, NaN, malformed)",

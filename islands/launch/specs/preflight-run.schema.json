@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/preflight-run.schema.json",
+  "$comment": "MACHINE half of the pre-flight run (preflight-run.md is the human half): the arguments of `python3 -m launch.preflight_run`, the variables it reads and the records it writes. The launcher's argv after `--` is dispatch.schema.json's `argv`, never re-declared here.",
+  "x-interface": "preflight-run",
+  "x-use-cases": [
+    "UC-1"
+  ],
+  "type": "object",
+  "x-requirements": {
+    "/properties/arguments": [
+      "LAUNCH-PREFLIGHT-RUN"
+    ],
+    "/properties/variables": [
+      "LAUNCH-PREFLIGHT-RUN"
+    ],
+    "/properties/records": [
+      "LAUNCH-PREFLIGHT-RUN"
+    ]
+  },
+  "properties": {
+    "arguments": {
+      "description": "python3 -m launch.preflight_run --out <file> --parser <path> -- <launcher argv…>",
+      "type": "object",
+      "required": [
+        "out",
+        "parser",
+        "launcher_argv"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "out": {
+          "type": "string",
+          "description": "the file the records are put in place in, whole"
+        },
+        "parser": {
+          "type": "string",
+          "description": "the path of the one body parser, called in place"
+        },
+        "launcher_argv": {
+          "description": "everything after `--`: dispatch.schema.json argv",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "variables": {
+      "type": "object",
+      "properties": {
+        "AGENT_PREFLIGHT": {
+          "type": "string",
+          "description": "0 = pre-flight off; any other value, or none, leaves it on"
+        },
+        "AGENT_WIP_LIMIT": {
+          "type": "string",
+          "description": "the WIP cap's limit"
+        },
+        "AGENT_PUSHGATEWAY_URL": {
+          "type": "string",
+          "description": "the ledger read's address (ledger.md)"
+        }
+      }
+    },
+    "records": {
+      "description": "the --out file: each record is a name, a NUL, a value and a NUL; LINE any number of times, then BASE and NO_ARM or EXIT (neither on own ride), then OUTCOME last",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "LINE",
+              "BASE",
+              "NO_ARM",
+              "EXIT",
+              "OUTCOME"
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "x-outcome": {
+        "enum": [
+          "continues",
+          "own ride",
+          "refused",
+          "deferred"
+        ]
+      },
+      "x-exit": {
+        "enum": [
+          "0",
+          "1",
+          "2",
+          "3"
+        ]
+      }
+    }
+  }
+}

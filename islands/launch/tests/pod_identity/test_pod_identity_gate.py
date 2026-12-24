@@ -20,7 +20,7 @@ def test_every_row_has_a_case_and_every_case_a_row() -> None:
     import test_pod_identity_fields_cases as fields
     import test_pod_identity_gate_cases as gate
 
-    assert len(FIELD_ROWS) == 7 and len(GATE_ROWS) == 13
+    assert len(FIELD_ROWS) == 10 and len(GATE_ROWS) == 13
     assert_row_per_case(FIELD_ROWS, _case_ids(fields.test_pod_name_and_fields))
     assert_row_per_case(GATE_ROWS, _case_ids(gate.test_create_gate))
 

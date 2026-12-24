@@ -13,7 +13,7 @@ groups:
           triage: now
         annotations:
           summary: No git-broker pod is being scraped as up
-          description: 'Prometheus has no up{job="git-broker"} == 1 series for 5 minutes: no git broker answers /git-token or /loop-git-token (callers still on the old proxy are unaffected until part 3 of #5025 moves them). Check: (1) kubectl -n agent-egress get pods -l app=git-broker and describe the pods; (2) kubectl -n agent-egress logs deploy/git-broker; (3) the git-broker ServiceMonitor and Service exist in agent-egress.'
+          description: 'Prometheus has no up{job="git-broker"} == 1 series for 5 minutes: no git broker answers /git-token or /loop-git-token (coordinator ticks cannot fetch their git token). Check: (1) kubectl -n agent-egress get pods -l app=git-broker and describe the pods; (2) kubectl -n agent-egress logs deploy/git-broker; (3) the git-broker ServiceMonitor and Service exist in agent-egress.'
       - alert: GitBrokerTokenAbsent
         expr: |
           sum by (route) (increase(git_broker_requests_total{outcome="absent"}[15m])) > 0

@@ -14,7 +14,7 @@ question itself, the row is a `⚑ gap`, never the contract.
 > to explain a difference, never as the source ([Built from the specs](../../README.md#built-from-the-specs-never-copied)). Line citations (`file:<n>`) are against the spike's base `c34535a5`
 > (2026-11-07) and have drifted on master — the `REPLAY:` sentinels and fixture dirs are the stable
 > anchors. Nothing live reads this directory; the code built from
-> [switch-over.md](switch-over.md) and [admission.md](admission.md) runs beside every bound launch (#5021).
+> [switch-over.md](switch-over.md) and [admission.md](admission.md) answers every bound launch, with the old admission as the fallback (#5021).
 
 ## Rules — the pinned process, and what this island adds
 
@@ -94,9 +94,9 @@ Legend: …
 ## Index
 
 Start here: **[use-cases/uc-1-platform-fix-round.md](use-cases/uc-1-platform-fix-round.md)** (the
-spine) → [dispatch.md](dispatch.md) (what the scan calls) · [preflight.md](preflight.md) (the guards in a row) · [ledger.md](ledger.md) (what a goal's rides have cost) → [admission.md](admission.md) (what the
-launcher asks the gateway) → [pod.md](pod.md) (what it writes) → [pod-place.md](pod-place.md) (where it runs) → [pod-setup.md](pod-setup.md) (what it is given) → [bundle-run.md](bundle-run.md) (its bundle's calls) → [pod-manifest.md](pod-manifest.md) (the whole manifest) → [context.md](context.md) (what
-the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) · [card-run.md](card-run.md) (who writes the card) · [card-switch.md](card-switch.md) (whose card a ride gets) ·
+spine) → [dispatch.md](dispatch.md) (what the scan calls) · [preflight.md](preflight.md) (the guards in a row) · [preflight-run.md](preflight-run.md) (the process that runs them) · [ledger.md](ledger.md) (what a goal's rides have cost) → [admission.md](admission.md) (what the
+launcher asks the gateway) → [pod.md](pod.md) (what it writes) → [pod-place.md](pod-place.md) (where it runs) → [pod-setup.md](pod-setup.md) (what it is given) → [bundle-run.md](bundle-run.md) (its bundle's calls) → [pod-manifest.md](pod-manifest.md) (the whole manifest) → [dispatch-run.md](dispatch-run.md) (the process that goes through all of it) → [context.md](context.md) (what
+the worker reads) → [outcome.md](outcome.md) (what it reports) · [follow-run.md](follow-run.md) (the process that stays with the ride) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) · [card-run.md](card-run.md) (who writes the card) · [card-switch.md](card-switch.md) (whose card a ride gets) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
 
 | Requirement | Page | What it pins |
@@ -109,6 +109,7 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](
 | [LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget) | dispatch | the goal-ancestor walk and the `Budget:` gate; one refusal comment, edited in place |
 | [LAUNCH-PREFLIGHT-LEDGER](ledger.md#launch-preflight-ledger) | ledger | what the spend ledger holds for a goal's descendants, and when its read fails |
 | [LAUNCH-PREFLIGHT-ORDER](preflight.md#launch-preflight-order) | pre-flight | the guards in a row: their order, which dispatch meets which, one answer |
+| [LAUNCH-PREFLIGHT-RUN](preflight-run.md#launch-preflight-run) | pre-flight run | one process runs a dispatch's pre-flight from the launcher's argv, making its own reads and keeping the goal's refusal comment |
 | [LAUNCH-DISPATCH-RECIPE](dispatch.md#launch-dispatch-recipe) | dispatch | `task/<class>` selects the recipe; the recipe must parse; the card is spliced at its marker |
 | [LAUNCH-ADMIT-HELPER](admission.md#launch-admit-helper) | admission | `gw_admit` / `gw_admit_lane`: the return-code vocabulary and the `GW_*` outputs |
 | [LAUNCH-ADMIT-BOUND](admission.md#launch-admit-bound) | admission | a bound dispatch is checked before use; an unusable one is released, never dispatched |
@@ -128,6 +129,7 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](
 | [LAUNCH-SETUP-REPORT](pod-setup.md#launch-setup-report) | pod setup | what the ride reports about itself, and where |
 | [LAUNCH-SETUP-DISK](pod-setup.md#launch-setup-disk) | pod setup | the caches, image volumes, the bundle's volume and the clones |
 | [LAUNCH-MANIFEST-WHOLE](pod-manifest.md#launch-manifest-whole) | pod manifest | every part joined into one manifest; a command too long to start is refused |
+| [LAUNCH-DISPATCH-RUN](dispatch-run.md#launch-dispatch-run) | dispatch run | one process takes a dispatch from the argv to a created pod, each read made once, and gives back session and ConfigMap when it ends without one |
 | [LAUNCH-BUNDLE-DIRECTIVE](context.md#launch-bundle-directive) | context | the issue and its comments are required; unreadable defers |
 | [LAUNCH-BUNDLE-TRUST](context.md#launch-bundle-trust) | context | only loop identities and collaborators reach the worker; the rest is withheld and counted |
 | [LAUNCH-BUNDLE-FIX-ROUND](context.md#launch-bundle-fix-round) | context | a fix round adds the PR, its reviews and the ARBITRATE ruling |
@@ -145,4 +147,5 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](
 | [LAUNCH-OUTCOME-GATEWAY](outcome.md#launch-outcome-gateway) | outcome | the class reported to the gateway before release; the re-admission at the same round |
 | [LAUNCH-OUTCOME-DOORBELL](outcome.md#launch-outcome-doorbell) | outcome | a tasked ride's end rings its stack's doorbell |
 | [LAUNCH-OUTCOME-PHASES](outcome.md#launch-outcome-phases) | outcome | `agent_run_phase_seconds{phase}` — the two phases the launcher owns |
+| [LAUNCH-OUTCOME-FOLLOW](follow-run.md#launch-outcome-follow) | follow run | one process follows a ride's pod to its end, reports it, releases the session and says whether the round runs again |
 | [LAUNCH-BUDGET-ESTIMATE](budget.md#launch-budget-estimate) | budget | the estimate and the tier |

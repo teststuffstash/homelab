@@ -1,0 +1,7 @@
+OUT GW_COORD='1'
+OUT RUNNER coord_gw_claude; RC=$?; upload_transcripts
+OUT → coordinator tick deferred — gateway admission failed rc=2: no usable gateway caller token
+OUT rc=0 CS_DEFERRED='1' MODEL='fable' env file left: no
+OUT REACHED: end
+ERR PREFLIGHT REFUSED: no gateway caller token — $TMP/coordinator-gateway-session.no-token-wait.fx/world/pod/caller-token is not mounted, and AGENT_GATEWAY_CALLER_SA (jail canary: <ns>/<sa> of the dispatcher, e.g. platform-agents/agentstack-loop) is unset. /sessions authenticates its caller (GW-SESSIONS-AUTH). No session, no pod.
+RC 0

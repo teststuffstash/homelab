@@ -19,10 +19,10 @@ Prometheus answer it parses, its outputs and its exit codes.
 
 | Requirement | Governs (schema) | Exit / outcome | Status |
 |---|---|---|---|
-| [RETRO-GUARD-BUSY](#retro-guard-busy) | `params.stack`, `exit` | `1` refused (busy or unverifiable) | 🚧 WIP → #3384 — no evidence pipeline yet (no fixture: the busy probe sits above the `retro-quiet-guard` markers) |
-| [RETRO-GUARD-LEDGER](#retro-guard-ledger) | `params.minWindowTasks`, `outputs.quiet`, `exit` | `0` fire · `3`→quiet · `1` fail | 🚧 WIP → #3384 — no evidence pipeline yet (fixture: `retro-quiet-guard` rows `prepare-*`; `local-store` for the floor itself) |
-| [RETRO-GUARD-EXPR](#retro-guard-expr) | `params.guardExpr`, `$defs.prometheus_response`, `exit` | verdict `0` fire · `3` quiet · `1` fail → step `0` continue · `1` fail | 🚧 WIP → #3384 — no evidence pipeline yet (world: `prom-instant`; comparison: `retro-quiet-guard` rows `expr-*`) |
-| [RETRO-GUARD-QUIET](#retro-guard-quiet) | `outputs.quiet`, `outputs.evidence`, `$defs.quiet_push` | `0` quiet · `1` push failed | 🚧 WIP → #3384 — no evidence pipeline yet (fixture: `retro-quiet-guard` rows `quiet-push-*`, `expr-quiet`) |
+| [RETRO-GUARD-BUSY](#retro-guard-busy) | `params.stack`, `exit` | `1` refused (busy or unverifiable) | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `agents/retro-project.sh`, the stack's namespace; no replay family holds the probe) |
+| [RETRO-GUARD-LEDGER](#retro-guard-ledger) | `params.minWindowTasks`, `outputs.quiet`, `exit`, `$defs.prepare_exit` | `prepare` `0` fire · `3`→quiet · any other → step `1` fail | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-quiet-guard` rows `prepare-*`, and `prepare` of `agents/retro_pipeline.py` for the floor) |
+| [RETRO-GUARD-EXPR](#retro-guard-expr) | `params.guardExpr`, `$defs.prometheus_response`, `exit` | verdict `0` fire · `3` quiet · `1` fail → step `0` continue · `1` fail | 🚧 WIP → #5020 — no evidence pipeline yet (world: `prom-instant`; comparison: `retro-quiet-guard` rows `expr-*`) |
+| [RETRO-GUARD-QUIET](#retro-guard-quiet) | `outputs.quiet`, `outputs.evidence`, `$defs.quiet_push` | `0` quiet · `1` push failed | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-quiet-guard` rows `quiet-push-*`, `expr-quiet`) |
 
 ## Flow overview
 
@@ -38,7 +38,7 @@ flowchart LR
   E -->|quiet / fail| V
   V -->|0| O["quiet=false, bundle → cells"]
   V -->|3| Q["quiet push, quiet=true"]
-  V -->|1| F2["exit 1 — failed run"]
+  V -->|any other| F2["exit 1 — failed run"]
   click B href "#retro-guard-busy" "RETRO-GUARD-BUSY" _self
   click L href "#retro-guard-ledger" "RETRO-GUARD-LEDGER" _self
   click E href "#retro-guard-expr" "RETRO-GUARD-EXPR" _self
@@ -50,38 +50,65 @@ flowchart LR
 Both cells ride the stack's fixer namespace (the `PROJECT` that
 [`retro-project.sh`](../../../agents/retro-project.sh) maps the stack to: `platform` → `openrouter-operator`,
 `oracle` → `oracle-fleet`, `sleep` → `sleep-tracking`) and may hold its WIP slot, so the guard refuses
-while any `app=agent-session` pod runs there. Only that one namespace is probed — a busy fixer in a
+while any `app=agent-session` pod is listed there, whatever its phase. Only that one namespace is probed — a busy fixer in a
 sibling namespace of the same stack (for `platform`, `homelab` is one) never refuses the run. A probe that fails counts as busy, never
 as idle. A refusal fails the workflow visibly (exit 1). An unknown stack fails the same way.
 
-**World:** none committed — unverified, expected to behave as the rows say.
+The guard names the ride namespace from the stack and asks one probe for it: the list of the pods labelled `app=agent-session` in that namespace, one pod a line of the probe's stdout (today `kubectl get pods -n <namespace> -l app=agent-session --no-headers`). The probe answers with an exit code and its stdout. The namespace is busy when the exit code is not 0, or when stdout holds a line that is not empty. The guard reads nothing else of the probe: what it writes to stderr decides nothing. A busy namespace refuses the run: the guard step exits 1 before any verdict. An idle one lets the guard go on to its verdict. For a stack the map does not hold the guard makes no probe and exits 1.
 
-| description | world | stack | pods_in_PROJECT | pods_in_sibling | probe | rc? |
-|---|---|---|---|---|---|---|
-| idle ride namespace | — | platform | none | — | ok | continue |
-| a worker rides the ride namespace | — | platform | ≥ 1 | — | ok | 1 |
-| ⚖ the probe itself failed — busy, not idle | — | platform | — | — | error | 1 |
-| ⚖ a fixer in a sibling platform namespace does not refuse | — | platform | none | ≥ 1 in `homelab` | ok | continue |
+⚖ A pod counts whatever its phase: a finished pod that is still listed is busy (the option not taken: only a running or a pending pod counts, because a finished one holds no WIP slot. The guard would then read the phase out of each line, and today's guard counts every listed pod).
+
+Unverified — expected to hold; no row: a stdout of spaces alone is busy (a line of spaces is a line that is not empty); a probe that never returns gives this requirement no answer to rule on — the time limit that ends it, and the exit code the step then has, are the guard command's.
+
+⚖ **World:** none — every input is a cell of the row, the probe's answer included (the option not taken: a recorded answer of the cluster. A recorded entry holds an HTTP status and a body, which a `kubectl` run does not answer). No replay family holds the probe; the comparison is the old member's map from a stack to its namespace, `agents/retro-project.sh`.
+
+#### Is the ride namespace busy?
+
+| description | world | stack | probe exit | probe stdout | probe stderr | pods in `homelab` | namespace? | probes? | rc? |
+|---|---|---|---|---|---|---|---|---|---|
+| idle ride namespace | — | platform | 0 | nothing | nothing | none | openrouter-operator | 1 | continue |
+| a worker rides the ride namespace | — | platform | 0 | `running` | nothing | none | openrouter-operator | 1 | 1 |
+| ⚖ the probe itself failed — busy, not idle | — | platform | 1 | nothing | `refused` | none | openrouter-operator | 1 | 1 |
+| ⚖ a fixer in a sibling platform namespace does not refuse | — | platform | 0 | nothing | nothing | one running | openrouter-operator | 1 | continue |
+| the stderr line of an empty list is not read | — | platform | 0 | nothing | `empty` | none | openrouter-operator | 1 | continue |
+| ⚖ a finished pod that is still listed is busy | — | platform | 0 | `finished` | nothing | none | openrouter-operator | 1 | 1 |
+| the oracle stack rides `oracle-fleet` | — | oracle | 0 | nothing | nothing | none | oracle-fleet | 1 | continue |
+| the sleep stack rides `sleep-tracking` | — | sleep | 0 | `running` | nothing | none | sleep-tracking | 1 | 1 |
+| an unknown stack fails before any probe | — | circles | — | — | — | none | — | 0 | 1 |
+
+> Legend: `stack` = the workflow's `stack` (`params.stack` of [`guard.schema.json`](guard.schema.json)); `circles` is a stack that schema does not list and the map does not hold. `probe exit`, `probe stdout`, `probe stderr` = what the probe answers for the namespace it is asked for: its exit code and its two streams; `—` = no probe is made. In the two stream cells `nothing` = the stream is empty; `running` = the one line `agent-homelab-issue-1-r1   1/1   Running   0     5m`; `finished` = the one line `agent-homelab-issue-1-r1   0/1   Completed   0     2h`; `refused` = the one line `Error from server (Forbidden): pods is forbidden`; `empty` = the one line `No resources found in openrouter-operator namespace.` `pods in homelab` = the `app=agent-session` pods in the namespace `homelab`, a sibling of the platform stack's ride namespace: `none`, or `one running`; a probe asked for `homelab` answers with exit 0 and lists them on stdout (`one running` = the `running` line), and the probe cells are the answer for the ride namespace alone. `namespace?` = the namespace every probe of the row is asked for; `—` = none. `probes?` = the number of probes made. `rc?`: `continue` = the guard is not refused and goes on to its verdict; `1` = the guard step exits 1 (`exit` of the schema).
 
 > **External:** kubectl prints "No resources found in <ns> namespace." to STDERR with exit 0 on an
-> empty list — the probe reads stdout only (`retro-argo.yaml` guard comment, homelab#237; verify during
-> implementation of an evidence row).
+> empty list — the probe reads stdout only (`retro-argo.yaml` guard comment, homelab#237; read live by island intake on 2026-12-24: `kubectl get pods -n openrouter-operator -l app=agent-session --no-headers` gave exit 0, an empty stdout and that line on stderr)
+
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "RETRO-GUARD-BUSY.md"
+
+</details>
 
 ## RETRO-GUARD-LEDGER
 
-With `guardExpr` empty the guard is `retro_pipeline.py prepare --min-tasks <minWindowTasks>`
-([pipeline.md#retro-bundle-frozen](pipeline.md#retro-bundle-frozen) owns what prepare freezes). The
-verdict is prepare's exit code: `0` the window has at least `minWindowTasks` ledger tasks and rides;
-`3` it has 1 … `minWindowTasks`−1 and is a [quiet week](glossary.md#quiet-week); `1` anything else —
-including **zero** ledger tasks, which is a dead ledger source, never a quiet week.
+With `guardExpr` empty the guard is the `prepare` command with the floor, `python3 -m retro_island.pipeline prepare --series <series> --output <file> --min-tasks <minWindowTasks>` ([pipeline.md#retro-bundle-frozen](pipeline.md#retro-bundle-frozen) owns the command and what it freezes; the old member is `retro_pipeline.py prepare`, the comparison). The verdict is the command's exit code: `0` the window has at least `minWindowTasks` ledger tasks and rides; `3` it has 1 … `minWindowTasks`−1 and is a [quiet week](glossary.md#quiet-week); every other exit code is a failed run — including the `1` of a window with **zero** ledger tasks under a floor above 0, which is a dead ledger source, never a quiet week. A floor of `0` refuses nothing: a window with no task rides.
 
-**World: [guard-bridge](worlds/README.md)** — `prepare` is an exit code.
+The guard step branches on the verdict. On `0` it writes the `quiet` output `false` and goes on: the bundle `prepare` wrote is the evidence, and the step exits 0. On `3` the run is a quiet week, and what the step writes, pushes and exits with is [RETRO-GUARD-QUIET](#retro-guard-quiet)'s. On every other exit code the step fails with exit 1 and writes no `quiet` output.
 
-| description | world | PREP_RC | CURL_RC_1 | QUIET? | rc? |
+⚖ A failed `prepare` fails the step with exit 1, whatever its own exit code (the option not taken: the step exits with `prepare`'s code, as the old clause does. A usage error would then leave the step with 2, which `exit` of [`guard.schema.json`](guard.schema.json) does not list, and the workflow reads every exit code but 0 the same).
+
+Unverified — expected to hold; no row: a `prepare` that a signal ends; a `minWindowTasks` other than `8` and `0`.
+
+⚖ **World:** none — every input is a cell of the row or a constant its legend names, and `—` in `world` = the row runs in no world (the option not taken: a slice of the bucket's ledger recorded by island intake. A recorded week holds the tasks it happened to have, not a week of 0, 1 or 7 tasks). The old member's states are the comparison: the replay family `retro-quiet-guard`, rows `prepare-ok` and `prepare-fails`, and for the floor the `prepare` of `agents/retro_pipeline.py`.
+
+#### What does the guard step do with `prepare`'s exit code?
+
+| description | world | prepare exit | verdict? | QUIET? | rc? |
 |---|---|---|---|---|---|
-| prepare-ok | guard-bridge | 0 | — | false | 0 |
-| prepare-fails | guard-bridge | 1 | — | — | 1 |
-| quiet-push-ok | guard-bridge | 3 | 0 | true | 0 |
+| prepare-ok | — | 0 | fire | false | 0 |
+| prepare-fails | — | 1 | fail | — | 1 |
+| ⚖ a usage error of prepare fails the step with 1 | — | 2 | fail | — | 1 |
+| a quiet verdict is the quiet week's | — | 3 | quiet week | → | → |
+
+> Legend: `prepare exit` = the exit code of the `prepare` command (`$defs.prepare_exit` of [`guard.schema.json`](guard.schema.json)). `verdict?` = what the step reads it as: `fire`, `quiet week` or `fail`. `QUIET?` = the `quiet` output the step writes: `false`; `—` = it writes none. `rc?` = the guard step's exit code (`exit` of the schema): `0` = it goes on, `1` = it failed. `→` = the cell is [RETRO-GUARD-QUIET](#retro-guard-quiet)'s: that requirement says what a quiet week writes and exits with. Under this requirement a quiet verdict decides the verdict alone, neither a `quiet` output nor an exit code.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -91,11 +118,18 @@ including **zero** ledger tasks, which is a dead ledger source, never a quiet we
 
 The floor prepare applies, over the window's ledger tasks (`min_tasks` 8, the default):
 
+#### Which verdict does the floor give?
+
 | description | world | ledger_tasks | min_tasks | exit? |
 |---|---|---|---|---|
-| enough tasks ride | local-store | 8 | 8 | 0 |
-| ⚖ a thin week is quiet and rolls forward | local-store | 3 | 8 | 3 |
-| ⚖ zero tasks is a dead ledger source, not quiet | local-store | 0 | 8 | 1 |
+| enough tasks ride | — | 8 | 8 | 0 |
+| one task short of the floor is a quiet week | — | 7 | 8 | 3 |
+| ⚖ a thin week is quiet and rolls forward | — | 3 | 8 | 3 |
+| one task is a quiet week | — | 1 | 8 | 3 |
+| ⚖ zero tasks is a dead ledger source, not quiet | — | 0 | 8 | 1 |
+| a floor of 0 refuses nothing | — | 0 | 0 | 0 |
+
+> Legend: every row is one run of the command `prepare --min-tasks <min_tasks> --output <file> --store <directory> --now 2026-09-28T05:00:00Z`, with no `--series`, `<file>` a path in a directory that exists where no file exists. Its window is `2026-09-21T00:00:00Z` to `2026-09-28T00:00:00Z`. The store directory holds three things: no checkpoint and no bundle; the activity state `{"version": 1, "events": [], "items": {}, "collected_until": "2026-09-28T00:00:00Z", "observed_at": "2026-09-28T05:00:00Z"}`, so the window is covered; and a `_ledger.jsonl` of `ledger_tasks` lines, an empty file for `0`. Each line is the row `{"ts": "2026-09-21T00:00:00Z", "key": "homelab#2001", "terminal_label": "agent/done", "rounds": [{"model": "sonnet", "exit_status": "clean", "ci": true}], "total_cost_usd": 0.5}`, the first with that `key` and each next one with the number one higher, so each line is one task of the window. With the window covered, unpublished and without a bundle, the floor alone decides the exit code. `min_tasks` = the floor, the workflow's `minWindowTasks`. `exit?` = the command's exit code, the verdict.
 
 ## RETRO-GUARD-EXPR
 
@@ -107,9 +141,9 @@ sample, a non-`success` status, unparsable JSON, a malformed or NaN sample, or a
 Prometheus fails the run. ⚖ An absent gauge is a broken exporter, never a quiet week — the same
 reasoning as the ledger guard's zero-task rule, so `RetroReportOverdue` still pages.
 
-The command reads its whole stdin as the answer's body and exits with the verdict: `0` fire, `3` a quiet week, `1` fail. ⚖ A `scalar` answer is read as its one sample (the option not taken: a `scalar` answer fails as an answer of the wrong shape). Stdin that holds nothing is unparsable, so a caller that pipes no answer gets a failure, never a quiet week. A fire prints one stdout line starting `guard: FIRE`; a quiet week one stdout line starting `GUARD REFUSED: quiet week`; a failure prints nothing on stdout and one stderr line starting `GUARD FAILED: `. ⚖ A fire and a quiet week report on stdout and a failure on stderr (the option not taken: every verdict on stderr — the guard step's log reads the same either way, and stdout carries no data a caller parses). The guard step branches on the exit code: a fire whose freeze (`prepare --no-ledger`) exits 0 writes the `quiet` output `false` and the step exits 0; a quiet week whose quiet push succeeds on its first attempt writes `quiet` `true` and exits 0 (the push and its retry are [RETRO-GUARD-QUIET](#retro-guard-quiet)'s); a failing verdict, and an answer that never arrives or arrives with an HTTP error status (`curl -sf` fails before the command is started), exits the step 1 before the freeze, and no `quiet` output is written. Unverified — expected to hold; no row reads it: an answer of several samples (one sample > 0 among zeros fires); a malformed sample and a non-empty stdin that is not JSON (each fails); a `scalar` `0` (a quiet week); a `matrix` or `string` answer (fails); that the line a verdict prints is the only line on its stream.
+The command reads its whole stdin as the answer's body and exits with the verdict: `0` fire, `3` a quiet week, `1` fail. ⚖ A `scalar` answer is read as its one sample (the option not taken: a `scalar` answer fails as an answer of the wrong shape). Stdin that holds nothing is unparsable, so a caller that pipes no answer gets a failure, never a quiet week. A fire prints one stdout line starting `guard: FIRE`; a quiet week one stdout line starting `GUARD REFUSED: quiet week`; a failure prints nothing on stdout and one stderr line starting `GUARD FAILED: `. A fire and a quiet week write nothing on stderr. ⚖ A fire and a quiet week report on stdout and a failure on stderr (the option not taken: every verdict on stderr — the guard step's log reads the same either way, and stdout carries no data a caller parses). The guard step branches on the exit code: a fire whose freeze (`prepare --no-ledger`) exits 0 writes the `quiet` output `false` and the step exits 0; a quiet week whose quiet push succeeds on its first attempt writes `quiet` `true` and exits 0 (the push and its retry are [RETRO-GUARD-QUIET](#retro-guard-quiet)'s); a failing verdict, and an answer that never arrives or arrives with an HTTP error status (`curl -sf` fails before the command is started), exits the step 1 before the freeze, and no `quiet` output is written. Unverified — expected to hold; no row reads it: an answer of several samples (one sample > 0 among zeros fires); a malformed sample and a non-empty stdin that is not JSON (each fails); a `scalar` `0` (a quiet week); a `matrix` or `string` answer (fails); that the line a verdict prints is the only line on its stream.
 
-**World: [prom-instant](worlds/README.md)** — `PROM_VALUE` names the recorded answer (`1`, `0`, `absent`, `error`: a Prometheus answer; `down`: no answer); `PREP_RC` and `CURL_RC_1` are the exit codes of the two steps that follow a verdict, the freeze and the first attempt of the quiet push; `prepare_called?` is the argument `prepare` was called with, or `no`; `—` is a step not reached (an input cell) or an output not written (`QUIET?`).
+**World: [prom-instant](worlds/README.md)** — `PROM_VALUE` names the recorded answer (`1`, `0`, `absent`, `error`: a Prometheus answer; `down`: no answer); `PREP_RC` and `CURL_RC_1` are the exit codes of the two steps that follow a verdict, the freeze and the first attempt of the quiet push; `prepare_called?` is the argument `prepare` was called with, or `no`; `—` is a step not reached (an input cell) or an output not written (`QUIET?`). The recorded entries hold: `1` = status 200 and a `success` answer of one vector sample of the value `1`; `0` = status 200 and a `success` answer of one vector sample of the value `0`; `absent` = status 200 and a `success` answer whose vector holds no sample; `error` = status 400 and a body whose `status` is `error`; `down` = no answer.
 
 | description | world | PROM_VALUE | PREP_RC | CURL_RC_1 | QUIET? | prepare_called? | rc? |
 |---|---|---|---|---|---|---|---|
@@ -150,13 +184,35 @@ are skipped by their `when`, nothing is published (the window rolls forward), an
 `…/metrics/job/platform-retro/series/<series>/outcome/quiet`. The push is retried once after 3 s; a
 push that still fails fails the guard, so the workflow phase and the overdue alert agree.
 
-**World: [guard-bridge](worlds/README.md)** — `PREP_RC=3` (the ledger guard's quiet verdict).
+The guard writes both outputs before it pushes, so a guard whose push fails has written them. One attempt is one request: `POST http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/<series>/outcome/quiet` with the body `retro_report_last_success_timestamp <time>` and a line feed, `<time>` the time of that attempt in whole seconds since the epoch. An attempt has landed when the Pushgateway answers with a status from 200 to 299. Any other status, and no answer within 10 seconds, is a failed attempt. After a failed first attempt the guard waits 3 seconds and makes a second, with that attempt's own time. It never makes a third. With a landed attempt the guard step exits 0. When the second has failed too, it exits 1.
 
-| description | world | CURL_RC_1 | CURL_RC_2 | push_attempts? | QUIET? | rc? |
-|---|---|---|---|---|---|---|
-| quiet-push-ok | guard-bridge | 0 | — | 1 | true | 0 |
-| quiet-push-retry-ok | guard-bridge | 1 | 0 | 2 | true | 0 |
-| ⚖ quiet-push-fails | guard-bridge | 1 | 1 | 2 | true | 1 |
+⚖ A status outside 200 to 299 is a failed attempt (the option not taken: only a request with no answer fails, as the step's `curl` without `--fail` has it today. A sample the Pushgateway refused would then count as pushed, and the workflow would read Succeeded beside the overdue alert that fires). It is the rule of the harvest's push ([RETRO-BELT](harvest.md#retro-belt)).
+
+Unverified — expected to hold; no row: the status the Pushgateway gives a sample it takes (200 by its documentation; the rule above holds for any status from 200 to 299); the 10 seconds; that the cells and the harvest are skipped, which is the workflow's `when` and no code of the guard; the line feed that ends each output file; that both outputs are written before the push, an order the guard command holds (a later item) — a case of this requirement reads what the outputs hold, not when they are written.
+
+⚖ **World:** none — every input is a cell of the row, an attempt's answer included (the option not taken: a recorded answer of the Pushgateway. Recording one is a push to the live Pushgateway, a write that neither intake nor a ride makes). Every row starts at a quiet verdict, the ledger guard's or the PromQL guard's. The old member's states are the comparison: the replay family `retro-quiet-guard`, rows `quiet-push-ok`, `quiet-push-retry-ok`, `quiet-push-fails` and `expr-quiet`.
+
+#### How often does the guard push, and what does it exit with?
+
+| description | world | answer 1 | answer 2 | push_attempts? | waited? | landed? | QUIET? | evidence? | rc? |
+|---|---|---|---|---|---|---|---|---|---|
+| quiet-push-ok | — | 200 | — | 1 | — | yes | true | `{"quiet": true}` | 0 |
+| quiet-push-retry-ok | — | no answer | 200 | 2 | 3 s | yes | true | `{"quiet": true}` | 0 |
+| ⚖ quiet-push-fails | — | no answer | no answer | 2 | 3 s | no | true | `{"quiet": true}` | 1 |
+| ⚖ a push the Pushgateway refuses is a failed attempt | — | 400 | 200 | 2 | 3 s | yes | true | `{"quiet": true}` | 0 |
+| ⚖ a refusal after no answer fails the guard | — | no answer | 500 | 2 | 3 s | no | true | `{"quiet": true}` | 1 |
+| any status from 200 to 299 has landed | — | 202 | — | 1 | — | yes | true | `{"quiet": true}` | 0 |
+
+> Legend: `answer 1`, `answer 2` = what the Pushgateway answers the first, and the second, attempt: an HTTP status, or `no answer` (no answer within 10 seconds); `—` in `answer 2` = the second attempt is not made. `push_attempts?` = the number of requests sent. `waited?` = the wait between the two attempts; `—` = there is no second attempt and no wait. `landed?` = `yes` when an attempt has landed. `QUIET?` = what the `quiet` output holds (`outputs.quiet` of [`guard.schema.json`](guard.schema.json)). `evidence?` = the JSON value the evidence artifact holds (`outputs.evidence`). `rc?` = the guard step's exit code (`exit`): `0` = a clean, skipped run, `1` = the guard failed. ⚖ In the third row the option not taken is a failed guard that writes no output: the two files tell a reader of the failed step that the week was quiet and the push was lost.
+
+#### What is sent?
+
+| description | world | series | time 1 | time 2 | url? | body 1? | body 2? |
+|---|---|---|---|---|---|---|---|
+| the platform series, one attempt | — | platform | 1798002384 | — | `http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/platform/outcome/quiet` | `retro_report_last_success_timestamp 1798002384` | — |
+| a named series pushes under its own name, and a retry carries its own time | — | feedback-triage | 1798002384 | 1798002387 | `http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/feedback-triage/outcome/quiet` | `retro_report_last_success_timestamp 1798002384` | `retro_report_last_success_timestamp 1798002387` |
+
+> Legend: `series` = the series' name. `time 1`, `time 2` = the clock at the first, and the second, attempt, in whole seconds since the epoch; `—` in `time 2` = the first attempt landed and no second is made; where `time 2` is set, the first attempt got `no answer` (any failed answer gives the same cells). `url?` = the URL every attempt of the row is sent to, by `POST` (`$defs.quiet_push.url` of [`guard.schema.json`](guard.schema.json)). `body 1?`, `body 2?` = the body of the first, and the second, request: the line shown and a line feed (`$defs.quiet_push.body`); `—` = that request is not sent.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
