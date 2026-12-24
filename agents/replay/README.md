@@ -300,9 +300,14 @@ is stale, so it cannot drift the way the prose register did.
 | `coordinator-pick-rail/go-goal-lane` | actions | - | `agents/coordinator-scan.sh` | - |
 | `coordinator-pick-rail/go` | actions | - | `agents/coordinator-scan.sh` | - |
 | `coordinator-pod-manifest` | table | - | `agents/coordinator-session.sh` | - |
+| `coordinator-route-skip` | table | - | `agents/coordinator-session.sh` | - |
 | `corpus-dispatch-allowlist` | table | - | `agents/coordinator/corpus-dispatch-argo.yaml` | - |
 | `cr-merge-conflict-deadlock/changes-requested-side` | actions | - | `agents/coordinator-scan.sh` | - |
 | `cr-merge-conflict-deadlock/merge-conflict-side` | actions | - | `agents/coordinator-scan.sh` | - |
+| `cred-inject-unconditional/broker-503` | actions | - | `agents/agent-session.sh` | - |
+| `cred-inject-unconditional/broker-disabled` | actions | - | `agents/agent-session.sh` | - |
+| `cred-inject-unconditional/broker-down` | actions | - | `agents/agent-session.sh` | - |
+| `cred-inject-unconditional/broker-healthy` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/claude-opt-out-ignored` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/gateway` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/no-proxy-breakglass` | actions | - | `agents/agent-session.sh` | - |
@@ -366,7 +371,7 @@ is stale, so it cannot drift the way the prose register did.
 | `fu042-guard-a/fu042-guard-a` | actions | - | `agents/agent-session.sh` | - |
 | `fu042-wip-cap` | actions | - | `agents/agent-session.sh` | - |
 | `fu088-ladder` | table | - | `agents/agent-session.sh` | - |
-| `fu124-nudge` | table | board | `agents/coordinator-scan.sh` | - |
+| `fu124-nudge` | suite | - | `-` | - |
 | `fu143-fast-path-goal-head` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fu143-goal-child-closeout` | table | base | `agents/coordinator-scan.sh` | - |
 | `fu146-dispatch-loop-exit1` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -420,6 +425,8 @@ is stale, so it cannot drift the way the prose register did.
 | `lens-posture/lens-posture` | suite | - | `-` | - |
 | `live-worker-pod` | table | - | `agents/kube.sh` | - |
 | `loop-clone` | suite | - | `-` | - |
+| `loop-fetch-guard/broker-fallback` | actions | - | `agents/coordinator-session.sh` | - |
+| `loop-fetch-guard/broker-first-sites` | suite | - | `agents/coordinator-session.sh` | - |
 | `loop-fetch-guard/loop-fetch-guard` | actions | - | `agents/coordinator-session.sh` | - |
 | `loop-fetch-guard/reviewer-fetch-retry` | actions | - | `agents/reviewer-session.sh` | - |
 | `major-arm-guard-armed-major` | actions | - | `agents/agent-session.sh` | - |

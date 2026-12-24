@@ -53,6 +53,21 @@ for f in "${changed[@]}"; do if is_test "$f"; then tests+=("$f"); else gates+=("
 
 # CI's command list, from BASE: ci.yaml `devbox run <task> …` lines + diff-ci.sh MAP rows.
 base_file() { git show "$BASE:$1" 2>/dev/null; }
+
+# An updater rerun repeats no report. When this head only merges the base branch over a commit whose
+# `ci` is green (diff-ci.sh's updater-rerun rule, asked of the BASE copy of that script, so the PR
+# cannot answer for itself) and the base moved no file under scripts/ since that commit, both sides
+# of every replay are what that commit's run compared: the block names the commit and stops. The
+# replays cost minutes on each rerun of a pull request that is already reviewed (homelab#5072: 12.5
+# of a 22-minute job, cancelled five times by the next merge).
+mkdir -p "$T/dc/scripts"
+if base_file scripts/diff-ci.sh >"$T/dc/scripts/diff-ci.sh" && git diff --name-only "$BASE" HEAD >"$T/prfiles" 2>/dev/null \
+   && green="$(bash "$T/dc/scripts/diff-ci.sh" --rerun-delta "$T/prfiles" "$T/delta" 2>/dev/null)" \
+   && [ -n "$green" ] && [ -s "$T/delta" ] && ! grep -q '^scripts/' "$T/delta"; then
+  say "Updater rerun: this head only merges the base branch over \`${green:0:12}\`, whose \`ci\` is green, and the base moved no file under \`scripts/\` since that commit."
+  say "The report of that commit's run stands. Read it with \`gh run list --commit $green --workflow CI --json databaseId -q '.[0].databaseId'\`, then the GATE-DRIFT block of that run's log."
+  finish
+fi
 base_file .github/workflows/ci.yaml \
   | sed -nE 's/^[[:space:]]*(- run:[[:space:]]*|run:[[:space:]]*)?devbox run ([a-z0-9][a-z0-9-]*)(.*)$/\2\3/p' \
   | sed -E 's/[[:space:]]*[)|;&].*$//; s/[[:space:]]+$//' >"$T/cmds"

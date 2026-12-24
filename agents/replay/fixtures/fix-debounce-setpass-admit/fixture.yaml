@@ -6,10 +6,11 @@
 #
 # THE CONTRACT (operator rulings 2026-11-01, carried by the rollout brief):
 #   · THE /SESSIONS SET ONLY (agents/gateway-admit.sh). The set spans every claimed repo; the session
-#     is admitted as the set's stack (oracle when any issue is oracle's, else platform) only when
-#     EVERY issue lives in a repo of a stack in the set (homelab, or a repo the claims' stackmap maps
-#     to one). One issue of a stack outside it (circles, sleep, unclaimed) = the WHOLE set stays on
-#     the old proxy, and the line names that stack (never a POST). The knob off (AGENT_GATEWAY unset) = the old path, silently.
+#     is admitted as the set's one non-platform stack (else platform) only when EVERY issue lives in a
+#     repo of a stack in the set. MIXED-STACK RULE (#4823): two different non-platform stacks in one
+#     set (oracle + circles) = admitted as platform, never as whichever came first. One issue of a
+#     stack outside the set (or an unclaimed repo) = the WHOLE set stays on the old proxy, and the
+#     line names that stack (never a POST). The knob off (AGENT_GATEWAY unset) = the old path, silently.
 #   · DISPATCH → the gateway's model and env: SP_MODEL = the wire model (rail prefix stripped),
 #     GW_LLM_ENV = the dispatch env (the env file is read and removed), the release is the caller's
 #     EXIT trap. Role `coordinator` (dispatch-unit has no gateway role); the task key is the set's

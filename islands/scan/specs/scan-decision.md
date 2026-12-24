@@ -2005,7 +2005,7 @@ Legend: every row runs `python -m scan_island.scan.prs.assembly teststuffstash/h
 
 #### Which closed or merged issue gets a merged-closeout unit?
 
-Legend: every row runs the merged-closeout entry on `closeout`; `<n>` and `<m>` are a recorded issue and pull request the worker picks from the recording, and a row whose state the recording lacks is an override of the picked element's fields. Every recorded child of a Goal in the three open lists is given `Base: master` in place of its recorded `Base:`, so no row reads a goal base's merged list. The issue has no `Base:` and was updated 1 day before the run unless the row says otherwise; on the `ilg06-*` rows no open pull request references it. `—` in `merged pull request` means the row places none: leg 1 reads the closed issue alone. `unreadable` is an empty standard output and one line on standard error that starts `UNREADABLE: teststuffstash/homelab `. `exit?` is the entry's exit. The facts file is readable, with `live_workers` and `session_pods` empty. On the rows whose `merged pull request` is `—` no merged pull request names the recorded open `agent/review` issue. On the closed rows no pull request of `master`'s merged list names the issue, so no row prints a `merged-closeout-done` line.
+Legend: every row runs the merged-closeout entry on `closeout`; `<n>` and `<m>` are a recorded issue and pull request the worker picks from the recording, and a row whose state the recording lacks is an override of the picked element's fields. Every recorded child of a Goal in the three open lists is given `Base: master` in place of its recorded `Base:`, so no row reads a goal base's merged list. The issue has no `Base:` and was updated 1 day before the run unless the row says otherwise. `—` in `merged pull request` means the row places none: leg 1 reads the closed issue alone. `unreadable` is an empty standard output and one line on standard error that starts `UNREADABLE: teststuffstash/homelab `. `exit?` is the entry's exit. The facts file is readable, with `live_workers` and `session_pods` empty. On the rows whose `merged pull request` is `—` no merged pull request names the recorded open `agent/review` issue. On the closed rows no pull request of `master`'s merged list names the issue, so no row prints a `merged-closeout-done` line.
 
 | description | world | issue | merged pull request | expect? | exit? |
 |---|---|---|---|---|---|
@@ -2013,8 +2013,8 @@ Legend: every row runs the merged-closeout entry on `closeout`; `<n>` and `<m>` 
 | done-excluded | closeout | closed, `agent/review` and `agent/done` | — | no unit | 0 |
 | error-excluded | closeout | closed, `agent/review` and `agent/error` | — | no unit | 0 |
 | ⚖ window-21-days | closeout | closed, `agent/review`, updated 22 days before the run | — | no unit | 0 |
-| ilg06-strong-link | closeout | open, `agent/review` | merged into `master` 1 day before the run, body `Implements #<n>` | `unit merged-closeout\|homelab\|issue-<n> master` | 0 |
-| ⚖ ilg06-mention-held | closeout | open, `agent/review` | merged into `master` 1 day before the run, body only mentions `#<n>` | `report merged-closeout-mention-held teststuffstash/homelab#<n> pr=<m>` | 0 |
+| ilg06-strong-link | closeout | open, `agent/review`, no open pull request references it | merged into `master` 1 day before the run, body `Implements #<n>` | `unit merged-closeout\|homelab\|issue-<n> master` | 0 |
+| ⚖ ilg06-mention-held | closeout | open, `agent/review`, no open pull request references it | merged into `master` 1 day before the run, body only mentions `#<n>` | `report merged-closeout-mention-held teststuffstash/homelab#<n> pr=<m>` | 0 |
 | ⚖ list-unreadable | closeout | the closed-issue list read fails | — | `unreadable` | 4 |
 
 #### Does a goal child merged into its Goal's branch get a merged-closeout unit?
@@ -2281,24 +2281,24 @@ Legend: every row runs the walk as the legend of `#### What does a pass dispatch
 
 Legend: every row runs the command of `#### What does one pass print?` on a copy of `islands/scan/src` in which each stage but the walk is a stand-in process at the stage's own module path. A stand-in records its arguments and standard input. An entry prints the lines the row's `entries print` cell gives it and nothing otherwise; a hold prints its input; the escalation, the midpoint stage, the relabel stage, the tick and the marker stage print nothing. Every stand-in exits 0 unless the cell says otherwise. `cr`, `um`, `ci`, `arb`, `asm`, `goal`, `close` name the `changes-requested`, `unarmed-major`, `ci-red`, `arbitrate`, assembly, goal and `merged-closeout` entries. `c4` names the `c4c5-redispatch` entry. `<r>` is `teststuffstash/homelab`; `due` is `report goal-checkpoint-due <r>#3118 child-set complete pre-launch; store 6 total / 6 dispositioned`. `lines?` is standard output, lines separated by `;`, `none` when it is empty. `stage input?` is the standard input of the stage it names, whole.
 
-| description | world | entries print | lines? | stage input? | exit? |
-|---|---|---|---|---|---|
-| arbitrate-spawned | stand-in | arb `unit arbitrate\|homelab\|pr-3147 master` | `spawn arbitrate\|homelab\|pr-3147 master` | marker: that `spawn` line | 0 |
-| ci-red-spawned | stand-in | ci `unit ci-red\|homelab\|pr-3147 master` | `spawn ci-red\|homelab\|pr-3147 master` | marker: that `spawn` line | 0 |
-| ⚖ assembly-token-carried | stand-in | asm `unit goal-checkpoint\|homelab\|issue-3118 master assembly=pr-3270` | `spawn goal-checkpoint\|homelab\|issue-3118 master assembly=pr-3270` | marker: that `spawn` line | 0 |
-| ⚖ assembly-ci-red-token-carried | stand-in | asm `unit goal-checkpoint\|homelab\|issue-3118 master assembly-ci-red=pr-3270` | `spawn goal-checkpoint\|homelab\|issue-3118 master assembly-ci-red=pr-3270` | marker: that `spawn` line | 0 |
-| ⚖ work-branch-token-carried | stand-in | c4 `unit c4c5-redispatch\|homelab\|issue-3887\|build goal/x work-branch=fix/issue-3887-a` | `spawn c4c5-redispatch\|homelab\|issue-3887\|build goal/x work-branch=fix/issue-3887-a` | marker: that `spawn` line | 0 |
-| ⚖ one-goal-two-wakes | stand-in | asm `unit goal-checkpoint\|homelab\|issue-3118 master assembly=pr-3270`; goal `unit goal-checkpoint\|homelab\|issue-3118 goal/x`, `due` | `due`; `report goal-checkpoint-doubled <r>#3118 goal/x`; `spawn goal-checkpoint\|homelab\|issue-3118 master assembly=pr-3270` | marker: `due`, then the `spawn` line | 0 |
-| closeout-before-decompose | stand-in | close `unit merged-closeout\|homelab\|issue-3448 master`; goal `unit goal-decompose\|homelab\|issue-3461 master`; the walk's aging read answers one agent/queued event for #3461 and no comment on #3448, so nothing is aged | `spawn merged-closeout\|homelab\|issue-3448 master`; `ring <r>` | marker: that `spawn` line | 0 |
-| built-goal-handed | stand-in | goal `report goal-assembly-complete <r>#3118 pr=3270` | that line | midpoint: that line | 0 |
-| validated-goal-handed | stand-in | goal `report goal-validated <r>#3118 bucket=-`, `report goal-validated-open <r>#3119 <r>#3120` | the two lines, in that order | midpoint: the first line | 0 |
-| ⚖ escalation-fed-four | stand-in | cr `report changes-requested-noop-round <r>#1`; um `report unarmed-major-noop-ride <r>#2`; ci `report ci-red-rounds-exhausted <r>#3`; arb `report arbitrate-ruled <r>#4` | the `arb`, `cr`, `um` and `ci` lines, in that order | escalation: the four lines, `cr`, `um`, `ci`, `arb` | 0 |
-| ⚖ item-unreadable-skipped | stand-in | goal `unit goal-decompose\|homelab\|issue-3461 master`, on standard error `UNREADABLE: <r>#3118 the sub-issues read failed`, exit 4 | `report item-unreadable <r>#3118`; `spawn goal-decompose\|homelab\|issue-3461 master` | marker: that `spawn` line | 0 |
-| ⚖ board-unreadable-stops | stand-in | goal on standard error `UNREADABLE: <r> the open issue list read failed`, exit 4 | none | escalation: not started | 4 |
-| relabels-handed | stand-in | c4 `report c4c5-infeasible <r>#3118 comment=9001 error=-`, `report c4c5-in-review <r>#3119 pr=3270` | the two lines, in that order | relabel: the two lines, in that order | 0 |
-| done-without-a-spawn-handed | stand-in | close `report merged-closeout-done <r>#3448 pr=3270` | that line | relabel: that line | 0 |
-| ⚖ spawned-closeout-not-relabelled | stand-in | close `unit merged-closeout\|homelab\|issue-3448 master`, `report merged-closeout-done <r>#3448 pr=3270` | the `report` line; `spawn merged-closeout\|homelab\|issue-3448 master` | relabel: started, with an empty input | 0 |
-| stamp-repair-handed | stand-in | um `report unarmed-major-stamp <r>#2 review=- label=automerge` | that line | escalation: that line | 0 |
+| description | world | entries print | aging reads answer | lines? | stage input? | exit? |
+|---|---|---|---|---|---|---|
+| arbitrate-spawned | stand-in | arb `unit arbitrate\|homelab\|pr-3147 master` | — | `spawn arbitrate\|homelab\|pr-3147 master` | marker: that `spawn` line | 0 |
+| ci-red-spawned | stand-in | ci `unit ci-red\|homelab\|pr-3147 master` | — | `spawn ci-red\|homelab\|pr-3147 master` | marker: that `spawn` line | 0 |
+| ⚖ assembly-token-carried | stand-in | asm `unit goal-checkpoint\|homelab\|issue-3118 master assembly=pr-3270` | — | `spawn goal-checkpoint\|homelab\|issue-3118 master assembly=pr-3270` | marker: that `spawn` line | 0 |
+| ⚖ assembly-ci-red-token-carried | stand-in | asm `unit goal-checkpoint\|homelab\|issue-3118 master assembly-ci-red=pr-3270` | — | `spawn goal-checkpoint\|homelab\|issue-3118 master assembly-ci-red=pr-3270` | marker: that `spawn` line | 0 |
+| ⚖ work-branch-token-carried | stand-in | c4 `unit c4c5-redispatch\|homelab\|issue-3887\|build goal/x work-branch=fix/issue-3887-a` | — | `spawn c4c5-redispatch\|homelab\|issue-3887\|build goal/x work-branch=fix/issue-3887-a` | marker: that `spawn` line | 0 |
+| ⚖ one-goal-two-wakes | stand-in | asm `unit goal-checkpoint\|homelab\|issue-3118 master assembly=pr-3270`; goal `unit goal-checkpoint\|homelab\|issue-3118 goal/x`, `due` | — | `due`; `report goal-checkpoint-doubled <r>#3118 goal/x`; `spawn goal-checkpoint\|homelab\|issue-3118 master assembly=pr-3270` | marker: `due`, then the `spawn` line | 0 |
+| closeout-before-decompose | stand-in | close `unit merged-closeout\|homelab\|issue-3448 master`; goal `unit goal-decompose\|homelab\|issue-3461 master` | #3461: one `agent/queued` event; #3448: no comment | `spawn merged-closeout\|homelab\|issue-3448 master`; `ring <r>` | marker: that `spawn` line | 0 |
+| built-goal-handed | stand-in | goal `report goal-assembly-complete <r>#3118 pr=3270` | — | that line | midpoint: that line | 0 |
+| validated-goal-handed | stand-in | goal `report goal-validated <r>#3118 bucket=-`, `report goal-validated-open <r>#3119 <r>#3120` | — | the two lines, in that order | midpoint: the first line | 0 |
+| ⚖ escalation-fed-four | stand-in | cr `report changes-requested-noop-round <r>#1`; um `report unarmed-major-noop-ride <r>#2`; ci `report ci-red-rounds-exhausted <r>#3`; arb `report arbitrate-ruled <r>#4` | — | the `arb`, `cr`, `um` and `ci` lines, in that order | escalation: the four lines, `cr`, `um`, `ci`, `arb` | 0 |
+| ⚖ item-unreadable-skipped | stand-in | goal `unit goal-decompose\|homelab\|issue-3461 master`, on standard error `UNREADABLE: <r>#3118 the sub-issues read failed`, exit 4 | — | `report item-unreadable <r>#3118`; `spawn goal-decompose\|homelab\|issue-3461 master` | marker: that `spawn` line | 0 |
+| ⚖ board-unreadable-stops | stand-in | goal on standard error `UNREADABLE: <r> the open issue list read failed`, exit 4 | — | none | escalation: not started | 4 |
+| relabels-handed | stand-in | c4 `report c4c5-infeasible <r>#3118 comment=9001 error=-`, `report c4c5-in-review <r>#3119 pr=3270` | — | the two lines, in that order | relabel: the two lines, in that order | 0 |
+| done-without-a-spawn-handed | stand-in | close `report merged-closeout-done <r>#3448 pr=3270` | — | that line | relabel: that line | 0 |
+| ⚖ spawned-closeout-not-relabelled | stand-in | close `unit merged-closeout\|homelab\|issue-3448 master`, `report merged-closeout-done <r>#3448 pr=3270` | — | the `report` line; `spawn merged-closeout\|homelab\|issue-3448 master` | relabel: started, with an empty input | 0 |
+| stamp-repair-handed | stand-in | um `report unarmed-major-stamp <r>#2 review=- label=automerge` | — | that line | escalation: that line | 0 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
