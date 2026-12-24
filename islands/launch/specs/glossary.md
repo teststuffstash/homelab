@@ -94,8 +94,9 @@ tell), `unknown` (an OOM kill — finalize may not have run). Only `none` re-adm
 
 ## key retry
 
-A spent or refused key (`budget-403-key`), not a model or cell verdict: no strike, and no outcome
-is reported for it.
+A spent or refused key (`budget-403-key`). On any ride but an entry canary it is no model or cell
+verdict: no strike, and no outcome is reported for it. An entry canary's is reported as `unknown`
+([LAUNCH-OUTCOME-GATEWAY](outcome.md#launch-outcome-gateway)).
 
 ## the old path
 
