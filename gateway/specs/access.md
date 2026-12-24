@@ -111,7 +111,7 @@ committed mirror of the cluster claims — the cluster wins at runtime).
 | platform | `opus` | anthropic | the stack's session key | `🚧 WIP` |
 | oracle | `sonnet` | anthropic | the stack's session key | `🚧 WIP` |
 | circles | `sonnet` | anthropic | the stack's session key | `🚧 WIP` |
-| idp | `sonnet` | none — the stack's coordinator is off (`coordinatorEnabled: false` in the mirror, and `spec.coordinator.enabled: false` in the cluster claim, read 2026-12-24); anthropic once it is on | the stack's session key | `🚧 WIP` |
+| idp | `sonnet` | anthropic | the stack's session key | `🚧 WIP` |
 
 ## GW-ACCESS
 
