@@ -18,13 +18,11 @@
 #      its JSON stream stays off the pod log, the last agent message is printed. Then ONE DELETE.
 #   3. defer (rc 1) → no claude, no latch probe, CS_DEFERRED=1 (detach_post rings no doorbell), rc 0.
 #   4. refused before any request (rc 2: no caller token) or fail closed (rc 3: non-200 /
-#      unreachable) → the loud line `gateway admission refused rc=N — old-proxy fallback`, then
-#      today's path: the FU-088 latch (skipped for an opencode-go fallback model, as the launcher
-#      gate skips it) and claude on the manifest env with the scan's --model; a latched
-#      subscription defers (CS_DEFERRED=1, rc 0, no claude).
+#      unreachable) → as a defer: no claude, no latch probe, CS_DEFERRED=1, rc 0, and one line
+#      `→ coordinator tick deferred — gateway admission failed rc=N: <reason>`.
 #
 # Seams: `curl` is the gateway (gateway-admit's bridge shape), `claude` / `agent-codex` PATH stubs
-# recording argv + the auth env they SEE, COORD_HOMELAB a tree holding the real helper + a subscription-latch stub,
+# recording argv + the auth env they SEE, COORD_HOMELAB a tree holding the real helper + a subscription-latch stub (never to be called),
 # `cat` serves /work/coord-run. Row state in rows/<id>/vars.sh.
 name: coordinator-gateway-session
 mode: table

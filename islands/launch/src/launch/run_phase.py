@@ -1,13 +1,14 @@
 """The launcher's two phase timings — LAUNCH-OUTCOME-PHASES ("What each close publishes", specs/outcome.md).
 
 `RunPhase.close(phase)` records the whole seconds since the last close (or the start) and, for a tasked
-ride with a Pushgateway, pushes the whole family closed so far. The clock, the transport and the printing
-of a line are injected; the environment values are handed in (`pushgateway`: `None` = unset, empty =
+ride with a Pushgateway, pushes the whole family closed so far. The clock, the transport (`post_push` is a
+process's) and the printing of a line are injected; the environment values are handed in (`pushgateway`: `None` = unset, empty =
 off). Nothing here ends a process, and no failure of the transport leaves as an exception.
 """
 
 from __future__ import annotations
 
+import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -29,6 +30,14 @@ class Push:
 
 
 Send = Callable[[Push], object]
+
+
+def post_push(push: Push) -> None:
+    """The `Send` of a launcher process: one `POST`; raises when it fails."""
+    request = urllib.request.Request(push.url, data=push.body.encode("utf-8"),
+                                     headers={"Content-Type": "text/plain; version=0.0.4"}, method="POST")
+    with urllib.request.urlopen(request, timeout=push.timeout) as response:
+        response.read(1024)
 
 
 def exposition(closed: Sequence[tuple[str, int]]) -> str:

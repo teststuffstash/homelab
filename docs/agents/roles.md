@@ -312,8 +312,11 @@ never harder posture on quiet ones.
   it, so the bots-only auto-close could never fire on a thread carrying any comment (13 of 24 open
   🚨 issues were held open by it). Evidence + the build:
   [`../spikes/responder-week-audit.md`](../spikes/responder-week-audit.md) §The 2026-09-16 pass;
-  capacity = Sensor rateLimit 6/min + subscription semaphore + FU-088 latch + a 12-triages/day
-  cap (unique-fp storms); breakers = one-issue-max, no kubectl mutations (one exception: starting a stack's fixed
+  capacity = Sensor rateLimit 6/min + subscription semaphore + the agent-gateway's admission
+  (every triage; a stack outside its set as `platform`; anything but a dispatch is a WAIT that Argo
+  retries — no other path) + a 12-sessions/day budget (`agents/responder-budget.sh`): a slot is taken
+  before the gateway is asked, kept when it admits and given back when it does not, so a wait costs
+  none of the day (#5328); breakers = one-issue-max, no kubectl mutations (one exception: starting a stack's fixed
   WorkflowTemplate the alert names, admitted by the start guard — [ADR-165](../adr.md)), no agent labels
   (inert, breaker #1), loop-smell → report-only stop.
   **Dispatch SPLIT from triage 2026-08-07 (FU-133 dispatch half):** the session's issue carries
