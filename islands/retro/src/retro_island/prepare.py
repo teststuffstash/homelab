@@ -69,8 +69,9 @@ def _size(bundle: dict) -> int:
 def prepare(series, now, store, *, sample, ledger, reports, revision, no_ledger=False, min_tasks=0) -> dict:
     win = window_of(series, now, store)
     storage_key = f"{series}/runs/{win['until'].replace('-', '').replace(':', '')}"
-    held = store.get(f"{storage_key}/bundle.json")
-    if held is not None:
+    missing = object()  # a held JSON `null` is a held value, not an absent key
+    held = store.get(f"{storage_key}/bundle.json", missing)
+    if held is not missing:
         return held
 
     checkpoint = store.get(f"{series}/checkpoint.json", {})
