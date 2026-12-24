@@ -182,33 +182,82 @@ Legend: every row is a read with `now` `2026-12-24T00:35:00Z` and `until` `2026-
 
 ## RETRO-ACTIVITY-SCORE
 
-`bundle --since --until --keep 40` slices the events inside the window, groups them per item and
-scores each item; the worst 40 by score (ties by key) go into the prompt, compacted to their last 8
-events, with all population counters computed before sampling and before PR→issue crediting.
+The activity sample of a window says which items hurt most in it. It is computed from the activity state ([RETRO-ACTIVITY-COLLECT](#retro-activity-collect)), the window's `since` and `until`, and `covered_at` — the `covered_at` of the series' checkpoint, or none on a first run; it reads nothing else. [`prepare`](pipeline.md#retro-bundle-frozen) freezes it into the bundle. A window whose `since` is not before its `until`, and a state whose `collected_until` is before the window's `until`, are refused: there is no sample (unverified for the window — expected to hold; no row: a window whose `since` is not before its `until`).
 
-| term | weight | counted when |
+**The window's events** are the state's events with `occurred_at` at or after `since` and before `until`. An event stands on the item `<its repo>#<its item>`, the item's key in the state's `items`. A reference is an event of kind `cross-referenced` or `referenced`; every other event is a direct event.
+
+**A task** is an item the state's `items` holds that has a direct event in the window or a standing stall above 0. Its counts are taken over its direct events in the window:
+
+- `failure_events`: a `check` whose `conclusion` is `failure` or `timed_out`; a `review` whose `state` is `CHANGES_REQUESTED`; a cancelled check classed `other`.
+- `infra_failure_events`: a cancelled check classed `infra`.
+- `superseded_cancellations`: a cancelled check classed `superseded`. It is not pain and adds nothing to the score but its direct event.
+- `agent_pain_events`: an event of kind `agent-block`, `agent-strike`, `agent-arbitrate` or `agent-park`; a `labeled` or `unlabeled` event whose label is `agent/error` or `agent/blocked` (unverified — expected to hold; the one row reads a `labeled` `agent/blocked`; no row: the four `agent-…` kinds, an `unlabeled` event, the label `agent/error`).
+- `round_count`: the larger of the number of `agent-dispatch` events and the number of `agent-stats` events.
+- `direct_event_count`: the number of direct events.
+
+**A cancelled check** (a `check` whose `conclusion` is `cancelled`) is classed, the first that holds: `superseded` when it has a `sha`, the item has a head and the two differ — the head being the record's `head_sha` or, on a record without one, the `sha` of the latest check event on the item before `until` that has a `sha`, anywhere in the state, and of two at the same time the later in the order of the state; `superseded` when its `output_summary` or `output_text` holds `higher priority` or `canceling since`, in any case of letters; `infra` when one of them holds `shutdown signal` or `lost communication`; else `other`. A cancelled check without a `sha`, and one on an item without a head, is classed by the texts alone (unverified — expected to hold; no row: a cancelled check without a `sha`, an item with no head, two latest checks at the same time, the texts `higher priority`, `canceling since` and `lost communication`).
+
+**The standing stall** of an item is the time inside the window in which it was open and nothing happened on it. Only a pull request, or an item with a label that starts with `agent/` or is `task/goal`, has one; any other item's is 0. The item is open from its record's `created_at`; each `closed` or `merged` event on it, anywhere in the state and in the order of `occurred_at`, ends the open span, and each `reopened` starts one; a span still open ends at `until`. Its last event is the latest `occurred_at` before `until` of a direct event on it anywhere in the state, the record's `created_at` when it has none. The stall is the number of seconds of its open spans that lie at or after `since`, at or after its last event, and before `until` (unverified — expected to hold; no row: a `closed`, `merged` or `reopened` event, the label `task/goal`, a task that has a stall and no direct event).
+
+**The score** of a task is the sum of these terms:
+
+| term | weight | counted |
 |---|---|---|
-| failure event | 1000 | a check `failure` / `timed_out`; a `CHANGES_REQUESTED` review; a cancelled check classified `other` |
-| infra failure | 500 | a cancelled check whose output says `shutdown signal` / `lost communication` |
-| agent pain | 1000 | an `agent-block` / `-strike` / `-arbitrate` / `-park` event; an `agent/error` or `agent/blocked` label added or removed |
-| extra round | 500 per round after the first | rounds = max(dispatch markers, stats markers) |
-| direct event | 10 | any non-reference event |
-| standing stall | 0.005 per second | open idle time after the last substantive event, only on `agent/*` / `task/goal` items and PRs |
+| failure | 1000 | per `failure_events` |
+| infra failure | 500 | per `infra_failure_events` |
+| agent pain | 1000 | per `agent_pain_events` |
+| extra round | 500 | per round of `round_count` after the first |
+| direct event | 10 | per `direct_event_count` |
+| standing stall | 0.005 | per second of the stall |
 
-A cancellation superseded by a newer SHA (the item's `head_sha`, else its newest check SHA) or by a
-"higher priority" request is not pain; it is counted as `superseded_cancellations`. A PR's failure
-events and direct events are credited to the issues it cross-references (PR → issue only; PR → PR
-never). ⚖ The weights are a ranking device, not a measurement: a week-blocked issue outranks a PR
-with a handful of real cancellations.
+⚖ The weights are a ranking device, not a measurement: an issue blocked for a week outranks a pull request with a handful of real cancellations (the option not taken: failures alone, which puts a week-long latch below one red check).
 
-**World: [fake-github](worlds/README.md)**.
+**Credit.** A pull request's failures count for the issues it references. A link runs from a pull request to an issue when a `cross-referenced` event, anywhere in the state, stands on the issue and its `payload.source.issue` names the pull request (`<repository.full_name>#<number>`, the event's own repo where the source names none), the state's `items` holding the source with `is_pr` true and the item the event stands on with `is_pr` false. Where the pull request and the issue of a link are both tasks, the issue's task gains the pull request's own `failure_events` and `direct_event_count`, and its score gains those at their weights; one link is credited once, however many events give it. A pull request is never credited another pull request's (unverified — expected to hold; no row: an issue that is no task of the window gets no credit, and a `referenced` event gives no link).
 
-| description | world | events | score_order? |
-|---|---|---|---|
-| ⚖ a blocked issue outranks a cancellation-only PR | fake-github | issue: `agent/blocked` + a week idle; PR: 3 `other` cancellations | issue first |
-| a superseded cancellation is not a failure | fake-github | cancelled check on an old SHA | `failure_events` 0, `superseded_cancellations` 1 |
-| ⚖ PR failures roll up to the linked issue | fake-github | PR with 2 failed checks cross-referencing the issue | issue `failure_events` 2 |
-| a PR → PR reference credits nothing | fake-github | PR referencing a sibling PR | sibling unchanged |
+**The sample** holds:
+
+- `version` `1`; `window` `{"since", "until"}`; `collected_until`, `repos` (`[]` when the state has none) and `scope_source` (`unknown` when it has none) from the state; `covered_at`, the state's `observed_at`.
+- `population`, the counts of the whole window, final before anything is cut: `event_count`, the window's events; `by_kind`, how many of each kind; `task_count`, the tasks; `failure_events`, `infra_failure_events`, `superseded_cancellations`, `agent_pain_events` and `standing_stall_seconds`, each the sum over all tasks before credit; `worker_stat_records`, the window's `agent-stats` events; `worker_cost_measured_records`, those of them with a `cost_usd`; `worker_cost_usd`, the sum of their `cost_usd`, `null` when none has one; `worker_duration_s`, the sum of their `duration_s`.
+- `tasks`, the 40 tasks with the highest score after credit, the highest first and equal scores in the order of `key` as text; `selected_task_count`, their number. A task is `{"key", "score", "failure_events", "infra_failure_events", "superseded_cancellations", "agent_pain_events", "round_count", "direct_event_count", "standing_stall_seconds", "event_count", "events", "context"}`: `event_count` is the number of the item's events in the window, references too; `events` the last 8 of them in the order of the state, each compacted; `context` the record's `title`, `url`, `state`, `is_pr`, `labels`, `created_at`, `closed_at` and `merged_at`, those it has.
+- `late_arrivals` and `late_arrival_count`: a late arrival is an event of the state with `occurred_at` before `since` and `observed_at` after `covered_at` (after `since` when there is no `covered_at`; unverified — expected to hold; no row: a sample with no `covered_at`). The count is all of them; the list is the first 20 in the order of the state, each compacted, with its `key` and its `observed_at`.
+- `sampling` `{"max_tasks": 40, "max_events_per_task": 8, "max_late_events": 20, "max_serialized_bytes": 60000, "full_evidence": "collector state artifact"}`.
+- `limitations`, these four sentences in this order: `GitHub activity only; worker sessions, token cost, deployments and legacy commit statuses are not collected.` · `Standing stall is idle open-time exposure, not a failure verdict.` · `Comment revisions use updated_at; dated agent-event markers supply stats where emitted. Stats mirrored on issue and PR may describe the same ride: records are not unique runs or full cost coverage.` · `Cancelled checks are classified: superseded (newer SHA or higher-priority request) → wasted-CI metric; infra (shutdown/lost-communication) → platform signal; other → counted as failure.`
+
+A compacted event is `{"at": <occurred_at>, "kind", "url"}` and, when it is not empty, `detail`: the payload's `name`, `state`, `conclusion` and `label` (of a label object its `name`), those that are set, joined by one space, then the payload's `body`, or its `title` when it has no body, with every run of white space as one space, cut to 160 characters. No row reads `detail`, `context`, `by_kind`, the three `worker_` sums, `sampling`, `limitations` or the list of late arrivals (unverified — expected to hold as written; the comparison's whole-sample compare reaches them).
+
+⚖ Equal scores are ordered by `key` as text, so `o/r#10` stands before `o/r#9` (the option not taken: by repo and then by number, which reorders the tasks at the edge of the 40 against every bundle already frozen).
+
+⚖ The sample is not cut by size, and holds no `bundle_id` and no `source_revision`: the 60 000-byte budget and those two fields are [RETRO-BUNDLE-FROZEN](pipeline.md#retro-bundle-frozen)'s, which cuts `tasks` from the end (the option not taken: the sample also drops tasks above 59 000 bytes and hashes itself, which makes two parts cut one list and write one field).
+
+⚖ **World:** none — every input is a cell of the row or a constant its legend names (the options not taken: the state a pass collects from the world `github-activity`, which holds one failed check and no agent label, so most terms would have no row; the live state, 19.9 MB on 2026-12-23, which cannot be committed whole).
+
+#### How is a task scored?
+
+| description | world | items | events | tasks? | counts? |
+|---|---|---|---|---|---|
+| every direct event counts | — | `I1` | `commented@I1 Ta`, `commented@I1 Ta` | `I1`: 2 direct × 10 = 20 | — |
+| a failed check, a timed-out check and a review that asks for changes are failures | — | `P1` | `check:failure@P1 Ta`, `check:timed_out@P1 Ta`, `review:CHANGES_REQUESTED@P1 Ta` | `P1`: 3 failure × 1000 + 3 direct × 10 + 3600 s × 0.005 = 3048 | `P1`: `failure_events` 3 |
+| ⚖ a blocked issue outranks a cancellation-only PR | — | `I1` labelled `agent/blocked`; `P2` | `labeled:agent/blocked@I1 W0`, `check:cancelled@P2 Ta`, `check:cancelled@P2 Ta`, `check:cancelled@P2 Ta` | `I1`: 1 agent pain × 1000 + 1 direct × 10 + 604800 s × 0.005 = 4034; `P2`: 3 failure × 1000 + 3 direct × 10 + 3600 s × 0.005 = 3048 | `I1`: `agent_pain_events` 1; `P2`: `failure_events` 3 |
+| a cancellation on a commit that is not the head is superseded, not a failure | — | `P1` head `b` | `check:cancelled@P1 Ta` | `P1`: 1 direct × 10 + 3600 s × 0.005 = 28 | `P1`: `superseded_cancellations` 1 |
+| on a record without a head the latest check's commit is the head | — | `P1` | `check:cancelled@P1 Tb`, `check:success/b@P1 Ta` | `P1`: 2 direct × 10 + 3600 s × 0.005 = 38 | `P1`: `superseded_cancellations` 1 |
+| a cancellation the runner's shutdown caused is an infra failure | — | `P1` | `check:cancelled/shutdown@P1 Ta` | `P1`: 1 infra failure × 500 + 1 direct × 10 + 3600 s × 0.005 = 528 | `P1`: `infra_failure_events` 1 |
+| every round after the first counts | — | `I1` | `agent-dispatch@I1 Ta`, `agent-dispatch@I1 Ta`, `agent-dispatch@I1 Ta`, `agent-stats@I1 Ta` | `I1`: 2 extra rounds × 500 + 4 direct × 10 = 1040 | `I1`: `round_count` 3 |
+| ⚖ PR failures roll up to the linked issue | — | `I1`; `P2` | `commented@I1 Ta`, `cross-referenced@I1←P2 Ta`, `check:failure@P2 Ta`, `check:failure@P2 Ta` | `P2`: 2 failure × 1000 + 2 direct × 10 + 3600 s × 0.005 = 2038; `I1`: 1 direct × 10 + credit (2 failure × 1000 + 2 direct × 10) = 2030 | `P2`: `failure_events` 2; `I1`: `failure_events` 2, `direct_event_count` 3; population: `failure_events` 2 |
+| a PR → PR reference credits nothing | — | `P1`; `P2` | `commented@P1 Ta`, `cross-referenced@P1←P2 Ta`, `check:failure@P2 Ta` | `P2`: 1 failure × 1000 + 1 direct × 10 + 3600 s × 0.005 = 1028; `P1`: 1 direct × 10 + 3600 s × 0.005 = 28 | `P2`: `failure_events` 1 |
+| an item with a reference alone is no task | — | `I1`; `I2` | `cross-referenced@I1←I2 Ta` | — | population: `event_count` 1, `task_count` 0 |
+
+Legend: every row is the sample of the window `since` `2026-09-21T00:00:00Z` (`W0`), `until` `2026-09-28T00:00:00Z`, with `covered_at` `2026-09-21T05:00:00Z`, over the state `{"version": 1, "events": <events>, "items": <items>, "collected_until": "2026-09-28T00:30:00Z", "observed_at": "2026-09-28T00:30:00Z", "repos": ["o/r"], "scope_source": "explicit repo scope"}`. `items` = the records the state's `items` holds: `I<n>` is an issue and `P<n>` a pull request, under the key `o/r#<n>`, each `{"repo": "o/r", "item": <n>, "title": "t", "url": "https://github.com/o/r/issues/<n>", "state": "open", "created_at": "2026-09-01T00:00:00Z", "labels": [], "is_pr": <false for I, true for P>}`; `labelled agent/blocked` = the same with `"labels": ["agent/blocked"]`; `head b` = the same with `"head_sha"` forty times the letter `b`. `events` = the state's `events`, in the order the cell gives them: `<kind>@<item> <time>` is `{"id": "o/r:<n>:<kind>:<the event's place in the cell, from 1>", "occurred_at": <time>, "observed_at": "2026-09-28T00:30:00Z", "repo": "o/r", "item": <n>, "kind": <kind>, "url": "https://github.com/o/r/issues/<n>", "payload": <payload>}`, where `Ta` = `2026-09-27T23:00:00Z`, `Tb` = `2026-09-27T22:00:00Z` and `W0` = `2026-09-21T00:00:00Z`. The payloads: `commented` `{"body": "b"}`; `agent-dispatch` and `agent-stats` `{}`; `check:<conclusion>` is the kind `check` with `{"name": "ci", "conclusion": <conclusion>, "sha": <forty times the letter a>}`, `check:success/b` the same with forty times the letter `b` as `sha`, and `check:cancelled/shutdown` a cancelled one with `"output_summary": "The runner has received a shutdown signal."` and `"output_text": ""` added; `review:CHANGES_REQUESTED` is the kind `review` with `{"state": "CHANGES_REQUESTED", "body": ""}`; `labeled:agent/blocked` is the kind `labeled` with `{"label": {"name": "agent/blocked"}}`; `cross-referenced@I1←P2` is the kind `cross-referenced` on the first item with `{"source": {"type": "issue", "issue": {"number": <the number of the second>, "repository": {"full_name": "o/r"}}}}`. `tasks?` = the sample's `tasks`, in order, each with its `score` as the sum of its terms; a stall term is the task's `standing_stall_seconds` × 0.005, and a task without one has a stall of 0; `—` = no task. `counts?` = the counts the row reads: of a task those named, every one of `failure_events`, `infra_failure_events`, `superseded_cancellations` and `agent_pain_events` the cell does not name being 0; `population:` = fields of the sample's `population`; `—` = the row reads none.
+
+#### What does the sample keep?
+
+| description | world | items | events | collected_until | outcome? | task_count? | selected? | left_out? | carried? | late? |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ⚖ the worst 40 are kept, equal scores by key as text | — | `I1` … `I41` | one `commented@I<n> Ta` for each | `2026-09-28T00:30:00Z` | sampled | 41 | 40 | `o/r#9` | — | 0 |
+| a task carries its last 8 events | — | `I1` | nine `commented@I1`, at `2026-09-27T23:00:00Z`, `23:01:00Z` … `23:08:00Z` | `2026-09-28T00:30:00Z` | sampled | 1 | 1 | — | 8 of 9, the one at `2026-09-27T23:00:00Z` left out | 0 |
+| an event before the window that was observed after `covered_at` is a late arrival | — | `I1` | `commented@I1` at `2026-09-20T12:00:00Z`, observed `2026-09-22T00:00:00Z` | `2026-09-28T00:30:00Z` | sampled | 0 | 0 | — | — | 1 |
+| a state collected short of the window's end is refused | — | `I1` | `commented@I1 Ta` | `2026-09-27T23:30:00Z` | refused | — | — | — | — | — |
+
+Legend: the window, `covered_at`, the state, the records and the events are those of the legend above, with the row's `collected_until` as the state's `collected_until`; `I1` … `I41` = the 41 issues `I1` to `I41`; `observed <time>` = that time as the event's `observed_at`. `outcome?`: `sampled` = there is a sample; `refused` = the state is refused and there is none, every other expected cell `—`. `task_count?` = `population.task_count`. `selected?` = `selected_task_count`, which is the number of `tasks`. `left_out?` = the key of the task `tasks` does not hold; `—` = it holds every task. `carried?` = of the first task, the number of its `events` of its `event_count`, and which event its `events` do not hold; `—` = the row does not read it. `late?` = `late_arrival_count`.
 
 ## RETRO-ACTIVITY-PRUNE
 
