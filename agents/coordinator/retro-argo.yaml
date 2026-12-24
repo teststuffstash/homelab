@@ -85,6 +85,10 @@ spec:
       # repo's `.agents/<series>.md`, pointed at by docs/agents/retros/SERIES-BRIEF.md — and its
       # own guard (guardExpr below).
       - { name: series, value: "" }
+      # RETRO_ISLAND_FALLBACK for ONE submitted run: "1" = the old script. Empty = the default line of
+      # islands/retro/bin/member.sh, the switch for every run (islands/retro/specs/switch-over.md).
+      # A re-fired week needs "1" here: its harvest may read the checkout of the open report PR.
+      - { name: fallback, value: "" }
       # Where the harvest files the report PR (oracle-fleet#1043): the default is the loop retro's
       # home. A NAMED series files in its stack repo, where the stack reads it — the harvest keeps
       # its homelab clone for the scripts and clones reportRepo for the branch, push and PR (its
@@ -284,6 +288,7 @@ spec:
             # <<<REPLAY:retro-quiet-guard<<<
         env: &tsenv
           - { name: HOME, value: "/home/node" }
+          - { name: RETRO_ISLAND_FALLBACK, value: "{{workflow.parameters.fallback}}" }
           # optional like its siblings: an absent mirror degrades (anonymous clone, unset env),
           # never a new CreateContainerConfigError for guard/retro-cell/harvest.
           - name: GH_TOKEN
@@ -627,7 +632,7 @@ spec:
             for report in "$REPORT_DIR"/"${DATE}-${SERIES}-${RUN}-"*.md; do
               REPORT_ARGS+=(--report "$(basename "$report")=$report")
             done
-            python3 "$HL/agents/retro_pipeline.py" publish --series "$SERIES" --bundle /work/bundle.json \
+            bash "$HL/islands/retro/bin/pipeline.sh" publish --series "$SERIES" --bundle /work/bundle.json \
               --pr "$REPORT_PR" "${REPORT_ARGS[@]}"
             # The publication checkpoint is independent of whether the human has merged the PR.
             # ADR-103 rule-3 belt (FU-058, 2026-08-10): a report that LANDED is the only success

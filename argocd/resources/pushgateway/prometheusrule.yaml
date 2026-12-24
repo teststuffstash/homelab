@@ -267,7 +267,7 @@ spec:
         # islands/retro/bin/member.sh pushes retro_island_member_erred{impl,member,series} and the last exit
         # code / run timestamp after every run of islands/retro/bin/pipeline.sh. Both alerts name the series
         # `platform`, the only one with a daily reconcile. Erred: one erred run of the island's member holds
-        # it until the next day's run (the old script never fires it). Stale: the daily reconcile has not
+        # it until its next good run, a day for reconcile, a week for publish (the old script never fires it). Stale: the daily reconcile has not
         # reported in two days, whichever implementation ran; silent until the first run has reported.
         # Fixture: retro-island-member.promtool-test.
         - alert: RetroIslandMemberErred
@@ -279,7 +279,7 @@ spec:
             triage: dig
           annotations:
             summary: "The retro island's {{ $labels.member }} run for series {{ $labels.series }} exited with an error"
-            description: "SYMPTOM ONLY — the last run of the retro island's {{ $labels.member }} for series {{ $labels.series }} exited with anything but 0, so the finding state it keeps is a day older than it should be. The run's log is the `retro-findings-reconcile` workflow in ns agent-coordinator (kubectl -n agent-coordinator logs on its latest pod); the exit code is retro_island_member_last_exit_code with the same labels. The alert holds until the next daily run reports a good one. To run the old script instead: set RETRO_ISLAND_FALLBACK_DEFAULT=1 in islands/retro/bin/member.sh by pull request. Contract: islands/retro/specs/switch-over.md."
+            description: "SYMPTOM ONLY — the last run of the retro island's {{ $labels.member }} for series {{ $labels.series }} exited with anything but 0, so the state it keeps is one run older than it should be. The run's log, in ns agent-coordinator: for `reconcile` the latest pod of the `retro-findings-reconcile` workflow, for `publish` the harvest pod of the latest `retro-session` run (weekly; the week is folded into the next window); the exit code is retro_island_member_last_exit_code with the same labels. The alert holds until the member's next good run: a day for `reconcile`, a week for `publish`. To run the old script instead: set RETRO_ISLAND_FALLBACK_DEFAULT=1 in islands/retro/bin/member.sh by pull request. Contract: islands/retro/specs/switch-over.md."
         - alert: RetroReconcileStale
           expr: time() - max by (series) (max_over_time(retro_island_member_last_run_timestamp_seconds{member="reconcile",series="platform"}[8d])) > 2 * 86400
           for: 6h

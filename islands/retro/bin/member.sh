@@ -10,7 +10,7 @@ RETRO_ISLAND_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RETRO_ISLAND_ROOT="$(cd "$RETRO_ISLAND_BIN/../../.." && pwd)"
 
 # The actions the island has a member for; the others always start the old script.
-retro_island_has_member() { case "$1" in reconcile | accept) return 0 ;; *) return 1 ;; esac; }
+retro_island_has_member() { case "$1" in publish | reconcile | accept) return 0 ;; *) return 1 ;; esac; }
 
 # Which implementation an action starts, `new` or `old` (RETRO-SWITCH-SELECT): unset or empty takes the
 # default line; 0 is the island's member, any other value the old script.

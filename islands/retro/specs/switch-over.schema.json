@@ -34,7 +34,7 @@
       }
     },
     "flag": {
-      "description": "RETRO_ISLAND_FALLBACK: 0 = the island's member; unset or empty = RETRO_ISLAND_FALLBACK_DEFAULT of bin/member.sh (0); any other value = the old script. Only reconcile and accept have a member.",
+      "description": "RETRO_ISLAND_FALLBACK: 0 = the island's member; unset or empty = RETRO_ISLAND_FALLBACK_DEFAULT of bin/member.sh (0); any other value = the old script. Only publish, reconcile and accept have a member.",
       "type": "object",
       "properties": {
         "variable": { "const": "RETRO_ISLAND_FALLBACK" },
