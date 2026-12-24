@@ -733,8 +733,9 @@ class Store:
     def _insert_session(self, fields: dict) -> None:
         cols = [c for c in _SESSION_COLS if c in fields]
         self._x(f"INSERT INTO sessions ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})", [fields[c] for c in cols])
-        # GW-SESSIONS-ENV §A role's effort level: a table of its own, never a `sessions` column — a running release
-        # reads that table's rows whole into Session and fails on a column it does not know.
+        # GW-SESSIONS-ENV §A role's effort level: a table of its own, never a `sessions` column — a release from
+        # before GW-STORE §A column the release does not know reads that table's rows whole into Session and fails
+        # on a column it does not know.
         if fields.get("effort") is not None:
             self._x("INSERT INTO session_efforts (session_id, effort) VALUES (?,?)", (fields["id"], fields["effort"]))
 
