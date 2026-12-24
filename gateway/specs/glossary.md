@@ -459,3 +459,7 @@ parser reads the answer, replaced by the next good one, served read-only at `GET
 ## git broker
 
 The process that answers a loop pod or a ride with the GitHub token of its own namespace ([GW-GIT-BROKER](endpoints/git-broker.md#gw-git-broker)). It runs from the gateway's image as a Deployment of its own (ADR-139 step 1) and shares none of the gateway's credentials, store or policy.
+
+## effort level
+
+How much a model reasons before it answers, as Claude Code names it: `low`, `medium`, `high`, `xhigh` or `max`. The [policy](#policy) may give a role one, and its Claude Code sessions run at it ([GW-SESSIONS-ENV](endpoints/sessions.md#a-roles-effort-level)). Not the [tier](#tier), which picks the model.
