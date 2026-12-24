@@ -338,7 +338,8 @@ instances directly. `store` = the backend a row's store runs on — `sqlite` = a
 `postgres` = a fresh, empty Postgres database (Postgres 18) on the throwaway server, which listens on a unix socket and on 127.0.0.1; a row's store connects over the unix socket unless its table says TCP.
 
 Every table of the contract below starts from an empty store, with the clock fixed by the row, and
-reads one store instance. A **session** in these tables is an opencode session of stack `st`, task
+reads one store instance; [§A column the release does not know](#a-column-the-release-does-not-know) says what
+else touches its store. A **session** in these tables is an opencode session of stack `st`, task
 `t`, round 0, attempt 1, model `m`, created at 1000 and expiring at 2000; it is **active** at a time
 when it is not released and has not expired. Each table has one row per backend: the contract is
 that both rows read the same. The tables from [§A lost connection](#a-lost-connection) on read the
@@ -481,6 +482,41 @@ again with none.
 |---|---|---|---|---|---|---|---|
 | the shared-state operations on a file store | `sqlite` | `r:m:p1, r:m:p2` | `cooled r:m:p1 1500` | `5h 0.5 2000 100` | `true, false, false, true · stored 20` | `none, v1, v1, v1` | `2, none` |
 | the same shared-state operations on a shared database read the same | `postgres` | `r:m:p1, r:m:p2` | `cooled r:m:p1 1500` | `5h 0.5 2000 100` | `true, false, false, true · stored 20` | `none, v1, v1, v1` | `2, none` |
+
+#### A column the release does not know
+
+A newer release adds the columns it needs when it opens the store ([GW-HEALTH](#gw-health): additive only). On Postgres it does so while the release before it still serves from the same database, since a roll starts the new pod before the old ones stop; after a rollback the older release opens a store that already has those columns. So every store call answers the same when a table holds a column its release does not know: no call fails because the column is there, and every column the release knows reads as it did (unverified beyond the rows below — no row drives a store call outside the contract operations above, runs the captures or the shared-state operations on a widened table, or widens a table other than the seven below; expected to hold). This holds for a store that opens on the wider table, and for one that is open when the column is added. On Postgres it also holds for a statement the store's connection has already prepared. The client prepares a statement on the server at its first run after 5 runs on a connection (psycopg's default prepare threshold), and a prepared statement whose result columns change with its table fails from then on, for as long as the connection lives, with `cached plan must not change result type`. In the roll of 2026-12-24, 00:01Z, a pod of the older release answered two session lookups with that error.
+
+⚖ Not taken: a release that refuses to open, or to serve, a store whose schema it does not know. Every release that adds a column would then stop the pods of the release before it, and no rollback could start.
+
+⚖ The rows below pin the answer, not the means: a store whose connection never prepares a statement meets the Postgres `under the open store` rows like any other store that reads the same. So the number of runs before the column is added follows the prepare threshold of the row's store, and is no fixed count. Not taken: 6 runs whatever the connection — a release that raised its threshold would pass those rows with nothing prepared and still fail in a roll.
+
+The added column is nullable and has no default. A column that a release needs and its store lacks is the migration's ([GW-HEALTH §An older schema is migrated on open](#an-older-schema-is-migrated-on-open)).
+
+Each row takes one table and one contract operation from the sections above, and a second connection adds the column `zz_unknown TEXT` to that table. Legend: `table` = the table that gains the column; `operation` = the operation the row's store runs, named by its section; `added` = when the column is added. `before the open` = another store has created the tables and closed, the column is added, then the row's store opens and runs the operation: what a rolled-back release finds. `under the open store` = the row's store runs the operation and every table is emptied again with its row ids restarting, as many times as the client needs to prepare every statement of the operation on the store's connection: one run more than that connection's prepare threshold — 6 runs at the client's default of 5 — and 1 run on SQLite, where nothing is prepared on a server, or on a Postgres connection that never prepares. Then the column is added, and the same store runs the operation once more on the same connection: what the older release meets during a roll. `reads?` = `as its table` when every expected column of the operation, read from the run after the column was added, is what the operation's own table says for the row's backend.
+
+| description | store | table | operation | added | reads? |
+|---|---|---|---|---|---|
+| a rolled-back release reads its sessions from a file store | `sqlite` | `sessions` | a session's life | before the open | as its table |
+| a rolled-back release reads its sessions from a shared database | `postgres` | `sessions` | a session's life | before the open | as its table |
+| a rolled-back release reads a session's ledger from a file store | `sqlite` | `sessions` | the request ledger | before the open | as its table |
+| a rolled-back release reads a session's ledger from a shared database | `postgres` | `sessions` | the request ledger | before the open | as its table |
+| a session column added under an open file store changes no read of a session's life | `sqlite` | `sessions` | a session's life | under the open store | as its table |
+| a session column added during a roll does not fail the prepared reads ⚖ | `postgres` | `sessions` | a session's life | under the open store | as its table |
+| a session column added under an open file store changes no read of a session's ledger | `sqlite` | `sessions` | the request ledger | under the open store | as its table |
+| a session column added during a roll does not fail the prepared read of a session's ledger | `postgres` | `sessions` | the request ledger | under the open store | as its table |
+| a request column added under an open file store changes no read | `sqlite` | `requests` | the request ledger | under the open store | as its table |
+| a request column added during a roll does not fail the prepared reads | `postgres` | `requests` | the request ledger | under the open store | as its table |
+| an outcome column added under an open file store changes no read | `sqlite` | `outcomes` | outcomes and strikes | under the open store | as its table |
+| an outcome column added during a roll does not fail the prepared reads | `postgres` | `outcomes` | outcomes and strikes | under the open store | as its table |
+| a strike column added under an open file store changes no read | `sqlite` | `strikes` | outcomes and strikes | under the open store | as its table |
+| a strike column added during a roll does not fail the prepared reads | `postgres` | `strikes` | outcomes and strikes | under the open store | as its table |
+| an OpenRouter cell column added under an open file store changes no read | `sqlite` | `provider_cells` | cells and the canary meter | under the open store | as its table |
+| an OpenRouter cell column added during a roll does not fail the prepared reads | `postgres` | `provider_cells` | cells and the canary meter | under the open store | as its table |
+| a codex cell column added under an open file store changes no read | `sqlite` | `codex_cells` | cells and the canary meter | under the open store | as its table |
+| a codex cell column added during a roll does not fail the prepared reads | `postgres` | `codex_cells` | cells and the canary meter | under the open store | as its table |
+| a wire record column added under an open file store changes no read | `sqlite` | `wire_records` | upserts | under the open store | as its table |
+| a wire record column added during a roll does not fail the prepared reads | `postgres` | `wire_records` | upserts | under the open store | as its table |
 
 #### One cap across processes
 
