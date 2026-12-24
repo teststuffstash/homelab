@@ -7,8 +7,10 @@ the doorbell's collapse; a unit ring runs the fast path first (a `spawn` line go
 line ends it, a `fast-path-fallthrough` line or a failed fast path goes on to the full run). Then, for each repository of the stack's claim in order, the
 dead-ride record, the default branch, the facts, the pass and the launch; then, for each repository of the claim in order, the two fleet stages
 (`python -m scan_island.scan.fleet.strike <owner/repo>`, then `...unlatch <owner/repo>`; a stage that exits other than 0 is one warning and stops
-nothing); then the old script in report mode, once. A stack whose claim does not enable the coordinator runs the collapse and the reconcile leg
-only. The run exits with the first code other than 0 it met: a stopped repository's, a launch's, a fleet stage's, else the reconcile leg's.
+nothing); then the pod stage (`python -m scan_island.scan.pods <LOOP_NS> <name> …`), once, with every repository of the claim in its order (one
+warning when it exits other than 0); then the old script in report mode, once. A stack whose claim does not enable the coordinator runs the
+collapse and the reconcile leg only. The run exits with the first code other than 0 it met: a stopped repository's, a launch's, a fleet stage's,
+the pod stage's, else the reconcile leg's.
 
 The processes it starts are named by `SCAN_ISLAND_OLD_SCAN` (default `bash <checkout>/agents/coordinator-scan.sh`) and
 `SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`), each split as a shell word list; the stack's claim is read with
@@ -172,6 +174,14 @@ class Run:
                     code = code or rc
         return code
 
+    def pods(self) -> int:
+        """The pod stage (SCAN-LANE-WALK): the finished ride and session pods of the claim's repositories."""
+        sys.stdout.flush()
+        rc = subprocess.run([*py("scan_island.scan.pods"), self.loop_ns, *self.stack.repos], check=False).returncode
+        if rc:
+            warn(f"the pod stage exited {rc}")
+        return rc
+
     def full(self) -> int:
         code = 0
         with tempfile.TemporaryDirectory(prefix="scan-stack-") as d:
@@ -204,8 +214,9 @@ def main(argv: list[str] | None = None) -> int:
     run.collapse(unit)
     code = run.full()
     fleet = run.fleet()
+    pods = run.pods()
     leg = run.reconcile()
-    return code or fleet or leg
+    return code or fleet or pods or leg
 
 
 if __name__ == "__main__":
