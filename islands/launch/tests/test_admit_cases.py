@@ -93,8 +93,13 @@ def _expected_rc(row: Row) -> int:
     return int(row["rc?"].split()[0])
 
 
+def _exact_body(body: dict) -> dict:
+    return {**body, "model": "claude/opus", "env": {**body["env"], "ANTHROPIC_MODEL": "claude-opus-5-6"}}
+
+
 def _helper(row: Row, tmp_path):
-    adm, result, gw, env_file = _run(row, tmp_path, row["args"])
+    body = _exact_body(copy.deepcopy(load_world(row["world"]).get("body"))) if row.id == "unbound-exact-model" else None
+    adm, result, gw, env_file = _run(row, tmp_path, row["args"], body=body)
     with allure.step(f"then rc {row['rc?']}"):
         assert result.rc == _expected_rc(row)
     out = result.outputs
@@ -116,6 +121,8 @@ def _helper(row: Row, tmp_path):
         assert env_file.read_text() == "".join(f"{k}={v}\n" for k, v in world_env.items())
         token = load_world("gw-dispatch-unbound").get("body", "session", "token")
         assert all(token not in v for v in out.values()) and not any("GW_PULL" in k for k in out)
+    elif rid == "unbound-exact-model":
+        assert out["GW_MODEL"] == "claude/opus" and out["GW_WIRE_MODEL"] == "claude-opus-5-6"
     elif rid == "defer":
         assert out["GW_DEFER_REASON"] == load_world("gw-defer").get("body", "reason") == "rail-capacity"
         assert out["GW_RETRY_AFTER"] == "120"

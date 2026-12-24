@@ -121,7 +121,7 @@ def _strike(case: Case) -> Result:
     prom.samples = [("openrouter", c["model"], c["provider"], c["until"]) for c in router.get("pair_cooldowns", [])]
     extra = {"STUB_GH_GRAPHQL": env["STUB_GH_GRAPHQL"]} if "STUB_GH_GRAPHQL" in env else {}
     try:
-        out = run_component(FAMILY / "worlds" / row.world, STRIKE, [SLUG, "--open-issues", "{world}/gh/issue-list-openall.json", "--now", str(NOW)],
+        out = run_component(FAMILY / "worlds" / row.world, STRIKE, [SLUG, "--now", str(NOW)],
                             env={"PROMETHEUS_URL": prom.url, **extra}, create=False)
     finally:
         prom.close()
@@ -137,10 +137,7 @@ def _release(case: Case) -> Result:
         return Result(case, None, None, "the old member's stream is not its expected/actions.txt")
     old = release_decision([ln for ln in stream.decode().splitlines() if ln.startswith("CALL gh")])
     world = d / "world"
-    args = [SLUG, "--prs", "{world}/gh/pr-list-openall.json"] if (world / "gh" / "pr-list-openall.json").exists() else [SLUG, "--prs-unreadable"]
-    if (world / "gh" / "issue-list-openall.json").exists():
-        args += ["--open-issues", "{world}/gh/issue-list-openall.json"]
-    out = run_component(world, UNLATCH, args, create=False)
+    out = run_component(world, UNLATCH, [SLUG], create=False)
     if out.rc != 0:
         return Result(case, old, None, f"the component exited {out.rc}: {out.stderr.strip()[:200]}")
     return Result(case, old, release_decision(out.writes))

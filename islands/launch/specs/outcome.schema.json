@@ -87,7 +87,7 @@
           "type": "object",
           "properties": {
             "when": {
-              "const": "counted strike ∧ tasked ∧ pod Succeeded, Failed or gone ∧ salvage none ∧ attempt ≤ AGENT_GATEWAY_AUTO_ATTEMPTS"
+              "const": "(counted strike ∨ (rail anthropic ∧ class sent ≠ clean ∧ outcome request succeeded ∧ strike null)) ∧ tasked ∧ pod Succeeded, Failed or gone ∧ salvage none ∧ attempt ≤ AGENT_GATEWAY_AUTO_ATTEMPTS"
             },
             "auto_attempts_default": {
               "const": 2

@@ -1,7 +1,7 @@
 """SCAN-CLAUSE-FLEET, the release side (specs/scan-decision.md): `#### When does a fleet latch release?`, one case per row.
 
 The row's world is the replay fixture of that name (`agents/replay/fixtures/fleet-fault-unlatch-*/world`, read-only; tests/fleet.py copies it).
-The pass's open lists are the world's `pr-list-openall.json` and `issue-list-openall.json`; a world with no PR list is the unreadable list.
+The pass's open lists are the world's `pr-list-openall.json` and `issue-list-openall.json`; a world with no PR list answers that read as failing, one with no issue list as empty (tests/fleet.py).
 """
 
 from __future__ import annotations
@@ -24,10 +24,7 @@ MODULE = "scan_island.scan.fleet.unlatch"
 
 def run_world(name: str, extra_env: dict[str, str] | None = None):
     world = FIXTURES / name / "world"
-    args = [SLUG, "--prs", "{world}/gh/pr-list-openall.json"] if (world / "gh" / "pr-list-openall.json").exists() else [SLUG, "--prs-unreadable"]
-    if (world / "gh" / "issue-list-openall.json").exists():
-        args += ["--open-issues", "{world}/gh/issue-list-openall.json"]
-    return world, run_component(world, MODULE, args, env=extra_env, create=False)
+    return world, run_component(world, MODULE, [SLUG], env=extra_env, create=False)
 
 
 def latched(world) -> tuple[str, int]:
