@@ -1469,7 +1469,7 @@ A prober with `harness: codex`, on fresh headroom.
 
 Legend: `present?` = the env's keys, in order; `absent?` = names and prefixes (`X_*`) no key matches.
 
-The env's keys are written in this order: claude `ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL`; goose `OPENAI_BASE_URL, OPENAI_API_KEY, GOOSE_PROVIDER, GOOSE_MODEL`; codex `OPENAI_BASE_URL, OPENAI_API_KEY, CODEX_MODEL`.
+The env's keys are written in this order: claude `ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL`, then `CLAUDE_CODE_EFFORT_LEVEL` when the session has an effort level ([§A role's effort level](#a-roles-effort-level)), which no session of this table has; goose `OPENAI_BASE_URL, OPENAI_API_KEY, GOOSE_PROVIDER, GOOSE_MODEL`; codex `OPENAI_BASE_URL, OPENAI_API_KEY, CODEX_MODEL`.
 
 | description | world | harness | present? | absent? |
 |---|---|---|---|---|
@@ -1482,12 +1482,75 @@ The env's keys are written in this order: claude `ANTHROPIC_BASE_URL, ANTHROPIC_
 | codex's env is exactly three vars ⚖ | policy-codex | codex | OPENAI_BASE_URL, OPENAI_API_KEY, CODEX_MODEL | ANTHROPIC_*, OPENROUTER_* |
 
 No env value is a real key: every value (each leaf of opencode's config included) is the session
-token, a URL, a model name or a provider / package name — never a value the [GW-REDACT](#gw-redact)
+token, a URL, a model name, an effort level or a provider / package name — never a value the [GW-REDACT](#gw-redact)
 patterns would catch. Legend: `credential_shaped_values?` = how many values are not one of those.
 
 | description | world | harnesses | credential_shaped_values? |
 |---|---|---|---|
 | no env value is a real key | policy-default | claude, claude on Go, opencode, goose | 0 |
+
+#### A role's effort level
+
+A role may name the [effort level](../glossary.md#effort-level) its Claude Code sessions run at: **`roles.<role>.effort`**, one of `low`, `medium`, `high`, `xhigh`, `max`. It is optional. A session whose role has one and whose harness is `claude` gets one var more in its env, `CLAUDE_CODE_EFFORT_LEVEL`, with that level, after `ANTHROPIC_MODEL`. When the role has none, or a JSON `null`, no var is sent and Claude Code runs at its own default, which differs by its version and by model. The var wins over the `--effort` argument (run on Claude Code 2.1.358, 2026-12-24), and by Claude Code's documentation (read the same day, not run) over the effort a subagent or a skill names for itself, so a role's level is the level of its subagents too. Whether the vendor accepts each level on each model a role can be given is unverified; it is read before a level is set. The deployed policy names no level on any role.
+
+⚖ The level belongs to the role (the operator, 2026-12-21, homelab#2977: "reasoning effort per role"). Not taken: a level per tier, which several roles share; a level per model, which would give a review and a routine tick on one model the same effort.
+
+⚖ Any other value refuses the load, naming `roles.<role>.effort`. Not taken: handing it on. Claude Code runs at its default on a value it does not know and says nothing (2.1.347 and 2.1.358, run 2026-12-24), so a misspelt level would look like one that is set. `auto` is refused as well: with it those two versions send no effort at all, which is neither a level nor their default.
+
+⚖ The harness decides, not the rail: a `claude` session on the Go rail gets the level too. Not taken: the anthropic rail alone. Claude Code sends an effort when it is given none, for a model that is not Claude's too (2.1.358, run 2026-12-24), so leaving the var out would not leave the effort out (whether a Go model acts on it is unverified).
+
+⚖ The other harnesses get nothing, and the role's level does not reach their sessions: the env has no var that `codex` reads an effort from. The reviewer's and the coordinator's launchers pass codex `model_reasoning_effort` themselves, the worker's passes none; for `opencode` and `goose` no knob is established (homelab#1237). Not taken: a var that a wrapper would have to translate, which needs a launcher change.
+
+⚖ A session keeps the level it was admitted with. A bound session's `env_keys` is answered at the admission and its env at the pull, and a policy may change between the two. Not taken: reading the policy again at the pull. While a policy change rolls, one replica has the new policy and the other the old one, and a pod told to expect a var that the pull then lacks does not start its harness.
+
+⚖ The level is kept in a table of its own, keyed by the session's id, with no foreign key: `gateway/src/agent_gateway/migrate.py` copies the tables in the order of their names, so a level could land before its session. Not taken: a column on `sessions`. A release that is already running reads that table's rows whole and fails on a column it does not know, so every session request it serves would fail while the new release rolls out, and all of them after a rollback (unverified: no row). What a rollback still costs: a bound session admitted with a level whose pod has not pulled yet is answered without it, and that pod does not start its harness.
+
+What a session ran at is read from Claude Code's own telemetry: the label `effort` of `claude_code_token_usage_tokens_total`, beside `role`, `stack` and `model` (read live 2026-12-24 with `low`, `medium` and `high`; no row reads it).
+
+Legend: `role_effort` = the `roles.<role>.effort` the row adds to its world's policy for the row's role (`—` = none). `role`, `harness` and `rail` = the body's; `(policy)` = the body names no rail, and the walk takes the role's first (reviewer anthropic, worker opencode). `env_keys?` = the keys of the dispatch's `env`, in order. `effort?` = the value of `CLAUDE_CODE_EFFORT_LEVEL` in it (`—` = the env has no such key). No body here carries a `bind`.
+
+| description | world | role | role_effort | harness | rail | env_keys? | effort? |
+|---|---|---|---|---|---|---|---|
+| no level: claude's three vars and no more | policy-default | reviewer | — | claude | (policy) | ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL | — |
+| a role's level is claude's fourth var ⚖ | policy-default | reviewer | low | claude | (policy) | ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, CLAUDE_CODE_EFFORT_LEVEL | low |
+| claude on the Go rail gets the level too ⚖ | policy-default | reviewer | low | claude | opencode | ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, CLAUDE_CODE_EFFORT_LEVEL | low |
+| a role's level does not reach an opencode session ⚖ | policy-default | worker | low | opencode | (policy) | OPENCODE_CONFIG_CONTENT | — |
+| a role's level does not reach a goose session ⚖ | policy-default | worker | low | goose | openrouter | OPENAI_BASE_URL, OPENAI_API_KEY, GOOSE_PROVIDER, GOOSE_MODEL | — |
+
+A prober on the codex rail, on fresh headroom; the legend above.
+
+| description | world | role | role_effort | harness | rail | env_keys? | effort? |
+|---|---|---|---|---|---|---|---|
+| a role's level does not reach a codex session ⚖ | policy-codex | prober | low | codex | codex | OPENAI_BASE_URL, OPENAI_API_KEY, CODEX_MODEL | — |
+
+The body names no harness and no rail: the walk picks both. Codex headroom is fresh. Legend: `active` = the active sessions per rail as `anthropic/opencode/codex`, whose `max_sessions` are 5, 3 and 2; the reviewer walks anthropic, opencode, codex, the worker opencode, codex, anthropic. `harness?` = the dispatch's; the other columns as above.
+
+| description | world | role | role_effort | active | harness? | env_keys? | effort? |
+|---|---|---|---|---|---|---|---|
+| a worker the walk hands to claude gets its role's level ⚖ | policy-codex | worker | low | 0/3/2 | claude | ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, CLAUDE_CODE_EFFORT_LEVEL | low |
+| a reviewer the walk hands to codex gets none ⚖ | policy-codex | reviewer | low | 5/3/0 | codex | OPENAI_BASE_URL, OPENAI_API_KEY, CODEX_MODEL | — |
+
+A reviewer with `harness: claude`, bound to `platform-agents/agentstack-worker/fixer-1`, that pulls its env once. Legend: `role_effort_at_admission` / `role_effort_at_pull` = the policy's `roles.reviewer.effort` when `POST /sessions` is answered, and when the pod pulls (`—` = none). `env_keys?` = the bound answer's. `effort?` = the value of `CLAUDE_CODE_EFFORT_LEVEL` in the pulled env (`—` = no such key).
+
+| description | world | role_effort_at_admission | role_effort_at_pull | env_keys? | effort? |
+|---|---|---|---|---|---|
+| the pull hands over the level env_keys announced | policy-default | low | low | ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, CLAUDE_CODE_EFFORT_LEVEL | low |
+| a level removed before the pull is still handed over ⚖ | policy-default | low | — | ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, CLAUDE_CODE_EFFORT_LEVEL | low |
+| a level set after the admission waits for the next session ⚖ | policy-default | — | high | ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL | — |
+
+Legend: `role_effort` = the `roles.reviewer.effort` added to an otherwise `policy-default` document (`null` = a JSON null, `''` = the empty string). `load?` = the policy load's answer (`loads; … = V` = the load succeeds and the loaded policy holds V there, `none` = no level; `PolicyError, naming X` = the load is refused, and its error names X).
+
+| description | world | role_effort | load? |
+|---|---|---|---|
+| the level low loads | policy-default | low | loads; the loaded policy's roles.reviewer.effort = low |
+| the level medium loads | policy-default | medium | loads; the loaded policy's roles.reviewer.effort = medium |
+| the level high loads | policy-default | high | loads; the loaded policy's roles.reviewer.effort = high |
+| the level xhigh loads | policy-default | xhigh | loads; the loaded policy's roles.reviewer.effort = xhigh |
+| the level max loads | policy-default | max | loads; the loaded policy's roles.reviewer.effort = max |
+| a null level is no level ⚖ | policy-default | null | loads; the loaded policy's roles.reviewer.effort = none |
+| an empty level refuses the load ⚖ | policy-default | '' | PolicyError, naming roles.reviewer.effort |
+| a word that is no level refuses the load ⚖ | policy-default | hihg | PolicyError, naming roles.reviewer.effort |
+| auto refuses the load ⚖ | policy-default | auto | PolicyError, naming roles.reviewer.effort |
 
 #### context_tokens
 
