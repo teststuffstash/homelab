@@ -16,4 +16,5 @@ missing-role            |       |       |     | missing-role          |
 lane-oracle            |       |       | AGENT_GATEWAY=sessions | lane-oracle |
 lane-circles           |       |       | AGENT_GATEWAY=sessions | lane-circles |
 lane-sleep             |       |       | AGENT_GATEWAY=sessions | lane-sleep |
+lane-idp            |       |       | AGENT_GATEWAY=sessions | lane-idp |
 lane-unresolved        |       |       | AGENT_GATEWAY=sessions | lane-unresolved |

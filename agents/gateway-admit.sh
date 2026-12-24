@@ -310,7 +310,7 @@ _gw_admit_old() {
 # (operator ruling 2026-12-21: every stack moves, oracle first). Every launcher gate and every
 # manifest that decides the gateway path reads this set through gw_stack_in_set; none restates a
 # stack name. Adding a stack to the rollout is a one-word change here.
-GW_SESSIONS_STACKS="platform oracle circles sleep"
+GW_SESSIONS_STACKS="platform oracle circles sleep idp"
 
 # gw_stack_in_set <stack> — rc 0 when the stack rides /sessions; an empty/unresolved stack is out.
 gw_stack_in_set() {
