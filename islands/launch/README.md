@@ -7,8 +7,8 @@ against the pages in [specs/](specs/README.md). The location is **provisional** 
 the operator's call). The files under [What this replaces](#what-this-replaces--still-live) are
 the running launcher and stay authoritative, member by member, until the change that switches each
 over. **One thing here runs in production:** on every bound call `gw_admit` in `agents/gateway-admit.sh`
-sources [`bin/member.sh`](bin/member.sh), which compares this island's admission with the old one's
-answer and changes neither ([specs/switch-over.md](specs/switch-over.md), #5021). Carved from the spike PR #3147
+sources [`bin/member.sh`](bin/member.sh), and this island's admission answers it; the old one is the
+fallback, one line away ([specs/switch-over.md](specs/switch-over.md), #5021). Carved from the spike PR #3147
 (`agents/islands/launch/`, 2026-11-07/08); index: [islands/README.md](../README.md).
 
 **What it is.** The launcher turns one dispatch decision (a scan or coordinator saying "ride

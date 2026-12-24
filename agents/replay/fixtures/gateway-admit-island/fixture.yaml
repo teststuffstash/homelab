@@ -8,7 +8,7 @@
 #     `launch-shadow:` line and the reports; the request the island is given is the one sent (`match`);
 #   · a call refused before any request (rc 2) hands over no request, and still compares;
 #   · an UNBOUND call: no shadow, no report — its reply holds the session token;
-#   · a BOUND call on the shipped default: the island answers, and the old admission sends nothing;
+#   · LAUNCH_ISLAND_FALLBACK=0: the island answers, and the old admission sends nothing;
 #   · no islands/launch/bin/member.sh beside agents/: the old admission alone, silently.
 #
 # Seams: `curl` is the gateway AND the Pushgateway (gateway-admit's shape; a push records its method
