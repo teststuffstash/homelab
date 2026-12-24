@@ -52,6 +52,12 @@ def load_parser():
     return mod.parse_block, mod.IssueBodyError
 
 
+def _failed(why) -> int:
+    """The failure's line on stderr, and the exit code 1."""
+    print(FAILED + " ".join(str(why).split()), file=sys.stderr)  # one line: a store's text holds the run's stderr
+    return 1
+
+
 def _series(text: str) -> str:
     if re.fullmatch("[a-z0-9-]+", text) is None:
         raise argparse.ArgumentTypeError("invalid series")
@@ -115,8 +121,7 @@ def _collect(a, now, get, claims, mirror, wait) -> int:
         store = DirStore(a.store) if a.store else BucketStore(os.environ.get("AGENT_TS_BUCKET", "agent-transcripts"))
         line = collect_run(a.repo, store, get or gh_transport.get, claims or live_claims, mirror or REPO / "agents" / "stacks.json", wait or time.sleep, now)
     except (OSError, ValueError, StoreError, CollectError, KeyError, TypeError, AttributeError) as e:
-        print(FAILED + str(e), file=sys.stderr)
-        return 1
+        return _failed(e)
     print(line)
     return 0
 
@@ -126,8 +131,7 @@ def _reconcile(a, now, get) -> int:
         store = DirStore(a.store) if a.store else BucketStore(os.environ.get("AGENT_TS_BUCKET", "agent-transcripts"))
         line = reconcile_run(a.series, store, get or gh_transport.get, now, sys.stderr)
     except (OSError, ValueError, StoreError, KeyError, TypeError) as e:
-        print(FAILED + str(e), file=sys.stderr)
-        return 1
+        return _failed(e)
     print(line)
     return 0
 
@@ -143,8 +147,7 @@ def _prepare(a, now) -> int:
         print(str(e), file=sys.stderr)
         return 3
     except (OSError, ValueError, StoreError, subprocess.SubprocessError, KeyError, TypeError, AttributeError) as e:
-        print(FAILED + " ".join(str(e).split()), file=sys.stderr)  # one line: a store's text holds the run's stderr
-        return 1
+        return _failed(e)
     held_id = bundle.get("bundle_id") if isinstance(bundle, dict) else None
     print(f"frozen activity bundle {'none' if held_id is None else held_id}")
     return 0
@@ -168,8 +171,7 @@ def _publish(a, now) -> int:
         store = DirStore(a.store) if a.store else BucketStore(os.environ.get("AGENT_TS_BUCKET", "agent-transcripts"))
         publish(a.series, now, store, bundle=bundle, reports=reports, pr=a.pr)
     except (OSError, ValueError, StoreError, KeyError, TypeError) as e:
-        print(FAILED + str(e), file=sys.stderr)
-        return 1
+        return _failed(e)
     print("published evidence coverage through " + window["until"])
     return 0
 
@@ -197,13 +199,11 @@ def main(argv=None, get=None, send=None, claims=None, mirror=None, wait=None) ->
         gh = GitHubPort(get or gh_transport.get, send or gh_transport.send)
         answer = accept(a.series, given, store, gh, parse_block, a.batch, a.apply, now)
     except (OSError, ValueError, StoreError, Unread, Unsent, block_error) as e:
-        print(FAILED + str(e), file=sys.stderr)
-        return 1
+        return _failed(e)
     if answer["plan"] is not None:
         print(json.dumps(answer["plan"], indent=2))
     if answer["error"] is not None:
-        print(FAILED + answer["error"], file=sys.stderr)
-        return 1
+        return _failed(answer["error"])
     return 0
 
 
