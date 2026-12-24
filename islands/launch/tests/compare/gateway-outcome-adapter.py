@@ -59,7 +59,9 @@ def transport(req: Request) -> Reply:
 def main() -> int:
     sid = ENV("GW_SESSION_ID", "")
     admission = Admission(0, {"GW_SESSION_ID": sid})
-    ride = Ride(ENV("TASK", ""), False, int(ENV("AGENT_GATEWAY_ATTEMPT") or 1),
+    task = ENV("TASK", "")
+    canary = bool(ENV("AGENT_GATEWAY_CANARY")) or task.startswith("canary-")  # an entry canary: page §An untasked ride
+    ride = Ride(task, canary, int(ENV("AGENT_GATEWAY_ATTEMPT") or 1),
                 int(ENV("AGENT_GATEWAY_AUTO_ATTEMPTS") or 2), bool(ENV("WORK_BRANCH")))
     bind = f"{ENV('NS')}/agentstack-worker/{ENV('POD')}"
     token = lambda: "fake-caller-token-projected"  # noqa: E731
