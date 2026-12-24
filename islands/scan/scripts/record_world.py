@@ -173,6 +173,13 @@ pull request `<pr>`, the events of the child `<child>` and the issue read of its
 `--add sub-issues` adds, for each named Goal, the sub-issues read (`gh api repos/<repo>/issues/<goal>/sub_issues`) the harvest stage makes to find
 a Goal's `post-launch:` bucket: one answer file and one `reads` entry per Goal, written through the same path as `--add source-issue`.
 
+    uv run --frozen python scripts/record_world.py pr-board --add dead-run <head-sha> <run-id>
+
+`--add dead-run` adds the two reads of the updater's dead-run leg (SCAN-UPDATER-DEADRUN): the workflow runs of the head
+(`gh api repos/<repo>/actions/runs?head_sha=<sha>&per_page=100`) and the jobs of the run
+(`gh api repos/<repo>/actions/runs/<run-id>/jobs?per_page=100`), written as `--add base-ci` is. It also declares the leg's
+two re-runs (`gh run rerun`, whole and `--failed`) as `gh` writes answered by an exit status, when the world lacks them.
+
     uv run --frozen python scripts/record_world.py pr-board --add pr-list-all
 
 `--add pr-list-all` adds the one read of the repository's pull requests in every state
@@ -1117,6 +1124,39 @@ def add_runs(args: argparse.Namespace) -> int:
     return _add_reads(args, "runs", lambda _items: first, follow_once)
 
 
+def workflow_runs_read(sha: str) -> list[str]:
+    """The workflow runs of one head SHA (updater.md SCAN-UPDATER-DEADRUN's runs read); `--add runs` records `gh run list`, another read."""
+    return ["api", f"repos/{REPO}/actions/runs?head_sha={sha}&per_page={PAGE}"]
+
+
+def run_jobs_read(run_id: str) -> list[str]:
+    return ["api", f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page={PAGE}"]
+
+
+# The dead-run leg's two writes: gh commands that print no JSON, answered by an exit status.
+DEAD_RUN_WRITES = [
+    Write("run-rerun", "gh", f"run rerun {{run_id}} --repo {REPO}", exit=0),
+    Write("run-rerun-failed", "gh", f"run rerun {{run_id}} --repo {REPO} --failed", exit=0),
+]
+
+
+def add_dead_run(args: argparse.Namespace) -> int:
+    """`pr-board --add dead-run <head-sha> <run-id>`: the runs read of the head and the jobs read of the run, and the two re-run writes."""
+    if args.world != "pr-board" or len(args.prs) != 2:
+        raise SystemExit("record_world: --add dead-run is `pr-board --add dead-run <head-sha> <run-id>`")
+    sha, run_id = args.prs
+    if not re.fullmatch(r"[0-9a-f]{40}", sha) or not run_id.isdigit():
+        raise SystemExit("record_world: --add dead-run takes a 40-hex head SHA and a run id")
+    _add_reads(args, "dead-run", lambda _items: [workflow_runs_read(sha), run_jobs_read(run_id)])
+    prov_path = Path(args.out) / args.world / "provenance.yaml"
+    text = prov_path.read_text("utf-8")
+    have = set(re.findall(r'^  - op: "([^"]+)"$', text, re.M))
+    new = [line for w in DEAD_RUN_WRITES if w.op not in have for line in write_lines(w)]
+    if new:
+        prov_path.write_text(text.rstrip("\n") + "\n" + "\n".join(new) + "\n", "utf-8")
+    return 0
+
+
 def _recorded_items(text: str) -> list[int]:
     m = re.search(r"^items: (\[.*\])$", text, re.M)
     if not m:
@@ -1128,12 +1168,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "head-status", "sub-issues", "goal-child", "merged-heads", "issue-labels", "tree-sub-issues", "pull-reviews"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "head-status", "sub-issues", "goal-child", "merged-heads", "issue-labels", "tree-sub-issues", "pull-reviews", "dead-run"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_goal_child, "merged-heads": add_merged_heads, "issue-labels": add_issue_labels, "tree-sub-issues": add_tree_sub_issues, "pull-reviews": add_pull_reviews}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_goal_child, "merged-heads": add_merged_heads, "issue-labels": add_issue_labels, "tree-sub-issues": add_tree_sub_issues, "pull-reviews": add_pull_reviews, "dead-run": add_dead_run}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:
