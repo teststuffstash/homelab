@@ -35,6 +35,12 @@ judged PER PATH (`docs/agents/iac-lane.md` §The platform lane) rather than per 
   escape for it (PR#941 blocked a round exactly this way). A file with even ONE non-marker
   changed line keeps full escape/governance semantics, and the marker lines themselves are
   still ordinary review content (a sentinel-shaped line inside a heredoc/string is code).
+- **An old launcher change whose stated reason is not true** (ADR-178). `ci` checks that the lines are
+  there; you check what they say. `Old-launcher: <reason> #<n>`: read that issue. It must be a fault that
+  breaks production now, the old proxy's retirement, a switch-over step, or an operator ruling that asks
+  for this change. `no-behaviour`: the diff changes no behaviour. `Launch-spec: none — <why>`: no page
+  under `islands/launch/specs/` states the behaviour the diff changes. A page the diff makes false blocks.
+  A diff that takes a row out of `islands/launch/README.md` §What this replaces needs that member's switch-over, done.
 - **A hand-edited chart or image pin** outside the deploy pipeline (ADR-084), unless the PR says
   why. `targetRevision:` and the agent-images Component (`argocd/components/agent-images/`) move via bump PRs.
 - **A manifest that does not validate**, or a PR claiming green without saying WHICH lints ran —

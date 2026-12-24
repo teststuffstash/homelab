@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/card-run.schema.json",
+  "$comment": "MACHINE half of the card run (card-run.md is the human half): the arguments of `python3 -m launch.card_run`, the variables it reads and the records it writes. The launcher's argv after `--` is dispatch.schema.json's `argv`, never re-declared here.",
+  "x-interface": "card-run",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "x-requirements": {
+    "/properties/arguments": ["LAUNCH-CARD-RUN"],
+    "/properties/variables": ["LAUNCH-CARD-RUN"],
+    "/properties/records": ["LAUNCH-CARD-RUN"]
+  },
+  "properties": {
+    "arguments": {
+      "description": "python3 -m launch.card_run --out <file> --harness <h> --model <m> --parser <path> --footprint <path> [--claims <file>] -- <launcher argv…>",
+      "type": "object",
+      "required": ["out", "harness", "model", "parser", "footprint", "launcher_argv"],
+      "additionalProperties": false,
+      "properties": {
+        "out": {"description": "the file the records are put in place in, whole", "type": "string"},
+        "harness": {"description": "the admission's GW_HARNESS", "type": "string"},
+        "model": {"description": "the admission's GW_MODEL", "type": "string"},
+        "parser": {"description": "the path of the one body parser, called in place", "type": "string"},
+        "footprint": {"description": "the path of the scan's footprint predicate, called in place", "type": "string"},
+        "claims": {"description": "a file holding the answer of the launcher's one read of the AgentStack claims: a JSON object with an `items` list; left out = the read failed", "type": "string"},
+        "launcher_argv": {"description": "everything after `--`: dispatch.schema.json argv", "type": "array", "items": {"type": "string"}}
+      }
+    },
+    "variables": {
+      "type": "object",
+      "properties": {
+        "ROUNDS_MAX": {"type": "string"},
+        "AGENT_BASE_IMAGE": {"type": "string"},
+        "GROUND_RULES_FILE": {"type": "string"},
+        "AGENT_PREFLIGHT": {"description": "0 = pre-flight off; any other value, or none, leaves it on", "type": "string"},
+        "AGENT_NIX_CACHE_URL": {"type": "string"},
+        "AGENT_DEVBOX_SEARCH_HOST": {"type": "string"},
+        "AGENT_MIRROR_DOCKER_IO": {"type": "string"},
+        "AGENT_MIRROR_GHCR": {"type": "string"},
+        "AGENT_MIRROR_MCR": {"type": "string"},
+        "AGENT_PYPI_CACHE_URL": {"type": "string"},
+        "AGENT_NPM_CACHE_URL": {"type": "string"},
+        "LAUNCH_ISLAND_REGISTRY_URL": {"description": "replaces the registry address", "type": "string", "default": "https://ghcr.io"}
+      }
+    },
+    "records": {
+      "description": "the --out file: each record is a name, a NUL, a value and a NUL; LINE any number of times, then CARD when there is a card, then OUTCOME last",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "value"],
+        "properties": {
+          "name": {"enum": ["LINE", "CARD", "OUTCOME"]},
+          "value": {"type": "string"}
+        }
+      },
+      "x-outcome": {"enum": ["card", "no-card"]}
+    }
+  }
+}

@@ -93,6 +93,8 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 **Today:** `bin/member.sh` and the admission under `src/launch/` are read by every bound launch, from the
 launcher pod's fresh `master` checkout (the shadow run; the old answer stands) — a **revert PR**, in
 force from each pod's next start. Everything else here is read by nothing live.
+
+**The card:** [`bin/card.sh`](bin/card.sh) (whose environment card a ride gets, the shadow comparison, the report — [specs/card-switch.md](specs/card-switch.md)) and the card run `python3 -m launch.card_run` ([specs/card-run.md](specs/card-run.md)) exist. Nothing live sources them: the old launcher's `render_env_card` card stands until the seat's hook in `agents/agent-session.sh` and the flip of `LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT` ([#5117](https://github.com/teststuffstash/homelab/issues/5117)).
 The old launcher runs from the coordinator pod's fresh `master` checkout (`gateway-admit.sh` is
 sourced from the same checkout), so a bad change to it is also a **revert PR** (no image pin);
 recipes in stack repos revert in their own repo. **At switch-over** (a later, separate change —

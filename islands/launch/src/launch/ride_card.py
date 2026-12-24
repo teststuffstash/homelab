@@ -24,6 +24,7 @@ as the path of its stderr line), and its Goal the issue `goal_walk.py`'s walk st
 the parent read that gave it (each parent read is made at most once, through `read_parent`, and the one parser
 the walk calls is `parse`). The walk is made for a task `issue-<N>` or `research-<N>-<slug>`, pre-flight on or off.
 A walk that defers or refuses is the answer — its `Deferral` or `Refusal` — and no ride and no card are written.
+The ride's repo is the dispatch's `repo` (`<owner>/<name>`), given to the walk and to the arming.
 It makes no read of its own, reads no environment variable, prints nothing and ends no process.
 """
 
@@ -78,6 +79,7 @@ class Dispatch:
     context_repos: Sequence[str] = ()  # the `--context-repo` URLs, in the flags' order
     round: str | int = 1  # the `--round` value (the argv grammar's default is 1): a whole number of 1 or more
     launcher_vars: Mapping[str, str] = field(default_factory=dict)  # the launcher's variables that are set: `ROUNDS_MAX` beside the proxy variables
+    repo: str = "teststuffstash/homelab"  # the ride's repo, `<owner>/<name>`: the walk's and the arming's
 
 
 @dataclass(frozen=True)
@@ -86,8 +88,6 @@ class RideCard:
     card: str
     stderr: str | None = None  # the ground-rules line, at most one
 
-
-HOMELAB = "teststuffstash/homelab"
 
 
 def _round(value: str | int) -> int:
@@ -130,7 +130,7 @@ _TASK_ISSUE = re.compile(r"(?:issue-([0-9]+)|research-([0-9]+)-[a-z0-9-]+)", re.
 NOT_SET = "(GROUND_RULES_FILE not set)"
 
 
-def _issue_of(task: str) -> int | None:
+def issue_of(task: str) -> int | None:
     m = _TASK_ISSUE.fullmatch(task)
     return None if m is None else int(m.group(1) or m.group(2))
 
@@ -175,7 +175,7 @@ def ride_card(
     manifest: Callable[[str], str | None] = _no_manifest,  # the registry's digest for an image, or None
 ) -> RideCard | Deferral | Refusal:
     goal: Mapping[str, Any] | None = None
-    issue = _issue_of(dispatch.task)
+    issue = issue_of(dispatch.task)
     if issue is not None:
         assert parse is not None, "a dispatch whose task names an issue walks, and the walk needs its parser"
         answers: dict[int, Mapping[str, Any]] = {}
@@ -186,7 +186,7 @@ def ride_card(
                 answers[answer["number"]] = answer
             return answer
 
-        walked = walk(HOMELAB, issue, read_once, parse)
+        walked = walk(dispatch.repo, issue, read_once, parse)
         if not isinstance(walked, Walk):
             return walked
         if walked.subject is not None:
@@ -200,7 +200,7 @@ def ride_card(
         dispatch.docker_flag, dispatch.fixer, dispatch.task, dispatch.preflight, dispatch.touches, reaches)
     outcomes = image_volume_outcomes(None if dispatch.fixer is None else dict(dispatch.fixer), served)
     base, no_arm, _ = ride_arming(
-        HOMELAB, dispatch.ref, dispatch.declared, dispatch.recipe, dispatch.no_arm_flag, 0,
+        dispatch.repo, dispatch.ref, dispatch.declared, dispatch.recipe, dispatch.no_arm_flag, 0,
         dispatch.work_branch, read if read is not None else _no_read)
     armed = no_arm == ""
     enforced, profile = _egress(dispatch.fixer)

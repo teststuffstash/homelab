@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/card-switch.schema.json",
+  "$comment": "MACHINE half of the card's switch-over (card-switch.md is the human half): the three functions of islands/launch/bin/card.sh, the variables they read, and the three Pushgateway groups. The launcher argv is the card run's (argv.py), never re-declared here.",
+  "x-interface": "card-switch",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "x-requirements": {
+    "/properties/impl": ["LAUNCH-CARD-SWITCH-SELECT"],
+    "/properties/card": ["LAUNCH-CARD-SWITCH-SELECT"],
+    "/properties/flag": ["LAUNCH-CARD-SWITCH-SELECT"],
+    "/properties/shadow": ["LAUNCH-CARD-SWITCH-SHADOW"],
+    "/properties/launch_island_card": ["LAUNCH-CARD-SWITCH-REPORT"],
+    "/properties/launch_island_card_shadow": ["LAUNCH-CARD-SWITCH-REPORT"]
+  },
+  "$defs": {
+    "gauge": {
+      "type": "object",
+      "required": ["type", "value"],
+      "properties": {
+        "type": {"const": "gauge"},
+        "labels": {"type": "array", "items": {"type": "string"}},
+        "value": {"type": "string"}
+      }
+    },
+    "group": {
+      "type": "object",
+      "required": ["grouping", "metrics"],
+      "properties": {
+        "grouping": {"type": "string"},
+        "metrics": {"type": "object", "additionalProperties": {"$ref": "#/$defs/gauge"}}
+      }
+    },
+    "launcher_argv": {"description": "the launcher's own argv, as the card run parses it", "type": "array", "items": {"type": "string"}}
+  },
+  "properties": {
+    "impl": {
+      "description": "launch_island_card_impl: prints whose card the ride gets",
+      "type": "object",
+      "properties": {
+        "prints": {"enum": ["new", "old"]},
+        "rc": {"enum": [0]}
+      }
+    },
+    "card": {
+      "description": "launch_island_card <card file> <claims file> <harness> <model> <launcher argv…>: the island's card, with the python3 on PATH; the lines of a run that ended with its last record go to stderr",
+      "type": "object",
+      "properties": {
+        "arguments": {"const": ["<card file>", "<claims file>", "<harness>", "<model>", "<launcher argv…>"]},
+        "launcher_argv": {"$ref": "#/$defs/launcher_argv"},
+        "rc": {
+          "enum": [0, 1],
+          "x-meaning": {"0": "a card is in <card file>", "1": "no card — the run said so, ended without its last record, or took more than 30 s; <card file> is empty and the launcher uses the old card"}
+        },
+        "run_variables": {
+          "description": "the launcher's own values, set or not exported; a variable the launcher has not set stays unset",
+          "const": ["ROUNDS_MAX", "AGENT_BASE_IMAGE", "GROUND_RULES_FILE", "AGENT_PREFLIGHT", "AGENT_NIX_CACHE_URL", "AGENT_DEVBOX_SEARCH_HOST", "AGENT_MIRROR_DOCKER_IO", "AGENT_MIRROR_GHCR", "AGENT_MIRROR_MCR", "AGENT_PYPI_CACHE_URL", "AGENT_NPM_CACHE_URL"]
+        },
+        "no_answer_line": {"const": "launch-card: no card — the card run ended without an answer"}
+      }
+    },
+    "flag": {
+      "type": "object",
+      "properties": {
+        "LAUNCH_ISLAND_CARD_FALLBACK": {"description": "unset or empty takes the default (islands/launch/bin/card.sh: LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT=1); 0 selects the island's card, any other value the old one", "type": "string"},
+        "LAUNCH_ISLAND_CARD_SHADOW": {"description": "0 turns the shadow off; any other value, or none, leaves it on", "type": "string"},
+        "AGENT_PUSHGATEWAY_URL": {"description": "the Pushgateway, as the admission's report reads it (switch-over.schema.json test_variables)", "type": "string"}
+      }
+    },
+    "shadow": {
+      "description": "launch_island_card_shadow <old card file> <old NO_ARM> <claims file> <harness> <model> <launcher argv…>: always returns 0; changes nothing in the caller's shell",
+      "type": "object",
+      "properties": {
+        "arguments": {"const": ["<old card file>", "<old NO_ARM>", "<claims file>", "<harness>", "<model>", "<launcher argv…>"]},
+        "rc": {"enum": [0]},
+        "line": {"description": "stderr: launch-shadow: card repo=<repo> task=<task> result=<result>", "enum": ["match", "differs", "no-card", "unreadable"]},
+        "facts": {
+          "description": "the parts a card is compared by, in the card's order; a line none of them owns is `other`, and `order` differs when every part is equal and the texts are not",
+          "const": ["heading", "ground_rules", "package_proxies", "context_repos", "docker", "egress", "web_research", "round", "write_scope", "base", "goal", "issue_context", "image_volumes", "specs_process", "feedback_tool", "version_skew"]
+        },
+        "ruled": {"description": "named after the result, not counted", "const": ["base", "goal"]},
+        "bound_seconds": {"description": "at most 70 s: 30 for the card run, 10 for the comparison, 10 for each of at most three pushes", "const": 70}
+      }
+    },
+    "launch_island_card": {
+      "$ref": "#/$defs/group",
+      "examples": [
+        {
+          "grouping": "/metrics/job/launch_island_member/member/card/repo/<repo>",
+          "metrics": {
+            "launch_island_card_last_run_timestamp_seconds": {"type": "gauge", "labels": ["impl"], "value": "unix time of the push"},
+            "launch_island_card_erred": {"type": "gauge", "labels": ["impl"], "value": "1 for an island run that gave no card, else 0 (an old run is 0)"}
+          }
+        }
+      ]
+    },
+    "launch_island_card_shadow": {
+      "type": "object",
+      "examples": [
+        {
+          "grouping": "/metrics/job/launch_island_member/member/card-shadow/repo/<repo>",
+          "metrics": {
+            "launch_island_card_shadow_last_run_timestamp_seconds": {"type": "gauge", "value": "unix time of the push"},
+            "launch_island_card_shadow_differences": {"type": "gauge", "value": "the number of facts counted"},
+            "launch_island_card_shadow_uncompared": {"type": "gauge", "value": "1 for no-card and unreadable, else 0"}
+          }
+        },
+        {
+          "grouping": "/metrics/job/launch_island_member/member/card-shadow-miss/repo/<repo>",
+          "metrics": {
+            "launch_island_card_shadow_last_miss_timestamp_seconds": {"type": "gauge", "value": "unix time of a shadow whose result is not match"}
+          }
+        }
+      ]
+    }
+  }
+}
