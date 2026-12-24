@@ -34,7 +34,8 @@ SPLICE = "# @@OLD-READS@@"
 
 def _old_reads() -> str:
     src = (REPO / MEMBER).read_text(encoding="utf-8").splitlines(keepends=True)
-    start = next(i for i, ln in enumerate(src) if ln.strip() == OPEN) + 1
+    opened = next(i for i, ln in enumerate(src) if ln.strip() == OPEN)
+    start = next(i for i, ln in enumerate(src[opened:], opened) if ln.strip() == "if command -v gh >/dev/null 2>&1; then") + 1
     end = next(i for i, ln in enumerate(src) if ln.strip().startswith(WRITE_MARK))
     return "".join(src[start:end])
 

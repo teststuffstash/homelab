@@ -8,6 +8,7 @@
 # over the harness's `kubectl`, and writes `PF_CONTEXT_PRELUDE` as a shell assignment. The prelude is put in front
 # of RUN_CMD as the old clause does. It decides nothing itself; the bundle's reads are compared by their own rows.
 # >>>REPLAY:context-prefetch>>>
+    if command -v gh >/dev/null 2>&1; then
 # @@OLD-READS@@
       _bc_out="$(mktemp)"; _bc_rc=0
       "${LAUNCH_PYTHON:-python3}" "${LAUNCH_COMPARE_DIR:?LAUNCH_COMPARE_DIR names islands/launch/tests/compare}/bundle-run-adapter.py" \
