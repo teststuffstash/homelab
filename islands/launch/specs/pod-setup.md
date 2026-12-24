@@ -27,7 +27,7 @@ schema: pod-setup.schema.json
 
 ### LAUNCH-SETUP-TOOLS
 
-Every ride's pod has the variables of the table "What every ride has". Most of them stop a tool from calling home: such a call is not allowed out of the pod, so the tool would wait for a timeout and an alert would count the drops. The others point a tool at a copy inside the network, or lift a limit that is shorter than a repo's gate.
+Every ride's pod has the variables of the table "What every ride has". Most of them stop a tool from calling home: such a call is not allowed out of the pod, so the tool would wait for a timeout and an alert would count the drops. The others point a tool at a copy inside the network, or lift a limit that is shorter than a repo's gate. Three more say who answers or what nix may do: `PIP_TRUSTED_HOST` is the host of the Python address — without its scheme, port and path. `GOOSE_MODE` is `auto` because nobody is there to be asked. `NIX_CONFIG` turns on the `nix-command` and `flakes` features, which the devbox tools need, and empties `flake-registry` so nix does not fetch the global registry (a call home).
 
 A ride whose claim's `fixer.egress.profile` is `python` also has the four variables of the table "The Python package index". They come together or not at all: `uv` writes the index it used into `uv.lock`, so an index without `UV_FROZEN` would rewrite every lock file a ride touches.
 
@@ -99,7 +99,7 @@ The pod reports its own end: `agent-finalize` pushes the ride's numbers, uploads
 
 ⚖ **Three variables of the old pod are not given** (unverified — no row): `AGENT_REPORT_URL`, `AGENT_SESSION_KEY` and `OPENROUTER_KEY_HASH`. The first is the old proxy's report, which the ride's outcome to the gateway replaces ([outcome.md](outcome.md)); the other two name an OpenRouter key, and a ride of the gateway has none ([LAUNCH-POD-CRED](pod.md#launch-pod-cred)). Without them `agent-finalize` sends no such report and records the cost as unknown, as it does today for a ride that holds no key.
 
-**Telemetry.** A ride whose harness is `claude` also sends Claude Code's own metrics and logs to the cluster's collector: `CLAUDE_CODE_ENABLE_TELEMETRY` is `1`, `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` are `otlp`, `OTEL_EXPORTER_OTLP_PROTOCOL` is `http/protobuf`, `OTEL_EXPORTER_OTLP_ENDPOINT` is `http://otel-collector.monitoring.svc.cluster.local:4318`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is `1`, and `OTEL_RESOURCE_ATTRIBUTES` says whose they are (the values of the first six: unverified — no row). No other harness has any of the seven.
+**Telemetry.** A ride whose harness is `claude` also sends Claude Code's own metrics and logs to the cluster's collector: `CLAUDE_CODE_ENABLE_TELEMETRY` is `1`, `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` are `otlp`, `OTEL_EXPORTER_OTLP_PROTOCOL` is `http/protobuf`, `OTEL_EXPORTER_OTLP_ENDPOINT` is `http://otel-collector.monitoring.svc.cluster.local:4318`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is `1`, and `OTEL_RESOURCE_ATTRIBUTES` is `service.name=claude-code,role=worker,stack=<stack>,project=<repo>` — `service.name` names the program that sends them, `role` says the ride is a worker's (not a coordinator's or a reviewer's) (the values of the first six: unverified — no row). No other harness has any of the seven. ⚖ Telemetry follows the harness, not the rail. Not taken: telemetry on the rail's name — a claude harness on the Go rail is still claude.
 
 **World:** `launcher-vars` — the row's cells are its whole condition.
 
@@ -130,7 +130,7 @@ Legend: `rail`, `harness` and `model` = the dispatch's; `rail?` = `AGENT_RAIL`; 
 | the subscription ⚖ | launcher-vars | anthropic | claude | `claude/sonnet` | `subscription` | `claude` | `claude/sonnet` | `service.name=claude-code,role=worker,stack=platform,project=homelab` |
 | the Go rail ⚖ | launcher-vars | opencode | opencode | `opencode-go/deepseek-v4-flash` | `opencode-go` | `opencode` | `opencode-go/deepseek-v4-flash` | none |
 | claude on the Go rail sends telemetry too ⚖ | launcher-vars | opencode | claude | `opencode-go/deepseek-v4-flash` | `opencode-go` | `claude` | `opencode-go/deepseek-v4-flash` | `service.name=claude-code,role=worker,stack=platform,project=homelab` |
-| any other rail keeps its name | launcher-vars | openrouter | goose | `deepseek/deepseek-v4-flash` | `openrouter` | `goose` | `deepseek/deepseek-v4-flash` | none |
+| any other rail keeps its name ⚖ | launcher-vars | openrouter | goose | `deepseek/deepseek-v4-flash` | `openrouter` | `goose` | `deepseek/deepseek-v4-flash` | none |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -158,15 +158,15 @@ Legend: `rail`, `harness` and `model` = the dispatch's; `rail?` = `AGENT_RAIL`; 
 
 #### What the pod mounts
 
-Legend: every row is the ride `agent-homelab-issue-42-r1` of `homelab`. `uv claim` = what the read of `agent-uv-cache` answers (`there`, `not there`, `fails`); `stack cache` = `served` or `not served`, the registry's answer (`off` = `AGENT_STACK_CACHE=0`); `images` = the image volumes as `<name> <path> <outcome>`, and `process mounted` for a mounted spec process (`—` = none); `bundle` = how the bundle arrives (`ConfigMap`, `command`, `none`). `mounts?` = every volume this section adds, in order, as `<volume> <path>`, with ` ro` for read-only (`none` = no volume). `UV_CACHE_DIR?` = the variable (`—` = absent). `lines?` = the lines printed (`—` = none).
+Legend: every row is the ride `agent-homelab-issue-42-r1` of `homelab`. `uv claim` = what the read of `agent-uv-cache` answers (`there`, `not there`, `fails`); `stack cache` = `served` or `not served`, the registry's answer (`off` = `AGENT_STACK_CACHE=0`); `images` = the image volumes as `<name> <path> <outcome>`, and `process mounted` for a mounted spec process (`—` = none); `bundle` = how the bundle arrives (`ConfigMap`, `command`, `none`). `mounts?` = every volume this section adds, in order, as `<volume> <path>`, with ` ro` for read-only (`none` = no volume). `UV_CACHE_DIR?` = the variable (`—` = absent). `lines?` = the lines this section prints — the stack cache's line and the spec-process collision WARN (`—` = none); the lines printed while the outcomes are derived ([LAUNCH-CARD-FACTS](context.md#launch-card-facts)) are left out.
 
 | description | world | uv claim | stack cache | images | bundle | mounts? | UV_CACHE_DIR? | lines? |
 |---|---|---|---|---|---|---|---|---|
 | nothing there, nothing mounted | launcher-vars | not there | not served | — | none | none | — | `→ stack devbox-cache absent for homelab (no public :latest at ghcr) — cold bring-up (FU-096: publish via devbox-cache.reusable.yml + make the package public)` |
-| both caches and a bundle | launcher-vars | there | served | — | ConfigMap | `uv-cache /uv-cache`, `stack-cache /stack-cache ro`, `context-bundle /work/context` | `/uv-cache` | `→ stack devbox-cache: mounting ghcr.io/teststuffstash/homelab/devbox-cache:latest (FU-096)` |
+| both caches and a bundle ⚖ | launcher-vars | there | served | — | ConfigMap | `uv-cache /uv-cache`, `stack-cache /stack-cache ro`, `context-bundle /work/context` | `/uv-cache` | `→ stack devbox-cache: mounting ghcr.io/teststuffstash/homelab/devbox-cache:latest (FU-096)` |
 | an unreadable claim is no claim ⚖ | launcher-vars | fails | off | — | none | none | — | — |
 | only what is served is mounted | launcher-vars | not there | off | `a /corpus/a mounted`, `b /corpus/b not served` | none | `iv-a /corpus/a ro` | — | — |
-| the spec process | launcher-vars | not there | off | process mounted | ConfigMap | `specs-process /mnt/snippets ro`, `context-bundle /work/context` | — | — |
+| the spec process ⚖ | launcher-vars | not there | off | process mounted | ConfigMap | `specs-process /mnt/snippets ro`, `context-bundle /work/context` | — | — |
 | a claim's volume at the process's path stays ⚖ | launcher-vars | not there | off | `s /mnt/snippets mounted`, process mounted | none | `iv-s /mnt/snippets ro` | — | `WARN: spec process NOT mounted — /mnt/snippets collides with the claim's image volume s` |
 | a bundle in the command mounts nothing | launcher-vars | not there | off | — | command | none | — | — |
 
@@ -177,7 +177,7 @@ Legend: `repo` = the ride's repo; `flags` = the `--context-repo` addresses, in o
 | description | world | repo | flags | clones? |
 |---|---|---|---|---|
 | no flag, no clone ⚖ | launcher-vars | circles | — | — |
-| one repo, and a failed clone only warns | launcher-vars | homelab | `https://github.com/teststuffstash/circles-iac.git` | `mkdir -p /work/context-repos; git clone --depth 1 --quiet 'https://github.com/teststuffstash/circles-iac.git' '/work/context-repos/circles-iac' \|\| echo 'WARN: context clone failed: https://github.com/teststuffstash/circles-iac.git'; ` |
+| one repo, and a failed clone only warns ⚖ | launcher-vars | homelab | `https://github.com/teststuffstash/circles-iac.git` | `mkdir -p /work/context-repos; git clone --depth 1 --quiet 'https://github.com/teststuffstash/circles-iac.git' '/work/context-repos/circles-iac' \|\| echo 'WARN: context clone failed: https://github.com/teststuffstash/circles-iac.git'; ` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
