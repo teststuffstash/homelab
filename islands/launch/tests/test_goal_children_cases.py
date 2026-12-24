@@ -43,7 +43,7 @@ def _descendants(row) -> tuple[Descendant, ...]:
         assert m, entry
         labels = frozenset() if m.group(4) == "no label" else frozenset(m.group(4).split(" + "))
         ledger = None if m.group(5) == "no entry" else LedgerEntry(Decimal(m.group(6)), m.group(7) is not None)
-        out.append(Descendant(f"{OWNER}/{m.group(1)}#{m.group(2)}", m.group(3) == "closed", labels, ledger))
+        out.append(Descendant(f"{OWNER}/{m.group(1)}#{m.group(2)}", m.group(3) == "closed", labels, ledger, cap=CAP))
     return tuple(out)
 
 
@@ -57,9 +57,9 @@ def _entries(cell: str) -> tuple[CountedChild, ...]:
         key = f"{OWNER}/{m.group(1)}#{m.group(2)}"
         riding = m.group(3) is not None
         if m.group(4) == "live":
-            out.append(CountedChild(key, None, riding=riding))
+            out.append(CountedChild(key, None, riding=riding, cap=CAP))
         else:
-            out.append(CountedChild(key, Decimal(m.group(5)), subscription=m.group(6) is not None, riding=riding))
+            out.append(CountedChild(key, Decimal(m.group(5)), subscription=m.group(6) is not None, riding=riding, cap=CAP))
     return tuple(out)
 
 
@@ -90,7 +90,6 @@ def test_which_descendants_the_gate_counts(case_id: str) -> None:
                 children=entries,
                 ledger_failed=failed == "the ledger",
                 descendant_failed=failed == "a descendant fetch",
-                child_cap=CAP,
                 dispatch_key=DISPATCH_KEY,
             )
         )

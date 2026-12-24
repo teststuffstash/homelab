@@ -44,20 +44,20 @@ def _state(cell: str) -> GoalState:
     descendant_failed = "descendant fetch fails" in cell
 
     children = [
-        CountedChild(f"{OWNER}/{m.group(1)}#{m.group(2)}", Decimal(m.group(3)))
+        CountedChild(f"{OWNER}/{m.group(1)}#{m.group(2)}", Decimal(m.group(3)), cap=CAP)
         for m in _CHILD_SPEND.finditer(cell)
     ]
     children.extend(
-        CountedChild(f"{OWNER}/{m.group(1)}#{m.group(2)}", Decimal("0"), subscription=True)
+        CountedChild(f"{OWNER}/{m.group(1)}#{m.group(2)}", Decimal("0"), subscription=True, cap=CAP)
         for m in _SUBSCRIPTION_CHILD.finditer(cell)
     )
     if not children and "the one settled child rode a subscription rail" in cell:
-        children.append(CountedChild(f"{OWNER}/homelab#1", Decimal("0"), subscription=True))
+        children.append(CountedChild(f"{OWNER}/homelab#1", Decimal("0"), subscription=True, cap=CAP))
     if not children and (ledger_failed or descendant_failed):
         count_match = _CHILD_COUNT.search(cell)
         assert count_match, cell
         count = {"two": 2, "four": 4}[count_match.group(1)]
-        children = [CountedChild(f"{OWNER}/homelab#{n}", None) for n in range(1, count + 1)]
+        children = [CountedChild(f"{OWNER}/homelab#{n}", None, cap=CAP) for n in range(1, count + 1)]
 
     settled = None
     if not children and (m := re.search(r"\$([0-9]+(?:\.[0-9]+)?) settled", cell)):
@@ -69,7 +69,6 @@ def _state(cell: str) -> GoalState:
         settled=settled,
         ledger_failed=ledger_failed,
         descendant_failed=descendant_failed,
-        child_cap=CAP,
         dispatch_key=DISPATCH_KEY,
     )
 
@@ -110,8 +109,7 @@ def test_a_live_dispatch_child_is_charged_one_cap() -> None:
     state = GoalState(
         labels=frozenset(),
         budget=Decimal("3"),
-        children=(CountedChild(DISPATCH_KEY, None),),
-        child_cap=CAP,
+        children=(CountedChild(DISPATCH_KEY, None, cap=CAP),),
         dispatch_key=DISPATCH_KEY,
     )
     result = goal_gate(state)
@@ -122,14 +120,13 @@ def test_a_live_dispatch_child_is_charged_one_cap() -> None:
 
 
 def test_a_counted_dispatch_child_is_charged_one_cap_on_the_degraded_path() -> None:
-    """Degraded walk: `child_cap * len(children)` already contains the dispatch child, so no term."""
+    """Degraded walk: the sum of the children's caps already contains the dispatch child, so no term."""
 
     state = GoalState(
         labels=frozenset(),
         budget=Decimal("3"),
-        children=(CountedChild(DISPATCH_KEY, None),),
+        children=(CountedChild(DISPATCH_KEY, None, cap=CAP),),
         ledger_failed=True,
-        child_cap=CAP,
         dispatch_key=DISPATCH_KEY,
     )
     result = goal_gate(state)
@@ -145,8 +142,7 @@ def test_a_settled_dispatch_child_is_charged_spent_plus_one_cap() -> None:
     state = GoalState(
         labels=frozenset(),
         budget=Decimal("3"),
-        children=(CountedChild(DISPATCH_KEY, Decimal("1")),),
-        child_cap=CAP,
+        children=(CountedChild(DISPATCH_KEY, Decimal("1"), cap=CAP),),
         dispatch_key=DISPATCH_KEY,
     )
     result = goal_gate(state)

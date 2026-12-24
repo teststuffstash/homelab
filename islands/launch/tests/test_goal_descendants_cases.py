@@ -25,6 +25,9 @@ GOAL = f"{OWNER}/homelab#600"
 
 _ITEM = re.compile(r"([a-z0-9-]+)#([0-9]+) \((open|closed), (.+?)\)(?:, |$)")
 _DESC = re.compile(r"^([a-z0-9-]+)#([0-9]+) (open|closed), (.+)$")
+# an item's own size, and the note of the cap it is reserved (no input of the row)
+_SIZE = re.compile(r"(.+); a body of ([0-9 ]+) characters: cap \$[0-9.]+")
+_NEXT_READ = re.compile(r"; (?=[a-z0-9-]+#[0-9]+ → )")  # an item's size holds a "; " of its own
 
 
 def _labels(cell: str):
@@ -41,10 +44,20 @@ def call_of(repo: str, k: int) -> str:
     return f"GET /repos/{OWNER}/{repo}/issues/{k}/sub_issues?per_page=100"
 
 
-def reads_of(cell: str) -> list[tuple[str, object]]:
+def item_of(repo: str, number: int, state: str, rest: str, default_body: str | None) -> dict:
+    """One sub-issue item: its labels, and the body the cell states or else `default_body` (None = no `body`)."""
+    sized = _SIZE.fullmatch(rest)
+    labels = sized.group(1) if sized else rest
+    body = "x" * int(sized.group(2).replace(" ", "")) if sized else default_body
+    out = {"number": number, "state": state, "labels": _labels(labels),
+           "repository_url": f"https://api.github.com/repos/{OWNER}/{repo}"}
+    return out if body is None else out | {"body": body}
+
+
+def reads_of(cell: str, default_body: str | None = None) -> list[tuple[str, object]]:
     """(call, answer) in the order the cell states them; the answer is (parsed JSON, Link text or None), or an Exception."""
     out: list[tuple[str, object]] = []
-    for part in cell.split("; "):
+    for part in _NEXT_READ.split(cell):
         m = re.fullmatch(r"([a-z0-9-]+)#([0-9]+) → (.*)", part)
         assert m, part
         call = call_of(m.group(1), int(m.group(2)))
@@ -60,9 +73,7 @@ def reads_of(cell: str) -> list[tuple[str, object]]:
             items = list(_ITEM.finditer(body))
             assert ", ".join(i.group(0).rstrip(", ") for i in items) == body, body
             out.append((call, ([
-                {"number": int(i.group(2)), "state": i.group(3), "labels": _labels(i.group(4)),
-                 "repository_url": f"https://api.github.com/repos/{OWNER}/{i.group(1)}"}
-                for i in items
+                item_of(i.group(1), int(i.group(2)), i.group(3), i.group(4), default_body) for i in items
             ], link)))
     return out
 
