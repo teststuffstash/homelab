@@ -105,6 +105,25 @@ def outcome_body(outcome: Outcome, ride: Ride) -> dict[str, Any] | None:
     return body
 
 
+def post_outcome(transport: Callable[[Request], Reply], caller_token: CallerToken, sid: str, body: dict[str, Any],
+                 base: str) -> tuple[str, bool, str]:
+    """One `POST /sessions/{sid}/outcome` with a fresh caller token: the class of the strike the gateway's answer
+    counted ('' = none), whether the report was accepted, and the line to print. It is not sent again."""
+    warn = f"WARN gateway(sessions): outcome {body['class']} for {sid} NOT reported — no strike counted from this ride"
+    try:
+        headers = {"Authorization": f"Bearer {caller_token()}", "Content-Type": "application/json"}
+        reply = transport(Request("POST", f"/sessions/{sid}/outcome", headers, body, base))
+    except (TransportError, CallerTokenError):
+        return "", False, warn
+    if reply.status != 200:
+        return "", False, warn
+    strike = reply.body.get("strike") if isinstance(reply.body, dict) else None
+    struck = strike.get("class") if isinstance(strike, dict) else None
+    struck = struck if isinstance(struck, str) and struck else ""
+    return struck, True, (f"→ gateway(sessions): outcome {body['class']} reported for {sid}"
+                          + (f" — strike {struck} counted" if struck else ""))
+
+
 class OutcomeReport:
     def __init__(self, transport: Callable[[Request], Reply], caller_token: CallerToken, kubectl: KubectlRun) -> None:
         self._transport = transport
@@ -119,7 +138,9 @@ class OutcomeReport:
         sid = admission.session_id
         body = outcome_body(outcome, ride)
         if body is not None:
-            answer.struck, ok = self._post(sid, body, base, answer)
+            answer.sent.append(Sent("POST", f"/sessions/{sid}/outcome", body))
+            answer.struck, ok, line = post_outcome(self._transport, self._caller_token, sid, body, base)
+            answer.lines.append(line)
             if ok and not answer.struck and body["class"] != "clean" and admission.outputs.get("GW_RAIL") == "anthropic":
                 answer.uncounted = body["class"]
 
@@ -133,26 +154,6 @@ class OutcomeReport:
         if answer.struck or answer.uncounted:
             self._again(answer, outcome, ride, "unreadable" if decision.unreadable else decision.phase)
         return answer
-
-    def _post(self, sid: str, body: dict[str, Any], base: str, answer: Report) -> tuple[str, bool]:
-        path = f"/sessions/{sid}/outcome"
-        answer.sent.append(Sent("POST", path, body))
-        warn = f"WARN gateway(sessions): outcome {body['class']} for {sid} NOT reported — no strike counted from this ride"
-        try:
-            headers = {"Authorization": f"Bearer {self._caller_token()}", "Content-Type": "application/json"}
-            reply = self._transport(Request("POST", path, headers, body, base))
-        except (TransportError, CallerTokenError):
-            answer.lines.append(warn)
-            return "", False
-        if reply.status != 200:
-            answer.lines.append(warn)
-            return "", False
-        strike = reply.body.get("strike") if isinstance(reply.body, dict) else None
-        struck = strike.get("class") if isinstance(strike, dict) else None
-        struck = struck if isinstance(struck, str) and struck else ""
-        answer.lines.append(f"→ gateway(sessions): outcome {body['class']} reported for {sid}"
-                            + (f" — strike {struck} counted" if struck else ""))
-        return struck, True
 
     def _again(self, answer: Report, outcome: Outcome, ride: Ride, phase: str | None) -> None:
         salvage = salvage_verdict(outcome, ride)
