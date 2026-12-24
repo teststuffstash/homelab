@@ -452,16 +452,18 @@ def _serve_parents(groups: dict, rec_dir: Path, repo: str, n: str, commits: list
 
 
 def _serve_ci(groups: dict, rec_dir: Path, repo: str, out: Path, lifted_reads: list[dict]) -> None:
-    """The ci read (updater.md SCAN-UPDATER-PICK) of every pull request of the lifted snapshot that is armed ∧ BEHIND and
-    not CHANGES_REQUESTED, when the family answers no check-runs read for that head: a copy of a recorded check-runs
-    answer addressed to the family's head SHA, its `ci` run `completed` / `success` (the leg then finds no red)."""
+    """The ci read (updater.md SCAN-UPDATER-PICK, SCAN-UPDATER-UNSTRAND) of every pull request of the lifted snapshot that
+    is armed ∧ BEHIND, when the family answers no check-runs read for that head: a copy of a recorded check-runs answer
+    addressed to the family's head SHA, its `ci` run `completed`, with the conclusion under which the read changes
+    nothing the family's row decides — `success` for leg 1's (the leg then finds no red), `failure` for a
+    CHANGES_REQUESTED one (leg 2 then updates)."""
     snapshot = next((r for r in lifted_reads if r["argv"][:2] == ["pr", "list"]), None)
     if snapshot is None:
         return
     group = groups.get(("api", f"repos/{repo}/commits/{SHA}/check-runs?per_page=100"))
     served = {tuple(r["argv"]) for r in lifted_reads}
     for pr in json.loads((out / snapshot["file"]).read_text("utf-8")):
-        if not (pr.get("autoMergeRequest") is not None and pr.get("mergeStateStatus") == "BEHIND" and pr.get("reviewDecision") != "CHANGES_REQUESTED"):
+        if not (pr.get("autoMergeRequest") is not None and pr.get("mergeStateStatus") == "BEHIND"):
             continue
         argv = ("api", f"repos/{repo}/commits/{pr['headRefOid']}/check-runs?per_page=100")
         if argv in served:
@@ -472,7 +474,7 @@ def _serve_ci(groups: dict, rec_dir: Path, repo: str, out: Path, lifted_reads: l
         for run in body["check_runs"]:
             run["head_sha"] = pr["headRefOid"]
             if run["name"] == "ci":
-                run["status"], run["conclusion"] = "completed", "success"
+                run["status"], run["conclusion"] = "completed", "failure" if pr.get("reviewDecision") == "CHANGES_REQUESTED" else "success"
         name = f"lifted.ci.{pr['number']}.json"
         (out / name).write_text(json.dumps(body, ensure_ascii=False) + "\n", "utf-8")
         lifted_reads.append({"argv": list(argv), "file": name})
