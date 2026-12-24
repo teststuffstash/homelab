@@ -1,15 +1,15 @@
 """The ride's end told to the gateway, the session released, the round maybe tried again —
 LAUNCH-OUTCOME-GATEWAY (specs/outcome.md).
 
-`OutcomeReport(transport, caller_token, read_pod).report(outcome, ride, admission, base, bind)` takes the
+`OutcomeReport(transport, caller_token, kubectl).report(outcome, ride, admission, base, bind)` takes the
 answer of `outcome_class.classify`, what the launcher knows of its ride (`Ride`) and the admission's session,
 sends at most one `POST /sessions/{id}/outcome`, then lets `ExitRelease.on_exit` (the pod created) read the
 pod and decide the release — the one rule that releases a session — and decides from that same pod read
 whether the round is tried again. It answers what it sent, the class of the strike the gateway counted, the
 attempt to run at or the condition that forbids another, and the lines to print.
 
-The gateway transport, the caller-token source and the pod read are injected (the shapes `gateway_admit.py`,
-`exit_release.py` and `same_key.py` define). Nothing here starts a process, asks the clock or ends one: running the
+The gateway transport, the caller-token source and the `kubectl` call are injected (the shapes `gateway_admit.py`
+and `pod_gate.py` define; the pod read is `pod_phase.py`'s). Nothing here starts a process, asks the clock or ends one: running the
 launcher again is the caller's. The caller token goes to the transport inside a request's headers and is kept
 and printed nowhere; the answer carries no header.
 """
@@ -23,7 +23,7 @@ from typing import Any
 from launch.exit_release import ExitRelease
 from launch.gateway_admit import Admission, CallerToken, CallerTokenError, Reply, Request, TransportError
 from launch.outcome_class import KEY_RETRY, NEITHER, NONE, STRIKE, Outcome
-from launch.same_key import PodRead, PodReadError
+from launch.pod_gate import KubectlRun
 
 _TASKED = ("issue-", "pr-")
 _SENT_AS_ITSELF = ("harness-death", "harness-fault", "auth-storm", "timeout", "provider-5xx", "no-pr", "unknown",
@@ -125,10 +125,10 @@ def post_outcome(transport: Callable[[Request], Reply], caller_token: CallerToke
 
 
 class OutcomeReport:
-    def __init__(self, transport: Callable[[Request], Reply], caller_token: CallerToken, read_pod: PodRead) -> None:
+    def __init__(self, transport: Callable[[Request], Reply], caller_token: CallerToken, kubectl: KubectlRun) -> None:
         self._transport = transport
         self._caller_token = caller_token
-        self._read_pod = read_pod
+        self._kubectl = kubectl
 
     def report(self, outcome: Outcome, ride: Ride, admission: Admission, base: str, bind: str) -> Report:
         """`bind` is `<namespace>/<serviceaccount>/<pod>`; the pod was created by this launch."""
@@ -144,26 +144,15 @@ class OutcomeReport:
             if ok and not answer.struck and body["class"] != "clean" and admission.outputs.get("GW_RAIL") == "anthropic":
                 answer.uncounted = body["class"]
 
-        pod: list[str | None] = []
-
-        def read(namespace: str, name: str) -> str | None:
-            try:
-                phase = self._read_pod(namespace, name)
-            except PodReadError:
-                pod.append("unreadable")
-                raise
-            pod.append(phase)
-            return phase
-
         def send(req: Request) -> Reply:
             answer.sent.append(Sent(req.method, req.path, req.body))
             return self._transport(req)
 
-        decision = ExitRelease(send, read).on_exit(admission, self._caller_token, base, bind, True)
+        decision = ExitRelease(send, self._kubectl).on_exit(admission, self._caller_token, base, bind, True)
         if decision.stderr:
             answer.lines.append(decision.stderr)
         if answer.struck or answer.uncounted:
-            self._again(answer, outcome, ride, pod[-1] if pod else "unreadable")
+            self._again(answer, outcome, ride, "unreadable" if decision.unreadable else decision.phase)
         return answer
 
     def _again(self, answer: Report, outcome: Outcome, ride: Ride, phase: str | None) -> None:

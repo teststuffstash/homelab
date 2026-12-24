@@ -7,8 +7,6 @@ import pytest
 from launch.launcher_admission import LauncherAdmission, Refusal
 from test_launcher_ask_cases import CASES as ASK_CASES
 from test_launcher_cases import CASES, NEVER_BUILT, ROWS, SETUP
-from test_same_key_cases import CASES as SAME_KEY_CASES
-from test_same_key_cases import ROWS as SAME_KEY_ROWS
 from worlds import STACKS, WorldError, load_stack_world
 
 
@@ -21,9 +19,20 @@ def test_every_launcher_row_has_a_case_or_is_listed_and_every_case_a_row() -> No
     assert not set(ASK_CASES) & set(NEVER_BUILT)
 
 
-def test_every_same_key_row_has_a_case_and_every_case_a_row() -> None:
-    assert len(SAME_KEY_ROWS) == 15
-    assert set(SAME_KEY_CASES) == set(SAME_KEY_ROWS)
+def test_every_held_key_row_has_a_case_and_every_case_a_row() -> None:
+    from test_held_key_cases import CASE_IDS, CASES
+    from test_held_key_cases import ROWS as HELD_ROWS
+
+    assert len(HELD_ROWS) == 3 and len(CASE_IDS) == 3
+    assert set(CASE_IDS) == set(HELD_ROWS) and set(CASES) == set(HELD_ROWS)
+
+
+def test_every_pod_read_row_has_a_case_and_every_case_a_row() -> None:
+    from test_pod_phase_cases import CASE_IDS, CASES
+    from test_pod_phase_cases import ROWS as POD_ROWS
+
+    assert len(POD_ROWS) == 4 and len(CASE_IDS) == 4
+    assert set(CASE_IDS) == set(POD_ROWS) and set(CASES) == set(POD_ROWS)
 
 
 def test_every_exit_row_has_a_case_and_every_case_a_row() -> None:
