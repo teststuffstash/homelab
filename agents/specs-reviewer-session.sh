@@ -54,7 +54,8 @@
 #              specs tree (the diff base: pack_diff_base; read at the merge CI tested: pack_tested_tree), the head's raw Allure results (the pack ci publishes to the bucket) with
 #              evidence.json + digest.md + attachments, the base branch's evidence as baseline, the
 #              PR body, the closing issue's acceptance text, the previous review, and process/ (the
-#              pinned RULES, CONVENTIONS and briefs). When the pinned pack offers --mask-descriptions the pass is the
+#              pinned RULES, CONVENTIONS and briefs). The pack is then REDUCED (reduce_pack →
+#              specs-pack/reduce.py: unchanged rules and changed worlds are listed; full pack on failure). When the pinned pack offers --mask-descriptions the pass is the
 #              STAGED READ (review_run): pass 1 over the manifest's masked allow-list only, frozen
 #              as pass1.md, then pass 2 (the review) over the full pack — one admission, one
 #              LLM_TIMEOUT_S for both. A failed clone/wheel/pack is no review (fail
@@ -799,6 +800,30 @@ ROWS
     harness_run() { printf '%s:%s' "$(basename "$2")" "$5" >> "$WORK/calls"; }
     review_run claude o/r 1 abc m >/dev/null; cat "$WORK/calls")"
   rm -rf "$d"
+  # ── the pack reduction (FU-334): the reducer's own cases, then the tick's fallback ──
+  local rp="$d/reduce"
+  python3 "${HERE}/specs-pack/self-test.py" || fails=$((fails+1))
+  python3 "${HERE}/specs-pack/self-test.py" --fixture "$rp/ok" || fails=$((fails+1))
+  local full; full="$(pack_surface "$rp/ok/pack")"
+  local said; said="$(WORK="$rp" reduce_pack "$rp/ok/pack" "$rp/ok/repo" o/r#1)"
+  check "reduce: the tick logs the review surface before and after" 1 "$(grep -c "review surface ${full} → $(pack_surface "$rp/ok/pack") bytes" <<< "$said")"
+  check "reduce: the surface shrank" 1 "$([ "$(pack_surface "$rp/ok/pack")" -lt "$full" ] && echo 1 || echo 0)"
+  local how
+  for how in late-failure unread-section no-reducer; do
+    python3 "${HERE}/specs-pack/self-test.py" --fixture "$rp/$how" || fails=$((fails+1))
+    local red="$PACK_REDUCER"
+    case "$how" in
+      late-failure) rm "$rp/$how/pack/digest.masked.md";;   # fails after the copy was already rewritten
+      unread-section) sed -i 's/same prose/other prose/' "$rp/$how/pack/spec-sections.md";;
+      no-reducer) red="$rp/absent.py";;
+    esac
+    cp -a "$rp/$how/pack" "$rp/$how/before"
+    said="$(PACK_REDUCER="$red" reduce_pack "$rp/$how/pack" "$rp/$how/repo" o/r#1)"
+    check "reduce fallback ($how): the full pack, byte for byte" 0 "$(diff -r "$rp/$how/before" "$rp/$how/pack" >/dev/null; echo $?)"
+    check "reduce fallback ($how): a warning, no leftovers" "1 0" "$(grep -c 'WARN pack reduction FAILED' <<< "$said") $(find "$rp/$how" -maxdepth 1 -name 'pack.*' | wc -l)"
+  done
+  check "prompt: pass 1 says a listed rule is not a finding" 1 "$(pass1_prompt o/r 1 abc | grep -c 'a listed rule cannot be read and is not a finding')"
+  check "prompt: review names the evidence exception" 1 "$(STAGED=0 review_prompt o/r 1 abc | grep -c 'no 🚧 WIP or ⚑ gap mark is judged by the evidence brief')"
   [ "$fails" -eq 0 ] && { echo "self-test: ok"; return 0; }
   echo "self-test: $fails FAILED"; return 1
 }
@@ -1253,6 +1278,7 @@ build_pack() {
   # nothing for either brief — the caller's mechanical approval, said so
   [ "${n_rules:-0}" -eq 0 ] && return 4
   log "[$repo#$num] pack: ${n_rules} touched rule(s): $(tr '\n' ' ' < "$inputs/touched-rules.txt" | head -c 300)"
+  reduce_pack "$inputs" "$WORK/repo" "$repo#$num"
   if [ "$STAGED" = 1 ]; then
     pass1_inputs "$inputs" "$WORK/pass1" \
       || { log "[$repo#$num] the pack offers --mask-descriptions but its manifest declares no usable masked surface (masked.files) — no review"; return 1; }
@@ -1271,6 +1297,36 @@ build_pack() {
 evidence_pack() {
   PYTHONPATH="$WORK/snippets" python3 -c 'import sys; sys.argv[0] = "evidence-pack"; from allure_behavior_snippets.pack import main; sys.exit(main())' "$@"
 }
+# pack_surface <pack> → the bytes of the REVIEW SURFACE: spec-sections.md, digest.md, the <RULE>.md files
+pack_surface() {
+  local pack="$1" f r total=0
+  local -a names=(spec-sections.md digest.md)
+  while read -r r; do [ -z "$r" ] || names+=("$r.md"); done < "$pack/touched-rules.txt"
+  for f in "${names[@]}"; do [ ! -f "$pack/$f" ] || total=$(( total + $(wc -c < "$pack/$f") )); done
+  printf '%s' "$total"
+}
+# reduce_pack <pack> <git-dir> <label> — list the unchanged rules and the changed worlds
+# (specs-pack/reduce.py; docs/agents/specs-reviewer.md §The pack is reduced). The reducer works on
+# a COPY that replaces the pack only when it succeeds: any failure leaves the reviewer the FULL
+# pack, never a half-reduced one, with a WARN. rc 0 always.
+PACK_REDUCER="${PACK_REDUCER:-${HERE}/specs-pack/reduce.py}"
+reduce_pack() {
+  local pack="$1" g="$2" label="$3" tmp="$1.reduced" full="$1.full" before="?" said=""
+  rm -rf "$tmp" "$full"
+  before="$(pack_surface "$pack")" || before="?"
+  if cp -a "$pack" "$tmp" && said="$(timeout 120 python3 "$PACK_REDUCER" "$tmp" "$g" 2>&1)" \
+     && mv "$pack" "$full" && mv "$tmp" "$pack"; then
+    rm -rf "$full"
+    log "[$label] pack reduced: ${said}; review surface ${before} → $(pack_surface "$pack") bytes"
+  else
+    [ -d "$pack" ] || mv "$full" "$pack"
+    rm -rf "$tmp"
+    log "[$label] WARN pack reduction FAILED — the reviewer gets the FULL pack (review surface ${before} → ${before} bytes): $(tail -c 300 <<< "$said" | tr '\n' ' ')"
+  fi
+  return 0
+}
+# What both prompts say about a listed part (the lens states the same: agents/lenses/specs.md §Listed parts).
+LISTED_NOTE=" A LISTED rule or world (manifest.json → listed; one line stands in its place) is unchanged and not printed: it is outside your claim to have read in full, and an unopened listed part is never a reason for PARTIAL READ. This overrides the briefs' 'every rule on it is in scope' for listed rules"
 # pass1_inputs <pack> <dest> → pass 1's world: EXACTLY the files the pack's manifest declares masked
 # (`masked.files`, pack-relative) + process/ + manifest.json. An ALLOW-list: a surface the producer
 # left unmasked (tree/, evidence/, attachments/, the full sections) is absent from pass 1, never
@@ -1291,14 +1347,14 @@ pass1_inputs() {
 }
 # pass1_prompt <slug> <num> <head> → pass 1 of the staged read: the rows brief's check 10, first half
 pass1_prompt() {
-  printf '%s' "You are the specs reviewer for pull request ${1}#${2} (head ${3}), on PASS 1 of a staged read. Your working directory holds the MASKED surface only (manifest.json, masked.files): every decision table's description cell is replaced by its row key r<table>.<row>; prose, headers, inputs, expected cells and worlds are in view. process/RULES.md, process/CONVENTIONS.md and process/briefs/rows.md are the pinned process. Do the first half of the rows brief's check 10: read every touched table's rows from their cells alone and record each row whose conditions or outcome cannot be placed without the hidden description, plus any other rows-brief finding the masked tables show. Never guess a description. Write ONLY a findings list, one line per finding: '- <row key or page anchor> — <rule or check> — <what the cells alone do not settle>', or the single line '- none'. No Verdict line: this list is frozen and handed to pass 2. pass1-prior.tsv, when present, lists row keys a prior round's pass 2 already ruled on (key, ruling, round, rule): re-list EVERY one of them, one line each, as '- <key> — prior: ruled <ruling> round <N>' without re-arguing it — a survives/noted key is not raised as new, a withdrawn/contradicted key is not raised again on the same grounds. Do not run commands, do not fetch anything."
+  printf '%s' "You are the specs reviewer for pull request ${1}#${2} (head ${3}), on PASS 1 of a staged read. Your working directory holds the MASKED surface only (manifest.json, masked.files): every decision table's description cell is replaced by its row key r<table>.<row>; prose, headers, inputs, expected cells and worlds are in view. process/RULES.md, process/CONVENTIONS.md and process/briefs/rows.md are the pinned process. Do the first half of the rows brief's check 10: read every touched table's rows from their cells alone and record each row whose conditions or outcome cannot be placed without the hidden description, plus any other rows-brief finding the masked tables show. Never guess a description. Write ONLY a findings list, one line per finding: '- <row key or page anchor> — <rule or check> — <what the cells alone do not settle>', or the single line '- none'. No Verdict line: this list is frozen and handed to pass 2. pass1-prior.tsv, when present, lists row keys a prior round's pass 2 already ruled on (key, ruling, round, rule): re-list EVERY one of them, one line each, as '- <key> — prior: ruled <ruling> round <N>' without re-arguing it — a survives/noted key is not raised as new, a withdrawn/contradicted key is not raised again on the same grounds. Do not run commands, do not fetch anything.${LISTED_NOTE}. This pass has no tree/: a listed rule cannot be read and is not a finding; opening it is for pass 2."
 }
 # review_prompt <slug> <num> <head> → the user prompt every harness gets (the brief's entry point);
 # on a staged read ($STAGED=1) it is pass 2 and adds the frozen pass 1's adjudication
 review_prompt() {
   local staged=""
   [ "${STAGED:-0}" = 1 ] && staged=" This review is PASS 2 of a staged read: pass1.md is your frozen first pass over the masked surface (row keys r<table>.<row>; row-keys.tsv joins each key to its description). Before your new findings, mark EVERY pass-1 finding survives, contradicted or withdrawn against the revealed description and its cells. A finding the description alone explains SURVIVES (check 10: a condition that lives only in the description), the reveal never repairs it. Then the new intent findings. Never rewrite pass1.md."
-  printf '%s' "You are the specs reviewer for pull request ${1}#${2} (head ${3}). Your working directory is the context pack and holds your ONLY inputs; your Read and Glob tools are scoped to it. Start with manifest.json (what the pack holds and what was not provided), then intent: pr-body.md, issue-intent.md, spec-sections.md (each touched rule's section at the head + the spec diff), tree/ (the specs at the head, for neighbours), process/RULES.md and process/CONVENTIONS.md (the pinned process your briefs cite). Then evidence: digest.md first (its Stamp:, Baseline: and precomputed findings), the per-rule <RULE>.md tables, evidence/<RULE>.json for ONE rule's records (never the whole evidence.json: it holds every touched rule and can exceed your context), baseline-evidence.json, and attachments/ where a row's value is still unproven. prior-review.md is your previous review of this PR: on a later round, mark each of its findings resolved or still open FIRST. Apply BOTH briefs (rows, evidence) under the finding contract and write ONLY the review body in its Output shape, starting with the line '## Specs review' and then the line 'Verdict: APPROVE — …' or 'Verdict: CHANGES_REQUESTED — <blocking finding IDs>'. Do not run commands, do not fetch anything, do not submit the review yourself: the launcher submits what you return.${PACK_NOTE:-}${staged}"
+  printf '%s' "You are the specs reviewer for pull request ${1}#${2} (head ${3}). Your working directory is the context pack and holds your ONLY inputs; your Read and Glob tools are scoped to it. Start with manifest.json (what the pack holds and what was not provided), then intent: pr-body.md, issue-intent.md, spec-sections.md (each touched rule's section at the head + the spec diff), tree/ (the specs at the head, for neighbours), process/RULES.md and process/CONVENTIONS.md (the pinned process your briefs cite). Then evidence: digest.md first (its Stamp:, Baseline: and precomputed findings), the per-rule <RULE>.md tables, evidence/<RULE>.json for ONE rule's records (never the whole evidence.json: it holds every touched rule and can exceed your context), baseline-evidence.json, and attachments/ where a row's value is still unproven. prior-review.md is your previous review of this PR: on a later round, mark each of its findings resolved or still open FIRST. Apply BOTH briefs (rows, evidence) under the finding contract and write ONLY the review body in its Output shape, starting with the line '## Specs review' and then the line 'Verdict: APPROVE — …' or 'Verdict: CHANGES_REQUESTED — <blocking finding IDs>'. Do not run commands, do not fetch anything, do not submit the review yourself: the launcher submits what you return.${LISTED_NOTE}, with one exception: a listed rule whose line shows NO_EVIDENCE or ROW_UNPROVEN findings and no 🚧 WIP or ⚑ gap mark is judged by the evidence brief as usual (open it under tree/) and can block. Open a listed rule or world under tree/ when a printed change could contradict it; you may raise a finding on what you opened.${PACK_NOTE:-}${staged}"
 }
 
 # ── the harnesses: ONE home per CLI invocation. Each runs CONFINED — `env -i` with exactly the
