@@ -27,11 +27,11 @@ pulled by the pod itself.
 | Requirement | section | Status |
 |---|---|---|
 | [LAUNCH-POD-IDENTITY](#launch-pod-identity) | identity | 🚧 WIP → #5113 (every row of its two tables is a case sourced from this page, passing locally in `islands/launch/tests`; nothing published; no replay family runs the old launcher's create gate, so there is no comparison) |
-| [LAUNCH-POD-ENV-PULL](#launch-pod-env-pull) | env | 🚧 WIP → #5113 (its component, cases and comparison are #5115's; nothing published) |
-| [LAUNCH-POD-CRED](#launch-pod-cred) | env | 🚧 WIP → #5113 (its component, cases and comparison are #5115's; nothing published) |
-| [LAUNCH-POD-HARNESS-CMD](#launch-pod-harness-cmd) | command | 🚧 WIP → #5113 (its component, cases and comparison are #5116's; nothing published) |
+| [LAUNCH-POD-ENV-PULL](#launch-pod-env-pull) | env | 🚧 WIP → #5113 (every row of its tables is a case sourced from this page, passing locally in `islands/launch/tests/pod_env/` against `islands/launch/src/launch/pod_env.py`, with its comparison; nothing published) |
+| [LAUNCH-POD-CRED](#launch-pod-cred) | env | 🚧 WIP → #5113 (every row of its tables is a case sourced from this page, passing locally in `islands/launch/tests/pod_env/` against `islands/launch/src/launch/pod_env.py`, with its comparison; nothing published) |
+| [LAUNCH-POD-HARNESS-CMD](#launch-pod-harness-cmd) | command | 🚧 WIP → #5113 (every row of its tables is a case sourced from this page, passing locally in `islands/launch/tests/pod_command/` against `islands/launch/src/launch/pod_command.py`, with its comparison; nothing published) |
 
-This page describes the pod of a ride the gateway admitted, the only kind the island launches. The pods of [the old path](glossary.md#the-old-path) — an OpenRouter key or a reference to one, `GOOSE_PROVIDER=openrouter`, a model id the launcher parsed, the flip from opencode to goose under enforced egress — are not described and not built: that path ends with #3409. A `--run` ride's command, and the parts of the manifest no row here names (ride size, package caches, telemetry, host aliases, the `dind` sidecar, the transcript key, goose's turn cap `GOOSE_MAX_TURNS` and its auto-approve mode `GOOSE_MODE`), are not on this page (#5021, "What must be built before the whole launcher can switch").
+This page describes the pod of a ride the gateway admitted, the only kind the island launches. The pods of [the old path](glossary.md#the-old-path) — an OpenRouter key or a reference to one, `GOOSE_PROVIDER=openrouter`, a model id the launcher parsed, the flip from opencode to goose under enforced egress — are not described and not built: that path ends with #3409. Where the pod runs is [pod-place.md](pod-place.md)'s, its other variables, volumes and clones are [pod-setup.md](pod-setup.md)'s, and the whole manifest is [pod-manifest.md](pod-manifest.md)'s. A `--run` ride's command is on no page yet (#5021).
 
 ## Identity
 
@@ -178,13 +178,13 @@ The prompts are fixed, `<N>` being the ride's issue number ⚖ (the words today'
 - claude: `The appended system prompt is this repo's recipe (goose format) with the platform environment card at the top — TRUST the card over any assumption. Follow the recipe exactly; your task is its prompt with issue=<N>. End your final message with the JSON object its response schema describes (single line, all required keys).`
 - opencode and codex: `Read /tmp/fix-recipe.yaml (goose-format recipe) and follow its instructions exactly. Issue: <N>.`
 
-The config files are JSON on one line, without spaces, with the keys in the order shown; `stack-mcp` is the server's name in each. The claim's list of MCP tools is the card's, and decides nothing here.
+The config files are JSON on one line, without spaces, with the keys in the order shown; `stack-mcp` is the server's name in each. claude's, written only with an MCP address, is `{"mcpServers":{"stack-mcp":{"type":"http","url":"<address>"}}}`. opencode's is always written: `{"$schema":"https://opencode.ai/config.json","permission":{"*":"allow"}}`, with `,"mcp":{"stack-mcp":{"type":"remote","url":"<address>"}}` before the last brace when there is an address. The claim's list of MCP tools is the card's, and decides nothing here.
 
 **World:** `launcher-vars` — the row's cells are its whole condition.
 
 #### The command per harness
 
-Legend: every row is a ride of issue 19 on base `master`, and the caller hands in no text. `harness` and `wire_model` = the dispatch's harness and `GW_WIRE_MODEL`; `ctx` = its `context_tokens` (`—` = not declared); `mcp` = the address the stack declares (`—` = none); `turns` = `CLAUDE_MAX_TURNS` (`—` = not set). `config_file?` = the config file written before the recipe, and its content (`none` = no such file). `command?` = the harness's command, whole, after the recipe is written; in it `<P>` stands for that harness's prompt as one single-quoted word.
+Legend: every row is a ride of issue 19 on base `master`, and the caller hands in no text. `harness` and `wire_model` = the dispatch's harness and `GW_WIRE_MODEL`; `ctx` = its `context_tokens` (`—` = not declared); `mcp` = the address the stack declares (`—` = none); `turns` = `CLAUDE_MAX_TURNS` (`—` = not set). `config_file?` = the config file written before the recipe, and its content (`none` = no such file). `command?` = the harness's command, whole, after the recipe is written; in it `<P>` stands for that harness's prompt as one single-quoted word. `agents/pr-open.sh` is in the checkout.
 
 | description | world | harness | wire_model | ctx | mcp | turns | config_file? | command? |
 |---|---|---|---|---|---|---|---|---|
@@ -214,7 +214,7 @@ Legend: every row is a ride of issue 19. `base` = the ride's base; `mcp` as abov
 
 #### Which harness runs
 
-Legend: `dispatch` = the harness of the gateway's answer; `egress` = the claim's `fixer.egress.enforce` (`enforced` or `monitor`); `explicit` = the value of `--harness` (`—` = not passed); `harness?` = the harness whose command is in the pod's command, read from that command.
+Legend: `dispatch` = the harness of the gateway's answer; `egress` = the claim's `fixer.egress.enforce` (`enforced` or `monitor`); `explicit` = the value of `--harness` (`—` = not passed); `harness?` = the harness whose command is in the pod's command, read from that command. `agents/pr-open.sh` is in the checkout.
 
 | description | world | dispatch | egress | explicit | harness? |
 |---|---|---|---|---|---|

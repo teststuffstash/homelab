@@ -12,7 +12,9 @@ only the JSON value `true` of `fixer.egress.enforce` enforces, a failed read enf
 endpoint, and a failed read declares none. The ride's spec-process state is `specs_process.py`'s, given the
 same read's `specs` and `extraSpecs` and the issue's `Touches:`: a failed read, and a dispatch with no issue body
 to read (no `--task`, a task that is not `issue-<N>`, pre-flight off) or with no `Touches:` or an empty one, give
-`""`. The pin file's and a further root's README answers (`read_pin`) and the registry's manifest answer
+`""`. A `mounted` image-volume entry that
+clashes with the process's mount (`pod_setup.py`'s `process_clash`, the pod's own answer) makes a state that is
+not `""` `unmounted`. The pin file's and a further root's README answers (`read_pin`) and the registry's manifest answer
 (`manifest`) are given to the component; it reads none itself. The ride's context repos and round are the dispatch's `--context-repo` and `--round`,
 its rounds limit the launcher's `ROUNDS_MAX` and its proxy variables the launcher's variables named in
 `card_facts.py`'s `PROXY_DEFAULTS` that are set, all given on the `Dispatch`. The ride's other inputs are the
@@ -59,6 +61,7 @@ from launch.goal_card import goal_card
 from launch.goal_walk import BudgetReads, Refusal, Walk, walk
 from launch.ground_rules import ground_rules
 from launch.image_volumes import image_volume_outcomes
+from launch.pod_setup import process_clash
 from launch.specs_process import specs_process
 
 
@@ -200,6 +203,8 @@ def ride_card(
     enforced, profile = _egress(dispatch.fixer)
     mcp = _mcp_declared(dispatch)
     specs_state = _specs_state(dispatch, reaches, read_pin, manifest)
+    if specs_state and process_clash(outcomes or []) is not None:
+        specs_state = "unmounted"  # the pod keeps the claim's volume and leaves the process out
     round_n = _round(dispatch.round)
     rounds_max = dispatch.launcher_vars.get("ROUNDS_MAX")
     proxy_env = {k: v for k, v in dispatch.launcher_vars.items() if k in PROXY_DEFAULTS}

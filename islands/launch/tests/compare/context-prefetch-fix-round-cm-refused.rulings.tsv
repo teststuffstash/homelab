@@ -1,0 +1,11 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a fixture must match at least one of ITS patterns; every pattern must match at least one differing line.
+# What is compared is the ConfigMap's part of the old clause `REPLAY:context-prefetch` (compare/bundle-run-adapter.sh); the clause's reads of the bundle are the old launcher's on both sides.
+context-prefetch/fix-round-cm-refused	old	LAUNCH-BUNDLE-RUN "The create": the create is `kubectl -n <namespace> create -f -`; the old launcher's has no `-n` (its kubeconfig default)	^-CALL kubectl create -f -$
+context-prefetch/fix-round-cm-refused	old	LAUNCH-BUNDLE-RUN "The create": the same call with the namespace of the pod	^\+CALL kubectl -n agent-runs create -f -$
+context-prefetch/fix-round-cm-refused	old	LAUNCH-BUNDLE-RUN "The create": the ConfigMap is one object with one `data` key for each file, the text as its value; the old launcher sends the same keys as a YAML document with block scalars	^-STDIN 
+context-prefetch/fix-round-cm-refused	old	LAUNCH-BUNDLE-RUN "The create": the island's object is JSON on one line, the same keys and texts as the old document (the page's schema, `configmap`)	^\+STDIN \{
+context-prefetch/fix-round-cm-refused	old	LAUNCH-BUNDLE-RUN "The lines": the component answers its lines in order and the page gives no stream; the adapter prints every one on standard output, where the old launcher prints the fallback line on standard error (the stream of a line is the launch process's, #5021)	^-ERR → context pre-fetch: ConfigMap creation failed
+context-prefetch/fix-round-cm-refused	old	LAUNCH-BUNDLE-RUN "The lines": the same fallback line, on standard output, the same text	^\+OUT → context pre-fetch: ConfigMap creation failed
+context-prefetch/fix-round-cm-refused	old	recording only: the old launcher's last STDIN line has no line break, so its `issue #… materialized` line is on that line of the old stream and shows as missing from it; the line is the launcher's own and the adapter keeps it	^\+OUT → context pre-fetch: issue #1175 \+ comments materialized

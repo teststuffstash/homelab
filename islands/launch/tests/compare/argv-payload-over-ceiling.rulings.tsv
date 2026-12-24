@@ -1,0 +1,6 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+# Both sides refuse with exit 2 and reach nothing after the clause; only the words differ.
+argv-payload/over-ceiling	spec	LAUNCH-MANIFEST-WHOLE, the ⚖ beside the two lines: not taken, the old launcher's refusal spread over several lines that name the kernel's constant	^-ERR (FATAL: the pod command for |  execve\(\) fails E2BIG|  This channel carries|  Fix: bound what goes in|  move the payload to a file channel|  REFUSED before pod create)
+argv-payload/over-ceiling	spec	LAUNCH-MANIFEST-WHOLE: the refusal is one line, `PREFLIGHT REFUSED: the pod command for <pod> is <n> bytes …; no pod was created`, with the same pod and the same size in bytes (the ceiling is the fixture's 512)	^\+ERR PREFLIGHT REFUSED: the pod command for agent-oracle-fleet-issue-77-r1 is 520 bytes — at or over the 512-byte limit of one argument; no pod was created$
