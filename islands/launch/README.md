@@ -24,7 +24,8 @@ everything a worker sees before its first tool call. Island cut: the one measure
 
 The old members — the running launcher. A build reads them to explain a difference, never as its source
 ([Built from the specs](../README.md#built-from-the-specs-never-copied); their replay families are the comparison); this directory edits none of them. "Runtime-read" marks the
-files the new component will read in place, never copy:
+files the new component will read in place, never copy. `scripts/old-launcher-lint.sh` reads its
+member list from this table ([ADR-178](../../docs/adr.md)): a row that leaves ends the check for its files.
 
 | member | what it is | runtime-read? |
 |---|---|---|
