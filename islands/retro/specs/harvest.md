@@ -140,14 +140,33 @@ No report at all fails the harvest. A single-cell series has no leg B and never 
 An errored cell (its pod died before writing a log, so the artifact is never staged) is the same
 dead-cell case.
 
-**World: [harvest-logs](worlds/README.md)**.
+The harvest stages the reports before it touches git. For each leg in order, A then B, the floor in `log` mode reads the leg's ride log: it yields the text between the log's last complete pair of `BEGIN-RETRO-REPORT` and `END-RETRO-REPORT` lines when that text holds 20 content lines or more, and a reason otherwise. A report is staged under the leg's file name ([RETRO-HARVEST-NAME](#retro-harvest-name)) and the file holds the report's text and nothing else. A leg whose log yields a reason, and a leg whose log was never written, is a dead cell and stages nothing. With one report or more the harvest goes on. Its dead cell, if any, is named in one note for the PR body: the note holds `⚠ **PARTIAL RUN — no report from: <cell>.**`, where `<cell>` is the dead cell's served value, and the words `one cell's view, not the cross-checked pair`. A harvest that goes on has at most one dead cell, because a series has two legs at most. With no dead cell there is no note. With no report the harvest fails, and no note is made.
 
-| description | world | LOG_B_NAME | DEAD_CELL | reports? | pr_body_names? |
-|---|---|---|---|---|---|
-| one-cell-dead | harvest-logs | goose-death | goose:deepseek/deepseek-v4-pro | 1 | goose:deepseek/deepseek-v4-pro |
-| ⚖ cell-errored | harvest-logs | never-written | goose:unserved | 1 | goose:unserved |
+Unverified — expected to hold; no row: the rest of the note's wording; what a failed harvest prints and exits with (the harvest command's).
 
-Legend: every row runs the harvest once with harness A `claude`, whose log holds the old-proxy dispatch line of `claude:opus` and a [report](glossary.md#report), and harness B `goose`. `LOG_B_NAME` = leg B's ride log: `goose-death` = a log that holds the old-proxy dispatch line of `goose:deepseek/deepseek-v4-pro` and neither report marker; `never-written` = no file exists (the errored cell). A leg's cell is written `<harness>:<model>`, the model being the one its dispatch line names, or `unserved` for a log with no dispatch line or no log ([RETRO-HARVEST-NAME](#retro-harvest-name)). `DEAD_CELL` = the cell the fixture row expects to be named, the same value as `pr_body_names?`; the harvest does not read it. `reports?` = the number of reports the harvest files. `pr_body_names?` = the cell the PR body's ⚠ PARTIAL RUN note names.
+⚖ **World:** none — every input is a cell of the row, and a log is the lines the legend gives (the option not taken: recorded ride logs; [RETRO-HARVEST-NAME](#retro-harvest-name) says why not). The old member's states are the comparison: the replay family `retro-harvest`, rows `one-cell-dead` and `cell-errored`.
+
+#### Which reports are staged, and which cells are named dead?
+
+| description | world | harness B | log A | log B | reports? | staged? | pr_body_names? | harvest? |
+|---|---|---|---|---|---|---|---|---|
+| both legs report | — | goose | `report claude/opus` | `report opencode-go/kimi-k3.1-pro` | 2 | `opus`, `kimi-k3.1-pro` | — | goes on |
+| one-cell-dead | — | goose | `report claude/opus` | `dead deepseek/deepseek-v4-pro` | 1 | `opus` | goose:deepseek/deepseek-v4-pro | goes on |
+| ⚖ cell-errored | — | goose | `report claude/opus` | `no file` | 1 | `opus` | goose:unserved | goes on |
+| leg A is the dead one | — | goose | `dead claude/opus` | `report deepseek/deepseek-v4-pro` | 1 | `deepseek-v4-pro` | claude:claude/opus | goes on |
+| ⚖ a report under the floor is a dead cell | — | goose | `report claude/opus` | `short deepseek/deepseek-v4-pro` | 1 | `opus` | goose:deepseek/deepseek-v4-pro | goes on |
+| a dead leg does not rename the survivor | — | goose | `report moonshotai/kimi-k3` | `dead moonshotai/kimi-k3` | 1 | `claude-kimi-k3` | goose:moonshotai/kimi-k3 | goes on |
+| no report at all fails the harvest | — | goose | `dead claude/opus` | `no file` | 0 | — | — | fails |
+| a single-cell series declares no leg dead | — | — | `report claude/opus` | — | 1 | `opus` | — | goes on |
+| a single cell with no report fails the harvest | — | — | `dead claude/opus` | — | 0 | — | — | fails |
+
+Legend: every row stages once with harness A `claude`, a bundle whose `prepared_at` is `2026-12-21T05:00:41Z` and whose `run_id` is `r17`, and the series `platform`. `harness B` = leg B's harness; `—` = the series names one harness, there is no leg B, and `log B` is `—`. `log A`, `log B` = the leg's ride log, given as its lines in order; in them `<h>` is the leg's harness, and `the head for <m>` is the three lines `→ oracle r3 cell <h> (role retro — the gateway serves the model) — brief /tmp/b.md (1 bytes)` · `→ gateway(sessions): dispatch <m> [rail=r,harness=<h>,session=s,context_tokens=null] (task=retro-r3, round=1)` · `→ streaming pod log`:
+- `report <m>` = the head for `<m>` · `BEGIN-RETRO-REPORT` · twenty lines `x` · `END-RETRO-REPORT`;
+- `short <m>` = the same with nineteen lines `x`;
+- `dead <m>` = the head for `<m>` alone;
+- `no file` = the log was never written.
+
+A leg with a head for `<m>` has the served value `<h>:<m>` and the slug that is the last path segment of `<m>`, with `<h>-` before it when both legs' slugs are equal; a leg with no file has `<h>:unserved` ([RETRO-HARVEST-NAME](#retro-harvest-name) rules both). `reports?` = the number of reports staged. `staged?` = the slug of each staged file, in leg order: the file is `2026-12-21-platform-r17-<slug>.md` and holds the twenty lines `x`; `—` = no file is staged. `pr_body_names?` = the served value of the dead cell: the note holds `⚠ **PARTIAL RUN — no report from: <that value>.**` and the words `one cell's view, not the cross-checked pair`; `—` = no note is made. `harvest?` = `goes on` or `fails`.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
