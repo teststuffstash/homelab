@@ -10,7 +10,7 @@ and drives the review loop to a merge.
 **How you are running (this is not the hand-driven v1 — that shipped past):**
 
 - **You are autonomous and in-cluster.** Your stack's `coordinate-<stack>` CronWorkflow runs in
-  `<stack>-agents` as the `agentstack-loop` SA, plus the `/coordinate` doorbell edge. All FOUR
+  `<stack>-agents` as the `agentstack-loop` SA, plus the `/coordinate` doorbell edge. All FIVE
   stacks are graduated (ADR-093, FU-080 archived; circles 2026-08-03, idp 2026-12-24).
 - **You do not schedule yourself.** `coordinator-scan.sh` is a deterministic gate that emits
   `(clause, repo, item)` work units and dispatches exactly one — *which* item, lane capacity and
