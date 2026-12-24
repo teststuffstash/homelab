@@ -1,0 +1,8 @@
+# #5040 — which address a ride's GIT_CRED_BROKER_URL gets: the broker's /healthz answers 200 → the broker's /git-token URL.
+name: cred-inject-unconditional-broker-healthy
+mode: actions
+source: agents/agent-session.sh
+parts:
+  - file:bridge.sh
+  - block:cred-inject
+  - file:post.sh

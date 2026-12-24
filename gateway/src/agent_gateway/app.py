@@ -47,6 +47,7 @@ from .sessions import (
 )
 from .store import Store, is_postgres
 from .tierview import TierDerivation
+from .versions import catalog_anthropic
 from .wire import WireProbe, WireRecorder, load_declarations, wire_index, wire_member
 
 log = logging.getLogger("gateway.app")
@@ -221,9 +222,9 @@ def create_app(
                                  codex_probe.interval_s if codex_probe is not None else None)
     sessions.codex_catalog = codex_catalog
 
-    def _judge(model: str, provider: str, clean: bool, klass: str | None, now: float) -> None:
+    def _judge(model: str, provider: str, clean: bool, klass: str | None, now: float, session_id: str | None = None) -> None:
         if provider == "codex":
-            codex_catalog.judge(model, provider, clean, klass, now)
+            codex_catalog.judge(model, provider, clean, klass, now, session_id)
         elif orcatalog.enabled:
             orcatalog.judge(model, provider, clean, klass, now)
 
@@ -353,6 +354,7 @@ def create_app(
             Route("/catalog/opencode", catalog_opencode, methods=["GET"]),
             Route("/catalog/openrouter", catalog_openrouter, methods=["GET"]),
             Route("/catalog/codex", catalog_codex, methods=["GET"]),
+            Route("/catalog/anthropic", catalog_anthropic, methods=["GET"]),
             Route("/catalog/tiers", catalog_tiers, methods=["GET"]),
             Route("/wire", wire_index, methods=["GET"]),
             Route("/wire/{source}", wire_member, methods=["GET"]),

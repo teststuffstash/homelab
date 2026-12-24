@@ -360,6 +360,46 @@ async def test_an_outcome_after_a_relayed_429(gw, upstreams, store, world, seque
            strikes=expected_strikes, outcome=expected_outcome, series=expected_series)
 
 
+# -- a consumer's outcome after a refused model version (GW-MODEL-REFUSAL: the hold is that fact's whole answer) -----
+REFUSED = "anthropic/claude-sonnet-5.5, anthropic/claude-sonnet-5.6"
+REFUSED_ROWS = [
+    pytest.param("policy-default · upstream-404", "claude-sonnet-5-6 → 404, then the consumer reports harness-death", "none", "harness-death",
+                 '{class="harness-death",source="outcome"} 0', id="a ride that died on a refused version strikes nothing ⚖"),
+    pytest.param("policy-default · upstream-404", "claude-sonnet-5-6 → 404, claude-sonnet-5-5 → 200, then the consumer reports harness-death",
+                 "{anthropic, claude/sonnet, claude, harness-death, model, outcome}", "harness-death",
+                 '{class="harness-death",source="outcome"} 1', id="a harness that went on with another version is judged as any ride ⚖"),
+]
+
+
+@pytest.mark.parametrize(("world", "sequence", "expected_strikes", "expected_outcome", "expected_series"), REFUSED_ROWS)
+async def test_an_outcome_after_a_refused_version(gw, app, upstreams, store, tmp_path, world, sequence, expected_strikes, expected_outcome,
+                                                  expected_series):
+    from .test_model_version import MESSAGES, seed
+
+    enter_world(world)
+    inputs(sequence=sequence)
+    requests = sequence.split(", then ")[0].split(", ")
+    with given(f"benched = {REFUSED}; a reviewer's session (claude, claude/sonnet) dispatched on claude-sonnet-5-6, and its requests, in order"):
+        seed(store, app, tmp_path, REFUSED, "none")
+        doc = await open_session(gw, **{**WORKER, "role": "reviewer", "harness": "claude"})
+        assert doc["env"]["ANTHROPIC_MODEL"] == "claude-sonnet-5-6"
+        with quiet():
+            for one in requests:
+                model, answer = one.split(" → ")
+                upstreams["anthropic"].behaviour = "upstream-404" if answer == "404" else "upstream-ok"
+                await gw.post(MESSAGES, json={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 8},
+                              headers={**bearer(doc), "user-agent": "claude-cli/2.1.347 (external, cli)"})
+    with when("POST /sessions/{id}/outcome {class: harness-death} (no caller token)"):
+        r = await _report(gw, doc["session"]["id"], {"class": "harness-death"}, None)
+        assert r.status_code == 200, r.text
+    with quiet():
+        stored = (await gw.get(f"/sessions/{doc['session']['id']}")).json()["outcome"]
+    expect({"strikes": _strike_cell(_strikes(store)), "outcome": stored["class"] if stored else "not stored",
+            "series": _series_cell("harness-death", "outcome", await _series(gw, "harness-death", "outcome"))},
+           strikes=expected_strikes, outcome=expected_outcome, series=expected_series)
+
+
+
 REFUTE_ROWS = [
     pytest.param("policy-default · upstream-500", "upstream-500, then upstream-ok on the same session",
                  "{opencode, opencode-go/deepseek-v4.1-flash, opencode, provider-5xx, cell, gateway}", DASH, id="a bare 2xx refutes nothing"),
