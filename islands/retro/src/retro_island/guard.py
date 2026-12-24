@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,7 +34,7 @@ FAILED = "GUARD FAILED: "
 
 
 class Failed(Exception):
-    """A failed run: exit 1, no file written."""
+    """A failed run: exit 1. No file is written, except that a quiet push that does not land leaves both outputs."""
 
 
 class _Parser(argparse.ArgumentParser):
@@ -82,14 +83,23 @@ def _args(argv):
     return a
 
 
+def _probe_failed(namespace: str, answer: guard_busy.Answer) -> guard_busy.Answer:
+    reason = " ".join(answer.stderr.split())
+    print(f"guard: the probe of {namespace} failed (exit {answer.exit}): {reason}", flush=True)
+    return answer
+
+
 def _probe(run):
+    """The probe guard_busy decides on; why a probe failed is said here, as the refusal line does not carry it."""
+
     def probe(namespace: str) -> guard_busy.Answer:
         argv = ["kubectl", "get", "pods", "-n", namespace, "-l", "app=agent-session", "--no-headers"]
         try:
             p = run(argv, capture_output=True, text=True, errors="replace", check=False, timeout=PROBE_TIMEOUT_SECONDS)
         except (OSError, subprocess.TimeoutExpired) as e:  # a probe that did not end is a failed one
-            return guard_busy.Answer(1, "", str(e))
-        return guard_busy.Answer(p.returncode, p.stdout, p.stderr)
+            return _probe_failed(namespace, guard_busy.Answer(1, "", str(e)))
+        answer = guard_busy.Answer(p.returncode, p.stdout, p.stderr)
+        return _probe_failed(namespace, answer) if p.returncode != 0 else answer
 
     return probe
 
@@ -169,7 +179,11 @@ def main(argv=None, *, run=None, get=None, send=None, wait=None, clock=None) -> 
     try:
         return _guard(_args(argv), run or subprocess.run, get or http_get, send or http_send, wait or time.sleep, clock or time.time)
     except Exception as e:  # noqa: BLE001 - every failed run ends on its one line
-        print(FAILED + " ".join(str(e).split()), file=sys.stderr)
+        reason = str(e)
+        if not isinstance(e, Failed):  # nobody worded this one: say what it is and where it came from
+            traceback.print_exc()
+            reason = f"{type(e).__name__}: {reason}"
+        print(FAILED + " ".join(reason.split()), file=sys.stderr)
         return 1
 
 

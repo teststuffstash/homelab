@@ -75,3 +75,36 @@ def test_its_own_get_and_sender(monkeypatch):
             server.close()
     assert guard.http_get(dead_url(), {}, 5) == (None, None)
     assert guard.http_send("POST", dead_url(), "sample 1\n", 5) is None
+
+
+@pytest.mark.parametrize(
+    "failure, said",
+    [
+        (subprocess.CompletedProcess([], 1, "", "Error from server (Forbidden):\npods is forbidden\n"),
+         "(exit 1): Error from server (Forbidden): pods is forbidden"),
+        (FileNotFoundError("no kubectl"), "(exit 1): no kubectl"),
+        (subprocess.TimeoutExpired("kubectl", 30), "(exit 1): Command 'kubectl' timed out after 30 seconds"),
+    ],
+)
+def test_a_failed_probe_says_why_beside_the_refusal(failure, said, tmp_path, capsys):
+    def run(argv, **kwargs):
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    assert guard.main(["--stack", "platform", "--work", str(tmp_path)], run=run) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"guard: the probe of openrouter-operator failed {said}",
+        "GUARD REFUSED: the ride namespace openrouter-operator is busy, or its probe failed",
+    ]
+
+
+def test_an_unexpected_exception_says_its_type_and_where(tmp_path, capsys):
+    def get(url, query, timeout):
+        raise KeyError("data")
+
+    stands = Stands()
+    assert guard.main(["--stack", "platform", "--guard-expr", "up", "--work", str(tmp_path)], run=stands.run, get=get) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert err[0] == "Traceback (most recent call last):"
+    assert err[-1] == "GUARD FAILED: KeyError: 'data'"
