@@ -777,7 +777,7 @@ health signal.
 | class | who | meaning |
 |---|---|---|
 | `riding` | machine | A worker pod is actively riding this issue |
-| `phantom` | operator | `agent/in-progress` with no live pod — reconciliation pending |
+| `phantom` | machine or operator | `agent/in-progress` with no live ride (`machine`: the scan sends it again), or `agent/review` with no open pull request (`operator`) |
 | `strike-held` | operator | C4/C5 goal-child held on strike evidence — undecidable state |
 | `parked-blocked` | operator | `agent/blocked` — human-gated |
 | `parked-infeasible` | operator | `AGENT_INFEASIBLE` — re-scope needed |
