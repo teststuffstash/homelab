@@ -22,7 +22,7 @@ Prometheus answer it parses, its outputs and its exit codes.
 | [RETRO-GUARD-BUSY](#retro-guard-busy) | `params.stack`, `exit` | `1` refused (busy or unverifiable) | 🚧 WIP → #5020 — no evidence pipeline yet (no fixture: the busy probe sits above the `retro-quiet-guard` markers) |
 | [RETRO-GUARD-LEDGER](#retro-guard-ledger) | `params.minWindowTasks`, `outputs.quiet`, `exit`, `$defs.prepare_exit` | `prepare` `0` fire · `3`→quiet · any other → step `1` fail | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-quiet-guard` rows `prepare-*`, and `prepare` of `agents/retro_pipeline.py` for the floor) |
 | [RETRO-GUARD-EXPR](#retro-guard-expr) | `params.guardExpr`, `$defs.prometheus_response`, `exit` | verdict `0` fire · `3` quiet · `1` fail → step `0` continue · `1` fail | 🚧 WIP → #5020 — no evidence pipeline yet (world: `prom-instant`; comparison: `retro-quiet-guard` rows `expr-*`) |
-| [RETRO-GUARD-QUIET](#retro-guard-quiet) | `outputs.quiet`, `outputs.evidence`, `$defs.quiet_push` | `0` quiet · `1` push failed | 🚧 WIP → #5020 — no evidence pipeline yet (fixture: `retro-quiet-guard` rows `quiet-push-*`, `expr-quiet`) |
+| [RETRO-GUARD-QUIET](#retro-guard-quiet) | `outputs.quiet`, `outputs.evidence`, `$defs.quiet_push` | `0` quiet · `1` push failed | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-quiet-guard` rows `quiet-push-*`, `expr-quiet`) |
 
 ## Flow overview
 
@@ -166,15 +166,35 @@ are skipped by their `when`, nothing is published (the window rolls forward), an
 `…/metrics/job/platform-retro/series/<series>/outcome/quiet`. The push is retried once after 3 s; a
 push that still fails fails the guard, so the workflow phase and the overdue alert agree.
 
-**World: [guard-bridge](worlds/README.md)** — `PREP_RC=3` (the ledger guard's quiet verdict).
+The guard writes both outputs before it pushes, so a guard whose push fails has written them. One attempt is one request: `POST http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/<series>/outcome/quiet` with the body `retro_report_last_success_timestamp <time>` and a line feed, `<time>` the time of that attempt in whole seconds since the epoch. An attempt has landed when the Pushgateway answers with a status from 200 to 299. Any other status, and no answer within 10 seconds, is a failed attempt. After a failed first attempt the guard waits 3 seconds and makes a second, with that attempt's own time. It never makes a third. With a landed attempt the guard step exits 0. When the second has failed too, it exits 1.
 
-| description | world | CURL_RC_1 | CURL_RC_2 | push_attempts? | QUIET? | rc? |
-|---|---|---|---|---|---|---|
-| quiet-push-ok | guard-bridge | 0 | — | 1 | true | 0 |
-| quiet-push-retry-ok | guard-bridge | 1 | 0 | 2 | true | 0 |
-| ⚖ quiet-push-fails | guard-bridge | 1 | 1 | 2 | true | 1 |
+⚖ A status outside 200 to 299 is a failed attempt (the option not taken: only a request with no answer fails, as the step's `curl` without `--fail` has it today. A sample the Pushgateway refused would then count as pushed, and the workflow would read Succeeded beside the overdue alert that fires). It is the rule of the harvest's push ([RETRO-BELT](harvest.md#retro-belt)).
 
-> Legend: every row is a guard run whose verdict is a quiet week. `CURL_RC_1` = the exit code of the first push to the Pushgateway, `CURL_RC_2` = that of the retry: `0` = the push succeeded, `1` = it failed; `—` = the retry is not made. `push_attempts?` = the number of pushes made. `QUIET?` = the `quiet` output the guard writes. `rc?` = the guard step's exit code (`exit` of [`guard.schema.json`](guard.schema.json)): `0` when a push succeeded, `1` when both failed.
+Unverified — expected to hold; no row: the status the Pushgateway gives a sample it takes (200 by its documentation; the rule above holds for any status from 200 to 299); the 10 seconds; that the cells and the harvest are skipped, which is the workflow's `when` and no code of the guard; the line feed that ends each output file; that both outputs are written before the push, an order the guard command holds (a later item) — a case of this requirement reads what the outputs hold, not when they are written.
+
+⚖ **World:** none — every input is a cell of the row, an attempt's answer included (the option not taken: a recorded answer of the Pushgateway. Recording one is a push to the live Pushgateway, a write that neither intake nor a ride makes). Every row starts at a quiet verdict, the ledger guard's or the PromQL guard's. The old member's states are the comparison: the replay family `retro-quiet-guard`, rows `quiet-push-ok`, `quiet-push-retry-ok`, `quiet-push-fails` and `expr-quiet`.
+
+#### How often does the guard push, and what does it exit with?
+
+| description | world | answer 1 | answer 2 | push_attempts? | waited? | landed? | QUIET? | evidence? | rc? |
+|---|---|---|---|---|---|---|---|---|---|
+| quiet-push-ok | — | 200 | — | 1 | — | yes | true | `{"quiet": true}` | 0 |
+| quiet-push-retry-ok | — | no answer | 200 | 2 | 3 s | yes | true | `{"quiet": true}` | 0 |
+| ⚖ quiet-push-fails | — | no answer | no answer | 2 | 3 s | no | true | `{"quiet": true}` | 1 |
+| ⚖ a push the Pushgateway refuses is a failed attempt | — | 400 | 200 | 2 | 3 s | yes | true | `{"quiet": true}` | 0 |
+| ⚖ a refusal after no answer fails the guard | — | no answer | 500 | 2 | 3 s | no | true | `{"quiet": true}` | 1 |
+| any status from 200 to 299 has landed | — | 202 | — | 1 | — | yes | true | `{"quiet": true}` | 0 |
+
+> Legend: `answer 1`, `answer 2` = what the Pushgateway answers the first, and the second, attempt: an HTTP status, or `no answer` (no answer within 10 seconds); `—` in `answer 2` = the second attempt is not made. `push_attempts?` = the number of requests sent. `waited?` = the wait between the two attempts; `—` = there is no second attempt and no wait. `landed?` = `yes` when an attempt has landed. `QUIET?` = what the `quiet` output holds (`outputs.quiet` of [`guard.schema.json`](guard.schema.json)). `evidence?` = the JSON value the evidence artifact holds (`outputs.evidence`). `rc?` = the guard step's exit code (`exit`): `0` = a clean, skipped run, `1` = the guard failed. ⚖ In the third row the option not taken is a failed guard that writes no output: the two files tell a reader of the failed step that the week was quiet and the push was lost.
+
+#### What is sent?
+
+| description | world | series | time 1 | time 2 | url? | body 1? | body 2? |
+|---|---|---|---|---|---|---|---|
+| the platform series, one attempt | — | platform | 1798002384 | — | `http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/platform/outcome/quiet` | `retro_report_last_success_timestamp 1798002384` | — |
+| a named series pushes under its own name, and a retry carries its own time | — | feedback-triage | 1798002384 | 1798002387 | `http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/feedback-triage/outcome/quiet` | `retro_report_last_success_timestamp 1798002384` | `retro_report_last_success_timestamp 1798002387` |
+
+> Legend: `series` = the series' name. `time 1`, `time 2` = the clock at the first, and the second, attempt, in whole seconds since the epoch; `—` in `time 2` = the first attempt landed and no second is made; where `time 2` is set, the first attempt got `no answer` (any failed answer gives the same cells). `url?` = the URL every attempt of the row is sent to, by `POST` (`$defs.quiet_push.url` of [`guard.schema.json`](guard.schema.json)). `body 1?`, `body 2?` = the body of the first, and the second, request: the line shown and a line feed (`$defs.quiet_push.body`); `—` = that request is not sent.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
