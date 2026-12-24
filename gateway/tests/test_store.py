@@ -405,7 +405,9 @@ def test_a_column_the_release_does_not_know(tmp_path, store, table, operation, a
         s.close()
     differs = {k.removeprefix("expected_"): got[k] for k, v in expected.items() if got[k] != v}
     reads = f"not as its table: {differs}" if differs else "as its table"
-    expect({"reads": reads}, reads=expected_reads)
+    with then(f"expected reads = {expected_reads}", expected_reads={"expected": expected_reads, "actual": reads},
+              **{k: {"expected": v, "actual": got[k]} for k, v in expected.items()}):
+        assert reads == expected_reads
 
 
 # -- One cap across processes -------------------------------------------------------------------------
