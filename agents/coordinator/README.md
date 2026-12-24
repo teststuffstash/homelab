@@ -357,7 +357,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > an **Argo Events** webhook → Sensor → the `review` WorkflowTemplate → `reviewer-session.sh <repo>
 > <pr>`, near-instant instead of the old ≤5-min poll (`agents/coordinator/{review-argo,reflexes-argo}.yaml`);
 > the **review reflex** is now a per-stack `*/15` `review-<stack>` Argo **CronWorkflow BACKSTOP**
-> (AgentStack Composition; the global `review-reflex` CronWorkflow sweeps only ungraduated stacks, today `idp`). GitHub auto-merge completes it.
+> (AgentStack Composition; the global `review-reflex` CronWorkflow sweeps only ungraduated stacks, today none). GitHub auto-merge completes it.
 > So in the normal path you do **not** run
 > steps 6–7 by hand — you WATCH the reflexes work and only step in for the exception plays (conflict →
 > close + re-dispatch fresh; changes-requested → next round; round-limit / flip-flop / stale-red →
