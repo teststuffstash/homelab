@@ -11,6 +11,8 @@ unreachable-latched     |       |       |     | unreachable-latched   |
 no-token-fallback       |       |       |     | no-token-fallback     |
 go-model-fallback       |       |       |     | go-model-fallback     |
 oracle-stack            |       |       |     | oracle-stack          |
+unresolved-stack         |       |       |     | unresolved-stack      |
 circles-stack            |       |       |     | circles-stack         |
+sleep-stack              |       |       |     | sleep-stack           |
 launch-pod              |       |       |     | launch-pod            |
 interactive             |       |       |     | interactive           |

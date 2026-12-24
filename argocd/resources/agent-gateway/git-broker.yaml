@@ -1,0 +1,142 @@
+# The git credential broker (ADR-139 step 1, #5025/#5039): GET /git-token and /loop-git-token as a process of
+# its own (`python -m agent_gateway git-broker`), on the agent-gateway image and pin (kustomization.yaml
+# images:). Mounts no Secret, no ConfigMap, no volume but /tmp; its environment holds no credential — it reads
+# the named git-token Secrets through the SA's Role (git-broker-rbac.yaml). No caller uses it until part 3 (#5025);
+# the old proxy serves on. Two replicas + maxUnavailable 0: a roll leaves nobody unserved.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: git-broker
+  namespace: agent-egress
+  labels:
+    app: git-broker
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: git-broker
+  namespace: agent-egress
+  labels:
+    app: git-broker
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: git-broker
+  template:
+    metadata:
+      labels:
+        app: git-broker
+    spec:
+      serviceAccountName: git-broker
+      # One pod per zone, as the gateway's Deployment spreads them (a zone is a physical box).
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: git-broker
+          matchLabelKeys: [pod-template-hash]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: git-broker
+          image: ghcr.io/teststuffstash/agent-gateway # tag: kustomization.yaml images.newTag
+          command: ["python", "-m", "agent_gateway", "git-broker"]
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 60
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: git-broker
+  namespace: agent-egress
+  labels:
+    app: git-broker
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: git-broker
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: git-broker
+  namespace: agent-egress
+  labels:
+    app: git-broker
+spec:
+  type: ClusterIP
+  selector:
+    app: git-broker
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: git-broker
+  namespace: agent-egress
+  labels:
+    app: git-broker
+spec:
+  selector:
+    matchLabels:
+      app: git-broker
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 60s

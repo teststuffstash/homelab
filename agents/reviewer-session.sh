@@ -289,7 +289,7 @@ if [ -n "${LOOP_NS_ARG:-}" ]; then
   # Assignment THEN export (homelab#617): `export X="$(…)" || …` reports export's status, so a
   # failed fetch never fired this guard and the review ran blind — the reviewer twin of the
   # coordinator bug, caught by replay loop-fetch-guard/reviewer-fetch-retry (2026-09-23).
-  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\")\" || { echo 'FATAL: loop-reviewer token fetch refused/failed — not reviewing blind'; exit 1; }; export GH_TOKEN; "
+  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\" || { _brc=\$?; curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\" && echo \"loop-git-token: git broker failed (curl exit \$_brc) — old proxy served\" >&2; })\" || { echo 'FATAL: loop-reviewer token fetch refused/failed — not reviewing blind'; exit 1; }; export GH_TOKEN; "
 fi
 # <<<REPLAY:loop-fetch-guard<<<
 [ -f "$HERE/../argocd/components/agent-images/images.env" ] && . "$HERE/../argocd/components/agent-images/images.env" # pinned agent image versions (no :latest)
@@ -517,49 +517,6 @@ if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
     _gw_rc=0
     gw_preflight_caller || _gw_rc=$?
     if [ "$_gw_rc" = 0 ]; then
-      # The same-key gate, BEFORE the request (homelab#4541; the worker's twin is agent-session.sh,
-      # homelab#3713/#4142): a re-admission of the same (stack, task, round, attempt, bind)
-      # supersedes the active session (GW-SESSIONS-RETRY), so a second dispatcher admitting over a
-      # live review cut that review's token and was then refused at the FU-092 gate below, whose
-      # exit released the second session too — the running pod was left with no session (PR#4525,
-      # 2026-12-14: the exporter edge and the cron reflex, 12 s apart). Pod half: a live pod of
-      # this key refuses here, with the FU-092 line and its exit 3, and no request is sent.
-      # Terminal → the request goes out (the FU-092 gate reaps it at create); absent or
-      # unreadable → the session-list half decides.
-      _gw_holder=""
-      # shellcheck disable=SC2086  # $KUBE is deliberately unquoted: empty must expand to no argument (kube.sh)
-      _gw_holder="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" --ignore-not-found -o jsonpath='{.status.phase}' 2>/dev/null)" || _gw_holder=""
-      case "$_gw_holder" in
-        ""|Succeeded|Failed) ;;
-        *) echo "REVIEW REFUSED: pod ${POD} already ${_gw_holder} — this (pr, head) is under review (FU-092 key); no gateway request." >&2; exit 3;;
-      esac
-      # Session-list half: with no pod of the key, an active gateway session of this (stack, task,
-      # round, attempt, bind) admitted under 300 s ago is a dispatcher that has not reached its pod
-      # create yet. Refused, exit 3, no request. Older than 300 s with no pod is a leak, and the
-      # request goes out. A list read that fails (curl error, non-200, a body that does not parse)
-      # names no holder: fail-open.
-      if [ -z "$_gw_holder" ]; then
-        _gw_lsf="$(mktemp)"; _gw_lhttp=""; _gw_lhit=""
-        _gw_ltask="${TASK_KEY:-review-${PROJECT}-${PR}}"
-        _gw_lhttp="$(curl -sS --max-time 10 -o "$_gw_lsf" -w '%{http_code}' -H @<(gw_auth_header) \
-            -X GET "${GW_URL}/sessions?task=${_gw_ltask}" 2>/dev/null)" || _gw_lhttp="000"
-        if [ "$_gw_lhttp" = "200" ]; then
-          _gw_lhit="$(jq -r --arg task "$_gw_ltask" --argjson round "$ROUND" --argjson attempt "${AGENT_GATEWAY_ATTEMPT:-1}" \
-              --arg ns "$NS" --arg sa "$POD_SA" --arg pod "$POD" --arg stack "$_gw_stack" --argjson now "$(date -u +%s)" '
-            first(.sessions[]? | objects
-              | select(.state == "active" and .stack == $stack and .task == $task
-                       and .round == $round and .attempt == $attempt and (.id | type) == "string"
-                       and .bind == {namespace: $ns, serviceaccount: $sa, pod: $pod})
-              | ((.created_at | try fromdateiso8601 catch null) as $c | select($c != null)
-                 | ($now - $c) | floor) as $age
-              | select($age < 300)
-              | "\(.id) \($age)")' "$_gw_lsf" 2>/dev/null)" || _gw_lhit=""
-        fi
-        rm -f "$_gw_lsf"
-        if [ -n "$_gw_lhit" ]; then
-          echo "REVIEW REFUSED: session ${_gw_lhit%% *} admitted ${_gw_lhit##* }s ago for pod ${POD} — this (pr, head) is being dispatched (FU-092 key); no gateway request." >&2; exit 3
-        fi
-      fi
       # --attempt: this launcher's own re-admission counter at the SAME round (GW-SESSIONS-RETRY),
       # set only by its strike re-entry (reviewer-gateway-outcome); unset = attempt 1.
       gw_admit --stack "$_gw_stack" --role reviewer --task "${TASK_KEY:-review-${PROJECT}-${PR}}" --round "$ROUND" \
@@ -591,6 +548,14 @@ if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
         echo "→ review of ${PROJECT}#${PR} deferred — gateway ${GW_DEFER_REASON} (retry_after=${GW_RETRY_AFTER}s)"
         exit 0;;
       *)
+        # A held key (rc 3, HTTP 409) is the gateway's refusal, not an outage: a second dispatcher
+        # of a live (pr, head) stops here with the FU-092 line and its exit 3 — no fallback, no pod.
+        if [ "$_gw_rc" = 3 ]; then
+          case "${GW_DEFER_REASON:-}" in "gateway-http 409:"*)
+            echo "REVIEW REFUSED: gateway held — this (pr, head) is under review (FU-092 key)." >&2
+            exit 3;;
+          esac
+        fi
         # FU-270: transition fallback — deleted when the old proxy retires.
         echo "WARN gateway admission refused rc=${_gw_rc} — old-proxy fallback" >&2;;
     esac

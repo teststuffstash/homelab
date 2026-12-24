@@ -234,6 +234,19 @@ spec:
           annotations:
             summary: "No item dispatch of {{ $labels.repo }} sampled in the last two hours succeeded: four runs or more, the least exit code 3"
             description: "SYMPTOM ONLY — over the last two hours the member report of the scan island's dispatch on stack {{ $labels.repo }} was sampled on four runs or more and on no run that exited 0: the least exit code sampled is 3, a refusal (a live same-key pod, or a `kubectl create` that failed — the entry reports both as 3, islands/scan/specs/dispatch.md SCAN-DISPATCH-ATOMIC). The report holds the stack's last dispatch run only, so the four runs may be one scan pass refused on several units, and a run replaced before the next scrape is not seen: a session created in one lane and followed at once by another lane's refusal does not show here. A lost race now and then is the gate working; refusals with no sampled success mean a create that fails every time (the loop Role's RBAC, an admission refusal, a manifest the API server rejects) or same-key pods that never end. The refusal's text is the `PREFLIGHT REFUSED` line in the stack's coordinate scan pod log. To run the old gate and create instead: set SCAN_ISLAND_FALLBACK_DEFAULT=1 in islands/scan/bin/member.sh by pull request. Contract: islands/scan/specs/switch-over.md."
+        # The updater is the only mover of an approved PR that is behind its base (#5100), so one that never
+        # runs leaves nothing erred and nothing merging. The cron is */15 over every repo; the longest gap
+        # between two runs in the 14 days to 2026-12-23 was 30 minutes. Fixture: scan-island-member.promtool-test.
+        - alert: ScanIslandUpdaterSilent
+          expr: (time() - max(scan_island_member_last_run_timestamp_seconds{member="updater"}) > 3600) or absent(scan_island_member_last_run_timestamp_seconds{member="updater"})
+          for: 15m
+          labels:
+            severity: warning
+            platform_machinery: "true"
+            triage: dig
+          annotations:
+            summary: "The pull request updater has reported no run on any repo for an hour"
+            description: "SYMPTOM ONLY — no run of the scan island's updater (islands/scan/specs/updater.md), on any repo, has reached the Pushgateway for over an hour; its cron runs every 15 minutes. Approved pull requests that are behind their base do not merge meanwhile. Look first at the updater's CronWorkflow in ns agent-coordinator (suspended? last scheduled time?), then its newest workflow, then the Pushgateway itself."
         # ── the launch island's member report (islands/launch/specs/switch-over.md, LAUNCH-SWITCH-REPORT) ──
         # islands/launch/bin/member.sh pushes launch_island_member_erred{impl,member,role,stack} and the
         # last exit code / run timestamp after every admission; impl="new" is the island, impl="old" the

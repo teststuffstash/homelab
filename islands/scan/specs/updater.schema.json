@@ -30,6 +30,9 @@
         "GH_TOKEN": {"description": "the homelab-merge App installation token (never a workflow GITHUB_TOKEN)"},
         "UPDATER_LABEL_TOKEN": {"description": "coordinator-git — issues:write for leg 3"},
         "UPDATER_MERGE_READY_ONLY": {"enum": ["0", "1"], "default": "1"},
+        "UPDATER_LANE_HOLD": {"enum": ["0", "1"], "default": "1"},
+        "UPDATER_LANE_HOLD_MAX_S": {"type": "string", "pattern": "^[0-9]+$", "default": "2700"},
+        "now": {"type": "integer", "description": "--now <unix s> — the pass's clock; absent, the wall clock read once when the pass starts"},
         "doorbell": {"type": "object", "properties": {"repo": {"type": "string"}}, "description": "POST /update-pr — scopes one repo; the */15 sweep covers stacks.json"}
       }
     },
@@ -76,7 +79,7 @@
       "properties": {"check_runs": {"type": "array", "items": {"type": "object", "required": ["name", "status", "conclusion"], "properties": {"name": {"type": "string"}, "status": {"type": "string"}, "conclusion": {"type": ["string", "null"], "description": "null while the run has not concluded: its status stands"}}}}}
     },
     "ci_check_read": {
-      "description": "The raw answer of the ci read and of the base ci read (`gh api repos/<slug>/commits/<ref>/check-runs?per_page=100`). Lacking a field, the read is unreadable and that PR holds.",
+      "description": "The raw answer of the ci read (the inherited-red leg's, and the lane hold's read of an asked entry's head) and of the base ci read (`gh api repos/<slug>/commits/<ref>/check-runs?per_page=100`). Lacking a field, the read is unreadable and that PR holds — for the lane hold's read, its lane.",
       "type": "object",
       "required": ["check_runs"],
       "properties": {"check_runs": {"type": "array", "items": {"type": "object", "required": ["name", "status", "conclusion", "started_at"], "properties": {"name": {"type": "string"}, "status": {"type": "string"}, "conclusion": {"type": ["string", "null"]}, "started_at": {"type": ["string", "null"]}}}}}

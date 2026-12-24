@@ -1,49 +1,25 @@
-# fu124-nudge — the FU-124 deterministic nudge (homelab#1006, third call site of the #986 defect
-# class; #1649, the sibling-site miss of the #1452 merge-ready predicate)
+# fu124-nudge — the scan issues no update: the updater is the only mover of an armed, approved,
+# BEHIND pull request (homelab#5100, the agent-loop part of #5090).
 #
-# WHAT IT PINS. The coordinator-scan's FU-124 nudge loop calls `gh api -X PUT .../update-branch`
-# for the armed+BEHIND PRs that are MERGE-READY. After homelab#1006, it passes `expected_head_sha`
-# from the PR's `headRefOid` (fetched in the `prsjson` snapshot), preventing the clobber-race that
-# #986 fixed in `update-pr-branch.sh`. The failure message is reworded to acknowledge 422 as a safe
-# race outcome rather than misreporting it as a token-scope gap.
+# HISTORY. The FU-124 nudge (homelab#1006, #1649) was a third call site of the update-branch
+# mutation inside agents/coordinator-scan.sh, built when the updater's only backstop was GitHub's
+# hosted `schedule: */15`. That backstop is in-cluster since ADR-111, and the nudge bypassed the
+# updater's pick (one per lane per pass) and cancelled the `ci` runs of the lane's neighbours. It
+# was retired; this family now pins the absence.
 #
-# ⚠ #1649 — WHY THE SELECTOR IS NOT JUST armed ∧ BEHIND. This loop is the THIRD call site of the
-# update-branch mutation (the other two are `agents/update-pr-branch.sh` legs 1 and 2) and a
-# SIBLING of leg 1's pick, so it carries leg 1's predicate or it bypasses the merge queue. It
-# bypassed it: nudging every armed+BEHIND PR kept codeowner parks current on every master push
-# (PR#1576 ×87, PR#1540 ×92, PR#1541 ×50 merge commits, each with its own `ci` run — the churn
-# #1452 exists to end), and because the commits are authored by THIS loop's identity
-# (coordinator-git) rather than the updater's (homelab-merge), the churn was attributed to the
-# updater for a week. The selector now takes the half of leg 1's predicate the snapshot can decide
-# — `reviewDecision == "APPROVED"` — and leaves the rest to the updater, which owns the full
-# predicate (the `bot_approved_head` arm needs `reviews` + a per-candidate commits probe this fetch
-# does not carry; duplicating it here would be a second reader of one predicate).
-#
-# THE CONTRACT:
-#   1. No armed+BEHIND PRs → no call, no output (level-triggered idempotency)
-#   2. One armed+BEHIND MERGE-READY (APPROVED) PR → nudge called with expected_head_sha, success
-#      message printed
-#   3. One armed+BEHIND PR, API fails → failure message printed (422 = race safe; other = investigate)
-#   4. One armed+BEHIND CODEOWNER PARK (REVIEW_REQUIRED, bot-approved at head) → NO call, no output
-#      (#1649 — the park waits for its human; leg 1 leaves it BEHIND by design)
-#   5. One armed+BEHIND UNREVIEWED PR (reviewDecision "") → NO call, no output (#1649 — not
-#      merge-ready; the updater's `bot_approved_head` arm owns it)
-#   6. One armed+BEHIND APPROVED Renovate-authored PR on a grouped Actions branch
-#      (`renovate/github-actions(-major)` — the only rules with rebaseWhen behind-base-branch,
-#      .github/renovate-global.json): commits probed (rows/<id>/gh/pr-view-150);
-#      all Renovate's → NO call, a skip line (ADR-141 (minted in homelab PR#2003 — GitHub Actions majors merge on their own; this carve-out is one of its consequences) — Renovate rebases its own untouched
-#      branches, and one foreign merge commit makes it stop); a worker commit present → nudged
-#   7. The same PR on any OTHER Renovate branch (`renovate/boto3-1.x`: global `conflicted`) →
-#      nudged, no probe — this nudge is that class's currency (PR#2004 review)
-#
-# The `prsjson` snapshot is set up by the bridge from the world file. The `gh api` call is a
-# mutation (PUT), so the stub records it and returns success by default. For the failure row,
-# the per-call override STUB_GH_<slug> injects the failure.
+# THE ONE CONTRACT. In agents/coordinator-scan.sh no line that is not a comment line
+#   (a) holds `update-branch`,
+#   (b) calls a function of agents/renovate-currency.sh (renovate_author, renovate_probe,
+#       renovate_green, renovate_red, renovate_untouched, renovate_merged_into, renovate_handback),
+#   (c) holds `FU-124:`,
+# and neither `>>>REPLAY:fu124-nudge>>>` nor `<<<REPLAY:fu124-nudge<<<` stands in the script (a table
+# family runs only the lines between its sentinels; a retired block would leave it nothing to run).
+# The suite checks the WHOLE script, and proves it can fail: it applies the same check to a copy
+# with (a), (b) and (c) each put back, and fails when one is not caught. It cannot see a write
+# spelled in none of these ways; that is the reviewer's read of the diff.
 name: fu124-nudge
-mode: table
-source: agents/coordinator-scan.sh
-parts:
-  - file:bridge.sh
-  - block:fu124-nudge
-world: board
-rows: rows.psv
+mode: suite
+entrypoint: agents/replay/fixtures/fu124-nudge/suite.sh
+requires:
+  - grep
+  - git

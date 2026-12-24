@@ -1,6 +1,0 @@
-# row holder-session-oracle (#4749: the session-list half matches .stack on the review's own stack) — was holder-session-fresh — no pod yet, and an active session of this (stack, task, round, attempt, bind) admitted 12 s
-PROJECT="oracle-fleet"; NS="oracle-agents"; POD="reviewer-oracle-fleet-42-0a1b2c3d"
-# ago (07:15:06Z against the pinned 07:15:18Z): another dispatcher is between its admission and its pod
-# create. Refused, exit 3, no POST and no DELETE.
-GW_LIST_BODY='{"sessions":[{"id":"2355b7a2","stack":"oracle","role":"reviewer","task":"review-oracle-fleet-42","round":1,"attempt":1,"rail":"anthropic","harness":"claude","model":"claude/opus","created_at":"2026-12-14T07:15:06Z","expires_at":"2026-12-14T11:15:06Z","released_at":null,"caller":"system:serviceaccount:platform-agents:agentstack-loop","state":"active","release_reason":null,"bind":{"namespace":"oracle-agents","serviceaccount":"agentstack-loop","pod":"reviewer-oracle-fleet-42-0a1b2c3d"}}]}'
-GW_REPLY_BODY='{"decision":"dispatch","session":{"id":"0123abcd","expires_at":"2026-11-01T16:00:00Z"},"rail":"anthropic","harness":"claude","model":"claude/sonnet","env_keys":["ANTHROPIC_BASE_URL","ANTHROPIC_AUTH_TOKEN","ANTHROPIC_MODEL"],"pull_url":"http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/0123abcd/env","context_tokens":null}'
