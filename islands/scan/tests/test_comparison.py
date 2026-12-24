@@ -44,6 +44,11 @@ def test_every_family_row_is_compared():
     assert len(ROWS["updater"]) >= 43
 
 
+def test_the_updater_member_is_compared_with_the_dead_run_leg_off():
+    """The old updater has no dead-run leg (updater.md SCAN-UPDATER-DEADRUN): the member runs with `UPDATER_DEADRUN=0`."""
+    assert SPECS["updater"].env == {"UPDATER_DEADRUN": "0"}
+
+
 @pytest.mark.parametrize("name", list(SPECS))
 def test_rulings_file_parses(name):
     spec = SPECS[name]

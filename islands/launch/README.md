@@ -70,7 +70,7 @@ notice the switch-over.
 | from | what | contract |
 |---|---|---|
 | scan | dispatch params (argv) — launcher-owned per ADR-094 | [specs/dispatch.md](specs/dispatch.md) |
-| gateway | `POST /sessions` (bound), `POST /sessions/{id}/outcome`, `DELETE /sessions/{id}`; the pod's own `POST /sessions/{id}/env` | [GW-SESSIONS-ADMIT](../../gateway/specs/endpoints/sessions.md#gw-sessions-admit), [GW-SESSIONS-PULL](../../gateway/specs/endpoints/sessions.md#gw-sessions-pull), [GW-SESSIONS-OUTCOME](../../gateway/specs/endpoints/sessions.md#gw-sessions-outcome), [GW-SESSIONS-RELEASE](../../gateway/specs/endpoints/sessions.md#gw-sessions-release), [GW-SESSIONS-AUTH](../../gateway/specs/endpoints/sessions.md#gw-sessions-auth) |
+| gateway | `POST /sessions` (bound), `POST /sessions/{id}/outcome`, `DELETE /sessions/{id}`, `GET /sessions?task=` (the late report's list read); the pod's own `POST /sessions/{id}/env` | [GW-SESSIONS-ADMIT](../../gateway/specs/endpoints/sessions.md#gw-sessions-admit), [GW-SESSIONS-PULL](../../gateway/specs/endpoints/sessions.md#gw-sessions-pull), [GW-SESSIONS-OUTCOME](../../gateway/specs/endpoints/sessions.md#gw-sessions-outcome), [GW-SESSIONS-RELEASE](../../gateway/specs/endpoints/sessions.md#gw-sessions-release), [GW-SESSIONS-AUTH](../../gateway/specs/endpoints/sessions.md#gw-sessions-auth) |
 | claim | the AgentStack read (`repos[].fixer.{docker, rideSize, egress, imageVolumes}`, `repos[].specs`, `repos[].extraSpecs`, `spec.mcp`) and the `stacks.json` mirror row | `argocd/resources/agentstack/xrd.yaml` |
 | GitHub | the issue, its comments, the PR, its reviews and check runs (REST only) | [specs/context.md](specs/context.md) |
 | agent-runtime | the pod's `AGENT_RUN_STATS` line (finalize) | [specs/outcome.md](specs/outcome.md) |
