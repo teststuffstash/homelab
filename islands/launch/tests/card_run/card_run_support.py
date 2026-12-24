@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from gh_worlds import load_gh_world
+from gh_worlds import world_answers  # noqa: F401 — the cases import it from here
 from page import table_under
 
 ISLAND = Path(__file__).resolve().parent.parent.parent
@@ -102,20 +102,6 @@ def registry():
 
 def issue_json(n: int, body: str | None) -> str:
     return json.dumps({"number": n, "title": "an issue", "state": "open", "labels": [], "body": body})
-
-
-def world_answers(worlds: str) -> dict[str, dict]:
-    """The recorded worlds' calls as the stand-in answers them: a parent read with no parent is GitHub's 404."""
-    out: dict[str, dict] = {}
-    for name in [w.strip() for w in worlds.split("·") if w.strip() and w.strip() != "launcher-vars"]:
-        world = load_gh_world(name)
-        for call, answer in world.answers.items():
-            path = call.removeprefix("GET ")
-            if answer is None:
-                out[path] = {"status": 404, "body": '{"message":"No parent issue found","status":"404"}', "exit": 1}
-            else:
-                out[path] = {"status": 200, "body": json.dumps(answer), "exit": 0}
-    return out
 
 
 @dataclass

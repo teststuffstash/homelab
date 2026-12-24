@@ -22,8 +22,8 @@ the ledger holds an entry for, or raises; `list_comments(goal)`, `create(goal, b
 `patch(goal, id, body)`, `goal` being the goal's `<owner>/<repo>#<n>`, as in `budget_refusal.keep_refusal`.
 The module makes no read of its own, reads no environment variable, prints nothing and ends no process.
 
-Not built here (no row decides them): sending a read or a write to GitHub, the ledger,
-calling the step from a pre-flight that runs the other guards.
+Not built here: sending a read or a write to GitHub and reading the ledger (`preflight_run.py` does both for the
+pre-flight run).
 """
 
 from __future__ import annotations
