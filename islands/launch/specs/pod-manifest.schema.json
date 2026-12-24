@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/pod-manifest.schema.json",
+  "$comment": "MACHINE half of the whole pod (pod-manifest.md is the human half): what the join answers. What each part of the pod holds is its own page's schema (pod.schema.json, pod-place.schema.json, pod-setup.schema.json).",
+  "x-interface": "pod-manifest",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "required": ["manifest", "rc", "lines"],
+  "properties": {
+    "manifest": {
+      "type": ["object", "null"],
+      "description": "one Pod, written as JSON; null = no manifest is answered",
+      "required": ["apiVersion", "kind", "metadata", "spec"],
+      "properties": {
+        "apiVersion": { "const": "v1" },
+        "kind": { "const": "Pod" },
+        "metadata": {
+          "type": "object",
+          "required": ["name", "namespace", "labels", "annotations"]
+        },
+        "spec": {
+          "type": "object",
+          "required": ["serviceAccountName", "restartPolicy", "activeDeadlineSeconds", "containers", "volumes"],
+          "properties": {
+            "containers": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["name", "image", "args", "env", "securityContext", "resources", "volumeMounts"],
+                "not": { "required": ["command"] },
+                "properties": {
+                  "name": { "const": "agent" },
+                  "image": { "type": "string", "minLength": 1 },
+                  "args": {
+                    "type": "array",
+                    "prefixItems": [{ "const": "bash" }, { "const": "-c" }, { "type": "string" }],
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "x-requirements": ["LAUNCH-MANIFEST-WHOLE"]
+    },
+    "rc": {
+      "enum": [0, 2],
+      "description": "0 = the launch goes on; 2 = the command is too long to start",
+      "x-requirements": ["LAUNCH-MANIFEST-WHOLE"]
+    },
+    "lines": {
+      "type": "array",
+      "items": { "type": "string" },
+      "maxItems": 1,
+      "description": "the join's own line: the refusal or the warning of the command's length; each part's lines are its own answer",
+      "x-requirements": ["LAUNCH-MANIFEST-WHOLE"]
+    }
+  }
+}
