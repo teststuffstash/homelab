@@ -1,4 +1,4 @@
-"""LAUNCH-PREFLIGHT-ORDER: the 17 rows of "What the pre-flight answers" — one case per row.
+"""LAUNCH-PREFLIGHT-ORDER: the 18 rows of "What the pre-flight answers" — one case per row.
 
 id = the row's description cell. The reads and writes answer from the recorded world and from the row; a
 call that is in no `calls?` cell fails the case, a stated call that is not made fails it, and so does a
@@ -24,7 +24,7 @@ from launch.goal_children import LedgerEntry
 from launch.goal_step import Reads, Writes
 from launch.preflight import Env, preflight
 from page import table_under
-from test_base_read_cases import PARSER, parse_in_place
+from test_base_read_cases import PARSER
 
 PAGE = Path(__file__).resolve().parent.parent.parent / "specs" / "preflight.md"
 ROWS = {r.id: r for r in table_under("What the pre-flight answers", page=PAGE)}
@@ -92,7 +92,9 @@ def test_preflight_order(case_id: str) -> None:
     goal = row["goal"]
     parent = None
     if goal.startswith("#"):
-        parent = {"number": 600, "labels": [{"name": "task/goal"}], "body": "---\nBudget: 1\n---\n\nx\n"}
+        bodies = {"#600, $3 of $1": "---\nBudget: 1\n---\n\nx\n", "#600, $3 of $5, a legacy line": "Budget: 5\n\nx\n"}
+        parent = {"number": 600, "repository_url": f"https://api.github.com/repos/{REPO}",
+                  "labels": [{"name": "task/goal"}], "body": bodies[goal]}
 
     def read(call: str):
         got.append(classify(call))
@@ -126,21 +128,21 @@ def test_preflight_order(case_id: str) -> None:
         got.append("ledger")
         return {k: LedgerEntry(Decimal("3")) for k in keys}
 
-    def list_comments():
+    def list_comments(_goal: str):
         got.append("comments")
         return []
 
-    def create(_body: str) -> None:
+    def create(_goal: str, _body: str) -> None:
         got.append("comment")
 
-    def patch(_id: int, _body: str) -> None:
+    def patch(_goal: str, _id: int, _body: str) -> None:
         got.append("comment")
 
     with allure.step(f"when the pre-flight runs for {row['argv']}"):
         ans = preflight(
             launch, NOW, env, read,
             Reads(read_parent, read_sub, read_ledger, list_comments), Writes(create, patch),
-            parse_in_place, str(PARSER),
+            str(PARSER),
         )
 
     with allure.step(f"then it makes the calls the row states, in order: {row['calls?']}"):

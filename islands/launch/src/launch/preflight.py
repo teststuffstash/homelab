@@ -1,6 +1,6 @@
 """The pre-flight — the guards of a dispatch in a row — LAUNCH-PREFLIGHT-ORDER (specs/preflight.md).
 
-`preflight(launch, now, env, read, goal_reads, goal_writes, parse, parser)` answers whether a dispatch
+`preflight(launch, now, env, read, goal_reads, goal_writes, parser)` answers whether a dispatch
 (`launch`, the parsed argv) may go on to the admission. It runs the steps in the page's order and stops
 at the first that refuses or defers: the issue read, the base (`base_read.read_base`), the ride's own
 pod (a second launch of a live key goes straight to the admission), the duplicate guard
@@ -10,8 +10,8 @@ the goal step (`goal_step.goal_step`). Which steps a dispatch meets is a functio
 
 `read(call)` answers the parsed JSON of one issue, open-PR-list or pod-list read and raises when it
 fails; each call is made at most once per pre-flight, and its answer (or failure) is what every later
-step is given. The goal step's reads and writes are `goal_reads` and `goal_writes`; `parse` is the
-goal's body parser, `parser` the path `read_base` starts. The module reads no environment variable,
+step is given. The goal step's reads and writes are `goal_reads` and `goal_writes`; `parser` is the path
+`read_base` and the goal step start the body parser at. The module reads no environment variable,
 sends nothing, prints nothing and ends no process; the lines are answered in the order of the steps.
 """
 
@@ -31,7 +31,6 @@ from launch.base_read import Refusal as BaseRefusal
 from launch.directive import Deferral, _deferral, issue_call
 from launch.duplicate import Clear, Refusal, check_duplicate
 from launch.goal_step import Reads, Writes, goal_step
-from launch.goal_walk import Parse
 from launch.wip_cap import pods_call, read_wip_cap
 
 _TASK = re.compile(r"(?:issue|research)-([0-9]+)(?:-[a-z0-9-]+)?")
@@ -96,7 +95,6 @@ def preflight(
     read: Callable[[str], Any],
     goal_reads: Reads,
     goal_writes: Writes,
-    parse: Parse,
     parser: str,
 ) -> PreflightAnswer:
     repo, p = launch.repo, launch.params
@@ -158,9 +156,10 @@ def preflight(
     lines += arm_lines
 
     if issue is not None:
-        step = goal_step(repo, issue, goal_reads, goal_writes, parse)
+        step = goal_step(repo, issue, goal_reads, goal_writes, parser)
+        lines += step.lines
         if step.deferred:
-            return stop("deferred", step.rc, step.line)
+            return stop("deferred", step.rc, None)
         if step.rc == 1:
-            return stop("refused", 1, step.line)
+            return stop("refused", 1, None)
     return PreflightAnswer("continues", 0, tuple(lines), base, no_arm)
