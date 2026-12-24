@@ -158,5 +158,77 @@
     "new": "{\"dropped\": 0, \"events\": [{\"id\": \"o/r:1:closed:1\", \"item\": 1, \"kind\": \"closed\", \"observed_at\": \"2026-09-28T06:00:00Z\", \"occurred_at\": \"2026-09-20T12:00:00Z\", \"payload\": {}, \"repo\": \"o/r\", \"url\": \"https://github.com/o/r/issues/1\"}, {\"id\": \"o/r:1:opened:1\", \"item\": 1, \"kind\": \"opened\", \"observed_at\": \"2026-09-20T12:30:00Z\", \"occurred_at\": \"2026-09-20T12:00:00Z\", \"payload\": {}, \"repo\": \"o/r\", \"url\": \"https://github.com/o/r/issues/1\"}], \"items\": [\"o/r#1\"]}",
     "ruling": "old",
     "why": "The page says a lifecycle event that is not accounted holds its item, and a held item keeps all its lifecycle events (specs/activity.md RETRO-ACTIVITY-PRUNE). The old prune decides the lifecycle events in the order the state holds them and keeps an accounted one of a retired item only when an event before it was kept, so given opened before a late closed it keeps the closed alone and forgets the opened."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "a first pass reads every item of both lists whole",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 4, \"closed\": 1, \"labeled\": 10, \"merged\": 1, \"opened\": 3, \"review\": 2, \"unlabeled\": 7}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 4, \"closed\": 1, \"committed\": 4, \"labeled\": 10, \"merged\": 1, \"opened\": 3, \"review\": 2, \"unlabeled\": 7}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads. The page makes a `committed` timeline entry an event at its `committer.date`, named by its `sha` (specs/activity.md RETRO-ACTIVITY-COLLECT, ⚖); the old collector reads a `created_at` the entry does not have and drops it."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "⚖ an item that did not change is not read whole again",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 2, \"merged\": 1, \"opened\": 3}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 2, \"merged\": 1, \"opened\": 3}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "⚖ an item updated at or after the last pass's `until` is read whole again",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 2, \"closed\": 1, \"labeled\": 2, \"merged\": 1, \"opened\": 3, \"review\": 1}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 2, \"closed\": 1, \"committed\": 1, \"labeled\": 2, \"merged\": 1, \"opened\": 3, \"review\": 1}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads. The page makes a `committed` timeline entry an event at its `committer.date`, named by its `sha` (specs/activity.md RETRO-ACTIVITY-COLLECT, ⚖); the old collector reads a `created_at` the entry does not have and drops it."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "the pending checks of a pull request are read again",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "⚖ a transient 5xx is retried",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 4, \"closed\": 1, \"labeled\": 10, \"merged\": 1, \"opened\": 3, \"review\": 2, \"unlabeled\": 7}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 4, \"closed\": 1, \"committed\": 4, \"labeled\": 10, \"merged\": 1, \"opened\": 3, \"review\": 2, \"unlabeled\": 7}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads. The page makes a `committed` timeline entry an event at its `committer.date`, named by its `sha` (specs/activity.md RETRO-ACTIVITY-COLLECT, ⚖); the old collector reads a `created_at` the entry does not have and drops it."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "a list row gives the item's `opened`",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"is_pr\", \"item\", \"labels\", \"observed_at\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\"], \"kinds\": {\"opened\": 1}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"is_pr\", \"item\", \"labels\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\"], \"kinds\": {\"opened\": 1}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "a timeline entry of another kind is no event",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#186\"], \"kinds\": {\"check\": 1, \"closed\": 1, \"labeled\": 2, \"merged\": 1, \"opened\": 1, \"review\": 1}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#186\"], \"kinds\": {\"check\": 1, \"closed\": 1, \"committed\": 1, \"labeled\": 2, \"merged\": 1, \"opened\": 1, \"review\": 1}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads. The page makes a `committed` timeline entry an event at its `committer.date`, named by its `sha` (specs/activity.md RETRO-ACTIVITY-COLLECT, ⚖); the old collector reads a `created_at` the entry does not have and drops it."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "a check completing corrects its event",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"held\": [[\"2026-08-30T19:51:53Z\", \"2026-12-24T00:35:00Z\", {\"conclusion\": \"success\", \"name\": \"ci\", \"sha\": \"495b80a21540ec3d498be8b95f8267c875f2bfab\"}]], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"held\": [[\"2026-08-30T19:51:53Z\", \"2026-12-24T00:35:00Z\", {\"conclusion\": \"success\", \"name\": \"ci\", \"sha\": \"495b80a21540ec3d498be8b95f8267c875f2bfab\"}]], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "an event read again with an equal payload keeps its `observed_at`",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"held\": [[\"2026-08-30T19:51:53Z\", \"2026-12-24T00:00:00Z\", {\"conclusion\": \"success\", \"name\": \"ci\", \"sha\": \"495b80a21540ec3d498be8b95f8267c875f2bfab\"}]], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"held\": [[\"2026-08-30T19:51:53Z\", \"2026-12-24T00:00:00Z\", {\"conclusion\": \"success\", \"name\": \"ci\", \"sha\": \"495b80a21540ec3d498be8b95f8267c875f2bfab\"}]], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
   }
 ]

@@ -22,8 +22,11 @@ reports its end; a ride admitted by the gateway is exactly one [session](../../.
 ## task
 
 The ride's key on the work item: `issue-<N>`, `pr-<N>`, `research-<N>-<slug>`, or `adhoc-<stamp>`
-when none is passed. Only `issue-*` and `pr-*` are **tasked** — strikes, the doorbell and the
-same-round re-admission apply to tasked rides only.
+when none is passed. Only `issue-*` and `pr-*` are **tasked** — the doorbell and the
+same-round re-admission apply to tasked rides only; a strike applies to a tasked ride and to an
+entry canary, whose key is its own, `canary-<cell>`.
+
+**Entry canary**: a ride launched with `AGENT_GATEWAY_CANARY` to test one cell of the gateway; untasked, keyed `canary-<cell>`.
 
 ## round
 
@@ -93,9 +96,9 @@ tell), `unknown` (an OOM kill — finalize may not have run). Only `none` re-adm
 
 ## key retry
 
-A key-class budget failure (`budget-403-key`): a mint defect, not a model or cell verdict —
-`KEY-RETRY:` on the issue, same model, fresh key. Not a strike; on a gateway ride, no outcome is
-reported for it.
+A spent or refused key (`budget-403-key`). On any ride but an entry canary it is no model or cell
+verdict: no strike, and no outcome is reported for it. An entry canary's is reported as `unknown`
+([LAUNCH-OUTCOME-GATEWAY](outcome.md#launch-outcome-gateway)).
 
 ## the old path
 
