@@ -568,6 +568,8 @@ is stale, so it cannot drift the way the prose register did.
 | `review-pick/behind-cr-remote-merge-held` | actions | - | `agents/review-reflex.sh` | - |
 | `review-pick/behind-first-review-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/blocked-cr-rebased-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `review-pick/moved-cr-body-edited-picked` | actions | - | `agents/review-reflex.sh` | - |
+| `review-pick/moved-cr-held` | actions | - | `agents/review-reflex.sh` | - |
 | `review-pick/only-cancelled-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/rebased-changed-patch-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/rebased-same-patch-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
@@ -608,6 +610,10 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-own-verdict/dismissed-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/last-edited-unread-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/merge-after-verdict-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/moved-approval-skips` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-own-verdict/moved-cr-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-own-verdict/moved-cr-skips` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-own-verdict/moved-two-live-dispatches` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-own-verdict/other-identity-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/own-cr-at-head-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/own-cr-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
@@ -619,6 +625,7 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-own-verdict/rebased-same-patch-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/two-live-own-verdicts-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/verdict-before-new-commit-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/verdict-on-older-commit-changed-patch-dispatches` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/gateway-codex` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/gateway-fallback` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/gateway-go` | actions | - | `agents/reviewer-session.sh` | - |

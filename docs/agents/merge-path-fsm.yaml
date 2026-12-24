@@ -153,6 +153,8 @@ transitions:
       - agents/replay/fixtures/review-pick/behind-first-review-admitted
       - agents/replay/fixtures/review-pick/blocked-cr-rebased-held
       - agents/replay/fixtures/review-pick/rebased-same-patch-held
+      - agents/replay/fixtures/review-pick/moved-cr-held
+      - agents/replay/fixtures/review-pick/moved-cr-body-edited-picked
       - agents/replay/fixtures/review-pick/rebased-changed-patch-admitted
       - agents/replay/fixtures/reviewer-currency/behind-proceeds
       - agents/replay/fixtures/reviewer-currency/dirty-skips
@@ -174,6 +176,11 @@ transitions:
       - agents/replay/fixtures/reviewer-own-verdict/rebased-same-patch-skips
       - agents/replay/fixtures/reviewer-own-verdict/rebased-changed-patch-dispatches
       - agents/replay/fixtures/reviewer-own-verdict/rebased-same-patch-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/moved-approval-skips
+      - agents/replay/fixtures/reviewer-own-verdict/moved-cr-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/moved-cr-skips
+      - agents/replay/fixtures/reviewer-own-verdict/moved-two-live-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/verdict-on-older-commit-changed-patch-dispatches
     guards:
       - desc: "ONE pick per (repo, base) LANE, oldest first within the lane (ADR-125 (1),
           homelab#1422) — group_by(.baseRefName) over the SAME filtered candidate set. Master-lane
