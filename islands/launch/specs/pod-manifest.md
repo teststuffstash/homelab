@@ -11,7 +11,7 @@ schema: pod-manifest.schema.json
 
 | requirement | schema path | exit codes |
 |---|---|---|
-| [LAUNCH-MANIFEST-WHOLE](#launch-manifest-whole) | `manifest`, `rc`, `lines` | 2 (a command too long) |
+| [LAUNCH-MANIFEST-WHOLE](#launch-manifest-whole) | `manifest`, `rc`, `lines`, `error` | 2 (a command too long) |
 
 ## Requirement index
 
@@ -23,7 +23,7 @@ schema: pod-manifest.schema.json
 
 ### LAUNCH-MANIFEST-WHOLE
 
-The manifest is one `Pod` of `apiVersion: v1`, written as JSON, which `kubectl create -f -` takes as it takes YAML. It has one ordinary container, `agent`, whose image is `HARNESS_IMAGE`, else `AGENT_BASE_IMAGE`, else `registry.teststuff.net/agent-base:latest`, a variable that is empty counting as not set. Its `args` are `bash`, `-c` and the command of the ride ([LAUNCH-POD-HARNESS-CMD](pod.md#launch-pod-harness-cmd)) (unverified — no row); it names no `command`, so the image's entry point runs first.
+The manifest is one `Pod` of `apiVersion: v1`, written as JSON, which `kubectl create -f -` takes as it takes YAML. It has one ordinary container, `agent`, whose image is `HARNESS_IMAGE`, else `AGENT_BASE_IMAGE`, else `registry.teststuff.net/agent-base:latest`, a variable that is empty counting as not set. ⚖ Not taken: an empty variable taken as the image's name, which no pod can start with. ⚖ Not taken: refusing a launch that has no pin, as a missing `pr-open` is refused — the values are the old pod's, which falls back to `latest`. Its `args` are `bash`, `-c` and the command of the ride ([LAUNCH-POD-HARNESS-CMD](pod.md#launch-pod-harness-cmd)) (unverified — no row); it names no `command`, so the image's entry point runs first.
 
 **Every part comes from its page and is not changed on the way.** The name, namespace, labels, account, restart policy and deadline are [LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)'s. The model's and git's variables and the volume `gateway-token` are [LAUNCH-POD-ENV-PULL](pod.md#launch-pod-env-pull)'s and [LAUNCH-POD-CRED](pod.md#launch-pod-cred)'s. Resources, node rules, security fields and the Docker daemon are [pod-place.md](pod-place.md)'s. The other variables, the annotation, the caches, the image volumes, the bundle's volume and the clones are [pod-setup.md](pod-setup.md)'s. The size class in the label `ride-size` is the class the resources were chosen by (unverified — no row). Into the command go, as the caller's text, first the bundle's text ([LAUNCH-BUNDLE-RUN](bundle-run.md#launch-bundle-run)), then the clones (unverified — no row).
 
@@ -52,8 +52,8 @@ Legend: the two variables of the launcher (`—` = not set, `''` = set and empty
 |---|---|---|---|---|
 | the pinned image | launcher-vars | — | `registry.invalid/agent-base:v1` | `registry.invalid/agent-base:v1` |
 | an image for one ride wins | launcher-vars | `registry.invalid/trial:1` | `registry.invalid/agent-base:v1` | `registry.invalid/trial:1` |
-| an empty one is not set | launcher-vars | `''` | `registry.invalid/agent-base:v1` | `registry.invalid/agent-base:v1` |
-| no pin at all | launcher-vars | — | — | `registry.teststuff.net/agent-base:latest` |
+| an empty one is not set ⚖ | launcher-vars | `''` | `registry.invalid/agent-base:v1` | `registry.invalid/agent-base:v1` |
+| no pin at all ⚖ | launcher-vars | — | — | `registry.teststuff.net/agent-base:latest` |
 
 #### How long a command may be
 
@@ -62,13 +62,13 @@ Legend: `bytes` = the command's length in UTF-8; `rc?` = the exit code (0 = the 
 | description | world | bytes | rc? | line? |
 |---|---|---|---|---|
 | just under 80 % | launcher-vars | 104857 | 0 | — |
-| 80 % warns | launcher-vars | 104858 | 0 | `⚠ the pod command for agent-homelab-issue-42-r1 is 104858 bytes — 80% of the 131072-byte limit of one argument` |
+| 80 % warns ⚖ | launcher-vars | 104858 | 0 | `⚠ the pod command for agent-homelab-issue-42-r1 is 104858 bytes — 80% of the 131072-byte limit of one argument` |
 | the longest that starts | launcher-vars | 131071 | 0 | `⚠ the pod command for agent-homelab-issue-42-r1 is 131071 bytes — 99% of the 131072-byte limit of one argument` |
-| one byte more is refused | launcher-vars | 131072 | 2 | `PREFLIGHT REFUSED: the pod command for agent-homelab-issue-42-r1 is 131072 bytes — at or over the 131072-byte limit of one argument; no pod was created` |
+| one byte more is refused ⚖ | launcher-vars | 131072 | 2 | `PREFLIGHT REFUSED: the pod command for agent-homelab-issue-42-r1 is 131072 bytes — at or over the 131072-byte limit of one argument; no pod was created` |
 
 #### A name given twice
 
-Legend: `twice` = what two parts both give; `answer?` = what the join answers.
+Legend: `twice` = what two parts both give; `answer?` = what the join gives instead of a manifest: the raised error (`error` in the schema).
 
 | description | world | twice | answer? |
 |---|---|---|---|

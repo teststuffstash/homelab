@@ -1,11 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://teststuff.net/islands/launch/specs/pod-manifest.schema.json",
-  "$comment": "MACHINE half of the whole pod (pod-manifest.md is the human half): what the join answers. What each part of the pod holds is its own page's schema (pod.schema.json, pod-place.schema.json, pod-setup.schema.json).",
+  "$comment": "MACHINE half of the whole pod (pod-manifest.md is the human half): what the join answers, or the error it raises. What each part of the pod holds is its own page's schema (pod.schema.json, pod-place.schema.json, pod-setup.schema.json).",
   "x-interface": "pod-manifest",
   "x-use-cases": ["UC-1"],
   "type": "object",
-  "required": ["manifest", "rc", "lines"],
+  "oneOf": [
+    { "required": ["manifest", "rc", "lines"], "not": { "required": ["error"] } },
+    {
+      "required": ["error"],
+      "not": { "anyOf": [{ "required": ["manifest"] }, { "required": ["rc"] }, { "required": ["lines"] }] }
+    }
+  ],
   "properties": {
     "manifest": {
       "type": ["object", "null"],
@@ -57,6 +63,17 @@
       "items": { "type": "string" },
       "maxItems": 1,
       "description": "the join's own line: the refusal or the warning of the command's length; each part's lines are its own answer",
+      "x-requirements": ["LAUNCH-MANIFEST-WHOLE"]
+    },
+    "error": {
+      "type": "object",
+      "required": ["kind", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["variable", "volume", "path"] },
+        "name": { "type": "string", "minLength": 1 }
+      },
+      "description": "the join raises instead of answering: a name two parts give",
       "x-requirements": ["LAUNCH-MANIFEST-WHOLE"]
     }
   }

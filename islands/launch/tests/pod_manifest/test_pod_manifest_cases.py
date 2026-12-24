@@ -119,3 +119,4 @@ def test_a_name_given_twice(case_id: str) -> None:
     with allure.step(f"then the answer is {row['answer?']}"):
         assert row["answer?"] == f"an error that names {name}"
         assert name in str(error.value)
+        jsonschema.validate({"error": {"kind": error.value.kind, "name": error.value.name}}, SCHEMA)

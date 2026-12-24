@@ -43,6 +43,11 @@ CONTAINER = "agent"
 class NameTwice(ValueError):
     """Two parts give the same variable, volume or mount path: an error of the island."""
 
+    def __init__(self, kind: str, name: str) -> None:
+        super().__init__(f"the {kind} {name} is given twice")
+        self.kind = kind
+        self.name = name
+
 
 @dataclass(frozen=True)
 class Manifest:
@@ -79,7 +84,7 @@ def _once(kind: str, names: Iterable[str]) -> None:
     seen: set[str] = set()
     for name in names:
         if name in seen:
-            raise NameTwice(f"the {kind} {name} is given twice")
+            raise NameTwice(kind, name)
         seen.add(name)
 
 

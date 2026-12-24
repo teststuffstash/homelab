@@ -151,7 +151,7 @@ def test_the_schema_declares_each_path_under_its_requirement() -> None:
     table = re.findall(r"^\| \[(LAUNCH-MANIFEST-WHOLE)\]\(#[a-z-]+\) \| (`[^|]+`) \|", (SPECS / "pod-manifest.md").read_text(encoding="utf-8"), re.M)
     ((requirement, cell),) = table
     paths = re.findall(r"`([^`]+)`", cell)
-    assert paths == ["manifest", "rc", "lines"]
+    assert paths == ["manifest", "rc", "lines", "error"]
     for path in paths:
         assert requirement in SCHEMA["properties"][path]["x-requirements"], path
 
