@@ -88,8 +88,9 @@ def _printed(call: str, timeout: float) -> str:
     if verb != "GET" or not path.startswith("/"):
         raise ReadFailed("not a GET call: " + call)
     try:
-        done = subprocess.run(["gh", "api", "--include", path], capture_output=True, text=True,
-                              check=False, timeout=timeout, stdin=subprocess.DEVNULL)
+        # a job log may hold any bytes; one that is not UTF-8 is replaced, not a read that failed
+        done = subprocess.run(["gh", "api", "--include", path], capture_output=True, encoding="utf-8",
+                              errors="replace", check=False, timeout=timeout, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         raise ReadFailed("gh did not answer: " + call) from exc
     return done.stdout

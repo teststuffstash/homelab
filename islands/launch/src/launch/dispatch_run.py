@@ -125,8 +125,8 @@ def _kubectl(argv: Sequence[str], stdin: str | None = None, timeout: float = TIM
     try:
         done = subprocess.run(list(argv), input=stdin or "", capture_output=True, encoding="utf-8",
                               errors="replace", check=False, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return Kubectl(1)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return Kubectl(1, "", f"kubectl: {type(exc).__name__}")
     return Kubectl(done.returncode, done.stdout, done.stderr)
 
 
@@ -184,6 +184,7 @@ class DispatchRun:
         self.asked: Asked | None = None
         self.bundle: Created | None = None
         self.pod_sent: float | None = None  # when the pod's create was sent
+        self.pod_made = False  # the create answered 0
         self.gate_bundle: str | None = None  # what the create gate said becomes of the ConfigMap
 
     # ── step 1 ────────────────────────────────────────────────────────────────────────────────────
@@ -329,7 +330,9 @@ class DispatchRun:
         """The create gate's `kubectl`: the pod's create is noted as sent before it is, and has longer."""
         if list(argv[3:]) == ["create", "-f", "-"]:
             self.pod_sent = time.time()
-            return _kubectl(argv, stdin, CREATE_TIMEOUT)
+            done = _kubectl(argv, stdin, CREATE_TIMEOUT)
+            self.pod_made = done.rc == 0
+            return done
         return _kubectl(argv, stdin)
 
     def pod(self, g: Given, preflight: PreflightAnswer, picked: Recipe, claim: Claim | None,
@@ -423,7 +426,7 @@ class DispatchRun:
         namespace, _serviceaccount, pod = self.asked.admitted.bind.split("/")
         try:
             if self.bundle is not None:
-                state = self.gate_bundle
+                state = "created" if self.pod_made else self.gate_bundle  # settling `created` twice is harmless
                 if state is None:
                     state = "never tried" if self.pod_sent is None else self._after_create(namespace, pod)
                 self.lines += self.bundles.settle(namespace, pod, self.bundle, state)

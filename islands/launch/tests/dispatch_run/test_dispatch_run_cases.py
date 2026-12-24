@@ -27,6 +27,8 @@ import pytest
 
 from conftest import REPO, rule
 from gh_worlds import world_answers
+from launch.dispatch_run import _kubectl
+from launch.pod_gate import Kubectl, PodGate
 from page import table_under
 from worlds import load_stack_world, load_world
 
@@ -84,6 +86,8 @@ if answer.get("hang"):
 if name == "gh":
     if answer["status"] is not None:
         sys.stdout.write("HTTP/2.0 %d Status\\r\\nContent-Type: application/json\\r\\n\\r\\n%s" % (answer["status"], answer["body"]))
+        sys.stdout.flush()
+        sys.stdout.buffer.write(bytes.fromhex(answer.get("hex", "")))  # bytes no JSON string holds
 else:
     sys.stdout.write(answer.get("out", ""))
     sys.stderr.write(answer.get("err", ""))
@@ -480,3 +484,51 @@ def test_what_reaches_the_pod(row) -> None:
     with allure.step(f"then the WARN lines are {row['warns?']}"):
         warns = [line for line in result.all("LINE") if line.startswith("WARN:")]
         assert warns == ([] if row["warns?"] == "—" else [row["warns?"]])
+
+
+# Below: cases of no row of the page — what a run does where its rows state nothing.
+
+
+def test_a_job_log_that_is_not_utf8_still_reaches_the_bundle() -> None:
+    case = Case()
+    case.gateway = gateway_reply("gw-dispatch-bound")
+    _fix_round(case)
+    sha = json.loads(case.standins[R + "/pulls/4193"]["body"])["head"]["sha"]
+    branch = "fix/issue-4191-extra-specs"
+    case.standins.update({
+        R + f"/commits/{sha}/check-runs?per_page=100": gh(200, {"check_runs": [
+            {"name": "ci", "conclusion": "failure", "html_url": "https://example.invalid/ci"}]}),
+        R + f"/actions/runs?branch={branch}&per_page=100": gh(200, {"workflow_runs": [
+            {"id": 7, "conclusion": "failure"}]}),
+        R + "/actions/runs/7/jobs?per_page=100": gh(200, {"jobs": [{"id": 8, "conclusion": "failure"}]}),
+        R + "/actions/jobs/8/logs": {**gh(200, "before "), "hex": b"\xff after\n".hex()},
+    })
+    result = run(case)
+    assert result.one("OUTCOME") == "created", (result.records, result.stderr)
+    (configmap,) = result.sent("create configmap")
+    assert "before \ufffd after" in configmap["data"]["ci-failure.md"]
+
+
+def test_a_stop_after_the_create_still_gives_the_pod_the_bundle() -> None:
+    case = Case()
+    case.gateway = gateway_reply("gw-dispatch-bound")
+    case.standins["kubectl phase"] = [kube(), kube("Running")]
+    case.standins["kubectl pod uid"] = [{"hang": True, "exit": 1}, kube("u-1")]
+    case.stop_at = "pod uid"
+    result = run(case)
+    assert result.records is None, result.records
+    assert result.calls.count("patch configmap") == 1, result.calls
+    assert result.calls.count("delete configmap") == 0, result.calls
+    assert result.calls.count("DELETE /sessions/s-coord-1") == 0, result.calls
+
+
+@pytest.mark.parametrize(("argv", "why"), [
+    (["sleep", "5"], "kubectl: TimeoutExpired"),
+    (["/nonexistent/kubectl"], "kubectl: FileNotFoundError"),
+])
+def test_a_kubectl_call_with_no_answer_says_why(argv: list[str], why: str) -> None:
+    def cut_off(call, stdin):
+        return _kubectl(argv, stdin, 0.1) if call[3] == "create" else Kubectl(0)
+
+    gate = PodGate(cut_off).create("homelab", "agent-x", "issue-4300", "{}")
+    assert gate.lines == (f"PREFLIGHT REFUSED (atomic): pod homelab/agent-x was not created — {why}",)
