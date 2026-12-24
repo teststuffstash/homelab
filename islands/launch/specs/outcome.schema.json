@@ -62,7 +62,7 @@
         },
         "class_map": {
           "type": "object",
-          "description": "ride end → the supplier class sent; the err_class's own value rides as subclass (the stats line's error_class when it has one) unless it equals the class sent. Tasked: no class → clean; budget-403-key and budget-403 → nothing; an entry canary reports unknown for those two. Untasked: only stats exit_status clean → clean, otherwise nothing (the pod's phase is no witness).",
+          "description": "ride end → the supplier class sent; the err_class's own value rides as subclass (the stats line's error_class when it has one) unless it equals the class sent. Tasked: no class → clean; budget-403-key and budget-403 → nothing; an entry canary reports unknown for those two. A canary's other classes map as a tasked ride's do. Untasked: only stats exit_status clean → clean, otherwise nothing (the pod's phase is no witness).",
           "const": {
             "harness-death": "harness-death",
             "harness-fault": "harness-fault",

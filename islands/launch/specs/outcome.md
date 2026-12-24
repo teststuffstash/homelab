@@ -119,7 +119,7 @@ Legend: `pr` = whether the stats line names a PR; `exit_status`, `error_class` =
 
 #### What the pod and the log say
 
-Legend: the log holds no stats line, so the ride has no PR. `pod_reason`, `agent_reason` = the pod's reason and the `agent` container's terminated reason (`—` = none); `log`, `class?`, `kind?` as above; `␠␠` at a line's start = two spaces.
+Legend: the log holds no stats line, so the ride has no PR. `pod_reason`, `agent_reason` = the pod's reason and the `agent` container's terminated reason (`—` = none); `class?`, `kind?` as above; `log` = the log's lines joined by ` ⏎ ` (`—` in `log` = an empty log: no line at all, not "none that matters"); `␠␠` at a line's start = two spaces.
 
 | description | world | harness | pod_reason | agent_reason | log | class? | kind? |
 |---|---|---|---|---|---|---|---|
