@@ -6,7 +6,8 @@
 
 The reads are the old launcher's calls, made through the `gh` on PATH (the harness's stub):
   the parent read         `gh issue view <goal> --repo <slug> --json body,labels`, handed on once as the parent
-                          whose number is <goal>; a second parent read fails
+                          whose number is <goal> and whose `repository_url` is that of `<slug>`, the fixture's repo;
+                          a second parent read fails
   a sub-issue read        `gh api repos/<owner>/<repo>/issues/<k>/sub_issues`, no `Link` header, each item's
                           `state` in lower case and its `body` replaced by one of 2 000 characters, the size
                           the estimate reserves what the bridge's `gb_cap` prints for; a call that fails is a
@@ -14,7 +15,7 @@ The reads are the old launcher's calls, made through the `gh` on PATH (the harne
   the ledger              each line is the entry of `<org>/<project>#<issue>`; `0.0000` is a subscription ride's
                           entry; no output is a read that fails
   the comments            list, create and patch as the `goal-budget-refusal` adapter makes them
-A line the step answers goes to stderr; a refusal ends with its code; a deferral ends with 3 (no row defers).
+Each line the step answers goes to stderr; a refusal ends with its code; a deferral ends with 3 (no row defers).
 It translates: it holds the text of no line and makes no choice a row of the page makes.
 """
 
@@ -49,7 +50,8 @@ def main(argv: list[str]) -> int:
             raise OSError(f"a second parent read: {call}")
         parent_asked.append(call)
         answer = json.loads(_gh("issue", "view", goal, "--repo", slug, "--json", "body,labels"))
-        return {"number": int(goal), "labels": answer["labels"], "body": answer["body"]}
+        return {"number": int(goal), "repository_url": f"https://api.github.com/repos/{slug}",
+                "labels": answer["labels"], "body": answer["body"]}
 
     def read_sub_issues(call: str) -> tuple[list, None]:
         m = re.fullmatch(r"GET /repos/([^/]+/[^/]+)/issues/([0-9]+)/sub_issues(?:\?per_page=100)?", call)
@@ -70,27 +72,23 @@ def main(argv: list[str]) -> int:
             held[f"{org}/{project}#{number}"] = LedgerEntry(amount, amount == 0)
         return held
 
-    def list_comments() -> list[tuple[int, str]]:
-        answer = json.loads(_gh("api", f"repos/{slug}/issues/{goal}/comments", "--paginate"))
+    def list_comments(key: str) -> list[tuple[int, str]]:
+        repo, number = key.split("#")
+        answer = json.loads(_gh("api", f"repos/{repo}/issues/{number}/comments", "--paginate"))
         return [(c["id"], c.get("body") or "") for c in answer]
 
-    def create(text: str) -> None:
-        _gh("api", "--method", "POST", f"repos/{slug}/issues/{goal}/comments", "-f", f"body={text}")
+    def create(key: str, text: str) -> None:
+        repo, number = key.split("#")
+        _gh("api", "--method", "POST", f"repos/{repo}/issues/{number}/comments", "-f", f"body={text}")
 
-    def patch(cid: int, text: str) -> None:
-        _gh("api", "--method", "PATCH", f"repos/{slug}/issues/comments/{cid}", "-f", f"body={text}")
-
-    def parse(key: str, ref: str, body: str) -> tuple[int, str, str]:
-        p = subprocess.run(["python3", parser, "get", key, "--ref", ref], input=body,
-                           capture_output=True, text=True, check=False)
-        sys.stderr.write(p.stderr)
-        return p.returncode, p.stdout, ""
+    def patch(key: str, cid: int, text: str) -> None:
+        _gh("api", "--method", "PATCH", f"repos/{key.split('#')[0]}/issues/comments/{cid}", "-f", f"body={text}")
 
     answer = goal_step(slug, int(issue),
                        Reads(read_parent, read_sub_issues, read_ledger, list_comments),
-                       Writes(create, patch), parse)
-    if answer.line:
-        print(answer.line, file=sys.stderr)
+                       Writes(create, patch), parser)
+    for line in answer.lines:
+        print(line, file=sys.stderr)
     if answer.deferred:
         print("ADAPTER: the step deferred", file=sys.stderr)
         return 3
