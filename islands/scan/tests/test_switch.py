@@ -1,7 +1,7 @@
 """The switch-over contract (specs/switch-over.md): which member an entry point starts, what each run reports.
 
-Every row of the SCAN-SWITCH-SELECT and SCAN-SWITCH-REPORT tables (but the alert's, which the promtool
-fixture proves) is one case: the description cell is the case id verbatim, every other header cell a
+Every row of the SCAN-SWITCH-SELECT and SCAN-SWITCH-REPORT tables (but the alerts', whose three tables the
+promtool fixture proves) is one case: the description cell is the case id verbatim, every other header cell a
 parameter (tests/page.py). The member is a stand-in `python3` / `bash` first on PATH that records its
 argv and exits with the row's code; the Pushgateway is a stand-in HTTP server recording each request.
 No case can reach the live gateway: every run sets SCAN_ISLAND_PUSHGATEWAY_DEFAULT and

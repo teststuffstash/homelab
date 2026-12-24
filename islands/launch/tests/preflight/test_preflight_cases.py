@@ -30,7 +30,7 @@ PAGE = Path(__file__).resolve().parent.parent.parent / "specs" / "preflight.md"
 ROWS = {r.id: r for r in table_under("What the pre-flight answers", page=PAGE)}
 REPO = "teststuffstash/homelab"
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
-CAP = Decimal("2")
+BODY = "x" * 2000  # the legend's item of homelab#1001: reserved $2
 OWN = "agent-homelab-issue-4300-r1"
 
 
@@ -81,7 +81,7 @@ def test_preflight_order(case_id: str) -> None:
         tokens += ["--recipe", ".agents/fix.yaml"]
     launch = parse_launch([REPO, *tokens])
     assert isinstance(launch, Launch), launch
-    env = Env("homelab", None, extra != "AGENT_PREFLIGHT=0", CAP)
+    env = Env("homelab", None, extra != "AGENT_PREFLIGHT=0")
     expected = [] if row["calls?"] == "—" else row["calls?"].split(", ")
     got: list[str] = []
 
@@ -118,7 +118,7 @@ def test_preflight_order(case_id: str) -> None:
         got.append(classify(call))
         n = int(re.search(r"/issues/([0-9]+)/sub_issues", call).group(1))
         if n == 600:
-            return ([{"number": 1001, "state": "closed", "labels": [],
+            return ([{"number": 1001, "state": "closed", "labels": [], "body": BODY,
                       "repository_url": "https://api.github.com/repos/teststuffstash/homelab"}], None)
         return ([], None)
 

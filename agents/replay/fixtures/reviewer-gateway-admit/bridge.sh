@@ -3,7 +3,7 @@
 # name the currency gate computed, today's argv defaults. HERE = a temp dir with the REAL shared
 # helper linked in and a fixture claims mirror. Each row overrides from $REPLAY_WORLD/vars.sh.
 HERE="$(mktemp -d)"; ln -s "$REPLAY_ROOT/agents/gateway-admit.sh" "$HERE/gateway-admit.sh"
-printf '%s' '{"stacks":[{"name":"platform","repos":["homelab",{"name":"agent-runtime"}]},{"name":"oracle","repos":["oracle-fleet"]},{"name":"circles","repos":["circles"]},{"name":"sleep","repos":["sleep-tracking"]}]}' > "$HERE/stacks.json"
+printf '%s' '{"stacks":[{"name":"platform","repos":["homelab",{"name":"agent-runtime"}]},{"name":"oracle","repos":["oracle-fleet"]},{"name":"circles","repos":["circles"]},{"name":"sleep","repos":["sleep-tracking"]},{"name":"idp","repos":["idp-system","idp-iac"]}]}' > "$HERE/stacks.json"
 PROJECT="homelab"; PR="42"; ROUND="1"; MODEL="sonnet"; MODEL_RAIL=""; GO_SERVED=0
 NS="platform-agents"; POD_SA="agentstack-loop"; POD="reviewer-homelab-42-0a1b2c3d"
 DECORRELATE_FROM="opencode-go/mimo-v2.6-pro"

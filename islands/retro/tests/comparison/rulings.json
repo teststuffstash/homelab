@@ -152,6 +152,14 @@
     "why": "The page says decisions.json is the one place a decision is read from, so a finding whose held decision decisions.json no longer holds gets {} (specs/reconcile.md RETRO-RECONCILE-RUN). The old command keeps the decision the finding held (agents/retro_findings.py reconcile: decisions.get(id, finding.get('decision', {}))), so a decision the seat removes stays in force."
   },
   {
+    "requirement": "RETRO-PUBLISH-CHECKPOINT",
+    "case": "⚖ a report without `=` is a usage error",
+    "old": "exit 1; stdout ''; store {}",
+    "new": "exit 2; stdout ''; store {}",
+    "ruling": "spec",
+    "why": "The page says a `--report` that holds no `=` is a usage error, exit 2, nothing written (specs/pipeline.md RETRO-PUBLISH-CHECKPOINT; `cli.report` of pipeline.schema.json, `^[^=]+=.+$`). The old command checks only that a `--report` was given and fails at `entry.split('=', 1)`, so it exits 1 with `retro pipeline failed: …`."
+  },
+  {
     "requirement": "RETRO-ACTIVITY-PRUNE",
     "case": "⚖ a late lifecycle event holds its item's other lifecycle events",
     "old": "{\"dropped\": 1, \"events\": [{\"id\": \"o/r:1:closed:1\", \"item\": 1, \"kind\": \"closed\", \"observed_at\": \"2026-09-28T06:00:00Z\", \"occurred_at\": \"2026-09-20T12:00:00Z\", \"payload\": {}, \"repo\": \"o/r\", \"url\": \"https://github.com/o/r/issues/1\"}], \"items\": [\"o/r#1\"]}",

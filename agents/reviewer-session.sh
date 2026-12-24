@@ -1400,7 +1400,9 @@ if [ "${REVIEW_HARNESS:-claude}" = "codex" ]; then
   review_codex
   RC=$?
 else
-  claude -p "$PROMPT" --model "$MODEL" $RUBRIC_FLAG ${MCP_FLAG:-} --permission-mode "$PERM_MODE" --output-format json > /tmp/result.json
+  # #5045: a bound review pod (AGENT_GATEWAY_PULL_URL set) runs on the pulled exact ANTHROPIC_MODEL
+  _claude_model="$MODEL"; [ -z "${AGENT_GATEWAY_PULL_URL:-}" ] || _claude_model="${ANTHROPIC_MODEL:-$MODEL}"
+  claude -p "$PROMPT" --model "$_claude_model" $RUBRIC_FLAG ${MCP_FLAG:-} --permission-mode "$PERM_MODE" --output-format json > /tmp/result.json
   RC=$?
 fi
 # >>>REPLAY:reviewer-exit-contract>>>
@@ -1844,12 +1846,13 @@ review_outcome_class() {
   esac
 }
 if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
-  GW_OUTCOME=""; GW_OUTCOME_SUB=""; GW_STRUCK=""
+  GW_OUTCOME=""; GW_OUTCOME_SUB=""; GW_STRUCK=""; GW_REPORTED=""
   read -r GW_OUTCOME GW_OUTCOME_SUB <<< "$(review_outcome_class "${_pod_phase:-}" "${_pod_rc}" "${raw:-}")" || true
   if [ -n "$GW_OUTCOME" ]; then
     _gw_ores="$(curl -fsS --max-time 10 -H 'Content-Type: application/json' -H @<(gw_auth_header) -X POST \
         "${GW_URL}/sessions/${GW_SESSION_ID}/outcome" \
         -d "$(jq -nc --arg c "$GW_OUTCOME" --arg s "$GW_OUTCOME_SUB" '{class: $c} + (if $s != "" then {subclass: $s} else {} end)')" 2>/dev/null)" \
+      && GW_REPORTED=1 \
       && GW_STRUCK="$(printf '%s' "$_gw_ores" | jq -r '.strike.class // empty' 2>/dev/null || true)" \
       && echo "→ gateway(sessions): outcome ${GW_OUTCOME} (${GW_OUTCOME_SUB}) reported for ${GW_SESSION_ID} (attempt ${AGENT_GATEWAY_ATTEMPT:-1})${GW_STRUCK:+ — strike ${GW_STRUCK} counted}" \
       || echo "WARN gateway(sessions): outcome ${GW_OUTCOME} for ${GW_SESSION_ID} NOT reported — no strike counted from this ride" >&2
@@ -1857,7 +1860,12 @@ if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
     echo "→ gateway(sessions): no outcome reported for ${GW_SESSION_ID} (pod ${_pod_phase:-unknown}, exit ${_pod_rc}) — this end is no verdict on the ride"
   fi
   gw_release
-  if [ -n "$GW_STRUCK" ]; then
+  # #5045: a non-clean anthropic outcome answered with no strike (a refused id the gateway holds,
+  # or a relayed 429) re-admits through the same path a counted strike takes.
+  _gw_nostrike=""
+  [ -z "$GW_REPORTED" ] || [ -n "$GW_STRUCK" ] || [ "$GW_OUTCOME" = "clean" ] || [ "${MODEL_RAIL:-}" != "anthropic" ] || _gw_nostrike=1
+  if [ -n "$GW_STRUCK" ] || [ -n "$_gw_nostrike" ]; then
+    _gw_lbl="strike ${GW_STRUCK}"; [ -n "$GW_STRUCK" ] || _gw_lbl="outcome ${GW_OUTCOME} with no strike (rail anthropic)"
     _gw_attempt="${AGENT_GATEWAY_ATTEMPT:-1}"; _gw_why=""
     if [ "$_gw_attempt" -gt "$REVIEW_AUTO_ATTEMPTS" ]; then
       _gw_why="cap ${REVIEW_AUTO_ATTEMPTS} reached"
@@ -1887,13 +1895,13 @@ if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
       fi
     fi
     if [ -z "$_gw_why" ]; then
-      echo "→ gateway(sessions): strike ${GW_STRUCK} — re-admitting review round ${ROUND} at attempt $(( _gw_attempt + 1 )) (the gateway excludes the struck cell; this ride posted nothing)"
+      echo "→ gateway(sessions): ${_gw_lbl} — re-admitting review round ${ROUND} at attempt $(( _gw_attempt + 1 )) (the gateway excludes the struck cell; this ride posted nothing)"
       export REVIEW_T0
       _gw_rc=0
       AGENT_GATEWAY_ATTEMPT="$(( _gw_attempt + 1 ))" bash "$0" "${ORIG_ARGS[@]}" || _gw_rc=$?
       exit "$_gw_rc"
     fi
-    echo "→ gateway(sessions): strike ${GW_STRUCK} at attempt ${_gw_attempt} — no automatic re-admission (${_gw_why}); the level-triggered review path re-dispatches"
+    echo "→ gateway(sessions): ${_gw_lbl} at attempt ${_gw_attempt} — no automatic re-admission (${_gw_why}); the level-triggered review path re-dispatches"
   fi
 fi
 # <<<REPLAY:reviewer-gateway-outcome<<<

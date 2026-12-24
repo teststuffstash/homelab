@@ -54,7 +54,7 @@
       "x-report-only-belts": ["review-phantom", "frozen-open-pr", "done-phantom", "review-flip", "unowned-pr-backstop", "unblocked-unlabeled", "sprout-report"]
     },
     "lane": {
-      "description": "A (repo, base) pair; base verbatim off Base:/baseRefName, whitespace-trimmed, default branch then 'master' as fallback.",
+      "description": "A (repo, base) pair; base verbatim off Base:/baseRefName (off headRefName for a checkpoint that an assembly pull request wakes), whitespace-trimmed, default branch then 'master' as fallback.",
       "type": "object",
       "required": ["repo", "base"],
       "properties": {

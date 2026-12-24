@@ -1200,6 +1200,13 @@ wantcall "sleep route → POST /sessions as the responder, stack sleep (the /ses
 wantcall "…the triage runs on the GATEWAY's dispatch env" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
 wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
 
+scenario gw-idp-stack
+gw_dispatch_reply
+go_gw "$(alert gwi1 '{"alertname":"AgentWorkerEgressDropped","source":"idp-system"}')"
+wantcall "idp route → POST /sessions as the responder, stack idp (the /sessions set, #5248)" '"stack":"idp","role":"responder","task":"alert-gwi1"'
+wantcall "…the triage runs on the GATEWAY's dispatch env" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
+wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
+
 scenario gw-other-stack
 gw_dispatch_reply
 printf '%s' '{"items":[{"metadata":{"name":"legacy"},"spec":{"repos":[{"name":"legacy-app"},{"name":"legacy-iac"}]}}]}' > "$H/claims.json"

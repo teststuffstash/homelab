@@ -381,6 +381,7 @@ is stale, so it cannot drift the way the prose register did.
 | `gateway-admit` | table | - | `agents/gateway-admit.sh` | - |
 | `gateway-env-pull` | table | - | `agents/agent-session.sh` | - |
 | `gateway-outcome` | table | - | `agents/agent-session.sh` | - |
+| `gateway-run-cmd` | table | - | `agents/agent-session.sh` | - |
 | `gateway-sessions` | table | - | `agents/agent-session.sh` | - |
 | `gh-json-fields/allowlist-current` | suite | - | `agents/replay/gh-json-fields.sh` | - |
 | `gh-json-fields/unknown-field-refused` | actions | - | `-` | - |
@@ -545,6 +546,7 @@ is stale, so it cannot drift the way the prose register did.
 | `retro-gh-token-env/mount-unset` | actions | - | `agents/agent-session.sh` | - |
 | `retro-gh-token-env/set` | actions | - | `agents/agent-session.sh` | - |
 | `retro-gh-token-env/unset` | actions | - | `agents/agent-session.sh` | - |
+| `retro-harvest-publish` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-harvest-push` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-harvest` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-key/minted-block-style` | actions | - | `agents/retro-session.sh` | - |

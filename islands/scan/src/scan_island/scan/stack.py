@@ -5,9 +5,10 @@
 The environment is the old script's: `SCAN_STACK`, `LOOP_NS`, `SCAN_UNIT`, `HOSTNAME`. A full run (`SCAN_UNIT` empty or `-`) starts with
 the doorbell's collapse; a unit ring runs the fast path first (a `spawn` line goes to the launch and the run ends, a `fast-path-held`
 line ends it, a `fast-path-fallthrough` line or a failed fast path goes on to the full run). Then, for each repository of the stack's claim in order, the
-dead-ride record, the default branch, the facts, the pass and the launch; then the old script in report mode, once. A stack whose claim
-does not enable the coordinator runs the collapse and the reconcile leg only. The run exits with the first code other than 0 it met: a
-stopped repository's, a launch's, else the reconcile leg's.
+dead-ride record, the default branch, the facts, the pass and the launch; then, for each repository of the claim in order, the two fleet stages
+(`python -m scan_island.scan.fleet.strike <owner/repo>`, then `...unlatch <owner/repo>`; a stage that exits other than 0 is one warning and stops
+nothing); then the old script in report mode, once. A stack whose claim does not enable the coordinator runs the collapse and the reconcile leg
+only. The run exits with the first code other than 0 it met: a stopped repository's, a launch's, a fleet stage's, else the reconcile leg's.
 
 The processes it starts are named by `SCAN_ISLAND_OLD_SCAN` (default `bash <checkout>/agents/coordinator-scan.sh`) and
 `SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`), each split as a shell word list; the stack's claim is read with
@@ -159,6 +160,18 @@ class Run:
         sys.stdout.flush()
         return subprocess.run(self.old, env=env, check=False).returncode
 
+    def fleet(self) -> int:
+        """The fleet stages (SCAN-CLAUSE-FLEET) of every repository of the claim, in its order; the first exit other than 0 met."""
+        code = 0
+        for name in self.stack.repos:
+            for stage in ("strike", "unlatch"):
+                sys.stdout.flush()
+                rc = subprocess.run([*py(f"scan_island.scan.fleet.{stage}"), f"{OWNER}/{name}"], check=False).returncode
+                if rc:
+                    warn(f"the fleet {stage} of {name} exited {rc}")
+                    code = code or rc
+        return code
+
     def full(self) -> int:
         code = 0
         with tempfile.TemporaryDirectory(prefix="scan-stack-") as d:
@@ -190,8 +203,9 @@ def main(argv: list[str] | None = None) -> int:
             return rc
     run.collapse(unit)
     code = run.full()
+    fleet = run.fleet()
     leg = run.reconcile()
-    return code or leg
+    return code or fleet or leg
 
 
 if __name__ == "__main__":

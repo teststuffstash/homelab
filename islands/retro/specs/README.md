@@ -11,8 +11,8 @@ it owns lives one level up ([../README.md](../README.md)); the design rulings an
 > to be written under `islands/retro/`; the "code" a row cites is the OLD member it replaces, read
 > to explain a difference, never as the source ([Built from the specs](../../README.md#built-from-the-specs-never-copied)). Line citations (`file:<n>`) are against the spike's base `c34535a5`
 > (2026-11-07) and have drifted on master — the `REPLAY:` sentinels and fixture dirs are the stable
-> anchors. Of the code built from these pages, the daily `reconcile` run is live
-> ([switch-over.md](switch-over.md)); it reads `findings.schema.json` here at start.
+> anchors. Of the code built from these pages, the daily `reconcile` run and the weekly `publish` are live
+> ([switch-over.md](switch-over.md)); the member reads `findings.schema.json` here at start.
 
 ## Rules — the pinned process, and what this island adds
 
@@ -31,7 +31,7 @@ What this island adds, by rule:
 - **Rule 3 (IDs):** prefix `RETRO-`; areas `GUARD`, `WINDOW`, `BUNDLE`, `LEDGER`, `PUBLISH`, `STORE`,
   `ACTIVITY`, `RANK`, `CELL`, `REPORT`, `HARVEST`, `BELT`, `FINDINGS`, `ACCEPT`, `RECONCILE`, `SWITCH`, `KPI`.
 - **Rule 5 (evidence):** raw Allure results are generated locally by `islands/retro/tests/`
-  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-EXPR`, `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT`, `RETRO-LEDGER-WINDOW`, `RETRO-ACTIVITY-COLLECT` and `RETRO-ACTIVITY-PRUNE`) and
+  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-EXPR`, `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT`, `RETRO-LEDGER-WINDOW`, `RETRO-ACTIVITY-COLLECT`, `RETRO-ACTIVITY-SCORE` and `RETRO-ACTIVITY-PRUNE`) and
   packed by `islands/retro/scripts/evidence.sh`, both run by `islands/retro/scripts/ci.sh` — at the
   worker's `pr-open` through `diff-ci` and in required `ci` (#3391). Nothing is published, so every
   row stays unproven to the specs reviewer. The comparison beside them is the replay harness's fixtures

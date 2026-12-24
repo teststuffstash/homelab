@@ -4,8 +4,9 @@
 not). A research recipe arms into a `goal/**` base only; any other recipe arms when
 `base_read.arms(base)`.
 
-`fix_round_arming(repo, work_branch, no_arm, read)` answers the fix round's `NO_ARM` and at most one
-`→ --no-arm derived:` line: one for an un-armed `major` PR, one for a list or a PR it could not read
+`fix_round_arming(repo, work_branch, no_arm, read)` reads every page of the open-PR list, then classifies every PR
+of the work branch in the list's order (the first un-armed `major` or unreadable one decides), and answers the fix round's `NO_ARM` and at most one
+`→ --no-arm derived:` line: one for an un-armed `major` PR, one for a list, an item or a PR it could not read
 (both answer `"1"`). `fix_round_no_arm` answers its first part. `read(call)` answers the parsed JSON
 of one REST call and raises when it fails.
 
@@ -31,7 +32,7 @@ from collections.abc import Callable
 from typing import Any
 
 from launch.base_read import arms
-from launch.duplicate import read_open_prs
+from launch.duplicate import read_open_pr_pages
 
 MAJOR_LINE = "→ --no-arm derived: {branch} is the branch of an UN-ARMED major PR #{pr} — a fix round never arms the human-merge lane (homelab#2033)"
 UNREADABLE_LINE = "→ --no-arm derived: could not read the open PR for {branch} (rule #6 — a fix round must not arm what it cannot classify; the coordinator arms a worker PR itself if it should be armed)"
@@ -88,21 +89,19 @@ def fix_round_arming(
 ) -> tuple[str, tuple[str, ...]]:
     if work_branch == "" or no_arm != "":
         return no_arm, ()
-    prs, failed = read_open_prs(repo, read)
+    prs, failed = read_open_pr_pages(repo, read, objects_only=True)
     unreadable = ("1", (UNREADABLE_LINE.format(branch=work_branch),))
     if failed is not None:
         return unreadable
-    for pr in prs:
-        if isinstance(pr, dict) and isinstance(pr.get("head"), dict) and pr["head"].get("ref") == work_branch:
-            break
-    else:
-        return "", ()
-    labels = pr.get("labels")
-    if not isinstance(labels, list):
-        return unreadable
-    major = any(isinstance(lb, dict) and lb.get("name") == "major" for lb in labels)
-    if major and pr.get("auto_merge") is None:
-        return "1", (MAJOR_LINE.format(branch=work_branch, pr=pr.get("number")),)
+    for pr, _call in prs:
+        if not (isinstance(pr.get("head"), dict) and pr["head"].get("ref") == work_branch):
+            continue
+        labels = pr.get("labels")
+        if not isinstance(labels, list):
+            return unreadable
+        major = any(isinstance(lb, dict) and lb.get("name") == "major" for lb in labels)
+        if major and pr.get("auto_merge") is None:
+            return "1", (MAJOR_LINE.format(branch=work_branch, pr=pr.get("number")),)
     return "", ()
 
 

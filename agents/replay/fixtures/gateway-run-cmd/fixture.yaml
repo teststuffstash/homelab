@@ -1,0 +1,15 @@
+# gateway-run-cmd — #5045: the model a claude ride's pod command starts on (the harness-run-cmd block).
+#
+# THE CONTRACT. A BOUND gateway ride (the pod pulls its env; GW_PULL_PRELUDE set; rail anthropic)
+# carries NO alias in `claude -p --model …`: the value is `"$ANTHROPIC_MODEL"`, expanded in-pod after the
+# pull, so the model in effect is the pulled exact id (e.g. claude-opus-5-6). A session the gateway did
+# not admit (the old proxy path, the FU-270 fallback, an operator --model) and a gateway ride that is not
+# bound build the command exactly as before.
+name: gateway-run-cmd
+mode: table
+source: agents/agent-session.sh
+parts:
+  - file:bridge.sh
+  - block:harness-run-cmd
+  - file:post.sh
+rows: rows.psv

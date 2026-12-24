@@ -3,6 +3,7 @@
 # id                    | world | patch | env | expect                | params
 bound-dispatch          |       |       |     | bound-dispatch        |
 unbound-dispatch        |       |       |     | unbound-dispatch      |
+unbound-exact-model      |       |       |     | unbound-exact-model   |
 unbound-env-newline     |       |       |     | unbound-env-newline   |
 unbound-answer-bound    |       |       |     | unbound-answer-bound  |
 harness-not-run         |       |       |     | harness-not-run       |
@@ -16,4 +17,5 @@ missing-role            |       |       |     | missing-role          |
 lane-oracle            |       |       | AGENT_GATEWAY=sessions | lane-oracle |
 lane-circles           |       |       | AGENT_GATEWAY=sessions | lane-circles |
 lane-sleep             |       |       | AGENT_GATEWAY=sessions | lane-sleep |
+lane-idp            |       |       | AGENT_GATEWAY=sessions | lane-idp |
 lane-unresolved        |       |       | AGENT_GATEWAY=sessions | lane-unresolved |

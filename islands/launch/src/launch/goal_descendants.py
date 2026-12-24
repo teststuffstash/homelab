@@ -3,7 +3,8 @@
 
 `walk_descendants(goal_key, read)` walks the sub-issues of the goal level by level and answers a
 `Descendants`: the descendants in the page's order (by `<o>/<r>`, then by number as a whole number),
-each as `goal_children.Descendant` with no ledger entry, and whether a sub-issue read failed — the
+each as `goal_children.Descendant` with no ledger entry and with the cap `budget_estimate.child_cap` reserves
+for its item, and whether a sub-issue read failed — the
 two things `count_children` takes, so the answer feeds the gate unchanged. A failed read of the goal's own sub-issues instead answers a
 `deferral` (exit 0 and the page's line) and no descendant: the gate is not called. `read(call)` answers the
 parsed JSON body of one sub-issue read (`GET /repos/<owner>/<repo>/issues/<k>/sub_issues?per_page=100`)
@@ -20,8 +21,10 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
+from launch.budget_estimate import child_cap
 from launch.goal_children import Descendant
 
 MAX_LEVELS = 6  # a descendant this many levels below the goal still has its sub-issues read
@@ -66,7 +69,7 @@ def _whole(x: Any) -> bool:
     return isinstance(x, int) and not isinstance(x, bool)
 
 
-def _items(read_answer: Any) -> list[tuple[str, int, bool, frozenset[str]]]:
+def _items(read_answer: Any) -> list[tuple[str, int, bool, frozenset[str], Decimal]]:
     if not isinstance(read_answer, tuple) or len(read_answer) != 2:
         raise _ReadFailed
     answer, link = read_answer
@@ -86,7 +89,7 @@ def _items(read_answer: Any) -> list[tuple[str, int, bool, frozenset[str]]]:
         names = frozenset(
             lb["name"] for lb in labels if isinstance(lb, dict) and isinstance(lb.get("name"), str)
         )
-        out.append((m.group(1), item["number"], item["state"] == "closed", names))
+        out.append((m.group(1), item["number"], item["state"] == "closed", names, child_cap(item)))
     return out
 
 
@@ -110,12 +113,12 @@ def walk_descendants(goal_key: str, read: Callable[[str], Any]) -> Descendants:
                     return Descendants((), False, deferral_of(call))
                 failed = True
                 continue
-            for r, k, closed, labels in items:
+            for r, k, closed, labels, cap in items:
                 key = f"{r}#{k}"
                 if key in seen:
                     continue
                 seen.add(key)
-                given[key] = Descendant(key, closed, labels)
+                given[key] = Descendant(key, closed, labels, cap=cap)
                 nxt.append((r, k))
         level = nxt
     ordered = sorted(given.values(), key=lambda d: (d.key.rsplit("#", 1)[0], int(d.key.rsplit("#", 1)[1])))
