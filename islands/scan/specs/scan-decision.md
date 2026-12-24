@@ -2064,11 +2064,11 @@ Legend for the added rows: they run `python -m scan_island.harvest teststuffstas
 
 | description | world | unit | lineage | fault | expect? |
 |---|---|---|---|---|---|
-| goal-open-funded | circles-29-tree | `unit merged-closeout\|circles\|issue-35 goal/29-p0-complete` | open Goal, budget left | — | the resolved Goal is #29 (open, budget left), `harvest=store` |
-| goal-closed | circles-29-tree | `unit merged-closeout\|circles\|issue-35 goal/29-p0-complete` | closed Goal | — | the resolved Goal is #29 (closed), `harvest=inert` |
-| ⚖ deep-sprout | deep-sprout | `unit merged-closeout\|circles\|issue-75 master` | two hops from the item's parent to the Goal, which is closed | — | the resolved Goal is #29, `harvest=inert` (that Goal is closed) |
-| ⚖ master-inert | master-inert | `unit merged-closeout\|circles\|issue-50 master` | no Goal ancestor | — | no Goal resolved; the unit carries no `goal=`, `bucket=` or `harvest=` field |
-| ⚖ bucket-child | homelab-278-tree | `unit merged-closeout\|homelab\|issue-367 master` | a direct child of the `post-launch:` bucket #295 | — | the resolved Goal is #278, the bucket's parent (one hop above the bucket #295; `walked 1 hop(s) up to goal #278`) |
+| goal-open-funded | circles-29-tree | — | open Goal, budget left | — | the resolved Goal is #29 (open, budget left), `harvest=store` |
+| goal-closed | circles-29-tree | — | closed Goal | — | the resolved Goal is #29 (closed), `harvest=inert` |
+| ⚖ deep-sprout | deep-sprout | — | two hops from the item's parent to the Goal, which is closed | — | the resolved Goal is #29, `harvest=inert` (that Goal is closed) |
+| ⚖ master-inert | master-inert | — | no Goal ancestor | — | no Goal resolved; the unit carries no `goal=`, `bucket=` or `harvest=` field |
+| ⚖ bucket-child | homelab-278-tree | — | a direct child of the `post-launch:` bucket #295 | — | the resolved Goal is #278, the bucket's parent (one hop above the bucket #295; `walked 1 hop(s) up to goal #278`) |
 | bucket-found | goal-checkpoint | `unit merged-closeout\|homelab\|issue-3119 master` | #3119 is a child of open Goal #3118 | none | the line with ` goal=3118 bucket=3127 harvest=store` appended; no write |
 | bucket-created | goal-checkpoint | `unit merged-closeout\|homelab\|issue-3119 master` | #3119 is a child of open Goal #3118 | #3118's `sub_issues` read answers `[]` | `create-issue` and `add-sub-issue` under #3118; the line with ` goal=3118 bucket=<new> harvest=store` appended |
 | ⚖ bucket-link-refused | goal-checkpoint | `unit merged-closeout\|homelab\|issue-3119 master` | #3119 is a child of open Goal #3118 | #3118's `sub_issues` read answers `[]`; the sub-issue link answers 403 | `create-issue`, `add-sub-issue`; the line with ` goal=3118 harvest=store` appended; one warning |
