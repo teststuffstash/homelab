@@ -19,7 +19,10 @@
 #   claude-code stamp (ADR-179): the entry comes from Anthropic's pointer + manifest (version, binary
 #                URL, sha256); a wrong-version manifest, a non-x.y.z version, a bad checksum or a
 #                pathy binary name → refused; an unreadable pointer keeps the committed entry and
-#                warns; none to keep → rc 1; stamping twice is byte-identical
+#                warns on the schedule and FAILS a hand run (workflow_dispatch); none to keep →
+#                rc 1; stamping twice is byte-identical; version-sets/claude-code.pin holds the
+#                stamp at its x.y.z over a newer latest (comment-only / absent = no pin; malformed
+#                → rc 1; an unreadable pinned release keeps the committed entry, never latest)
 #   island lock sync (homelab#4012): sync_island_lock gives every shared key the root's entry, whole; a key the root lacks stays; idempotent
 #   known issues (2026-12-12): judged against the COMMITTED lock — removed only when closed AS
 #                COMPLETED ∧ committed version ≠ `since` ∧ committed last_modified > closed_at (each
@@ -160,6 +163,30 @@ done
 CURL_MODE=down; printf '%s\n' "$AFTER" > "$T/vs.lock"; rc=0; stamp_claude_code "$T/vs.lock" "$AFTER" 2>"$T/vs.err" || rc=$?
 check "claude: pointer down AND no committed entry → rc 1, an error, the lock untouched" "1|1|$AFTER" \
       "$rc|$(grep -c '^::error::' "$T/vs.err")|$(cat "$T/vs.lock")"
+CURL_MODE=down; printf '%s\n' "$AFTER" > "$T/vs.lock"; rc=0; GITHUB_EVENT_NAME=workflow_dispatch stamp_claude_code "$T/vs.lock" "$OLDL" 2>"$T/vs.err" || rc=$?
+check "claude: pointer down on a HAND run → rc 1, an error, the lock untouched (never green having changed nothing)" "1|1|$AFTER" \
+      "$rc|$(grep -c '^::error::.*a hand run that cannot bump fails' "$T/vs.err")|$(cat "$T/vs.lock")"
+# the hold-back: version-sets/claude-code.pin. `latest` says 2.1.358; the pin names 2.1.357.
+MAN7="$(jq -c '.version = "2.1.357"' <<<"$MAN")"
+curl() { local u="${*: -1}"; case "$u" in
+  */latest) echo "2.1.358" ;; */2.1.358/manifest.json) printf '%s\n' "$MAN" ;; */2.1.357/manifest.json) printf '%s\n' "$MAN7" ;; *) return 22 ;; esac; }
+printf '# held: 2.1.358 was reverted\n2.1.357\n' > "$T/cc.pin"
+printf '%s\n' "$AFTER" > "$T/vs.lock"; rc=0; stamp_claude_code "$T/vs.lock" "$OLDL" "$T/cc.pin" 2>"$T/vs.err" || rc=$?
+check "claude: a pin holds the stamp at its version though latest is newer, and says so" "0|2.1.357|1" \
+      "$rc|$(jq -r '.packages["claude-code@latest"].version' "$T/vs.lock")|$(grep -c '^::warning::.*HELD at 2.1.357' "$T/vs.err")"
+printf '# nothing held\n\n' > "$T/cc.pin"
+printf '%s\n' "$AFTER" > "$T/vs.lock"; stamp_claude_code "$T/vs.lock" "$OLDL" "$T/cc.pin" 2>/dev/null
+check "claude: a comment-only pin file is no pin → latest" "2.1.358" "$(jq -r '.packages["claude-code@latest"].version' "$T/vs.lock")"
+printf '%s\n' "$AFTER" > "$T/vs.lock"; stamp_claude_code "$T/vs.lock" "$OLDL" "$T/absent.pin" 2>/dev/null
+check "claude: an absent pin file is no pin → latest" "2.1.358" "$(jq -r '.packages["claude-code@latest"].version' "$T/vs.lock")"
+printf 'v2.1.357\n' > "$T/cc.pin"
+printf '%s\n' "$AFTER" > "$T/vs.lock"; rc=0; stamp_claude_code "$T/vs.lock" "$OLDL" "$T/cc.pin" 2>"$T/vs.err" || rc=$?
+check "claude: a malformed pin → rc 1, an error, the lock untouched (a typo never reads as no pin)" "1|1|$AFTER" \
+      "$rc|$(grep -c '^::error::.*want one x.y.z line' "$T/vs.err")|$(cat "$T/vs.lock")"
+printf '2.1.300\n' > "$T/cc.pin"
+printf '%s\n' "$AFTER" > "$T/vs.lock"; rc=0; stamp_claude_code "$T/vs.lock" "$OLDL" "$T/cc.pin" 2>"$T/vs.err" || rc=$?
+check "claude: a pin whose release cannot be read keeps the committed entry (never latest)" "0|2.1.347" \
+      "$rc|$(jq -r '.packages["claude-code@latest"].version' "$T/vs.lock")"
 unset -f curl
 check "claude: the real stamp's devbox.json no longer lists claude-code (devbox must not re-resolve it)" "null" \
       "$(jq -r '.packages["claude-code"] // "null"' "$HERE/../version-sets/devbox.json")"

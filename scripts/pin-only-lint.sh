@@ -83,7 +83,8 @@
 #       it removed). Same loop as (e)–(h): the weekly `devbox-update` re-resolves `@latest` to the same
 #       version until nixpkgs moves on, and without this the lane loops merge → fail → revert → merge.
 #       The refusal holds the WHOLE weekly PR red (one lock, all packages) — the lever out is a
-#       `devbox.json` pin of the one package (docs/renovate.md §devbox). Needs jq (fail-closed without
+#       `devbox.json` pin of the one package — for the stamp's claude-code, which is not a devbox
+#       package (ADR-179), `version-sets/claude-code.pin` (docs/renovate.md §devbox). Needs jq (fail-closed without
 #       it); runs only when a lock file changed.
 #   (j) 2026-10-10 (class 13 — the box flake joins the weekly devbox-update PR, operator ruling;
 #       FU-305): `mgmt/nixos/flake.lock` is carved out of the `/mgmt/` CODEOWNERS row, and this check

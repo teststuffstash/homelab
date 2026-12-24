@@ -3424,6 +3424,7 @@ a nixpkgs-master rev pin (rejected: a hand pin someone must remove); Anthropic's
 (rejected: four readers to change for no gain).
 **Why:** the harness has to be at least as new as the models the gateway offers; the only source
 that is never behind is the publisher's.
-**Consequences:** no soak — a bad release reaches the fleet on the next run, and the cluster pin
-stays the revert. An unreadable pointer keeps the committed entry. Nothing yet ties the gateway's
+**Consequences:** no soak — a bad release reaches the fleet on the next run; the cluster pin
+stays the revert and `version-sets/claude-code.pin` holds a version back. An unreadable pointer
+keeps the committed entry on the schedule and fails a hand run. Nothing yet ties the gateway's
 model list to the stamped version: a model moved before a re-stamp still runs on an old harness.

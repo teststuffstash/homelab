@@ -46,7 +46,8 @@
 # + that release's manifest — the version and the linux-x64 binary's sha256), under the same
 # `claude-code@latest` key and `version` field, so every reader of the stamp is unchanged. nixpkgs
 # only re-fetched that binary, behind a channel that can sit a week (2026-12-24: Opus/Sonnet 5.6
-# needed 2.1.354, the channel held 2.1.347). A mid-week run of this job IS the bump lever. Every first-party image that bundles those tools reads it at build time
+# needed 2.1.354, the channel held 2.1.347). A mid-week run of this job IS the bump lever; a
+# release to hold back is one x.y.z line in `version-sets/claude-code.pin` (absent = latest). Every first-party image that bundles those tools reads it at build time
 # (a sparse fetch of homelab master) and pins its installs to it, so the worker, the coordinator +
 # reviewer and the seat agree by construction; the drift belt (argocd/resources/version-sets/) checks
 # that they do. The stamp rides THIS repo's PR (one PR per repo, same lane rules: its moves join the
@@ -190,23 +191,46 @@ claude_code_entry() {
     | { last_modified: ($m.buildDate // ""), resolved: "\($base)/\($v)/linux-x64/\($p.binary)",
         source: "anthropic-releases", version: $v, systems: {"x86_64-linux": {sha256: $p.checksum}} }'
 }
-# stamp_claude_code <stamp-lock-file> <committed-stamp-lock-json> → writes the `claude-code@latest`
-# entry into the stamp (keys kept sorted, devbox's own order) from Anthropic's `latest` pointer.
-# Runs AFTER `devbox update`, which drops any lock entry its devbox.json does not list. A pointer or
-# manifest that cannot be read, or fails claude_code_entry, KEEPS the committed entry with a warning
-# (the cache-hold shape: an upstream hiccup never drops a member or fails the weekly PR); with no
-# committed entry either it returns 1 — a stamp without claude-code would un-pin three images.
+# claude_code_pin <pin-file> → the held-back version, or nothing when the file is absent or holds
+# only comments/blank lines; rc 1 on anything that is not one plain x.y.z (a typo must not read as
+# "no pin" and let `latest` through).
+claude_code_pin() {
+  local v
+  [ -f "$1" ] || return 0
+  v="$(grep -vE '^[[:space:]]*(#|$)' "$1" | tr -d '[:space:]' || true)"
+  [ -n "$v" ] || return 0
+  [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::[${REPO:-?}] claude-code: $1 holds '$v' — want one x.y.z line (or no file)" >&2; return 1; }
+  printf '%s\n' "$v"
+}
+# stamp_claude_code <stamp-lock-file> <committed-stamp-lock-json> [<pin-file>] → writes the
+# `claude-code@latest` entry into the stamp (keys kept sorted, devbox's own order): Anthropic's
+# `latest` pointer, or the version <pin-file> holds back to (`version-sets/claude-code.pin` — the
+# lever out of a bad release or a pin-only-lint (i) refusal, since claude-code is not in the
+# stamp's devbox.json for a devbox pin to act on). Runs AFTER `devbox update`, which drops any lock
+# entry its devbox.json does not list. A pointer or manifest that cannot be read, or fails
+# claude_code_entry, KEEPS the committed entry with a warning on the scheduled run (the cache-hold
+# shape: an upstream hiccup never drops a member or fails the weekly PR) — but FAILS a hand run
+# (`workflow_dispatch`), whose whole point is the bump: it must not end green having changed
+# nothing. With no committed entry to keep it returns 1 — a stamp without claude-code would un-pin
+# three images.
 stamp_claude_code() {
-  local lock="$1" old v m entry="" tmp
+  local lock="$1" old v m entry="" tmp pin what="Anthropic's latest pointer"
   old="$(jq -c '.packages["claude-code@latest"] // empty' <<<"$2" 2>/dev/null || true)"
-  if v="$(curl -fsS --retry 3 -m 30 "$CLAUDE_RELEASES_URL/latest" | tr -d '[:space:]')" \
-     && [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+  pin="$(claude_code_pin "${3:-/nonexistent}")" || return 1
+  if [ -n "$pin" ]; then
+    v="$pin"; what="the pin $pin (${3})"
+    echo "::warning::[${REPO:-?}] claude-code is HELD at $pin by $3 — remove the file to follow Anthropic's latest again" >&2
+  else
+    v="$(curl -fsS --retry 3 -m 30 "$CLAUDE_RELEASES_URL/latest" | tr -d '[:space:]')" || v=""
+  fi
+  if [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
      && m="$(curl -fsS --retry 3 -m 30 "$CLAUDE_RELEASES_URL/$v/manifest.json")"; then
     entry="$(claude_code_entry "$v" "$m" 2>/dev/null)" || entry=""
   fi
   if [ -z "$entry" ]; then
-    [ -n "$old" ] || { echo "::error::[${REPO:-?}] claude-code: Anthropic's release pointer is unreadable and the committed stamp has no entry to keep" >&2; return 1; }
-    echo "::warning::[${REPO:-?}] claude-code: could not read $CLAUDE_RELEASES_URL (latest + manifest) — kept at the committed stamp entry" >&2
+    [ -n "$old" ] || { echo "::error::[${REPO:-?}] claude-code: could not read $what from $CLAUDE_RELEASES_URL and the committed stamp has no entry to keep" >&2; return 1; }
+    [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ] || { echo "::error::[${REPO:-?}] claude-code: could not read $what from $CLAUDE_RELEASES_URL — a hand run that cannot bump fails instead of keeping the committed entry" >&2; return 1; }
+    echo "::warning::[${REPO:-?}] claude-code: could not read $what from $CLAUDE_RELEASES_URL (pointer + manifest) — kept at the committed stamp entry" >&2
     entry="$old"
   fi
   tmp="$(mktemp)"
@@ -475,8 +499,8 @@ if [ "$DIR" = "." ] && [ -f version-sets/devbox.json ]; then
   [ -z "$BOUND" ] || echo "[$REPO] version-set kubectl bound to the fleet minor: $BOUND"
   echo "[$REPO] devbox update --no-install ($VS_DIR — the version-set stamp, kubectl@$MINOR)…"
   ( cd "$VS_DIR" && devbox update --no-install )
-  stamp_claude_code "$VS_DIR/devbox.lock" "$(git show "HEAD:$VS_DIR/devbox.lock" 2>/dev/null || echo '{}')"
-  echo "[$REPO] version-set claude-code (Anthropic's latest pointer): $(jq -r '.packages["claude-code@latest"].version' "$VS_DIR/devbox.lock")"
+  stamp_claude_code "$VS_DIR/devbox.lock" "$(git show "HEAD:$VS_DIR/devbox.lock" 2>/dev/null || echo '{}')" "$VS_DIR/claude-code.pin"
+  echo "[$REPO] version-set claude-code (Anthropic's latest pointer, or $VS_DIR/claude-code.pin): $(jq -r '.packages["claude-code@latest"].version' "$VS_DIR/devbox.lock")"
 fi
 
 # The box flake (header): homelab leg only — the clone carries mgmt/nixos/flake.lock. The App token

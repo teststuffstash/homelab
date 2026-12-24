@@ -116,7 +116,7 @@ classes:
     where: "`devbox.json` (all `@latest`) → `devbox.lock` (the resolved version); + the version-set stamp `version-sets/devbox.{json,lock}` (kind `@latest`, kubectl bounded to the fleet minor — #2014; claude-code from Anthropic's `latest` release pointer, not devbox — ADR-179)"
     manager: "nix/devbox DISABLED on purpose (an `@latest` pin is untrackable — docs/renovate.md §Gotchas)"
     proof_head_prefixes: ["devbox-update"]
-    proof_paths: ["devbox.lock"]
+    proof_paths: ["devbox.lock", "version-sets/devbox.lock"]
     proposer: {status: ok, text: "the weekly synchronized `devbox-update.yaml` — one job re-resolves EVERY repo's lock together, one PR per repo (the model other classes must match, #2014)"}
     merge_gate: {status: ok, text: "`automerge`+`dependencies` → reflex → CI-green; a major in the resolved set relabels the PR `major` and KEEPS it armed (2026-10-07, §2 Review — the migration lens's APPROVED completes the merge); only a `HUMAN_PACKAGES` major (opentofu, the state-format owner) disarms it for a human (scripts/devbox-update.sh `lock_lane`)"}
     deploy_edge: {status: ok, text: "self-deploying for CI and the jail (`devbox run` reads the lock); the agent-base image rebuilds weekly (class 3 carries the pin); the in-cluster `iac-sentinel` runs the runner IMAGE's baked lock, not master's, so it moves one `runner-image` build+pin later — the accepted lag that keeps a bad lock from silencing the required check on its own revert (operator 2026-10-10, docs/management-box.md §Two pins)"}
