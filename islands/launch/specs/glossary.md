@@ -118,8 +118,8 @@ a pod found at the pod create refuses with exit 3
 
 ## shadow run
 
-The island's component run beside the old one on the same live call and the old one's answer, sending nothing; its result is a match, a difference or unreadable ([LAUNCH-SWITCH-SHADOW](switch-over.md#launch-switch-shadow)).
+The island's component run beside the old one on the same live call, changing nothing the ride can see. The admission's is given the old one's answer and sends nothing; its result is a match, a difference or unreadable ([LAUNCH-SWITCH-SHADOW](switch-over.md#launch-switch-shadow)). The environment card's makes its own reads, and its result can also be `no-card` ([LAUNCH-CARD-SWITCH-SHADOW](card-switch.md#launch-card-switch-shadow)).
 
 ## erred
 
-A run of the island's admission that ended in rc 2 or 3, one that gave no verdict included ([LAUNCH-SWITCH-REPORT](switch-over.md#launch-switch-report)). An old run is never reported as erred.
+A run of an island component that gave its launcher nothing to go on. For the admission: rc 2 or 3, one that gave no verdict included ([LAUNCH-SWITCH-REPORT](switch-over.md#launch-switch-report)). For the environment card: rc 1, a run that gave no card ([LAUNCH-CARD-SWITCH-REPORT](card-switch.md#launch-card-switch-report)). An old run is never reported as erred.

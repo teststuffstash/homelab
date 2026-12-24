@@ -108,6 +108,12 @@ and one `reads` entry per issue, as `--add issue-reads` writes them; no dependen
 the read a pull request entry makes of a pull request's source issue for a no-op round (specs/scan-decision.md §SCAN-CLAUSE-PR):
 one file and one `reads` entry per issue, written through the same path as `--add source-issue`.
 
+    uv run --frozen python scripts/record_world.py pr-board --add pull-reviews
+
+`--add pull-reviews` adds, for each recorded item, the reviews read (`gh api repos/<repo>/pulls/<n>/reviews?per_page=100`, one page), the read the
+stamp repair makes before it dismisses a review (specs/scan-decision.md §SCAN-CLAUSE-PR): one answer file and one `reads` entry per item, written
+through the same path as `--add source-comments` (`_add_reads`). The write `dismiss-review` is declared by `pr-board --add writes`.
+
     uv run --frozen python scripts/record_world.py pr-board --add pull-files <pr> [<pr> …]
 
 `--add pull-files` adds, for each named pull request, the files read (`gh api repos/<repo>/pulls/<n>/files?per_page=100&page=<k>`)
@@ -412,6 +418,7 @@ ADDED_WRITES = {
         Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")),
         Write("pr-merge-auto", "gh", f"pr merge {{pull_number}} --repo {REPO} --auto --squash", exit=0),
         Write("update-comment", "PATCH", f"repos/{REPO}/issues/comments/{{comment_id}}", "issues/update-comment", ("200",)),
+        Write("dismiss-review", "PUT", f"repos/{REPO}/pulls/{{pull_number}}/reviews/{{review_id}}/dismissals", "pulls/dismiss-review", ("200", "422")),
     ],
 }
 
@@ -1024,6 +1031,17 @@ def add_issue_board_goal_child(args: argparse.Namespace) -> int:
     return _add_reads(args, "goal-child", lambda _items: reads)
 
 
+def pull_reviews_read(n: str) -> list[str]:
+    return ["api", f"repos/{REPO}/pulls/{n}/reviews?per_page={PAGE}"]
+
+
+def add_pull_reviews(args: argparse.Namespace) -> int:
+    """`--add pull-reviews`: the reviews read of each recorded item (one page of 100), the read the stamp repair's dismissal makes."""
+    if args.prs:
+        raise SystemExit("record_world: --add pull-reviews takes no pull request: it reads the world's recorded items")
+    return _add_reads(args, "pull-reviews", lambda items: [pull_reviews_read(str(n)) for n in items])
+
+
 def pull_events_read(n: str) -> list[str]:
     return ["api", f"repos/{REPO}/issues/{n}/events?per_page={PAGE}"]
 
@@ -1107,12 +1125,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "head-status", "sub-issues", "goal-child", "merged-heads", "issue-labels", "tree-sub-issues"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "head-status", "sub-issues", "goal-child", "merged-heads", "issue-labels", "tree-sub-issues", "pull-reviews"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_goal_child, "merged-heads": add_merged_heads, "issue-labels": add_issue_labels, "tree-sub-issues": add_tree_sub_issues}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_goal_child, "merged-heads": add_merged_heads, "issue-labels": add_issue_labels, "tree-sub-issues": add_tree_sub_issues, "pull-reviews": add_pull_reviews}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:

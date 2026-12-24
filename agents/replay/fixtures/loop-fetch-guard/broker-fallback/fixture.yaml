@@ -1,0 +1,17 @@
+# #5040 — the loop's git-token fetch asks the git broker first, the old proxy second.
+#
+# CONDITION UNDER REPLAY. coordinator-session.sh's LOOP_FETCH (coordinator + intake fetches) with
+# the broker (git-broker.agent-egress…) and the old proxy (openrouter-proxy.agent-egress…) each
+# answering or not — the curl mock below IS the world; no case reaches the network.
+#
+# THE CONTRACT: (1) the broker serves → its token, and the old proxy is never called, no extra line;
+# (2) the broker fails (any non-2xx, 404 included) → the old proxy's token, byte-identical to its
+# body, with ONE fallback line on stderr that names the broker's failure and never the token or the
+# bearer; (3) both fail → the FATAL guard fires as before, the intake fetch still degrades.
+name: loop-fetch-guard-broker-fallback
+mode: actions
+source: agents/coordinator-session.sh
+parts:
+  - file:bridge.sh
+  - block:loop-fetch-guard
+  - file:post.sh

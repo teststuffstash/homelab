@@ -73,10 +73,6 @@ def first_line(call: dict) -> str:
 @pytest.mark.parametrize(", ".join(["world", "state_since_last_marker", "expected_expect"]), PARAMS)
 def test_the_goal_markers(tmp_path, world, state_since_last_marker, expected_expect):
     state = state_since_last_marker
-    if state.startswith("as `⚖ goal-b-marked`, the input's first line"):
-        state += " " + "`due(findings 5 undispositioned)` for #3118, `spawn goal-checkpoint|homelab|issue-3118 goal/x`"
-    elif state.startswith("as `⚖ goal-b-marked`") or state.startswith("as `⚖ goal-c-marked`"):
-        state += " `due(child-set complete pre-launch)` for #3118, `spawn goal-checkpoint|homelab|issue-3118 goal/x`" if "goal-b" in state else " `due(members 1 undispositioned)` for #4884, `spawn goal-checkpoint|homelab|issue-4884 goal/x`"
     lines = stdin(state)
     w = build(world, state)
     f = tmp_path / "lines.txt"

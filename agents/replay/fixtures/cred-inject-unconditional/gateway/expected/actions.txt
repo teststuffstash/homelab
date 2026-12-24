@@ -1,5 +1,8 @@
+OUT → cred-inject git address: old proxy (git broker /healthz: no answer)
 OUT → cred-inject (gateway sessions): no OpenRouter key/ref; git tokens fetched per-op from the proxy (FU-089)
 OUT OR_KEY: none (subscription tier — no OpenRouter key at all)
 OUT GIT_BROKER: set
 OUT OC_INJECT: unset
+OUT GIT_URL: http://openrouter-proxy.agent-egress.svc.cluster.local:8080/git-token?ns=homelab
+OUT PROBES: 1
 RC 0

@@ -40,9 +40,10 @@ session's, the worker launcher's or a human's):
 | `agent/blocked` | the scan | added on an `AGENT_INFEASIBLE:` park (IL-T26) |
 | `agent/done` | the scan | added to a closed issue that a merged pull request links |
 | `agent/error` | the scan (fleet latch), the review reflex (impossible verdict state) | added; the scan removes it in two cases only: releasing its own fleet latch, and parking an issue on an `AGENT_INFEASIBLE:` verdict |
-| `agent/arbitrate` | the review reflex; the scan | added at the round cap; the scan adds it when an `unarmed-major` PR's rides are exhausted |
+| `agent/arbitrate` | the review reflex; the scan | added at the round cap; the scan adds it when an `unarmed-major` PR's rides are exhausted, and removes it when a ruling answers the arbitration ([SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr)) |
 | `goal/post-launch` | the scan | added when a Goal's assembly pull request has merged ([SCAN-CLAUSE-GOAL](scan-decision.md#scan-clause-goal)) |
 | `merge-conflict` | the updater | added on armed ∧ DIRTY, removed when no longer |
+| `automerge` | the scan | removed from an un-armed `major` pull request (the stamp repair, [SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr)); never added |
 | `major/awaiting-human` | `major-handoff.sh` ONLY | added after the evidence check |
 
 Every write rides the REST label endpoints through `gh_label_add` / `gh_label_rm`
@@ -121,7 +122,7 @@ line, never matched as a substring, so a quote of one is inert — but for the r
 - writes: `🤖 \`state-fp:<clause>:<hash>\`` on the PR at dispatch ([SCAN-CLAUSE-DEBOUNCE](scan-decision.md#scan-clause-debounce));
   `<!-- agent-event kind=<k> ts=<iso> -->` lines appended to the item's single
   `<!-- agent-summary -->` comment (`mc_event`, `machine-comment.sh:86` — `arbitrate`,
-  `noop-rerun`, the phantom audits); `AGENT_ERROR:` on a reflex breaker trip;
+  `noop-rerun`, `repair`, the phantom audits); `AGENT_ERROR:` on a reflex breaker trip;
 - reads: `blocked-on: <human|issue=N|pr=N>` on the newest ruling (brief §Blocked-on marker);
   `AGENT_INFEASIBLE: <path>` (park), `AGENT_STRIKE` with an `error_class` (the fleet reader),
   `ci-cause:` (the ci-red ruling's cause line).

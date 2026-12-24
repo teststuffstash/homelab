@@ -243,3 +243,40 @@ tests:
       - eval_time: 121m
         alertname: ScanIslandDispatchRefusing
         exp_alerts: []
+  - name: updater-silent-fires
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="new",member="updater",repo="homelab",job="scan_island_member"}'
+        values: '60+0x120'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: ScanIslandUpdaterSilent
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: ScanIslandUpdaterSilent
+        exp_alerts:
+          - exp_labels: { severity: warning, platform_machinery: "true", triage: dig  }
+  - name: updater-silent-one-repo-alive-quiet
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="new",member="updater",repo="homelab",job="scan_island_member"}'
+        values: '60+0x120'
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="new",member="updater",repo="circles",job="scan_island_member"}'
+        values: '60+60x120'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: ScanIslandUpdaterSilent
+        exp_alerts: []
+  - name: updater-absent-fires
+    interval: 1m
+    input_series:
+      - series: 'scan_island_member_last_run_timestamp_seconds{impl="new",member="scan",repo="platform",job="scan_island_member"}'
+        values: '60+60x60'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ScanIslandUpdaterSilent
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ScanIslandUpdaterSilent
+        exp_alerts:
+          - exp_labels: { severity: warning, platform_machinery: "true", triage: dig, member: updater }

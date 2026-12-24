@@ -18,6 +18,12 @@ the comments read and the events read of the pull request, and when the newest `
 an App that carries no `blocked-on:` line it removes the label (`gh api -X DELETE repos/<owner/repo>/issues/<n>/labels/agent%2Farbitrate`) and prints
 `report arbitrate-released <owner/repo>#<n>`; a label event as late as the ruling (an escalation labelled it again) writes nothing. A read or the remove that
 fails writes nothing more, prints nothing on standard output and one warning on standard error, and the exit stays 0: the next pass retries.
+
+It acts, last, on a line that is, whole, `report unarmed-major-stamp <owner/repo>#<n> review=<id> label=<l>` (the `unarmed-major` entry's stamp repair): the
+comments read first (a failure is `UNREADABLE: …`, no write, exit 4); then, for an `<id>` that is not `-`, the reviews read, and the dismissal of the review whose
+`node_id` is `<id>` when it is APPROVED; then, for `<l>` `automerge`, the removal of that label (a 404 is removed). Each is tried whatever the other did. With no
+failure and one write or more it appends one `repair` event and prints `report unarmed-major-stamp-repaired <owner/repo>#<n>`; a failed read or write is one warning
+each, no event, `report unarmed-major-stamp-failed <owner/repo>#<n>`, and the exit stays 0.
 """
 
 from __future__ import annotations
@@ -55,6 +61,17 @@ def event(ts: str, text: str = TEXT) -> str:
     return f"- `{ts}` · {text} <!-- agent-event kind=arbitrate ts={ts} -->"
 
 
+def _append(repo: str, n: int, comments: list, line: str, what: str) -> None:
+    """Append the event `line` to the pull request's `agent-summary` comment (a new comment when the read holds none); a refusal is one warning."""
+    summary = next((c for c in comments if (c["body"] or "").startswith(SUMMARY)), None)
+    if summary is None:
+        written = review_reflex._rest(repo, f"issues/{n}/comments", f"body={SUMMARY}\n{line}")
+    else:
+        written = gh.run("api", "-X", "PATCH", f"repos/{repo}/issues/comments/{summary['id']}", "-f", f"body={summary['body']}\n{line}")
+    if written.returncode:
+        _warn(repo, f"the {what} event on #{n} was not written — {written.stderr.strip() or 'gh gave no output'}")
+
+
 def escalate(repo: str, n: int, kind: str = "changes-requested-noop-round") -> str:
     """The writes for pull request `n`, whose line of kind `kind` is acted on, and the line that reports them; raises `LookupError(<what>)` before any write when the comments read is unreadable."""
     clause, text = KINDS[kind]
@@ -66,15 +83,54 @@ def escalate(repo: str, n: int, kind: str = "changes-requested-noop-round") -> s
     if added.returncode:
         _warn(repo, f"could not add {LABEL} to #{n} — {added.stderr.strip() or 'gh gave no output'}")
         return f"report {clause}-arbitrate-failed {repo}#{n}"
-    line = event(dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), text)
-    summary = next((c for c in comments if (c["body"] or "").startswith(SUMMARY)), None)
-    if summary is None:
-        written = review_reflex._rest(repo, f"issues/{n}/comments", f"body={SUMMARY}\n{line}")
-    else:
-        written = gh.run("api", "-X", "PATCH", f"repos/{repo}/issues/comments/{summary['id']}", "-f", f"body={summary['body']}\n{line}")
-    if written.returncode:
-        _warn(repo, f"the arbitrate event on #{n} was not written — {written.stderr.strip() or 'gh gave no output'}")
+    _append(repo, n, comments, event(dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), text), "arbitrate")
     return f"report {clause}-arbitrated {repo}#{n}"
+
+
+STAMP = "report unarmed-major-stamp"
+REVIEWS = [{"id": int, "node_id": str, "state": str}]
+DISMISS_MESSAGE = "stamp repair: this approval is the automerge stamp's, on an un-armed major pull request; it is dismissed so that the migration lens can review."
+
+
+def repair_event(ts: str, what: str) -> str:
+    """The `repair` event line written at `ts`; `what` is the words of the writes made."""
+    return f"- `{ts}` · **stamp repair** — {what}; the migration lens can review this un-armed major pull request now. <!-- agent-event kind=repair ts={ts} -->"
+
+
+def repair(repo: str, n: int, review: str, label: str) -> str | None:
+    """The line that reports the stamp repair of pull request `n` (None: nothing named, or nothing to write); raises `LookupError(<what>)` before any write when the comments read is unreadable."""
+    comments = renovate.read("api", f"repos/{repo}/issues/{n}/comments?per_page=100", shape=COMMENTS)
+    if comments is None:
+        raise LookupError("the comments read")
+    failed = False
+    done: list[str] = []
+    if review != "-":
+        reviews = renovate.read("api", f"repos/{repo}/pulls/{n}/reviews?per_page=100", shape=REVIEWS)
+        if reviews is None:
+            _warn(repo, f"the reviews read of #{n} cannot be read — the stamp's approval stays")
+            failed = True
+        else:
+            target = next((r for r in reviews if r["node_id"] == review and r["state"] == "APPROVED"), None)
+            if target is not None:
+                dismissed = gh.run("api", "-X", "PUT", f"repos/{repo}/pulls/{n}/reviews/{target['id']}/dismissals", "-f", f"message={DISMISS_MESSAGE}", "-f", "event=DISMISS")
+                if dismissed.returncode:
+                    _warn(repo, f"could not dismiss review {target['id']} of #{n} — {dismissed.stderr.strip() or 'gh gave no output'}")
+                    failed = True
+                else:
+                    done.append("the automerge stamp's approval was dismissed")
+    if label == "automerge":
+        removed = gh.run("api", "-X", "DELETE", f"repos/{repo}/issues/{n}/labels/automerge")
+        if removed.returncode and "(HTTP 404)" not in removed.stderr:
+            _warn(repo, f"could not remove automerge from #{n} — {removed.stderr.strip() or 'gh gave no output'}")
+            failed = True
+        else:  # an absent label (404) is a label removed: the repair's end is a pull request without it
+            done.append("the label automerge was removed")
+    if failed:
+        return f"{STAMP}-failed {repo}#{n}"
+    if not done:
+        return None
+    _append(repo, n, comments, repair_event(dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), " and ".join(done)), "repair")
+    return f"{STAMP}-repaired {repo}#{n}"
 
 
 EVENTS = [{"event": str, "created_at": str}]
@@ -111,7 +167,19 @@ def main(argv: list[str]) -> int:
     acted = re.compile(rf"report ({'|'.join(KINDS)}) {re.escape(repo)}#([0-9]+)")
     rc = 0
     ruled = re.compile(rf"{RULED} {re.escape(repo)}#([0-9]+)")
+    stamp = re.compile(rf"{STAMP} {re.escape(repo)}#([0-9]+) review=(\S+) label=(\S+)")
     for text in sys.stdin.read().splitlines():
+        sm = stamp.fullmatch(text)
+        if sm:
+            try:
+                line = repair(repo, int(sm[1]), sm[2], sm[3])
+            except LookupError as e:
+                print(f"UNREADABLE: {repo}#{sm[1]} {e}", file=sys.stderr)
+                rc = 4
+                continue
+            if line:
+                print(line)
+            continue
         r = ruled.fullmatch(text)
         if r:
             line = release(repo, int(r[1]))

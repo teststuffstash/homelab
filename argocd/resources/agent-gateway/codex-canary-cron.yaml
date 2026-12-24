@@ -1,0 +1,71 @@
+# GW-CATALOG-CODEX-CANARY §The launcher (codex) (gateway/specs/endpoints/catalog-codex.md; homelab#5050, ruled on
+# homelab#4054): once a week the cluster gives up to three listed, untested codex ids one small ride each, ids never
+# tried first. The trigger is the island's; the judge is the gateway — gateway/scripts/canary-codex.sh reads
+# GET /catalog/codex, asks POST /sessions for each due id (`canary: {model: "codex/<id>", provider: "codex"}`, role
+# `prober`) and exits non-zero only when the question could not be asked or the ride could not be started.
+#
+# The caller is this pod's own projected token (audience agent-gateway) as platform-agents:agentstack-loop — the policy's
+# `callers` already grant that SA `prober` for `platform` and a bind into `homelab`; no other credential is new
+# (the git token is the loop's broker token, as in every loop-namespace CronWorkflow, argocd/resources/agentstack/
+# composition.yaml). Tuesday 09:17 UTC, after Monday's weekly image rebuild, so a new id meets the newest codex client.
+# Never two at once (concurrencyPolicy Forbid). One ride's pod lives at most 20 minutes (AGENT_POD_DEADLINE_S, which
+# agents/agent-session.sh reads; its default is 4 h); the workflow at most 90 (three rides and the launcher's wait for each).
+# The image tag is the agent-images Component's (kustomization.yaml `components:`) — never typed here.
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: codex-canary
+  namespace: platform-agents
+  labels:
+    app: codex-canary
+spec:
+  schedules:
+    - "17 9 * * 2"
+  timezone: UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  workflowSpec:
+    serviceAccountName: agentstack-loop
+    activeDeadlineSeconds: 5400
+    ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 172800 }
+    podSpecPatch: |
+      volumes:
+        - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
+    entrypoint: main
+    volumes:
+      - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear)
+      # GW-SESSIONS-AUTH: the caller token, audience agent-gateway, pod-bound; re-read by the launcher per call.
+      - name: gateway-token
+        projected:
+          sources:
+            - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 3600, path: token }
+    templates:
+      - name: main
+        container:
+          image: registry.teststuff.net/agent-coordinator
+          command: ["bash", "-lc"]
+          args:
+            - |
+              set -e
+              SA_TOKEN="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+              GH_TOKEN="$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer ${SA_TOKEN}" \
+                "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=platform-agents&role=coordinator")" \
+                || { echo "FATAL: loop-git token fetch refused/failed — not running blind"; exit 1; }
+              export GH_TOKEN
+              _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+              export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+              _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+              _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; } || { echo "FATAL: homelab clone failed — not running blind"; exit 1; }
+              cd /work/homelab
+              exec bash gateway/scripts/canary-codex.sh < /dev/null
+          env:
+            - { name: HOME, value: "/home/node" }
+            - { name: AGENT_GATEWAY_URL, value: "http://agent-gateway.agent-egress.svc.cluster.local:8080" }
+            - { name: AGENT_POD_DEADLINE_S, value: "1200" }
+            - { name: CANARY_PROJECT, value: "homelab" }
+          volumeMounts:
+            - { name: work, mountPath: /work }
+            - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
+          resources:
+            requests: { cpu: "100m", memory: "256Mi" }
+            limits: { memory: "1Gi" }
