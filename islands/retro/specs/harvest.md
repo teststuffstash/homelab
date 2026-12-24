@@ -24,7 +24,7 @@ number the next run). [UC-1](use-cases/uc-1-weekly-series.md) steps ④–⑤.
 | [RETRO-HARVEST-NAME](#retro-harvest-name) | `$defs.report_path`, `$defs.served` | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-harvest`) |
 | [RETRO-HARVEST-PARTIAL](#retro-harvest-partial) | `$defs.pr.body` | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-harvest` rows `one-cell-dead`, `cell-errored`) |
 | [RETRO-HARVEST-PR](#retro-harvest-pr) | `$defs.branch`, `$defs.pr` | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-harvest-push`); the template now says what the PRs do — C9 arms it and it merges on the bot review (2026-10-15 ruling; #3153, #3201) |
-| [RETRO-BELT](#retro-belt) | `$defs.belt_push`, `$defs.alert` | 🚧 WIP → #5020 — no evidence pipeline yet (fixture: `retro-push-belt`; the alert: `retro-report.promtool-test`) |
+| [RETRO-BELT](#retro-belt) | `$defs.belt_push`, `$defs.alert`, `$defs.pr.body` | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-push-belt`; the alert: `retro-report.promtool-test`) |
 
 ## Flow overview
 
@@ -240,15 +240,44 @@ fires when, for any series, the newest sample over 8 days (`max by (series)` of
 a never-pushed metric reads as epoch 0. A quiet week's push ([RETRO-GUARD-QUIET](guard.md#retro-guard-quiet))
 lands in the same series under `outcome=quiet` and satisfies the same `max by (series)`.
 
-**World: [push-belt-bridge](worlds/README.md)**.
+One attempt is one request: `POST http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/<series>` with the body `retro_report_last_success_timestamp <time>` and a line feed, `<time>` the time of that attempt in whole seconds since the epoch. An attempt has landed when the Pushgateway answers with a status from 200 to 299. Any other status, and no answer within 10 seconds, is a failed attempt. After a failed first attempt the harvest waits 3 seconds and makes a second, with that attempt's own time. It never makes a third. When the second has failed too, the harvest sets the report PR's body to the body this run gives a new PR ([RETRO-HARVEST-PR](#retro-harvest-pr)), followed by a blank line and the warning `⚠ **PUSHGATEWAY PUSH FAILED** — the RetroReportOverdue alert will fire stale until the next successful push. The report itself landed successfully.` A failed push does not fail the harvest: the report has landed.
 
-| description | world | CURL_RC_1 | CURL_RC_2 | attempts? | pr_body_amended? |
-|---|---|---|---|---|---|
-| push-ok | push-belt-bridge | 0 | — | 1 | no |
-| push-retry-ok | push-belt-bridge | 1 | 0 | 2 | no |
-| ⚖ push-fails | push-belt-bridge | 1 | 1 | 2 | yes |
+⚖ A status outside 200 to 299 is a failed attempt (the option not taken: only a request with no answer fails, as the step's `curl` without `--fail` has it today. A sample the Pushgateway refused would then count as pushed, and the belt would report a success it did not have).
 
-Legend: `CURL_RC_1` = the exit code of the first push to the Pushgateway, `CURL_RC_2` = that of the retry: `0` = the push succeeded, `1` = it failed; `—` = the retry is not made. `attempts?` = the number of pushes made. `pr_body_amended?` = `yes` when the report PR's body gets the ⚠ PUSHGATEWAY PUSH FAILED note, `no` when it stays as opened.
+Unverified — expected to hold; no row: the status the Pushgateway gives a sample it takes (200 by its documentation; the rule above holds for any status from 200 to 299); the 10 seconds; the amendment of a reused PR's body, which replaces what an earlier run of the week wrote there.
+
+⚖ **World:** none — every input is a cell of the row, an attempt's answer included (the option not taken: a recorded answer of the Pushgateway. Recording one is a push to the live Pushgateway, a write that neither intake nor a ride makes). The old member's states are the comparison: the replay family `retro-push-belt`.
+
+#### How often does the harvest push, and when is the PR body amended?
+
+| description | world | answer 1 | answer 2 | attempts? | waited? | landed? | pr_body_amended? |
+|---|---|---|---|---|---|---|---|
+| push-ok | — | 200 | — | 1 | — | yes | no |
+| push-retry-ok | — | no answer | 200 | 2 | 3 s | yes | no |
+| ⚖ push-fails | — | no answer | no answer | 2 | 3 s | no | yes |
+| ⚖ a push the Pushgateway refuses is a failed attempt | — | 400 | 200 | 2 | 3 s | yes | no |
+| ⚖ a refusal after no answer fails the push | — | no answer | 500 | 2 | 3 s | no | yes |
+| any status from 200 to 299 has landed | — | 202 | — | 1 | — | yes | no |
+
+Legend: `answer 1`, `answer 2` = what the Pushgateway answers the first, and the second, attempt: an HTTP status, or `no answer` (no answer within 10 seconds); `—` in `answer 2` = the second attempt is not made. `attempts?` = the number of requests sent. `waited?` = the wait between the two attempts; `—` = there is no second attempt and no wait. `landed?` = `yes` when an attempt has landed. `pr_body_amended?` = `yes` when the report PR's body gets the warning, `no` when it stays as it is.
+
+#### What is sent?
+
+| description | world | series | time 1 | time 2 | url? | body 1? | body 2? |
+|---|---|---|---|---|---|---|---|
+| the platform series, one attempt | — | platform | 1798002384 | — | `http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/platform` | `retro_report_last_success_timestamp 1798002384` | — |
+| a named series pushes under its own name, and a retry carries its own time | — | feedback-triage | 1798002384 | 1798002387 | `http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/feedback-triage` | `retro_report_last_success_timestamp 1798002384` | `retro_report_last_success_timestamp 1798002387` |
+
+Legend: `series` = the series' name. `time 1`, `time 2` = the clock at the first, and the second, attempt, in whole seconds since the epoch; `—` in `time 2` = the first attempt landed and no second is made; where `time 2` is set, the first attempt got `no answer` (any failed answer gives the same cells). `url?` = the URL every attempt of the row is sent to, by `POST` (`$defs.belt_push.url` of [`harvest.schema.json`](harvest.schema.json)). `body 1?`, `body 2?` = the body of the first, and the second, request: the line shown and a line feed (`$defs.belt_push.body`); `—` = that request is not sent.
+
+#### What does the amended PR body say?
+
+| description | world | run's PR body | amended_body? |
+|---|---|---|---|
+| the warning follows the body | — | ruling | ruling · warning |
+| ⚖ an amended body keeps the dead cell's note | — | ruling · legs · note | ruling · legs · note · warning |
+
+Legend: `run's PR body` = the body this run gives a new PR, in the parts of [RETRO-HARVEST-PR](#retro-harvest-pr) (`ruling`, `legs`, `note`), built for the platform series (stack `platform`) and the report directory `docs/agents/retros`: with no harness B where the cell holds `ruling` alone, with harness B `goose` where it holds `legs`, and with the dead cell `goose:unserved` where it holds `note`. `amended_body?` = the body the report PR is set to after two failed attempts (both got `no answer`; any two failed answers give the same body): the run's PR body unchanged, then `warning` = a blank line and `⚠ **PUSHGATEWAY PUSH FAILED** — the RetroReportOverdue alert will fire stale until the next successful push. The report itself landed successfully.` ⚖ The option not taken in the second row: a body built anew for the amendment, which could drop the note the PR was opened with.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
