@@ -1,6 +1,6 @@
-"""GW-STORE — one store interface, two backends (specs/endpoints/health.md#gw-store). Eleven tables (seven
-contract tables, one per operation; the cap; the lost connection; the store connection's keepalives, server
-side and client side), one question each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id.
+"""GW-STORE — one store interface, two backends (specs/endpoints/health.md#gw-store). Twelve tables (seven
+contract tables, one per operation; an unknown column; the cap; the lost connection; the store connection's
+keepalives, server side and client side), one question each; header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id.
 World: policy-default (no gateway — each row drives `Store` instances directly). `sqlite` = a fresh file under
 a temp dir; `postgres` = a fresh database on the throwaway server tests/_pg.py starts from the gateway devbox's
 `postgresql` package (`initdb` + `pg_ctl` on a unix socket, dropped at the end of the run) — a run without the
@@ -8,9 +8,12 @@ binaries fails, never skips."""
 
 from __future__ import annotations
 
+import contextlib
 import json
+import sqlite3
 import threading
 
+import psycopg
 import pytest
 
 from agent_gateway.store import UNMINTED_PREFIX, Store, Usage
@@ -286,6 +289,125 @@ SHARED = ("r:m:p1, r:m:p2", "cooled r:m:p1 1500", "5h 0.5 2000 100", "true, fals
 def test_the_shared_state_operations(tmp_path, store, expected_prefixed, expected_cleared, expected_reading, expected_headroom_writes,
                                      expected_turn_state, expected_evicted):
     _contract(tmp_path, store, "the shared-state operations", _shared_state, {k: v for k, v in locals().items() if k.startswith("expected_")})
+
+
+# -- A column the release does not know ----------------------------------------------------------------
+def _columns(test) -> list[str]:
+    """The expected columns of an operation's own table: its test's `expected_*` argnames, in header order."""
+    (mark,) = [m for m in test.pytestmark if m.name == "parametrize"]
+    return list(mark.args[0][1:])
+
+
+# operation -> (how the store is driven, what the operation's own table says — the same on both backends)
+OPERATIONS = {name: (read, dict(zip(_columns(test), expected, strict=True))) for name, read, test, expected in [
+    ("a session's life", _a_sessions_life, test_a_sessions_life, LIFE),
+    ("the request ledger", _the_request_ledger, test_the_request_ledger, LEDGER),
+    ("outcomes and strikes", _outcomes_and_strikes, test_outcomes_and_strikes, OUTCOMES),
+    ("cells and the canary meter", _cells_and_the_canary_meter, test_cells_and_the_canary_meter, CELLS),
+    ("upserts", _upserts, test_upserts_replace_in_place, UPSERTS),
+]}
+
+
+def _second_connection(store: str, db: str, statements: list[str]) -> None:
+    """Run `statements` on a connection that is not the row's store."""
+    if store == "sqlite":
+        with contextlib.closing(sqlite3.connect(db, isolation_level=None)) as conn:
+            for stmt in statements:
+                conn.execute(stmt)
+    else:
+        with psycopg.connect(db, autocommit=True) as conn:
+            for stmt in statements:
+                conn.execute(stmt)
+
+
+def _empty_every_table(store: str, db: str) -> None:
+    """Every table emptied, row ids restarting; the store's connection and its statements stay as they are."""
+    if store == "sqlite":
+        with contextlib.closing(sqlite3.connect(db)) as conn:
+            tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        _second_connection(store, db, [f"DELETE FROM {t}" for t in tables])  # sqlite_sequence is one of them
+    else:
+        with psycopg.connect(db) as conn:
+            tables = [r[0] for r in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()")]
+        _second_connection(store, db, [f"TRUNCATE {', '.join(tables)} RESTART IDENTITY"])
+
+
+UNKNOWN_COLUMN_ROWS = [
+    pytest.param("sqlite", "sessions", "a session's life", "before the open", "as its table",
+                 id="a rolled-back release reads its sessions from a file store"),
+    pytest.param("postgres", "sessions", "a session's life", "before the open", "as its table",
+                 id="a rolled-back release reads its sessions from a shared database"),
+    pytest.param("sqlite", "sessions", "the request ledger", "before the open", "as its table",
+                 id="a rolled-back release reads a session's ledger from a file store"),
+    pytest.param("postgres", "sessions", "the request ledger", "before the open", "as its table",
+                 id="a rolled-back release reads a session's ledger from a shared database"),
+    pytest.param("sqlite", "sessions", "a session's life", "under the open store", "as its table",
+                 id="a session column added under an open file store changes no read of a session's life"),
+    pytest.param("postgres", "sessions", "a session's life", "under the open store", "as its table",
+                 id="a session column added during a roll changes no read of a session's life ⚖"),
+    pytest.param("sqlite", "sessions", "the request ledger", "under the open store", "as its table",
+                 id="a session column added under an open file store changes no read of a session's ledger"),
+    pytest.param("postgres", "sessions", "the request ledger", "under the open store", "as its table",
+                 id="a session column added during a roll changes no read of a session's ledger"),
+    pytest.param("sqlite", "requests", "the request ledger", "under the open store", "as its table",
+                 id="a request column added under an open file store changes no read"),
+    pytest.param("postgres", "requests", "the request ledger", "under the open store", "as its table",
+                 id="a request column added during a roll changes no read"),
+    pytest.param("sqlite", "outcomes", "outcomes and strikes", "under the open store", "as its table",
+                 id="an outcome column added under an open file store changes no read"),
+    pytest.param("postgres", "outcomes", "outcomes and strikes", "under the open store", "as its table",
+                 id="an outcome column added during a roll changes no read"),
+    pytest.param("sqlite", "strikes", "outcomes and strikes", "under the open store", "as its table",
+                 id="a strike column added under an open file store changes no read"),
+    pytest.param("postgres", "strikes", "outcomes and strikes", "under the open store", "as its table",
+                 id="a strike column added during a roll changes no read"),
+    pytest.param("sqlite", "provider_cells", "cells and the canary meter", "under the open store", "as its table",
+                 id="an OpenRouter cell column added under an open file store changes no read"),
+    pytest.param("postgres", "provider_cells", "cells and the canary meter", "under the open store", "as its table",
+                 id="an OpenRouter cell column added during a roll changes no read"),
+    pytest.param("sqlite", "codex_cells", "cells and the canary meter", "under the open store", "as its table",
+                 id="a codex cell column added under an open file store changes no read"),
+    pytest.param("postgres", "codex_cells", "cells and the canary meter", "under the open store", "as its table",
+                 id="a codex cell column added during a roll changes no read"),
+    pytest.param("sqlite", "wire_records", "upserts", "under the open store", "as its table",
+                 id="a wire record column added under an open file store changes no read"),
+    pytest.param("postgres", "wire_records", "upserts", "under the open store", "as its table",
+                 id="a wire record column added during a roll changes no read"),
+]
+
+
+@spec_row
+@pytest.mark.parametrize(("store", "table", "operation", "added", "expected_reads"), UNKNOWN_COLUMN_ROWS)
+def test_a_column_the_release_does_not_know(tmp_path, store, table, operation, added, expected_reads):
+    world()
+    assert added in ("before the open", "under the open store")
+    read, expected = OPERATIONS[operation]
+    db = _db(store, tmp_path)
+    add = [f"ALTER TABLE {table} ADD COLUMN zz_unknown TEXT"]
+    with given(f"store {store}, table {table}, added {added}: a fresh store on the backend"):
+        if added == "before the open":
+            Store(db).close()
+            _second_connection(store, db, add)
+        s = Store(db)
+        assert s.mode == ("postgres" if store == "postgres" else "pvc"), s.mode
+    try:
+        if added == "under the open store":
+            threshold = s._be.conn.prepare_threshold if store == "postgres" else None
+            runs = 1 if threshold is None else threshold + 1
+            with given(f"{operation} run {runs} time(s), every table emptied after each, then a second connection adds the column"):
+                for _ in range(runs):
+                    assert read(s) == expected
+                    _empty_every_table(store, db)
+                _second_connection(store, db, add)
+        with when(f"the store is driven through {operation}, clock fixed by the table"):
+            got = read(s)
+    finally:
+        s.close()
+    differs = {k.removeprefix("expected_"): got[k] for k, v in expected.items() if got[k] != v}
+    reads = f"not as its table: {differs}" if differs else "as its table"
+    with then(f"expected reads = {expected_reads}", expected_reads={"expected": expected_reads, "actual": reads},
+              **{k: {"expected": v, "actual": got[k]} for k, v in expected.items()}):
+        assert reads == expected_reads
 
 
 # -- One cap across processes -------------------------------------------------------------------------
