@@ -12,6 +12,7 @@ world; nothing here ends the calling process.
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from collections.abc import Callable, Mapping
@@ -19,7 +20,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from launch.gateway_admit import Admission, CallerTokenError, GatewayAdmit, Request
-from launch.same_key import PodRead, PodReadError, SameKeyGate, utc_now
 
 DEFAULT_GATEWAY_URL = "http://agent-gateway.agent-egress.svc.cluster.local:8080"
 DEFAULT_TOKEN_FILE = "/var/run/secrets/agent-gateway/token"
@@ -48,19 +48,21 @@ class Asked:
     exit: int
     admission: Admission
     admitted: Admitted
+    refusal: str | None = None  # the `PREFLIGHT REFUSED: gateway held — …` line, after the admission's own
 
 
-@dataclass(frozen=True)
-class Riding:
-    """A live holder of the (task, round) was found: exit 0, one stderr line, no request sent."""
-
-    stderr: str
-    admitted: Admitted
-    exit: int = 0
-
-
-def _no_pod_reader(_namespace: str, _name: str) -> str | None:
-    raise PodReadError("no pod read injected")
+def _held(admission: Admission) -> bool:
+    """A fail-closed whose answer was HTTP 409 with error code `held` (GW-SESSIONS-RETRY); no other 409 is."""
+    reason = admission.outputs.get("GW_DEFER_REASON", "")
+    prefix = "gateway-http 409: "
+    if admission.rc != 3 or not reason.startswith(prefix):
+        return False
+    try:
+        envelope = json.loads(reason[len(prefix):])
+    except ValueError:
+        return False
+    error = envelope.get("error") if isinstance(envelope, dict) else None
+    return isinstance(error, dict) and error.get("code") == "held"
 
 
 class LauncherAdmission:
@@ -70,11 +72,7 @@ class LauncherAdmission:
         read_token_file: Callable[[str], str | None],
         mint: Callable[[str], str],
         clock: Callable[[], str] = lambda: time.strftime("%H%M%S"),
-        read_pod: PodRead = _no_pod_reader,
-        now: Callable[[], str] = utc_now,
     ) -> None:
-        self.read_pod = read_pod
-        self.now = now
         self.clock = clock
         self.transport = transport
         self.read_token_file = read_token_file
@@ -161,23 +159,16 @@ class LauncherAdmission:
         repo: str,
         task: str,
         **kwargs: Any,
-    ) -> Refusal | Riding | Asked:
-        """`admit`, then look for a live holder of the key (a holder: no request, exit 0), send the request and map the answer: dispatch 0; a defer 1; a fail-closed
-        1, or `AGENT_GATEWAY_FALLBACK_EXIT` when the wrapper sets one. A session that is not
-        handed on (any non-zero exit) is released."""
+    ) -> Refusal | Asked:
+        """`admit`, then send the request and map the answer: dispatch 0; a defer 1; a key the gateway
+        holds (409 `held`) 3, whatever the fallback exit says; a fail-closed 1, or `AGENT_GATEWAY_FALLBACK_EXIT`
+        when the wrapper sets one. A session that is not handed on (any non-zero exit) is released.
+        The launcher reads no pod and lists no session before the request."""
         admitted = self.admit(knobs, stack_row, repo, task, **kwargs)
         if isinstance(admitted, Refusal):
             return admitted
         body = admitted.body
         base = knobs.get("AGENT_GATEWAY_URL") or DEFAULT_GATEWAY_URL
-        if _TASKED.match(task):  # a clock-named pod cannot be held before it exists
-            namespace, serviceaccount, pod = admitted.bind.split("/")
-            holder = SameKeyGate(self.read_pod, self.transport, self.now).find(
-                namespace=namespace, pod=pod, task=task, attempt=int(body.get("attempt", 1)),
-                bind={"namespace": namespace, "serviceaccount": serviceaccount, "pod": pod},
-                caller_token=admitted.caller_token, base=base)
-            if holder is not None:
-                return Riding(holder, admitted)
         argv = ["--stack", body["stack"], "--role", body["role"], "--task", body["task"],
                 "--round", str(body["round"]), "--bind", body["bind"]]
         for key in ("harness", "rail", "attempt"):
@@ -189,8 +180,13 @@ class LauncherAdmission:
             argv += ["--harnesses", body["harness"]]  # an explicit harness narrows what is run
         gateway = GatewayAdmit(self.transport, lambda: admitted.caller_token, base)
         admission = gateway.admit(argv)
+        refusal = None
         if admission.rc == 0:
             code = 0
+        elif _held(admission):  # the gateway's answer is the lock: wait for the live ride, whatever the fallback exit
+            code = 3
+            refusal = (f"PREFLIGHT REFUSED: gateway held — (task={body['task']}, round={body['round']}) is owned by a "
+                       "live session; resume/wait, don't fork (workflow.md idempotency key).")
         elif admission.rc in (2, 3):  # a refusal before the request / a fail-closed: the fallback exit applies
             fallback = knobs.get("AGENT_GATEWAY_FALLBACK_EXIT") or ""
             code = int(fallback) if _INT.fullmatch(fallback) else (2 if admission.rc == 2 else 1)
@@ -198,4 +194,4 @@ class LauncherAdmission:
             code = admission.rc if admission.rc == 1 else 2
         if code != 0:
             gateway.release(admission)
-        return Asked(code, admission, admitted)
+        return Asked(code, admission, admitted, refusal)

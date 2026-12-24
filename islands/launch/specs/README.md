@@ -112,7 +112,7 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](
 | [LAUNCH-DISPATCH-RECIPE](dispatch.md#launch-dispatch-recipe) | dispatch | `task/<class>` selects the recipe; the recipe must parse; the card is spliced at its marker |
 | [LAUNCH-ADMIT-HELPER](admission.md#launch-admit-helper) | admission | `gw_admit` / `gw_admit_lane`: the return-code vocabulary and the `GW_*` outputs |
 | [LAUNCH-ADMIT-BOUND](admission.md#launch-admit-bound) | admission | a bound dispatch is checked before use; an unusable one is released, never dispatched |
-| [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher) | admission | the launcher's admission: the knob, the bind, the refusals, the already-riding report, the fallback exit · ⚑ gap: the /sessions set only |
+| [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher) | admission | the launcher's admission: the knob, the bind, the refusals, the refusal of a held key, the fallback exit · ⚑ gap: the /sessions set only |
 | [LAUNCH-ADMIT-NO-MODEL](admission.md#launch-admit-no-model) | admission | the launcher names no model and holds no latch · ⚑ gap: the old self-routing path, counted |
 | [LAUNCH-SWITCH-SELECT](switch-over.md#launch-switch-select) | switch-over | which admission a launcher runs, and what it hands back |
 | [LAUNCH-SWITCH-SHADOW](switch-over.md#launch-switch-shadow) | switch-over | the island's admission run beside the old one, sending nothing |

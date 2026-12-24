@@ -24,7 +24,6 @@ SCHEMA_PART = {
     "gw-dispatch-unbound": ("post", "dispatch"),
     "gw-defer": ("post", "defer"),
     "gw-error": ("$defs", "error_envelope"),
-    "gw-list": ("list", "output"),
     "gw-outcome-strike": ("outcome", "output"),
     "gw-outcome-uncounted": ("outcome", "output"),
     "gw-outcome-clean": ("outcome", "output"),

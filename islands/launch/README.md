@@ -102,8 +102,9 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
 
 ## Open
 
-- The gateway path is platform-only and opt-in (`AGENT_GATEWAY=sessions`, env-only, no claim
-  field — FU-270); every other stack rides the old self-routing path
+- The gateway path is opt-in (`AGENT_GATEWAY=sessions`, env-only, no claim field — FU-270) and
+  is the `/sessions` set (`platform`, `oracle`, `circles` and `sleep` since 2026-12-23); a stack
+  outside it, `idp` today, rides the old self-routing path
   ([admission.md](specs/admission.md#launch-admit-no-model)). The new build admits only through
   `POST /sessions`.
 - Evidence is local and partial: `tests/` (run by `scripts/ci.sh`, gated at `pr-open` via `diff-ci` and in required `ci`, #3391)

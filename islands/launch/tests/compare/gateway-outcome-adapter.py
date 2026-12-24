@@ -23,6 +23,7 @@ import sys
 from launch.gateway_admit import Admission, Reply, Request, TransportError
 from launch.outcome_class import KEY_RETRY, NONE, STRIKE, Outcome, Pod, classify
 from launch.outcome_report import OutcomeReport, Ride
+from launch.pod_gate import Kubectl
 
 ENV = os.environ.get
 
@@ -65,7 +66,7 @@ def main() -> int:
                 int(ENV("AGENT_GATEWAY_AUTO_ATTEMPTS") or 2), bool(ENV("WORK_BRANCH")))
     bind = f"{ENV('NS')}/agentstack-worker/{ENV('POD')}"
     token = lambda: "fake-caller-token-projected"  # noqa: E731
-    answer = OutcomeReport(transport, token, lambda _ns, _pod: ENV("POD_PHASE")).report(
+    answer = OutcomeReport(transport, token, lambda _argv, _stdin: Kubectl(0, ENV("POD_PHASE") + "\n")).report(
         outcome(), ride, admission, ENV("GW_URL", ""), bind)
     for line in answer.lines:
         print(line)
