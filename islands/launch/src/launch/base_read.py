@@ -10,7 +10,8 @@ prints, or ends a process.
 
 Whether the parser is there is decided before it is started (a file at the path), never from its
 exit code: the parser started at a path with no file exits 2, the code of a malformed block. The
-parser's exit 2 and any exit other than 0 refuse; its own diagnostic line is not passed on.
+parser's exit 2 and any exit other than 0 refuse; its own diagnostic line is not passed on. A
+parser that is there and cannot be started (`run` raises `OSError`: no process ran) refuses too.
 `Base` is asked in the launcher's own legacy form (`--legacy agent-session`), the other keys in
 the parser's own.
 """
@@ -82,7 +83,10 @@ def read_key(key: str, ref: str, body: str, parser: str, run: Run = run_process)
     argv = [sys.executable, parser, "get", key, "--ref", ref]
     if key in LEGACY_VARIANT:
         argv += ["--legacy", LEGACY_VARIANT[key]]
-    rc, out, err = run(argv, body)
+    try:
+        rc, out, err = run(argv, body)
+    except OSError:
+        return refusal(ref)
     if rc != 0:
         return refusal(ref)
     meter = [ln for ln in err.splitlines() if ln.startswith("LEGACY-GRAMMAR")]
