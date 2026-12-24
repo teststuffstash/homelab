@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/follow-run.schema.json",
+  "$comment": "MACHINE half of the follow run (follow-run.md is the human half): the arguments of `python3 -m launch.follow_run`, the variables it reads and the records it writes. The launcher's argv after `--` is dispatch.schema.json's `argv`, never re-declared here.",
+  "x-interface": "follow-run",
+  "x-use-cases": [
+    "UC-1"
+  ],
+  "type": "object",
+  "x-requirements": {
+    "/properties/arguments": [
+      "LAUNCH-OUTCOME-FOLLOW"
+    ],
+    "/properties/variables": [
+      "LAUNCH-OUTCOME-FOLLOW"
+    ],
+    "/properties/records": [
+      "LAUNCH-OUTCOME-FOLLOW"
+    ]
+  },
+  "properties": {
+    "arguments": {
+      "description": "python3 -m launch.follow_run --out <file> --bind <namespace>/<serviceaccount>/<pod> --session <id> --gateway <base> --rail <rail> --harness <harness> --created <epoch seconds> --gates <seconds> --stacks <path> -- <launcher argv…>",
+      "type": "object",
+      "required": [
+        "out",
+        "bind",
+        "session",
+        "gateway",
+        "rail",
+        "harness",
+        "created",
+        "gates",
+        "stacks",
+        "launcher_argv"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "out": {
+          "type": "string",
+          "description": "the file the records are put in place in, whole"
+        },
+        "bind": {
+          "type": "string",
+          "description": "the admission's bind, <namespace>/<serviceaccount>/<pod>"
+        },
+        "session": {
+          "type": "string",
+          "description": "the admission's session id"
+        },
+        "gateway": {
+          "type": "string",
+          "description": "the admission's gateway base"
+        },
+        "rail": {
+          "type": "string",
+          "description": "the admission's rail"
+        },
+        "harness": {
+          "type": "string",
+          "description": "the admission's harness"
+        },
+        "created": {
+          "type": "string",
+          "description": "the time the pod's create was sent, epoch seconds"
+        },
+        "gates": {
+          "type": "string",
+          "description": "the whole seconds the phase dispatch-gates took"
+        },
+        "stacks": {
+          "type": "string",
+          "description": "the path of the stack rows, read in place"
+        },
+        "launcher_argv": {
+          "description": "everything after `--`: dispatch.schema.json argv",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "variables": {
+      "type": "object",
+      "properties": {
+        "AGENT_LOG_DEADLINE_S": {
+          "type": "string",
+          "description": "the seconds without a new log line after which the run gives up; 1800"
+        },
+        "AGENT_GATEWAY_ATTEMPT": {
+          "type": "string",
+          "description": "the ride's attempt; 1"
+        },
+        "AGENT_GATEWAY_AUTO_ATTEMPTS": {
+          "type": "string",
+          "description": "the attempt cap (outcome.md)"
+        },
+        "AGENT_GATEWAY_CANARY": {
+          "type": "string",
+          "description": "set = the ride is an entry canary (outcome.md)"
+        },
+        "AGENT_GATEWAY_CALLER_TOKEN_FILE": {
+          "type": "string",
+          "description": "the file the caller token is read from (admission.md)"
+        },
+        "AGENT_LOOP_WEBHOOK": {
+          "type": "string",
+          "description": "the doorbell's base (outcome.md)"
+        },
+        "AGENT_PUSHGATEWAY_URL": {
+          "type": "string",
+          "description": "the phases' Pushgateway; empty = off (outcome.md)"
+        }
+      }
+    },
+    "records": {
+      "description": "the --out file: each record is a name, a NUL, a value and a NUL; CLASS when the ride has ended, AGAIN when there is to be another attempt, then OUTCOME last",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "CLASS",
+              "AGAIN",
+              "OUTCOME"
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "x-outcome": {
+        "enum": [
+          "ended",
+          "left"
+        ]
+      }
+    }
+  }
+}
