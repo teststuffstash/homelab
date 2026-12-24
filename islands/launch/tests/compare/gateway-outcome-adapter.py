@@ -58,7 +58,7 @@ def transport(req: Request) -> Reply:
 
 def main() -> int:
     sid = ENV("GW_SESSION_ID", "")
-    admission = Admission(0, {"GW_SESSION_ID": sid})
+    admission = Admission(0, {"GW_SESSION_ID": sid, "GW_RAIL": ENV("MODEL_RAIL", "")})
     task = ENV("TASK", "")
     canary = bool(ENV("AGENT_GATEWAY_CANARY")) or task.startswith("canary-")  # an entry canary: page §An untasked ride
     ride = Ride(task, canary, int(ENV("AGENT_GATEWAY_ATTEMPT") or 1),

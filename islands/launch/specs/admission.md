@@ -44,7 +44,7 @@ place the code still names one is counted under [LAUNCH-ADMIT-NO-MODEL](#launch-
 `gw_admit` speaks `POST /sessions` for its caller and never ends the caller's process: every outcome is a
 return code, and the caller decides what it means (`agents/gateway-admit.sh` header, :12–58).
 **rc 0** — `dispatch`: `GW_SESSION_ID`, `GW_RAIL`, `GW_HARNESS`, `GW_MODEL`, `GW_WIRE_MODEL` (the
-model with its rail prefix stripped — the harness invocation's id), `GW_CONTEXT_TOKENS`,
+model with its rail prefix stripped — the harness invocation's id; ⚖ except an unbound dispatch of harness `claude` on rail `anthropic`, where it is the answer's `env.ANTHROPIC_MODEL` verbatim, the exact id the gateway dispatched, e.g. `claude-opus-5-6` — a bound call, whose answer carries no env, and every other rail keep the stripped id. Not taken: a table of versions in the launcher, a hand edit at every release), `GW_CONTEXT_TOKENS`,
 `GW_ENV_KEYS` are set; from here the caller owns the release (`gw_release`, on every way out — except the worker launcher once its pod exists: [LAUNCH-ADMIT-LAUNCHER](#launch-admit-launcher), "What an exit does to the session"). A bound
 call also sets `GW_PULL_URL` (the dispatch's `pull_url`) and `GW_PULL_PRELUDE` (the in-pod pull,
 [LAUNCH-POD-ENV-PULL](pod.md#launch-pod-env-pull)). ⚖ The prelude ends with a command separator, so a caller writes its own command directly after it. Not taken: each caller adding the separator, which one that forgets turns into a pod that runs no harness. On an unbound call the dispatch's
@@ -82,6 +82,7 @@ all empty).
 |---|---|---|---|---|---|
 | bound-dispatch ⚖ | gw-dispatch-bound | `--role coordinator --task 'coordinate platform' --round 0 --tier heavy --bind platform-agents/agentstack-loop/coordinator-platform-1` | dispatch `claude/opus` on anthropic: session `s-coord-1`, `env_keys` `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`, `pull_url` `…/sessions/s-coord-1/env` | 0 | `GW_WIRE_MODEL=opus`, `GW_ENV_KEYS=ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL`, `GW_PULL_URL=…/sessions/s-coord-1/env`, `GW_PULL_PRELUDE` non-empty, its last character other than a space a `;` or a newline |
 | unbound-dispatch | gw-dispatch-unbound | `--role responder --task 'respond homelab#7' --env-file F` | dispatch `claude/sonnet` with a token and env | 0 | env written 0600 to F; no `GW_*` holds the token |
+| unbound-exact-model ⚖ | gw-dispatch-unbound | `--role responder --task 'respond homelab#7' --env-file F` | dispatch `claude/opus` on anthropic whose `env.ANTHROPIC_MODEL` is `claude-opus-5-6` | 0 | `GW_MODEL=claude/opus`, `GW_WIRE_MODEL=claude-opus-5-6` |
 | defer | gw-defer | `--role coordinator --task t --round 3 --attempt 2 --bind platform-agents/agentstack-loop/p1` | `defer rail-capacity 120` | 1 | `GW_DEFER_REASON=rail-capacity`, `GW_RETRY_AFTER=120` |
 | http-503 | gw-error | `--role responder --task t --env-file F` | 503 `tokenreview-transient` | 3 | `GW_DEFER_REASON=gateway-http 503: {…}` |
 | no-mode | launcher-vars | `--role responder --task t` | — | 2 | — |
@@ -184,7 +185,7 @@ explicit (it narrows the walk to that dialect); `AGENT_GATEWAY_RAIL`, `AGENT_GAT
 `AGENT_GATEWAY_CANARY` are operator knobs (`AGENT_GATEWAY_CANARY=<model>@<provider>` is split on `@`: the first part becomes the request's `canary.model`, the second its `canary.provider`); `AGENT_GATEWAY_ATTEMPT` is set only by the launcher's
 own re-admission ([LAUNCH-OUTCOME-GATEWAY](outcome.md#launch-outcome-gateway)). A defer or a
 fail-closed is exit 1 — the dispatcher's requeue path. From a dispatch on the launcher holds one
-session; an exit releases it unless this launch's pod may still be riding. On dispatch the harness and model are the gateway's: claude runs `GW_WIRE_MODEL`, opencode
+session; an exit releases it unless this launch's pod may still be riding. On dispatch the harness and model are the gateway's: an unbound claude ride runs `GW_WIRE_MODEL`, a bound claude ride's pod runs the `ANTHROPIC_MODEL` it pulled ([LAUNCH-POD-ENV-PULL](pod.md#launch-pod-env-pull); `GW_WIRE_MODEL` is then only a label for lines and manifests), opencode
 runs `gateway/<GW_WIRE_MODEL>`.
 
 `AGENT_GATEWAY_FALLBACK_EXIT=<n>` (a wrapper that keeps an old-proxy path, FU-270's transition)

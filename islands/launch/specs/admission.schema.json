@@ -48,7 +48,7 @@
             "GW_RAIL": { "type": "string" },
             "GW_HARNESS": { "enum": ["", "claude", "opencode", "goose", "codex"] },
             "GW_MODEL": { "type": "string" },
-            "GW_WIRE_MODEL": { "type": "string", "description": "GW_MODEL without claude/ | opencode-go/ | codex/ for those rails" },
+            "GW_WIRE_MODEL": { "type": "string", "description": "GW_MODEL without claude/ | opencode-go/ | codex/ for those rails; an unbound claude dispatch on rail anthropic: the answer's env.ANTHROPIC_MODEL verbatim" },
             "GW_CONTEXT_TOKENS": { "type": "string", "description": "the answer's context_tokens; empty = not declared" },
             "GW_EXPIRES_AT": { "type": "string" },
             "GW_ENV_KEYS": { "type": "string", "pattern": "^([A-Za-z_][A-Za-z0-9_]*(,[A-Za-z_][A-Za-z0-9_]*)*)?$" },
