@@ -502,21 +502,21 @@ Each row takes one table and one contract operation from the sections above, and
 | a rolled-back release reads a session's ledger from a file store | `sqlite` | `sessions` | the request ledger | before the open | as its table |
 | a rolled-back release reads a session's ledger from a shared database | `postgres` | `sessions` | the request ledger | before the open | as its table |
 | a session column added under an open file store changes no read of a session's life | `sqlite` | `sessions` | a session's life | under the open store | as its table |
-| a session column added during a roll does not fail the prepared reads ⚖ | `postgres` | `sessions` | a session's life | under the open store | as its table |
+| a session column added during a roll changes no read of a session's life ⚖ | `postgres` | `sessions` | a session's life | under the open store | as its table |
 | a session column added under an open file store changes no read of a session's ledger | `sqlite` | `sessions` | the request ledger | under the open store | as its table |
-| a session column added during a roll does not fail the prepared read of a session's ledger | `postgres` | `sessions` | the request ledger | under the open store | as its table |
+| a session column added during a roll changes no read of a session's ledger | `postgres` | `sessions` | the request ledger | under the open store | as its table |
 | a request column added under an open file store changes no read | `sqlite` | `requests` | the request ledger | under the open store | as its table |
-| a request column added during a roll does not fail the prepared reads | `postgres` | `requests` | the request ledger | under the open store | as its table |
+| a request column added during a roll changes no read | `postgres` | `requests` | the request ledger | under the open store | as its table |
 | an outcome column added under an open file store changes no read | `sqlite` | `outcomes` | outcomes and strikes | under the open store | as its table |
-| an outcome column added during a roll does not fail the prepared reads | `postgres` | `outcomes` | outcomes and strikes | under the open store | as its table |
+| an outcome column added during a roll changes no read | `postgres` | `outcomes` | outcomes and strikes | under the open store | as its table |
 | a strike column added under an open file store changes no read | `sqlite` | `strikes` | outcomes and strikes | under the open store | as its table |
-| a strike column added during a roll does not fail the prepared reads | `postgres` | `strikes` | outcomes and strikes | under the open store | as its table |
+| a strike column added during a roll changes no read | `postgres` | `strikes` | outcomes and strikes | under the open store | as its table |
 | an OpenRouter cell column added under an open file store changes no read | `sqlite` | `provider_cells` | cells and the canary meter | under the open store | as its table |
-| an OpenRouter cell column added during a roll does not fail the prepared reads | `postgres` | `provider_cells` | cells and the canary meter | under the open store | as its table |
+| an OpenRouter cell column added during a roll changes no read | `postgres` | `provider_cells` | cells and the canary meter | under the open store | as its table |
 | a codex cell column added under an open file store changes no read | `sqlite` | `codex_cells` | cells and the canary meter | under the open store | as its table |
-| a codex cell column added during a roll does not fail the prepared reads | `postgres` | `codex_cells` | cells and the canary meter | under the open store | as its table |
+| a codex cell column added during a roll changes no read | `postgres` | `codex_cells` | cells and the canary meter | under the open store | as its table |
 | a wire record column added under an open file store changes no read | `sqlite` | `wire_records` | upserts | under the open store | as its table |
-| a wire record column added during a roll does not fail the prepared reads | `postgres` | `wire_records` | upserts | under the open store | as its table |
+| a wire record column added during a roll changes no read | `postgres` | `wire_records` | upserts | under the open store | as its table |
 
 #### One cap across processes
 
