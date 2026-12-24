@@ -52,7 +52,8 @@ retro_island_run() {
 
   rc=0
   if [ "$impl" = new ]; then
-    PYTHONPATH="$RETRO_ISLAND_ROOT/islands/retro/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m retro_island.pipeline "$@" || rc=$?
+    # PYTHONSAFEPATH: `-m` would import from the caller's working directory first, which can be another repo's checkout.
+    PYTHONSAFEPATH=1 PYTHONPATH="$RETRO_ISLAND_ROOT/islands/retro/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m retro_island.pipeline "$@" || rc=$?
   else
     python3 "$RETRO_ISLAND_ROOT/agents/retro_pipeline.py" "$@" || rc=$?
   fi

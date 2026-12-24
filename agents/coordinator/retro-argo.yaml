@@ -87,7 +87,8 @@ spec:
       - { name: series, value: "" }
       # RETRO_ISLAND_FALLBACK for ONE submitted run: "1" = the old script. Empty = the default line of
       # islands/retro/bin/member.sh, the switch for every run (islands/retro/specs/switch-over.md).
-      # A re-fired week needs "1" here: its harvest may read the checkout of the open report PR.
+      # To run the old script for a week that is fired again while its report PR is open, set "1" here:
+      # that harvest reads the default line from the PR's checkout, not from master.
       - { name: fallback, value: "" }
       # Where the harvest files the report PR (oracle-fleet#1043): the default is the loop retro's
       # home. A NAMED series files in its stack repo, where the stack reads it — the harvest keeps
