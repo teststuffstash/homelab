@@ -36,8 +36,10 @@ QUESTIONS = [
     "What does the dispatch carry?",
     "Does a picked PR trip a breaker?",
     "Is an un-armed worker PR armed?",
+    "Does a verdict GitHub moved to a later commit count?",
 ]
 PICK_Q, DISPATCH_Q = QUESTIONS[:2]
+MOVED_Q = QUESTIONS[-1]
 
 _PROBE = World(WORLD)
 REPO = _PROBE.provenance["repo"]
@@ -145,12 +147,17 @@ class Board:
         file = check_runs(self.n(page_n))
         self.w.set(file, ("check_runs",), runs).set(file, ("total_count",), len(runs))
 
+    def oid(self, page_n: str, i: int) -> str:
+        """The oid of the i-th commit `commits` puts on the pull request: the first is the recorded one."""
+        n = self.n(page_n)
+        return _recorded(probe(n))["commits"][0]["oid"] if i == 0 else _oid(f"{n}:{i}")  # type: ignore[index]
+
     def commits(self, page_n: str, commits: list[C]) -> None:
         """The PR view's commits and the pull-commits element of each: the first keeps its recorded element (one parent)."""
         n = self.n(page_n)
-        first = _recorded(probe(n))["commits"][0]["oid"]  # type: ignore[index]
+        first = self.oid(page_n, 0)
         assert commits[0].parents == 1
-        view = [{**c.view, "oid": first if i == 0 else _oid(f"{n}:{i}")} for i, c in enumerate(commits)]
+        view = [{**c.view, "oid": self.oid(page_n, i)} for i, c in enumerate(commits)]
         self.w.set(probe(n), ("commits",), view)
         assert first in {e["sha"] for e in _recorded(parents_read(n))}, "the recorded first commit has no recorded element"  # type: ignore[union-attr]
         for v, c in list(zip(view, commits, strict=True))[1:]:
@@ -219,7 +226,8 @@ def review_and_commits(b: Board, review_cell: str, commits_cell: str) -> None:
             continue
         if review_cell != "the reviewer bot's CHANGES_REQUESTED":
             raise ValueError(f"review cell {review_cell!r}: no decoder")
-        verdict = {**REVIEW, "state": "CHANGES_REQUESTED", "submittedAt": _iso(T + HOUR)}
+        # shown on the newest commit made before it: the first, at T
+        verdict = {**REVIEW, "state": "CHANGES_REQUESTED", "submittedAt": _iso(T + HOUR), "commit": {"oid": b.oid(pr, 0)}}
         b.set(pr, "reviewDecision", "CHANGES_REQUESTED").w.set(probe(b.n(pr)), ("reviews",), [verdict])
         commits = [content_commit(T)]
         if commits_cell == "one commit with two parents":
@@ -240,6 +248,29 @@ def set_body_edit(b: Board, cell: str) -> None:
         raise ValueError(f"body edit cell {cell!r}: no decoder")
     for pr in b.added:
         b.w.set(last_edited(b.n(pr)), ("data", "repository", "pullRequest", "lastEditedAt"), at[cell])
+
+
+SHOWN_ON = {"the older commit": 0, "the commit with one parent": 1, "the commit with two parents": 2}
+
+
+def moved_verdict(b: Board, review_cell: str, commits_cell: str, shown_cell: str) -> None:
+    """One bot verdict at T + 1h on `#101`: a commit at T before it, the cell's commits after it, and the one it is shown on."""
+    states = {"the reviewer bot's APPROVED": ("APPROVED", "REVIEW_REQUIRED"), "the reviewer bot's CHANGES_REQUESTED": ("CHANGES_REQUESTED",) * 2}
+    since = {
+        "one commit with one parent": [content_commit(T + 2 * HOUR)],
+        "one commit with one parent, then one commit with two parents": [
+            content_commit(T + 2 * HOUR), merge_commit(T + 3 * HOUR, "Merge pull request #1 from x/y", 2),
+        ],
+    }
+    if review_cell not in states or commits_cell not in since or shown_cell not in SHOWN_ON:
+        raise ValueError(f"cells {review_cell!r}, {commits_cell!r}, {shown_cell!r}: no decoder")
+    state, decision = states[review_cell]
+    commits = [content_commit(T), *since[commits_cell]]
+    assert SHOWN_ON[shown_cell] < len(commits), shown_cell
+    for pr in b.added:
+        b.commits(pr, commits)
+        verdict = {**REVIEW, "state": state, "submittedAt": _iso(T + HOUR), "commit": {"oid": b.oid(pr, SHOWN_ON[shown_cell])}}
+        b.set(pr, "reviewDecision", decision).w.set(probe(b.n(pr)), ("reviews",), [verdict])
 
 
 def inject_fault(b: Board, cell: str) -> None:
@@ -269,10 +300,35 @@ def run_component(b: Board, *argv: str) -> Run:
 
 PICK_NAMES, PICK_PARAMS = params(TABLES, PICK_Q)
 DISPATCH_NAMES, DISPATCH_PARAMS = params(TABLES, DISPATCH_Q)
+MOVED_NAMES, MOVED_PARAMS = params(TABLES, MOVED_Q)
 
 
 def _lines(run: Run, kind: str) -> list[str]:
     return [line for line in run.stdout.splitlines() if line.split(" ", 1)[0] == kind]
+
+
+def assert_pick(b: Board, run: Run, expected_pick: str) -> None:
+    """What the legend states for `pick?`, and no write."""
+    assert not [c for c in run.calls if c["kind"] == "write"], "the reflex issued a write"
+    picks, dispatches = _lines(run, "pick"), _lines(run, "dispatch")
+    if expected_pick == "unreadable":
+        assert (picks, dispatches, run.rc) == ([], [], 4), run.stdout
+        assert len(run.stderr.strip().splitlines()) == 1, run.stderr
+        return
+    assert run.rc == 0, run.stderr
+    wanted = [b.n(p) for p in ticks(expected_pick)] if not expected_pick.startswith("none") else []
+    if expected_pick == "none (warning)":
+        assert len(run.stderr.strip().splitlines()) == 1, run.stderr
+    got = [int(re.fullmatch(rf"pick {re.escape(REPO)} #(\d+) base=\S+", line)[1]) for line in picks]  # type: ignore[index]
+    assert got == wanted, run.stdout  # the cell's order is the lane order
+    bases = [line.rsplit("base=", 1)[1] for line in picks]
+    assert bases == sorted(bases), "lanes are printed in lane order (by base name)"
+    # one dispatch line directly after each pick line, naming the same PR
+    lines = run.stdout.splitlines()
+    assert len(lines) == 2 * len(wanted), run.stdout
+    for i, n in enumerate(got):
+        assert lines[2 * i + 1].startswith(f"dispatch {REPO} {n}"), run.stdout
+    assert dispatches == lines[1::2]
 
 
 @rule("SCAN-REFLEX-PICK")
@@ -293,26 +349,36 @@ def test_which_pr_does_the_lane_review_next(
     with allure.step("when the reflex runs for the repo"):
         run = run_component(b)
     with allure.step(f"then the pick is {expected_pick}"):
-        assert not [c for c in run.calls if c["kind"] == "write"], "the reflex issued a write"
-        picks, dispatches = _lines(run, "pick"), _lines(run, "dispatch")
-        if expected_pick == "unreadable":
-            assert (picks, dispatches, run.rc) == ([], [], 4), run.stdout
-            assert len(run.stderr.strip().splitlines()) == 1, run.stderr
-            return
-        assert run.rc == 0, run.stderr
-        wanted = [b.n(p) for p in ticks(expected_pick)] if not expected_pick.startswith("none") else []
-        if expected_pick == "none (warning)":
-            assert len(run.stderr.strip().splitlines()) == 1, run.stderr
-        got = [int(re.fullmatch(rf"pick {re.escape(REPO)} #(\d+) base=\S+", line)[1]) for line in picks]  # type: ignore[index]
-        assert got == wanted, run.stdout  # the cell's order is the lane order
-        bases = [line.rsplit("base=", 1)[1] for line in picks]
-        assert bases == sorted(bases), "lanes are printed in lane order (by base name)"
-        # one dispatch line directly after each pick line, naming the same PR
-        lines = run.stdout.splitlines()
-        assert len(lines) == 2 * len(wanted), run.stdout
-        for i, n in enumerate(got):
-            assert lines[2 * i + 1].startswith(f"dispatch {REPO} {n}"), run.stdout
-        assert dispatches == lines[1::2]
+        assert_pick(b, run, expected_pick)
+
+
+@rule("SCAN-REFLEX-PICK")
+@allure.feature("review reflex")
+@pytest.mark.parametrize(MOVED_NAMES, MOVED_PARAMS)
+def test_does_a_verdict_github_moved_to_a_later_commit_count(
+    world, review, commits_since_the_newest_verdict, shown_on, body_edit, expected_pick
+) -> None:
+    with allure.step(f"given {WORLD} with `#101` → master; {review} shown on {shown_on}; since it {commits_since_the_newest_verdict}"):
+        assert world == WORLD
+        b = Board()
+        b.add("#101")
+        b.set("#101", "baseRefName", "master")
+        moved_verdict(b, review, commits_since_the_newest_verdict, shown_on)
+        set_body_edit(b, body_edit)
+    with allure.step("when the reflex runs for the repo"):
+        run = run_component(b)
+    with allure.step(f"then the pick is {expected_pick}"):
+        assert_pick(b, run, expected_pick)
+
+
+def test_a_review_without_the_key_commit_makes_the_probe_unreadable_for_the_pick():
+    b = Board()
+    pr = b.add("#101")
+    b.w.set(probe(b.n(pr)), ("reviews",), [REVIEW])
+    b.w.fault(probe(b.n(pr)), "absent", field=("reviews", 0, "commit"))
+    run = run_component(b)
+    assert (run.rc, _lines(run, "pick"), _lines(run, "dispatch")) == (0, [], []), run.stderr
+    assert f"#{b.n(pr)} read unreadable" in run.stderr
 
 
 @rule("SCAN-REFLEX-PICK")
