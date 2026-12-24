@@ -1,5 +1,5 @@
-"""RETRO-PUBLISH-CHECKPOINT (specs/pipeline.md) — no world. One case per row of the page's table: every input is a cell of the
-row or a constant its legend names. The store is a `DirStore` of a temporary directory holding what the `checkpoint` cell names."""
+"""RETRO-PUBLISH-CHECKPOINT (specs/pipeline.md) — no world. One case per row of the page's first and `covered` tables: every
+input is a cell of the row or a constant its legend names. The store is a `DirStore` of a temporary directory holding what the `checkpoint` cell names."""
 
 import hashlib
 import json
@@ -98,3 +98,29 @@ def test_publish(tmp_path, world, checkpoint, bundle_series, since, until, bundl
     schema = json.loads((ISLAND / "specs" / "pipeline.schema.json").read_text(encoding="utf-8"))
     assert set(schema["$defs"]["publication"]["required"]) <= set(got)
     assert set(schema["$defs"]["checkpoint"]["required"]) <= set(cp)
+
+
+COVERED_ROWS = [
+    pytest.param("—", "2026-09-28T04:30:00Z", "2026-09-28T04:30:00Z", id="⚖ a week is covered up to the pass its bundle was made from"),
+    pytest.param("—", "—", "2026-09-28T05:00:00Z", id="a bundle that read no activity state is covered up to its own time"),
+]
+COVERED_NAMES = "world, bundle_covered_at, expected_covered_at"
+
+
+def make_covered_bundle(bundle_covered_at):
+    """The bundle of the row `a valid report publishes`, holding `covered_at` unless the cell is `—`; its id re-hashes."""
+    bundle = make_bundle(SERIES, SINCE, UNTIL, "re-hashes")
+    if bundle_covered_at != "—":
+        del bundle["bundle_id"]
+        bundle["covered_at"] = bundle_covered_at
+        bundle["bundle_id"] = hashlib.sha256(json.dumps(bundle, sort_keys=True).encode("utf-8")).hexdigest()
+    return bundle
+
+
+@pytest.mark.parametrize(COVERED_NAMES, COVERED_ROWS)
+def test_checkpoint_covered_at(tmp_path, world, bundle_covered_at, expected_covered_at):
+    allure.dynamic.parameter("world", world)
+    store = DirStore(tmp_path)
+    bundle = make_covered_bundle(bundle_covered_at)
+    publish(SERIES, NOW, store, bundle=bundle, reports=make_reports("opus (block)"), pr=PR)
+    assert store.get(f"{SERIES}/checkpoint.json")["covered_at"] == expected_covered_at

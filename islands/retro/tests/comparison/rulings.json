@@ -254,5 +254,13 @@
     "new": "exit 1; stdout —; since —; collected_until —; events —; error True",
     "ruling": "old",
     "why": "The page says a checkpoint that is not an object with an `until` and a `covered_at` refuses the run (specs/collect.md RETRO-COLLECT-RUN). The old member leaves such a checkpoint out of the floor (agents/retro_pipeline.py `collect`), so the prune forgets events the series behind it has not published."
+  },
+  {
+    "requirement": "RETRO-PUBLISH-CHECKPOINT",
+    "case": "⚖ a week is covered up to the pass its bundle was made from",
+    "old": "2026-09-28T05:00:00Z",
+    "new": "2026-09-28T04:30:00Z",
+    "ruling": "old",
+    "why": "The page says the checkpoint's `covered_at` is the bundle's own `covered_at` (specs/pipeline.md RETRO-PUBLISH-CHECKPOINT). The old member writes the bundle's `prepared_at` whatever the bundle holds (agents/retro_pipeline.py publish), so an event a collection pass observed after the bundle's state was read counts as published and the next prune forgets it."
   }
 ]
