@@ -21,7 +21,8 @@ from launch.base_read import read_base
 from launch.directive import Deferral, comments_call, read_directive
 from launch.duplicate import Refusal as DuplicateRefusal
 from launch.duplicate import check_duplicate
-from launch.launcher_admission import Asked, LauncherAdmission, Riding
+from launch.gateway_admit import Reply
+from launch.launcher_admission import Asked, LauncherAdmission
 from page import table_under
 from test_admit_cases import Gateway
 from test_base_read_cases import BODIES, PARSER
@@ -53,11 +54,16 @@ def _stack():
 
 
 def _riding() -> int:
+    held = {"error": {"code": "held", "message": load_world("gw-error").get("body", "error", "message")}}
     gw = Gateway(None)
-    got = _admission(gw, read_pod=lambda _ns, _name: "Running").ask(
-        {}, _stack(), "homelab", "issue-42", round="1", run="r")
-    assert isinstance(got, Riding)
-    assert gw.requests == []
+
+    def transport(req):
+        gw.requests.append(req)
+        return Reply(409, held)
+
+    got = _admission(transport).ask({}, _stack(), "homelab", "issue-42", round="1", run="r")
+    assert isinstance(got, Asked) and got.admission.rc == 3
+    assert [r.method for r in gw.requests] == ["POST"]  # the gateway is asked; no pod, no session list
     return got.exit
 
 
@@ -77,7 +83,7 @@ def _unreadable() -> int:
 
 def _gateway_defer() -> int:
     gw = Gateway(load_world("gw-defer"))
-    got = _admission(gw, read_pod=lambda _ns, _name: None).ask(
+    got = _admission(gw).ask(
         {}, _stack(), "homelab", "issue-42", round="1", run="r")
     assert isinstance(got, Asked)
     assert got.admission.rc == 1

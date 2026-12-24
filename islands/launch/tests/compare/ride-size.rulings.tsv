@@ -1,0 +1,5 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+ride-size	spec	the size line says the CPU limit and the memory in words, not the limits as YAML — specs/pod-place.md LAUNCH-PLACE-SIZE, the ⚖ beside the line's format (not taken: the old launcher's wording)	^[-+]OUT → ride size class: 
+ride-size	old	the old launcher pads some of its YAML flow text with spaces to align the columns (`cpu: "2",    memory`); the adapter writes one space, and the value is the same — spacing only, no row of the page says anything about it	^[-+]OUT row docker=[01] in=\S* → size=\S+ agent=.*cpu: "[0-9m]+", {1,4}memory

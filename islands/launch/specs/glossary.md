@@ -51,14 +51,17 @@ passed — a flag exists only as an explicit operator override.
 
 A refusal before any pod exists: one `PREFLIGHT REFUSED: …` (or `FATAL: …`) line to stderr and a
 non-zero exit. No session is held after it (a held session is released on exit), and no comment is
-minted — except the goal-budget refusal, which keeps one comment on the goal.
+minted — except the goal-budget refusal, which keeps one comment on the goal. A key the gateway
+holds is refused after the request, its `PREFLIGHT REFUSED: …` line after the `defer` line, while
+the live ride's pod exists.
 
 ## deferral
 
 A ride that does not start because a read it needs failed or capacity is not there yet: one
 `→ dispatch deferred — …` (or `→ gateway(sessions): defer — …`) line and no pod. The next scan pass
 retries. Distinct from a refusal: nothing about the issue is wrong. The two exit conventions for it
-are [LAUNCH-DISPATCH-EXIT](dispatch.md#launch-dispatch-exit)'s ⚖ row.
+are [LAUNCH-DISPATCH-EXIT](dispatch.md#launch-dispatch-exit)'s ⚖ row. A key the gateway holds prints
+the `defer` line too, before its refusal, and is no deferral.
 
 ## goal step
 
@@ -109,12 +112,15 @@ chainless guard, the model-id parse, the FU-088 subscription/Go gates, the route
 
 ## live holder
 
-What already holds a (task, round) when a launch for the same key arrives: a pod of the ride's name
-in any phase other than `Succeeded` or `Failed`, or — before the admission request only — the
-gateway session that [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher) names (active, of
-this launch's attempt and bind). Found before the request, it is reported and the launch exits 0;
-a pod found at the pod create refuses with exit 3
-([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)).
+What already holds a (task, round) when a launch for the same key arrives. Two places refuse for it, and
+the launch then exits 3: the gateway, at the admission request, with 409 `held`
+([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher)), and the pod create, when a pod of the
+ride's name is in any phase other than `Succeeded` or `Failed`
+([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)). The live ride goes on, except one whose pod had
+not pulled its env after 300 seconds: the gateway gave its session away before the create refused.
+The pre-flight's duplicate guards also see a live
+pod of the ride's own name; they refuse nothing for it and leave the answer to those two
+([LAUNCH-PREFLIGHT-ORDER](preflight.md#launch-preflight-order)).
 
 ## shadow run
 
