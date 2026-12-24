@@ -1,4 +1,6 @@
 OUT OR_KEY: REAL (secretKeyRef)
 OUT GIT_BROKER: unset
 OUT OC_INJECT: unset
+OUT GIT_URL: 
+OUT PROBES: 0
 RC 0

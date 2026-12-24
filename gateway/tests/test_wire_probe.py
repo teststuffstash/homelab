@@ -178,7 +178,7 @@ MAY = {
     "path `/../responses`": (declare(path="/../responses"), "path"),
     "`interval_s: 5`": (declare(interval_s=5), "interval_s"),
     "`query: {a: 1}`": (declare(query={"a": 1}), "query"),
-    "probe named `go-docs`": ({"probes": {"go-docs": {"rail": "codex", "path": "/models", "interval_s": 600}}}, "go-docs"),
+    "probe named `go-docs` (a source the gateway already registers)": ({"probes": {"go-docs": {"rail": "codex", "path": "/models", "interval_s": 600}}}, "go-docs"),
     "top-level `surprise`": ({"surprise": 1}, "surprise"),
     "`[]`": ([], "object"),
 }
@@ -194,7 +194,7 @@ MAY_ROWS = [
     pytest.param("path `/../responses`", "refused, naming path", id="a dot-dot segment is refused"),
     pytest.param("`interval_s: 5`", "refused, naming interval_s", id="an interval under a minute is refused ⚖"),
     pytest.param("`query: {a: 1}`", "refused, naming query", id="a query value is a string"),
-    pytest.param("probe named `go-docs`", "refused, naming go-docs", id="a name the gateway already reads is refused ⚖"),
+    pytest.param("probe named `go-docs` (a source the gateway already registers)", "refused, naming go-docs", id="a name the gateway already reads is refused ⚖"),
     pytest.param("top-level `surprise`", "refused, naming surprise", id="an unknown key of the file is refused"),
     pytest.param("`[]`", "refused, naming object", id="a file that is not an object is refused"),
 ]

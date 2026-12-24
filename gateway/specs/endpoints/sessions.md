@@ -1375,8 +1375,7 @@ flowchart LR
 pointing at THIS gateway with the session token as the credential — the launcher copies it
 verbatim and adds nothing LLM-shaped. Var names mirror what each harness consumes today
 (`agents/agent-session.sh`): `claude` reads `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN`
-(rendered there today) and `ANTHROPIC_MODEL` (the name the CLI needs; the gateway rewrites
-anyway). The openai-dialect vars are what the **pinned** CLI was observed to read — not the
+(rendered there today) and `ANTHROPIC_MODEL` (the name the CLI starts on). The openai-dialect vars are what the **pinned** CLI was observed to read — not the
 brief's names. They were probed in-cluster on 2026-10-17 in an `agent-base:2026.10.15-gd10904baa8fa`
 pod (goose 1.49.0, opencode 1.18.35), with a loopback listener standing in for this gateway and
 recording each request's path, `Authorization` and body `model`. A harness that ignores a var the
@@ -1395,7 +1394,7 @@ gateway hands it is a failed requirement, not a passed one:
 
 The model var carries the policy id with its rail prefix removed (`claude/sonnet` →
 `sonnet`, `opencode-go/deepseek-v4.1-flash` → `deepseek-v4.1-flash`; openrouter ids are bare) — the
-same strip `agents/agent-session.sh` performs today. `context_tokens` is the harness window the
+same strip `agents/agent-session.sh` performs today. ⚖ One exception: on the anthropic rail it carries the exact id of the version [GW-MODEL-VERSION](catalog-anthropic.md#gw-model-version) names (`claude/sonnet` → `claude-sonnet-5-6`), and the stripped alias only when it names none. `context_tokens` is the harness window the
 launcher hands the CLI: on the Go rail it is the Go catalog's `context` for the wire model (models.dev's
 `limit.context` under the console's overlay — [GW-CATALOG-GO](catalog.md#gw-catalog-go) ruling 5: the
 vendor's fact lives in the snapshot, and a policy `context_tokens` entry for an `opencode-go/*` model
@@ -1420,13 +1419,13 @@ to `session.token`); `http://agent-gateway.agent-egress.svc.cluster.local:8080` 
 
 #### The claude env
 
-A reviewer with `harness: claude`. Legend: `rail` = the body's rail, `(policy)` = the walk's first (anthropic); a reviewer's tier is heavy (anthropic heavy head `claude/sonnet`, opencode heavy `opencode-go/claude-haiku-5-5`).
+A reviewer with `harness: claude`; the store holds no benched set, so no family has a version. Legend: `rail` = the body's rail, `(policy)` = the walk's first (anthropic); a reviewer's tier is heavy (anthropic heavy head `claude/sonnet`, opencode heavy `opencode-go/claude-haiku-5-5`).
 
 | description | world | rail | var | value? |
 |---|---|---|---|---|
 | claude: the base url is this gateway's anthropic path | policy-default | (policy) | ANTHROPIC_BASE_URL | http://agent-gateway.agent-egress.svc.cluster.local:8080/anthropic |
 | claude: the auth token is the session token | policy-default | (policy) | ANTHROPIC_AUTH_TOKEN | the session token |
-| claude: the model name is the alias the CLI resolves | policy-default | (policy) | ANTHROPIC_MODEL | sonnet |
+| claude: with no version known, the model name is the alias the CLI resolves | policy-default | (policy) | ANTHROPIC_MODEL | sonnet |
 | claude on the Go rail: same three vars, Go's model name | policy-default | opencode | ANTHROPIC_MODEL | claude-haiku-5-5 |
 
 #### The opencode env
@@ -2247,7 +2246,7 @@ failed-over ride strikes each provider it tried, one per cell. ⚖ A 429 writes
 this task. ⚖ A consumer's non-`clean` outcome after a session's LAST relayed upstream answer was a 429
 is stored (`GET` shows it) and counts **no** strike: the gateway owns that transport fact first-hand,
 and the 429 already latched or cooled the cell — a capacity death is no verdict on the model, cell or
-harness. A judge's outcome (`wrong-verdict`) is on the verdict, not the ride, and still counts; a canary
+harness. ⚖ So too for a refused model version ([GW-MODEL-REFUSAL](catalog-anthropic.md#gw-model-refusal)): a consumer's non-`clean` outcome on a session whose dispatched version was answered 404, and which got no 2xx on its family, is stored and counts **no** strike. The version is held already, and a strike would fall on the whole family for the task. A judge's outcome (`wrong-verdict`) is on the verdict, not the ride, and still counts; a canary
 ride keeps its task strike by [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s ruling
 (2026-10-22: the 429 withholds the cell's verdict only). ⚖ A pod that hung up (`client-closed`) writes none either: why it hung up is the
 consumer's to say (unverified — no row). **A clean outcome refutes** the task's counted strikes on the same cell
@@ -2346,6 +2345,15 @@ task's counted strikes afterwards; `outcome?` = the class `GET /sessions/{id}` s
 | a 429 followed by a 2xx is no capacity death ⚖ | policy-default · upstream-429 | upstream-429, then upstream-ok on the same session, then the consumer reports unknown | {opencode, opencode-go/deepseek-v4.1-flash, opencode, unknown, model, outcome} | unknown | {class="unknown",source="outcome"} 1 |
 | a judge's wrong-verdict after a relayed 429 still strikes ⚖ | policy-default · upstream-429 | upstream-429, then the judge reports wrong-verdict | {opencode, opencode-go/deepseek-v4.1-flash, opencode, wrong-verdict, model, outcome} | wrong-verdict | {class="wrong-verdict",source="outcome"} 1 |
 | two reporters on one 429'd session: the consumer's unknown strikes nothing, the judge's wrong-verdict counts ⚖ | policy-default · upstream-429 | upstream-429, then the consumer reports unknown, then the judge reports wrong-verdict | {opencode, opencode-go/deepseek-v4.1-flash, opencode, wrong-verdict, model, outcome} | wrong-verdict | {class="wrong-verdict",source="outcome"} 1 · {class="unknown",source="outcome"} 0 |
+
+#### After a refused model version
+
+Legend: the session is a `reviewer`'s with harness `claude` on rail `anthropic`, model `claude/sonnet`, dispatched on `claude-sonnet-5-6` (the benched set holds sonnet 5.5 and 5.6); `sequence` as in [After a relayed 429](#after-a-relayed-429), each request as `<body model> → <status>`; `strikes?`, `outcome?`, `series?` as there.
+
+| description | world | sequence | strikes? | outcome? | series? |
+|---|---|---|---|---|---|
+| a ride that died on a refused version strikes nothing ⚖ | policy-default · upstream-404 | claude-sonnet-5-6 → 404, then the consumer reports harness-death | none | harness-death | {class="harness-death",source="outcome"} 0 |
+| a harness that went on with another version is judged as any ride ⚖ | policy-default · upstream-404 | claude-sonnet-5-6 → 404, claude-sonnet-5-5 → 200, then the consumer reports harness-death | {anthropic, claude/sonnet, claude, harness-death, model, outcome} | harness-death | {class="harness-death",source="outcome"} 1 |
 
 #### Refutation
 

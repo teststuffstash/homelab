@@ -2,12 +2,13 @@
 
     python -m scan_island.dispatch argv --stack <name> --repos "<repos>" --main-repo <repo> [--loop-ns <ns>]
         --unit "<clause|repo|item[|class[|parent]]>" [--work-branch <ref>]
-        [--goal <n>] [--bucket <n>] [--harvest store|inert] [--bump-class automerge|deps-review]
+        [--goal <n>] [--bucket <n>] [--harvest store|inert] [--bump-class automerge|deps-review] [--wip <n>]
     python -m scan_island.dispatch create --item "<item>" [--loop-ns <ns>] --manifest <file> [--main-repo <repo>]
     python -m scan_island.dispatch launch --repo <r> --task <key> --round <n> --work-branch <ref> --class <c>
 
 Exit 0 prints one JSON array of strings — the argv that follows the launcher's name. Exit 2 refuses the unit
-(one line on stderr, nothing on stdout, no read). `argv` reads the repo's worker pods and writes nothing.
+(one line on stderr, nothing on stdout, no read). `argv` reads the repo's worker pods and writes nothing — and reads none
+when the caller gives `--wip`, the limit it has counted (`scan_island.scan.launch` counts once for a whole pass).
 `create` reads the namespace's session pods, issues the gate's delete and create, and waits for the created pod to be Ready.
 `launch` makes no read: it prints `["--launch", "<launch line>"]` or refuses (exit 2).
 """
@@ -80,6 +81,8 @@ def check_flags(a: argparse.Namespace) -> str | None:
         return f"--bump-class {a.bump_class!r} is unknown"
     if (a.bucket or a.harvest) and not a.goal:
         return "--bucket or --harvest without --goal"
+    if a.wip and (not re.fullmatch(r"[0-9]+", a.wip) or int(a.wip) < 1):
+        return f"--wip {a.wip!r} is not a whole number of 1 or more"
     return None
 
 
@@ -259,6 +262,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--bucket")
     ap.add_argument("--harvest")
     ap.add_argument("--bump-class")
+    ap.add_argument("--wip")
     a = ap.parse_args(argv)
 
     tokens, why = parse_unit(a.unit)
@@ -279,12 +283,15 @@ def main(argv: list[str]) -> int:
         if value:
             tokens[key] = value
 
-    count = live_workers(repo)
-    if count is None:
-        print(f"{PROBE_FAILED}: {repo}", file=sys.stderr)
-        wip = 1
+    if a.wip:
+        wip = int(a.wip)
     else:
-        wip = min(count + 1, ceiling())
+        count = live_workers(repo)
+        if count is None:
+            print(f"{PROBE_FAILED}: {repo}", file=sys.stderr)
+            wip = 1
+        else:
+            wip = min(count + 1, ceiling())
 
     out = ["--stack", a.stack, "--repos", a.repos, "--main-repo", a.main_repo]
     if a.loop_ns:

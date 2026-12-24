@@ -1,0 +1,4 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"reviewer","task":"review-homelab-42","round":1,"bind":{"namespace":"platform-agents","serviceaccount":"agentstack-loop","pod":"reviewer-homelab-42-0a1b2c3d"}}
+ERR → gateway(sessions): defer — [gateway-http 409: {"error":{"code":"held","message":"the earlier session s1 of this (stack, task, round, attempt) is still being served: its pod platform-agents/<pod> is running"}}] retry_after=?s — FAIL CLOSED at http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions, not dispatching (rc 3 — the caller decides the next path).
+ERR REVIEW REFUSED: gateway held — this (pr, head) is under review (FU-092 key).
+RC 3

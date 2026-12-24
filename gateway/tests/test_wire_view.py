@@ -37,7 +37,8 @@ DOOR_ROWS = [
                  id="a source never read is not an empty answer"),
     pytest.param("go-models-dev at T0", "GET /wire/go-models-dev, no token", 200, "body = the stored bytes, `x-wire-class` = `public`",
                  id="the door asks for no credential ⚖"),
-    pytest.param("go-models-dev at T0", "GET /wire", 200, "exactly the schema's required keys", id="the view's shape is the schema's"),
+    pytest.param("go-models-dev at T0", "GET /wire", 200, ("the one top-level key `sources`; its entry exactly source, class, url, status, bytes, sha256, fetched_at, age_s, "
+                                         "complete, last_error, last_error_at"), id="the view's shape is the schema's"),
 ]
 
 

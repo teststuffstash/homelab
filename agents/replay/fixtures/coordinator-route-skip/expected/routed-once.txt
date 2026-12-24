@@ -1,0 +1,4 @@
+RESOLVE-MODEL --role coordinator --class dispatch --fallback opus
+OUT MODEL=sonnet
+ERR → coordinator model: role=coordinator class=dispatch → sonnet
+RC 0

@@ -29,7 +29,7 @@ def _shown(value, token: str):
 CLAUDE_ROWS = [
     pytest.param("policy-default", POLICY, "ANTHROPIC_BASE_URL", f"{SELF_URL}/anthropic", id="claude: the base url is this gateway's anthropic path"),
     pytest.param("policy-default", POLICY, "ANTHROPIC_AUTH_TOKEN", TOKEN, id="claude: the auth token is the session token"),
-    pytest.param("policy-default", POLICY, "ANTHROPIC_MODEL", "sonnet", id="claude: the model name is the alias the CLI resolves"),
+    pytest.param("policy-default", POLICY, "ANTHROPIC_MODEL", "sonnet", id="claude: with no version known, the model name is the alias the CLI resolves"),
     pytest.param("policy-default", "opencode", "ANTHROPIC_MODEL", "claude-haiku-5-5", id="claude on the Go rail: same three vars, Go's model name"),
 ]
 
