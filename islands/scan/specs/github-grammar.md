@@ -43,6 +43,7 @@ session's, the worker launcher's or a human's):
 | `agent/arbitrate` | the review reflex; the scan | added at the round cap; the scan adds it when an `unarmed-major` PR's rides are exhausted, and removes it when a ruling answers the arbitration ([SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr)) |
 | `goal/post-launch` | the scan | added when a Goal's assembly pull request has merged ([SCAN-CLAUSE-GOAL](scan-decision.md#scan-clause-goal)) |
 | `merge-conflict` | the updater | added on armed ∧ DIRTY, removed when no longer |
+| `ci-retry` | the updater | added, then removed, to re-fire the `labeled` event of a dead `startup_failure` run ([SCAN-UPDATER-DEADRUN](updater.md#scan-updater-deadrun)) |
 | `automerge` | the scan | removed from an un-armed `major` pull request (the stamp repair, [SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr)); never added |
 | `major/awaiting-human` | `major-handoff.sh` ONLY | added after the evidence check |
 

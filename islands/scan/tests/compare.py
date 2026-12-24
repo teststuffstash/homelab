@@ -83,6 +83,7 @@ class Spec:
     repo: Callable[[Family, Row], str]
     old: Callable[[Family, Row], list[str]]
     new: Callable[[Family, Row], list[str]]
+    env: dict[str, str] = field(default_factory=dict)  # set on the new component's run, over the row's own
 
     @property
     def family(self) -> Family:
@@ -109,6 +110,7 @@ SPECS = {
         lambda fam, row: "teststuffstash/testrepo",  # updater/bridge.sh:3
         old_updater,
         lambda fam, row: [sys.executable, "-m", "scan_island.updater", "teststuffstash/testrepo"],
+        {"UPDATER_DEADRUN": "0"},  # updater.md SCAN-UPDATER-DEADRUN: the old updater has no such leg
     ),
 }
 
@@ -393,8 +395,8 @@ def lift_row(spec: Spec, fam: Family, row: Row, tmp: Path) -> Lifted:
         if k == "STUB_GH_GRAPHQL":
             if v != "drained":
                 raise NotLiftable(f"{entry}: no counterpart in the fake gh")
-            for w in writes:  # gh porcelain writes are GraphQL mutations; REST writes keep serving
-                if w["method"] == "gh":
+            for w in writes:  # gh porcelain writes are GraphQL mutations; REST writes (and `gh run`) keep serving
+                if w["method"] == "gh" and w["path"].split()[0] != "run":
                     probe = re.sub(r"\{[a-z_]+\}", "1", w["path"]).split()
                     faults.append((w["op"], "fail", _failure(probe, {k: v}, entry)))
         elif k.startswith("STUB_GH_"):
@@ -554,7 +556,7 @@ def new_stream(spec: Spec, row: Row, subject: Sequence[str] | None = None) -> tu
         except (NotLiftable, ReplayRed) as e:
             return None, f"not liftable: {e}"
         try:
-            run = lifted.world.run(list(subject or spec.new(fam, row)), env=lifted.env)
+            run = lifted.world.run(list(subject or spec.new(fam, row)), env={**lifted.env, **spec.env})
         except UnrecordedCall as e:
             return None, f"unrecorded: {e}"
         calls = call_lines(run.argvs, tmp)
