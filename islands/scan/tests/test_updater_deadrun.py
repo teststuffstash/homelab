@@ -252,7 +252,7 @@ ARGS, ROWS = params(TABLES, Q)
 
 @rule("SCAN-UPDATER-DEADRUN")
 @pytest.mark.parametrize(ARGS, ROWS)
-def test_dead_run(world, labels, ci_runs, jobs, events, fault, env, expected_reads, expected_writes, expected_line):
+def test_dead_run(world, labels, ci_runs, jobs, events, fault, env, expected_reads, expected_writes, expected_line_contains):
     with allure.step(f"Given {world}: #101 labels {labels}; CI runs {ci_runs}; jobs {jobs}; events {events}; fault {fault}; env {env}"):
         b = row_board(world, labels, ci_runs, jobs, events, fault, env)
     r = go(b)
@@ -261,14 +261,13 @@ def test_dead_run(world, labels, ci_runs, jobs, events, fault, env, expected_rea
         assert reads_of(b, r) == want, r.calls
     with allure.step(f"And it writes {expected_writes}"):
         check_writes(b, expected_writes, events, r)
-    with allure.step(f"And it prints {expected_line}"):
+    with allure.step(f"And it prints {expected_line_contains}"):
         n = f"#{b.n('#101')}"
-        if expected_line == "none":
+        if expected_line_contains == "none":
             assert n not in r.stdout, r.stdout
         else:
-            [phrase] = ticks(expected_line)
-            # a trailing `…` takes the space before it: the row writes `HOLDING …`, the page's printed line `HOLDING, not re-run`
-            assert line_matches(re.sub(r" …$", "…", phrase).replace("#101", n), r.stdout), r.stdout
+            [phrase] = ticks(expected_line_contains)
+            assert line_matches(phrase.replace("#101", n), r.stdout), r.stdout
         assert "dead-run" not in r.stdout, r.stdout
         assert line_matches("no armed+BEHIND PR to update", r.stdout) and r.rc == 0, r.stdout + r.stderr
 
