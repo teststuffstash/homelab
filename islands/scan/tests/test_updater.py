@@ -123,7 +123,7 @@ class Board:
     dirty: str | None = None  # the PR a cell made armed ∧ DIRTY
     labelled: str | None = None  # the PR a cell gave `merge-conflict`
     faulted: list[tuple[str, str]] = field(default_factory=list)  # (fault target, the `#n` it must address)
-    env: dict[str, str] = field(default_factory=dict)
+    env: dict[str, str] = field(default_factory=lambda: {"UPDATER_DEADRUN": "0"})  # the World paragraph: the dead-run leg is off
     holder: str | None = None  # the pull request an `in flight` cell added (the lane hold's asked entry)
     now: int | None = None  # the pass's clock (`--now`), set by an `in flight` cell
 

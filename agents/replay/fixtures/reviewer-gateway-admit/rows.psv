@@ -16,4 +16,5 @@ codex-unusable           |       |       | AGENT_GATEWAY=sessions               
 dispatch-oracle          |       |       | AGENT_GATEWAY=sessions | dispatch-oracle |
 dispatch-circles        |       |       | AGENT_GATEWAY=sessions | dispatch-circles |
 dispatch-sleep          |       |       | AGENT_GATEWAY=sessions | dispatch-sleep |
+dispatch-idp              |       |       | AGENT_GATEWAY=sessions | dispatch-idp |
 held                     |       |       | AGENT_GATEWAY=sessions                | held                   |

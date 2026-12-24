@@ -1,0 +1,12 @@
+# reviewer-own-verdict/verdict-on-older-commit-changed-patch-dispatches (2026-12-24, #2182) — the approval stays on the older commit and the patch differs at the newest ⇒ dispatches as before.
+name: reviewer-own-verdict-verdict-on-older-commit-changed-patch-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh
+  - file:../rebased-same-patch-body-edited-dispatches/handed.sh

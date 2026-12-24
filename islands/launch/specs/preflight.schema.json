@@ -18,7 +18,6 @@
         "launch": {"description": "the repo and the dispatch params of LAUNCH-DISPATCH-ARGV"},
         "preflight_on": {"type": "boolean", "description": "false for AGENT_PREFLIGHT=0"},
         "wip_limit": {"type": ["string", "null"], "description": "AGENT_WIP_LIMIT; null = unset"},
-        "child_cap": {"type": "string", "description": "a child's cap, decimal USD"},
         "reads": {"description": "one read of the issue, the pod list and the open-PR list, each made at most once; the goal step's reads"},
         "writes": {"description": "the goal step's refusal comment"}
       }

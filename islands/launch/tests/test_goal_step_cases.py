@@ -1,4 +1,4 @@
-"""The 13 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "The goal step of a pre-flight".
+"""The 15 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "The goal step of a pre-flight".
 
 id = the row's description cell; every read the row states is answered, and a read it does not
 state (or a stated read left out) fails the case.
@@ -27,7 +27,7 @@ CASES = {r.id: r for r in ROWS}
 CASE_IDS = [r.id for r in ROWS]
 OWNER = "teststuffstash"
 REPO = f"{OWNER}/homelab"
-CAP = Decimal("2")
+BODY = "x" * 2000  # the legend's item: reserved $2, unless the item states its own size
 
 # Stated here from the ⚖ paragraph "The refusal the gate states", never built by the component.
 MARKER = "<!-- agent-budget-refusal -->"
@@ -107,7 +107,7 @@ def test_the_goal_step_of_a_preflight(case_id: str) -> None:
             raise RuntimeError("the read fails")
         return None if a == "no parent" else a
 
-    subs = [] if row["sub_issue_reads"] == "not made" else reads_of(row["sub_issue_reads"])
+    subs = [] if row["sub_issue_reads"] == "not made" else reads_of(row["sub_issue_reads"], BODY)
     sub_answers = dict(subs)
     sub_calls: list[str] = []
 
@@ -144,7 +144,7 @@ def test_the_goal_step_of_a_preflight(case_id: str) -> None:
     patched: list[tuple[int, str]] = []
     with allure.step(f"when the goal step runs for {REPO}#509"):
         ans = goal_step(
-            REPO, 509, CAP,
+            REPO, 509,
             Reads(read_parent, read_sub, read_ledger, list_comments),
             Writes(created.append, lambda i, b: patched.append((i, b))),
             parse_in_place,

@@ -1,0 +1,75 @@
+[
+ {
+  "number": 5167,
+  "createdAt": "2026-12-23T22:00:00Z",
+  "isDraft": false,
+  "mergeStateStatus": "CLEAN",
+  "reviewDecision": "CHANGES_REQUESTED",
+  "autoMergeRequest": {
+   "enabledAt": "2026-12-23T22:00:00Z"
+  },
+  "statusCheckRollup": [
+   {
+    "name": "ci",
+    "conclusion": "SUCCESS"
+   }
+  ],
+  "reviews": [
+   {
+    "author": {
+     "login": "homelab-reviewer"
+    },
+    "state": "CHANGES_REQUESTED",
+    "submittedAt": "2026-12-23T23:54:56Z",
+    "commit": {
+     "oid": "ac04e01e00000000000000000000000000000000"
+    }
+   }
+  ],
+  "commits": [
+   {
+    "oid": "ac04e01e00000000000000000000000000000000",
+    "messageHeadline": "re-run CI: empty commit",
+    "committedDate": "2026-12-24T03:29:59Z"
+   }
+  ],
+  "labels": [],
+  "author": {
+   "login": "app/homelab-agents"
+  },
+  "headRefName": "fix/pr-5167",
+  "baseRefName": "master",
+  "body": ""
+ },
+ {
+  "number": 5300,
+  "createdAt": "2026-12-24T05:00:00Z",
+  "isDraft": false,
+  "mergeStateStatus": "CLEAN",
+  "reviewDecision": "REVIEW_REQUIRED",
+  "autoMergeRequest": {
+   "enabledAt": "2026-12-24T05:00:00Z"
+  },
+  "statusCheckRollup": [
+   {
+    "name": "ci",
+    "conclusion": "SUCCESS"
+   }
+  ],
+  "reviews": [],
+  "commits": [
+   {
+    "oid": "5300aaaa00000000000000000000000000000000",
+    "messageHeadline": "fix: first cut",
+    "committedDate": "2026-12-24T04:55:00Z"
+   }
+  ],
+  "labels": [],
+  "author": {
+   "login": "app/homelab-agents"
+  },
+  "headRefName": "fix/pr-5300",
+  "baseRefName": "master",
+  "body": ""
+ }
+]

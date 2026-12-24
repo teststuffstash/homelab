@@ -1,4 +1,4 @@
-"""Keep one merge-ready PR per lane current (legs 1 and 2 of the updater; ADR-111, ADR-125).
+"""Keep one merge-ready PR per lane current: the updater pass (ADR-111, ADR-125).
 
 Leg 1 (the main pick) updates the oldest merge-ready, armed, BEHIND PR of each (repo, base) lane, unless the lane
 holds a current, approved PR whose `ci` run is in flight (the lane hold, homelab#5090),
@@ -6,7 +6,9 @@ hopping to the lane's next member when an update fails (homelab#2203); it also a
 not merge-ready when its red is its base's (the inherited red, homelab#2588). Leg 2 (unstrand) updates an
 armed, BEHIND, CHANGES_REQUESTED PR only when content landed after the reviewer's verdict.
 Leg 1b (the Renovate hand-back sweep) runs over the PRs outside legs 1 and 2; leg 3 labels armed ∧ DIRTY PRs
-`merge-conflict` over REST. Renovate authorship and currency live in `renovate.py`.
+`merge-conflict` over REST. Leg 4, last, starts again a workflow run that died at an armed PR's head
+(`updater_deadrun.py`); it is not asked about a PR this pass updated or handed back. Renovate authorship and currency
+live in `renovate.py`.
 
 Every read is strict (goal #3490 pin 5, updater.schema.json): a snapshot entry lacking a field `pr` requires
 holds the WHOLE pass (exit 4, nothing written); a probe answer lacking one holds that PR.
@@ -17,7 +19,7 @@ import json
 import os
 import sys
 
-from . import gh, renovate
+from . import gh, renovate, updater_deadrun
 from .renovate import COMMIT_PROBE, COMMIT_REVIEW_PROBE
 from .strict import Nullable, lacking
 
@@ -96,7 +98,7 @@ def _newest_content(commits: list) -> str:
     return max((c["committedDate"] for c in commits if not c["merge"]), default="")
 
 
-def _merge_ready(slug: str, pr: dict, bot: str, ready_only: bool) -> bool | None:
+def _merge_ready(slug: str, pr: dict, bot: str, ready_only: bool, moved: set[int]) -> bool | None:
     """True when merge-ready, False when the admission gives the PR up, None when its commit probe holds it."""
     n = pr["number"]
     decision = pr["reviewDecision"]
@@ -110,6 +112,7 @@ def _merge_ready(slug: str, pr: dict, bot: str, ready_only: bool) -> bool | None
         if renovate.untouched(cj) and not renovate.green(cj):
             if renovate.merged_into(cj):
                 renovate.handback(slug, n, f"updater[{slug}]:")
+                moved.add(n)
             else:
                 print(f"updater[{slug}]: #{n} Renovate-authored, untouched and not green — Renovate's to rebase (rebaseWhen behind-base-branch, ADR-153); skipping")
             return False
@@ -233,14 +236,14 @@ def lane_holder(slug: str, prs: list[dict], base: str, bot: str, now: dt.datetim
     return False
 
 
-def leg1(slug: str, prs: list[dict], bot: str, ready_only: bool, hold: tuple[dt.datetime, int] | None = None) -> None:
+def leg1(slug: str, prs: list[dict], bot: str, ready_only: bool, moved: set[int], hold: tuple[dt.datetime, int] | None = None) -> None:
     held: set[str] = set()
     if hold is not None and ready_only:  # the hold is asked once per lane that has an armed ∧ BEHIND, not CHANGES_REQUESTED entry
         for lane in sorted({pr["baseRefName"] for pr in prs if _behind(pr) and pr["reviewDecision"] != "CHANGES_REQUESTED"}):
             if lane_holder(slug, prs, lane, bot, *hold):
                 held.add(lane)
     prs = [pr for pr in prs if pr["baseRefName"] not in held]
-    verdicts = {pr["number"]: _merge_ready(slug, pr, bot, ready_only) for pr in sorted(prs, key=lambda p: p["createdAt"]) if leg1_cand(pr)}
+    verdicts = {pr["number"]: _merge_ready(slug, pr, bot, ready_only, moved) for pr in sorted(prs, key=lambda p: p["createdAt"]) if leg1_cand(pr)}
     ready = [pr for pr in prs if verdicts.get(pr["number"])]
     bases: dict[str, dict | None] = {}
     # the inherited-red leg is asked where the admission gives a PR up (never where its commit probe holds it)
@@ -264,12 +267,13 @@ def leg1(slug: str, prs: list[dict], bot: str, ready_only: bool, hold: tuple[dt.
             else:
                 print(f"updater[{slug}]: updating #{n} (lane hop — the lane's older member did not clear)")
             if _update(slug, n, pr["headRefOid"]):
+                moved.add(n)
                 break  # one update LANDS per lane per pass
             print(f"updater[{slug}]: update of #{n} failed (422) — skipping; next pass retries")
             first = False
 
 
-def sweep(slug: str, prs: list[dict]) -> None:
+def sweep(slug: str, prs: list[dict], moved: set[int]) -> None:
     """Leg 1b: hand back an armed, unbreakered Renovate PR outside legs 1 and 2 (a concluded red, or CHANGES_REQUESTED) the updater merged into."""
     for pr in prs:
         if pr["autoMergeRequest"] is None or leg1_cand(pr) or leg2_domain(pr) or breakered(pr) or not renovate.author(pr):
@@ -283,6 +287,7 @@ def sweep(slug: str, prs: list[dict]) -> None:
             continue
         if renovate.red(sj) or pr["reviewDecision"] == "CHANGES_REQUESTED":
             renovate.handback(slug, n, f"handback[{slug}]:")
+            moved.add(n)
 
 
 def _verdict_ok(probe: dict | None) -> str:
@@ -294,7 +299,7 @@ def _verdict_ok(probe: dict | None) -> str:
     return "yes" if commits and verdicts and max(commits) > max(verdicts) else "no"
 
 
-def leg2(slug: str, prs: list[dict]) -> None:
+def leg2(slug: str, prs: list[dict], moved: set[int]) -> None:
     for pr in prs:
         if not leg2_domain(pr) or breakered(pr):
             continue
@@ -304,13 +309,16 @@ def leg2(slug: str, prs: list[dict]) -> None:
         if pj is not None and renovate.author(pr) and renovate.untouched(pj):
             if renovate.merged_into(pj):
                 renovate.handback(slug, n, "unstrand:")
+                moved.add(n)
             else:
                 print(f"unstrand: #{n} Renovate-authored and untouched — Renovate rebases it itself (rebaseWhen behind-base-branch, ADR-153); skipping")
             continue
         verdict = _verdict_ok(pj)
         if verdict == "yes":
             print(f"unstrand: updating CR-and-behind PR #{n} (new content since verdict)")
-            if not _update(slug, n, pr["headRefOid"]):
+            if _update(slug, n, pr["headRefOid"]):
+                moved.add(n)
+            else:
                 print(f"unstrand: update of #{n} failed (422) — skipping; next pass retries")
         elif verdict == "no":
             print(f"unstrand: #{n} CR-and-behind but NO new content since the verdict — nothing to re-review, not updating (2026-08-17 narrowing)")
@@ -367,10 +375,12 @@ def main(slug: str, now: int | None = None) -> int:
     if missing:
         return _unreadable(slug, missing)
     hold = (clock, int(os.environ.get("UPDATER_LANE_HOLD_MAX_S", "2700"))) if os.environ.get("UPDATER_LANE_HOLD", "1") != "0" else None
-    leg1(slug, prs, bot, ready_only, hold)
-    sweep(slug, prs)
-    leg2(slug, prs)
+    moved: set[int] = set()  # the PRs this pass updated or handed back
+    leg1(slug, prs, bot, ready_only, moved, hold)
+    sweep(slug, prs, moved)
+    leg2(slug, prs, moved)
     leg3(slug, prs)
+    updater_deadrun.leg(slug, prs, moved, clock)
     return 0
 
 
