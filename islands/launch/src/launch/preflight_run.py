@@ -21,7 +21,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -40,6 +40,9 @@ TIMEOUT = 10  # of each `kubectl` call and each write; a `gh` read's is `gh_read
 COMMENT_PAGE = 100
 OPTIONS = ("--out", "--parser")
 
+Get = Callable[[str], tuple[int, str]]
+GetLinked = Callable[[str], tuple[int, str, str | None]]
+
 _ISSUE_CALL = re.compile(r"GET /repos/[^?]+/issues/[0-9]+")
 
 
@@ -56,9 +59,9 @@ def _pods(namespace: str) -> Any:
         raise ReadFailed("kubectl gave no pod list") from exc
 
 
-def _reader(namespace: str):
+def _reader(namespace: str, gh: Get):
     """The `read(call)` of the pre-flight: the pod list, the issue and the open-PR list."""
-    get = json_reader()
+    get = json_reader(gh)
 
     def read(call: str) -> Any:
         if call == pods_call(namespace):
@@ -73,11 +76,14 @@ def _reader(namespace: str):
     return read
 
 
-def _sub_issues(call: str) -> tuple[Any, str | None]:
-    status, body, link = gh_get_linked(call)
-    if status != 200:
-        raise ReadFailed(f"{call} answered {status}")
-    return json.loads(body), link
+def _sub_issues(gh_linked: GetLinked):
+    def read(call: str) -> tuple[Any, str | None]:
+        status, body, link = gh_linked(call)
+        if status != 200:
+            raise ReadFailed(f"{call} answered {status}")
+        return json.loads(body), link
+
+    return read
 
 
 def _comments_path(goal: str) -> str:
@@ -85,9 +91,9 @@ def _comments_path(goal: str) -> str:
     return f"/repos/{repo}/issues/{number}/comments"
 
 
-def _list_comments(goal: str) -> list[tuple[int, str]]:
+def _list_comments(goal: str, gh: Get) -> list[tuple[int, str]]:
     """Every page of the goal's comment list as `(id, text)`; raises for a list that cannot be read."""
-    get = json_reader()
+    get = json_reader(gh)
     first = f"GET {_comments_path(goal)}?per_page={COMMENT_PAGE}"
     out: list[tuple[int, str]] = []
     page = 1
@@ -122,7 +128,10 @@ def _patch(goal: str, comment_id: int, body: str) -> None:
     _write("PATCH", f"/repos/{repo}/issues/comments/{comment_id}", body)
 
 
-def run_preflight(argv: list[str], parser: str, env: Mapping[str, str]) -> PreflightAnswer:
+def run_preflight(argv: list[str], parser: str, env: Mapping[str, str], gh: Get = gh_get,
+                  gh_linked: GetLinked = gh_get_linked) -> PreflightAnswer:
+    """One dispatch's pre-flight; `gh` and `gh_linked` send its GitHub reads (a caller that reads on after it
+    passes its own, so that no call is made twice)."""
     now = datetime.now(UTC)
     launch = parse_launch(argv)
     if isinstance(launch, ArgvRefusal):
@@ -132,8 +141,8 @@ def run_preflight(argv: list[str], parser: str, env: Mapping[str, str]) -> Prefl
         Launch(f"{OWNER}/{launch.repo}", launch.params),
         now,
         Env(namespace, env.get("AGENT_WIP_LIMIT"), env.get("AGENT_PREFLIGHT") != "0"),
-        _reader(namespace),
-        Reads(parent_read(gh_get), _sub_issues, read_ledger, _list_comments),
+        _reader(namespace, gh),
+        Reads(parent_read(gh), _sub_issues(gh_linked), read_ledger, lambda goal: _list_comments(goal, gh)),
         Writes(_create, _patch),
         parser,
     )
@@ -151,13 +160,14 @@ def records(answer: PreflightAnswer) -> bytes:
                     for name, value in out)
 
 
-def split_args(args: list[str]) -> tuple[dict[str, str], list[str]] | None:
+def split_args(args: list[str], options: tuple[str, ...] = OPTIONS) -> tuple[dict[str, str], list[str]] | None:
+    """(the options before `--`, the argv after it), when each of `options` is given once and no other."""
     if "--" not in args:
         return None
     cut = args.index("--")
     head, argv = args[:cut], args[cut + 1:]
     opts = dict(zip(head[0::2], head[1::2], strict=False))
-    if len(head) != 2 * len(OPTIONS) or set(opts) != set(OPTIONS):
+    if len(head) != 2 * len(options) or set(opts) != set(options):
         return None
     return opts, argv
 
