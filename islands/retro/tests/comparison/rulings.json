@@ -240,6 +240,22 @@
     "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
   },
   {
+    "requirement": "RETRO-COLLECT-RUN",
+    "case": "⚖ a held state without a `collected_until` is never a first run",
+    "old": "exit 0; stdout activity collection persisted through 2026-12-24T08:00:00Z; since 2026-12-17T08:00:00Z; collected_until 2026-12-24T08:00:00Z; events none; error False",
+    "new": "exit 1; stdout —; since —; collected_until —; events —; error True",
+    "ruling": "old",
+    "why": "The page says a held state that is not an object with a `collected_until` refuses the run (specs/collect.md RETRO-COLLECT-RUN). The old member takes it as a run of the seven days before `--now` (agents/retro_activity.py, `since = args.since or state.get('collected_until') or …`) and writes over the held state."
+  },
+  {
+    "requirement": "RETRO-COLLECT-RUN",
+    "case": "⚖ a checkpoint without a `covered_at` refuses the run",
+    "old": "exit 0; stdout activity collection persisted through 2026-12-24T08:00:00Z; since 2026-12-24T07:30:00Z; collected_until 2026-12-24T08:00:00Z; events new; error False",
+    "new": "exit 1; stdout —; since —; collected_until —; events —; error True",
+    "ruling": "old",
+    "why": "The page says a checkpoint that is not an object with an `until` and a `covered_at` refuses the run (specs/collect.md RETRO-COLLECT-RUN). The old member leaves such a checkpoint out of the floor (agents/retro_pipeline.py `collect`), so the prune forgets events the series behind it has not published."
+  },
+  {
     "requirement": "RETRO-PUBLISH-CHECKPOINT",
     "case": "⚖ a week is covered up to the pass its bundle was made from",
     "old": "2026-09-28T05:00:00Z",

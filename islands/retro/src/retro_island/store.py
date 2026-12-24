@@ -1,5 +1,5 @@
-"""RETRO-STORE-READ (specs/pipeline.md): the series' store — `get(key, default)` and `put(key, value)` and `publications(series)` over the
-bucket (`BucketStore`) and over a directory (`DirStore`).
+"""RETRO-STORE-READ (specs/pipeline.md): the series' store — `get(key, default)`, `put(key, value)`, `publications(series)` and
+`checkpoints()` over the bucket (`BucketStore`) and over a directory (`DirStore`).
 
 A key nobody wrote reads as the default (a first run); any other failure raises `StoreError`, so a fault never
 resets a checkpoint. The bucket store makes one `s5cmd` run per call through the `run` it is given
@@ -72,7 +72,15 @@ class BucketStore:
 
     def publications(self, series: str) -> list[str]:
         """The keys `<series>/runs/<until>/publication.json` the bucket holds, in ascending order."""
-        pattern = f"{self.prefix}{series}/runs/*/publication.json"
+        runs = f"{series}/runs/"
+        return sorted(runs + name for name in self._list(f"{self.prefix}{runs}*/publication.json"))
+
+    def checkpoints(self) -> list[str]:
+        """The keys `<series>/checkpoint.json` the bucket holds, in ascending order."""
+        return sorted(self._list(f"{self.prefix}*/checkpoint.json"))
+
+    def _list(self, pattern: str) -> list[str]:
+        """The last word of each line of one `ls`: the object's key after the pattern's wildcard-free prefix."""
         answer = self.run(["ls", pattern], "reader")
         if answer is None:
             raise StoreError(f"list of {pattern} gave no answer")
@@ -81,8 +89,7 @@ class BucketStore:
             if "no object found" in (err or ""):
                 return []
             raise StoreError(f"list of {pattern} failed ({code}): {err}")
-        runs = f"{series}/runs/"
-        return sorted(runs + line.split()[-1] for line in (out or "").splitlines() if line.strip())
+        return [line.split()[-1] for line in (out or "").splitlines() if line.strip()]
 
     def put(self, key: str, value) -> None:
         obj = self.prefix + key
@@ -116,11 +123,17 @@ class DirStore:
 
     def publications(self, series: str) -> list[str]:
         """The keys `<series>/runs/<until>/publication.json` the directory holds, in ascending order."""
+        return self._list(self.root / series / "runs", "*/publication.json")
+
+    def checkpoints(self) -> list[str]:
+        """The keys `<series>/checkpoint.json` the directory holds, in ascending order."""
+        return self._list(self.root, "*/checkpoint.json")
+
+    def _list(self, under: Path, pattern: str) -> list[str]:
         try:
-            found = (self.root / series / "runs").glob("*/publication.json")
-            return sorted(p.relative_to(self.root).as_posix() for p in found if p.is_file())
+            return sorted(p.relative_to(self.root).as_posix() for p in under.glob(pattern) if p.is_file())
         except OSError as e:
-            raise StoreError(f"list of {self.root / series} failed: {e}") from e
+            raise StoreError(f"list of {under} failed: {e}") from e
 
     def put(self, key: str, value) -> None:
         p = self.root / key

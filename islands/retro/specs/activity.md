@@ -42,7 +42,7 @@ flowchart LR
 
 ## RETRO-ACTIVITY-COLLECT
 
-A collection pass brings the shared activity state (`_retro/activity.json`) up to a time `until`: for every repo in scope it reads from GitHub what changed and what is open, and answers the state with the item records and the events those answers give. A pass is given the state held (or none), the repos in scope and their `scope_source`, the times `since` and `until`, its own time `now`, one way to ask GitHub — a request, a path and a query, gets a status and a body, or no answer — and one way to wait a number of seconds. It reads and writes no store. Which repos are in scope (the live AgentStack claims' repos over the committed `agents/stacks.json` mirror, `scope_source` saying which) is decided by the run that starts the pass (unverified — expected to hold; no row: that run is not built).
+A collection pass brings the shared activity state (`_retro/activity.json`) up to a time `until`: for every repo in scope it reads from GitHub what changed and what is open, and answers the state with the item records and the events those answers give. A pass is given the state held (or none), the repos in scope and their `scope_source`, the times `since` and `until`, its own time `now`, one way to ask GitHub — a request, a path and a query, gets a status and a body, or no answer — and one way to wait a number of seconds. It reads and writes no store. Which repos are in scope, and what `scope_source` says of them, is decided by the run that starts the pass ([RETRO-COLLECT-RUN](collect.md#retro-collect-run)).
 
 **The reads.** Every read is a `GET`. `<repo>` is `<owner>/<name>`.
 
