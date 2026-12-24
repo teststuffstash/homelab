@@ -29,9 +29,9 @@ SCRUB = ("AGENT_PUSHGATEWAY_URL", "RETRO_ISLAND_FALLBACK", "RETRO_ISLAND_PUSHGAT
          "PYTHONPATH", "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")
 
 
-def rows(heading: str) -> list[dict[str, str]]:
+def rows(heading: str, page: Path = PAGE) -> list[dict[str, str]]:
     """The rows of the first table after the `#### heading` line: header → cell, backticks removed; `id` = the description without ⚖."""
-    lines = PAGE.read_text(encoding="utf-8").splitlines()
+    lines = page.read_text(encoding="utf-8").splitlines()
     start = next(i for i, ln in enumerate(lines) if ln.strip() == f"#### {heading}")
     table: list[list[str]] = []
     for ln in lines[start + 1:]:
