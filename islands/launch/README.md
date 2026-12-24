@@ -153,13 +153,22 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   between the old launcher's `REPLAY:fu042-guard-a` and `REPLAY:fu042-wip-cap` clauses and `duplicate.py` and `wip_cap.py`,
   every difference ruled in `tests/compare/fu042-guard-a.rulings.tsv` and `tests/compare/fu042-wip-cap.rulings.tsv` (the
   old launcher's `--jq` tail of the `gh pr list` call, which the adapter does not make, and the pod read's `project`
-  label, the fixture's `PROJECT` against the namespace);
-  no other family runs than those the Status cells of [specs/outcome.md](specs/outcome.md) and [specs/budget.md](specs/budget.md) name (`strike-quota-classifier`, `gateway-outcome` — compared in `tests/outcome_report/` with every difference ruled in `tests/compare/gateway-outcome.rulings.tsv` — and the families of #5128 and #5129 as they land), nothing is published, and nothing renders into these pages
+  label, the fixture's `PROJECT` against the namespace), and the 18 fixtures of `context-prefetch` and
+  `context-prefetch-nolabels` (the first holds `ci-red`, `ci-red-unreadable`, `fix-round`,
+  `fix-round-arbitration-newer-on-issue`, `-arbitration-newer-on-pr`, `-unreadable`, `-with-arbitration`,
+  `untrusted-comments` and the eight `fix-round-cm-*`) as a comparison between the old launcher's
+  `REPLAY:context-prefetch` clause and `read_bundle` of `bundle.py` with `bundle_run.py`, each file of the bundle
+  compared line by line and every difference ruled in the fixture's `tests/compare/<fixture>.rulings.tsv` (the adapter
+  makes the commits read as the fixture's compare call and the run-list read as a `gh run list`, so the comparison does
+  not show which calls the island makes for those; no fixture has a run list that answers, so none reaches a
+  `ci-failure.md`);
+  no other family runs than those the Status cells of [specs/outcome.md](specs/outcome.md), [specs/budget.md](specs/budget.md),
+  [specs/pod.md](specs/pod.md), [specs/pod-place.md](specs/pod-place.md), [specs/pod-setup.md](specs/pod-setup.md),
+  [specs/bundle-run.md](specs/bundle-run.md) and [specs/pod-manifest.md](specs/pod-manifest.md) name (`strike-quota-classifier`, `gateway-outcome` — compared in `tests/outcome_report/` with every difference ruled in `tests/compare/gateway-outcome.rulings.tsv` — and the families of #5128 and #5129 as they land), nothing is published, and nothing renders into these pages
   ([specs/README.md](specs/README.md) §Rule 5).
 - Exit codes mix two defer conventions (exit 0 and exit 1) —
   [LAUNCH-DISPATCH-EXIT](specs/dispatch.md#launch-dispatch-exit).
-- Unspecced clauses (fixtures exist, no page): ride size, nix/python/npm env, hostAliases,
-  argv-payload ceiling, transcript mirror probe, post-merge-push, the retro-ride env
+- Unspecced clauses (fixtures exist, no page): transcript mirror probe, post-merge-push, the retro-ride env
   (`retro-gh-token-env`, `retro-pg-env` — the retro island's lane through this launcher).
 - The specs cite old-launcher lines as `agent-session.sh:<n>` against the spike's base (4 016
   lines); master has moved — the `REPLAY:` sentinels are the stable anchor.
