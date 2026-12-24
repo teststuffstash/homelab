@@ -5,3 +5,7 @@ NS="homelab"
 SECRET="homelab-openrouter"
 GOOSE_PROXY_ENV=""
 GW_SESSIONS=1
+# the world: what the launcher's one GET <broker>/healthz probe answers (#5040). No case reaches
+# the network — the stub answers, and logs each call so a case can say "no probe was sent".
+PROBE_LOG="$(mktemp)"
+curl() { echo "$*" >> "$PROBE_LOG"; return 7; }
