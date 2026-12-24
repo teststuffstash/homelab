@@ -238,5 +238,13 @@
     "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"held\": [[\"2026-08-30T19:51:53Z\", \"2026-12-24T00:00:00Z\", {\"conclusion\": \"success\", \"name\": \"ci\", \"sha\": \"495b80a21540ec3d498be8b95f8267c875f2bfab\"}]], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
     "ruling": "spec",
     "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
+  },
+  {
+    "requirement": "RETRO-PUBLISH-CHECKPOINT",
+    "case": "⚖ a week is covered up to the pass its bundle was made from",
+    "old": "2026-09-28T05:00:00Z",
+    "new": "2026-09-28T04:30:00Z",
+    "ruling": "old",
+    "why": "The page says the checkpoint's `covered_at` is the bundle's own `covered_at` (specs/pipeline.md RETRO-PUBLISH-CHECKPOINT). The old member writes the bundle's `prepared_at` whatever the bundle holds (agents/retro_pipeline.py publish), so an event a collection pass observed after the bundle's state was read counts as published and the next prune forgets it."
   }
 ]
