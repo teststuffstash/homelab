@@ -22,9 +22,9 @@ number the next run). [UC-1](use-cases/uc-1-weekly-series.md) steps ④–⑤.
 | Requirement | Governs (schema) | Status |
 |---|---|---|
 | [RETRO-HARVEST-NAME](#retro-harvest-name) | `$defs.report_path`, `$defs.served` | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-harvest`) |
-| [RETRO-HARVEST-PARTIAL](#retro-harvest-partial) | `$defs.pr.body` | 🚧 WIP → #5020 — no evidence pipeline yet (fixture: `retro-harvest` rows `one-cell-dead`, `cell-errored`) |
-| [RETRO-HARVEST-PR](#retro-harvest-pr) | `$defs.branch`, `$defs.pr` | 🚧 WIP → #5020 — no evidence pipeline yet (fixture: `retro-harvest-push`); the template now says what the PRs do — C9 arms it and it merges on the bot review (2026-10-15 ruling; #3153, #3201) |
-| [RETRO-BELT](#retro-belt) | `$defs.belt_push`, `$defs.alert` | 🚧 WIP → #5020 — no evidence pipeline yet (fixture: `retro-push-belt`; the alert: `retro-report.promtool-test`) |
+| [RETRO-HARVEST-PARTIAL](#retro-harvest-partial) | `$defs.pr.body` | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-harvest` rows `one-cell-dead`, `cell-errored`) |
+| [RETRO-HARVEST-PR](#retro-harvest-pr) | `$defs.branch`, `$defs.pr` | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-harvest-push`); the template now says what the PRs do — C9 arms it and it merges on the bot review (2026-10-15 ruling; #3153, #3201) |
+| [RETRO-BELT](#retro-belt) | `$defs.belt_push`, `$defs.alert`, `$defs.pr.body` | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-push-belt`; the alert: `retro-report.promtool-test`) |
 
 ## Flow overview
 
@@ -84,7 +84,7 @@ there is no leg B to collide with).
 
 ⚖ **World:** none — every input is a cell of the row, and a log is the lines the legend gives (the
 option not taken: recorded ride logs. The one recorded log, [`ride-logs`](worlds/README.md), holds none
-of the launcher's lines, and the dispatch fact is one of them). Each gateway line of the legend matches
+of the launcher's lines, and the dispatch fact is one of them). Each gateway `dispatch` line of the legend matches
 `$defs.dispatch_line` of [`cell.schema.json`](cell.schema.json), the contract of the line. The old
 member's states are the comparison: the replay family `retro-harvest` and its committed logs.
 
@@ -166,7 +166,9 @@ Legend: every row stages once with harness A `claude`, a bundle whose `prepared_
 - `dead <m>` = the head for `<m>` alone;
 - `no file` = the log was never written.
 
-A leg with a head for `<m>` has the served value `<h>:<m>` and the slug that is the last path segment of `<m>`, with `<h>-` before it when both legs' slugs are equal; a leg with no file has `<h>:unserved` ([RETRO-HARVEST-NAME](#retro-harvest-name) rules both). `reports?` = the number of reports staged. `staged?` = the slug of each staged file, in leg order: the file is `2026-12-21-platform-r17-<slug>.md` and holds the twenty lines `x`; `—` = no file is staged. `pr_body_names?` = the served value of the dead cell: the note holds `⚠ **PARTIAL RUN — no report from: <that value>.**` and the words `one cell's view, not the cross-checked pair`; `—` = no note is made. `harvest?` = `goes on` or `fails`.
+A line `x` is a content line: it is neither blank nor starts with `#`.
+
+A leg with a head for `<m>` has the served value `<h>:<m>` and the slug that is the last path segment of `<m>`, with `<h>-` before it when both legs' slugs are equal; a leg with no file has `<h>:unserved` and the slug `unserved` ([RETRO-HARVEST-NAME](#retro-harvest-name) rules both). `reports?` = the number of reports staged. `staged?` = the slug of each staged file, in leg order: the file is `2026-12-21-platform-r17-<slug>.md` and holds the twenty lines `x`; `—` = no file is staged. `pr_body_names?` = the served value of the dead cell: the note holds `⚠ **PARTIAL RUN — no report from: <that value>.**` and the words `one cell's view, not the cross-checked pair`; `—` = no note is made. `harvest?` = `goes on` or `fails`.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -178,20 +180,49 @@ A leg with a head for `<m>` has the served value `<h>:<m>` and the slug that is 
 
 A retry reuses an OPEN report PR on the branch (re-applying the harvested files on top of its head
 and pushing them to its branch); with no open one, a MERGED one is reused, with nothing pushed, only
-when its reports already equal master's; otherwise a new branch is pushed and a PR opened (`retros: <series> <run> (<N> report(s), scheduled
+when its reports already equal the base's; otherwise a new branch is pushed and a PR opened (`retros: <series> <run> (<N> report(s), scheduled
 retro)`). The PR body states the ruling it merges under: the bot review merges it and the operator
 reads it after merge (operator ruling 2026-10-15). The harvest itself never arms auto-merge —
 unverified which component arms it; expected the platform's machine-PR arming.
 
-**World: [harvest-push-bridge](worlds/README.md)**.
+A series files its reports in its report repo, under its report directory, against the base: the default branch of that repo. The platform series files in `teststuffstash/homelab` under `docs/agents/retros`; a named series may file in its stack's repo. The branch is `retro/<day>-<series>-<run>`, with `<day>`, `<series>` and `<run>` as in a report's file name ([RETRO-HARVEST-NAME](#retro-harvest-name)).
 
-| description | world | OPEN_PR | MERGED_PR | GIT_DIFF_RC | pushed? | report_pr? |
-|---|---|---|---|---|---|---|
-| new-pr | harvest-push-bridge | — | — | 1 | yes | a new PR |
-| open-pr | harvest-push-bridge | `…/pull/2278` | — | 1 | yes | `…/pull/2278` |
-| ⚖ merged-identical | harvest-push-bridge | — | `…/pull/2050` | 0 | no | `…/pull/2050` |
+The harvest decides the PR before it pushes, from two facts about that branch in the report repo — its open PR and its merged PR, each a URL or none — and, only when there is a merged PR and no open one, a third: whether the staged reports equal the base's. With an open PR it starts from that PR's head, pushes, and publishes the run under that PR; a merged PR beside it is not read. With no open PR and a merged one whose reports equal the base's, it pushes nothing and publishes under the merged PR. In every other case it starts from the base, pushes the branch, opens a new PR and publishes under that one.
 
-Legend: `OPEN_PR`, `MERGED_PR` = the URL of the branch's open, or merged, report PR; `—` = there is none. `GIT_DIFF_RC` = the exit code of the diff of the branch's reports against master: `0` = they are equal, `1` = they differ; it is read only when there is a merged PR and no open one. `pushed?` = `yes` when the harvest pushes the branch, `no` when it pushes nothing. `report_pr?` = the PR the harvest publishes the run under; `a new PR` = the one it opens.
+A new PR is opened in the report repo, against the base, from the branch. Its title is `retros: <series> <run> (<N> report(s), scheduled retro)`, `<N>` the number of staged reports. Its body is one paragraph and, when the staging named a dead cell, a blank line and that cell's note ([RETRO-HARVEST-PARTIAL](#retro-harvest-partial)). The paragraph is the ruling sentences and, for a series that names a second harness, the cross-review sentence after one space. The legend under the second table gives both.
+
+⚖ The body's sentences are the ones the report PRs carry today, and the cross-review sentence names today's cell launcher, `agents/retro-session.sh` (the option not taken: new wording, and no cross-review sentence until the island has a cell launcher. The reader of a two-cell report would lose the one instruction the PR gives).
+
+Unverified — expected to hold; no row: a closed PR that was never merged is not read, so the run opens a new PR; whether the push of a branch whose PR has merged can land, and the reads of GitHub and git that give the three facts (the harvest command's).
+
+⚖ **World:** none — every input is a cell of the row (the option not taken: recorded answers of GitHub's PR list. The read of the branch's PRs is the harvest command's and is recorded with it; the decision here takes its three facts as given). The old member's states are the comparison: the replay family `retro-harvest-push`.
+
+#### Which PR does the run publish under?
+
+| description | world | open PR | merged PR | reports equal the base's | starts_from? | pushed? | opened? | report_pr? |
+|---|---|---|---|---|---|---|---|---|
+| new-pr | — | — | — | — | the base | yes | yes | the new PR |
+| open-pr | — | `https://github.com/teststuffstash/homelab/pull/2278` | — | — | the open PR's head | yes | no | `https://github.com/teststuffstash/homelab/pull/2278` |
+| ⚖ merged-identical | — | — | `https://github.com/teststuffstash/homelab/pull/2050` | yes | — | no | no | `https://github.com/teststuffstash/homelab/pull/2050` |
+| ⚖ a merged PR whose reports differ from the base's gets a new PR | — | — | `https://github.com/teststuffstash/homelab/pull/2050` | no | the base | yes | yes | the new PR |
+| an open PR wins over a merged one | — | `https://github.com/teststuffstash/homelab/pull/2278` | `https://github.com/teststuffstash/homelab/pull/2050` | — | the open PR's head | yes | no | `https://github.com/teststuffstash/homelab/pull/2278` |
+
+Legend: `open PR`, `merged PR` = the URL of the branch's open, or merged, report PR in the report repo; `—` = there is none. `reports equal the base's` = `yes` when the staged reports equal the files of the same names under the report directory on the base, `no` when they differ; `—` = the fact is not read (there is an open PR, or no merged one). `starts_from?` = what the pushed commit stands on: `the base` or `the open PR's head`; `—` = nothing is pushed. `pushed?` = `yes` when the harvest pushes the branch, `no` when it pushes nothing. `opened?` = `yes` when it opens a new PR. `report_pr?` = the PR the run is published under; `the new PR` = the one it opens.
+
+#### What does a new PR say?
+
+| description | world | series | stack | report repo | base | report dir | harness B | prepared_at | run_id | staged | dead cell | branch? | opened_in? | title? | body? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| both legs of the platform series report | — | platform | platform | teststuffstash/homelab | master | docs/agents/retros | goose | `2026-12-21T05:00:41Z` | r17 | `opus`, `kimi-k3.1-pro` = 2 | — | `retro/2026-12-21-platform-r17` | teststuffstash/homelab ← master | `retros: platform r17 (2 report(s), scheduled retro)` | ruling · legs |
+| a dead cell's note ends the body | — | platform | platform | teststuffstash/homelab | master | docs/agents/retros | goose | `2026-12-21T05:00:41Z` | r17 | `opus` = 1 | goose:deepseek/deepseek-v4-pro | `retro/2026-12-21-platform-r17` | teststuffstash/homelab ← master | `retros: platform r17 (1 report(s), scheduled retro)` | ruling · legs · note |
+| a named series files in its stack's repo, and one harness has no cross-review | — | feedback-triage | oracle | teststuffstash/oracle-fleet | master | docs/retros | — | `2026-12-23T05:00:12Z` | r6 | `kimi-k3.1-pro` = 1 | — | `retro/2026-12-23-feedback-triage-r6` | teststuffstash/oracle-fleet ← master | `retros: feedback-triage r6 (1 report(s), scheduled retro)` | ruling |
+| the base is the report repo's default branch, whatever its name | — | feedback-triage | oracle | teststuffstash/oracle-fleet | main | docs/retros | — | `2026-12-23T05:00:12Z` | r6 | `kimi-k3.1-pro` = 1 | — | `retro/2026-12-23-feedback-triage-r6` | teststuffstash/oracle-fleet ← main | `retros: feedback-triage r6 (1 report(s), scheduled retro)` | ruling |
+| the cross-review sentence names the stack and the series' own report directory | — | feedback-triage | oracle | teststuffstash/oracle-fleet | master | docs/retros | goose | `2026-12-23T05:00:12Z` | r6 | `opus`, `kimi-k3.1-pro` = 2 | — | `retro/2026-12-23-feedback-triage-r6` | teststuffstash/oracle-fleet ← master | `retros: feedback-triage r6 (2 report(s), scheduled retro)` | ruling · legs |
+
+Legend: `series` = the series' name; `stack` = the stack the series reads. `report repo`, `base`, `report dir` = where the series files: the repo, its default branch, the directory of the reports in it. `harness B` = leg B's harness; `—` = the series names one harness. `prepared_at`, `run_id` = the bundle's fields. `staged` = the slug of each staged report, in leg order, then their number. `dead cell` = the served value of the dead cell the staging named; `—` = it named none. `branch?` = the branch (`$defs.branch` of [`harvest.schema.json`](harvest.schema.json)). `opened_in?` = `<repo> ← <base>`: the repo the PR is opened in and the branch it is opened against. `title?` = the PR's title. `body?` = the parts of the PR's body, in order:
+- `ruling` = `FU-058 scheduled retro output — merges on the bot review; the operator reads it after merge (operator ruling 2026-10-15). Window and population are frozen in the evidence bundle; findings require explicit acceptance before queueing.`;
+- `legs` = one space, then ``Cross-review legs: run `agents/retro-session.sh <stack> --cell <other-cell> --review <report dir>/<report>.md` per report.``, where `<stack>` and `<report dir>` are the row's cells and `<other-cell>` and `<report>` stand in the body as written;
+- `note` = a blank line, then the note of the row's dead cell: it holds `⚠ **PARTIAL RUN — no report from: <dead cell>.**` ([RETRO-HARVEST-PARTIAL](#retro-harvest-partial)).
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -209,15 +240,44 @@ fires when, for any series, the newest sample over 8 days (`max by (series)` of
 a never-pushed metric reads as epoch 0. A quiet week's push ([RETRO-GUARD-QUIET](guard.md#retro-guard-quiet))
 lands in the same series under `outcome=quiet` and satisfies the same `max by (series)`.
 
-**World: [push-belt-bridge](worlds/README.md)**.
+One attempt is one request: `POST http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/<series>` with the body `retro_report_last_success_timestamp <time>` and a line feed, `<time>` the time of that attempt in whole seconds since the epoch. An attempt has landed when the Pushgateway answers with a status from 200 to 299. Any other status, and no answer within 10 seconds, is a failed attempt. After a failed first attempt the harvest waits 3 seconds and makes a second, with that attempt's own time. It never makes a third. When the second has failed too, the harvest sets the report PR's body to the body this run gives a new PR ([RETRO-HARVEST-PR](#retro-harvest-pr)), followed by a blank line and the warning `⚠ **PUSHGATEWAY PUSH FAILED** — the RetroReportOverdue alert will fire stale until the next successful push. The report itself landed successfully.` A failed push does not fail the harvest: the report has landed.
 
-| description | world | CURL_RC_1 | CURL_RC_2 | attempts? | pr_body_amended? |
-|---|---|---|---|---|---|
-| push-ok | push-belt-bridge | 0 | — | 1 | no |
-| push-retry-ok | push-belt-bridge | 1 | 0 | 2 | no |
-| ⚖ push-fails | push-belt-bridge | 1 | 1 | 2 | yes |
+⚖ A status outside 200 to 299 is a failed attempt (the option not taken: only a request with no answer fails, as the step's `curl` without `--fail` has it today. A sample the Pushgateway refused would then count as pushed, and the belt would report a success it did not have).
 
-Legend: `CURL_RC_1` = the exit code of the first push to the Pushgateway, `CURL_RC_2` = that of the retry: `0` = the push succeeded, `1` = it failed; `—` = the retry is not made. `attempts?` = the number of pushes made. `pr_body_amended?` = `yes` when the report PR's body gets the ⚠ PUSHGATEWAY PUSH FAILED note, `no` when it stays as opened.
+Unverified — expected to hold; no row: the status the Pushgateway gives a sample it takes (200 by its documentation; the rule above holds for any status from 200 to 299); the 10 seconds; the amendment of a reused PR's body, which replaces what an earlier run of the week wrote there.
+
+⚖ **World:** none — every input is a cell of the row, an attempt's answer included (the option not taken: a recorded answer of the Pushgateway. Recording one is a push to the live Pushgateway, a write that neither intake nor a ride makes). The old member's states are the comparison: the replay family `retro-push-belt`.
+
+#### How often does the harvest push, and when is the PR body amended?
+
+| description | world | answer 1 | answer 2 | attempts? | waited? | landed? | pr_body_amended? |
+|---|---|---|---|---|---|---|---|
+| push-ok | — | 200 | — | 1 | — | yes | no |
+| push-retry-ok | — | no answer | 200 | 2 | 3 s | yes | no |
+| ⚖ push-fails | — | no answer | no answer | 2 | 3 s | no | yes |
+| ⚖ a push the Pushgateway refuses is a failed attempt | — | 400 | 200 | 2 | 3 s | yes | no |
+| ⚖ a refusal after no answer fails the push | — | no answer | 500 | 2 | 3 s | no | yes |
+| any status from 200 to 299 has landed | — | 202 | — | 1 | — | yes | no |
+
+Legend: `answer 1`, `answer 2` = what the Pushgateway answers the first, and the second, attempt: an HTTP status, or `no answer` (no answer within 10 seconds); `—` in `answer 2` = the second attempt is not made. `attempts?` = the number of requests sent. `waited?` = the wait between the two attempts; `—` = there is no second attempt and no wait. `landed?` = `yes` when an attempt has landed. `pr_body_amended?` = `yes` when the report PR's body gets the warning, `no` when it stays as it is.
+
+#### What is sent?
+
+| description | world | series | time 1 | time 2 | url? | body 1? | body 2? |
+|---|---|---|---|---|---|---|---|
+| the platform series, one attempt | — | platform | 1798002384 | — | `http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/platform` | `retro_report_last_success_timestamp 1798002384` | — |
+| a named series pushes under its own name, and a retry carries its own time | — | feedback-triage | 1798002384 | 1798002387 | `http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/feedback-triage` | `retro_report_last_success_timestamp 1798002384` | `retro_report_last_success_timestamp 1798002387` |
+
+Legend: `series` = the series' name. `time 1`, `time 2` = the clock at the first, and the second, attempt, in whole seconds since the epoch; `—` in `time 2` = the first attempt landed and no second is made; where `time 2` is set, the first attempt got `no answer` (any failed answer gives the same cells). `url?` = the URL every attempt of the row is sent to, by `POST` (`$defs.belt_push.url` of [`harvest.schema.json`](harvest.schema.json)). `body 1?`, `body 2?` = the body of the first, and the second, request: the line shown and a line feed (`$defs.belt_push.body`); `—` = that request is not sent.
+
+#### What does the amended PR body say?
+
+| description | world | run's PR body | amended_body? |
+|---|---|---|---|
+| the warning follows the body | — | ruling | ruling · warning |
+| ⚖ an amended body keeps the dead cell's note | — | ruling · legs · note | ruling · legs · note · warning |
+
+Legend: `run's PR body` = the body this run gives a new PR, in the parts of [RETRO-HARVEST-PR](#retro-harvest-pr) (`ruling`, `legs`, `note`), built for the platform series (stack `platform`) and the report directory `docs/agents/retros`: with no harness B where the cell holds `ruling` alone, with harness B `goose` where it holds `legs`, and with the dead cell `goose:unserved` where it holds `note`. `amended_body?` = the body the report PR is set to after two failed attempts (both got `no answer`; any two failed answers give the same body): the run's PR body unchanged, then `warning` = a blank line and `⚠ **PUSHGATEWAY PUSH FAILED** — the RetroReportOverdue alert will fire stale until the next successful push. The report itself landed successfully.` ⚖ The option not taken in the second row: a body built anew for the amendment, which could drop the note the PR was opened with.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
