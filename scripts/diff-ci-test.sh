@@ -153,6 +153,7 @@ for p in agents/issue_body.py agents/retro_activity.py agents/retro_findings.py 
   agents/replay/stubs/x agents/replay/fixtures/retro-quiet-guard/x \
   agents/replay/fixtures/retro-cell-report/x agents/replay/fixtures/retro-activity-window/x \
   agents/replay/fixtures/retro-harvest/x agents/replay/fixtures/retro-harvest-push/x \
+  agents/replay/fixtures/retro-push-belt/x \
   islands/retro/scripts/ci.sh scripts/uv-sync-retry.sh; do
   sel nope "$p"
   is "retro-row $p" bash-islands-retro-scripts-ci-sh true
