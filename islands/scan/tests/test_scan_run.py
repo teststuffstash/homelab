@@ -659,11 +659,12 @@ SHORT = {
     "goal": "scan_island.scan.clauses.goal_lane",
     "close": "scan_island.scan.clauses.merged_closeout",
     "c4": "scan_island.scan.clauses.c4c5_redispatch",
+    "queued": "scan_island.scan.clauses.queued_dispatch",
 }
 HOLD_MODULES = tuple(f"scan_island.scan.holds.{h}" for h in ("structural", "footprint", "wip", "item_session", "pr_cap"))
 EVERY_STAGE = (*ENTRIES, *HOLD_MODULES, ESCALATE, MIDPOINT, RELABEL, TICK, MARKER)
 DUE = f"report goal-checkpoint-due {REPO}#3118 child-set complete pre-launch; store 6 total / 6 dispositioned"
-ENTRY_CELL = re.compile(r"(cr|um|ci|arb|asm|goal|close|c4) (.*?)(?=; (?:cr|um|ci|arb|asm|goal|close|c4) `|$)")
+ENTRY_CELL = re.compile(r"(cr|um|ci|arb|asm|goal|close|c4|queued) (.*?)(?=; (?:cr|um|ci|arb|asm|goal|close|c4|queued) `|$)")
 
 
 def decode_texts(cell: str) -> list[str]:
@@ -731,6 +732,8 @@ def test_one_pass_hands_its_stages(tmp_path, world, entries_print, aging_reads_a
         text = "".join(f"{ln}\n" for ln in want)
     elif what == "the first line":  # the midpoint stage is fed the `report goal-validated` line and not the `-open` one
         text = want[0] + "\n"
+    elif what == "both `spawn` lines, in that order":
+        text = "".join(f"{ln}\n" for ln in want if ln.startswith("spawn "))
     elif what.startswith("`due`"):
         text = DUE + "\n" + spawn + "\n"
     else:
