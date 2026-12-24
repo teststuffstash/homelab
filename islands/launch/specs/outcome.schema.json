@@ -100,6 +100,35 @@
               ]
             }
           }
+        },
+        "late": {
+          "type": "object",
+          "description": "the late report of a ride its launcher did not outlive: the list read's parameter, the fields of a listed session the pick reads, and when the outcome (gateway_outcome.body) is sent",
+          "properties": {
+            "task": {
+              "$ref": "../../../gateway/specs/endpoints/sessions.schema.json#/list/input/properties/task"
+            },
+            "session": {
+              "type": "object",
+              "properties": {
+                "bind.pod": {
+                  "$ref": "../../../gateway/specs/endpoints/sessions.schema.json#/post/input/properties/bind/properties/pod"
+                },
+                "state": {
+                  "$ref": "../../../gateway/specs/endpoints/sessions.schema.json#/get/output/properties/state"
+                },
+                "release_reason": {
+                  "$ref": "../../../gateway/specs/endpoints/sessions.schema.json#/get/output/properties/release_reason"
+                },
+                "outcome": {
+                  "$ref": "../../../gateway/specs/endpoints/sessions.schema.json#/get/output/properties/outcome"
+                }
+              }
+            },
+            "when": {
+              "const": "tasked ∧ list read succeeded ∧ the last listed session whose bind.pod is the ride's pod name ∧ its outcome null ∧ (its release_reason pod-gone ∨ (its state expired ∧ its release_reason null)) ∧ the ride has ended ∧ a log was handed ∧ kind none or strike"
+            }
+          }
         }
       },
       "x-requirements": [

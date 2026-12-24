@@ -18,14 +18,14 @@ per ride, to the one store that counts it
 inside a coordinator session's time-bounded shell and is often killed mid-follow (the `ride` phase
 survived on 5 of 24 rides measured 2026-08-12). The gateway's reaper then ends the session
 ([GW-SESSIONS-LIVENESS](../../../gateway/specs/endpoints/sessions.md#gw-sessions-liveness)) with no
-outcome and no strike from the launcher: the ⚑ gap of [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway).
+outcome and no strike from the launcher: the ⚑ gap of [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway). The late report of LAUNCH-OUTCOME-GATEWAY gives such a ride its outcome afterwards; no running pass calls it yet (#5130).
 
 ## Interface — the machine half
 
 | requirement | schema path | written to |
 |---|---|---|
 | [LAUNCH-OUTCOME-CLASSIFY](#launch-outcome-classify) | `err_class` | — (the launcher's state) |
-| [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway) | `gateway_outcome` | `POST /sessions/{id}/outcome`, then `DELETE /sessions/{id}`; a re-entry of the launcher |
+| [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway) | `gateway_outcome` | `POST /sessions/{id}/outcome`, then `DELETE /sessions/{id}`; a re-entry of the launcher; a late report: `GET /sessions?task=`, then `POST /sessions/{id}/outcome` |
 | [LAUNCH-OUTCOME-DOORBELL](#launch-outcome-doorbell) | `doorbell` | `POST <loop webhook>/coordinate` |
 | [LAUNCH-OUTCOME-PHASES](#launch-outcome-phases) | `run_phase` | the Pushgateway |
 
@@ -34,7 +34,7 @@ outcome and no strike from the launcher: the ⚑ gap of [LAUNCH-OUTCOME-GATEWAY]
 | Requirement | section | Status |
 |---|---|---|
 | [LAUNCH-OUTCOME-CLASSIFY](#launch-outcome-classify) | the class | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the replay family strike-quota-classifier: #5126; nothing published)` |
-| [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway) | the class | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the replay family gateway-outcome: #5127; nothing published) · ⚑ gap (2026-12-23, PR #5172 → work #5130): no outcome when the launcher does not outlive the ride` |
+| [LAUNCH-OUTCOME-GATEWAY](#launch-outcome-gateway) | the class | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the replay family gateway-outcome: #5127; the 22 rows of "What a late report sends" are cases sourced from this page, passing locally against islands/launch/src/launch/late_report.py; nothing published) · ⚑ gap (2026-12-23, PR #5172 → work #5130): no outcome when the launcher does not outlive the ride — the late report is built, its rows cases that pass locally, and no running pass calls it` |
 | [LAUNCH-OUTCOME-DOORBELL](#launch-outcome-doorbell) | signals | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the doorbell of the replay family strike-retry: #5128; nothing published)` |
 | [LAUNCH-OUTCOME-PHASES](#launch-outcome-phases) | signals | `🚧 WIP → #5124 (the component, its rows as cases and the comparison with the replay family run-phase-metric: #5128; nothing published)` |
 
@@ -156,7 +156,7 @@ Legend: the log holds no stats line, so the ride has no PR. `pod_reason`, `agent
 
 ### LAUNCH-OUTCOME-GATEWAY
 
-An ended ride's class becomes at most **one** outcome in the supplier's vocabulary, sent as `POST /sessions/{id}/outcome` to the gateway base of the admission with a fresh caller token. Then the session is released, whether or not an outcome was sent or accepted, by the exit rule of [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher): the launcher reads its pod, and sends one `DELETE /sessions/{id}` when the pod is `Succeeded`, `Failed` or gone. On any other phase, or a pod it cannot read, it releases nothing: a stats line ends the ride, but its pod may still run, and a session is not cut while its pod does (operator ruling, #3895).
+An ended ride's class becomes at most **one** outcome in the supplier's vocabulary, sent as `POST /sessions/{id}/outcome` to the gateway base of the admission with a fresh caller token. Then the session is released, whether or not an outcome was sent or accepted, by the exit rule of [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher): the launcher reads its pod, and sends one `DELETE /sessions/{id}` when the pod is `Succeeded`, `Failed` or gone. On any other phase, or a pod it cannot read, it releases nothing: a stats line ends the ride, but its pod may still run, and a session is not cut while its pod does (operator ruling, #3895). A late report (below) releases nothing: its session has ended.
 
 **A tasked ride** (`issue-*`, `pr-*`):
 - kind `none` reports `clean`, with the subclass `worker-stop-report` when the stats line says `blocked-deliberate`;
@@ -171,15 +171,32 @@ Rounds are not outcomes: a `CHANGES_REQUESTED` or a red CI on the change is the 
 
 **A ride that has not ended** ([LAUNCH-OUTCOME-CLASSIFY](#launch-outcome-classify)) sends nothing here. ⚖ Its session is left to the exit rule of [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher).
 
+A launcher that holds no session — the admission was off, or gave none — sends nothing, neither an outcome nor a release, and does not run itself again.
+
 **Re-admission.** The launcher runs itself again with its original arguments and `AGENT_GATEWAY_ATTEMPT` = attempt + 1, and exits with that run's code, when all five hold: the gateway's answer counted a strike — ⚖ or the ride is on rail `anthropic`, its reported class is not `clean` and its outcome request succeeded with `strike` null (a refused model id, or a last relayed answer of 429: the gateway holds that cell and counts nothing, so the ride is spent and the next admission meets the cooled cell; not on the opencode rail, where a strike-free non-clean outcome is the backing-off no-verdict case) —, the ride is tasked, its pod is `Succeeded`, `Failed` or gone, its [salvage verdict](glossary.md#salvage-verdict) is `none`, and the attempt is at most `AGENT_GATEWAY_AUTO_ATTEMPTS` (default 2; another value: unverified, no row). It is the same round, and the gateway's walk skips the struck cell ([GW-SESSIONS-RETRY](../../../gateway/specs/endpoints/sessions.md#gw-sessions-retry)). Otherwise, after a counted strike or such an uncounted anthropic outcome, one line names the condition that failed and the coordinator decides. The salvage verdict is `unknown` for class `oom`; else `resumable` when the stats line names a `salvaged_branch` or says `salvage_undetermined` (the second: unverified, no row), or the ride had a `--work-branch`; else `none`. ⚖ A pod that has not ended blocks the re-admission because the next attempt of the round takes the same pod name. Not taken: waiting here for the pod to end, which is the launcher's own process to do before it reads the pod.
 
 The classes the launcher never sends (`no-verdict`, `wrong-verdict`, `invented-findings`, `repetition`, `stream-incomplete`, `refused`) are a reviewer's, a judge's or the gateway's own.
 
-**World:** each row's `world` is the gateway's answer to the report; `launcher-vars` = the row sends no report. The session is `0123abcd` unless the row says it holds none. The pod read after the report answers `Succeeded` unless the row names another phase.
+**The late report.** A ride whose launcher did not outlive it has a session the gateway ended and no outcome. A late report gives it one afterwards. For one ended ride — its task key, its pod's name, its harness, its log (the text its caller read, or none) and its pod read — it lists the task's sessions, `GET /sessions?task=<task>` at the gateway base with a fresh caller token, picks the ride's session, and sends that session the one `POST /sessions/{id}/outcome` a tasked ride's end gives above: the same class, the same subclass, and nothing for a key retry or kind `neither`. The supplier takes an outcome for 86 400 s after a session's release or expiry from the caller that admitted it, and lists to a caller the sessions it admitted ([GW-SESSIONS-OUTCOME](../../../gateway/specs/endpoints/sessions.md#gw-sessions-outcome), [GW-SESSIONS-AUTH](../../../gateway/specs/endpoints/sessions.md#gw-sessions-auth)), so a late report runs under the identity of the launcher that admitted the ride.
+
+**The ride's session** is, of the listed sessions whose `bind.pod` is the ride's pod name, ⚖ the one listed last, which the supplier's order makes the one created last. A dispatch of the same round that starts again at attempt 1 takes the same pod name, and the gateway admits it as new ([GW-SESSIONS-RETRY](../../../gateway/specs/endpoints/sessions.md#gw-sessions-retry)); the pod now under that name, whose log the late report is given, is the one the later launcher made. Not taken: the highest `attempt`, which picks an earlier dispatch's attempt 2 over the later dispatch's attempt 1; and the first listed, which gives the earlier ride the class of the later one's log. ⚖ The attempts of one round share one pod name ([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)), and the pod a late report reads is the last attempt's; the launcher that ran itself again reported each earlier one. Not taken: every such session that has no outcome, which gives an earlier attempt the class of a later attempt's log.
+
+A late report sends nothing when:
+- the list read fails, or no listed session is the ride's;
+- the session's `outcome` is not null: the launcher or a judge has reported;
+- ⚖ the session's `state` is `active`: its launcher may still follow the ride and report. Not taken: a report on an active session, which races that launcher — the second reporter, with another class, is refused with 409 `outcome-conflict`;
+- ⚖ the session's `release_reason` is `released` or `superseded`: a launcher released it itself, after its own report, so no outcome there is a report the rule above keeps silent or one the gateway did not accept, which is not sent again; and a superseded session is a re-admission's. So a late report is for a session whose `release_reason` is `pod-gone` and for one whose `state` is `expired` and whose `release_reason` is null;
+- the ride has not ended ([LAUNCH-OUTCOME-CLASSIFY](#launch-outcome-classify));
+- ⚖ it is handed no log — the pod is gone, or its caller's log read failed. Not taken: the `unknown` strike LAUNCH-OUTCOME-CLASSIFY gives an empty log, which would charge the model for a log the late reader came too late for. A log that was read and holds no line, from a pod that is still there and has ended, is not that case: it is the empty log the launcher would have read, and is reported as the rule above reports it, `unknown`;
+- ⚖ the ride is untasked, an entry canary included. Not taken: a canary's late report as its stats line is reported above; the cost accepted is that of a canary with no stats line, a cell tried again at the next refresh.
+
+⚖ Unlike the launcher's report, a late report is followed by no release and no re-admission: it sends no `DELETE` — the session has ended — and runs nothing again, since no launcher is left to run itself and the scan may have dispatched the task since; the strike it counts steers that dispatch ([GW-SESSIONS-RETRY](../../../gateway/specs/endpoints/sessions.md#gw-sessions-retry)). Not taken: a re-admission from the late report, a second ride of a round the scan may already be riding. A late report the gateway does not accept prints the one `WARN` line the launcher's report prints there and is not sent again; a list read that fails prints one `WARN` line too (the text of either line: unverified, no row).
+
+**World:** each row's `world` is the gateway's answer to the report; `launcher-vars` = the row sends no report. The session is `0123abcd` unless the row says it holds none. The pod read after the report answers `Succeeded` unless the row names another phase. In "What a late report sends" the answer of the list read is the row's own input, its `sessions` cell, the session is the one that cell names, and no pod read follows the report.
 
 #### What is sent, and whether the round is tried again
 
-Legend: `task` = the ride's task key (`canary-x` = an entry canary); `end` = how the ride ended: the class with its kind, and what the stats line says where that decides (`no stats line` = the log holds none; every other cell has one unless it says so; `rail anthropic` = the admission's rail is anthropic, else it states none); `salvage`, `attempt` = the verdict, which the `end` cell's facts give, and the attempt counter; `sent?` = the requests, in order (`POST {…}` = the outcome body, `DELETE` = the release, `nothing`); `again?` = `attempt n` = the launcher runs itself again at that attempt, else `no`, with the condition that failed after a counted strike (or an uncounted anthropic outcome).
+Legend: `task` = the ride's task key (`canary-x` = an entry canary); `end` = how the ride ended: the class with its kind, and what the stats line says where that decides (`no stats line` = the log holds none; every other cell has one unless it says so; `the launcher holds no session` = the ride was launched with none; `rail anthropic` = the admission's rail is anthropic, else it states none); `salvage`, `attempt` = the verdict, which the `end` cell's facts give, and the attempt counter; `sent?` = the requests, in order (`POST {…}` = the outcome body, `DELETE` = the release, `nothing`); `again?` = `attempt n` = the launcher runs itself again at that attempt, else `no`, with the condition that failed after a counted strike (or an uncounted anthropic outcome).
 
 | description | world | task | end | salvage | attempt | sent? | again? |
 |---|---|---|---|---|---|---|---|
@@ -213,6 +230,35 @@ Legend: `task` = the ride's task key (`canary-x` = an entry canary); `end` = how
 | canary-no-stats ⚖ | launcher-vars | canary-x | no stats line, the pod's phase is `Succeeded` | none | 1 | `DELETE` | no |
 | canary-key-retry ⚖ | gw-outcome-strike | canary-x | `budget-403-key`, key retry, `error_class: budget-exhausted-key` | none | 1 | `POST {class: unknown, subclass: budget-exhausted-key}`, `DELETE` | no: the ride is untasked |
 
+#### What a late report sends
+
+Legend: every row is a late report on harness `opencode`, for a ride whose pod is named `agent-homelab-issue-42-r1` — but the `adhoc-1` row's, an untasked ride's, whose pod has a clock name, `agent-homelab-084512` ([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)). `task` = the ride's task key. `sessions` = what the list read answers: the sessions in the answer's order, joined by `; `, each as `<id>: attempt <a>, pod <bind.pod>, <state>, outcome <outcome>` — `<state>` is `active`, `expired`, `expired (<release_reason>)` (expired, and released too), or `released (<release_reason>)`, and `<outcome>` is `null` or the class of the outcome the session holds (`none` = an empty list; `the read fails` = the list read fails). `end` = how the ride ended: the class with its kind, and what the stats line says where that decides (`no stats line` = the log holds none; `the pod is gone, no log` = the pod read answers that there is no such pod, and the late report is handed no log; `the log read failed` = the pod is still there and has ended, its caller's read of the log failed, and the late report is handed no log; `an empty log` = the log was read and holds no line). `sent?` = the requests the late report sends after the list read, in order (`POST /sessions/<id>/outcome {…}` = the outcome body sent to that session; `nothing`).
+
+| description | world | task | sessions | end | sent? |
+|---|---|---|---|---|---|
+| a reaped session gets its strike | gw-outcome-strike | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null | `harness-death`, strike, no stats line | `POST /sessions/s1/outcome {class: harness-death}` |
+| a reaped session of a ride that did its job | gw-outcome-clean | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null | no class, `exit_status: clean` | `POST /sessions/s1/outcome {class: clean}` |
+| the subclass is the launcher's | gw-outcome-strike | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null | `quota`, strike, no stats line | `POST /sessions/s1/outcome {class: harness-gave-up, subclass: quota}` |
+| an expired session is reported too | gw-outcome-strike | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, expired, outcome null | `harness-death`, strike, no stats line | `POST /sessions/s1/outcome {class: harness-death}` |
+| the last attempt of the round is the ride's ⚖ | gw-outcome-strike | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (released), outcome harness-death; s2: attempt 2, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null | `harness-death`, strike, no stats line | `POST /sessions/s2/outcome {class: harness-death}` |
+| two sessions at the same attempt: the one listed last is the ride's ⚖ | gw-outcome-strike | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null; s2: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null | `harness-death`, strike, no stats line | `POST /sessions/s2/outcome {class: harness-death}` |
+| a later dispatch's first attempt is the ride's, not an earlier one's second ⚖ | gw-outcome-strike | issue-42 | s1: attempt 2, pod agent-homelab-issue-42-r1, released (released), outcome harness-death; s2: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null | `harness-death`, strike, no stats line | `POST /sessions/s2/outcome {class: harness-death}` |
+| a session that holds an outcome is left alone | launcher-vars | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome harness-death | `harness-death`, strike, no stats line | nothing |
+| an active session is its launcher's to report ⚖ | launcher-vars | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, active, outcome null | `harness-death`, strike, no stats line | nothing |
+| a session its launcher released is not reported again ⚖ | launcher-vars | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (released), outcome null | `harness-death`, strike, no stats line | nothing |
+| a session its launcher released stays silent once expired ⚖ | launcher-vars | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, expired (released), outcome null | `harness-death`, strike, no stats line | nothing |
+| a superseded session is a re-admission's ⚖ | launcher-vars | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (superseded), outcome null | `harness-death`, strike, no stats line | nothing |
+| the pod of another round is another ride | launcher-vars | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r2, released (pod-gone), outcome null | `harness-death`, strike, no stats line | nothing |
+| no session is listed | launcher-vars | issue-42 | none | `harness-death`, strike, no stats line | nothing |
+| a list read that fails | launcher-vars | issue-42 | the read fails | `harness-death`, strike, no stats line | nothing |
+| a pod that is gone leaves no log ⚖ | launcher-vars | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null | the pod is gone, no log | nothing |
+| a log its caller could not read ⚖ | launcher-vars | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null | the log read failed | nothing |
+| an empty log of an ended pod is reported as the launcher's ⚖ | gw-outcome-strike | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null | `unknown`, strike, an empty log; the pod reads `Failed` | `POST /sessions/s1/outcome {class: unknown}` |
+| a key retry stays silent | launcher-vars | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null | `budget-403-key`, key retry | nothing |
+| a ride that has not ended | launcher-vars | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, expired, outcome null | no stats line; the pod reads `Running` | nothing |
+| an untasked ride is not reported late ⚖ | launcher-vars | adhoc-1 | s1: attempt 1, pod agent-homelab-084512, released (pod-gone), outcome null | no class, `exit_status: clean` | nothing |
+| a report the gateway does not accept is sent once | gw-error | issue-42 | s1: attempt 1, pod agent-homelab-issue-42-r1, released (pod-gone), outcome null | `harness-death`, strike, no stats line | `POST /sessions/s1/outcome {class: harness-death}` |
+
 <details markdown="1"><summary>Evidence — latest run</summary>
 
 --8<-- "LAUNCH-OUTCOME-GATEWAY.md"
@@ -231,13 +277,13 @@ Legend: `task` = the ride's task key (`canary-x` = an entry canary); `end` = how
 
 ### LAUNCH-OUTCOME-DOORBELL
 
-When a tasked ride has ended, its launcher rings its stack's doorbell once: `POST <base>/coordinate` with a JSON body and `Content-Type: application/json`, where `<base>` is `AGENT_LOOP_WEBHOOK`, by default `http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000`. The scan's next pass then runs now instead of on its schedule. The body is `{"repo": <repo>, "unit": "-"}`; for a repo of a graduated stack it also holds `"stack": <stack>` and `"loop_ns": "<stack>-agents"`. `unit` is always sent, because the Sensor reads the key. The [switchboard](../../../docs/glossary.md) routes a ring that names only a repo. The ring has 5 s; a failed one prints nothing and changes nothing (unverified, no row). A launch that runs itself again does not ring: the run it started does, at its own end.
+When a tasked ride — one whose task key starts `issue-` or `pr-` — has ended, its launcher rings its stack's doorbell once: `POST <base>/coordinate` with a JSON body and `Content-Type: application/json`, where `<base>` is `AGENT_LOOP_WEBHOOK`, by default `http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000`. The scan's next pass then runs now instead of on its schedule. The body is `{"repo": <repo>, "unit": "-"}`; for a repo of a graduated stack it also holds `"stack": <stack>` and `"loop_ns": "<stack>-agents"`. `unit` is always sent, because the Sensor reads the key. The [switchboard](../../../docs/glossary.md) routes a ring that names only a repo. The ring has 5 s; a failed one prints nothing and changes nothing (unverified, no row). A launch that runs itself again does not ring: the run it started does, at its own end.
 
-**World:** `stack-platform` for its own repos; `launcher-vars` for a row that states its stack. `AGENT_LOOP_WEBHOOK` is `http://doorbell.test` unless the row says it is unset.
+**World:** `stack-platform` — the `platform` stack, graduated, with `homelab` among its repos — for its own repos; `launcher-vars` for a row that states its stack. `AGENT_LOOP_WEBHOOK` is `http://doorbell.test` unless the row says it is unset.
 
 #### Who is rung, and with what
 
-Legend: `ride` = the task key, and what the row adds; `stack` = the stack row of the repo (`the world` = the world's row); `rung?` = the address, or `no`; `body?` = the JSON body as a value, key order aside.
+Legend: `ride` = the task key, and what the row adds; `stack` = the stack row of the repo (`the world` = the world's row); `rung?` = the address, or `no`; `body?` = the JSON body as a value, key order aside (`—` = nobody is rung, so there is no body).
 
 | description | world | ride | repo | stack | rung? | body? |
 |---|---|---|---|---|---|---|
@@ -258,13 +304,13 @@ Legend: `ride` = the task key, and what the row adds; `stack` = the stack row of
 
 The launcher times the two phases it owns and publishes each as it closes: `dispatch-gates`, from the launcher's start to the pod create, and `pod-spinup`, from there to the pod's Ready. Closing a phase records the whole seconds since the last close (or the start) and sends one `POST` of the gauge family `agent_run_phase_seconds` to `<pushgateway>/metrics/job/agent_run_phase/project/<repo>/issue/<n>/round/<r>/role/worker`, where `<n>` is the task key without a leading `issue-`. Each push holds every phase closed so far, one sample `agent_run_phase_seconds{phase="<phase>"} <seconds>` each, because a push replaces the family in its group. The list ends at Ready: a later phase would be missing on every ride the launcher does not outlive, and the pod's finalize step publishes the inside of the ride.
 
-Nothing is pushed when `AGENT_PUSHGATEWAY_URL` is set and empty. ⚖ Nothing is pushed for an untasked ride: its key is its start time, so each would leave a group of its own. The clock moves on all the same. An unknown phase name prints one line, pushes nothing and leaves the clock. A push that fails within its 5 s prints one warning per launcher and changes nothing about the ride.
+Nothing is pushed when `AGENT_PUSHGATEWAY_URL` is set and empty. ⚖ Nothing is pushed for an untasked ride, one whose task key starts neither `issue-` nor `pr-`: its key is its start time, so each would leave a group of its own. The clock moves on all the same. An unknown phase name prints one line, pushes nothing and leaves the clock. A push that fails within its 5 s prints one warning per launcher and changes nothing about the ride.
 
 **World:** `launcher-vars`: repo `openrouter-operator`, round 2, the launcher started at 0 s, the Pushgateway `http://pushgateway.test`.
 
 #### What each close publishes
 
-Legend: `task` = the task key; `gateway` = what the Pushgateway does (`off` = `AGENT_PUSHGATEWAY_URL` is empty); `closes` = the phases closed and when, on the launcher's clock; `group?` = the `issue/…` part of the address (`—` = no push); `pushes?` = the samples of each push, `phase seconds`, pushes separated by ` / `; `lines?` = how many warning lines are printed.
+Legend: `task` = the task key; `gateway` = what the Pushgateway does (`off` = `AGENT_PUSHGATEWAY_URL` is empty); `closes` = the phases closed and when, on the launcher's clock; `group?` = the `issue/…` part of the address (`—` = no push); `pushes?` = the samples of each push, `phase seconds`, pushes separated by ` / ` (`none` = no push); `lines?` = how many warning lines are printed.
 
 | description | world | task | gateway | closes | group? | pushes? | lines? |
 |---|---|---|---|---|---|---|---|
