@@ -256,7 +256,7 @@ MAP=(
   "-- tofu fmt -check -recursive tofu/:^tofu/"
   # the retro island's tests root (Goal #3384): uv sync --frozen + ruff + pytest over the replay oracle.
   # CI runs it as the "Retro island suite" step (#3391).
-  "-- bash islands/retro/scripts/ci.sh:^(islands/retro/|scripts/uv-sync-retry\.sh$|agents/(issue_body|retro_activity|retro_findings|retro_guard_expr|retro_pipeline|retro_queue)\.py$|agents/(retro-project|retro-report-floor|retro-session|retro-cadence-test)\.sh$|agents/retro-(activity|findings|pipeline)-test\.py$|agents/coordinator/retro-argo\.yaml$|agents/replay/(run\.sh$|stubs/|fixtures/retro-(quiet-guard|cell-report|activity-window|harvest|harvest-push|push-belt)/)|docs/agents/retros/2026-11-16-platform-r12-opus\.md$|gateway/scripts/lib/snippets\.sh$)"
+  "-- bash islands/retro/scripts/ci.sh:^(islands/retro/|scripts/uv-sync-retry\.sh$|agents/(issue_body|retro_activity|retro_findings|retro_guard_expr|retro_pipeline|retro_queue)\.py$|agents/(retro-project|retro-report-floor|retro-session|retro-cadence-test)\.sh$|agents/retro-(activity|findings|pipeline)-test\.py$|agents/coordinator/retro-argo\.yaml$|agents/replay/(run\.sh$|stubs/|fixtures/retro-(quiet-guard|cell-report|activity-window|harvest|harvest-push|harvest-publish|push-belt)/)|docs/agents/retros/2026-11-16-platform-r12-opus\.md$|gateway/scripts/lib/snippets\.sh$)"
   "follow-ups-lint:^docs/"
   # docs-graph-lint's INPUTS are wider than .md: checks #4/#4b read §-code refs out of
   # *.md/*.sh/*.py/*.yaml/*.yml (code comments included) and resolve them against living .md,

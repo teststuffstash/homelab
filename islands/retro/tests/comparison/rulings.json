@@ -278,5 +278,69 @@
     "new": "exit 0; stdout frozen activity bundle <its bundle_id>; stderr —; output schema_version 1, bundle_id re-hashes; added platform/runs/20260928T000000Z/bundle.json; changed none",
     "ruling": "old",
     "why": "The page says a ledger-guarded bundle carries `schema_version` `1` set by `prepare` (specs/pipeline.md RETRO-BUNDLE-FROZEN), and `$defs.bundle` of pipeline.schema.json requires it. The old command's ledger-guarded bundle holds none (agents/retro_pipeline.py prepare), so its `bundle_id` differs too."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-push/new-pr published under",
+    "old": "<empty>",
+    "new": "https://github.com/teststuffstash/homelab/pull/9",
+    "ruling": "spec",
+    "why": "The page says the new PR's URL is the `html_url` of GitHub's answer (specs/harvest.md RETRO-HARVEST-RUN step 4), and the run is published under it. The family's `gh pr create` stand-in answers no URL, so the old clause's `REPORT_PR` is empty there."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-push/series-repo published under",
+    "old": "<empty>",
+    "new": "https://github.com/teststuffstash/oracle-fleet/pull/9",
+    "ruling": "spec",
+    "why": "The page says the new PR's URL is the `html_url` of GitHub's answer (specs/harvest.md RETRO-HARVEST-RUN step 4), and the run is published under it. The family's `gh pr create` stand-in answers no URL, so the old clause's `REPORT_PR` is empty there."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/two-cells --bundle",
+    "old": "/work/bundle.json",
+    "new": "<bundle>",
+    "ruling": "spec",
+    "why": "The page says `--bundle` is an argument of the command and the entry point is started with it (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives the fixed path /work/bundle.json, which is no file in a test."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/two-cells --report",
+    "old": "2026-12-21-platform-r17-minimax-m4.md=docs/agents/retros/2026-12-21-platform-r17-minimax-m4.md 2026-12-21-platform-r17-opus.md=docs/agents/retros/2026-12-21-platform-r17-opus.md",
+    "new": "2026-12-21-platform-r17-minimax-m4.md=<checkout>/docs/agents/retros/2026-12-21-platform-r17-minimax-m4.md 2026-12-21-platform-r17-opus.md=<checkout>/docs/agents/retros/2026-12-21-platform-r17-opus.md",
+    "ruling": "spec",
+    "why": "The page says the command gives each report by its full path (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives a path relative to the checkout it stands in."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/series-repo --bundle",
+    "old": "/work/bundle.json",
+    "new": "<bundle>",
+    "ruling": "spec",
+    "why": "The page says `--bundle` is an argument of the command and the entry point is started with it (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives the fixed path /work/bundle.json, which is no file in a test."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/series-repo --report",
+    "old": "2026-12-21-feedback-triage-r6-opus.md=docs/retros/2026-12-21-feedback-triage-r6-opus.md",
+    "new": "2026-12-21-feedback-triage-r6-opus.md=<checkout>/docs/retros/2026-12-21-feedback-triage-r6-opus.md",
+    "ruling": "spec",
+    "why": "The page says the command gives each report by its full path (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives a path relative to the checkout it stands in."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/refused --bundle",
+    "old": "/work/bundle.json",
+    "new": "<bundle>",
+    "ruling": "spec",
+    "why": "The page says `--bundle` is an argument of the command and the entry point is started with it (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives the fixed path /work/bundle.json, which is no file in a test."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/refused --report",
+    "old": "2026-12-21-platform-r17-opus.md=docs/agents/retros/2026-12-21-platform-r17-opus.md",
+    "new": "2026-12-21-platform-r17-opus.md=<checkout>/docs/agents/retros/2026-12-21-platform-r17-opus.md",
+    "ruling": "spec",
+    "why": "The page says the command gives each report by its full path (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives a path relative to the checkout it stands in."
   }
 ]
