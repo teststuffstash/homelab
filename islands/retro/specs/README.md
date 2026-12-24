@@ -31,7 +31,7 @@ What this island adds, by rule:
 - **Rule 3 (IDs):** prefix `RETRO-`; areas `GUARD`, `WINDOW`, `BUNDLE`, `LEDGER`, `PUBLISH`, `STORE`,
   `ACTIVITY`, `RANK`, `CELL`, `REPORT`, `HARVEST`, `BELT`, `FINDINGS`, `ACCEPT`, `RECONCILE`, `SWITCH`, `KPI`.
 - **Rule 5 (evidence):** raw Allure results are generated locally by `islands/retro/tests/`
-  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-EXPR`, `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT`, `RETRO-LEDGER-WINDOW` and `RETRO-ACTIVITY-PRUNE`) and
+  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-EXPR`, `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT`, `RETRO-LEDGER-WINDOW`, `RETRO-ACTIVITY-COLLECT` and `RETRO-ACTIVITY-PRUNE`) and
   packed by `islands/retro/scripts/evidence.sh`, both run by `islands/retro/scripts/ci.sh` — at the
   worker's `pr-open` through `diff-ci` and in required `ci` (#3391). Nothing is published, so every
   row stays unproven to the specs reviewer. The comparison beside them is the replay harness's fixtures
