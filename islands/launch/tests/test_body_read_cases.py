@@ -9,14 +9,14 @@ is the one the row's `parser` cell states.
 
 from __future__ import annotations
 
-import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import allure
 import pytest
 
 from conftest import rule
-from launch.base_read import KeyRead, Refusal, read_key
+from launch.base_read import KeyRead, Refusal, read_key, run_process
 from page import table_under
 
 HERE = Path(__file__).resolve().parent
@@ -39,6 +39,19 @@ def legacy(*lines: str) -> str:
     return "Fix it.\n" + "".join(f"\n{ln}\n" for ln in lines)
 
 
+def after_empty_line(body: str) -> str:
+    return "\n" + body
+
+
+def after_prose(body: str) -> str:
+    return "Fix it.\n" + body
+
+
+def cannot_start(argv: Sequence[str], stdin: str) -> tuple[int, str, str]:
+    """A starter that fails before any process runs."""
+    raise OSError("the start of the parser's process fails")
+
+
 MALFORMED_BODIES = {k.replace('`', ''): v for k, v in {
     "an unknown key: the refusal is one line": block("Base: goal/12-slug", "Nope: x"),
     "an indented line": block("  Base: goal/12-slug"),
@@ -49,6 +62,7 @@ MALFORMED_BODIES = {k.replace('`', ''): v for k, v in {
     "a `Touches:` read refuses with the same line": block("Touches: a/b", "Nope: x"),
     "a `Budget:` read refuses with the same line": block("Budget: 30", "Nope: x"),
     "a malformed block refuses a read of a key it does not declare": block("Base: goal/12-slug", "Nope: x"),
+    "an empty line before a malformed block does not hide it": after_empty_line(block("Nope: x")),
 }.items()}
 ANSWER_BODIES = {k.replace('`', ''): v for k, v in {
     "no block and no legacy line": "Fix it.\n",
@@ -64,12 +78,31 @@ ANSWER_BODIES = {k.replace('`', ''): v for k, v in {
     "a legacy `Touches:` line is metered under its key": legacy("Touches: a/b"),
     "`Budget:` from the block": block("Budget: 30"),
     "a legacy `Budget:` line is metered under its key": legacy("Budget: 30"),
+    "a key the block declares with no value reads as absent": block("Base:"),
+    "a legacy line does not fill a key the block declares with no value": block("Base:", below=("Base: goal/12-slug",)),
+    "a `Budget:` the block declares with no value reads as absent": block("Budget:"),
+    "white space at the end of a block value is no part of it": block("Touches: a/b  "),
+    "a fence under a line of prose is no block: its `Base:` line is a legacy line": after_prose(block("Base: goal/12-slug")),
+    "a fence under a line of prose is no block: its unknown key refuses nothing": after_prose(block("Nope: x")),
+    "an empty line before the fence leaves it the block": after_empty_line(block("Base: goal/12-slug")),
+    "a legacy `touches:` in lower case": legacy("touches: a/b"),
+    "a legacy `TOUCHES:` in upper case": legacy("TOUCHES: a/b"),
+    "an indented legacy `Touches:` line declares the key": legacy("  Touches: a/b"),
+    "two legacy `Touches:` lines are one value, metered once": legacy("Touches: a/b", "Touches: c/d"),
+    "a legacy `budget:` in lower case": legacy("budget: 30"),
+    "a legacy `BUDGET:` declares nothing": legacy("BUDGET: 30"),
+    "an indented legacy `Budget:` line declares nothing": legacy("  Budget: 30"),
+    "the first of two legacy `Budget:` lines, metered once": legacy("Budget: 30", "Budget: 40"),
 }.items()}
 UNUSABLE_BODIES = {k.replace('`', ''): v for k, v in {
     "an unreachable parser degrades loudly": block("Base: goal/12-slug"),
     "the degrade names the key read": block("Touches: a/b"),
     "an unreachable parser refuses no malformed block": block("Base: goal/12-slug", "Nope: x"),
     "a parser that ends with another code refuses": block("Base: goal/12-slug"),
+    "a parser that cannot be started refuses": block("Base: goal/12-slug"),
+    "the degrade of a `Budget:` read": block("Budget: 30"),
+    "a `Touches:` read of a parser that ends with another code refuses": block("Touches: a/b"),
+    "a `Budget:` read of a parser that ends with another code refuses": block("Budget: 30"),
 }.items()}
 
 
@@ -115,16 +148,19 @@ def test_parser_the_read_cannot_use(case_id: str, tmp_path: Path) -> None:
     row = UNUSABLE[case_id]
     allure.dynamic.title(case_id)
     allure.dynamic.parameter("world", row["world"])
+    start = run_process
     if row["parser"].startswith("no file at "):
         parser = row["parser"].removeprefix("no file at ")
         assert not Path(parser).exists()
     else:
-        assert row["parser"] == "ends with exit 1"
+        assert row["parser"] in ("ends with exit 1", "cannot be started")
         script = tmp_path / "issue_body.py"
         script.write_text("import sys\nsys.exit(1)\n", encoding="utf-8")
         parser = str(script)
+        if row["parser"] == "cannot be started":
+            start = cannot_start  # the failing start is the starter's, whatever the file holds
     with allure.step(f"when the launcher reads {row['key']}: from {row['body']} with the parser {row['parser']}"):
-        result = read_key(row["key"], REF, UNUSABLE_BODIES[case_id], parser)
+        result = read_key(row["key"], REF, UNUSABLE_BODIES[case_id], parser, start)
     if row["value?"] == "—":
         _expect_refusal(result, row)
         return
@@ -132,4 +168,3 @@ def test_parser_the_read_cannot_use(case_id: str, tmp_path: Path) -> None:
     with allure.step(f"then value {row['value?']}, exit {row['rc?']}, the one line {row['stderr?']}"):
         assert result.value is None and row["value?"] == "absent" and int(row["rc?"]) == 0
         assert result.stderr == [row["stderr?"]]
-    assert sys.executable  # the parser is started with the interpreter that runs the suite

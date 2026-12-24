@@ -16,6 +16,7 @@
         "now": { "type": "string", "format": "date-time" },
         "min_tasks": { "type": "integer", "minimum": 0, "default": 8, "x-requirements": ["RETRO-BUNDLE-FROZEN"] },
         "no_ledger": { "type": "boolean", "x-requirements": ["RETRO-BUNDLE-FROZEN"] },
+        "output": { "type": "string", "default": "/work/bundle.json", "x-requirements": ["RETRO-BUNDLE-FROZEN"] },
         "bundle": { "type": "string" },
         "report": { "type": "array", "items": { "type": "string", "pattern": "^[^=]+=.+$" } },
         "pr": { "type": "string" },

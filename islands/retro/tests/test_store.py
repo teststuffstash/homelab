@@ -145,3 +145,98 @@ def test_dir_publications(tmp_path, world, held, expected_publications):
         (tmp_path / key).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / key).write_text("{}", encoding="utf-8")
     assert DirStore(tmp_path).publications("platform") == expected_publications
+
+
+CHECKPOINTS_LIST = f"ls s3://{BUCKET}/_retro/*/checkpoint.json"
+BOTH = "feedback-triage/checkpoint.json, platform/checkpoint.json"
+CHECKPOINT_LISTING = "2026/12/21 05:47:08               237  platform/checkpoint.json / 2026/12/23 05:06:24               241  feedback-triage/checkpoint.json"
+
+CHECKPOINT_ROWS = [
+    pytest.param("—", "0", CHECKPOINT_LISTING, "—", CHECKPOINTS_LIST, "reader", BOTH, id="the checkpoints of all series are listed in order"),
+    pytest.param("—", "1", "—", f'ERROR "{CHECKPOINTS_LIST}": no object found', CHECKPOINTS_LIST, "reader", "none", id="no series has published"),
+    pytest.param("—", "1", "—", "AccessDenied", CHECKPOINTS_LIST, "reader", "raises", id="⚖ a checkpoint list the bucket refuses is never an empty one"),
+]
+
+CHECKPOINT_DIR_ROWS = [
+    pytest.param("—", "platform/checkpoint.json, feedback-triage/checkpoint.json, platform/runs/20261221T000000Z/bundle.json", BOTH, id="a directory lists the checkpoints of all series in order"),
+    pytest.param("—", "platform/runs/20261221T000000Z/bundle.json", "none", id="a series that has not published is not listed"),
+]
+
+
+@pytest.mark.parametrize("world, exit, stdout, stderr, expected_command, expected_key_used, expected_checkpoints", CHECKPOINT_ROWS)
+def test_bucket_checkpoints(world, exit, stdout, stderr, expected_command, expected_key_used, expected_checkpoints):
+    allure.dynamic.parameter("world", world)
+    runs = []
+
+    def run(args, key_used):
+        runs.append((" ".join(args), key_used))
+        return int(exit), "" if stdout == "—" else stdout.replace(" / ", "\n"), "" if stderr == "—" else stderr
+
+    store = BucketStore(BUCKET, run)
+    if expected_checkpoints == "raises":
+        with pytest.raises(StoreError):
+            store.checkpoints()
+    else:
+        assert (", ".join(store.checkpoints()) or "none") == expected_checkpoints
+    assert runs == [(expected_command, expected_key_used)]
+
+
+@pytest.mark.parametrize("world, held, expected_checkpoints", CHECKPOINT_DIR_ROWS)
+def test_dir_checkpoints(tmp_path, world, held, expected_checkpoints):
+    allure.dynamic.parameter("world", world)
+    for key in held.split(", "):
+        (tmp_path / key).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / key).write_text("{}", encoding="utf-8")
+    assert (", ".join(DirStore(tmp_path).checkpoints()) or "none") == expected_checkpoints
+
+
+
+LEDGER = f"cat s3://{BUCKET}/_ledger.jsonl"
+TWO_LINES = '{"key": "homelab#1"} / {"key": "homelab#2"}'
+TWO_KEYS = "homelab#1, homelab#2"
+
+LEDGER_ROWS = [
+    pytest.param("—", "0", TWO_LINES, "—", LEDGER, "reader", TWO_KEYS, id="the ledger is read from beside the series' keys"),
+    pytest.param("—", "1", "—", f'ERROR "{LEDGER}": given object s3://{BUCKET}/_ledger.jsonl not found', LEDGER, "reader", "none", id="⚖ a ledger the bucket does not hold has no rows"),
+    pytest.param("—", "1", "—", "AccessDenied", LEDGER, "reader", "raises", id="a ledger the bucket refuses raises"),
+    pytest.param("—", "0", '{"key": "homelab#1"} / not json', "—", LEDGER, "reader", "raises", id="⚖ a ledger line that is not JSON raises"),
+]
+
+LEDGER_DIR_ROWS = [
+    pytest.param("—", '{"key": "homelab#1"} / (blank) / {"key": "homelab#2"}', TWO_KEYS, id="a directory's ledger is read, a blank line is no row"),
+    pytest.param("—", "—", "none", id="⚖ a directory with no ledger has no rows"),
+]
+
+
+def lines(cell):
+    """The text of a `stdout` or `held` cell: its lines, separated by ` / `, `(blank)` being an empty one."""
+    return "" if cell == "—" else "".join(("" if line == "(blank)" else line) + "\n" for line in cell.split(" / "))
+
+
+def check_rows(store, expected_rows):
+    if expected_rows == "raises":
+        with pytest.raises(StoreError):
+            store.ledger()
+    else:
+        assert (", ".join(row["key"] for row in store.ledger()) or "none") == expected_rows
+
+
+@pytest.mark.parametrize("world, exit, stdout, stderr, expected_command, expected_key_used, expected_rows", LEDGER_ROWS)
+def test_bucket_ledger(world, exit, stdout, stderr, expected_command, expected_key_used, expected_rows):
+    allure.dynamic.parameter("world", world)
+    runs = []
+
+    def run(args, key_used):
+        runs.append((" ".join(args), key_used))
+        return int(exit), lines(stdout), "" if stderr == "—" else stderr
+
+    check_rows(BucketStore(BUCKET, run), expected_rows)
+    assert runs == [(expected_command, expected_key_used)]
+
+
+@pytest.mark.parametrize("world, held, expected_rows", LEDGER_DIR_ROWS)
+def test_dir_ledger(tmp_path, world, held, expected_rows):
+    allure.dynamic.parameter("world", world)
+    if held != "—":
+        (tmp_path / "_ledger.jsonl").write_text(lines(held), encoding="utf-8")
+    check_rows(DirStore(tmp_path), expected_rows)
