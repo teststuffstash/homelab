@@ -31,7 +31,7 @@ What this island adds, by rule:
 - **Rule 3 (IDs):** prefix `RETRO-`; areas `GUARD`, `WINDOW`, `BUNDLE`, `LEDGER`, `PUBLISH`, `STORE`,
   `ACTIVITY`, `RANK`, `CELL`, `REPORT`, `HARVEST`, `BELT`, `FINDINGS`, `ACCEPT`, `RECONCILE`, `SWITCH`, `KPI`.
 - **Rule 5 (evidence):** raw Allure results are generated locally by `islands/retro/tests/`
-  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-EXPR`, `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT` and `RETRO-LEDGER-WINDOW`) and
+  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-EXPR`, `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT`, `RETRO-LEDGER-WINDOW` and `RETRO-ACTIVITY-PRUNE`) and
   packed by `islands/retro/scripts/evidence.sh`, both run by `islands/retro/scripts/ci.sh` — at the
   worker's `pr-open` through `diff-ci` and in required `ci` (#3391). Nothing is published, so every
   row stays unproven to the specs reviewer. The comparison beside them is the replay harness's fixtures
@@ -93,7 +93,7 @@ Start here: **[use-cases/uc-1-weekly-series.md](use-cases/uc-1-weekly-series.md)
 |---|---|---|
 | [RETRO-ACTIVITY-COLLECT](activity.md#retro-activity-collect) | activity | the 30-minute transactional pass, event identity, corrections vs new events, transient retries |
 | [RETRO-ACTIVITY-SCORE](activity.md#retro-activity-score) | activity | the pain score: weights, cancellation classes, PR → issue crediting, population before sampling |
-| [RETRO-ACTIVITY-PRUNE](activity.md#retro-activity-prune) | activity | what a published window lets the shared state forget — below the OLDEST series floor only |
+| [RETRO-ACTIVITY-PRUNE](activity.md#retro-activity-prune) | activity | what a published window lets the shared state forget — only what every series has published: the earliest `until` and the earliest `covered_at` of all checkpoints |
 | [RETRO-RANK-LEGACY](activity.md#retro-rank-legacy) | activity | the whole-ledger ranker · `⚑ gap`: no live caller |
 | [RETRO-WINDOW-CUTOFF](pipeline.md#retro-window-cutoff) | pipeline | Monday cutoffs, windows from the checkpoint, missed weeks folded in, per-series state |
 | [RETRO-BUNDLE-FROZEN](pipeline.md#retro-bundle-frozen) | pipeline | one immutable bundle per window: contents, hash, 60 KB budget, the `--no-ledger` shape |
