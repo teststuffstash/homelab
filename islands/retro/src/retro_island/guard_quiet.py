@@ -1,8 +1,9 @@
 """RETRO-GUARD-QUIET (specs/guard.md): a quiet week's two outputs, its push under `outcome=quiet` and the step's exit code.
 
 Standard library only. It starts no program and writes no file: a request goes through the caller's sender, the wait through the
-caller's wait, the time comes from the caller's clock. Writing the two outputs is the caller's (the guard command), before or
-after this call as that command orders it. The attempt and its retry are RETRO-BELT's (harvest_belt.py).
+caller's wait, the time comes from the caller's clock. Writing the two outputs is the caller's (the guard command), and it writes
+both before it calls `quiet_week`, which pushes; their values are fixed (`"true"` and `{"quiet": true}`), so it needs no return
+value to write them. The attempt and its retry are RETRO-BELT's (harvest_belt.py).
 """
 
 from __future__ import annotations
