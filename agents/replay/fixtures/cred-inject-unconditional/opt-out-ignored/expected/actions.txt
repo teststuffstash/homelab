@@ -1,5 +1,8 @@
+OUT → cred-inject git address: old proxy (git broker /healthz: no answer)
 OUT → cred-inject: pod holds ref:oracle-fleet/oracle-fleet-openrouter; git tokens fetched per-op from the proxy (ADR-087)
 OUT OR_KEY: ref (ref:oracle-fleet/oracle-fleet-openrouter)
 OUT GIT_BROKER: set
 OUT OC_INJECT: unset
+OUT GIT_URL: http://openrouter-proxy.agent-egress.svc.cluster.local:8080/git-token?ns=oracle-fleet
+OUT PROBES: 1
 RC 0
