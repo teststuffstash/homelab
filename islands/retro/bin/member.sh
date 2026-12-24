@@ -2,6 +2,7 @@
 # The retro island's switch-over glue (RETRO-SWITCH-SELECT, RETRO-SWITCH-REPORT; specs/switch-over.md):
 # the ONE place that holds the choice between the island's member and the old script, the run, and the
 # report to the Pushgateway. Sourced by bin/pipeline.sh:  retro_island_run <action> [args…]
+# and by bin/guard-expr.sh and bin/report-floor.sh:  retro_island_exec <module> <interpreter> <old script> [args…]
 # It defines functions and variables only: no option is set and no trap installed.
 # The revert is the next line: set it to 1 and each pod's next clone of master runs the old script.
 RETRO_ISLAND_FALLBACK_DEFAULT=0
@@ -15,7 +16,7 @@ retro_island_has_member() { case "$1" in reconcile | accept) return 0 ;; *) retu
 # Which implementation an action starts, `new` or `old` (RETRO-SWITCH-SELECT): unset or empty takes the
 # default line; 0 is the island's member, any other value the old script.
 retro_island_impl() {
-  if retro_island_has_member "$1" && [ "${RETRO_ISLAND_FALLBACK:-$RETRO_ISLAND_FALLBACK_DEFAULT}" = 0 ]; then
+  if retro_island_has_member "$1" && retro_island_flag_is_new; then
     echo new
   else
     echo old
@@ -82,4 +83,19 @@ retro_island_run() {
     fi
   fi
   return "$rc"
+}
+
+# The flag's one reading: unset or empty takes the default line; only 0 is the island's member.
+retro_island_flag_is_new() { [ "${RETRO_ISLAND_FALLBACK:-$RETRO_ISLAND_FALLBACK_DEFAULT}" = 0 ]; }
+
+# The two verdict commands (bin/guard-expr.sh, bin/report-floor.sh): the same flag, no stderr line of their
+# own and no push. `exec`, so the arguments, the streams and the exit code are the started command's.
+retro_island_exec() {
+  local module="$1" interpreter="$2" old="$3"
+  shift 3
+  if retro_island_flag_is_new; then
+    # PYTHONSAFEPATH: `-m` would import from the caller's working directory first, which can be another repo's checkout.
+    PYTHONSAFEPATH=1 PYTHONPATH="$RETRO_ISLAND_ROOT/islands/retro/src${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m "$module" "$@"
+  fi
+  exec "$interpreter" "$RETRO_ISLAND_ROOT/$old" "$@"
 }
