@@ -15,7 +15,7 @@ from conftest import rule
 from launch.exit_release import ExitRelease
 from launch.gateway_admit import GatewayAdmit, Reply, Request
 from launch.launcher_admission import DEFAULT_GATEWAY_URL
-from launch.same_key import PodReadError
+from launch.pod_gate import Kubectl
 from page import table_under
 from test_launcher_cases import OK_TOKEN
 from worlds import load_world
@@ -61,20 +61,21 @@ def test_exit(case_id: str) -> None:
 
     pod_calls = []
 
-    def read_pod(namespace, name):
-        pod_calls.append((namespace, name))
+    def kubectl(argv, _stdin):
+        pod_calls.append(argv)
         if row["pod"] == "unreadable":
-            raise PodReadError("the pod read fails")
-        return None if row["pod"] == "none" else row["pod"]
+            return Kubectl(1, "", "the pod read fails")
+        return Kubectl(0, "" if row["pod"] == "none" else row["pod"] + "\n")
 
     with allure.step(f"given pod_created {row['pod_created']}, pod {row['pod']}"):
-        decision = ExitRelease(gw, read_pod).on_exit(
+        decision = ExitRelease(gw, kubectl).on_exit(
             admission, token, DEFAULT_GATEWAY_URL, BIND, row["pod_created"] == "yes")
 
     with allure.step(f"then pod read? {row['pod_read?']}"):
         assert len(pod_calls) == (1 if row["pod_read?"] == "yes" else 0)
         if pod_calls:
-            assert pod_calls == [("homelab", POD)]
+            assert pod_calls == [["kubectl", "-n", "homelab", "get", "pod", POD, "--ignore-not-found",
+                                  "-o", "jsonpath={.status.phase}"]]
     with allure.step(f"then released? {row['released?']}"):
         deletes = [r for r in gw.requests if r.method == "DELETE"]
         assert len(deletes) == (1 if row["released?"] == "yes" else 0)
