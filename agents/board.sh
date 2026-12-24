@@ -396,7 +396,12 @@ if [ "$machine" = 1 ]; then
     # Map to board display format
     case "$class" in
       riding)                  echo "who=machine  class=riding id=${id} age=${elapsed}${dtok}" ;;
-      phantom)                 echo "who=operator class=phantom id=${id} since=${elapsed} note=\"agent/in-progress with no live pod — reconcile pending\"${dtok}" ;;
+      phantom)   # two kinds share the class; the series' `who` tells them apart (homelab#5315)
+        case "$who" in
+          operator)            echo "who=operator class=phantom id=${id} since=${elapsed} note=\"agent/review with no open pull request — check for a merged one, then close or re-queue\"${dtok}" ;;
+          machine)             echo "who=machine  class=phantom id=${id} since=${elapsed} note=\"agent/in-progress with no live ride — the scan sends it again\"${dtok}" ;;
+          *)                   echo "who=${who} class=${class} id=${id} since=${elapsed}${dtok}" ;;
+        esac ;;
       strike-held)             echo "who=operator class=strike-held id=${id} pod=none since=${elapsed} next=\"verify goal branch, then close or re-queue\"${dtok}" ;;
       footprint-held)          echo "who=operator class=footprint-held id=${id} since=${elapsed} note=\"held by in-progress issue's Touches\"${dtok}" ;;
       cap-held)                echo "who=operator class=cap-held id=${id} since=${elapsed} note=\"held by PR budget cap\"${dtok}" ;;
