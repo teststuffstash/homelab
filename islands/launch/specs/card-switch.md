@@ -20,14 +20,14 @@ schema: card-switch.schema.json
 | Requirement | section | Status |
 |---|---|---|
 | [LAUNCH-CARD-SWITCH-SELECT](#launch-card-switch-select) | the flag and the run | 🚧 WIP → #4024 (its rows are cases in `islands/launch/tests/card_switch/`, passing locally; nothing published) |
-| [LAUNCH-CARD-SWITCH-SHADOW](#launch-card-switch-shadow) | the comparison | 🚧 WIP → #4024 (its rows are cases in `islands/launch/tests/card_switch/`, passing locally with a stand-in card run; nothing published) |
+| [LAUNCH-CARD-SWITCH-SHADOW](#launch-card-switch-shadow) | the comparison | 🚧 WIP → #4024 (its rows are cases in `islands/launch/tests/card_switch/`, passing locally, those of "Both cards of one dispatch" with the island's card run and the old launcher's card clause, the others with a stand-in card run; nothing published) |
 | [LAUNCH-CARD-SWITCH-REPORT](#launch-card-switch-report) | the report | 🚧 WIP → #4024 (its rows are cases in `islands/launch/tests/card_switch/`, passing locally; nothing published) |
 
 ### LAUNCH-CARD-SWITCH-SELECT
 
 `launch_island_card_impl` prints whose card the ride gets. `LAUNCH_ISLAND_CARD_FALLBACK` set to `0` selects the island's; unset or empty takes the default, the line `LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT=1` of `islands/launch/bin/card.sh`, which selects the old one. ⚖ Any other value selects the old one, as the admission's flag reads it ([LAUNCH-SWITCH-SELECT](switch-over.md#launch-switch-select)). Not taken: one flag for both members — the two flip on different days.
 
-`launch_island_card` starts the card run with the `python3` on `PATH`, on the launcher's argv, the admission's harness and model and the file that holds the claim read's answer (an empty word when that read failed). It hands the run the launcher's own values of `ROUNDS_MAX`, `AGENT_BASE_IMAGE`, `GROUND_RULES_FILE`, `AGENT_PREFLIGHT` and the seven proxy variables, whether the launcher exported them or not, a variable the launcher has not set staying unset; an unset or empty `GROUND_RULES_FILE` is the ground rules of the checkout the glue stands in. With a card it writes the text to `<card file>` and returns 0. ⚖ With no card — the run said so, ended without its last record, or took more than 30 s (unverified — no row waits) — it returns 1, leaves `<card file>` empty, and the launcher uses the old card. Not taken: a dispatch that stops for want of a card; the old launcher rides without one. The lines of a run that ended with its last record go to stderr, in order, with a card or without one. A run that ended without it has the one line `launch-card: no card — the card run ended without an answer` in their place. The launcher argv holds one `--context-repo` for each repo the launcher clones for the ride, those it adds by itself included.
+`launch_island_card` starts the card run with the `python3` on `PATH`, on the launcher's argv, the admission's harness and model and the file that holds the claim read's answer (an empty word when that read failed). It hands the run the launcher's own values of `ROUNDS_MAX`, `AGENT_BASE_IMAGE`, `GROUND_RULES_FILE`, `AGENT_PREFLIGHT` and the seven proxy variables, whether the launcher exported them or not, a variable the launcher has not set staying unset; an unset or empty `GROUND_RULES_FILE` is the ground rules of the checkout the glue stands in. With a card it writes the text to `<card file>` and returns 0. ⚖ With no card — the run said so, ended without its last record, or took more than 30 s (unverified — no row waits) — it returns 1, leaves `<card file>` empty, and the launcher uses the old card. Not taken: a dispatch that stops for want of a card; the old launcher rides without one. The lines of a run that ended with its last record go to stderr, in order, with a card or without one. A run that ended without it has the one line `launch-card: no card — the card run ended without an answer` in their place. The launcher argv holds one `--context-repo` for each repo the launcher clones for the ride, those it adds by itself included; for `circles` those are `https://github.com/teststuffstash/circles-iac.git` and `https://github.com/teststuffstash/homelab.git`.
 
 **World:** `launcher-vars` — the row's cells are its whole condition.
 
@@ -88,7 +88,7 @@ The result is one stderr line: `launch-shadow: card repo=<the first argument> ta
 
 A shadow adds at most 70 s to a launch: 30 s for the card run, 10 s for the comparison, and 10 s for each push, of which there are at most three. A card run out of time gives no card; a comparison out of time is `result=unreadable` (unverified — no row waits).
 
-**World:** `launcher-vars` — the row's cells are its whole condition.
+**World:** `launcher-vars` — the row's cells are its whole condition. For "Both cards of one dispatch", `homelab-278-parents` — the recorded parent read of homelab#291, whose Goal #278 has a body that ends in no line break — or `launcher-vars`, as the row names.
 
 #### What does a card shadow say?
 
@@ -114,6 +114,19 @@ Legend: `old NO_ARM` = the second argument (`empty` = the old launcher armed the
 | no-card ⚖ | launcher-vars | empty | K | the run gives no card | `result=no-card` |
 | the-old-card-is-empty ⚖ | launcher-vars | empty | an empty file | K | `result=unreadable` |
 | switched-off | launcher-vars | empty | the Docker line is the one of a ride with a daemon; `LAUNCH_ISLAND_CARD_SHADOW=0` | K | no line |
+
+#### Both cards of one dispatch
+
+Legend: `argv` = the launcher's argv, with `--round 1 --recipe .agents/fix.yaml` left out of the cell; harness `claude`, model `claude/opus`; the claims are [LAUNCH-CARD-RUN](card-run.md#launch-card-run)'s `C1`. `issue` = the machine block the issue read answers (`—` = no issue is read). `old side` = the old card is the old launcher's own clause given the same dispatch, and the old `NO_ARM` is the one it derives, both changed only as the cell says (`—` = unchanged). The old side's quoted Goal is made by the old launcher's own expression from the world's recorded Goal. `result?` = as in "What does a card shadow say?".
+
+| description | world | argv | issue | old side | result? |
+|---|---|---|---|---|---|
+| a ride into master | homelab-278-parents | `homelab --task issue-291` | `Touches: docs/x.md` | — | `result=match` |
+| a Goal's child on the Goal's base ⚖ | homelab-278-parents | `homelab --task issue-291` | `Touches: docs/x.md; Base: goal/278-x` | — | `result=match ruled=base` |
+| a Goal's child passed --no-arm | homelab-278-parents | `homelab --task issue-291 --no-arm` | `Touches: docs/x.md; Base: goal/278-x` | — | `result=match` |
+| the old side did not arm what the island calls armed ⚖ | homelab-278-parents | `homelab --task issue-291` | `Touches: docs/x.md; Base: goal/278-x` | `NO_ARM=1` | `result=differs facts=base` |
+| the old side has a daemon the island's does not | homelab-278-parents | `homelab --task issue-291` | `Touches: docs/x.md` | `DOCKER=1` | `result=differs facts=docker` |
+| the context repos the launcher adds for circles, handed over as flags ⚖ | launcher-vars | `circles --context-repo https://github.com/teststuffstash/circles-iac.git --context-repo https://github.com/teststuffstash/homelab.git` | — | — | `result=match` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

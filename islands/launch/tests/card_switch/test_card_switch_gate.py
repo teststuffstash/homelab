@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from card_support import ISLAND, PAGE
+from test_card_both_cases import ROWS as BOTH_ROWS
 from test_card_report_cases import ROWS as REPORT_ROWS
 from test_card_select_cases import GETS_CASES, HANDS_CASES, IMPL_CASES
 from test_card_shadow_cases import ROWS as SHADOW_ROWS
@@ -24,6 +25,7 @@ CARD_SH = ISLAND / "bin" / "card.sh"
 
 def test_every_page_row_has_a_case() -> None:
     assert (len(IMPL_CASES), len(HANDS_CASES), len(GETS_CASES), len(SHADOW_ROWS), len(REPORT_ROWS)) == (6, 5, 5, 18, 8)
+    assert len(BOTH_ROWS) == 6
 
 
 def test_the_three_requirements_are_on_the_page_and_in_the_schema() -> None:
