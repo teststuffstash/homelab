@@ -156,7 +156,7 @@ def docker_not_reached_line(paths: Sequence[str]) -> str:
 
 
 def repo_name(url: str) -> str:
-    return url.rsplit("/", 1)[-1].removesuffix(".git")
+    return url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
 
 
 def context_repos_line(urls: Sequence[str]) -> str | None:
