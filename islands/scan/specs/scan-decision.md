@@ -1948,7 +1948,7 @@ Legend: every row runs `python -m scan_island.scan.prs.assembly teststuffstash/h
 
 #### Which closed or merged issue gets a merged-closeout unit?
 
-Legend: every row runs the merged-closeout entry on `closeout`; `<n>` and `<m>` are a recorded issue and pull request the worker picks from the recording, and a row whose state the recording lacks is an override of the picked element's fields. Every recorded child of a Goal in the three open lists is given `Base: master` in place of its recorded `Base:`, so no row reads a goal base's merged list. The issue has no `Base:` and was updated 1 day before the run unless the row says otherwise; on the `ilg06-*` rows no open pull request references it. `—` in `merged pull request` means the row places none: leg 1 reads the closed issue alone. `unreadable` is an empty standard output and one line on standard error that starts `UNREADABLE: teststuffstash/homelab `. `exit?` is the entry's exit. The facts file is readable, with `live_workers` and `session_pods` empty. On the rows whose `merged pull request` is `—` no merged pull request names the recorded open `agent/review` issue. On the closed rows no pull request of `master`'s merged list names the issue, so no row prints a `merged-closeout-done` line.
+Legend: every row runs the merged-closeout entry on `closeout`; `<n>` and `<m>` are a recorded issue and pull request the worker picks from the recording, and a row whose state the recording lacks is an override of the picked element's fields. Every recorded child of a Goal in the three open lists is given `Base: master` in place of its recorded `Base:`, so no row reads a goal base's merged list. The issue has no `Base:` and was updated 1 day before the run unless the row says otherwise. `—` in `merged pull request` means the row places none: leg 1 reads the closed issue alone. `unreadable` is an empty standard output and one line on standard error that starts `UNREADABLE: teststuffstash/homelab `. `exit?` is the entry's exit. The facts file is readable, with `live_workers` and `session_pods` empty. On the rows whose `merged pull request` is `—` no merged pull request names the recorded open `agent/review` issue. On the closed rows no pull request of `master`'s merged list names the issue, so no row prints a `merged-closeout-done` line.
 
 | description | world | issue | merged pull request | expect? | exit? |
 |---|---|---|---|---|---|
@@ -1956,8 +1956,8 @@ Legend: every row runs the merged-closeout entry on `closeout`; `<n>` and `<m>` 
 | done-excluded | closeout | closed, `agent/review` and `agent/done` | — | no unit | 0 |
 | error-excluded | closeout | closed, `agent/review` and `agent/error` | — | no unit | 0 |
 | ⚖ window-21-days | closeout | closed, `agent/review`, updated 22 days before the run | — | no unit | 0 |
-| ilg06-strong-link | closeout | open, `agent/review` | merged into `master` 1 day before the run, body `Implements #<n>` | `unit merged-closeout\|homelab\|issue-<n> master` | 0 |
-| ⚖ ilg06-mention-held | closeout | open, `agent/review` | merged into `master` 1 day before the run, body only mentions `#<n>` | `report merged-closeout-mention-held teststuffstash/homelab#<n> pr=<m>` | 0 |
+| ilg06-strong-link | closeout | open, `agent/review`, no open pull request references it | merged into `master` 1 day before the run, body `Implements #<n>` | `unit merged-closeout\|homelab\|issue-<n> master` | 0 |
+| ⚖ ilg06-mention-held | closeout | open, `agent/review`, no open pull request references it | merged into `master` 1 day before the run, body only mentions `#<n>` | `report merged-closeout-mention-held teststuffstash/homelab#<n> pr=<m>` | 0 |
 | ⚖ list-unreadable | closeout | the closed-issue list read fails | — | `unreadable` | 4 |
 
 #### Does a goal child merged into its Goal's branch get a merged-closeout unit?
