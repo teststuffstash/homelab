@@ -10,6 +10,7 @@ marker stage as `python -m scan_island.scan.prs.conflict_marker`, the spawn line
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import re
 import sys
@@ -35,6 +36,8 @@ FILES = f"api.pulls.{N}.files@per_page=100&page=1.json"
 CHECKS = f"api.commits.{HEAD}.check-runs@per_page=100.json"
 STATUS = f"api.commits.{HEAD}.status.json"
 VIEW = f"pr-view-{N}.commits,reviews,statusCheckRollup.json"
+PULL_COMMITS = f"api.pulls.{N}.commits@per_page=100.json"
+LAST_EDITED = "api.graphql.6cf6b608f291.json"
 COMMENTS = f"api.issues.{N}.comments@per_page=100.json"
 GOAL_READ = f"api.issues.{GOAL}.json"
 LABELLED = 2  # a recorded open-list element that carries a label: the template of a label override
@@ -91,7 +94,36 @@ def new_review(w: World, at: str) -> None:
     w.add(VIEW, ("reviews",), copy_of=0, changes={("state",): "CHANGES_REQUESTED", ("submittedAt",): at})
 
 
-def build(body: str, decision: str, checks: str, changed: str, labels: str) -> World:
+def minutes_ago(m: int) -> str:
+    return (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def aged(w: World, ages: str) -> None:
+    """The row's `ages` cell as value overrides: the newest CHANGES_REQUESTED review, the newest content commit and the body's last edit, in minutes
+    before the run; A's newest merge commit 5 and `homelab-reviewer`'s newest APPROVED review 3 minutes old."""
+    if ages == "—":
+        return
+    if ages.startswith("as recorded; the "):
+        w.fault(PULL_COMMITS if "pull-commits" in ages else LAST_EDITED, "fail", occurrence=None)
+        return
+    if ages == "as recorded":
+        return
+    given = {k: int(v) for k, v in (x.split() for x in ages.split(", "))}
+    commits = w.get(VIEW, ("commits",))
+    merges = {c["sha"] for c in w.get(PULL_COMMITS, ()) if len(c["parents"]) >= 2}
+    content = max((k for k, c in enumerate(commits) if c["oid"] not in merges), key=lambda k: commits[k]["committedDate"])
+    merge = max((k for k, c in enumerate(commits) if c["oid"] in merges), key=lambda k: commits[k]["committedDate"])
+    w.set(VIEW, ("commits", content, "committedDate"), minutes_ago(given["commit"]))
+    w.set(VIEW, ("commits", merge, "committedDate"), minutes_ago(5))
+    reviews = w.get(VIEW, ("reviews",))
+    asked = max((k for k, r in enumerate(reviews) if r["state"] == "CHANGES_REQUESTED"), key=lambda k: reviews[k]["submittedAt"])
+    approved = max((k for k, r in enumerate(reviews) if r["state"] == "APPROVED" and r["author"]["login"] == "homelab-reviewer"), key=lambda k: reviews[k]["submittedAt"])
+    w.set(VIEW, ("reviews", asked, "submittedAt"), minutes_ago(given["cr"]))
+    w.set(VIEW, ("reviews", approved, "submittedAt"), minutes_ago(3))
+    w.set(LAST_EDITED, ("data", "repository", "pullRequest", "lastEditedAt"), minutes_ago(given["edit"]))
+
+
+def build(body: str, decision: str, checks: str, changed: str, labels: str, ages: str = "—") -> World:
     w = World(WORLD)
     i = derived(w, decision)
     if body == "as recorded; the Goal carries `goal/validated`":  # a copy of a recorded label of the Goal, its name replaced
@@ -117,14 +149,15 @@ def build(body: str, decision: str, checks: str, changed: str, labels: str) -> W
     if changed != "as recorded":
         assert changed.startswith("one file under `agents/`")
         w.set(FILES, (0, "filename"), "agents/coordinator-scan.sh")
+    aged(w, ages)
     return w
 
 
 @rule("SCAN-CLAUSE-GOAL")
 @pytest.mark.parametrize(", ".join(NAMES), ROWS)
-def test_the_assembly_entry(world, a_s_body, review_decision, checks, changed_files, labels, expected_line, expected_exit):
+def test_the_assembly_entry(world, a_s_body, review_decision, checks, changed_files, labels, ages, expected_line, expected_exit):
     assert world == WORLD
-    w = build(a_s_body, review_decision, checks, changed_files, labels)
+    w = build(a_s_body, review_decision, checks, changed_files, labels, ages)
     with allure.step(f"Given A with review decision {review_decision}, checks {checks!r}, labels {labels}"):
         pass
     with allure.step("When the assembly entry runs on the recorded world"):
@@ -137,7 +170,7 @@ def test_the_assembly_entry(world, a_s_body, review_decision, checks, changed_fi
             assert re.fullmatch(rf"UNREADABLE: {REPO}#{N} .+\n", r.stderr), r.stderr
         else:
             assert r.stderr == ""
-            assert r.stdout == ("" if expected_line == "none" else ticks(expected_line)[0] + "\n")
+            assert r.stdout == ("" if expected_line == "none" else "".join(x + "\n" for x in ticks(expected_line)))
 
 
 def _debounce_world(state: str) -> tuple[World, str]:
