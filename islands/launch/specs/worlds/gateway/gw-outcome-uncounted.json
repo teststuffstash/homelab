@@ -1,0 +1,11 @@
+{
+  "provenance": {"kind": "hand-written", "validated_against": "gateway/specs/endpoints/sessions.schema.json", "part": "outcome.output", "note": "placeholder values only; not recorded from a live gateway"},
+  "status": 200,
+  "body": {
+    "id": "0123abcd",
+    "outcome": {"class": "harness-gave-up", "subclass": null, "evidence": null, "reporter": "system:serviceaccount:homelab:launcher", "at": "2026-12-23T12:00:00Z"},
+    "strike": null,
+    "refuted": 0,
+    "replay": false
+  }
+}

@@ -3,99 +3,108 @@ id: IF-BUDGET
 use-cases: [UC-1]
 schema: budget.schema.json
 ---
-# `estimate_budget.py` — size the per-session cap before the ride
+# What a ride may cost, and what is reserved for it
 
-*How much may this ride spend before it is cut off?* A coarse sizing tool, not a predictor: the
-per-session key's cap is the circuit breaker (the upstream refuses past it), so the estimate only
-has to land in the right tier, and over-sizing beats throttling a legitimate fix — an unspent cap
-costs nothing ([`agents/estimate_budget.py`](../../../agents/estimate_budget.py) docstring). Consumers:
-the coordinator brief (prices a model, emits the session key's CR before a dispatch), `retro-session.sh`
-and `research-fanout.sh` (their own keys), and `goal-budget.sh`'s `gb_cap` (the reservation unit of
-[LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget)).
+The gateway holds the credential of every rail, so the launcher mints no key. It reserves an amount
+for a child of a funded Goal ([LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget)),
+and this page sizes that amount. [`agents/estimate_budget.py`](../../../agents/estimate_budget.py) stays
+the tool of the lanes that still mint a key (`retro-session.sh`, `research-fanout.sh`, the coordinator brief).
+
+## What bounds a gateway ride
+
+<a id="launch-budget-cr"></a>~~LAUNCH-BUDGET-CR~~, the per-session key of the old path, removed by
+this item's pull request.
+
+- **Time:** the pod's deadline, 14 400 s by default ([pod.md](pod.md) owns it).
+- **Turns:** `--max-turns`, 200 by default, on the harnesses `goose` and `claude`
+  ([LAUNCH-POD-HARNESS-CMD](pod.md#launch-pod-harness-cmd) owns it); `opencode` and `codex` have no
+  turn cap (unverified, no row).
+- **Money, on the openrouter rail:** the stack's own key, which the gateway resolves
+  ([GW-CRED-RESOLVE](../../../gateway/specs/endpoints/sessions.md#gw-cred-resolve)) and OpenRouter
+  refuses past its weekly limit (`budgetUSD` on the project's `OpenRouterKey`). It is shared by all
+  rides of the stack.
+- **Capacity, on the subscription rails:** the rail's windows
+  ([GW-SESSIONS-CAPACITY](../../../gateway/specs/endpoints/sessions.md#gw-sessions-capacity)). Such a
+  ride costs $0 against a Goal's `Budget:`.
+
+No row of this page proves these bounds; each belongs to the page or claim named.
+
+⚖ There is no money cap per ride. So one ride on the openrouter rail can spend what is left of its
+stack's weekly limit. Not taken: a cap at the gateway, as an input of the admission; no gateway page
+has one, and the per-session key that capped a ride on the old path goes with that path (#4822). No
+operator ruling names a per-ride cap. The nearest one (2026-09-01,
+[chainless-redesign.md §The cost rethink](../../../docs/agents/chainless-redesign.md#the-cost-rethink--subscription-fair-scheduling-operator-direction-2026-08-13))
+is about counting cost and about the loop's control, and it is conditional: "tokens spent on finer
+worker-side counting have no ROI — do not build there. Until Goals meter coordination + review cost …
+the count caps (ROUNDS_MAX and siblings) therefore REMAIN the loop control". Budgets on the
+subscriptions are FU-180's.
 
 ## Interface — the machine half
 
 | requirement | schema path | exit codes |
 |---|---|---|
-| [LAUNCH-BUDGET-ESTIMATE](#launch-budget-estimate) | `cli`, `estimate` | 0 · 2 (argparse) |
-| [LAUNCH-BUDGET-CR](#launch-budget-cr) | `cr` | 0 |
+| [LAUNCH-BUDGET-ESTIMATE](#launch-budget-estimate) | `input`, `estimate` | — |
 
 ## Requirement index
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-BUDGET-ESTIMATE](#launch-budget-estimate) | the estimate | 🚧 WIP — no evidence pipeline yet; no fixture (`--self-test` guards the pure core — unit-level, unlabelled, so no evidence by CONVENTIONS § Allure taxonomy; `goal-budget-gate` drives it only through `gb_cap`) |
-| [LAUNCH-BUDGET-CR](#launch-budget-cr) | the key | ⚑ gap: a gateway ride holds no key — the gateway holds the rail's credential, and the per-session cap has no redrawn home yet |
+| [LAUNCH-BUDGET-ESTIMATE](#launch-budget-estimate) | the estimate | 🚧 WIP → #5124 (every row runs locally as a case against islands/launch/src/launch/budget_estimate.py and is compared with agents/estimate_budget.py, every difference ruled in islands/launch/tests/compare/estimate-budget.rulings.tsv; nothing published; the Goal gate does not call it yet, #3861) |
 
 ## The estimate
 
 ### LAUNCH-BUDGET-ESTIMATE
 
-`cost ≈ rounds × requests_per_round × context_tokens × price_per_mtok × (1 − cache_hit) / 1e6`
-(:180–193). `requests_per_round` is banded by the issue's size in tokens (characters / 4): < 500 →
-50, < 2000 → 90, else 160. ⚖ `context_tokens` defaults to **50 000** (the context re-sent per
-request, sized from measured worker transcripts with their cache reads priced in — retro r8 F4) and
-`rounds` to 3; ⚖ `cache_hit` defaults to **0** for an override or static price (size for the worst
-case). The tier is the smallest whose selection ceiling holds `estimate × BUFFER` (⚖ **2.0**),
-minted at that tier's enforced cap: `xs` ≤ 0.25 → $0.50, `sm` ≤ 0.50 → $1.00, `md` ≤ 1.00 → $2.00,
-`lg` ≤ 2.00 → $4.00; past the top ceiling the cap stays $4.00 and `escalate` is true — a human looks
-before that much is spent. An `agent-budget/<tier>` label forces the tier (never escalates); an
-unknown tier is an error. The price comes from `--price-per-mtok`, else the 24 h registry cache of
-OpenRouter's `/models` + `/endpoints` (cache-aware effective input price), else the static table,
-else $1.0/M; each table is tried for the id as given, then its base id (a provider-routing suffix
-stripped, `model_id.py`). The JSON answer on stdout carries the estimate's fields plus
-`price_source` and `price_note`; the price line goes to stderr.
+`estimate = rounds × requests per round × context tokens × price × (1 − cache hit) / 1 000 000`, in
+dollars, with the price in dollars per million input tokens. The issue's size in tokens is its
+characters divided by 4, rounded down: below 500 tokens a round is 50 requests, below 2 000 it is 90,
+else 160. ⚖ `rounds` is 3, `context tokens` 50 000 (sized from measured worker transcripts) and
+`cache hit` 0 unless the caller gives one, the worst case.
 
-> **External:** verify during implementation — OpenRouter's `/api/v1/models/<id>/endpoints` pricing fields (`prompt`, `input_cache_read`) and `uptime_last_1d` (read into the registry cache; the probe table lives in [docs/agents/model-routing.md §The OpenRouter API surface](../../../docs/agents/model-routing.md#the-openrouter-api-surface-probed--the-one-reference)).
+The tier is the first of `xs`, `sm`, `md`, `lg` whose ceiling is not below twice the estimate (⚖ 2.0:
+too large a reservation is given back when the ride settles, too small a one lets a Goal overspend).
+The ceilings are $0.25, $0.50, $1.00 and $2.00, and the caps, which are what is reserved, $0.50,
+$1.00, $2.00 and $4.00. Above the last ceiling the tier is `lg`, the cap $4.00, and `escalate` is
+true. An `agent-budget/<tier>` label sets the tier whatever the estimate, and never escalates; a label
+that names no tier is an error, and no estimate is given.
 
-**World:** `launcher-vars` — `--price-per-mtok` fixes the price, `--issue-chars` the size, no
-registry.
+⚖ **The launcher names no model, so it reserves at one price: $0.025 per million.** That is what the
+old launcher's default model costs in its price registry ($0.0252 on 2026-12-23), so a child's
+reservation stays what it is today. Not taken: the $1.0 the old estimator assumes for an unknown
+model, which reserves $4 for the smallest issue; $0, since a worker may still ride the paid rail; and
+asking the gateway, which decides the rail only at the admission, after the Goal gate.
+
+No price registry, model table or model id is read here.
+
+**World:** `launcher-vars`, the row's cells are the whole input.
 
 #### Estimate and tier
 
 Legend: `issue_chars` / `price` = the inputs; `rpr?` = requests per round; `estimate?` = USD;
-`tier?` / `cap?` / `escalate?` = the pick. `rounds` 3 and `context_tokens` 50 000 throughout.
+`tier?` / `cap?` / `escalate?` = the pick; `error` in every expected cell = the label is refused and
+no estimate is given. `rounds` 3 and `context_tokens` 50 000 throughout.
 
 | description | world | issue_chars | price | cache_hit | label | rpr? | estimate? | tier? | cap? | escalate? |
 |---|---|---|---|---|---|---|---|---|---|---|
 | a one-liner on a cheap model | launcher-vars | 400 | 0.01 | 0 | — | 50 | 0.075 | xs | 0.50 | false |
 | a one-liner at $0.02/M | launcher-vars | 400 | 0.02 | 0 | — | 50 | 0.15 | sm | 1.00 | false |
-| a one-liner at the static deepseek price ⚖ | launcher-vars | 400 | 0.10 | 0 | — | 50 | 0.75 | lg | 4.00 | false |
+| a one-liner at $0.10/M | launcher-vars | 400 | 0.10 | 0 | — | 50 | 0.75 | lg | 4.00 | false |
 | a normal fix past the top ceiling | launcher-vars | 4000 | 0.10 | 0 | — | 90 | 1.35 | lg | 4.00 | true |
-| a multi-file change on an unknown model | launcher-vars | 12000 | 1.0 | 0 | — | 160 | 24.0 | lg | 4.00 | true |
+| a multi-file change at $1.0/M | launcher-vars | 12000 | 1.0 | 0 | — | 160 | 24.0 | lg | 4.00 | true |
 | a label forces the tier | launcher-vars | 400 | 0.10 | 0 | `agent-budget/sm` | 50 | 0.75 | sm | 1.00 | false |
 | a measured cache hit ⚖ | launcher-vars | 400 | 0.10 | 0.9 | — | 50 | 0.075 | xs | 0.50 | false |
+| a label that names no tier | launcher-vars | 400 | 0.10 | 0 | `agent-budget/huge` | error | error | error | error | error |
 
-_Evidence: none yet — unverified._
+#### What a launcher reserves for a child
 
-## The key
+Legend: `issue_chars` = the size of the child's body; the price is the launcher's, $0.025, `cache_hit` 0;
+`label` = the child's `agent-budget/*` label (`—` = none); expected cells as in "Estimate and tier";
+`cap?` is what the Goal gate reserves.
 
-### LAUNCH-BUDGET-CR
-
-`--emit-cr --project P --session S` prints an ephemeral `OpenRouterKey` (openrouter-operator) sized
-to the estimate: `metadata.name` = `P-S` (lowercased, `_` → `-`), namespace P, labels `budget-tier`
-and `budget-estimate-usd` (the ledger's calibration reads them); `spec.budgetUSD` = the cap,
-`ephemeral: true`, `session: S`, `secretName: P-session-S-openrouter` — set explicitly so the
-dispatcher passes that exact name to `--openrouter-secret` and never reconstructs it — and
-`expiresAt` = now + `--ttl-hours` (default 4, matching the pod's deadline) (:617–647). An escalated
-estimate is said on stderr before the CR, so an emit-cr caller does not apply it blind.
-
-⚑ gap — this is old contract on the OpenRouter rail only. A gateway ride holds no key: the gateway
-resolves the stack's credential ref itself
-([GW-CRED-RESOLVE](../../../gateway/specs/endpoints/sessions.md#gw-cred-resolve)) and the
-launcher's `--openrouter-secret` is stripped on a re-admission. The redrawn contract has no
-per-session spend cap yet: the gateway answers `context_tokens` (a window, not a budget), and the
-supplier's own catalog tracks cost per clean ride, not a per-session ceiling (unverified — expected:
-the cap moves to wherever the credential lives, i.e. the gateway, as an admission input). Until then
-the goal-budget gate keeps reserving `cap_usd` for gateway rides, which spend no OpenRouter key on
-the subscription and [Go](../../../docs/glossary.md) rails (the `subscription-ride-*` rows of
-[LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget) price those at $0).
-
-**World:** `launcher-vars`, `--issue-chars 400 --price-per-mtok 0.10 --project homelab --session
-issue-42-round-1`.
-
-| description | world | project | session | name? | secret_name? | budget_usd? | tier_label? |
-|---|---|---|---|---|---|---|---|
-| a session key for one round | launcher-vars | homelab | issue-42-round-1 | homelab-issue-42-round-1 | homelab-session-issue-42-round-1-openrouter | 4.0 | lg |
-
-_Evidence: none yet — unverified._
+| description | world | issue_chars | label | rpr? | estimate? | tier? | cap? | escalate? |
+|---|---|---|---|---|---|---|---|---|
+| the largest one-liner ⚖ | launcher-vars | 1999 | — | 50 | 0.1875 | sm | 1.00 | false |
+| the smallest normal fix ⚖ | launcher-vars | 2000 | — | 90 | 0.3375 | md | 2.00 | false |
+| the largest normal fix ⚖ | launcher-vars | 7999 | — | 90 | 0.3375 | md | 2.00 | false |
+| the smallest multi-file change ⚖ | launcher-vars | 8000 | — | 160 | 0.6 | lg | 4.00 | false |
+| a labelled child is reserved its tier's cap | launcher-vars | 12000 | `agent-budget/xs` | 160 | 0.6 | xs | 0.50 | false |
