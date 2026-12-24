@@ -43,13 +43,13 @@ subscriptions are FU-180's.
 
 | requirement | schema path | exit codes |
 |---|---|---|
-| [LAUNCH-BUDGET-ESTIMATE](#launch-budget-estimate) | `input`, `estimate` | — |
+| [LAUNCH-BUDGET-ESTIMATE](#launch-budget-estimate) | `input`, `estimate`, `child_item` | — |
 
 ## Requirement index
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-BUDGET-ESTIMATE](#launch-budget-estimate) | the estimate | 🚧 WIP → #5124 (every row runs locally as a case against islands/launch/src/launch/budget_estimate.py and is compared with agents/estimate_budget.py, every difference ruled in islands/launch/tests/compare/estimate-budget.rulings.tsv; nothing published; the Goal gate does not call it yet, #3861) |
+| [LAUNCH-BUDGET-ESTIMATE](#launch-budget-estimate) | the estimate | 🚧 WIP → #5124 (every row runs locally as a case against islands/launch/src/launch/budget_estimate.py and is compared with agents/estimate_budget.py, every difference ruled in islands/launch/tests/compare/estimate-budget.rulings.tsv; nothing published; the 8 rows of "What a child's item gives" are cases sourced from this page, passing locally against islands/launch/src/launch/budget_estimate.py; the goal step of [LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget) takes each child's cap from it) |
 
 ## The estimate
 
@@ -66,13 +66,17 @@ too large a reservation is given back when the ride settles, too small a one let
 The ceilings are $0.25, $0.50, $1.00 and $2.00, and the caps, which are what is reserved, $0.50,
 $1.00, $2.00 and $4.00. Above the last ceiling the tier is `lg`, the cap $4.00, and `escalate` is
 true. An `agent-budget/<tier>` label sets the tier whatever the estimate, and never escalates; a label
-that names no tier is an error, and no estimate is given.
+that names no tier is an error, and no estimate is given — what a launcher then reserves for a child is in "A child's size and label".
 
 ⚖ **The launcher names no model, so it reserves at one price: $0.025 per million.** That is what the
 old launcher's default model costs in its price registry ($0.0252 on 2026-12-23), so a child's
 reservation stays what it is today. Not taken: the $1.0 the old estimator assumes for an unknown
 model, which reserves $4 for the smallest issue; $0, since a worker may still ride the paid rail; and
 asking the gateway, which decides the rail only at the admission, after the Goal gate.
+
+**A child's size and label.** For a child of a funded Goal the launcher takes both inputs from the child's item in the sub-issue read that gave it ([LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget), "The walk of the goal's descendants"). `issue_chars` is the number of characters of the item's `body`. ⚖ It is 0 when the `body` is `null` or the item has none: GitHub gives `null` for an issue with an empty body. Not taken: such a child as one that cannot be sized. The label is the first name in the item's `labels` list that starts `agent-budget/`, and none when no name does. ⚖ The first wins where an item carries two. Not taken: the larger tier of the two; the old `goal-budget.sh` takes the first too.
+
+⚖ **A child that cannot be sized is reserved the largest cap, $4.00**: an item whose `body` is neither a text nor `null`, for which no estimate is asked, and an item whose label names no tier, the error of "Estimate and tier". Not taken: $0 for such a label, what the old `goal-budget.sh` charges — it reads its estimator's refusal as no cap —, which lets a mistyped label take a child out of the sum; the estimate without the label, which sets aside a label somebody wrote to change the reservation; and a refusal of the dispatch, which stops a Goal's work for one label.
 
 No price registry, model table or model id is read here.
 
@@ -82,7 +86,7 @@ No price registry, model table or model id is read here.
 
 Legend: `issue_chars` / `price` = the inputs; `rpr?` = requests per round; `estimate?` = USD;
 `tier?` / `cap?` / `escalate?` = the pick; `error` in every expected cell = the label is refused and
-no estimate is given. `rounds` 3 and `context_tokens` 50 000 throughout.
+no estimate is given. `rounds` 3 and `context_tokens` 50 000 throughout. `cache_hit` = the cache hit the caller gives; `label` = the issue's `agent-budget/*` label (`—` = it has none).
 
 | description | world | issue_chars | price | cache_hit | label | rpr? | estimate? | tier? | cap? | escalate? |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -108,3 +112,18 @@ Legend: `issue_chars` = the size of the child's body; the price is the launcher'
 | the largest normal fix ⚖ | launcher-vars | 7999 | — | 90 | 0.3375 | md | 2.00 | false |
 | the smallest multi-file change ⚖ | launcher-vars | 8000 | — | 160 | 0.6 | lg | 4.00 | false |
 | a labelled child is reserved its tier's cap | launcher-vars | 12000 | `agent-budget/xs` | 160 | 0.6 | xs | 0.50 | false |
+
+#### What a child's item gives
+
+Legend: `body` = the `body` of the child's item (`a text of <n> characters`; `null`; `absent` = the item has no `body`; `the number 7` = a JSON number); `labels` = the names in the item's `labels` list, in the list's order, joined by `, ` (`none` = an empty list); `issue_chars?` and `label?` = what the estimate is asked with (`none` in `label?` = no label; `—` in both = no estimate is asked); `cap?` = what the Goal gate reserves for the child, in dollars. The price is the launcher's, $0.025, and `cache_hit` 0.
+
+| description | world | body | labels | issue_chars? | label? | cap? |
+|---|---|---|---|---|---|---|
+| a child is sized by its body | launcher-vars | a text of 1 999 characters | `agent-fix`, `agent/queued` | 1999 | none | 1.00 |
+| a longer body reserves more | launcher-vars | a text of 8 000 characters | none | 8000 | none | 4.00 |
+| a null body is an empty one ⚖ | launcher-vars | `null` | none | 0 | none | 1.00 |
+| an item with no body ⚖ | launcher-vars | absent | none | 0 | none | 1.00 |
+| the budget label among the others | launcher-vars | a text of 12 000 characters | `agent-fix`, `agent-budget/xs`, `agent/queued` | 12000 | `agent-budget/xs` | 0.50 |
+| the first of two budget labels ⚖ | launcher-vars | a text of 400 characters | `agent-budget/xs`, `agent-budget/lg` | 400 | `agent-budget/xs` | 0.50 |
+| a label that names no tier reserves the largest cap ⚖ | launcher-vars | a text of 400 characters | `agent-budget/huge` | 400 | `agent-budget/huge` | 4.00 |
+| a body that is no text reserves the largest cap ⚖ | launcher-vars | the number 7 | none | — | — | 4.00 |
