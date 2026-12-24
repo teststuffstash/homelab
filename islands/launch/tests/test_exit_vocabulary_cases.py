@@ -1,8 +1,8 @@
 """The 7 labelled LAUNCH-DISPATCH-EXIT cases: 7 of the 8 rows of "Which code a verdict carries".
 
 id = the row's description cell; each case runs the island component that meets the row's verdict and
-asserts the exit code it answers equals the row's `rc?`. The row "the ride ran" has no case (no pod
-create or follow is built in the island).
+asserts the exit code it answers equals the row's `rc?`. The row "the ride ran" has no case (the pod's
+create is the gate of LAUNCH-POD-IDENTITY, and no follow of a pod is built in the island).
 """
 
 from __future__ import annotations

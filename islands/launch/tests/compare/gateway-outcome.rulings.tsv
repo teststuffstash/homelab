@@ -1,0 +1,6 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines of CALL/RC (the `-`/`+` lines of old-vs-new streams, headers excluded). `*` = every row.
+# Every differing line of a row must match at least one of THAT row's (or `*`) patterns; every pattern must match at least one differing line.
+*	old	the old launcher reads the session row (GET /sessions/<id>) between the report and the release, for the old router's report; outcome.md §LAUNCH-OUTCOME-GATEWAY: "The session's row is not read back: only the old router's report used it."	^-CALL curl GET 
+adhoc-stats-clean	old	the pod still reads Running and the old launcher releases the session; outcome.md row adhoc-stats-clean (sent? `POST {class: clean}` only) and the exit rule, operator ruling #3895	^-CALL gw_release 
+adhoc-succeeded	old	before PR #5107 (no row canary-failed) the old launcher reports clean from an untasked ride's pod phase; outcome.md §An untasked ride: "the pod's phase is no witness", row adhoc-succeeded (sent? `DELETE`); applies only while rows.psv lacks the row canary-failed	^-CALL curl POST .*\"class\":\"clean\"

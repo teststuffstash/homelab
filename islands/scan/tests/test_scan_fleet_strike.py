@@ -60,7 +60,7 @@ def run_row(cell: str, world_name: str):
     if "STUB_GH_GRAPHQL=drained" in cell:
         env["STUB_GH_GRAPHQL"] = "drained"
     try:
-        out = run_component(world, MODULE, [SLUG, "--open-issues", "{world}/gh/issue-list-openall.json", "--now", str(NOW)], env=env)
+        out = run_component(world, MODULE, [SLUG, "--now", str(NOW)], env=env)
     finally:
         prom.close()
     return world, out, prom
@@ -141,7 +141,7 @@ def test_a_status_other_than_success_is_an_unreadable_read():
     srv = HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        out = run_component(FAMILY / "worlds" / "pair", MODULE, [SLUG, "--open-issues", "{world}/gh/issue-list-openall.json", "--now", str(NOW)],
+        out = run_component(FAMILY / "worlds" / "pair", MODULE, [SLUG, "--now", str(NOW)],
                             env={"PROMETHEUS_URL": f"http://127.0.0.1:{srv.server_port}"})
     finally:
         srv.shutdown()
@@ -165,8 +165,8 @@ def test_a_second_run_over_the_same_world_writes_nothing(description, world):
     try:
         with tempfile.TemporaryDirectory() as t:
             gh = Stateful(Path(t), w)
-            first = gh.run(MODULE, [SLUG, "--open-issues", str(gh.open_list()), "--now", str(NOW)], {"PROMETHEUS_URL": prom.url})
-            second = gh.run(MODULE, [SLUG, "--open-issues", str(gh.open_list()), "--now", str(NOW)], {"PROMETHEUS_URL": prom.url})
+            first = gh.run(MODULE, [SLUG, "--now", str(NOW)], {"PROMETHEUS_URL": prom.url})
+            second = gh.run(MODULE, [SLUG, "--now", str(NOW)], {"PROMETHEUS_URL": prom.url})
     finally:
         prom.close()
     assert first, "the first run writes"
@@ -175,3 +175,55 @@ def test_a_second_run_over_the_same_world_writes_nothing(description, world):
         assert any("/labels" in c for c in first) and any("fleet-fault cause=" in c for c in first)
     else:
         assert not any("/labels" in c for c in first)
+
+
+# ── `#### Does a closed filing stop the latch?` ─────────────────────────────────────────────────────
+
+CLOSED = "Does a closed filing stop the latch?"
+CLOSED_NAMES, CLOSED_ROWS = params(tables(PAGE), CLOSED)
+RESOLVED_FAMILY = FAMILY.parent / "fleet-strike-reader"
+
+
+def run_closed(world_name: str, open_list: str):
+    world = RESOLVED_FAMILY / world_name
+    prom = Prometheus()
+    try:
+        out = run_component(world, MODULE, [SLUG, "--now", str(NOW)], env={"PROMETHEUS_URL": prom.url, "FLEET_OPEN_ISSUES": open_list})
+    finally:
+        prom.close()
+    return world, out
+
+
+@rule("SCAN-CLAUSE-FLEET")
+@pytest.mark.parametrize(", ".join(CLOSED_NAMES), [p for p in CLOSED_ROWS])
+def test_a_closed_filing_stops_the_latch(world, strikes, closed_filing, expected_expect):
+    open_list = "issue-list-openall-rearmed.json" if "#330" in strikes else "issue-list-openall.json"
+    w, out = run_closed(world, open_list)
+    assert out.rc == 0, out.stderr
+    listed = sorted(e["number"] for e in json.loads((w / "gh" / open_list).read_text("utf-8")))
+    if expected_expect.startswith("no label, no marker, no filing"):
+        assert out.writes == []
+        assert len(out.lines) == 1 and out.lines[0].startswith("[homelab] ✓ FLEET STRIKE RESOLVED: error_class=unknown"), out.lines
+        return
+    assert [int(re.search(r"issues/([0-9]+)/labels", c)[1]) for c in label_writes(out)] == listed
+    creates = [c for c in out.writes if f"repos/{SLUG}/issues -f title=fleet-strike: error_class=unknown" in c]
+    assert len(creates) == 1
+    for n in listed:
+        assert any(f"issues/{n}/comments" in c and "fleet-fault cause=" in c for c in out.writes), n
+    assert "(us)" in "\n".join(out.lines) and not any("RESOLVED" in ln for ln in out.lines)
+
+
+def test_the_closed_filing_rows_name_the_worlds_they_run_in():
+    for p in CLOSED_ROWS:
+        assert (RESOLVED_FAMILY / p.values[0] / "gh" / "issue-list-closed.json").is_file(), p.id
+
+
+def test_a_filing_is_found_by_its_title_not_in_a_newest_page():
+    """Acceptance 3: the open filing and the closed filings are read by a title search, never as a page of the newest issues."""
+    _, out = run_closed("world-resolved", "issue-list-openall.json")
+    reads = [c for c in out.calls if "issue list" in c]
+    searches = [c for c in reads if "--search" in c]
+    assert any("--state closed" in c and "error_class=unknown" in c and "in:title" in c for c in searches), reads
+    assert all("--limit 50" not in c for c in reads), reads
+    whole = [c for c in reads if "--search" not in c]
+    assert len(whole) == 1 and "--state open" in whole[0] and int(whole[0].split("--limit ")[1].split()[0]) >= 10000, whole
