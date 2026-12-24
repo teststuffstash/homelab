@@ -4,6 +4,7 @@
 # `gateway-outcome-adapter.py`, which asks `outcome_report.OutcomeReport` and sends through the bridge's own `curl`
 # and `gw_release`; then it does what the answer says (run the launcher again at an attempt). It holds no rule of the page.
 # >>>REPLAY:gateway-outcome>>>
+# shellcheck disable=SC2034  # read by the family's post.sh, a part composed after this block
 GW_OUTCOME=""; GW_STRUCK=""; unset GW_RELEASED GW_AGAIN
 if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
   _gw_out="$(mktemp)"
