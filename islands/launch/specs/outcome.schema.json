@@ -114,9 +114,6 @@
                 "bind.pod": {
                   "$ref": "../../../gateway/specs/endpoints/sessions.schema.json#/post/input/properties/bind/properties/pod"
                 },
-                "attempt": {
-                  "$ref": "../../../gateway/specs/endpoints/sessions.schema.json#/get/output/properties/attempt"
-                },
                 "state": {
                   "$ref": "../../../gateway/specs/endpoints/sessions.schema.json#/get/output/properties/state"
                 },
@@ -129,7 +126,7 @@
               }
             },
             "when": {
-              "const": "tasked ∧ list read succeeded ∧ a listed session's bind.pod is the ride's pod name (the highest attempt; of equals the last listed) ∧ its outcome null ∧ (its release_reason pod-gone ∨ its state expired) ∧ the ride has ended ∧ a log was handed ∧ kind none or strike"
+              "const": "tasked ∧ list read succeeded ∧ the last listed session whose bind.pod is the ride's pod name ∧ its outcome null ∧ (its release_reason pod-gone ∨ (its state expired ∧ its release_reason null)) ∧ the ride has ended ∧ a log was handed ∧ kind none or strike"
             }
           }
         }

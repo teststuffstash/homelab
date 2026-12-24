@@ -4,7 +4,7 @@ id = the row's description cell; every cell is read from the page at collection.
 `sessions` cell states, each built on the whole session row of world `gw-list` and validated against the supplier's
 list schema; a report's answer is the row's world. The log is built from the `end` cell, and the case first holds that
 `outcome_class.classify` gives that log the class and kind the cell names. The cases without a `rule()` label hold what
-no row states: the lines, the token, a list that is not in attempt order.
+no row states: the lines, the token, a list that names other pods after the ride's.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ BASE = "http://gateway.test"
 SECRET = "caller-token-SECRET-0123"
 POD = "agent-homelab-issue-42-r1"
 CLOCK_POD = "agent-homelab-084512"  # the legend's pod of the `adhoc-1` row
-SESSION = re.compile(r"(s\d+): attempt (\d+), pod ([\w-]+), (active|expired|released \(([\w-]+)\)), outcome ([\w-]+)")
+SESSION = re.compile(r"(s\d+): attempt (\d+), pod ([\w-]+), (active|expired(?: \([\w-]+\))?|released \([\w-]+\)), outcome ([\w-]+)")
 # a log line that `classify` reads as the class, for a cell that says `no stats line`
 LOG_LINES = {"harness-death": "Unexpected server error", "quota": "Error code 429: Rate limit exceeded"}
 
@@ -79,7 +79,7 @@ def check_log(row, log: str | None, pod: Pod) -> None:
 def session_row(sid: str, attempt: int, pod: str, state: str, reason: str | None, outcome: str) -> dict:
     row = copy.deepcopy(load_world("gw-list").get("body", "sessions")[0])
     row.update(id=sid, attempt=attempt, state=state, release_reason=reason,
-               released_at="2026-11-01T13:00:00Z" if state == "released" else None)
+               released_at="2026-11-01T13:00:00Z" if reason else None)
     row["bind"]["pod"] = pod
     if outcome != "null":
         record = copy.deepcopy(load_world("gw-outcome-strike").get("body", "outcome"))
@@ -93,8 +93,9 @@ def listed(cell: str) -> list[dict]:
     for part in [] if cell == "none" else cell.split("; "):
         m = SESSION.fullmatch(part)
         assert m, part
-        sid, attempt, pod, state, reason, outcome = m.groups()
-        rows.append(session_row(sid, int(attempt), pod, state.split(" ")[0], reason, outcome))
+        sid, attempt, pod, stated, outcome = m.groups()
+        state, _, reason = stated.partition(" ")
+        rows.append(session_row(sid, int(attempt), pod, state, reason.strip("()") or None, outcome))
     assert validate_body(load_world("gw-list"), {"sessions": rows}) == []
     return rows
 
@@ -160,8 +161,9 @@ def late(gw, task: str = "issue-42", log: str | None = "Unexpected server error"
     return LateReport(gw, token).report(EndedRide(task, POD, "opencode", log, Pod("Failed")), BASE)
 
 
-def test_the_highest_attempt_is_picked_wherever_it_is_listed() -> None:
-    sessions = [session_row("s2", 2, POD, *REAPED), session_row("s1", 1, POD, *REAPED)]
+def test_another_pods_session_listed_later_is_passed_over() -> None:
+    other = "agent-homelab-issue-42-r2"
+    sessions = [session_row("s1", 2, POD, *REAPED), session_row("s2", 1, POD, *REAPED), session_row("s3", 3, other, *REAPED)]
     assert [s.path for s in late(Gateway(sessions, "gw-outcome-strike")).sent] == ["/sessions/s2/outcome"]
 
 

@@ -42,20 +42,21 @@ class LateAnswer:
 
 
 def ride_session(rows: list[Any], pod_name: str) -> Mapping[str, Any] | None:
-    """Of the listed sessions bound to `pod_name`, the highest attempt; of equals the one listed last."""
+    """Of the listed sessions bound to `pod_name`, the one listed last: the supplier orders them by `created_at`."""
     found: Mapping[str, Any] | None = None
     for row in rows:
         if not isinstance(row, dict) or not isinstance(bind := row.get("bind"), dict) or bind.get("pod") != pod_name:
             continue
-        if found is None or row["attempt"] >= found["attempt"]:
-            found = row
+        found = row
     return found
 
 
 def _awaits_a_late_report(session: Mapping[str, Any]) -> bool:
-    """No outcome yet, and the gateway ended it: reaped (`pod-gone`) or expired. An active session is its
-    launcher's to report; a released or superseded one was ended by a launcher."""
-    return session["outcome"] is None and (session["release_reason"] == "pod-gone" or session["state"] == "expired")
+    """No outcome yet, and the gateway ended it: reaped (`pod-gone`), or expired with no release. An active session is
+    its launcher's to report; a released or superseded one was ended by a launcher, expired or not."""
+    return session["outcome"] is None and (
+        session["release_reason"] == "pod-gone" or (session["state"] == "expired" and session["release_reason"] is None)
+    )
 
 
 class LateReport:
