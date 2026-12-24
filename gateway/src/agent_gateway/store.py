@@ -207,6 +207,10 @@ CREATE TABLE IF NOT EXISTS headroom_snapshots (
   limited INTEGER NOT NULL,
   windows TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS session_efforts (
+  session_id TEXT PRIMARY KEY,
+  effort TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS codex_turn_states (
   session_id TEXT PRIMARY KEY,
   account TEXT,
@@ -719,9 +723,13 @@ class Store:
     def _insert_session(self, fields: dict) -> None:
         cols = [c for c in _SESSION_COLS if c in fields]
         self._x(f"INSERT INTO sessions ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})", [fields[c] for c in cols])
+        # GW-SESSIONS-ENV §A role's effort level: a table of its own, never a `sessions` column — a running release
+        # reads that table's rows whole into Session and fails on a column it does not know.
+        if fields.get("effort") is not None:
+            self._x("INSERT INTO session_efforts (session_id, effort) VALUES (?,?)", (fields["id"], fields["effort"]))
 
     def create_session(self, **fields) -> Session:
-        with self._lock:
+        with self._lock, self._be.transaction(None):
             self._insert_session(fields)
         return self.get_session(fields["id"])  # type: ignore[return-value]
 
@@ -799,6 +807,12 @@ class Store:
         with self._lock:
             row = self._x("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
         return Session(**dict(row)) if row else None
+
+    def session_effort(self, session_id: str) -> str | None:
+        """The effort level the session was admitted with; None = it has none."""
+        with self._lock:
+            row = self._x("SELECT effort FROM session_efforts WHERE session_id = ?", (session_id,)).fetchone()
+        return row[0] if row else None
 
     def sessions_by_task(self, task: str) -> list[Session]:
         """Every session carrying exactly `task` (GET /sessions?task= — GW-SESSIONS-AUTH), released

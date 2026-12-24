@@ -19,7 +19,13 @@ from . import _pg
 from ._rows import DASH, expect
 from .conftest import given, rule, then, when, world
 
-pytestmark = rule("GW-STORE")
+
+def spec_row(test):
+    """The GW-STORE label, per test: only a case that proves a spec row carries it (the join ratchet counts
+    any other labelled case as unspecified)."""
+    for mark in rule("GW-STORE"):
+        test = mark(test)
+    return test
 
 
 def _db(store: str, tmp_path, name: str = "gateway") -> str:
@@ -190,6 +196,7 @@ def _contract(tmp_path, store: str, operation: str, read, expected: dict) -> Non
 LIFE = ("2", "s1", "true, false", "true", "1600", "s2", "s1, s2")
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "expected_active_at_1500", "expected_duplicates", "expected_pulls", "expected_rotated",
                           "expected_released_at", "expected_live_at_1700", "expected_by_task"), [
     pytest.param("sqlite", *LIFE, id="a session's life on a file store"),
@@ -203,6 +210,7 @@ def test_a_sessions_life(tmp_path, store, expected_active_at_1500, expected_dupl
 LEDGER = ("3", "6/4/1/2", "1", "1200 m 1/0/0/1", "p1", "true")
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "expected_requests", "expected_tokens", "expected_incomplete", "expected_window_from_1150",
                           "expected_providers", "expected_last_429"), [
     pytest.param("sqlite", *LEDGER, id="the ledger on a file store"),
@@ -216,6 +224,7 @@ def test_the_request_ledger(tmp_path, store, expected_requests, expected_tokens,
 OUTCOMES = ("1 clean", "found", "true, false", "1", "0", "(model) 1/1, p1 1/1")
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "expected_outcome", "expected_reporter_less", "expected_strike_writes", "expected_refuted",
                           "expected_counted_after", "expected_clean_rides"), [
     pytest.param("sqlite", *OUTCOMES, id="outcomes and strikes on a file store"),
@@ -229,6 +238,7 @@ def test_outcomes_and_strikes(tmp_path, store, expected_outcome, expected_report
 CELLS = ("2", "0", "candidate 2", "excluded", "candidate", "1 session, 1 request")
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "expected_entered", "expected_entered_again", "expected_count_at_1600", "expected_p1_state",
                           "expected_codex_state", "expected_canary"), [
     pytest.param("sqlite", *CELLS, id="cells and the canary meter on a file store"),
@@ -243,6 +253,7 @@ def test_cells_and_the_canary_meter(tmp_path, store, expected_entered, expected_
 UPSERTS = ('2 {"a": 2}', "2", "cooled opencode/m 1600 st", "{} · boom")
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "expected_snapshot", "expected_meta", "expected_marks", "expected_wire"), [
     pytest.param("sqlite", *UPSERTS, id="upserts on a file store"),
     pytest.param("postgres", *UPSERTS, id="the same upserts on a shared database read the same"),
@@ -254,6 +265,7 @@ def test_upserts_replace_in_place(tmp_path, store, expected_snapshot, expected_m
 CAPTURES = ("3", "r0, r1, r2", "2", "1")
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "expected_kept", "expected_order", "expected_purged", "expected_left"), [
     pytest.param("sqlite", *CAPTURES, id="captures on a file store"),
     pytest.param("postgres", *CAPTURES, id="the same captures on a shared database read the same"),
@@ -265,6 +277,7 @@ def test_captures(tmp_path, store, expected_kept, expected_order, expected_purge
 SHARED = ("r:m:p1, r:m:p2", "cooled r:m:p1 1500", "5h 0.5 2000 100", "true, false, false, true · stored 20", "none, v1, v1, v1", "2, none")
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "expected_prefixed", "expected_cleared", "expected_reading", "expected_headroom_writes",
                           "expected_turn_state", "expected_evicted"), [
     pytest.param("sqlite", *SHARED, id="the shared-state operations on a file store"),
@@ -283,6 +296,7 @@ CAP_ROWS = [
 ]
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "cap", "contenders", "expected_admitted"), CAP_ROWS)
 def test_one_cap_across_processes(tmp_path, store, cap, contenders, expected_admitted):
     world()
@@ -322,6 +336,7 @@ LOST_ROWS = [
 ]
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "event", "expected_first_call", "expected_next_call"), LOST_ROWS)
 def test_a_lost_connection(store, event, expected_first_call, expected_next_call):
     world()
@@ -352,6 +367,7 @@ SERVER_GUC_ROWS = [
 ]
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "setting", "expected_source", "expected_requested", "expected_shown"), SERVER_GUC_ROWS)
 def test_the_store_connections_server_side_keepalives(store, setting, expected_source, expected_requested, expected_shown):
     world()
@@ -378,6 +394,7 @@ CLIENT_PARAM_ROWS = [
 ]
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "parameter", "expected_asked"), CLIENT_PARAM_ROWS)
 def test_the_store_connections_client_side_keepalives(store, parameter, expected_asked):
     world()
@@ -391,3 +408,33 @@ def test_the_store_connections_client_side_keepalives(store, parameter, expected
     finally:
         s.close()
     expect({"asked": asked}, asked=expected_asked)
+
+
+# -- GW-SESSIONS-ENV §A role's effort level: the level's own table -------------------------------------------
+@pytest.mark.parametrize("store", ["sqlite", "postgres"])
+def test_a_session_with_no_stored_level_reads_as_none(tmp_path, store):
+    """A session as the running release leaves it: no row in `session_efforts`."""
+    world("policy-default")
+    s = Store(_db(store, tmp_path))
+    try:
+        s.create_session(**_fields())
+        with then("the session is read, with no level and no error"):
+            assert s.get_session("s1").id == "s1" and s.get_by_token_hash("h1").id == "s1"
+            assert s.session_effort("s1") is None
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("store", ["sqlite", "postgres"])
+def test_a_failed_level_write_takes_no_slot(tmp_path, store):
+    """The level and the slot are one transaction."""
+    world("policy-default")
+    s = Store(_db(store, tmp_path))
+    try:
+        s._x("DROP TABLE session_efforts")  # the write of the level now fails
+        with when("a slot is taken for a session with a level"), pytest.raises(s._be.errors):
+            s.create_session_capped(1, 1500.0, **_fields(), effort="low")
+        with then("no session and no slot taken"):
+            assert s.get_session("s1") is None and s.active_count("opencode", 1500.0) == 0
+    finally:
+        s.close()
