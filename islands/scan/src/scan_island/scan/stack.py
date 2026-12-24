@@ -5,15 +5,20 @@
 The environment is the old script's: `SCAN_STACK`, `LOOP_NS`, `SCAN_UNIT`, `HOSTNAME`. A full run (`SCAN_UNIT` empty or `-`) starts with
 the doorbell's collapse; a unit ring runs the fast path first (a `spawn` line goes to the launch and the run ends, a `fast-path-held`
 line ends it, a `fast-path-fallthrough` line or a failed fast path goes on to the full run). Then, for each repository of the stack's claim in order, the
-dead-ride record, the default branch, the facts, the pass and the launch; then, for each repository of the claim in order, the two fleet stages
+dead-ride record, the default branch, the facts, the pass, the launch and, after a launch that exited 0, the classification
+(`python -m scan_island.scan.classes <owner/repo> …`, the pass's output on standard input; one that exits other than 0 is one warning); then,
+when every repository was classified, one push of all the class rows (`python -m scan_island.signals board --reads-ok`, its exit not counted);
+then, for each repository of the claim in order, the two fleet stages
 (`python -m scan_island.scan.fleet.strike <owner/repo>`, then `...unlatch <owner/repo>`; a stage that exits other than 0 is one warning and stops
 nothing); then the pod stage (`python -m scan_island.scan.pods <LOOP_NS> <name> …`), once, with every repository of the claim in its order (one
-warning when it exits other than 0); then the old script in report mode, once. A stack whose claim does not enable the coordinator runs the
-collapse and the reconcile leg only. The run exits with the first code other than 0 it met: a stopped repository's, a launch's, a fleet stage's,
-the pod stage's, else the reconcile leg's.
+warning when it exits other than 0); then the old script in report mode, once, on a full run with `AGENT_PUSHGATEWAY_URL` set and empty (the
+run is the board's one writer). A stack whose claim does not enable the coordinator runs the collapse and the reconcile leg only, the leg with the
+run's own environment. The run exits with the first code other than 0 it met: a stopped repository's, a launch's, a classification's, a fleet
+stage's, the pod stage's, else the reconcile leg's.
 
-The processes it starts are named by `SCAN_ISLAND_OLD_SCAN` (default `bash <checkout>/agents/coordinator-scan.sh`) and
-`SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`), each split as a shell word list; the stack's claim is read with
+The processes it starts are named by `SCAN_ISLAND_OLD_SCAN` (default `bash <checkout>/agents/coordinator-scan.sh`),
+`SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`) and `SCAN_ISLAND_SIGNALS` (default `python -m scan_island.signals`),
+each split as a shell word list; the stack's claim is read with
 `$KUBECTL` (default `kubectl`) and the mirror is `SCAN_ISLAND_STACKS_FILE` (default `agents/stacks.json`).
 """
 
@@ -93,6 +98,7 @@ class Run:
         self.start = int(time.time())
         self.old = words("SCAN_ISLAND_OLD_SCAN", ["bash", str(ROOT / "agents" / "coordinator-scan.sh")])
         self.ride_ended = words("SCAN_ISLAND_RIDE_ENDED", ["bash", str(ROOT / "agents" / "ride-ended.sh")])
+        self.signals = words("SCAN_ISLAND_SIGNALS", py("scan_island.signals"))
 
     def launch(self, name: str, text: str) -> int:
         a = [*py("scan_island.scan.launch"), f"{OWNER}/{name}", "--stack", self.stack.name, "--repos", " ".join(self.stack.repos),
@@ -108,27 +114,45 @@ class Run:
             return None
         return branch
 
-    def repo(self, name: str, tmp: Path) -> tuple[int, bool]:
-        """(the exit that stopped this repository or 0, whether a launch failed)."""
+    def repo(self, name: str, tmp: Path) -> tuple[int, bool, str | None]:
+        """(the first exit other than 0 of this repository's steps or 0, whether its launch failed, its class rows or None when not classified)."""
         slug = f"{OWNER}/{name}"
         if subprocess.run([*self.ride_ended, name], check=False).returncode:
             warn(f"the dead-ride record of {name} failed; the next pass retries")
         branch = self.default_branch(slug)
         if branch is None:
-            return self.stopped(slug, 1), False
+            return self.stopped(slug, 1), False, None
         facts = tmp / f"facts-{name}.json"
         f = subprocess.run([*py("scan_island.scan.facts"), slug], capture_output=True, text=True, check=False)
         if f.returncode:
             sys.stderr.write(f.stderr)
-            return self.stopped(slug, f.returncode), False
+            return self.stopped(slug, f.returncode), False, None
         facts.write_text(f.stdout, "utf-8")
         p = subprocess.run([*py("scan_island.scan.run"), slug, "--default-branch", branch, "--facts", str(facts)],
                            capture_output=True, text=True, check=False)
         sys.stderr.write(p.stderr)
         if p.returncode:
-            return self.stopped(slug, p.returncode), False
+            return self.stopped(slug, p.returncode), False, None
         rc = self.launch(name, p.stdout)
-        return rc, rc != 0
+        if rc:
+            return rc, True, None
+        rc, rows = self.classes(name, branch, facts, p.stdout)
+        return rc, False, rows
+
+    def classes(self, name: str, branch: str, facts: Path, passed: str) -> tuple[int, str | None]:
+        """The classification of one repository (SCAN-SIGNAL-CLASS): (its exit, its class rows or None when it failed)."""
+        a = [*py("scan_island.scan.classes"), f"{OWNER}/{name}", "--default-branch", branch, "--facts", str(facts)]
+        p = subprocess.run(a, input=passed, capture_output=True, text=True, check=False)
+        sys.stderr.write(p.stderr)
+        if p.returncode:
+            warn(f"the classes of {name} exited {p.returncode}; the board keeps its rows")
+            return p.returncode, None
+        return 0, p.stdout
+
+    def board(self, rows: str) -> None:
+        """The one push of the run's class rows; `--reads-ok` because every repository was classified."""
+        sys.stdout.flush()
+        subprocess.run([*self.signals, "board", "--reads-ok"], input=rows, text=True, check=False)
 
     @staticmethod
     def stopped(slug: str, rc: int) -> int:
@@ -157,8 +181,11 @@ class Run:
             print(line, flush=True)
         return not any(x.startswith("report fast-path-fallthrough") for x in lines), 0
 
-    def reconcile(self) -> int:
+    def reconcile(self, push: bool = True) -> int:
+        """The old script in report mode; `push=False` turns off its own pushes (a full run has pushed the board)."""
         env = {k: v for k, v in os.environ.items() if k != "SCAN_UNIT"}
+        if not push:
+            env["AGENT_PUSHGATEWAY_URL"] = ""
         sys.stdout.flush()
         return subprocess.run(self.old, env=env, check=False).returncode
 
@@ -184,13 +211,18 @@ class Run:
 
     def full(self) -> int:
         code = 0
+        classified: list[str] = []
         with tempfile.TemporaryDirectory(prefix="scan-stack-") as d:
             for name in self.stack.repos:
-                rc, launch_failed = self.repo(name, Path(d))
+                rc, launch_failed, rows = self.repo(name, Path(d))
                 code = code or rc
+                if rows is not None:
+                    classified.append(rows)
                 if launch_failed:
                     break
-        return code or 0
+        if len(classified) == len(self.stack.repos):  # a push replaces the whole board: never a part of it
+            self.board("".join(classified))
+        return code
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -215,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     code = run.full()
     fleet = run.fleet()
     pods = run.pods()
-    leg = run.reconcile()
+    leg = run.reconcile(push=False)
     return code or fleet or pods or leg
 
 

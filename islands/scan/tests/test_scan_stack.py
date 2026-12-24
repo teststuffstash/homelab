@@ -39,15 +39,19 @@ import sys
 def go(who, args):
     spec = json.loads(open(os.environ["STANDIN_SPEC"], encoding="utf-8").read())
     stdin = "" if who in ("collapse", "fast", "old", "dead", "strike", "unlatch", "pods") else sys.stdin.read()
-    key = who if who in ("collapse", "fast", "old", "pods") else f"{who}:{args[0].split('/')[-1]}"
+    key = who if who in ("collapse", "fast", "old", "pods", "board") else f"{who}:{args[0].split('/')[-1]}"
     mine = spec.get(key, {})
     with open(os.environ["STANDIN_LOG"], "a", encoding="utf-8") as f:
-        f.write(json.dumps({"key": key, "args": args, "stdin": stdin, "unit": os.environ.get("SCAN_UNIT")}) + "\\n")
+        f.write(json.dumps({"key": key, "args": args, "stdin": stdin, "unit": os.environ.get("SCAN_UNIT"),
+                            "pushgateway": os.environ.get("AGENT_PUSHGATEWAY_URL")}) + "\\n")
     sys.stdout.write(mine.get("stdout", ""))
     return mine.get("rc", 0)
 '''
 MODULES = {"collapse": "scan/wake/collapse.py", "fast": "scan/wake/fast_path.py", "facts": "scan/facts.py", "pass": "scan/run.py", "launch": "scan/launch.py",
-           "strike": "scan/fleet/strike.py", "unlatch": "scan/fleet/unlatch.py", "pods": "scan/pods.py"}
+           "strike": "scan/fleet/strike.py", "unlatch": "scan/fleet/unlatch.py", "pods": "scan/pods.py", "classes": "scan/classes.py",
+           "board": "signals.py"}
+REPOS = ("homelab", "agent-runtime")
+GATEWAY = "http://pushgateway.invalid"  # the run's own value; nothing here requests it
 _COPY: list[Path] = []
 
 
@@ -91,11 +95,17 @@ def decode_faults(cell: str) -> dict[str, dict]:
     return {"fast": {"stdout": full + "\n"}}
 
 
+def printing() -> dict[str, dict]:
+    """What the pass and the classification of each repository print: lines the run hands on and does not print itself."""
+    return {f"pass:{n}": {"stdout": f"report item-unreadable teststuffstash/{n}#1\n"} for n in REPOS} | {
+        f"classes:{n}": {"stdout": f"{n} issue-1 queued-ready machine master\n{n} aggregate backlog-aggregate operator master\n"} for n in REPOS}
+
+
 def decode_starts(cell: str) -> list[str]:
     out: list[str] = []
     for tok in cell.split(", "):
         if m := re.fullmatch(r"repo\(([\w-]+)\)", tok):
-            out += [f"{x}:{m[1]}" for x in ("dead", "facts", "pass", "launch")]
+            out += [f"{x}:{m[1]}" for x in ("dead", "facts", "pass", "launch", "classes")]
         elif tok == "fleet":
             out += [f"{x}:{n}" for n in ("homelab", "agent-runtime") for x in ("strike", "unlatch")]
         elif m := re.fullmatch(r"(\w+)\(([\w-]+)\)", tok):
@@ -115,7 +125,10 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
         assert claim in ("enabled", "off", "unreadable") and mirror_state in ("", "enabled")
         root = copy()
         spec, log, bindir = tmp_path / "spec.json", tmp_path / "log", tmp_path / "bin"
-        spec.write_text(json.dumps(decode_faults(fault)), "utf-8")
+        stands = printing()
+        for key, value in decode_faults(fault).items():
+            stands[key] = {**stands.get(key, {}), **value}
+        spec.write_text(json.dumps(stands), "utf-8")
         bindir.mkdir()
         kube = bindir / "kubectl"
         kube.write_text("#!/bin/sh\n" + ("exit 1\n" if claim == "unreadable" else f"cat <<'EOF'\n{claim_doc(claim)}\nEOF\n"), "utf-8")
@@ -127,8 +140,9 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
             f.chmod(0o755)
         env = {**os.environ, "PYTHONPATH": str(root / "islands" / "scan" / "src"), "PATH": f"{bindir}:{os.environ['PATH']}", "KUBECTL": str(kube),
                "SCAN_STACK": "platform", "LOOP_NS": "platform-agents", "SCAN_UNIT": unit, "HOSTNAME": "coordinate-perstack-x1",
-               "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log), "SCAN_ISLAND_STACKS_FILE": str(mirror)}
+               "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log), "SCAN_ISLAND_STACKS_FILE": str(mirror), "AGENT_PUSHGATEWAY_URL": GATEWAY}
         env.pop("KUBE", None)
+        env.pop("SCAN_ISLAND_SIGNALS", None)
     with allure.step("When the stack's run runs"):
         run = subprocess.run([sys.executable, "-m", "scan_island.scan.stack", "--spawn"], env=env, stdin=subprocess.DEVNULL,
                              capture_output=True, text=True, cwd=tmp_path, check=False)
@@ -153,6 +167,15 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
                 assert c["args"] == ["platform-agents", "homelab", "agent-runtime"]
             if c["key"] == "old":
                 assert c["args"] == [] and c["unit"] is None
+                assert c["pushgateway"] == ("" if "fleet" in expected_starts.split(", ") else GATEWAY)
+            if c["key"] == "board":
+                assert c["args"] == ["board", "--reads-ok"]
+                assert c["stdin"] == "".join(printing()[f"classes:{n}"]["stdout"] for n in REPOS)
+            if c["key"].startswith("classes:"):
+                name = c["key"].split(":")[1]
+                [facts] = [x["args"] for x in calls if x["key"] == f"pass:{name}"]
+                assert c["args"] == [f"teststuffstash/{name}", "--default-branch", "master", "--facts", facts[4]]
+                assert c["stdin"] == printing()[f"pass:{name}"]["stdout"]
             if c["key"].startswith("launch:"):
                 name = c["key"].split(":")[1]
                 assert c["args"][:7] == [f"teststuffstash/{name}", "--stack", "platform", "--repos", "homelab agent-runtime", "--main-repo", "homelab"]
