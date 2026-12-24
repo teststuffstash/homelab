@@ -8,7 +8,7 @@ schema: outcome.schema.json
 *How did the ride end, and who needs to know?* When the launcher follows a headless ride to its
 end, it reduces the end to one class, reports it to the gateway before releasing the session
 ([GW-SESSIONS-OUTCOME](../../../gateway/specs/endpoints/sessions.md#gw-sessions-outcome) owns
-the vocabulary and the strike store), may re-admit the same round after a counted strike, rings its
+the vocabulary and the strike store), may re-admit the same round after a counted strike or an uncounted non-clean anthropic outcome, rings its
 stack's doorbell, and publishes its two phase timings on the way. The contract is one typed outcome
 per ride, to the one store that counts it
 ([context-and-autonomy.md §Interfaces](../../../docs/spikes/context-and-autonomy.md#interfaces-are-redrawn-at-the-cut-operator-2026-10-05),
