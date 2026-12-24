@@ -1,6 +1,6 @@
 """RETRO-STORE-READ comparison (unlabelled): the old member's `Store` (agents/retro_pipeline.py, loaded read-only,
-its `s5cmd` run replaced as each row says) and the new stores on every row of both tables, and on a value each
-store wrote to a directory and the other reads. A difference needs a rulings.json entry."""
+its `s5cmd` run replaced as each row says) and the new stores on every row of the `get`/`put` and `ledger()` tables, and on a value
+each store wrote to a directory and the other reads. A difference needs a rulings.json entry."""
 
 import importlib.util
 import json
@@ -10,7 +10,7 @@ import sys
 import pytest
 from conftest import REPO
 from rulings import check
-from test_store import BUCKET, BUCKET_ROWS, DEFAULT, DIR_ROWS
+from test_store import BUCKET, BUCKET_ROWS, DEFAULT, DIR_ROWS, LEDGER_DIR_ROWS, LEDGER_ROWS, lines
 
 from retro_island.store import BucketStore, DirStore, StoreError
 
@@ -124,6 +124,40 @@ def test_dir_store(tmp_path, stand_ins, world, held, call, key, value, expected_
         result = _verdict(_call(make(root), call, key, value))
         answers.append(f"{result}; holds {_after(root / key, held)}")
     check(REQ, description, *answers)
+
+
+def _ledger_verdict(store):
+    try:
+        return json.dumps(store.ledger())
+    except (StoreError, subprocess.CalledProcessError, OSError, ValueError):
+        return "raises"
+
+
+@pytest.mark.parametrize("world, exit, stdout, stderr, expected_command, expected_key_used, expected_rows", LEDGER_ROWS)
+def test_bucket_ledger(request, stand_ins, world, exit, stdout, stderr, expected_command, expected_key_used, expected_rows):
+    old, seen_old, seen_new = _old(), [], []
+
+    def old_run(*args, env=None, **kw):
+        used = "reader" if env["AWS_ACCESS_KEY_ID"] == STAND_INS["AGENT_TS_READER_ID"] else "writer"
+        seen_old.append((" ".join(args[3:]), used))
+        if int(exit) != 0:
+            raise subprocess.CalledProcessError(int(exit), list(args), "", "" if stderr == "—" else stderr)
+        return lines(stdout)
+
+    def new_run(args, key_used):
+        seen_new.append((" ".join(args), key_used))
+        return int(exit), lines(stdout), "" if stderr == "—" else stderr
+
+    old.run = old_run
+    old_result, new_result = _ledger_verdict(old.Store()), _ledger_verdict(BucketStore(BUCKET, new_run))
+    check(REQ, request.node.callspec.id, f"{COMMANDS_OF(seen_old)}; {old_result}", f"{COMMANDS_OF(seen_new)}; {new_result}")
+
+
+@pytest.mark.parametrize("world, held, expected_rows", LEDGER_DIR_ROWS)
+def test_dir_ledger(request, tmp_path, stand_ins, world, held, expected_rows):
+    if held != "—":
+        (tmp_path / "_ledger.jsonl").write_text(lines(held), encoding="utf-8")
+    check(REQ, request.node.callspec.id, _ledger_verdict(_old().Store(local=tmp_path)), _ledger_verdict(DirStore(tmp_path)))
 
 
 VALUES = [{"until": "2026-12-14T00:00:00Z"}, {"a": [1, 2, {"b": None}], "t": "é\n"}, [], "text", 7]
