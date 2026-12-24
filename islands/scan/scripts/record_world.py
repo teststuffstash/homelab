@@ -20,6 +20,8 @@ status check rollup) and comments. Its one write, `create-comment`, is declared 
 (`gh api repos/<repo>/pulls/<n>/commits?per_page=100`, which carries each commit's `parents`): it writes
 each answer file and appends one entry per read to `provenance.yaml`'s `reads`, with that entry's own
 `recorded_at` and `recorder_commit`; no existing line changes and no recorded read is performed again.
+Naming pull requests after it (`--add pull-commits <pr> …`) reads those instead of the recorded items, as `--add pull-files` does:
+a world whose items hold an issue (`goal-checkpoint`: #3118) answers 404 on that issue's read.
 
     uv run --frozen python scripts/record_world.py <world> --add base-ci
 
@@ -43,7 +45,8 @@ both are added as `--add base-ci` is: the answer file written, one entry per rea
 `--add last-edited` adds, for each recorded item, the pull request's body edit time (`gh api graphql`, one query
 naming `number` and `lastEditedAt`); added as `--add base-ci` is. A graphql answer file is named
 `api.graphql.<key>.json`, `<key>` the first twelve hex characters of the SHA-1 of the arguments after `graphql`
-joined by newlines; the recorder refuses to write one file name twice in a run.
+joined by newlines; the recorder refuses to write one file name twice in a run. Naming pull requests after it
+(`--add last-edited <pr> …`) reads those instead of the recorded items.
 
     uv run --frozen python scripts/record_world.py <world> --add body-edits
 
@@ -708,8 +711,8 @@ def recorder_commit() -> str:
 
 def add_pull_commits(args: argparse.Namespace) -> int:
     """`--add pull-commits`: the pull-commits read for each recorded item; nothing already recorded is read again."""
-    if args.prs:
-        raise SystemExit("record_world: --add pull-commits takes no pull request: it reads the world's recorded items")
+    if args.prs:  # named pull requests, as `--add pull-files` takes them
+        return _add_reads(args, "pull-commits", lambda _items: [pull_commits_read(str(n)) for n in args.prs])
     world = Path(args.out) / args.world
     prov_path = world / "provenance.yaml"
     if not prov_path.is_file():
@@ -808,8 +811,8 @@ def add_issue_labels(args: argparse.Namespace) -> int:
 
 def add_last_edited(args: argparse.Namespace) -> int:
     """`--add last-edited`: the body-edit-time read (`gh api graphql`) for each recorded item."""
-    if args.prs:
-        raise SystemExit("record_world: --add last-edited takes no pull request: it reads the world's recorded items")
+    if args.prs:  # named pull requests, as `--add pull-files` takes them
+        return _add_reads(args, "last-edited", lambda _items: [last_edited_read(str(n)) for n in args.prs])
     return _add_reads(args, "last-edited", lambda items: [last_edited_read(str(n)) for n in items])
 
 
