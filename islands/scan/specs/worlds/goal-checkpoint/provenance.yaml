@@ -51,6 +51,16 @@ reads:
     auth: "token"
     recorded_at: "2026-12-22T23:48:26Z"
     recorder_commit: "02c9ebabb0c3e3de6f7871570b67e5cbab5fce96"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3270/commits?per_page=100"]
+    file: "api.pulls.3270.commits@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-24T04:48:20Z"
+    recorder_commit: "4ba2b0901bb473572e101119f42fca133d672659"
+  - argv: ["api", "graphql", "-f", "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number lastEditedAt}}}", "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=3270"]
+    file: "api.graphql.6cf6b608f291.json"
+    auth: "token"
+    recorded_at: "2026-12-24T04:48:21Z"
+    recorder_commit: "4ba2b0901bb473572e101119f42fca133d672659"
 writes:
   - op: "create-comment"
     method: "POST"

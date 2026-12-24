@@ -5,12 +5,14 @@
 Takes the open pull requests whose head is a `goal/**` branch, in number order, and prints for each the `goal-checkpoint` unit of its Goal
 — the Goal is the one its line-anchored `Assembly-for: #<n>` trailer names — or the report line that holds it:
 
-- `assembly-cr`: the review decision is CHANGES_REQUESTED. `unit goal-checkpoint|<repo>|issue-<g> <base> assembly=pr-<n>`, or
+- `assembly-cr`: the review decision is CHANGES_REQUESTED. `unit goal-checkpoint|<repo>|issue-<g> <head> assembly=pr-<n>`, or
   `report assembly-cr-no-trailer <owner/repo>#<n>`, `report assembly-cr-error|assembly-cr-blocked <owner/repo>#<n> goal=#<g>`
   (`agent/error`, `agent/blocked`), or `report assembly-cr-debounced <owner/repo>#<n> <fp>` while the newest `state-fp:assembly-cr:`
-  marker of the pull request equals the state fingerprint.
+  marker of the pull request equals the state fingerprint, or `report assembly-cr-rereview-pending <owner/repo>#<n>` (no unit, and the
+  `assembly-ci-red` leg is still evaluated) while the newest change — the newest content commit or the body's last edit — is newer than the newest
+  CHANGES_REQUESTED review of any reviewer and at most 60 minutes old.
 - `assembly-ci-red` (only when `assembly-cr` printed no unit; the repository the checkout guards): a `ci` check run of the head
-  concluded `failure` or `timed_out`, every changed file `machine-merge`. `unit goal-checkpoint|<repo>|issue-<g> <base> assembly-ci-red=pr-<n>`, or
+  concluded `failure` or `timed_out`, every changed file `machine-merge`. `unit goal-checkpoint|<repo>|issue-<g> <head> assembly-ci-red=pr-<n>`, or
   `report assembly-ci-red-settling <owner/repo>#<n>` while a check run is in flight, or `report assembly-ci-red-no-trailer <owner/repo>#<n>`, or
   `report assembly-ci-red-debounced <owner/repo>#<n> <fp>` while the newest `state-fp:assembly-ci-red:` marker of the pull request equals the
   `ci-red` fingerprint of the head (`ci_red_fp`; a re-run of a check moves it) — tested after the settle test and the changed-files test.
@@ -25,12 +27,13 @@ makes the exit 4 (an unreadable open list stops the entry). Writes nothing to Gi
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import hashlib
 import json
 import re
 import sys
 
-from ... import gh, renovate
+from ... import gh, renovate, review_reflex
 from ...checkpoint_b import OPEN_FIELDS
 from ...grammar import state_fps
 from ...strict import Nullable, lacking
@@ -45,6 +48,7 @@ LEFT_OUT = {"agent/error": "error", "agent/blocked": "blocked"}
 VERDICTS = ("APPROVED", "CHANGES_REQUESTED")
 RED = ("failure", "timed_out")
 FILES_PAGE = 100
+HOLD = dt.timedelta(minutes=60)  # the re-review hold ends this long after the newest change
 VIEW_FIELDS = "commits,reviews,statusCheckRollup"
 TRAILER = re.compile(r"^Assembly-for: #([0-9]+)[ \t]*$", re.M)
 ENTRY = {
@@ -149,6 +153,24 @@ def goal_ruled(repo: str, goal: int) -> bool:
     return bool({x["name"] for x in read["labels"]} & RULED)
 
 
+def rereview_pending(repo: str, pr: dict) -> bool:
+    """Whether the change request is answered and its re-review still to come (§SCAN-CLAUSE-GOAL): the newest change is newer than the newest
+    CHANGES_REQUESTED review of any reviewer and at most 60 minutes old; raises `LookupError(<what>)` when a read is unreadable."""
+    n = pr["number"]
+    # the view the fingerprint reads (one recorded answer), then the pull-commits read, as `renovate.commit_probe` does
+    probe = renovate.commit_probe(repo, n, VIEW_FIELDS, review_reflex.COMMIT_REVIEW_PROBE)
+    if probe is None:
+        raise LookupError("the commit and review probe")
+    edited = review_reflex._last_edited(repo, n)
+    if edited is None:
+        raise LookupError("the last-edited read")
+    content = max((c["committedDate"] for c in probe["commits"] if not c["merge"]), default="")
+    asked = max((r["submittedAt"] for r in probe["reviews"] if r["state"] == "CHANGES_REQUESTED"), default="")
+    change = max(content, edited)
+    cutoff = (dt.datetime.now(dt.UTC) - HOLD).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return change > asked and change >= cutoff
+
+
 def cr_leg(repo: str, pr: dict) -> tuple[str | None, bool]:
     """(the line of the `assembly-cr` leg, whether the pull request has no more lines)."""
     n, item = pr["number"], f"{repo}#{pr['number']}"
@@ -165,7 +187,9 @@ def cr_leg(repo: str, pr: dict) -> tuple[str | None, bool]:
         return f"report {CLAUSE}-debounced {item} {fp}", False
     if goal_ruled(repo, goal):
         return f"report assembly-goal-ruled {item} goal=#{goal}", True
-    return f"unit {NAME}|{repo.split('/')[-1]}|issue-{goal} {pr['baseRefName']} assembly=pr-{n}", True
+    if rereview_pending(repo, pr):
+        return f"report {CLAUSE}-rereview-pending {item}", False
+    return f"unit {NAME}|{repo.split('/')[-1]}|issue-{goal} {pr['headRefName']} assembly=pr-{n}", True
 
 
 def red_leg(repo: str, pr: dict) -> str | None:
@@ -189,7 +213,7 @@ def red_leg(repo: str, pr: dict) -> str | None:
         return f"report {RED_CLAUSE}-debounced {item} {fp}"
     if goal_ruled(repo, goal):
         return f"report assembly-goal-ruled {item} goal=#{goal}"
-    return f"unit {NAME}|{repo.split('/')[-1]}|issue-{goal} {pr['baseRefName']} {RED_CLAUSE}=pr-{pr['number']}"
+    return f"unit {NAME}|{repo.split('/')[-1]}|issue-{goal} {pr['headRefName']} {RED_CLAUSE}=pr-{pr['number']}"
 
 
 def main(argv: list[str]) -> int:
