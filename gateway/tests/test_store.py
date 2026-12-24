@@ -376,6 +376,7 @@ UNKNOWN_COLUMN_ROWS = [
 ]
 
 
+@spec_row
 @pytest.mark.parametrize(("store", "table", "operation", "added", "expected_reads"), UNKNOWN_COLUMN_ROWS)
 def test_a_column_the_release_does_not_know(tmp_path, store, table, operation, added, expected_reads):
     world()
