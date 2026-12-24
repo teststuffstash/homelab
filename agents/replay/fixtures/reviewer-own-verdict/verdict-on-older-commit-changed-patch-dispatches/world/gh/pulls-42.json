@@ -1,0 +1,1 @@
+{"number": 42, "state": "open", "base": {"ref": "master"}, "head": {"ref": "fix/x", "sha": "ac04e01e00000000000000000000000000000000"}}

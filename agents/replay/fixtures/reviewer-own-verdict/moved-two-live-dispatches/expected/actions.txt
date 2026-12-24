@@ -1,0 +1,6 @@
+CALL gh pr view 42 --repo teststuffstash/test-project --json headRefOid,state,mergeStateStatus,reviews,commits
+OUT REACHED: past-own-verdict-gate
+OUT REVIEW_SAME_PATCH: ac04e01e ac04e01e
+OUT PR_BODY_EDITED_AT: unread
+OUT REVIEW_VERDICT_FLOOR: <empty>
+RC 0
