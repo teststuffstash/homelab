@@ -101,3 +101,5 @@ def test_a_new_pr_says(row):
         assert pr.body == "".join(parts[name] for name in row["body?"].split(" · "))
     with allure.step("Then: the PR is a $defs.pr of harvest.schema.json"):
         check_schema(pr._asdict(), DEFS["pr"])
+    with allure.step("Then: a report path under the row's report dir is a $defs.report_path"):
+        check_schema(f"{row['report dir']}/{files[0]}", DEFS["report_path"])
