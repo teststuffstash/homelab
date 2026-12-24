@@ -26,7 +26,7 @@ from collections.abc import Sequence
 from launch.argv import Launch, parse_launch
 from launch.argv import Refusal as ArgvRefusal
 from launch.arm import base_and_no_arm
-from launch.base_read import LEGACY_VARIANT, Refusal, read_base, read_key
+from launch.base_read import Refusal, read_base, read_key
 from launch.card_facts import PROXY_DEFAULTS
 from launch.card_reads import REGISTRY, pin_reader, registry_manifest
 from launch.claim_read import Claim, read_claims, ride_claim
@@ -63,15 +63,6 @@ def _reaches(footprint: str):
             capture_output=True, text=True, check=False, timeout=PROCESS_TIMEOUT, stdin=subprocess.DEVNULL)
         return done.returncode == 0
     return reaches
-
-
-def _parse(parser: str):
-    def parse(key: str, ref: str, body: str) -> tuple[int, str, str]:
-        argv = [sys.executable, parser, "get", key, "--ref", ref]
-        if key in LEGACY_VARIANT:
-            argv += ["--legacy", LEGACY_VARIANT[key]]
-        return run_process(argv, body)
-    return parse
 
 
 def _read_file(path: str) -> bytes:
@@ -154,9 +145,9 @@ def make_card(opts: dict[str, str], argv: list[str], env) -> tuple[RideCard | No
         result = ride_card(
             dispatch, {"GW_HARNESS": opts["--harness"], "GW_MODEL": opts["--model"]},
             _reaches(opts["--footprint"]), _not_asked,
-            parent_read(gh_get), _read_file, _parse(opts["--parser"]), get,
+            parent_read(gh_get), _read_file, opts["--parser"], get,
             pin_reader(get, dispatch.repo, base),
-            registry_manifest(env.get(REGISTRY_ENV) or REGISTRY))
+            registry_manifest(env.get(REGISTRY_ENV) or REGISTRY), run_process)
     except NoCard as stop:
         return None, [stop.line]
     if isinstance(result, Deferral):

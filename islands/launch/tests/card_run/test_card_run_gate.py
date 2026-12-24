@@ -108,12 +108,9 @@ def test_the_ride_takes_its_repo_from_the_dispatch() -> None:
         asked.append(call)
         return None
 
-    def parse(_key: str, _ref: str, _body: str):
-        return 0, "", ""
-
     result = ride_card(Dispatch(task="issue-7", repo="teststuffstash/circles", preflight=False),
                        {"GW_HARNESS": "claude", "GW_MODEL": "m"}, lambda *_: False, lambda _r: False,
-                       read_parent, parse=parse)
+                       read_parent, parser="/no/parser")
     assert not isinstance(result, tuple)
     assert asked == ["GET /repos/teststuffstash/circles/issues/7/parent"]
     prs: list[str] = []
