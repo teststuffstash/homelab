@@ -198,14 +198,14 @@ never harder posture on quiet ones.
   the proven brief); prod-read + report-only. **Scheduled leg BUILT 2026-08-07; FIRST FLIP 2026-08-24
   (platform stack, homelab#835)**: claim knob `spec.prober {enabled, schedule, model}` renders `probe-<stack>`
   (CronWorkflow, loop ns) running `<mainRepo>/.agents/probe.md` on the SUBSCRIPTION
-  (claude/haiku — operator direction 2026-08-07, platform roles ride the subscription;
-  latch-gated). `spec.prober.childRail: codex` (FU-270, operator ruling 2026-10-24) puts the brief's
-  NESTED client on the agent-gateway's codex rail — the pod (agent-base image) admits one unbound
-  prober session as its loop SA and hands the child its env; the outer session stays claude.
-  `spec.prober.gateway: sessions` (FU-270, operator ruling 2026-11-01 — the platform claim only)
-  admits the OUTER session too, through the shared helper `agents/gateway-admit.sh` (one unbound
-  prober session, harness claude, the gateway's model); a refusal falls the tick back to the pod's
-  old-proxy env until the old proxy retires. The
+  (operator direction 2026-08-07, platform roles ride the subscription). Every stack's prober parent
+  is admitted by the agent-gateway (FU-270; homelab#5323), through the shared helper
+  `agents/gateway-admit.sh` (one unbound prober session, harness claude, the gateway's model): a defer
+  ends the tick, a refusal or fail-closed fails it with no probe run. The claim's `prober.gateway` and
+  `prober.model` have no effect. `spec.prober.childRail: codex` (FU-270, operator ruling 2026-10-24)
+  puts the brief's NESTED client on the gateway's codex rail — the pod (agent-base image) admits one
+  more unbound prober session as its loop SA and hands the child its env; the outer session stays
+  claude. The
   brief's artifacts (`PROBE_ARTIFACTS`) upload beside the report. no git/cluster writes by construction (operator ruling 2026-08-30). A feedback row filed through a stack's own MCP is a report into that stack's product sink — not a write to git or the cluster. Still
   missing: the post-deploy sync-succeeded edge, 🌱 issue filing (interim reader: the seat's
   [`/probe-read`](../../.claude/skills/probe-read/SKILL.md), scored in [`spikes/probe-read.md`](../spikes/probe-read.md)), (endpoint, digest) keying —

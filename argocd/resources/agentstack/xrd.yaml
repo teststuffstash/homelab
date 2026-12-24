@@ -187,7 +187,8 @@ spec:
                     that does not carry it (the 2026-07-16 claudeTier lesson). Absent = no
                     prober rendered. When enabled: a probe-<stack> CronWorkflow in the loop ns
                     runs the brief at <mainRepo>/.agents/probe.md on the SUBSCRIPTION
-                    (claude/<model>, operator direction 2026-08-07) — prod-read, REPORT-ONLY BY
+                    (operator direction 2026-08-07; the parent session is admitted by the
+                    agent-gateway, which picks its model) — prod-read, REPORT-ONLY BY
                     CONSTRUCTION (the pod holds no git/gh credential). Brief LOCATION is the
                     only contract; its content shape deliberately waits for a second stack's
                     probe (the ≥2-projects rule). Requires loop.perStack (renders into the loop
@@ -202,31 +203,30 @@ spec:
                       description: Cron for the scheduled leg (Argo CronWorkflow syntax, UTC).
                     model:
                       type: string
-                      description: Claude model alias for the probe session (subscription rail).
+                      description: >-
+                        No effect on the model of any session: every prober's parent session is
+                        admitted by the agent-gateway, and the gateway picks its model (a claude
+                        child takes the same one). Kept so existing claims stay valid.
                     childRail:
                       type: string
                       enum: [codex]
                       description: >-
                         FU-270 (operator ruling 2026-10-24) — the rail the brief's NESTED client
-                        rides. Absent = the child is `claude` on the probe pod's own env, pinned to
-                        `model`. `codex` = the probe pod admits one unbound prober session through
-                        the agent-gateway (`rail: codex`; the stack's loop SA must be a policy
-                        caller with role `prober`), renders the codex provider block and exports
-                        PROBE_CHILD_HARNESS=codex / PROBE_CHILD_MODEL; a gateway defer falls the
-                        tick back to a claude child. The outer session stays claude either way.
+                        rides. Absent = the child is `claude` on the parent's gateway session and model.
+                        `codex` = the probe pod admits one more unbound prober session through the
+                        agent-gateway (`rail: codex`; the stack's loop SA must be a policy caller with role
+                        `prober`), renders the codex provider block and exports
+                        PROBE_CHILD_HARNESS=codex / PROBE_CHILD_MODEL; a child that is not admitted is a
+                        claude child. The outer session stays claude either way, admitted by the gateway.
                     gateway:
                       type: string
                       enum: [sessions]
                       description: >-
-                        FU-270 (operator ruling 2026-11-01) — the OUTER (parent) session's
-                        admission. Absent = the parent rides the probe pod's own env (the old
-                        proxy's ref rail), pinned to `model`. `sessions` = the probe pod admits one
-                        unbound prober session through the agent-gateway with the shared helper
-                        (agents/gateway-admit.sh; the stack's loop SA must be a policy caller with
-                        role `prober`), harness claude, and the gateway picks the model (`model`
-                        stays the model of a tick that fell back to the pod's env). A
-                        gateway defer defers the tick; a refusal or fail-closed falls the tick
-                        back to the pod's own env (transition fallback until the old proxy retires).
+                        No effect any more (homelab#5323); still accepted so existing claims stay valid.
+                        Every prober's OUTER (parent) session is admitted by the agent-gateway with the
+                        shared helper (agents/gateway-admit.sh; the stack's loop SA must be a policy caller
+                        with role `prober`), harness claude, and the gateway picks the model. A gateway
+                        defer defers the tick; a refusal or fail-closed fails it, with no probe run.
                 lenses:
                   type: object
                   description: >-

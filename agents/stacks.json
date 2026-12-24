@@ -79,7 +79,8 @@
       "dockerRepos": [
         "idp-system"
       ],
-      "coordinatorEnabled": false
+      "graduated": true,
+      "coordinatorEnabled": true
     }
   ]
 }

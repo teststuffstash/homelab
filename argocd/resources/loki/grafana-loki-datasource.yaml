@@ -48,4 +48,4 @@ data:
           httpHeaderName1: X-Scope-OrgID
         secureJsonData:
           # snapshot 2026-08-27 (ADR-118 step 2)
-          httpHeaderValue1: "fake|agent-coordinator|agent-egress|arc-runners|arc-systems|argo|argo-events|argocd|cf-api-proxy|circles-agents|cloudflared|cnpg-system|crossplane-system|devbox-search|external-secrets|forgejo|forgejo-runner|garage|home-assistant|infisical|kube-system|loki|longhorn-system|monitoring|nix-cache|node-maintenance|openrouter-operator|oracle-agents|oracle-fleet|platform-agents|registry-cache|sleep-agents|sleep-tracking|unifi"
+          httpHeaderValue1: "fake|agent-coordinator|agent-egress|arc-runners|arc-systems|argo|argo-events|argocd|cf-api-proxy|circles-agents|cloudflared|cnpg-system|crossplane-system|devbox-search|external-secrets|forgejo|forgejo-runner|garage|home-assistant|idp-agents|idp-reference|idp-system|infisical|kube-system|loki|longhorn-system|monitoring|nix-cache|node-maintenance|openrouter-operator|oracle-agents|oracle-fleet|platform-agents|registry-cache|sleep-agents|sleep-tracking|unifi"

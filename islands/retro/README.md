@@ -98,7 +98,7 @@ templates (it floats) and reverts only by rebuilding it. The detector is `RetroR
 - The specs get a rows review but no evidence: homelab's claim lists `islands/retro/specs` under
   `extraSpecs` (#3379), with no tests root declared, so an unproven row needs its `🚧 WIP` / `⚑ gap` mark.
 - Evidence is local and partial: `tests/` (run by `scripts/ci.sh` at `pr-open` via `diff-ci` and in
-  required `ci`, #3391) carries `rule()`-labelled cases for `RETRO-GUARD-EXPR`,
+  required `ci`, #3391) carries `rule()`-labelled cases for `RETRO-GUARD-LEDGER`, `RETRO-GUARD-EXPR`,
   `RETRO-REPORT-FLOOR`, `RETRO-HARVEST-NAME`, `RETRO-HARVEST-PARTIAL`, `RETRO-HARVEST-PR`, `RETRO-BELT`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACTIVITY-COLLECT`,
   `RETRO-ACTIVITY-SCORE`, `RETRO-ACTIVITY-PRUNE`, `RETRO-COLLECT-RUN`, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT` and `RETRO-LEDGER-WINDOW`, and packs them with `scripts/evidence.sh` (Goal #3384); nothing is published
   (specs §Rule 5).
