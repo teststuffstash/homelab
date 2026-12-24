@@ -26,8 +26,8 @@
       "type": "object",
       "required": ["repo", "base", "title", "body"],
       "properties": {
-        "repo": { "const": "teststuffstash/homelab" },
-        "base": { "const": "master" },
+        "repo": { "type": "string", "pattern": "^[^/ ]+/[^/ ]+$", "description": "the series' report repo" },
+        "base": { "type": "string", "minLength": 1, "description": "the report repo's default branch" },
         "title": { "type": "string", "pattern": "^retros: [a-z0-9-]+ r[1-9][0-9]* \\([0-9]+ report\\(s\\), scheduled retro\\)$" },
         "body": {
           "type": "string",
