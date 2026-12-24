@@ -39,7 +39,7 @@
       "properties": {
         "variable": { "const": "RETRO_ISLAND_FALLBACK" },
         "default_line": { "const": "RETRO_ISLAND_FALLBACK_DEFAULT=0" },
-        "members": { "type": "array", "items": { "enum": ["reconcile", "accept"] } }
+        "members": { "type": "array", "items": { "enum": ["publish", "reconcile", "accept"] } }
       }
     },
     "retro_island_member": {

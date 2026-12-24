@@ -8,7 +8,7 @@ schema: switch-over.schema.json
 *Which implementation runs an action of the retro pipeline, and how is a member that errs or stops noticed?* One entry
 point takes the place of `python3 agents/retro_pipeline.py <action> [args…]` in a caller: it starts the island's member
 or the old script, chosen by one flag, and reports each run, so that switching a member over is a one-line change that
-one line reverts. The flip itself is a later pull request on the caller (#5020).
+one line reverts. Each flip is a pull request on the caller (#5020).
 
 ## Interface — the machine half
 
@@ -47,7 +47,7 @@ Two [members](glossary.md#member) are not actions of the pipeline, and each has 
 
 Before the start the entry point prints one stderr line, `retro-island: member=<action> impl=<new|old>`. The started command's stdout and stderr reach the caller unchanged (unverified — expected to hold; the stand-in prints nothing), and the entry point exits with its exit code.
 
-The revert is the variable where a caller can set it, or a one-line pull request that sets the default to `1`: each pod clones master, so it holds from the next start (unverified — no row edits the file). One run is the exception: a week fired again while its report pull request in this repo is open publishes from that pull request's checkout, and reads the default line there; that run takes the variable (the template's `fallback=1`).
+The revert is the variable where a caller can set it, or a one-line pull request that sets the default to `1`: each pod clones master, so it holds from the next start (unverified — no row edits the file). One run is the exception: a week fired again while its report pull request in this repo is open publishes from that pull request's checkout, and reads the default line there; that run takes the variable, the template's `fallback=1` (unverified — expected to hold; no row).
 
 ⚖ **World:** none — every input is a cell of the row; in the first table the started command is a stand-in `python3` that records its arguments and exits with the code the row gives (the option not taken: the real commands in every row; what they decide is their own pages').  The second table and the fourth run the real commands; in the third the stand-in is a `python3` and a `bash`, each first on `PATH` and each recording its arguments.
 
@@ -117,7 +117,7 @@ The gateway is `AGENT_PUSHGATEWAY_URL`. Unset, it is the default gateway when th
 
 A push is a report, never a gate. It is bounded to 10 seconds (unverified — expected to hold; no row waits). When it gets no answer, or one that is not 2xx, the entry point prints one more stderr line, `retro-island: signal push failed (<gateway>) — member=<action> impl=<impl> exit=<code>`, and still exits with the command's exit code.
 
-Two alerts read the family, for the series `platform`. `RetroIslandMemberErred` is `retro_island_member_erred{impl="new",series="platform"} == 1` for 15 minutes; it never fires on the old script. ⚖ `reconcile` runs once a day, so one erred run holds the alert until the next day's run (the option not taken: two failed days before it fires, which leaves the finding state a day older for no gain); `publish` runs once a week, so its erred run holds the alert until the next week's run, or until the week is fired again. `RetroReconcileStale` is `time() - max by (series) (max_over_time(retro_island_member_last_run_timestamp_seconds{member="reconcile",series="platform"}[8d])) > 2 * 86400` for 6 hours, whichever implementation ran: a daily run that stops, or that fails before the entry point can report, is seen by nothing else. It is silent until the first run has reported.
+Two alerts read the family, for the series `platform`. `RetroIslandMemberErred` is `retro_island_member_erred{impl="new",series="platform"} == 1` for 15 minutes; it never fires on the old script. ⚖ `reconcile` runs once a day, so one erred run holds the alert until the next day's run (the option not taken: two failed days before it fires, which leaves the finding state a day older for no gain); `publish` runs once a week, so its erred run holds the alert until the next week's run, or until the week is fired again (unverified — no row). `RetroReconcileStale` is `time() - max by (series) (max_over_time(retro_island_member_last_run_timestamp_seconds{member="reconcile",series="platform"}[8d])) > 2 * 86400` for 6 hours, whichever implementation ran: a daily run that stops, or that fails before the entry point can report, is seen by nothing else. It is silent until the first run has reported.
 
 ⚖ Both alerts name the series `platform`, the only one with a daily `reconcile` (the option not taken: every series; the Pushgateway keeps a group until somebody deletes it, so one run by hand for another series, or one pushed as `invalid`, would hold an alert that no later run clears). A series that gets a daily run of its own joins the two expressions in the pull request that schedules it.
 
