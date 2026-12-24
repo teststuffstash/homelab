@@ -23,6 +23,8 @@ resources:
   - git-broker.yaml
   - git-broker-rbac.yaml
   - git-broker-prometheusrule.yaml
+  # the weekly codex entry canary (#5050): a CronWorkflow in platform-agents, its image tag from the agent-images Component below
+  - codex-canary-cron.yaml
   # the specs-site bucket + keys (gateway-specs-garage Workspace, connection Secret gateway-specs-s3)
   - garage-workspace.yaml
 
@@ -201,7 +203,7 @@ configMapGenerator:
 # consumes :latest (none is pushed).
 images:
   - name: ghcr.io/teststuffstash/agent-gateway
-    newTag: 2026.12.23-g150ea44f59e1
+    newTag: 2026.12.24-g19802265b175
 
 # GW-HEALTH / GW-METRICS: the running release is the pinned tag, derived at render so `newTag` stays the
 # only line a pin PR edits. Source = the gateway container's image (after the `images:` transformer, so
@@ -220,3 +222,8 @@ replacements:
           name: agent-gateway
         fieldPaths:
           - spec.template.spec.containers.[name=gateway].env.[name=GATEWAY_RELEASE].value
+
+# The agent-images pin (argocd/components/agent-images/ — FU-328): codex-canary-cron.yaml names the agent-coordinator image
+# WITHOUT a tag and the Component supplies it, as agents/coordinator/kustomization.yaml takes it. Never type a tag there.
+components:
+  - ../../components/agent-images
