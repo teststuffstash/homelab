@@ -41,11 +41,15 @@ The island's member is `python3 -m retro_island.pipeline <action> [args…]`, wi
 
 The island has a member for `reconcile` and `accept`. For these the flag `RETRO_ISLAND_FALLBACK` chooses (unverified for `accept` with the old script — expected to hold; no row): `0` starts the island's member; unset or empty takes the default, the line `RETRO_ISLAND_FALLBACK_DEFAULT=0` of `islands/retro/bin/member.sh`, which selects the island's member; ⚖ any other value starts the old script (the option not taken: only `1` does, and a mistyped value runs the new member for a caller that asked for the old one). ⚖ `collect`, `prepare` and `publish` start the old script whatever the flag says, until the island has their member (the option not taken: a second entry point beside this one; the live template serves `collect` and `reconcile` with one line). An action joins the island's list in the pull request that switches it.
 
+Two [members](glossary.md#member) are not actions of the pipeline, and each has a command of its own beside the entry point. `islands/retro/bin/guard-expr.sh` takes the place of `python3 agents/retro_guard_expr.py`: no argument, the answer's body on stdin ([RETRO-GUARD-EXPR](guard.md#retro-guard-expr)). `islands/retro/bin/report-floor.sh <in> <out> <log|report>` takes the place of `bash agents/retro-report-floor.sh` ([RETRO-REPORT-FLOOR](cell.md#retro-report-floor)). The same flag, with the same default line, chooses between the island's member — `python3 -m retro_island.guard_expr`, `python3 -m retro_island.report_floor <in> <out> <log|report>`, with `islands/retro/src` of the command's own checkout on `PYTHONPATH` — and the old script of the same checkout. Both are found from the command's own location; `<in>` and `<out>` are read from the caller's working directory. The arguments, stdin, stdout, stderr and the exit code are the started command's. The two verdict commands need no place in the island's list of actions: each has its member, and the caller's line is the switch.
+
+⚖ These two print no line of their own and push nothing to the Pushgateway (unverified for the push — expected to hold; no row) (the option not taken: the entry point's stderr line and its report; the cell and the harvest read the floor's stderr as the reason a report was refused, and a quiet week and a refused report exit `3` and `1` in good order, which the report would call erred).
+
 Before the start the entry point prints one stderr line, `retro-island: member=<action> impl=<new|old>`. The started command's stdout and stderr reach the caller unchanged (unverified — expected to hold; the stand-in prints nothing), and the entry point exits with its exit code.
 
 The revert is the variable where a caller can set it, or a one-line pull request that sets the default to `1`: each pod clones master, so it holds from the next start (unverified — no row edits the file).
 
-⚖ **World:** none — every input is a cell of the row; in the first table the started command is a stand-in `python3` that records its arguments and exits with the code the row gives (the option not taken: the real commands in every row; what they decide is their own pages').  The second table runs the real commands.
+⚖ **World:** none — every input is a cell of the row; in the first table the started command is a stand-in `python3` that records its arguments and exits with the code the row gives (the option not taken: the real commands in every row; what they decide is their own pages').  The second table and the fourth run the real commands; in the third the stand-in is a `python3` and a `bash`, each first on `PATH` and each recording its arguments.
 
 #### Which command does the entry point start?
 
@@ -72,6 +76,34 @@ Legend: `arguments` = what the entry point is given. `the command exits` = the s
 | the old script starts from the entry point | — | `reconcile` | `1` | `retro-island: member=reconcile impl=old` | `no published findings to reconcile` | 0 |
 
 Legend: every row runs the entry point with the real `python3`, with no `PYTHONPATH` of the caller's, from a working directory outside the checkout; after the arguments the cell gives stands `--store <directory>`, a directory that holds nothing. With no publication in the store both implementations print the line of the `stdout?` cell and exit 0 ([RETRO-RECONCILE-RUN](reconcile.md#retro-reconcile-run)). `stderr line?` as above.
+
+#### Which verdict command starts?
+
+| description | world | command | `RETRO_ISLAND_FALLBACK` | the command exits | starts? | exit? |
+|---|---|---|---|---|---|---|
+| the guard runs the island's member | — | `guard-expr.sh` | unset | 0 | `python3 -m retro_island.guard_expr` | 0 |
+| the guard's quiet week keeps its exit code | — | `guard-expr.sh` | `0` | 3 | `python3 -m retro_island.guard_expr` | 3 |
+| a flag of 1 runs the old guard | — | `guard-expr.sh` | `1` | 1 | `python3 agents/retro_guard_expr.py` | 1 |
+| the floor passes its arguments | — | `report-floor.sh in.log out.md log` | set, empty | 0 | `python3 -m retro_island.report_floor in.log out.md log` | 0 |
+| a flag of 1 runs the old floor | — | `report-floor.sh in.log out.md log` | `1` | 1 | `bash agents/retro-report-floor.sh in.log out.md log` | 1 |
+| the floor's refusal keeps its exit code | — | `report-floor.sh in.log out.md log` | unset | 1 | `python3 -m retro_island.report_floor in.log out.md log` | 1 |
+
+Legend: `command` = the script under `islands/retro/bin/` and its arguments. `the command exits`, `starts?` and the flag's cells are as in the first table, the stand-in being a `python3` or a `bash`; the script itself is run by the real `bash`. In every row the script itself prints nothing.
+
+#### Do both implementations answer through the verdict commands?
+
+| description | world | command | `RETRO_ISLAND_FALLBACK` | input | stdout? | stderr? | out? | exit? |
+|---|---|---|---|---|---|---|---|---|
+| the island's guard fires | — | `guard-expr.sh` | unset | `fires` | one line starting `guard: FIRE` | — | — | 0 |
+| the old guard fires | — | `guard-expr.sh` | `1` | `fires` | one line starting `guard: FIRE` | — | — | 0 |
+| the island's guard fails on an empty answer | — | `guard-expr.sh` | unset | nothing | — | one line starting `GUARD FAILED: ` | — | 1 |
+| the old guard fails on an empty answer | — | `guard-expr.sh` | `1` | nothing | — | one line starting `GUARD FAILED: ` | — | 1 |
+| the island's floor writes the report | — | `report-floor.sh in.log out.md log` | unset | `a report` | — | — | the report | 0 |
+| the old floor writes the report | — | `report-floor.sh in.log out.md log` | `1` | `a report` | — | — | the report | 0 |
+| ⚖ the island's floor gives its one reason line, and nothing is added to it | — | `report-floor.sh in.log out.md log` | unset | `no report` | — | `no-markers` | — | 1 |
+| ⚖ the old floor gives the same line, and nothing is added to it | — | `report-floor.sh in.log out.md log` | `1` | `no report` | — | `no-markers` | — | 1 |
+
+Legend: every row runs the script with the real `python3` and `bash`, with no `PYTHONPATH` of the caller's, from a working directory outside the checkout that holds nothing but the file the cells name. `input` = the script's stdin for the guard, the file `in.log` for the floor: `fires` = `{"status": "success", "data": {"resultType": "vector", "result": [{"metric": {}, "value": [0, "1"]}]}}`; `nothing` = no byte; `a report` = the line `BEGIN-RETRO-REPORT`, twenty lines `x`, the line `END-RETRO-REPORT`; `no report` = the line `x`. `stdout?` and `stderr?` = everything the script writes to the stream; `one line starting <text>` = exactly one line, compared by its start; `—` = nothing. `out?` = what `out.md` holds after the run: `the report` = the twenty lines `x`; `—` = there is no such file.
 
 ## RETRO-SWITCH-REPORT
 
