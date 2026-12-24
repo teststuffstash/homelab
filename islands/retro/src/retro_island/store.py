@@ -1,5 +1,5 @@
-"""RETRO-STORE-READ (specs/pipeline.md): the series' store — `get(key, default)`, `put(key, value)`, `publications(series)` and
-`checkpoints()` over the bucket (`BucketStore`) and over a directory (`DirStore`).
+"""RETRO-STORE-READ (specs/pipeline.md): the series' store — `get(key, default)`, `put(key, value)`, `publications(series)`,
+`checkpoints()` and `ledger()` over the bucket (`BucketStore`) and over a directory (`DirStore`).
 
 A key nobody wrote reads as the default (a first run); any other failure raises `StoreError`, so a fault never
 resets a checkpoint. The bucket store makes one `s5cmd` run per call through the `run` it is given
@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 PREFIX = "_retro/"
+LEDGER = "_ledger.jsonl"  # beside `_retro/`, not one of the series' keys
 MISSING = ("NoSuchKey", "specified key does not exist")
 TIMEOUT = 120
 
@@ -33,6 +34,11 @@ def _parse(text: str, where: str):
         return json.loads(text)
     except ValueError as e:
         raise StoreError(f"{where} holds a value that is not JSON: {e}") from e
+
+
+def _rows(text: str, where: str) -> list:
+    """One JSON value per line; a blank line is no row."""
+    return [_parse(line, where) for line in text.split("\n") if line.strip()]
 
 
 def _env(name: str) -> str:
@@ -56,19 +62,29 @@ def live_run(args: list[str], key: str):
 class BucketStore:
     def __init__(self, bucket: str, run=None):
         self.prefix = f"s3://{bucket}/{PREFIX}"
+        self.ledger_object = f"s3://{bucket}/{LEDGER}"
         self.run = run or live_run
 
     def get(self, key: str, default=None):
         obj = self.prefix + key
+        out = self._cat(obj)
+        return default if out is None else _parse(out, obj)
+
+    def ledger(self) -> list:
+        """The rows of the task ledger, in the order of its lines; a ledger the bucket does not hold has none."""
+        return _rows(self._cat(self.ledger_object) or "", self.ledger_object)
+
+    def _cat(self, obj: str) -> str | None:
+        """What one `cat` of the object writes; `None` when the bucket does not hold it."""
         answer = self.run(["cat", obj], "reader")
         if answer is None:
             raise StoreError(f"read of {obj} gave no answer")
         code, out, err = answer
         if code != 0:
             if _missing(err or ""):
-                return default
+                return None
             raise StoreError(f"read of {obj} failed ({code}): {err}")
-        return _parse(out or "", obj)
+        return out or ""
 
     def publications(self, series: str) -> list[str]:
         """The keys `<series>/runs/<until>/publication.json` the bucket holds, in ascending order."""
@@ -115,11 +131,18 @@ class DirStore:
         p = self.root / key
         if not p.exists():
             return default
+        return _parse(self._read(p), str(p))
+
+    def ledger(self) -> list:
+        """The rows of the task ledger, in the order of its lines; a directory without the file has none."""
+        p = self.root / LEDGER
+        return _rows(self._read(p), str(p)) if p.exists() else []
+
+    def _read(self, p: Path) -> str:
         try:
-            text = p.read_text(encoding="utf-8")
+            return p.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as e:
             raise StoreError(f"read of {p} failed: {e}") from e
-        return _parse(text, str(p))
 
     def publications(self, series: str) -> list[str]:
         """The keys `<series>/runs/<until>/publication.json` the directory holds, in ascending order."""

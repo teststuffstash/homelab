@@ -262,5 +262,21 @@
     "new": "2026-09-28T04:30:00Z",
     "ruling": "old",
     "why": "The page says the checkpoint's `covered_at` is the bundle's own `covered_at` (specs/pipeline.md RETRO-PUBLISH-CHECKPOINT). The old member writes the bundle's `prepared_at` whatever the bundle holds (agents/retro_pipeline.py publish), so an event a collection pass observed after the bundle's state was read counts as published and the next prune forgets it."
+  },
+  {
+    "requirement": "RETRO-BUNDLE-FROZEN",
+    "case": "a week with enough tasks is frozen",
+    "old": "exit 0; stdout frozen activity bundle <its bundle_id>; stderr —; output schema_version none, bundle_id re-hashes; added platform/runs/20260928T000000Z/bundle.json; changed none",
+    "new": "exit 0; stdout frozen activity bundle <its bundle_id>; stderr —; output schema_version 1, bundle_id re-hashes; added platform/runs/20260928T000000Z/bundle.json; changed none",
+    "ruling": "old",
+    "why": "The page says a ledger-guarded bundle carries `schema_version` `1` set by `prepare` (specs/pipeline.md RETRO-BUNDLE-FROZEN), and `$defs.bundle` of pipeline.schema.json requires it. The old command's ledger-guarded bundle holds none (agents/retro_pipeline.py prepare), so its `bundle_id` differs too."
+  },
+  {
+    "requirement": "RETRO-BUNDLE-FROZEN",
+    "case": "with a floor of 0 an empty week is frozen",
+    "old": "exit 0; stdout frozen activity bundle <its bundle_id>; stderr —; output schema_version none, bundle_id re-hashes; added platform/runs/20260928T000000Z/bundle.json; changed none",
+    "new": "exit 0; stdout frozen activity bundle <its bundle_id>; stderr —; output schema_version 1, bundle_id re-hashes; added platform/runs/20260928T000000Z/bundle.json; changed none",
+    "ruling": "old",
+    "why": "The page says a ledger-guarded bundle carries `schema_version` `1` set by `prepare` (specs/pipeline.md RETRO-BUNDLE-FROZEN), and `$defs.bundle` of pipeline.schema.json requires it. The old command's ledger-guarded bundle holds none (agents/retro_pipeline.py prepare), so its `bundle_id` differs too."
   }
 ]
