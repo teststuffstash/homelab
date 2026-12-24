@@ -62,8 +62,8 @@ notice the switch-over.
 | `gw_admit` / `gw_admit_lane` / `gw_release` (rc + `GW_*` outputs) | every launcher the gateway admits (coordinator, reviewer, retro, research, dig, intake, responder, fix-debounce) | [specs/admission.md](specs/admission.md) |
 | the worker pod — env per harness, harness command, labels | agent-runtime (finalize), the gateway's env pull, monitoring | [specs/pod.md](specs/pod.md) |
 | the context bundle (`/work/context/*`) and the environment card | the worker (any harness), the recipe author | [specs/context.md](specs/context.md) |
-| the ride outcome — gateway outcome, `AGENT_STRIKE:` / `KEY-RETRY:` comments, doorbell, `agent_run_phase_seconds` | gateway (strikes), scan (fleet reader, doorbell), monitoring | [specs/outcome.md](specs/outcome.md) |
-| the budget estimate (`estimate_budget.py` JSON / CR) | coordinator brief, retro-session, research-fanout, goal-budget | [specs/budget.md](specs/budget.md) |
+| the ride outcome — the gateway outcome, the doorbell and `agent_run_phase_seconds` only (the strike comment and the router report are not built) | gateway (strikes), scan (fleet reader, doorbell), monitoring | [specs/outcome.md](specs/outcome.md) |
+| the budget estimate — what the Goal gate reserves for a child (`estimate_budget.py`'s estimate; no key CR) | coordinator brief, retro-session, research-fanout, goal-budget | [specs/budget.md](specs/budget.md) |
 
 **Consumes:**
 
@@ -74,7 +74,7 @@ notice the switch-over.
 | claim | the AgentStack read (`repos[].fixer.{docker, rideSize, egress, imageVolumes}`, `repos[].specs`, `repos[].extraSpecs`, `spec.mcp`) and the `stacks.json` mirror row | `argocd/resources/agentstack/xrd.yaml` |
 | GitHub | the issue, its comments, the PR, its reviews and check runs (REST only) | [specs/context.md](specs/context.md) |
 | agent-runtime | the pod's `AGENT_RUN_STATS` line (finalize) | [specs/outcome.md](specs/outcome.md) |
-| old proxy (until it retires) | `/route`, `/router-status`, `/opencode-limit`, `/anthropic-limit`, `/report`, `/git-token` | ⚑ gap rows on [specs/admission.md](specs/admission.md#launch-admit-no-model) and [specs/outcome.md](specs/outcome.md) |
+| old proxy (until it retires) | `/route`, `/router-status`, `/opencode-limit`, `/anthropic-limit`, `/report`, `/git-token` | ⚑ gap rows on [specs/admission.md](specs/admission.md#launch-admit-no-model) |
 
 ## Read set
 
@@ -143,12 +143,15 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   the `goal-budget-gate` family (12 rows) as a comparison between the old launcher's `REPLAY:goal-budget-gate` clause and
   `goal_step.py`, every difference ruled in `tests/compare/goal-budget-gate.rulings.tsv` (the adapter makes the old launcher's
   reads and writes, so the comparison does not show which calls the island makes), and
+  the `goal-ancestor` family (5 rows) as a comparison between the old launcher's `REPLAY:goal-ancestor` clause and
+  `goal_walk.py` with the Goal lines of `goal_card.py`, every difference ruled in `tests/compare/goal-ancestor.rulings.tsv`
+  (the adapter makes the old launcher's parent calls, so the comparison does not show which calls the island makes), and
   the `fu042-guard-a` and `fu042-wip-cap` fixtures as a comparison
   between the old launcher's `REPLAY:fu042-guard-a` and `REPLAY:fu042-wip-cap` clauses and `duplicate.py` and `wip_cap.py`,
   every difference ruled in `tests/compare/fu042-guard-a.rulings.tsv` and `tests/compare/fu042-wip-cap.rulings.tsv` (the
   old launcher's `--jq` tail of the `gh pr list` call, which the adapter does not make, and the pod read's `project`
   label, the fixture's `PROJECT` against the namespace);
-  no other family runs, nothing is published, and nothing renders into these pages
+  no other family runs than those the Status cells of [specs/outcome.md](specs/outcome.md) and [specs/budget.md](specs/budget.md) name (`strike-quota-classifier`, `gateway-outcome` — compared in `tests/outcome_report/` with every difference ruled in `tests/compare/gateway-outcome.rulings.tsv` — and the families of #5128 and #5129 as they land), nothing is published, and nothing renders into these pages
   ([specs/README.md](specs/README.md) §Rule 5).
 - Exit codes mix two defer conventions (exit 0 and exit 1) —
   [LAUNCH-DISPATCH-EXIT](specs/dispatch.md#launch-dispatch-exit).

@@ -20,7 +20,7 @@ rail's list is the account's own `GET /models` answer, which the gateway already
 | Requirement | Governs (schema) | Error codes | Status |
 |---|---|---|---|
 | [GW-CATALOG-CODEX](#gw-catalog-codex) | `output`, `$defs.model_row`, `$defs.source_state` | — | v0 — `⚑ gap`, see the index |
-| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | `$defs.model_row` (`state`, `class`, `retry_at`, `last_tried_at`), `output.canary`; sessions.schema.json `post.input.canary` (unchanged and not annotated for this requirement: its `x-requirements` stay `GW-SESSIONS-ADMIT`, `GW-CATALOG-OR-CANARY`; `provider: codex` names this rail) + the defer reasons `canary-budget`, `canary-not-due`, `not-in-catalog` | `malformed-body` (a canary from another role) | v0 — `⚑ gap`, see the index |
+| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | `$defs.model_row` (`state`, `class`, `retry_at`, `last_tried_at`), `output.canary`; sessions.schema.json `post.input.canary` (unchanged and not annotated for this requirement: its `x-requirements` stay `GW-SESSIONS-ADMIT`, `GW-CATALOG-OR-CANARY`; `provider: codex` names this rail) + the defer reasons `canary-budget`, `canary-not-due`, `not-in-catalog` | `malformed-body` (a canary from another role) | v0 |
 
 ## Flow overview
 
@@ -51,7 +51,7 @@ flowchart LR
 | Requirement | Section | Status |
 |---|---|---|
 | [GW-CATALOG-CODEX](#gw-catalog-codex) | the codex catalog | `⚑ gap (2026-11-29, PR #3867 → work #4041)`: the leg has no metric family; a refused record shows on the view's `last_outcome` only |
-| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | the codex catalog | ⚑ gap (2026-12-02, PR #4044 → work #3310): no launcher reads this view — gateway/scripts/canary-codex.sh rides the policy's cell, and no in-cluster trigger exists (as on openrouter); the deployed declaration is the codeowner's |
+| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | the codex catalog | — |
 
 ### GW-CATALOG-CODEX
 
@@ -169,8 +169,7 @@ requirement is the turn half.
 
 **The declaration** is a file of its own, the one `GATEWAY_CODEX_CANARY` names (never `policy.json`, never code ⚖; the
 world is [codex-canary](../worlds/README.md#policy-worlds)): `role`, `harness`, `max_per_refresh`, `cooldown_s`,
-`backoff_s` and `backoff_max_s`. The cap is a count per catalog refresh, the island's rule of ONE entry canary per rail
-per refresh; the rail is unpriced, so there is no `usd_per_day` ⚖. No file, a missing path or an empty file means no
+`backoff_s` and `backoff_max_s`. The cap is a count per catalog refresh, and the declaration owns it (the world's is 1; the deployed one is 3, so that one weekly run can catch up on a vendor release of several ids: operator ruling 2026-12-23, homelab#4054); the rail is unpriced, so there is no `usd_per_day` ⚖. No file, a missing path or an empty file means no
 declaration is loaded: every codex canary then defers `canary-budget`, so a gateway deployed without one sends upstream
 exactly what it sent before. A malformed file refuses to start.
 
@@ -325,6 +324,34 @@ sessions and the ask; no `GET /catalog/codex` is made in any row. `at` = when th
 | a restart inside the window keeps the count ⚖ | 1 (on m-g, still riding) | a pod roll at T0 + 3600 s | T0 + 3660 s | defer | canary-budget | 17940 | 1 |
 | the next record opens the next window, with no view read between ⚖ | 1 (on m-g, still riding) | a record fetched at T0 + 21600 s, listing the same five ids, is on file | T0 + 21660 s | dispatch | none | none | 1 |
 | a late probe keeps the window closed and the retry short ⚖ | 1 (on m-g, still riding) | no record newer than T0 | T0 + 21700 s | defer | canary-budget | 60 | 1 |
+
+#### The launcher (codex)
+
+`scripts/canary-codex.sh` reads the view and rides the ids that are due until the window's cap is reached. Due = visibility `list`, state `candidate`, and `retry_at` null or past (a past one: unverified — expected to be due). ⚖ Ids never tried (`last_tried_at` null) go first, newest first; ids tried before follow, the one tried longest ago first. So a failing id never keeps a new one waiting, and every due id is reached: with `n` ids never tried and a cap of 3, the last of them in run `n ÷ 3`, rounded up, unless newer ones arrive. The alternative, newest first alone, would give the same three failing ids every run. ⚖ Newest = the highest version number in the id (`gpt-6.2-sol` → 6.2), compared by number; ids of one version keep the view's order, and an id with no number comes last. The view carries no release date; the alternative, the record's order alone, is the vendor's to change. It asks for at most `max_per_refresh` − `admitted_this_refresh` rides.
+
+The gateway stays the judge. Its own defer is printed and ends the run (unverified — expected; the rows ride nothing). ⚖ A busy rail is such a defer: the week's remaining ids wait for the next run, since nothing is lost but time.
+
+⚖ The exit code says whether the question was asked. 0: nothing was due, the gateway deferred, or every ride got under way, whatever its verdict, because the view keeps the answer. Not 0: the view cannot be read, it shows `declared: false`, an admission was refused or got no answer, or a ride's pod never started (the last two: unverified — expected; the rows ride nothing).
+
+⚖ A CronWorkflow (`argocd/resources/agent-gateway/`) runs it once a week (operator ruling 2026-12-23, homelab#4054), on Tuesday, after Monday's weekly image rebuild, so that a new id meets the newest codex client. A week with no due id spends nothing. An id that failed is due again after its cooldown, so it is tried again in a later run when no new id takes the slot: at most three small rides a week in all. (Unverified: no row reads the manifest.)
+
+Legend: `scripts/canary-codex.sh --dry-run < /dev/null` against a fake HTTP server that hands it the row's own view; the page's worlds and shared legend do not apply here. It rides nothing. `models` = the view's rows as `id · visibility · state · retry_at · last_tried_at`; `later` = one hour after the run; `1 w` / `2 w` = one / two weeks before it. `canary` = the view's block as `declared / max_per_refresh / admitted_this_refresh`. `walk?` = the ids of its `== canary n/N: <id>` lines, in order (`none` = no such line). `exit?` = its exit code.
+
+| description | models | canary | walk? | exit? |
+|---|---|---|---|---|
+| ids never tried are ridden newest first, up to the cap ⚖ | gpt-6-sol · list · candidate · null · null, gpt-6.3-astra · list · eligible · null · null, gpt-6.2-astra · list · candidate · null · null, gpt-6.2-sol · list · candidate · null · null, gpt-5.6-luna · list · candidate · null · null | true / 3 / 0 | gpt-6.2-astra, gpt-6.2-sol, gpt-6-sol | 0 |
+| an id that failed before waits behind the ones never tried ⚖ | gpt-6.2-astra · list · candidate · null · 1 w, gpt-6.2-sol · list · candidate · null · 1 w, gpt-6-sol · list · candidate · null · 1 w, gpt-6-luna · list · candidate · null · null, gpt-5.6-luna · list · candidate · null · null | true / 3 / 0 | gpt-6-luna, gpt-5.6-luna, gpt-6.2-astra | 0 |
+| among tried ids the one tried longest ago is first ⚖ | gpt-6.2-astra · list · candidate · null · 1 w, gpt-6-sol · list · candidate · null · 2 w | true / 3 / 0 | gpt-6-sol, gpt-6.2-astra | 0 |
+| versions compare by number, not as text | gpt-6.9-sol · list · candidate · null · null, gpt-6.10-sol · list · candidate · null · null | true / 3 / 0 | gpt-6.10-sol, gpt-6.9-sol | 0 |
+| an id with no number comes last ⚖ | codex-next · list · candidate · null · null, gpt-6-sol · list · candidate · null · null | true / 3 / 0 | gpt-6-sol, codex-next | 0 |
+| a hidden id is not ridden | gpt-reserve · hide · candidate · null · null, gpt-6-sol · list · candidate · null · null | true / 3 / 0 | gpt-6-sol | 0 |
+| an excluded id and one still backing off are not due | gpt-6-sol · list · excluded · later · 1 w, gpt-6-luna · list · candidate · later · 1 w, gpt-5.6-luna · list · candidate · null · null | true / 3 / 0 | gpt-5.6-luna | 0 |
+| what the window already admitted counts | gpt-6.2-astra · list · candidate · null · null, gpt-6.2-sol · list · candidate · null · null | true / 3 / 2 | gpt-6.2-astra | 0 |
+| nothing due: nothing is ridden | gpt-6.3-astra · list · eligible · null · null | true / 3 / 0 | none | 0 |
+| no declaration is an error, not an empty week ⚖ | gpt-6-sol · list · candidate · null · null | false / null / 0 | none | 1 |
+| an unreadable view is an error | the server answers 503 | — | none | 1 |
+
+(`—` under `canary` = no view was served.)
 
 #### The view (codex canary)
 
