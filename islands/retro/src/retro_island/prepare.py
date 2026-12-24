@@ -1,7 +1,9 @@
 """RETRO-BUNDLE-FROZEN (specs/pipeline.md): the run's frozen bundle, prepared once per window.
 
-`prepare(series, now, store, *, sample, ledger, reports, revision, no_ledger=False)` takes the window from `window.py`,
-returns the bundle the store already holds for it, or freezes a new one under `<series>/runs/<until digits>/bundle.json`.
+`prepare(series, now, store, *, sample, ledger, reports, revision, no_ledger=False, min_tasks=0)` takes the window from
+`window.py`, returns the bundle the store already holds for it, or freezes a new one under
+`<series>/runs/<until digits>/bundle.json`. `min_tasks` is the floor on the window's ledger tasks, applied before the
+write to a new ledger-guarded bundle only: a window below it raises `QuietWindow`, one with no task at all `EmptyLedger`.
 It reads the store and the callables it is given and nothing else: no bucket, no `git`, no file of the repo.
 """
 
@@ -23,6 +25,22 @@ FINDING_FIELDS = ("id", "mechanism", "surface", "summary", "related_work")
 
 class CoverageError(ValueError):
     """The activity state is missing, has no `collected_until`, or was collected short of the window's end."""
+
+
+class QuietWindow(ValueError):
+    """The window holds ledger tasks, but fewer than the floor: a verdict on the week, not a failure."""
+
+
+class EmptyLedger(ValueError):
+    """The window holds no ledger task under a floor: a ledger source that is dead, never a quiet week."""
+
+
+def _floor(tasks: int, min_tasks: int, win: dict) -> None:
+    where = f"in [{win['since']}, {win['until']})"
+    if tasks == 0 and min_tasks > 0:
+        raise EmptyLedger(f"GUARD REFUSED: 0 ledger tasks {where} — a fully empty window is a broken ledger source, not a quiet week")
+    if tasks < min_tasks:
+        raise QuietWindow(f"GUARD REFUSED: {tasks} ledger task(s) {where} (< {min_tasks}) — a quiet week; the window rolls forward")
 
 
 def _utc(value: str) -> datetime:
@@ -48,11 +66,12 @@ def _size(bundle: dict) -> int:
     return len(json.dumps(bundle).encode())
 
 
-def prepare(series, now, store, *, sample, ledger, reports, revision, no_ledger=False) -> dict:
+def prepare(series, now, store, *, sample, ledger, reports, revision, no_ledger=False, min_tasks=0) -> dict:
     win = window_of(series, now, store)
     storage_key = f"{series}/runs/{win['until'].replace('-', '').replace(':', '')}"
-    held = store.get(f"{storage_key}/bundle.json")
-    if held is not None:
+    missing = object()  # a held JSON `null` is a held value, not an absent key
+    held = store.get(f"{storage_key}/bundle.json", missing)
+    if held is not missing:
         return held
 
     checkpoint = store.get(f"{series}/checkpoint.json", {})
@@ -62,6 +81,7 @@ def prepare(series, now, store, *, sample, ledger, reports, revision, no_ledger=
             raise CoverageError("activity coverage has not reached the cutoff; collect before preparing")
         bundle = copy.deepcopy(sample(state, win, checkpoint.get("covered_at")))
         section = ledger_window(ledger(), win)
+        _floor(section["population"]["task_count"], min_tasks, win)
     else:
         bundle = {"guard": "external", "tasks": [], "late_arrivals": []}
         section = {"population": {"task_count": 0}, "rows": []}

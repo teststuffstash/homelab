@@ -1,7 +1,7 @@
 """RETRO-PUBLISH-CHECKPOINT comparison (unlabelled): the old member's `publish(args, store, temp)` (agents/retro_pipeline.py,
-imported read-only) beside the component, on every row of the table. The old member runs over a `Store` of a temporary
+imported read-only) beside the component, on every row of the first and `covered` tables. The old member runs over a `Store` of a temporary
 `--store` directory holding the row's checkpoint, with the bundle and each report written to a temporary file. It compares
-the outcome and the store's keys and values after the run, but `findings.checked_at` of a publication. A difference needs a rulings.json entry."""
+the outcome and the store's keys and values after the run, but `findings.checked_at` of a publication; on the `covered` table, the checkpoint's `covered_at`. A difference needs a rulings.json entry."""
 
 import json
 import subprocess
@@ -11,7 +11,7 @@ from argparse import Namespace
 import pytest
 from conftest import REPO
 from rulings import check
-from test_publish import NAMES, NOW, PR, ROWS, SERIES, make_bundle, make_reports, snapshot
+from test_publish import COVERED_NAMES, COVERED_ROWS, NAMES, NOW, PR, ROWS, SERIES, make_bundle, make_covered_bundle, make_reports, snapshot
 
 from retro_island.publish import publish
 from retro_island.store import DirStore
@@ -75,3 +75,20 @@ def test_old_vs_new(request, tmp_path, world, checkpoint, bundle_series, since, 
     except ValueError:
         new_out = "refused"
     check(REQ, case, json.dumps([old_out, _normal(snapshot(old_root))]), json.dumps([new_out, _normal(snapshot(new_root))]))
+
+
+@pytest.mark.parametrize(COVERED_NAMES, COVERED_ROWS)
+def test_covered_at_old_vs_new(request, tmp_path, world, bundle_covered_at, expected_covered_at):
+    case = request.node.callspec.id
+    old_mod = _old_module()
+    bundle, given = make_covered_bundle(bundle_covered_at), make_reports("opus (block)")
+    (tmp_path / "bundle.json").write_text(json.dumps(bundle), encoding="utf-8")
+    report = tmp_path / "report.md"
+    report.write_text(given[0][1], encoding="utf-8")
+    args = Namespace(series=SERIES, now=NOW, pr=PR, bundle=str(tmp_path / "bundle.json"), report=[f"{given[0][0]}={report}"])
+    old_store = old_mod.Store(tmp_path / "old")
+    old_mod.publish(args, old_store, tmp_path)
+    new_store = DirStore(tmp_path / "new")
+    publish(SERIES, NOW, new_store, bundle=bundle, reports=given, pr=PR)
+    key = f"{SERIES}/checkpoint.json"
+    check(REQ, case, old_store.get(key)["covered_at"], new_store.get(key)["covered_at"])

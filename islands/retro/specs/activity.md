@@ -42,7 +42,7 @@ flowchart LR
 
 ## RETRO-ACTIVITY-COLLECT
 
-A collection pass brings the shared activity state (`_retro/activity.json`) up to a time `until`: for every repo in scope it reads from GitHub what changed and what is open, and answers the state with the item records and the events those answers give. A pass is given the state held (or none), the repos in scope and their `scope_source`, the times `since` and `until`, its own time `now`, one way to ask GitHub — a request, a path and a query, gets a status and a body, or no answer — and one way to wait a number of seconds. It reads and writes no store. Which repos are in scope (the live AgentStack claims' repos over the committed `agents/stacks.json` mirror, `scope_source` saying which) is decided by the run that starts the pass (unverified — expected to hold; no row: that run is not built).
+A collection pass brings the shared activity state (`_retro/activity.json`) up to a time `until`: for every repo in scope it reads from GitHub what changed and what is open, and answers the state with the item records and the events those answers give. A pass is given the state held (or none), the repos in scope and their `scope_source`, the times `since` and `until`, its own time `now`, one way to ask GitHub — a request, a path and a query, gets a status and a body, or no answer — and one way to wait a number of seconds. It reads and writes no store. Which repos are in scope, and what `scope_source` says of them, is decided by the run that starts the pass ([RETRO-COLLECT-RUN](collect.md#retro-collect-run)).
 
 **The reads.** Every read is a `GET`. `<repo>` is `<owner>/<name>`.
 
@@ -263,7 +263,7 @@ Legend: the window, `covered_at`, the state, the records and the events are thos
 
 A prune lets the shared activity state forget the events that every series has published, and nothing a series is still owed.
 
-**The floor.** A series that has published holds a checkpoint, `<series>/checkpoint.json` (`$defs.checkpoint` of [`pipeline.schema.json`](pipeline.schema.json), written by [RETRO-PUBLISH-CHECKPOINT](pipeline.md#retro-publish-checkpoint)): its `until` is the end of the series' last published window, its `covered_at` the time that window's bundle was prepared. The floor of a prune is two times taken from the checkpoints of all series: the earliest `until` and the earliest `covered_at`. With no checkpoint there is no floor, and a prune without a floor answers the state as it is.
+**The floor.** A series that has published holds a checkpoint, `<series>/checkpoint.json` (`$defs.checkpoint` of [`pipeline.schema.json`](pipeline.schema.json), written by [RETRO-PUBLISH-CHECKPOINT](pipeline.md#retro-publish-checkpoint)): its `until` is the end of the series' last published window, its `covered_at` the time of the collection pass that window's bundle was made from, or the time the bundle was prepared when it read no activity state. The floor of a prune is two times taken from the checkpoints of all series: the earliest `until` and the earliest `covered_at`. With no checkpoint there is no floor, and a prune without a floor answers the state as it is.
 
 ⚖ The earliest checkpoint decides, never the latest (the option not taken: the latest, which forgets events a series with an older checkpoint has not published yet).
 

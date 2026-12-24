@@ -99,7 +99,8 @@ templates (it floats) and reverts only by rebuilding it. The detector is `RetroR
   `extraSpecs` (#3379), with no tests root declared, so an unproven row needs its `🚧 WIP` / `⚑ gap` mark.
 - Evidence is local and partial: `tests/` (run by `scripts/ci.sh` at `pr-open` via `diff-ci` and in
   required `ci`, #3391) carries `rule()`-labelled cases for `RETRO-GUARD-EXPR`,
-  `RETRO-REPORT-FLOOR`, `RETRO-HARVEST-NAME`, `RETRO-HARVEST-PARTIAL`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT` and `RETRO-LEDGER-WINDOW`, and packs them with `scripts/evidence.sh` (Goal #3384); nothing is published
+  `RETRO-REPORT-FLOOR`, `RETRO-HARVEST-NAME`, `RETRO-HARVEST-PARTIAL`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACTIVITY-COLLECT`,
+  `RETRO-ACTIVITY-SCORE`, `RETRO-ACTIVITY-PRUNE`, `RETRO-COLLECT-RUN`, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT` and `RETRO-LEDGER-WINDOW`, and packs them with `scripts/evidence.sh` (Goal #3384); nothing is published
   (specs §Rule 5).
 - The old-proxy transition path — the self-routing sites, the key mint, `retroKeySecret` and the
   `subscription-capacity` semaphore — is old contract; the new build admits only through the

@@ -13,7 +13,7 @@ from retro_island.pipeline import main
 
 def test_usage_and_no_other_action(tmp_path):
     assert main(["reconcile", "--series", "Platform", "--store", str(tmp_path)]) == 2
-    assert main(["collect"]) == 2
+    assert main(["rank"]) == 2
 
 
 def _sources():
