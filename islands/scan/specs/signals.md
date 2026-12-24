@@ -22,7 +22,7 @@ labels.
 |---|---|---|
 | [SCAN-SIGNAL-PHASE](#scan-signal-phase) | `agent_scan_phase` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_signals.py` over recorded world `push-scan`; the wedge alert's rows are proven by `agents/scan-wedge-alert-test.sh`; no evidence publisher for this root (comparison: `scan-phase-marker`) |
 | [SCAN-SIGNAL-DISPATCH](#scan-signal-dispatch) | `agent_dispatch_phase` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_signals.py` over recorded worlds `kube-workflows` and `push-scan`; no evidence publisher for this root (comparison: `dispatch-phase`) · the launcher half → #3890 |
-| [SCAN-SIGNAL-CLASS](#scan-signal-class) | `agent_board` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_signals.py` over recorded world `push-scan`; no evidence publisher for this root (comparison: `item-class`, `item-class-batch`) |
+| [SCAN-SIGNAL-CLASS](#scan-signal-class) | `agent_board` | 🚧 WIP → #3448 — rule-labelled tests in `islands/scan/tests/test_signals.py` over recorded world `push-scan`, and in `islands/scan/tests/test_scan_classes.py` over `issue-board`; no evidence publisher for this root (comparison: `item-class`, `item-class-batch`) |
 | [SCAN-SIGNAL-REVERT](#scan-signal-revert) | — | ⚑ gap (2026-11-30, PR #3900 → work #3891): no detector of a scan that dispatches the wrong unit, no drill |
 
 The form is the one `islands/scan/specs/README.md` §Rule 5 gives a requirement whose cases are sourced from its page over a recorded world; `#3448` is the open issue that form names (no evidence publisher for this root).
@@ -185,7 +185,7 @@ Legend: every row calls `dispatch homelab --scan-start 1796008446` with the flag
 
 #### What does a dispatch do when it cannot push?
 
-Legend: every row calls `dispatch <project> --scan-start 1796008446`, with `--clause <clause>` unless `--clause` is `none`, with `SCAN_PHASE_NS=platform-agents` and the list as recorded; an empty `project` is the empty text as the argument. `pod` is the value of `SCAN_PHASE_POD`; `none` leaves it and `HOSTNAME` empty. In `gateway`, `answers` is the world as recorded. `kubectl calls?` is the number of `kubectl` calls and `requests?` the number of requests the gateway received.
+Legend: every row calls `dispatch <project> --scan-start 1796008446`, with `--clause <clause>` unless `--clause` is `none`, with `SCAN_PHASE_NS=platform-agents`, `SCAN_JANITOR` unset and the list as recorded; an empty `project` is the empty text as the argument. `pod` is the value of `SCAN_PHASE_POD`; `none` leaves it and `HOSTNAME` empty. In `gateway`, `answers` is the world as recorded. `kubectl calls?` is the number of `kubectl` calls and `requests?` the number of requests the gateway received.
 
 | description | world | project | pod | gateway | `--clause` | kubectl calls? | requests? | stderr lines? | exit? |
 |---|---|---|---|---|---|---|---|---|---|
@@ -218,7 +218,7 @@ Legend: every row calls `create --item "<item>" --loop-ns platform-agents --mani
 
 ### SCAN-SIGNAL-CLASS
 
-Each pass classifies every open item it sees into one [item class](glossary.md#item-class) and
+Each run of a stack gives every open item that has one its [item class](glossary.md#item-class) and
 pushes, once after the stacks loop, `agent_item_class{repo,item,class,who,base} 1` and
 `agent_item_class_since_timestamp_seconds{…}` to group `job=agent_board, namespace=<ns>`. The push replaces the
 group, so a closed item drops off at the next pass (unverified, no row: the recorded world's gateway does not apply a push). The since-timestamp is carried from the
@@ -228,7 +228,7 @@ stack's rows: the pushgateway replaces per metric name within a group (unverifie
 
 The component's entry is `python -m scan_island.signals board`. It reads the pass's class rows on
 standard input, one per line: `<repo> <item> <class> <who> <base>`, single spaces between the five fields.
-The five fields are pushed as given; the classification that produces them is not checked here. An empty
+The five fields are pushed as given; what produces them for the platform stack is the classification below. An empty
 line is no row. A line with fewer than five fields is skipped without a line on standard error, and the
 other rows are pushed (the old member skips a row that lacks a field, `coordinator-scan.sh:525`). With no row left and no argument `--reads-ok`, nothing is requested, no line is printed on standard error and the exit is 0; the stored group then keeps the last pass's rows (unverified, no row: the recorded world's gateway does not apply a push; the old member returns before any request, `coordinator-scan.sh:504`).
 
@@ -236,7 +236,7 @@ other rows are pushed (the old member skips a row that lacks a field, `coordinat
 
 With no row left and the argument `--reads-ok`, the push is one `PUT` to `<gateway>/metrics/job/agent_board/namespace/<namespace>` with an empty body. It is made without the previous-state `GET`. The gateway replaces the whole group with no sample, so every row of the last pass drops off the board and the group's push time is the time of this pass (unverified, no row: the recorded world's gateway does not apply a push). `--reads-ok` is the caller's statement that every read the pass classified from succeeded; the entry does not check it. With at least one row, `--reads-ok` changes nothing: the requests are those of a call without it, and the `POST` carries the rows as `#### What reaches the board?` states (the `POST`'s body with `--reads-ok`: unverified, no row). A `PUT` the gateway refuses, or one whose connection fails (the second unverified, no row), is one line on standard error and exit 0, as for the `POST`. An argument other than `--reads-ok` is ignored, as `board` ignores every other argument.
 
-⚖ A pass that classifies nothing because a read failed is called without `--reads-ok`, and the board keeps its stored rows. Those rows are still true, and so are their since-timestamps. Emptying the board on that pass would drop the rows and restart every item's clock, `AgentAttentionStanding`'s 4 h among them. The alternative, a `PUT` on every pass with no row, empties the board on every failed read.
+⚖ A caller that classified nothing because a read failed leaves `--reads-ok` out, or, as the stack's run does, makes no call; the board keeps its stored rows. Those rows are still true, and so are their since-timestamps. Emptying the board on that pass would drop the rows and restart every item's clock, `AgentAttentionStanding`'s 4 h among them. The alternative, a `PUT` on every pass with no row, empties the board on every failed read.
 
 ⚖ The board is emptied with a `PUT` that has an empty body, not a `DELETE` of the group. A `DELETE` removes the group together with its push time, so a namespace whose board is empty could not be told apart from one whose scan stopped pushing.
 
@@ -320,6 +320,89 @@ Legend: the rows hold `SCAN_PHASE_NS=platform-agents` and `SCAN_PHASE_POD=coordi
 | refused-empty-push | push-scan | none | `--reads-ok` | the push is answered 503 | `PUT` | empty | 1 | 0 |
 | reads-ok-no-gateway | push-scan | none | `--reads-ok` | `AGENT_PUSHGATEWAY_URL` set and empty | none | no PUT | 0 | 0 |
 | reads-ok-no-pod-identity | push-scan | none | `--reads-ok` | answers; `SCAN_PHASE_POD` and `HOSTNAME` empty | none | no PUT | 0 | 0 |
+
+**The classification.** `python -m scan_island.scan.classes <owner/repo> --default-branch <name> --facts <file>` reads what a pass printed ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)) on standard input, the pass's facts file, and the open issue list and the open pull request list, by the same two calls the pass's entries make. It writes nothing and prints one class row, `<repo> <item> <class> <who> <base>`, for each item that has a class: the issues in number order, then the pull requests in number order, then the backlog row. `<repo>` is the name without the owner. `<base>` of an issue is its block's `Base:` up to the first blank, and the default branch when it declares none or its block does not parse; of a pull request, its base branch; of the backlog row, the default branch.
+
+An open issue gets the first that applies:
+
+1. It carries `task/goal`: `container machine` when it carries `agent/queued` too, else no row.
+2. A `spawn` line of the pass names it: `phantom machine` for the clause `c4c5-redispatch`, `queued-ready machine` for `queued-dispatch`, `riding machine` for any other clause.
+3. A `hold` line names it: `queued-held-malformed-block operator` for `body-block-malformed`, `parked-blocked operator` for `queued-blocked`, `queued-held-by-ghost operator` for `queued-held-by-ghost`, `footprint-held operator` for `footprint`, `cap-held operator` for `pr-cap-per-base`, `deferred-capacity machine` for `wip-ceiling` and `item-session-in-flight`, and `guarded-path operator` for every `hold structural` line.
+4. A `report c4c5-undecidable` line names it: `strike-held operator`; a `report c4c5-block-malformed` line: `strike-held operator` too.
+5. It carries `agent/error` or `agent/blocked`: no row.
+6. It carries `agent/in-progress`: `riding machine` when its number is in `live_workers` or `session_pods` of the facts file or an open pull request strongly links it (as [SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom) defines the link), else `phantom machine` (`session_pods`: unverified, no row).
+7. It carries `agent/review`: `phantom operator` when no open pull request strongly links it, else no row.
+8. It carries `agent/queued`: `queued-ready machine`.
+9. No row.
+
+An open pull request gets `riding machine` when a `spawn` line names it, else `arbitrate-standing operator` when it carries `agent/arbitrate`, else `ci-red-held machine` when a `report ci-red-held` line names it, else no row (which of two wins, and pull requests after issues in the output: unverified, no row). When at least one open issue carries `agent-fix` and no label that starts with `agent/`, the backlog row is `<repo> aggregate backlog-aggregate operator <default branch>`.
+
+⚖ An `agent/review` issue with no pull request is the operator's (7), and the island never puts `agent/queued` back on it. Until the old script's report run is dropped, that run still does so, 900 s after the issue's last change, when no merged pull request mentions it; the row then ends before its 4 h. `AgentAttentionStanding` reads `phantom` rows whose `who` is `operator` and pages when one has stood for 4 h; a merge that is still closing its issue is gone long before that. The alternative, the old script's move back to `agent/queued`, pays for merged work again when it is wrong. In the 7 days to 2026-12-24 the old script made that move on no issue and refused it 39 times, because a merged pull request mentioned the issue.
+
+⚖ An abandoned issue is `phantom machine` (2 and 6): the pass sends its ride again by itself, on every pass until one runs, so nobody has to act. The alternative, `operator` as the class table of [observability-and-retro.md](../../../docs/agents/observability-and-retro.md) has every `phantom`, pages a person for what the next scan does. ⚖ One whose block the parser refuses is `strike-held operator` (4), as a queued issue with such a block is the operator's (3): the pass sends no ride until somebody repairs the block. The alternative, the old script's `machine`, tells nobody.
+
+⚖ The classes come from the pass's lines first and the labels second. The alternative, a class on every line the pass prints, changes the output that every table of SCAN-LANE-WALK states. A unit that lost its lane gets no line from the pass, so 6 and 8 decide it from its labels.
+
+⚖ An item held by the ceiling or by its own running session is `deferred-capacity machine`; the old script gave it no row. The alternative leaves a queued item off the board while it waits for room.
+
+⚖ An issue that carries `agent/blocked` or `agent/error` gets no row, as with the old script (5); this includes one the pass has just parked. The alternative pages the operator for every wait that intake already owns.
+
+⚖ Four classes the old script pushed have no row here: `blockpark` (the pass has no such cap), `queued-held` (it told a queued issue with closed dependencies from one with none), `orphan-unarmed`, and `parked-infeasible` on a pull request in conflict, which is `riding` while its session runs. The alternative keeps names that no alert or panel would tell apart from the ones above. `AgentAttentionStanding` keeps its terms for `blockpark` and `parked-infeasible`; they match nothing.
+
+A list, or a facts file, that cannot be read stops the entry before any row: nothing on standard output, one line starting `UNREADABLE: ` on standard error (that line: unverified, no row), exit 4 (of these only the open issue list has a row). Otherwise it exits 0.
+
+**World (the three tables below):** `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)): a row's state is the recorded answer with the row's cells and the table's legend applied as value overrides; the pass's lines and the facts file are inputs of the row, not something the world holds.
+
+#### Which class does an open issue get?
+
+Legend: every row runs the entry for `teststuffstash/homelab` with `--default-branch master`. #3887 is the only open issue that carries any label, and `labels` are all it carries. `block` is its machine block: that one line, or `refused`, a block that holds the line `Base: goal/x` twice, which the parser refuses. `pass line` is all of standard input, `none` an empty one. `live` is `yes` when #3887 is in `live_workers`, and `session_pods` is empty. `linked by an open pull request` is `yes` when the body of an open pull request holds `Implements #3887`, and otherwise no open pull request names #3887. No open pull request carries a label. `class, who and base?` are the last three fields of the one line printed, whose first two are `homelab issue-3887`; `no row` is an empty standard output. Every row exits 0.
+
+| description | world | labels | block | pass line | live | linked by an open pull request | class, who and base? |
+|---|---|---|---|---|---|---|---|
+| queued-and-spawned | issue-board | `agent/queued` | `Base: goal/x` | `spawn queued-dispatch\|homelab\|issue-3887\|build goal/x` | no | no | `queued-ready machine goal/x` |
+| queued-lost-its-lane ⚖ | issue-board | `agent/queued` | `Base: goal/x` | none | no | no | `queued-ready machine goal/x` |
+| queued-waits-on-an-issue | issue-board | `agent/queued` | `Base: goal/x` | `hold transient queued-blocked teststuffstash/homelab#3887 waiting=#3448` | no | no | `parked-blocked operator goal/x` |
+| queued-behind-a-ghost | issue-board | `agent/queued` | `Base: goal/x` | `hold transient queued-held-by-ghost teststuffstash/homelab#3887 ghost=#3448` | no | no | `queued-held-by-ghost operator goal/x` |
+| queued-footprint-held | issue-board | `agent/queued` | `Base: goal/x` | `hold transient footprint teststuffstash/homelab#3887 overlaps=#3448` | no | no | `footprint-held operator goal/x` |
+| queued-over-the-pr-cap | issue-board | `agent/queued` | `Base: goal/x` | `hold transient pr-cap-per-base teststuffstash/homelab#3887 base=goal/x armed=3 cap=3` | no | no | `cap-held operator goal/x` |
+| queued-under-the-ceiling ⚖ | issue-board | `agent/queued` | `Base: goal/x` | `hold transient wip-ceiling teststuffstash/homelab#3887 live=10 ceiling=10` | no | no | `deferred-capacity machine goal/x` |
+| queued-behind-its-session ⚖ | issue-board | `agent/queued` | `Base: goal/x` | `hold transient item-session-in-flight teststuffstash/homelab#3887` | no | no | `deferred-capacity machine goal/x` |
+| queued-on-a-guarded-path | issue-board | `agent/queued` | `Base: goal/x` | `hold structural pin-only-guarded teststuffstash/homelab#3887 guarded=policy/x` | no | no | `guarded-path operator goal/x` |
+| queued-with-a-broken-block | issue-board | `agent/queued` | refused | `hold fail-closed body-block-malformed teststuffstash/homelab#3887` | no | no | `queued-held-malformed-block operator master` |
+| in-progress-with-a-worker | issue-board | `agent/in-progress` | `Base: goal/x` | none | yes | no | `riding machine goal/x` |
+| in-progress-with-a-pull-request | issue-board | `agent/in-progress` | `Base: goal/x` | none | no | yes | `riding machine goal/x` |
+| in-progress-backed-by-nothing ⚖ | issue-board | `agent/in-progress` | `Base: goal/x` | none | no | no | `phantom machine goal/x` |
+| dead-ride-sent-again ⚖ | issue-board | `agent/in-progress` | `Base: goal/x` | `spawn c4c5-redispatch\|homelab\|issue-3887\|build goal/x` | no | no | `phantom machine goal/x` |
+| dead-goal-child-held | issue-board | `agent/in-progress` | `Base: goal/x` | `report c4c5-undecidable teststuffstash/homelab#3887 recent` | no | no | `strike-held operator goal/x` |
+| dead-ride-with-a-broken-block ⚖ | issue-board | `agent/in-progress` | refused | `report c4c5-block-malformed teststuffstash/homelab#3887` | no | no | `strike-held operator master` |
+| review-with-its-pull-request | issue-board | `agent/review` | `Base: goal/x` | none | no | yes | no row |
+| review-without-a-pull-request ⚖ | issue-board | `agent/review` | `Base: goal/x` | none | no | no | `phantom operator goal/x` |
+| review-in-closeout | issue-board | `agent/review` | `Base: goal/x` | `spawn merged-closeout\|homelab\|issue-3887 goal/x` | no | no | `riding machine goal/x` |
+| parked ⚖ | issue-board | `agent/blocked` | `Base: goal/x` | none | no | no | no row |
+| errored ⚖ | issue-board | `agent/error` | `Base: goal/x` | none | no | no | no row |
+| goal-queued | issue-board | `task/goal`, `agent/queued` | `Base: goal/x` | none | no | no | `container machine goal/x` |
+| goal-not-queued | issue-board | `task/goal` | `Base: goal/x` | none | no | no | no row |
+
+#### Which class does an open pull request get?
+
+Legend: as in the table above, but no open issue carries any label. The pull request is #3901, whose base branch is `goal/3878-scan-review-reflex`; `labels` are all it carries, `none` no label. `row?` is the whole of standard output, `none` an empty one.
+
+| description | world | labels | pass line | row? |
+|---|---|---|---|---|
+| pr-spawned | issue-board | none | `spawn changes-requested\|homelab\|pr-3901 goal/3878-scan-review-reflex` | `homelab pr-3901 riding machine goal/3878-scan-review-reflex` |
+| pr-waits-for-a-ruling | issue-board | `agent/arbitrate` | none | `homelab pr-3901 arbitrate-standing operator goal/3878-scan-review-reflex` |
+| pr-red-with-the-fleet | issue-board | none | `report ci-red-held teststuffstash/homelab#3901 master-red ci/test` | `homelab pr-3901 ci-red-held machine goal/3878-scan-review-reflex` |
+| pr-that-flows | issue-board | none | none | none |
+
+#### What does a repository's classification print?
+
+Legend: every row runs the entry for `teststuffstash/homelab` with `--default-branch master`, an empty standard input and a facts file whose lists are empty. `labelled issues` are the only open issues that carry a label, each with the labels and the block's `Base:` the cell gives, `no Base` a body without a block; no open pull request names one of them or carries a label. `rows?` are the lines of standard output, in order, separated by `;`. `none` is no labelled issue, no fault, or an empty standard output.
+
+| description | world | labelled issues | fault | rows? | exit? |
+|---|---|---|---|---|---|
+| issues-in-order-then-the-backlog | issue-board | #3887: `agent-fix`, `agent/queued`, Base `goal/x`; #3448: `agent-fix`, `agent/review`, no Base; #3886: `agent-fix`, no Base | none | `homelab issue-3448 phantom operator master`; `homelab issue-3887 queued-ready machine goal/x`; `homelab aggregate backlog-aggregate operator master` | 0 |
+| nothing-to-classify | issue-board | none | none | none | 0 |
+| unreadable-list-prints-nothing | issue-board | #3887: `agent/queued`, Base `goal/x` | the open issue list read fails | none | 4 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
