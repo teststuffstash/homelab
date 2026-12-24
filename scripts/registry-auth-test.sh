@@ -188,7 +188,8 @@ echo "nginx $(nginx -v 2>&1 | sed 's/.*nginx\///') on the deployed config, port 
 # Image repositories: every scoped prefix, the real nested ones, the platform images, and names
 # that only LOOK like a scoped prefix (longer, shorter, nested under another name).
 REPOS=("${SCOPED[@]}" oracle-fleet/ert-corpus idp-system/tara-login agent-base agent-coordinator
-       games-evil gamesx game school2 teststuff-site-x teststuff oracle-fleet-x oracle idp-system-x idp evil/games)
+       games-evil gamesx game school2 teststuff-site-x teststuff oracle-fleet-x oracle idp-system-x idp
+       idp-standards-x idp-standard evil/games)
 
 echo "writes: every user × every repository (PUT manifest)"
 for u in "${USERS[@]}"; do
@@ -217,6 +218,7 @@ req POST "/v2/agent-base/blobs/uploads/?mount=sha256:abc&from=games" games "${TO
 echo "writes: wrong credentials"
 req PUT "/v2/games/manifests/t" games "wrong";                      expect refuse "games, wrong password, PUT /v2/games/"
 req PUT "/v2/games/manifests/t" games "${TOKEN[school]}";           expect refuse "games with school's token, PUT /v2/games/"
+req PUT "/v2/idp-standards/manifests/t" idp-standards "${TOKEN[idp-system]}"; expect refuse "idp-standards with idp-system's token, PUT /v2/idp-standards/"
 req PUT "/v2/games/manifests/t" nobody "${TOKEN[games]}";           expect refuse "unknown user PUT /v2/games/"
 req PUT "/v2/agent-base/manifests/t" releaser "wrong";              expect refuse "releaser, wrong password, PUT /v2/agent-base/"
 
