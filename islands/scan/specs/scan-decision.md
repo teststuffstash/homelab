@@ -2060,7 +2060,7 @@ Legend: every row runs `python -m scan_island.scan.clauses.merged_closeout tests
 
 #### Which Goal does a merged PR's finding belong to?
 
-Legend for the added rows: they run `python -m scan_island.harvest teststuffstash/homelab` on `goal-checkpoint` with the `unit` cell's line on standard input; Goal #3118 is open as recorded, and its `sub_issues` read records the open bucket #3127 (`post-launch: …`) unless the `fault` cell replaces that read's answer; #3119 is a recorded child of #3118 (the worker may pick another recorded child and use its number throughout). `—` in `fault` is no fault; `budget left` is a Goal whose `Budget:` is not spent. `<new>` is the `number` of the world's hand-written `create-issue` 201 answer.
+Legend for the added rows: they run `python -m scan_island.harvest teststuffstash/homelab` on `goal-checkpoint` with the `unit` cell's line on standard input; Goal #3118 is open as recorded, and its `sub_issues` read records the open bucket #3127 (`post-launch: …`) unless the `fault` cell replaces that read's answer; #3119 is a recorded child of #3118 (the worker may pick another recorded child and use its number throughout). `—` in `unit` (the first five rows): the row runs the old member's `harvest` family case of its description, which gives the unit of the world's merged pull request's item; `—` in `fault` is no fault; `budget left` is a Goal whose `Budget:` is not spent. `<new>` is the `number` of the world's hand-written `create-issue` 201 answer.
 
 | description | world | unit | lineage | fault | expect? |
 |---|---|---|---|---|---|
