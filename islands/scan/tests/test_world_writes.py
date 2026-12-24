@@ -70,7 +70,8 @@ def test_a_required_field_removed_fails_the_validation(world, name):
 def test_the_one_gh_command_write_is_an_exit_status(world):
     prov = parse_provenance((WORLDS / world / "provenance.yaml").read_text("utf-8"))
     merge = [w for w in prov["writes"] if w["method"] == "gh"]
-    assert [(w["op"], w["exit"], w.get("statuses")) for w in merge] == [("pr-merge-auto", 0, None)]
+    reruns = ["run-rerun", "run-rerun-failed"] if world == "pr-board" else []  # SCAN-UPDATER-DEADRUN's two writes
+    assert [(w["op"], w["exit"], w.get("statuses")) for w in merge] == [(op, 0, None) for op in ["pr-merge-auto", *reruns]]
 
 
 def test_pr_board_declares_the_reflexs_two_added_writes_and_add_labels_keeps_its_one_status():

@@ -4,8 +4,11 @@
   "title": "update-pr-branch.sh — the PR fields one pass reads, the actions it emits",
   "type": "object",
   "x-requirements": {
-    "/properties/invocation": ["SCAN-UPDATER-PICK"],
-    "/properties/pr": ["SCAN-UPDATER-PICK", "SCAN-UPDATER-UNSTRAND", "SCAN-UPDATER-CONFLICT", "SCAN-UPDATER-RENOVATE"],
+    "/properties/invocation": ["SCAN-UPDATER-PICK", "SCAN-UPDATER-DEADRUN"],
+    "/properties/invocation/properties/UPDATER_DEADRUN": ["SCAN-UPDATER-DEADRUN"],
+    "/properties/invocation/properties/UPDATER_DEADRUN_GRACE_S": ["SCAN-UPDATER-DEADRUN"],
+    "/properties/invocation/properties/UPDATER_DEADRUN_MAX": ["SCAN-UPDATER-DEADRUN"],
+    "/properties/pr": ["SCAN-UPDATER-PICK", "SCAN-UPDATER-UNSTRAND", "SCAN-UPDATER-CONFLICT", "SCAN-UPDATER-RENOVATE", "SCAN-UPDATER-DEADRUN"],
     "/properties/commit_probe": ["SCAN-UPDATER-PICK", "SCAN-UPDATER-RENOVATE"],
     "/properties/commit_review_probe": ["SCAN-UPDATER-UNSTRAND"],
     "/properties/pull_commits_read": ["SCAN-UPDATER-PICK", "SCAN-UPDATER-UNSTRAND", "SCAN-UPDATER-RENOVATE"],
@@ -14,7 +17,13 @@
     "/properties/status_read": ["SCAN-UPDATER-RENOVATE"],
     "/properties/action/oneOf/0": ["SCAN-UPDATER-PICK", "SCAN-UPDATER-UNSTRAND"],
     "/properties/action/oneOf/1": ["SCAN-UPDATER-CONFLICT"],
-    "/properties/action/oneOf/2": ["SCAN-UPDATER-RENOVATE"]
+    "/properties/action/oneOf/2": ["SCAN-UPDATER-RENOVATE"],
+    "/properties/workflow_runs_read": ["SCAN-UPDATER-DEADRUN"],
+    "/properties/run_jobs_read": ["SCAN-UPDATER-DEADRUN"],
+    "/properties/comments_read": ["SCAN-UPDATER-DEADRUN"],
+    "/properties/action/oneOf/3": ["SCAN-UPDATER-DEADRUN"],
+    "/properties/action/oneOf/4": ["SCAN-UPDATER-DEADRUN"],
+    "/properties/action/oneOf/5": ["SCAN-UPDATER-DEADRUN"]
   },
   "$defs": {
     "reviewAuthor": {"type": ["object", "null"], "required": ["login"], "properties": {"login": {"type": "string"}}, "description": "null = a deleted account: no one's verdict"},
@@ -28,7 +37,10 @@
       "properties": {
         "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$"},
         "GH_TOKEN": {"description": "the homelab-merge App installation token (never a workflow GITHUB_TOKEN)"},
-        "UPDATER_LABEL_TOKEN": {"description": "coordinator-git — issues:write for leg 3"},
+        "UPDATER_LABEL_TOKEN": {"description": "coordinator-git — issues:write for leg 3; every call of the dead-run leg, reads included (actions:write), with no fallback to GH_TOKEN: unset, the leg makes no call and prints its skipped line"},
+        "UPDATER_DEADRUN": {"enum": ["0", "1"], "default": "1", "description": "0 turns the dead-run leg off: no call, no line"},
+        "UPDATER_DEADRUN_GRACE_S": {"type": "string", "pattern": "^[0-9]+$", "default": "3600", "description": "how long a dead run without a twin waits after its updated_at, and how long one death is not acted on again"},
+        "UPDATER_DEADRUN_MAX": {"type": "string", "pattern": "^[0-9]+$", "default": "3", "description": "the ci-retry events at one head after which the leg writes nothing for that pull request"},
         "UPDATER_MERGE_READY_ONLY": {"enum": ["0", "1"], "default": "1"},
         "UPDATER_LANE_HOLD": {"enum": ["0", "1"], "default": "1"},
         "UPDATER_LANE_HOLD_MAX_S": {"type": "string", "pattern": "^[0-9]+$", "default": "2700"},
@@ -90,11 +102,31 @@
       "required": ["statuses"],
       "properties": {"statuses": {"type": "array", "items": {"type": "object", "required": ["context", "state"], "properties": {"context": {"type": "string"}, "state": {"type": "string"}}}}}
     },
+    "workflow_runs_read": {
+      "description": "The raw answer of the dead-run leg's runs read (`gh api repos/<slug>/actions/runs?head_sha=<headRefOid>&per_page=100`). Lacking a field, the read is unreadable and that PR holds.",
+      "type": "object",
+      "required": ["workflow_runs"],
+      "properties": {"workflow_runs": {"type": "array", "items": {"type": "object", "required": ["id", "workflow_id", "name", "status", "conclusion", "created_at", "updated_at"], "properties": {"id": {"type": "integer"}, "workflow_id": {"type": "integer"}, "name": {"type": "string"}, "status": {"type": "string"}, "conclusion": {"type": ["string", "null"]}, "created_at": {"type": "string"}, "updated_at": {"type": "string"}}}}}
+    },
+    "run_jobs_read": {
+      "description": "The raw answer of the dead-run leg's jobs read (`gh api repos/<slug>/actions/runs/<id>/jobs?per_page=100`). Lacking a field, the read is unreadable and that PR holds.",
+      "type": "object",
+      "required": ["jobs"],
+      "properties": {"jobs": {"type": "array", "items": {"type": "object", "required": ["conclusion", "steps"], "properties": {"conclusion": {"type": ["string", "null"]}, "steps": {"type": "array", "items": {"type": "object", "required": ["conclusion"], "properties": {"conclusion": {"type": ["string", "null"]}}}}}}}}
+    },
+    "comments_read": {
+      "description": "The dead-run leg's comments read (`gh api repos/<slug>/issues/<n>/comments?per_page=100`), every page as one list. Lacking a field, the read is unreadable and that PR holds.",
+      "type": "array",
+      "items": {"type": "object", "required": ["id", "body"], "properties": {"id": {"type": "integer"}, "body": {"type": "string"}}}
+    },
     "action": {
       "oneOf": [
         {"type": "object", "required": ["update"], "properties": {"update": {"type": "object", "required": ["number", "expected_head_sha"], "properties": {"number": {"type": "integer"}, "expected_head_sha": {"type": "string"}, "leg": {"enum": ["1", "2"]}}}}},
         {"type": "object", "required": ["label"], "properties": {"label": {"type": "object", "required": ["number", "op"], "properties": {"number": {"type": "integer"}, "name": {"const": "merge-conflict"}, "op": {"enum": ["add", "remove"]}}}}},
-        {"type": "object", "required": ["handback"], "properties": {"handback": {"type": "object", "required": ["number"], "properties": {"number": {"type": "integer"}, "how": {"const": "tick Renovate's rebase/retry checkbox"}}}}}
+        {"type": "object", "required": ["handback"], "properties": {"handback": {"type": "object", "required": ["number"], "properties": {"number": {"type": "integer"}, "how": {"const": "tick Renovate's rebase/retry checkbox"}}}}},
+        {"type": "object", "required": ["rerun"], "properties": {"rerun": {"type": "object", "required": ["run", "failed_only"], "properties": {"run": {"type": "integer"}, "failed_only": {"type": "boolean", "description": "false for a dead run with a successful twin: the whole run"}}}}},
+        {"type": "object", "required": ["refire"], "properties": {"refire": {"type": "object", "required": ["pull"], "properties": {"pull": {"type": "integer"}, "label": {"const": "ci-retry"}}}}},
+        {"type": "object", "required": ["event"], "properties": {"event": {"type": "object", "required": ["pull", "kind"], "properties": {"pull": {"type": "integer"}, "kind": {"const": "ci-retry"}}}}}
       ]
     }
   }
