@@ -19,10 +19,10 @@ Prometheus answer it parses, its outputs and its exit codes.
 
 | Requirement | Governs (schema) | Exit / outcome | Status |
 |---|---|---|---|
-| [RETRO-GUARD-BUSY](#retro-guard-busy) | `params.stack`, `exit` | `1` refused (busy or unverifiable) | 🚧 WIP → #5020 — no evidence pipeline yet (no fixture: the busy probe sits above the `retro-quiet-guard` markers) |
+| [RETRO-GUARD-BUSY](#retro-guard-busy) | `params.stack`, `exit` | `1` refused (busy or unverifiable) | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `agents/retro-project.sh`, the stack's namespace; no replay family holds the probe) |
 | [RETRO-GUARD-LEDGER](#retro-guard-ledger) | `params.minWindowTasks`, `outputs.quiet`, `exit`, `$defs.prepare_exit` | `prepare` `0` fire · `3`→quiet · any other → step `1` fail | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-quiet-guard` rows `prepare-*`, and `prepare` of `agents/retro_pipeline.py` for the floor) |
 | [RETRO-GUARD-EXPR](#retro-guard-expr) | `params.guardExpr`, `$defs.prometheus_response`, `exit` | verdict `0` fire · `3` quiet · `1` fail → step `0` continue · `1` fail | 🚧 WIP → #5020 — no evidence pipeline yet (world: `prom-instant`; comparison: `retro-quiet-guard` rows `expr-*`) |
-| [RETRO-GUARD-QUIET](#retro-guard-quiet) | `outputs.quiet`, `outputs.evidence`, `$defs.quiet_push` | `0` quiet · `1` push failed | 🚧 WIP → #5020 — no evidence pipeline yet (fixture: `retro-quiet-guard` rows `quiet-push-*`, `expr-quiet`) |
+| [RETRO-GUARD-QUIET](#retro-guard-quiet) | `outputs.quiet`, `outputs.evidence`, `$defs.quiet_push` | `0` quiet · `1` push failed | 🚧 WIP → #5020 — no evidence pipeline yet (world: none; comparison: `retro-quiet-guard` rows `quiet-push-*`, `expr-quiet`) |
 
 ## Flow overview
 
@@ -50,24 +50,42 @@ flowchart LR
 Both cells ride the stack's fixer namespace (the `PROJECT` that
 [`retro-project.sh`](../../../agents/retro-project.sh) maps the stack to: `platform` → `openrouter-operator`,
 `oracle` → `oracle-fleet`, `sleep` → `sleep-tracking`) and may hold its WIP slot, so the guard refuses
-while any `app=agent-session` pod runs there. Only that one namespace is probed — a busy fixer in a
+while any `app=agent-session` pod is listed there, whatever its phase. Only that one namespace is probed — a busy fixer in a
 sibling namespace of the same stack (for `platform`, `homelab` is one) never refuses the run. A probe that fails counts as busy, never
 as idle. A refusal fails the workflow visibly (exit 1). An unknown stack fails the same way.
 
-**World:** none committed — unverified, expected to behave as the rows say.
+The guard names the ride namespace from the stack and asks one probe for it: the list of the pods labelled `app=agent-session` in that namespace, one pod a line of the probe's stdout (today `kubectl get pods -n <namespace> -l app=agent-session --no-headers`). The probe answers with an exit code and its stdout. The namespace is busy when the exit code is not 0, or when stdout holds a line that is not empty. The guard reads nothing else of the probe: what it writes to stderr decides nothing. A busy namespace refuses the run: the guard step exits 1 before any verdict. An idle one lets the guard go on to its verdict. For a stack the map does not hold the guard makes no probe and exits 1.
 
-| description | world | stack | pods_in_PROJECT | pods_in_sibling | probe | rc? |
-|---|---|---|---|---|---|---|
-| idle ride namespace | — | platform | none | — | ok | continue |
-| a worker rides the ride namespace | — | platform | ≥ 1 | — | ok | 1 |
-| ⚖ the probe itself failed — busy, not idle | — | platform | — | — | error | 1 |
-| ⚖ a fixer in a sibling platform namespace does not refuse | — | platform | none | ≥ 1 in `homelab` | ok | continue |
+⚖ A pod counts whatever its phase: a finished pod that is still listed is busy (the option not taken: only a running or a pending pod counts, because a finished one holds no WIP slot. The guard would then read the phase out of each line, and today's guard counts every listed pod).
 
-> Legend: every row is one guard run for the stack `stack`; `PROJECT` is its ride namespace, as the paragraph above maps it. `world`: `—` = the row runs in no world. `pods_in_PROJECT` = the `app=agent-session` pods in the ride namespace, `none` or `≥ 1`; `—` = not known, the probe gave no answer. `pods_in_sibling` = those in another namespace of the same stack; `—` = the row names none there. `probe` = `ok` when the list of the ride namespace's pods answered, `error` when it failed. `rc?`: `continue` = the guard is not refused and goes on to its verdict; `1` = it exits 1.
+Unverified — expected to hold; no row: a stdout of spaces alone is busy (a line of spaces is a line that is not empty); a probe that never returns gives this requirement no answer to rule on — the time limit that ends it, and the exit code the step then has, are the guard command's.
+
+⚖ **World:** none — every input is a cell of the row, the probe's answer included (the option not taken: a recorded answer of the cluster. A recorded entry holds an HTTP status and a body, which a `kubectl` run does not answer). No replay family holds the probe; the comparison is the old member's map from a stack to its namespace, `agents/retro-project.sh`.
+
+#### Is the ride namespace busy?
+
+| description | world | stack | probe exit | probe stdout | probe stderr | pods in `homelab` | namespace? | probes? | rc? |
+|---|---|---|---|---|---|---|---|---|---|
+| idle ride namespace | — | platform | 0 | nothing | nothing | none | openrouter-operator | 1 | continue |
+| a worker rides the ride namespace | — | platform | 0 | `running` | nothing | none | openrouter-operator | 1 | 1 |
+| ⚖ the probe itself failed — busy, not idle | — | platform | 1 | nothing | `refused` | none | openrouter-operator | 1 | 1 |
+| ⚖ a fixer in a sibling platform namespace does not refuse | — | platform | 0 | nothing | nothing | one running | openrouter-operator | 1 | continue |
+| the stderr line of an empty list is not read | — | platform | 0 | nothing | `empty` | none | openrouter-operator | 1 | continue |
+| ⚖ a finished pod that is still listed is busy | — | platform | 0 | `finished` | nothing | none | openrouter-operator | 1 | 1 |
+| the oracle stack rides `oracle-fleet` | — | oracle | 0 | nothing | nothing | none | oracle-fleet | 1 | continue |
+| the sleep stack rides `sleep-tracking` | — | sleep | 0 | `running` | nothing | none | sleep-tracking | 1 | 1 |
+| an unknown stack fails before any probe | — | circles | — | — | — | none | — | 0 | 1 |
+
+> Legend: `stack` = the workflow's `stack` (`params.stack` of [`guard.schema.json`](guard.schema.json)); `circles` is a stack that schema does not list and the map does not hold. `probe exit`, `probe stdout`, `probe stderr` = what the probe answers for the namespace it is asked for: its exit code and its two streams; `—` = no probe is made. In the two stream cells `nothing` = the stream is empty; `running` = the one line `agent-homelab-issue-1-r1   1/1   Running   0     5m`; `finished` = the one line `agent-homelab-issue-1-r1   0/1   Completed   0     2h`; `refused` = the one line `Error from server (Forbidden): pods is forbidden`; `empty` = the one line `No resources found in openrouter-operator namespace.` `pods in homelab` = the `app=agent-session` pods in the namespace `homelab`, a sibling of the platform stack's ride namespace: `none`, or `one running`; a probe asked for `homelab` answers with exit 0 and lists them on stdout (`one running` = the `running` line), and the probe cells are the answer for the ride namespace alone. `namespace?` = the namespace every probe of the row is asked for; `—` = none. `probes?` = the number of probes made. `rc?`: `continue` = the guard is not refused and goes on to its verdict; `1` = the guard step exits 1 (`exit` of the schema).
 
 > **External:** kubectl prints "No resources found in <ns> namespace." to STDERR with exit 0 on an
-> empty list — the probe reads stdout only (`retro-argo.yaml` guard comment, homelab#237; verify during
-> implementation of an evidence row).
+> empty list — the probe reads stdout only (`retro-argo.yaml` guard comment, homelab#237; read live by island intake on 2026-12-24: `kubectl get pods -n openrouter-operator -l app=agent-session --no-headers` gave exit 0, an empty stdout and that line on stderr)
+
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "RETRO-GUARD-BUSY.md"
+
+</details>
 
 ## RETRO-GUARD-LEDGER
 
@@ -166,15 +184,35 @@ are skipped by their `when`, nothing is published (the window rolls forward), an
 `…/metrics/job/platform-retro/series/<series>/outcome/quiet`. The push is retried once after 3 s; a
 push that still fails fails the guard, so the workflow phase and the overdue alert agree.
 
-**World: [guard-bridge](worlds/README.md)** — `PREP_RC=3` (the ledger guard's quiet verdict).
+The guard writes both outputs before it pushes, so a guard whose push fails has written them. One attempt is one request: `POST http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/<series>/outcome/quiet` with the body `retro_report_last_success_timestamp <time>` and a line feed, `<time>` the time of that attempt in whole seconds since the epoch. An attempt has landed when the Pushgateway answers with a status from 200 to 299. Any other status, and no answer within 10 seconds, is a failed attempt. After a failed first attempt the guard waits 3 seconds and makes a second, with that attempt's own time. It never makes a third. With a landed attempt the guard step exits 0. When the second has failed too, it exits 1.
 
-| description | world | CURL_RC_1 | CURL_RC_2 | push_attempts? | QUIET? | rc? |
-|---|---|---|---|---|---|---|
-| quiet-push-ok | guard-bridge | 0 | — | 1 | true | 0 |
-| quiet-push-retry-ok | guard-bridge | 1 | 0 | 2 | true | 0 |
-| ⚖ quiet-push-fails | guard-bridge | 1 | 1 | 2 | true | 1 |
+⚖ A status outside 200 to 299 is a failed attempt (the option not taken: only a request with no answer fails, as the step's `curl` without `--fail` has it today. A sample the Pushgateway refused would then count as pushed, and the workflow would read Succeeded beside the overdue alert that fires). It is the rule of the harvest's push ([RETRO-BELT](harvest.md#retro-belt)).
 
-> Legend: every row is a guard run whose verdict is a quiet week. `CURL_RC_1` = the exit code of the first push to the Pushgateway, `CURL_RC_2` = that of the retry: `0` = the push succeeded, `1` = it failed; `—` = the retry is not made. `push_attempts?` = the number of pushes made. `QUIET?` = the `quiet` output the guard writes. `rc?` = the guard step's exit code (`exit` of [`guard.schema.json`](guard.schema.json)): `0` when a push succeeded, `1` when both failed.
+Unverified — expected to hold; no row: the status the Pushgateway gives a sample it takes (200 by its documentation; the rule above holds for any status from 200 to 299); the 10 seconds; that the cells and the harvest are skipped, which is the workflow's `when` and no code of the guard; the line feed that ends each output file; that both outputs are written before the push, an order the guard command holds (a later item) — a case of this requirement reads what the outputs hold, not when they are written.
+
+⚖ **World:** none — every input is a cell of the row, an attempt's answer included (the option not taken: a recorded answer of the Pushgateway. Recording one is a push to the live Pushgateway, a write that neither intake nor a ride makes). Every row starts at a quiet verdict, the ledger guard's or the PromQL guard's. The old member's states are the comparison: the replay family `retro-quiet-guard`, rows `quiet-push-ok`, `quiet-push-retry-ok`, `quiet-push-fails` and `expr-quiet`.
+
+#### How often does the guard push, and what does it exit with?
+
+| description | world | answer 1 | answer 2 | push_attempts? | waited? | landed? | QUIET? | evidence? | rc? |
+|---|---|---|---|---|---|---|---|---|---|
+| quiet-push-ok | — | 200 | — | 1 | — | yes | true | `{"quiet": true}` | 0 |
+| quiet-push-retry-ok | — | no answer | 200 | 2 | 3 s | yes | true | `{"quiet": true}` | 0 |
+| ⚖ quiet-push-fails | — | no answer | no answer | 2 | 3 s | no | true | `{"quiet": true}` | 1 |
+| ⚖ a push the Pushgateway refuses is a failed attempt | — | 400 | 200 | 2 | 3 s | yes | true | `{"quiet": true}` | 0 |
+| ⚖ a refusal after no answer fails the guard | — | no answer | 500 | 2 | 3 s | no | true | `{"quiet": true}` | 1 |
+| any status from 200 to 299 has landed | — | 202 | — | 1 | — | yes | true | `{"quiet": true}` | 0 |
+
+> Legend: `answer 1`, `answer 2` = what the Pushgateway answers the first, and the second, attempt: an HTTP status, or `no answer` (no answer within 10 seconds); `—` in `answer 2` = the second attempt is not made. `push_attempts?` = the number of requests sent. `waited?` = the wait between the two attempts; `—` = there is no second attempt and no wait. `landed?` = `yes` when an attempt has landed. `QUIET?` = what the `quiet` output holds (`outputs.quiet` of [`guard.schema.json`](guard.schema.json)). `evidence?` = the JSON value the evidence artifact holds (`outputs.evidence`). `rc?` = the guard step's exit code (`exit`): `0` = a clean, skipped run, `1` = the guard failed. ⚖ In the third row the option not taken is a failed guard that writes no output: the two files tell a reader of the failed step that the week was quiet and the push was lost.
+
+#### What is sent?
+
+| description | world | series | time 1 | time 2 | url? | body 1? | body 2? |
+|---|---|---|---|---|---|---|---|
+| the platform series, one attempt | — | platform | 1798002384 | — | `http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/platform/outcome/quiet` | `retro_report_last_success_timestamp 1798002384` | — |
+| a named series pushes under its own name, and a retry carries its own time | — | feedback-triage | 1798002384 | 1798002387 | `http://prometheus-pushgateway.monitoring.svc.cluster.local:9091/metrics/job/platform-retro/series/feedback-triage/outcome/quiet` | `retro_report_last_success_timestamp 1798002384` | `retro_report_last_success_timestamp 1798002387` |
+
+> Legend: `series` = the series' name. `time 1`, `time 2` = the clock at the first, and the second, attempt, in whole seconds since the epoch; `—` in `time 2` = the first attempt landed and no second is made; where `time 2` is set, the first attempt got `no answer` (any failed answer gives the same cells). `url?` = the URL every attempt of the row is sent to, by `POST` (`$defs.quiet_push.url` of [`guard.schema.json`](guard.schema.json)). `body 1?`, `body 2?` = the body of the first, and the second, request: the line shown and a line feed (`$defs.quiet_push.body`); `—` = that request is not sent.
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

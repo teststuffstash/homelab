@@ -25,7 +25,7 @@ schema: switch-over.schema.json
 
 ### LAUNCH-SWITCH-SELECT
 
-`launch_island_impl` takes the `gw_admit` argv of the call and prints which admission answers it. `LAUNCH_ISLAND_FALLBACK` set to `0` selects the island's; unset or empty takes the default, the line `LAUNCH_ISLAND_FALLBACK_DEFAULT=1` of `islands/launch/bin/member.sh`, which selects the old one. ⚖ Any other value selects the old one: a caller that sets the flag wants the fallback, so a mistyped value falls back. Not taken: only `1` falls back. The flip and its revert are that one default line: each launcher pod clones master, so a change holds from the pod's next start.
+`launch_island_impl` takes the `gw_admit` argv of the call and prints which admission answers it. `LAUNCH_ISLAND_FALLBACK` set to `0` selects the island's; unset or empty takes the default, the line `LAUNCH_ISLAND_FALLBACK_DEFAULT=0` of `islands/launch/bin/member.sh`, which selects the island's. ⚖ Any other value selects the old one: a caller that sets the flag wants the fallback, so a mistyped value falls back. Not taken: only `1` falls back. The switch and its revert (`1`) are that one default line: each launcher pod clones master, so a change holds from the pod's next start.
 
 ⚖ Only a bound call (`--bind` with a value) is ever answered by the island's admission. An unbound call's answer holds the session token, and the shadow run never sees one, so no comparison stands behind it. Not taken: selecting every call at once. ⚖ With `AGENT_GATEWAY_CALLER_SA` set (a canary run from the jail, which mints its caller token with the admin kubeconfig) the old one answers. Not taken: a second mint in the island for a path no pod takes.
 
@@ -41,10 +41,10 @@ Legend: world `launcher-vars` for every row. `default line` = the value of `LAUN
 
 | description | world | default line | flag | caller SA | call | impl? |
 |---|---|---|---|---|---|---|
-| shipped-default-old | launcher-vars | 1 | unset | unset | bound | old |
+| reverted-default-old | launcher-vars | 1 | unset | unset | bound | old |
 | empty-is-default | launcher-vars | 0 | empty | unset | bound | new |
 | zero-new | launcher-vars | 1 | `0` | unset | bound | new |
-| flipped-default-new | launcher-vars | 0 | unset | unset | bound | new |
+| shipped-default-new | launcher-vars | 0 | unset | unset | bound | new |
 | one-old | launcher-vars | 0 | `1` | unset | bound | old |
 | other-value-old ⚖ | launcher-vars | 0 | `no` | unset | bound | old |
 | unbound-old ⚖ | launcher-vars | 0 | `0` | unset | unbound | old |

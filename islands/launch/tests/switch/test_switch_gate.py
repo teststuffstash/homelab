@@ -37,9 +37,10 @@ def test_the_three_requirements_are_on_the_page_and_in_the_schema() -> None:
         assert f"--8<-- \"{r}.md\"" in text
 
 
-def test_the_shipped_default_is_the_old_admission() -> None:
+def test_the_default_is_one_line_that_can_be_reverted() -> None:
+    """`0` is what ships; `1` is the one-line revert the alert names, and it must not turn `ci` red."""
     text = (ISLAND / "bin" / "member.sh").read_text(encoding="utf-8")
-    assert re.findall(r"(?m)^LAUNCH_ISLAND_FALLBACK_DEFAULT=(.*)$", text) == ["1"]
+    assert re.findall(r"(?m)^LAUNCH_ISLAND_FALLBACK_DEFAULT=(.*)$", text) in (["0"], ["1"])
 
 
 def test_the_glue_never_ends_or_re_options_its_caller() -> None:

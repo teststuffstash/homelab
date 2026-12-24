@@ -31,7 +31,7 @@ What this island adds, by rule:
 - **Rule 3 (IDs):** prefix `RETRO-`; areas `GUARD`, `WINDOW`, `BUNDLE`, `LEDGER`, `PUBLISH`, `STORE`,
   `ACTIVITY`, `COLLECT`, `RANK`, `CELL`, `REPORT`, `HARVEST`, `BELT`, `FINDINGS`, `ACCEPT`, `RECONCILE`, `SWITCH`, `KPI`.
 - **Rule 5 (evidence):** raw Allure results are generated locally by `islands/retro/tests/`
-  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-LEDGER`, `RETRO-GUARD-EXPR`, `RETRO-REPORT-FLOOR`, `RETRO-HARVEST-NAME`, `RETRO-HARVEST-PARTIAL`, `RETRO-HARVEST-PR`, `RETRO-BELT`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT`, `RETRO-LEDGER-WINDOW`, `RETRO-ACTIVITY-COLLECT`, `RETRO-ACTIVITY-SCORE`, `RETRO-ACTIVITY-PRUNE` and `RETRO-COLLECT-RUN`) and
+  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-BUSY`, `RETRO-GUARD-LEDGER`, `RETRO-GUARD-EXPR`, `RETRO-GUARD-QUIET`, `RETRO-REPORT-FLOOR`, `RETRO-HARVEST-NAME`, `RETRO-HARVEST-PARTIAL`, `RETRO-HARVEST-PR`, `RETRO-BELT`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT`, `RETRO-LEDGER-WINDOW`, `RETRO-ACTIVITY-COLLECT`, `RETRO-ACTIVITY-SCORE`, `RETRO-ACTIVITY-PRUNE` and `RETRO-COLLECT-RUN`) and
   packed by `islands/retro/scripts/evidence.sh`, both run by `islands/retro/scripts/ci.sh` — at the
   worker's `pr-open` through `diff-ci` and in required `ci` (#3391). Nothing is published, so every
   row stays unproven to the specs reviewer. The comparison beside them is the replay harness's fixtures
@@ -57,15 +57,14 @@ What this island adds, by rule:
   island's `devbox run` has none yet.
 - **Rule 9 (external facts):** Linux `MAX_ARG_STRLEN`
   ([cell.md#retro-cell-payload](cell.md#retro-cell-payload)); s5cmd-on-Garage's missing-key wording
-  ([pipeline.md#retro-store-read](pipeline.md#retro-store-read)); kubectl's empty-list stderr
-  ([guard.md#retro-guard-busy](guard.md#retro-guard-busy)); Argo's `continueOn` failed/error split
+  ([pipeline.md#retro-store-read](pipeline.md#retro-store-read)); Argo's `continueOn` failed/error split
   and GitHub's sub-issues API — verify during implementation.
 - **Rule 10 (incompleteness) — the gaps this island carries:** the old-proxy self-routing on the
   transition path (13 sites, [cell.md](cell.md#self-routing-left-on-the-transition-path)); the key
   mint that leaves with it ([RETRO-CELL-KEY](cell.md#retro-cell-key)); the queue's label grammar
   ([findings.md](findings.md#grammar-sites-outside-the-shared-parser)); the bucket-A count no code
   computes ([RETRO-KPI-BUCKET-A](findings.md#retro-kpi-bucket-a)); the legacy ranker with no caller
-  ([RETRO-RANK-LEGACY](activity.md#retro-rank-legacy)); the busy probe with no fixture.
+  ([RETRO-RANK-LEGACY](activity.md#retro-rank-legacy)).
 - **Worlds:** every row names its world ([worlds/README.md](worlds/README.md)) — a replay fixture dir
   or an in-process suite.
 - **Coupling:** the island consumes the gateway's `POST /sessions` (role `retro`), the launch
@@ -101,7 +100,7 @@ Start here: **[use-cases/uc-1-weekly-series.md](use-cases/uc-1-weekly-series.md)
 | [RETRO-LEDGER-WINDOW](pipeline.md#retro-ledger-window) | pipeline | the ledger windowed, never ranked all-time; latest emit wins |
 | [RETRO-PUBLISH-CHECKPOINT](pipeline.md#retro-publish-checkpoint) | pipeline | findings parsed before coverage moves; contiguous, never backwards; a partial is recorded |
 | [RETRO-STORE-READ](pipeline.md#retro-store-read) | pipeline | missing = first run, unreadable = fail; never a reset |
-| [RETRO-GUARD-BUSY](guard.md#retro-guard-busy) | guard | the ride namespace's WIP slot; a failed probe is busy · 🚧 no fixture |
+| [RETRO-GUARD-BUSY](guard.md#retro-guard-busy) | guard | the ride namespace's WIP slot; a failed probe is busy |
 | [RETRO-GUARD-LEDGER](guard.md#retro-guard-ledger) | guard | the ledger guard's three verdicts; zero tasks fails |
 | [RETRO-GUARD-EXPR](guard.md#retro-guard-expr) | guard | the PromQL guard of a named series; an absent gauge fails |
 | [RETRO-GUARD-QUIET](guard.md#retro-guard-quiet) | guard | a quiet week: skipped cells, no publication, the `outcome=quiet` push |

@@ -22,6 +22,11 @@ WARNING = (
 Send = Callable[[str, str, str, int], int | None]
 
 
+class Attempted(NamedTuple):
+    attempts: int
+    landed: bool
+
+
 class Pushed(NamedTuple):
     """`amended_body` is what the report PR's body is set to; None = the body stays as it is."""
 
@@ -30,12 +35,18 @@ class Pushed(NamedTuple):
     amended_body: str | None
 
 
-def push_success(series: str, pr_body: str, *, send: Send, wait: Callable[[int], object], clock: Callable[[], float]) -> Pushed:
-    """Push `series`' sample. `pr_body` is the body this run gives a new PR. A failed push is an answer, never an error."""
+def push_sample(url: str, *, send: Send, wait: Callable[[int], object], clock: Callable[[], float]) -> Attempted:
+    """One success sample to `url`, once more after a failed attempt, each with its own attempt's time."""
     for attempt in range(1, ATTEMPTS + 1):
         if attempt > 1:
             wait(RETRY_WAIT_SECONDS)
-        status = send("POST", URL + series, f"retro_report_last_success_timestamp {int(clock())}\n", TIMEOUT_SECONDS)
+        status = send("POST", url, f"retro_report_last_success_timestamp {int(clock())}\n", TIMEOUT_SECONDS)
         if status is not None and 200 <= status <= 299:
-            return Pushed(attempt, True, None)
-    return Pushed(ATTEMPTS, False, f"{pr_body}\n\n{WARNING}")
+            return Attempted(attempt, True)
+    return Attempted(ATTEMPTS, False)
+
+
+def push_success(series: str, pr_body: str, *, send: Send, wait: Callable[[int], object], clock: Callable[[], float]) -> Pushed:
+    """Push `series`' sample. `pr_body` is the body this run gives a new PR. A failed push is an answer, never an error."""
+    attempts, landed = push_sample(URL + series, send=send, wait=wait, clock=clock)
+    return Pushed(attempts, landed, None if landed else f"{pr_body}\n\n{WARNING}")

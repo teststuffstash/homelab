@@ -14,7 +14,7 @@ question itself, the row is a `⚑ gap`, never the contract.
 > to explain a difference, never as the source ([Built from the specs](../../README.md#built-from-the-specs-never-copied)). Line citations (`file:<n>`) are against the spike's base `c34535a5`
 > (2026-11-07) and have drifted on master — the `REPLAY:` sentinels and fixture dirs are the stable
 > anchors. Nothing live reads this directory; the code built from
-> [switch-over.md](switch-over.md) and [admission.md](admission.md) runs beside every bound launch (#5021).
+> [switch-over.md](switch-over.md) and [admission.md](admission.md) answers every bound launch, with the old admission as the fallback (#5021).
 
 ## Rules — the pinned process, and what this island adds
 

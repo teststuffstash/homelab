@@ -8,9 +8,9 @@
 #   launch_island_impl  <gw_admit argv…>    prints `new` or `old`
 #   launch_island_admit <gw_admit argv…>    the island's gw_admit: rc 0 · 1 · 2 · 3, the GW_* outputs set
 #   launch_island_shadow <rc> <request file> <http status> <reply file> <gw_admit argv…>   always 0
-# The flip and its revert are the next line: set it to 0 and each launcher pod's next clone of
-# master runs the island's admission; set it to 1 and it runs the old one.
-LAUNCH_ISLAND_FALLBACK_DEFAULT=1
+# The switch is the next line: at 0 each launcher pod's next clone of master runs the island's
+# admission for a bound call; set it to 1 (the revert) and it runs the old one.
+LAUNCH_ISLAND_FALLBACK_DEFAULT=0
 
 LAUNCH_ISLAND_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LAUNCH_ISLAND_ROOT="$(cd "$LAUNCH_ISLAND_BIN/../../.." && pwd)"
