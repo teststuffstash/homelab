@@ -215,11 +215,12 @@ def parse_admission(policy: Policy, body: object) -> Admission:
                      harness_explicit=harness_explicit, prefer=prefer)
 
 
-def assemble_env(self_url: str, harness: str, token: str, wire: str) -> dict[str, str]:
+def assemble_env(self_url: str, harness: str, token: str, wire: str, effort: str | None = None) -> dict[str, str]:
     """The pod's complete LLM env for `harness`, pointing at THIS gateway (GW-SESSIONS-ENV).
 
     `claude` gets exactly ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL (the names
-    agents/agent-session.sh renders today). The openai-dialect harnesses get what their PINNED CLI
+    agents/agent-session.sh renders today), then CLAUDE_CODE_EFFORT_LEVEL when the session has an
+    `effort` level; no other harness reads it. The openai-dialect harnesses get what their PINNED CLI
     was observed to read (agent-base 2026.10.15, in-cluster probe 2026-10-17 — the specs rows):
     goose 1.49.0 reads OPENAI_BASE_URL / OPENAI_API_KEY / GOOSE_MODEL only once GOOSE_PROVIDER
     names the openai provider; opencode 1.18.35 ignores OPENCODE_MODEL and its built-in openai
@@ -227,11 +228,14 @@ def assemble_env(self_url: str, harness: str, token: str, wire: str) -> dict[str
     openai-compatible provider block carrying the base url, the token and the model.
     """
     if harness == "claude":
-        return {
+        claude = {
             "ANTHROPIC_BASE_URL": f"{self_url}/anthropic",
             "ANTHROPIC_AUTH_TOKEN": token,
             "ANTHROPIC_MODEL": wire,
         }
+        if effort is not None:
+            claude["CLAUDE_CODE_EFFORT_LEVEL"] = effort
+        return claude
     if harness == "opencode":
         return {"OPENCODE_CONFIG_CONTENT": json.dumps(opencode_config(f"{self_url}/openai/v1", token, wire), separators=(",", ":"))}
     env = {"OPENAI_BASE_URL": f"{self_url}/openai/v1", "OPENAI_API_KEY": token}
@@ -890,7 +894,9 @@ class SessionService:
         sid = uuid.uuid4().hex
         version = self.version_for(rail, model)
         wire = version or wire_model(rail, model)
-        common = dict(version=version, id=sid, stack=adm.stack.name, role=adm.role.name, task=adm.task, round=adm.round, attempt=adm.attempt, rail=rail,
+        # GW-SESSIONS-ENV §A role's effort level: the harness decides, not the rail; kept with the session from here on
+        effort = adm.role.effort if adm.harness == "claude" else None
+        common = dict(effort=effort, version=version, id=sid, stack=adm.stack.name, role=adm.role.name, task=adm.task, round=adm.round, attempt=adm.attempt, rail=rail,
                       harness=adm.harness, model=model, created_at=now, expires_at=now + self.policy.session_ttl_s,
                       caller=adm.caller, canary_provider=adm.canary[1] if adm.canary else None)
         who = adm.caller or "(unauthenticated)"
@@ -919,7 +925,7 @@ class SessionService:
                 "rail": rail,
                 "harness": adm.harness,
                 "model": model,
-                "env_keys": list(assemble_env(self.self_url, adm.harness, "", wire)),
+                "env_keys": list(assemble_env(self.self_url, adm.harness, "", wire, effort)),
                 "pull_url": f"{self.self_url}/sessions/{row.id}/env",
                 "context_tokens": self._context_tokens(rail, model),
                 "rail_choice": choice,
@@ -942,7 +948,7 @@ class SessionService:
             "rail": rail,
             "harness": adm.harness,
             "model": model,
-            "env": assemble_env(self.self_url, adm.harness, token, wire),
+            "env": assemble_env(self.self_url, adm.harness, token, wire, effort),
             "context_tokens": self._context_tokens(rail, model),
             "rail_choice": choice,
         })
@@ -998,6 +1004,8 @@ class SessionService:
         if row.env_delivered_at is not None:
             log.warning("session: env pull id=%s refused — env-already-delivered (at %s)", row.id, iso(row.env_delivered_at))
             return error(409, "env-already-delivered", "this session's env was already pulled")
+        # read BEFORE the delivered mark: a store fault after it would answer every retry 409 and the pod would never start
+        effort = self.store.session_effort(row.id)
         token = new_token()
         if not self.store.deliver_env(row.id, token_hash(token), now):
             log.warning("session: env pull id=%s refused — env-already-delivered (a racing pull won)", row.id)
@@ -1005,7 +1013,7 @@ class SessionService:
         pulled = review.extra.get(POD_NAME_EXTRA) or ()
         if pulled:  # a bound session lives in the pod that pulled its env (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, row.bind_namespace, pulled[0], (review.extra.get(POD_UID_EXTRA) or (None,))[0])
-        env = assemble_env(self.self_url, row.harness, token, row.version or wire_model(row.rail, row.model))
+        env = assemble_env(self.self_url, row.harness, token, row.version or wire_model(row.rail, row.model), effort)
         log.info("session: env pulled id=%s by %s pod=%s keys=%s", row.id, review.username,
                  ",".join(review.extra.get(POD_NAME_EXTRA, ())) or "?", ",".join(env))
         return JSONResponse({"id": row.id, "expires_at": iso(row.expires_at), "env": env})

@@ -86,6 +86,10 @@ def release_of(value: str | None) -> str:
     return value if value is not None and RELEASE_PATTERN.fullmatch(value) else RELEASE_UNKNOWN
 
 
+# GW-SESSIONS-ENV §A role's effort level: the levels Claude Code names. `auto` is none of them (it sends no effort at all).
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+
+
 class PolicyError(ValueError):
     pass
 
@@ -140,6 +144,7 @@ class RolePolicy:
     tier: str
     harness: str
     score: str | None = None  # GW-SESSIONS-ADMIT §A role's score axis: the axis its lists are derived on; None = the block's
+    effort: str | None = None  # GW-SESSIONS-ENV §A role's effort level: its claude sessions' CLAUDE_CODE_EFFORT_LEVEL; None = none
 
 
 @dataclass(frozen=True)
@@ -853,7 +858,10 @@ class Policy:
             score = ro.get("score")
             if score is not None and score not in SCORE_AXES:
                 raise PolicyError(f"policy: roles.{name}.score must be one of {', '.join(SCORE_AXES)}")
-            roles[name] = RolePolicy(name, rl, tier, harness, score)
+            effort = ro.get("effort")
+            if effort is not None and effort not in EFFORT_LEVELS:
+                raise PolicyError(f"policy: roles.{name}.effort must be one of {', '.join(EFFORT_LEVELS)}")
+            roles[name] = RolePolicy(name, rl, tier, harness, score, effort)
         # Both control-plane keys are REQUIRED: a policy that says nothing about its callers must
         # not quietly mean "anyone" (or "no one").
         mode = d.get("control_plane_auth")
