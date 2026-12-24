@@ -166,6 +166,16 @@ reads:
     auth: "token"
     recorded_at: "2026-12-22T20:23:53Z"
     recorder_commit: "ce511f09620b51d8885bf7b356a1eb752c113b31"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3557/reviews?per_page=100"]
+    file: "api.pulls.3557.reviews@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-23T23:34:08Z"
+    recorder_commit: "41f49c48fa5b86fa318bf5726000d4596680b1ed"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3147/reviews?per_page=100"]
+    file: "api.pulls.3147.reviews@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-23T23:34:09Z"
+    recorder_commit: "41f49c48fa5b86fa318bf5726000d4596680b1ed"
 writes:
   - op: "update-branch"
     method: "PUT"
@@ -206,3 +216,8 @@ writes:
     path: "repos/teststuffstash/homelab/issues/comments/{comment_id}"
     operation_id: "issues/update-comment"
     statuses: ["200"]
+  - op: "dismiss-review"
+    method: "PUT"
+    path: "repos/teststuffstash/homelab/pulls/{pull_number}/reviews/{review_id}/dismissals"
+    operation_id: "pulls/dismiss-review"
+    statuses: ["200", "422"]
