@@ -5,4 +5,5 @@ scan-item-platform      |       |       |     | skipped-opus    |
 scan-goal-decompose     |       |       |     | skipped-opus    |
 janitor-oracle          |       |       |     | skipped-opus    |
 janitor-first-oracle    |       |       |     | skipped-opus    |
+scan-item-circles       |       |       |     | skipped-opus    |
 scan-item-outside       |       |       |     | routed-once     |
