@@ -16,7 +16,9 @@ Body shape: spec
   `specs/use-cases/`). A tests root (`tests/`), its suite (`scripts/ci.sh`) and a first library file (`lib/`) exist; no deploy surface exists — what is there today is the third row of `## Sources` below.
 - **Membership** — every `Touches` entry under `islands/launch/`, or a title starting
   `launch island:`. An item on the OLD launcher (`agent-session.sh`) — its `Touches` under
-  `agents/` — is the agent-loop island's ([agent-loop.md](agent-loop.md)), not this one.
+  `agents/` — is the agent-loop island's ([agent-loop.md](agent-loop.md)), not this one. One that can
+  wait is forwarded here ([ADR-178](../adr.md)): rule it as a row or a gap of the page that holds the
+  behaviour, and never as an edit under `agents/`.
 - **Selectable**: `islands/intake/scripts/intake-select.sh` has the row — `--island launch` selects on the
   title and the `islands/launch/` prefix, ahead of agent-loop in precedence.
 - **Read set** = [`islands/launch/README.md`](../../islands/launch/README.md) +

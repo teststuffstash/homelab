@@ -1,0 +1,19 @@
+{
+  "surface": "github",
+  "request": {
+    "method": "GET",
+    "path": "/repos/teststuffstash/sleep-iac/issues",
+    "query": {
+      "state": "all",
+      "since": "2026-12-23T00:00:00Z",
+      "sort": "updated",
+      "direction": "asc",
+      "per_page": "100",
+      "page": "1"
+    }
+  },
+  "recorded_at": "2026-12-24T02:51:40Z",
+  "recorded_by": "declared by island intake: an unreachable GitHub gives no answer to record",
+  "status": null,
+  "body": null
+}

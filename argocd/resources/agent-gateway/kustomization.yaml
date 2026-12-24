@@ -23,6 +23,8 @@ resources:
   - git-broker.yaml
   - git-broker-rbac.yaml
   - git-broker-prometheusrule.yaml
+  # the weekly codex entry canary (#5050): a CronWorkflow in platform-agents, its image tag from the agent-images Component below
+  - codex-canary-cron.yaml
   # the specs-site bucket + keys (gateway-specs-garage Workspace, connection Secret gateway-specs-s3)
   - garage-workspace.yaml
 
@@ -33,7 +35,7 @@ resources:
 # (the test world); gateway/tests/test_model_resolve.py loads policy.json through the island's
 # loader and checks every id against model-classes.json, so the two cannot drift silently.
 #
-# stacks: one entry per AgentStack claim (circles / oracle / platform / sleep, 2026-10-15).
+# stacks: one entry per AgentStack claim (circles / oracle / platform / sleep, 2026-10-15; idp, the fifth, 2026-12-23).
 # `openrouter_ref` points at the stack's mainRepo namespace, because that is where the key lives —
 # every OpenRouter key is `<repo>/<repo>-openrouter` (no loop-ns OpenRouter key exists).
 # `anthropic_ref` points into THIS namespace: `agent-egress/claude-session-<mainRepo>`, the
@@ -51,8 +53,9 @@ resources:
 # (GATEWAY_BENCHMARKS) so its age alerts (TierEvidenceStale, 7 d). A tier with no priced
 # candidate is UNDECIDED and keeps its list. The SPELLING stays model-classes.json's
 # `models.*.ids` (`claude/<alias>`, `opencode-go/<id>`, bare openrouter ids); the gateway derives
-# the wire id by stripping the rail prefix (`claude/sonnet` → `sonnet`, which claude-code resolves
-# client-side; `opencode-go/mimo-v2.6-flash` → `mimo-v2.6-flash`), the same strip
+# the wire id by stripping the rail prefix (`claude/sonnet` → `sonnet`, a bare name claude-code resolves
+# client-side — used only when no version is known; with one, the session gets its exact id,
+# `claude-sonnet-5-6`, GW-MODEL-VERSION; `opencode-go/mimo-v2.6-flash` → `mimo-v2.6-flash`), the same strip
 # agents/agent-session.sh performs today. Candidates: opencode = the Go catalog's listed models
 # with a monthly limit under `plan` (GW-CATALOG-GO's live read, kept in the snapshot — so the Go
 # rail's ids are never checked against model-classes.json, which carries no Go id for most of
@@ -131,7 +134,9 @@ resources:
 # binds), `outcome: any` — it lists a task's sessions and reports `wrong-verdict` on the review
 # sessions of a merge the chain reverted (GW-SESSIONS-OUTCOME). `enforce` since 2026-10-17
 # (after #2687 made every caller send its token and the unauthenticated series stayed flat): a
-# call with no valid caller token is 401; `observe` is the rollback knob.
+# call with no valid caller token is 401; `observe` is the rollback knob. `idp-agents:agentstack-loop` =
+# the idp stack's loop SA: the five roles `worker`, `prober`, `coordinator`, `reviewer`, `researcher`
+# for stack `idp`, bound into `idp-agents` and `idp-system`, granted 2026-12-24 ahead of its launcher.
 #
 # A configMapGenerator (flipped 2026-10-17, FU-270): the gateway reads policy.json ONCE at startup
 # (gateway/src/agent_gateway/app.py Policy.load), and the plain ConfigMap this used to be left the
@@ -200,7 +205,7 @@ configMapGenerator:
 # consumes :latest (none is pushed).
 images:
   - name: ghcr.io/teststuffstash/agent-gateway
-    newTag: 2026.12.23-g7d2f91937859
+    newTag: 2026.12.24-gefcb3f8c8419
 
 # GW-HEALTH / GW-METRICS: the running release is the pinned tag, derived at render so `newTag` stays the
 # only line a pin PR edits. Source = the gateway container's image (after the `images:` transformer, so
@@ -219,3 +224,8 @@ replacements:
           name: agent-gateway
         fieldPaths:
           - spec.template.spec.containers.[name=gateway].env.[name=GATEWAY_RELEASE].value
+
+# The agent-images pin (argocd/components/agent-images/ — FU-328): codex-canary-cron.yaml names the agent-coordinator image
+# WITHOUT a tag and the Component supplies it, as agents/coordinator/kustomization.yaml takes it. Never type a tag there.
+components:
+  - ../../components/agent-images

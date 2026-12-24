@@ -156,8 +156,7 @@ def _debounce_world(state: str) -> tuple[World, str]:
     fp = fingerprint(w, "CHANGES_REQUESTED")
     if state.startswith("A CHANGES_REQUESTED; a comment added after the 19 recorded"):
         marker_comment(w, fp, "2026-12-22T10:00:00Z")
-    elif state.startswith("as `assembly-cr-marker-equal`, then a CHANGES_REQUESTED review"):
-        marker_comment(w, fp, "2026-12-22T10:00:00Z")
+    if "then a CHANGES_REQUESTED review submitted" in state:
         new_review(w, "2026-12-22T11:00:00Z")
     return w, fp
 

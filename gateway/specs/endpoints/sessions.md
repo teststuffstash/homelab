@@ -1375,8 +1375,7 @@ flowchart LR
 pointing at THIS gateway with the session token as the credential — the launcher copies it
 verbatim and adds nothing LLM-shaped. Var names mirror what each harness consumes today
 (`agents/agent-session.sh`): `claude` reads `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN`
-(rendered there today) and `ANTHROPIC_MODEL` (the name the CLI needs; the gateway rewrites
-anyway). The openai-dialect vars are what the **pinned** CLI was observed to read — not the
+(rendered there today) and `ANTHROPIC_MODEL` (the name the CLI starts on). The openai-dialect vars are what the **pinned** CLI was observed to read — not the
 brief's names. They were probed in-cluster on 2026-10-17 in an `agent-base:2026.10.15-gd10904baa8fa`
 pod (goose 1.49.0, opencode 1.18.35), with a loopback listener standing in for this gateway and
 recording each request's path, `Authorization` and body `model`. A harness that ignores a var the
@@ -1395,7 +1394,7 @@ gateway hands it is a failed requirement, not a passed one:
 
 The model var carries the policy id with its rail prefix removed (`claude/sonnet` →
 `sonnet`, `opencode-go/deepseek-v4.1-flash` → `deepseek-v4.1-flash`; openrouter ids are bare) — the
-same strip `agents/agent-session.sh` performs today. `context_tokens` is the harness window the
+same strip `agents/agent-session.sh` performs today. ⚖ One exception: on the anthropic rail it carries the exact id of the version [GW-MODEL-VERSION](catalog-anthropic.md#gw-model-version) names (`claude/sonnet` → `claude-sonnet-5-6`), and the stripped alias only when it names none. `context_tokens` is the harness window the
 launcher hands the CLI: on the Go rail it is the Go catalog's `context` for the wire model (models.dev's
 `limit.context` under the console's overlay — [GW-CATALOG-GO](catalog.md#gw-catalog-go) ruling 5: the
 vendor's fact lives in the snapshot, and a policy `context_tokens` entry for an `opencode-go/*` model
@@ -1420,13 +1419,13 @@ to `session.token`); `http://agent-gateway.agent-egress.svc.cluster.local:8080` 
 
 #### The claude env
 
-A reviewer with `harness: claude`. Legend: `rail` = the body's rail, `(policy)` = the walk's first (anthropic); a reviewer's tier is heavy (anthropic heavy head `claude/sonnet`, opencode heavy `opencode-go/claude-haiku-5-5`).
+A reviewer with `harness: claude`; the store holds no benched set, so no family has a version. Legend: `rail` = the body's rail, `(policy)` = the walk's first (anthropic); a reviewer's tier is heavy (anthropic heavy head `claude/sonnet`, opencode heavy `opencode-go/claude-haiku-5-5`).
 
 | description | world | rail | var | value? |
 |---|---|---|---|---|
 | claude: the base url is this gateway's anthropic path | policy-default | (policy) | ANTHROPIC_BASE_URL | http://agent-gateway.agent-egress.svc.cluster.local:8080/anthropic |
 | claude: the auth token is the session token | policy-default | (policy) | ANTHROPIC_AUTH_TOKEN | the session token |
-| claude: the model name is the alias the CLI resolves | policy-default | (policy) | ANTHROPIC_MODEL | sonnet |
+| claude: with no version known, the model name is the alias the CLI resolves | policy-default | (policy) | ANTHROPIC_MODEL | sonnet |
 | claude on the Go rail: same three vars, Go's model name | policy-default | opencode | ANTHROPIC_MODEL | claude-haiku-5-5 |
 
 #### The opencode env
@@ -2053,6 +2052,8 @@ admission as in the table above (round 0); `binds?` = the listed rows' `bind`, o
 
 #### One TokenReview path, and the pull stays the pod's
 
+Legend: `sequence` = what is arranged, then the row's calls, in order; `result?` = the last call's status and answer (`200 dispatch` = status 200 and the answer's `decision` is `dispatch`; `200 {…}` = status 200 and the answer's keys), then, where the row names a fake API, what that API was sent.
+
 | description | world | sequence | result? |
 |---|---|---|---|
 | the caller's token is reviewed by the pull's reviewer, for audience agent-gateway | policy-enforce | the gateway's reviewer is the kube one on a fake API that answers authenticated, audiences [agent-gateway], the platform loop's username; POST /sessions with the loop's bearer | 200 dispatch; one TokenReview, spec.audiences [agent-gateway], sent with the gateway's own ServiceAccount token |
@@ -2061,7 +2062,7 @@ admission as in the table above (round 0); `binds?` = the listed rows' `bind`, o
 #### The policy shape
 
 Legend: `policy` = the one change to `policy-default`'s control-plane keys, or the deployed document
-`argocd/resources/agent-gateway/policy.json`; `load?` = `PolicyError`, or what loads. In the deployed row a caller's name stands for the entry the paragraph under the table gives it, not for a fixture caller of the same name: `the platform loop` = `platform-agents:agentstack-loop`, `the oracle loop` = `oracle-agents:agentstack-loop`, `the circles loop` = `circles-agents:agentstack-loop`, `the sleep loop` = `sleep-agents:agentstack-loop`, `the oracle workbench prober` = `oracle-agents:agentstack-workbench-run`, `the specs-review tick` = `agent-coordinator:specs-review`, `the coordinator namespace's shared SA` = `agent-coordinator:agent-coordinator`, `the island intake sitting` = `agent-coordinator:island-intake`, `the responder` = `agent-coordinator:responder`, `the outcome judge` = `agent-coordinator:outcome-judge`; the deployed document's `stacks` are `platform`, `oracle`, `sleep`, `circles` and its `roles` are all seven, so every deployed entry names only stacks and roles the document holds.
+`argocd/resources/agent-gateway/policy.json`; `load?` = `PolicyError`, or what loads. In the deployed row a caller's name stands for the entry the paragraph under the table gives it, not for a fixture caller of the same name: `the platform loop` = `platform-agents:agentstack-loop`, `the oracle loop` = `oracle-agents:agentstack-loop`, `the circles loop` = `circles-agents:agentstack-loop`, `the sleep loop` = `sleep-agents:agentstack-loop`, `the idp loop` = `idp-agents:agentstack-loop`, `the oracle workbench prober` = `oracle-agents:agentstack-workbench-run`, `the specs-review tick` = `agent-coordinator:specs-review`, `the coordinator namespace's shared SA` = `agent-coordinator:agent-coordinator`, `the island intake sitting` = `agent-coordinator:island-intake`, `the responder` = `agent-coordinator:responder`, `the outcome judge` = `agent-coordinator:outcome-judge`; the deployed document's `stacks` are `platform`, `oracle`, `sleep`, `circles`, `idp` and its `roles` are all seven, so every deployed entry names only stacks and roles the document holds.
 
 | description | world | policy | load? |
 |---|---|---|---|
@@ -2070,18 +2071,18 @@ Legend: `policy` = the one change to `policy-default`'s control-plane keys, or t
 | a caller entry missing a key refuses the load | policy-default | the platform loop without bind_namespaces | PolicyError |
 | a policy without control_plane_auth refuses the load ⚖ | policy-default | control_plane_auth absent | PolicyError |
 | a policy without callers refuses the load ⚖ | policy-default | callers absent | PolicyError |
-| the deployed callers are eight dispatchers, the oracle workbench prober and the judge, under enforce ⚖ | policy-default | argocd/resources/agent-gateway/policy.json | loads: control_plane_auth enforce; callers = the platform loop, the oracle loop, the circles loop, the sleep loop, the oracle workbench prober, the specs-review tick, the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge |
+| the deployed callers are nine dispatchers, the oracle workbench prober and the judge, under enforce ⚖ | policy-default | argocd/resources/agent-gateway/policy.json | loads: control_plane_auth enforce; callers = the platform loop, the oracle loop, the circles loop, the sleep loop, the idp loop, the oracle workbench prober, the specs-review tick, the coordinator namespace's shared SA, the island intake sitting, the responder, the outcome judge |
 
 The deployed entries are today's in-cluster callers, named by the SA they run as, and the deployed
 row holds exactly: `system:serviceaccount:platform-agents:agentstack-loop` (stacks `[platform]`, roles
 `[coordinator, prober, researcher, reviewer, worker]`, bind namespaces `[agent-runtime, homelab,
 openrouter-operator, platform-agents]`, outcome `own`), `system:serviceaccount:oracle-agents:agentstack-loop`
-(`[oracle]`, `[coordinator, prober, researcher, reviewer, worker]`, `[oracle-agents, oracle-fleet, oracle-iac]`, `own`), `system:serviceaccount:circles-agents:agentstack-loop` (`[circles]`, `[coordinator, prober, researcher, reviewer, worker]`, `[circles, circles-agents]`, `own`), `system:serviceaccount:sleep-agents:agentstack-loop` (`[sleep]`, `[coordinator, prober, researcher, reviewer, worker]`, `[sleep-agents, sleep-iac, sleep-tracking, snore-recorder]`, `own`), `system:serviceaccount:oracle-agents:agentstack-workbench-run`
+(`[oracle]`, `[coordinator, prober, researcher, reviewer, worker]`, `[oracle-agents, oracle-fleet, oracle-iac]`, `own`), `system:serviceaccount:circles-agents:agentstack-loop` (`[circles]`, `[coordinator, prober, researcher, reviewer, worker]`, `[circles, circles-agents]`, `own`), `system:serviceaccount:sleep-agents:agentstack-loop` (`[sleep]`, `[coordinator, prober, researcher, reviewer, worker]`, `[sleep-agents, sleep-iac, sleep-tracking, snore-recorder]`, `own`), `system:serviceaccount:idp-agents:agentstack-loop` (`[idp]`, `[coordinator, prober, researcher, reviewer, worker]`, `[idp-agents, idp-system]`, `own`), `system:serviceaccount:oracle-agents:agentstack-workbench-run`
 (`[oracle]`, `[prober]`, `[]`, `own`), `system:serviceaccount:agent-coordinator:specs-review`
-(`[circles, oracle, platform, sleep]`, `[reviewer, worker]`, `[]`, `own`), `system:serviceaccount:agent-coordinator:agent-coordinator`
-(`[circles, oracle, platform, sleep]`, `[coordinator, responder, retro]`, `[openrouter-operator]`, `own`),
-`system:serviceaccount:agent-coordinator:island-intake` (`[circles, oracle, platform, sleep]`, `[coordinator]`, `[]`, `own`),
-`system:serviceaccount:agent-coordinator:responder` (`[circles, oracle, platform, sleep]`, `[responder]`, `[]`, `own`) and
+(`[circles, idp, oracle, platform, sleep]`, `[reviewer, worker]`, `[]`, `own`), `system:serviceaccount:agent-coordinator:agent-coordinator`
+(`[circles, idp, oracle, platform, sleep]`, `[coordinator, responder, retro]`, `[openrouter-operator]`, `own`),
+`system:serviceaccount:agent-coordinator:island-intake` (`[circles, idp, oracle, platform, sleep]`, `[coordinator]`, `[]`, `own`),
+`system:serviceaccount:agent-coordinator:responder` (`[circles, idp, oracle, platform, sleep]`, `[responder]`, `[]`, `own`) and
 `system:serviceaccount:agent-coordinator:outcome-judge` (`[platform]`, `[]`, `[]`, outcome **`any`**).
 **The oracle workbench prober** is `oracle-agents:agentstack-workbench-run`: the identity the
 oracle stack jail's hand-driven prober sessions run as. ⚖ It gets `prober` only and no bind
@@ -2124,7 +2125,9 @@ alternative, deferred until a lane needs to be told apart from the others at the
 
 ⚖ The **circles loop** `circles-agents:agentstack-loop` and the **sleep loop** `sleep-agents:agentstack-loop` hold what the oracle loop holds, each for its own stack only (the same ruling: circles and sleep after oracle). The roles are granted whole, ahead of the launchers, as oracle's were; neither stack declares a prober today, so that role admits nothing until one does. The alternative not taken is to leave `prober` out, one more policy change on the day a prober is declared. Each binds into its own loop namespace and into the repo namespaces of its stack that hold an `agentstack-worker` ServiceAccount: `circles` for circles; `sleep-iac`, `sleep-tracking` and `snore-recorder` for sleep. ⚖ `circles-iac` holds none (its repo has no fixer), so a bind there could never be pulled and is not granted, as `agent-coordinator` is not for the platform loop. The alternative not taken is to grant it ahead of a fixer nobody has declared.
 
-⚖ The four coordinator-namespace dispatchers (`specs-review`, `agent-coordinator`, `island-intake`, `responder`) hold every stack (`circles`, `oracle`, `platform`, `sleep`) under the same ruling, with their roles and bind namespaces unchanged: each serves every stack's work from one namespace, and which stack an admission names is the launcher's to send. The alternative not taken is one ServiceAccount per stack in that namespace. ⚖ An entry's stacks, roles and bind namespaces are checked one by one, not as pairs, so the shared SA's entry also admits a `circles`, `oracle` or `sleep` `retro` bound into `openrouter-operator` (unverified — expected, no row), the platform retro's ride namespace: a known consequence, taken because the pod such a bind reaches is one this SA already binds for `platform`, and no bind namespace of another stack is granted to it. The alternative not taken is a second entry shape that pairs a stack with its binds. The judge keeps `[platform]`: it admits nothing, and it lists only the review sessions of merges the deploy-revert chain reverted. The specs-review
+⚖ The **idp loop** `idp-agents:agentstack-loop` holds what the circles and sleep loops hold, for stack `idp` only: a stack claimed on 2026-12-23, after that ruling, and covered by its "every stack". The roles are granted whole, ahead of the launcher; the stack declares no prober today, so that role admits nothing until one does. The alternative not taken is to grant `reviewer` alone, the one role its loop runs today (the cluster claim has `spec.reviewer.enabled: true` and `spec.coordinator.enabled: false`): one more policy change when its coordinator is turned on, and another for its first worker ride. It binds into its own loop namespace `idp-agents` and into `idp-system`, the one repo namespace of the stack that holds an `agentstack-worker` ServiceAccount. ⚖ `idp-iac` holds none (its repo has no fixer), so a bind there could never be pulled and is not granted, as `circles-iac` is not. The alternative not taken is to grant it ahead of a fixer nobody has declared.
+
+⚖ The four coordinator-namespace dispatchers (`specs-review`, `agent-coordinator`, `island-intake`, `responder`) hold every stack (`circles`, `idp`, `oracle`, `platform`, `sleep`) under the same ruling, with their roles and bind namespaces unchanged: each serves every stack's work from one namespace, and which stack an admission names is the launcher's to send. The alternative not taken is one ServiceAccount per stack in that namespace. ⚖ An entry's stacks, roles and bind namespaces are checked one by one, not as pairs, so the shared SA's entry also admits a `circles`, `idp`, `oracle` or `sleep` `retro` bound into `openrouter-operator` (unverified — expected, no row), the platform retro's ride namespace: a known consequence, taken because the pod such a bind reaches is one this SA already binds for `platform`, and no bind namespace of another stack is granted to it. The alternative not taken is a second entry shape that pairs a stack with its binds. The judge keeps `[platform]`: it admits nothing, and it lists only the review sessions of merges the deploy-revert chain reverted. The specs-review
 tick and its shadow cells run as their own SA `specs-review` (`agents/coordinator/specs-review-argo.yaml`;
 homelab#2685 — `callers` is per SA, and `agent-coordinator` is the SA every other workflow in that
 namespace shares): role `reviewer`, plus ⚖ `worker` for the goose@openrouter shadow cell, which rode `--role worker`
@@ -2247,7 +2250,7 @@ failed-over ride strikes each provider it tried, one per cell. ⚖ A 429 writes
 this task. ⚖ A consumer's non-`clean` outcome after a session's LAST relayed upstream answer was a 429
 is stored (`GET` shows it) and counts **no** strike: the gateway owns that transport fact first-hand,
 and the 429 already latched or cooled the cell — a capacity death is no verdict on the model, cell or
-harness. A judge's outcome (`wrong-verdict`) is on the verdict, not the ride, and still counts; a canary
+harness. ⚖ So too for a refused model version ([GW-MODEL-REFUSAL](catalog-anthropic.md#gw-model-refusal)): a consumer's non-`clean` outcome on a session whose dispatched version was answered 404, and which got no 2xx on its family, is stored and counts **no** strike. The version is held already, and a strike would fall on the whole family for the task. A judge's outcome (`wrong-verdict`) is on the verdict, not the ride, and still counts; a canary
 ride keeps its task strike by [GW-CATALOG-OR-CANARY](catalog.md#gw-catalog-or-canary)'s ruling
 (2026-10-22: the 429 withholds the cell's verdict only). ⚖ A pod that hung up (`client-closed`) writes none either: why it hung up is the
 consumer's to say (unverified — no row). **A clean outcome refutes** the task's counted strikes on the same cell
@@ -2346,6 +2349,15 @@ task's counted strikes afterwards; `outcome?` = the class `GET /sessions/{id}` s
 | a 429 followed by a 2xx is no capacity death ⚖ | policy-default · upstream-429 | upstream-429, then upstream-ok on the same session, then the consumer reports unknown | {opencode, opencode-go/deepseek-v4.1-flash, opencode, unknown, model, outcome} | unknown | {class="unknown",source="outcome"} 1 |
 | a judge's wrong-verdict after a relayed 429 still strikes ⚖ | policy-default · upstream-429 | upstream-429, then the judge reports wrong-verdict | {opencode, opencode-go/deepseek-v4.1-flash, opencode, wrong-verdict, model, outcome} | wrong-verdict | {class="wrong-verdict",source="outcome"} 1 |
 | two reporters on one 429'd session: the consumer's unknown strikes nothing, the judge's wrong-verdict counts ⚖ | policy-default · upstream-429 | upstream-429, then the consumer reports unknown, then the judge reports wrong-verdict | {opencode, opencode-go/deepseek-v4.1-flash, opencode, wrong-verdict, model, outcome} | wrong-verdict | {class="wrong-verdict",source="outcome"} 1 · {class="unknown",source="outcome"} 0 |
+
+#### After a refused model version
+
+Legend: the session is a `reviewer`'s with harness `claude` on rail `anthropic`, model `claude/sonnet`, dispatched on `claude-sonnet-5-6` (the benched set holds sonnet 5.5 and 5.6); `sequence` as in [After a relayed 429](#after-a-relayed-429), each request as `<body model> → <status>`; `strikes?`, `outcome?`, `series?` as there.
+
+| description | world | sequence | strikes? | outcome? | series? |
+|---|---|---|---|---|---|
+| a ride that died on a refused version strikes nothing ⚖ | policy-default · upstream-404 | claude-sonnet-5-6 → 404, then the consumer reports harness-death | none | harness-death | {class="harness-death",source="outcome"} 0 |
+| a harness that went on with another version is judged as any ride ⚖ | policy-default · upstream-404 | claude-sonnet-5-6 → 404, claude-sonnet-5-5 → 200, then the consumer reports harness-death | {anthropic, claude/sonnet, claude, harness-death, model, outcome} | harness-death | {class="harness-death",source="outcome"} 1 |
 
 #### Refutation
 

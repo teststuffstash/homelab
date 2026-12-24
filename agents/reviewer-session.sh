@@ -289,7 +289,7 @@ if [ -n "${LOOP_NS_ARG:-}" ]; then
   # Assignment THEN export (homelab#617): `export X="$(…)" || …` reports export's status, so a
   # failed fetch never fired this guard and the review ran blind — the reviewer twin of the
   # coordinator bug, caught by replay loop-fetch-guard/reviewer-fetch-retry (2026-09-23).
-  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\")\" || { echo 'FATAL: loop-reviewer token fetch refused/failed — not reviewing blind'; exit 1; }; export GH_TOKEN; "
+  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\" || { _brc=\$?; curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\" && echo \"loop-git-token: git broker failed (curl exit \$_brc) — old proxy served\" >&2; })\" || { echo 'FATAL: loop-reviewer token fetch refused/failed — not reviewing blind'; exit 1; }; export GH_TOKEN; "
 fi
 # <<<REPLAY:loop-fetch-guard<<<
 [ -f "$HERE/../argocd/components/agent-images/images.env" ] && . "$HERE/../argocd/components/agent-images/images.env" # pinned agent image versions (no :latest)

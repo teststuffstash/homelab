@@ -175,6 +175,8 @@ MAP=(
   "devbox-update-test:^scripts/devbox-update|^scripts/lock-cache-check|^scripts/fixtures/devbox-update/"
   # the self-test's only inputs are scripts/governance-lint.sh + scripts/governance-lint-test.sh (FU-296)
   "governance-lint-test:^scripts/governance-lint"
+  # the lint, its test, and the member table the lint reads (ADR-178)
+  "old-launcher-lint-test:^(scripts/old-launcher-lint|islands/launch/README\.md$)"
   # the keep-set's selection rule; its only input is the script itself (FU-274)
   "registry-keep-set-test:^scripts/registry-keep-set"
   # who may push where on the first-party registry: the deployed nginx config in a real nginx (from

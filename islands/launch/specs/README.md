@@ -59,8 +59,7 @@ What this island adds, by rule:
   the requirement that rests on it, read from the recorded worlds' provenance or "verify during
   implementation".
 - **Rule 10 (incompleteness):** the old self-routing contract — `/route`, `/router-status`,
-  `/opencode-limit`, `/anthropic-limit`, `/report`, the model literals, the strike comments as a
-  store — is a `⚑ gap` row on the requirement that replaces it, with counts from the code.
+  `/opencode-limit`, `/anthropic-limit`, `/report`, the model literals — is a `⚑ gap` row on the requirement that replaces it, with counts from the code.
 - **Worlds:** every row names its world ([worlds/README.md](worlds/README.md)) — a recorded GitHub
   state, a launcher-variable state, or the gateway seam's reply.
 - **Supplier contract:** the gateway's pages are cited by ID
@@ -95,9 +94,9 @@ Legend: …
 ## Index
 
 Start here: **[use-cases/uc-1-platform-fix-round.md](use-cases/uc-1-platform-fix-round.md)** (the
-spine) → [dispatch.md](dispatch.md) (what the scan calls) → [admission.md](admission.md) (what the
+spine) → [dispatch.md](dispatch.md) (what the scan calls) · [preflight.md](preflight.md) (the guards in a row) · [ledger.md](ledger.md) (what a goal's rides have cost) → [admission.md](admission.md) (what the
 launcher asks the gateway) → [pod.md](pod.md) (what it writes) → [context.md](context.md) (what
-the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) ·
+the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) · [card-run.md](card-run.md) (who writes the card) · [card-switch.md](card-switch.md) (whose card a ride gets) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
 
 | Requirement | Page | What it pins |
@@ -108,6 +107,8 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](
 | [LAUNCH-PREFLIGHT-ARM](dispatch.md#launch-preflight-arm) | dispatch | auto-merge arming is derived, never passed: base, research recipe, un-armed `major` PR |
 | [LAUNCH-PREFLIGHT-DUPLICATE](dispatch.md#launch-preflight-duplicate) | dispatch | one ride per (issue, round): duplicate PRs, the WIP cap, an existing pod |
 | [LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget) | dispatch | the goal-ancestor walk and the `Budget:` gate; one refusal comment, edited in place |
+| [LAUNCH-PREFLIGHT-LEDGER](ledger.md#launch-preflight-ledger) | ledger | what the spend ledger holds for a goal's descendants, and when its read fails |
+| [LAUNCH-PREFLIGHT-ORDER](preflight.md#launch-preflight-order) | pre-flight | the guards in a row: their order, which dispatch meets which, one answer |
 | [LAUNCH-DISPATCH-RECIPE](dispatch.md#launch-dispatch-recipe) | dispatch | `task/<class>` selects the recipe; the recipe must parse; the card is spliced at its marker |
 | [LAUNCH-ADMIT-HELPER](admission.md#launch-admit-helper) | admission | `gw_admit` / `gw_admit_lane`: the return-code vocabulary and the `GW_*` outputs |
 | [LAUNCH-ADMIT-BOUND](admission.md#launch-admit-bound) | admission | a bound dispatch is checked before use; an unusable one is released, never dispatched |
@@ -128,11 +129,12 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](
 | [LAUNCH-CARD-GROUND-RULES](context.md#launch-card-ground-rules) | context | the ground rules are injected verbatim; missing or empty degrades loudly |
 | [LAUNCH-CARD-FACTS](context.md#launch-card-facts) | context | the card's per-ride facts come from the same knobs that built the ride |
 | [LAUNCH-CARD-SPECS-PROCESS](context.md#launch-card-specs-process) | context | the pinned spec process is mounted when the footprint reaches the claim's specs roots |
+| [LAUNCH-CARD-RUN](card-run.md#launch-card-run) | card run | one process writes a ride's card from the launcher's argv, making its own reads |
+| [LAUNCH-CARD-SWITCH-SELECT](card-switch.md#launch-card-switch-select) | card switch-over | whose card a ride gets, and what the island's run hands back |
+| [LAUNCH-CARD-SWITCH-SHADOW](card-switch.md#launch-card-switch-shadow) | card switch-over | the island's card written beside the old one and compared by fact, the base line by the old arming · ⚖ two ruled differences |
+| [LAUNCH-CARD-SWITCH-REPORT](card-switch.md#launch-card-switch-report) | card switch-over | the three Pushgateway groups of the card |
 | [LAUNCH-OUTCOME-CLASSIFY](outcome.md#launch-outcome-classify) | outcome | how a ride's end becomes one class |
 | [LAUNCH-OUTCOME-GATEWAY](outcome.md#launch-outcome-gateway) | outcome | the class reported to the gateway before release; the re-admission at the same round |
-| [LAUNCH-OUTCOME-STRIKE-COMMENT](outcome.md#launch-outcome-strike-comment) | outcome | `AGENT_STRIKE:` / `KEY-RETRY:` · ⚑ gap: a comment grammar as a store |
-| [LAUNCH-OUTCOME-ROUTE-RETRY](outcome.md#launch-outcome-route-retry) | outcome | the old same-round retry · ⚑ gap: `/route` + `/router-status` |
 | [LAUNCH-OUTCOME-DOORBELL](outcome.md#launch-outcome-doorbell) | outcome | a tasked ride's end rings its stack's doorbell |
 | [LAUNCH-OUTCOME-PHASES](outcome.md#launch-outcome-phases) | outcome | `agent_run_phase_seconds{phase}` — the two phases the launcher owns |
 | [LAUNCH-BUDGET-ESTIMATE](budget.md#launch-budget-estimate) | budget | the estimate and the tier |
-| [LAUNCH-BUDGET-CR](budget.md#launch-budget-cr) | budget | the ephemeral key CR · ⚑ gap: the gateway holds the credential |

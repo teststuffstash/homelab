@@ -10,3 +10,5 @@ case "$OR_KEY_ENV" in
 esac
 if [ -n "$CRED_BROKER_ENV" ]; then echo "GIT_BROKER: set"; else echo "GIT_BROKER: unset"; fi
 echo "OC_INJECT: ${OC_INJECT:-unset}"
+echo "GIT_URL: $(printf '%s' "$CRED_BROKER_ENV" | sed -n 's/.*value: "\(.*\)".*/\1/p')"
+echo "PROBES: $(wc -l < "$PROBE_LOG" | tr -d " ")"

@@ -22,8 +22,11 @@ reports its end; a ride admitted by the gateway is exactly one [session](../../.
 ## task
 
 The ride's key on the work item: `issue-<N>`, `pr-<N>`, `research-<N>-<slug>`, or `adhoc-<stamp>`
-when none is passed. Only `issue-*` and `pr-*` are **tasked** — strikes, the doorbell and the
-same-round re-admission apply to tasked rides only.
+when none is passed. Only `issue-*` and `pr-*` are **tasked** — the doorbell and the
+same-round re-admission apply to tasked rides only; a strike applies to a tasked ride and to an
+entry canary, whose key is its own, `canary-<cell>`.
+
+**Entry canary**: a ride launched with `AGENT_GATEWAY_CANARY` to test one cell of the gateway; untasked, keyed `canary-<cell>`.
 
 ## round
 
@@ -93,9 +96,9 @@ tell), `unknown` (an OOM kill — finalize may not have run). Only `none` re-adm
 
 ## key retry
 
-A key-class budget failure (`budget-403-key`): a mint defect, not a model or cell verdict —
-`KEY-RETRY:` on the issue, same model, fresh key. Not a strike; on a gateway ride, no outcome is
-reported for it.
+A spent or refused key (`budget-403-key`). On any ride but an entry canary it is no model or cell
+verdict: no strike, and no outcome is reported for it. An entry canary's is reported as `unknown`
+([LAUNCH-OUTCOME-GATEWAY](outcome.md#launch-outcome-gateway)).
 
 ## the old path
 
@@ -115,8 +118,8 @@ a pod found at the pod create refuses with exit 3
 
 ## shadow run
 
-The island's component run beside the old one on the same live call and the old one's answer, sending nothing; its result is a match, a difference or unreadable ([LAUNCH-SWITCH-SHADOW](switch-over.md#launch-switch-shadow)).
+The island's component run beside the old one on the same live call, changing nothing the ride can see. The admission's is given the old one's answer and sends nothing; its result is a match, a difference or unreadable ([LAUNCH-SWITCH-SHADOW](switch-over.md#launch-switch-shadow)). The environment card's makes its own reads, and its result can also be `no-card` ([LAUNCH-CARD-SWITCH-SHADOW](card-switch.md#launch-card-switch-shadow)).
 
 ## erred
 
-A run of the island's admission that ended in rc 2 or 3, one that gave no verdict included ([LAUNCH-SWITCH-REPORT](switch-over.md#launch-switch-report)). An old run is never reported as erred.
+A run of an island component that gave its launcher nothing to go on. For the admission: rc 2 or 3, one that gave no verdict included ([LAUNCH-SWITCH-REPORT](switch-over.md#launch-switch-report)). For the environment card: rc 1, a run that gave no card ([LAUNCH-CARD-SWITCH-REPORT](card-switch.md#launch-card-switch-report)). An old run is never reported as erred.

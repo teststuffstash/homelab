@@ -235,6 +235,9 @@
       "governance-lint-test": [
         "bash scripts/governance-lint-test.sh"
       ],
+      "old-launcher-lint-test": [
+        "bash scripts/old-launcher-lint-test.sh"
+      ],
       "registry-keep-set-test": [
         "bash scripts/registry-keep-set.sh --self-test"
       ],

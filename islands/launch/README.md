@@ -24,7 +24,8 @@ everything a worker sees before its first tool call. Island cut: the one measure
 
 The old members — the running launcher. A build reads them to explain a difference, never as its source
 ([Built from the specs](../README.md#built-from-the-specs-never-copied); their replay families are the comparison); this directory edits none of them. "Runtime-read" marks the
-files the new component will read in place, never copy:
+files the new component will read in place, never copy. `scripts/old-launcher-lint.sh` reads its
+member list from this table ([ADR-178](../../docs/adr.md)): a row that leaves ends the check for its files.
 
 | member | what it is | runtime-read? |
 |---|---|---|
@@ -61,8 +62,8 @@ notice the switch-over.
 | `gw_admit` / `gw_admit_lane` / `gw_release` (rc + `GW_*` outputs) | every launcher the gateway admits (coordinator, reviewer, retro, research, dig, intake, responder, fix-debounce) | [specs/admission.md](specs/admission.md) |
 | the worker pod — env per harness, harness command, labels | agent-runtime (finalize), the gateway's env pull, monitoring | [specs/pod.md](specs/pod.md) |
 | the context bundle (`/work/context/*`) and the environment card | the worker (any harness), the recipe author | [specs/context.md](specs/context.md) |
-| the ride outcome — gateway outcome, `AGENT_STRIKE:` / `KEY-RETRY:` comments, doorbell, `agent_run_phase_seconds` | gateway (strikes), scan (fleet reader, doorbell), monitoring | [specs/outcome.md](specs/outcome.md) |
-| the budget estimate (`estimate_budget.py` JSON / CR) | coordinator brief, retro-session, research-fanout, goal-budget | [specs/budget.md](specs/budget.md) |
+| the ride outcome — the gateway outcome, the doorbell and `agent_run_phase_seconds` only (the strike comment and the router report are not built) | gateway (strikes), scan (fleet reader, doorbell), monitoring | [specs/outcome.md](specs/outcome.md) |
+| the budget estimate — what the Goal gate reserves for a child (`estimate_budget.py`'s estimate; no key CR) | coordinator brief, retro-session, research-fanout, goal-budget | [specs/budget.md](specs/budget.md) |
 
 **Consumes:**
 
@@ -73,7 +74,7 @@ notice the switch-over.
 | claim | the AgentStack read (`repos[].fixer.{docker, rideSize, egress, imageVolumes}`, `repos[].specs`, `repos[].extraSpecs`, `spec.mcp`) and the `stacks.json` mirror row | `argocd/resources/agentstack/xrd.yaml` |
 | GitHub | the issue, its comments, the PR, its reviews and check runs (REST only) | [specs/context.md](specs/context.md) |
 | agent-runtime | the pod's `AGENT_RUN_STATS` line (finalize) | [specs/outcome.md](specs/outcome.md) |
-| old proxy (until it retires) | `/route`, `/router-status`, `/opencode-limit`, `/anthropic-limit`, `/report`, `/git-token` | ⚑ gap rows on [specs/admission.md](specs/admission.md#launch-admit-no-model) and [specs/outcome.md](specs/outcome.md) |
+| old proxy (until it retires) | `/route`, `/router-status`, `/opencode-limit`, `/anthropic-limit`, `/report`, `/git-token` | ⚑ gap rows on [specs/admission.md](specs/admission.md#launch-admit-no-model) |
 
 ## Read set
 
@@ -92,6 +93,8 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 **Today:** `bin/member.sh` and the admission under `src/launch/` are read by every bound launch, from the
 launcher pod's fresh `master` checkout (the shadow run; the old answer stands) — a **revert PR**, in
 force from each pod's next start. Everything else here is read by nothing live.
+
+**The card:** [`bin/card.sh`](bin/card.sh) (whose environment card a ride gets, the shadow comparison, the report — [specs/card-switch.md](specs/card-switch.md)) and the card run `python3 -m launch.card_run` ([specs/card-run.md](specs/card-run.md)) exist. Nothing live sources them: the old launcher's `render_env_card` card stands until the seat's hook in `agents/agent-session.sh` and the flip of `LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT` ([#5117](https://github.com/teststuffstash/homelab/issues/5117)).
 The old launcher runs from the coordinator pod's fresh `master` checkout (`gateway-admit.sh` is
 sourced from the same checkout), so a bad change to it is also a **revert PR** (no image pin);
 recipes in stack repos revert in their own repo. **At switch-over** (a later, separate change —
@@ -137,12 +140,18 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   launcher's `REPLAY:goal-budget-refusal` clause and `budget_refusal.py` given the refusal `goal_step.refusal_body` states, every
   difference ruled in `tests/compare/goal-budget-refusal.rulings.tsv` (the adapter makes the old launcher's comment-list, create and
   patch calls, so the comparison does not show which calls the island makes), and
+  the `goal-budget-gate` family (12 rows) as a comparison between the old launcher's `REPLAY:goal-budget-gate` clause and
+  `goal_step.py`, every difference ruled in `tests/compare/goal-budget-gate.rulings.tsv` (the adapter makes the old launcher's
+  reads and writes, so the comparison does not show which calls the island makes), and
+  the `goal-ancestor` family (5 rows) as a comparison between the old launcher's `REPLAY:goal-ancestor` clause and
+  `goal_walk.py` with the Goal lines of `goal_card.py`, every difference ruled in `tests/compare/goal-ancestor.rulings.tsv`
+  (the adapter makes the old launcher's parent calls, so the comparison does not show which calls the island makes), and
   the `fu042-guard-a` and `fu042-wip-cap` fixtures as a comparison
   between the old launcher's `REPLAY:fu042-guard-a` and `REPLAY:fu042-wip-cap` clauses and `duplicate.py` and `wip_cap.py`,
   every difference ruled in `tests/compare/fu042-guard-a.rulings.tsv` and `tests/compare/fu042-wip-cap.rulings.tsv` (the
   old launcher's `--jq` tail of the `gh pr list` call, which the adapter does not make, and the pod read's `project`
   label, the fixture's `PROJECT` against the namespace);
-  no other family runs, nothing is published, and nothing renders into these pages
+  no other family runs than those the Status cells of [specs/outcome.md](specs/outcome.md) and [specs/budget.md](specs/budget.md) name (`strike-quota-classifier`, `gateway-outcome` — compared in `tests/outcome_report/` with every difference ruled in `tests/compare/gateway-outcome.rulings.tsv` — and the families of #5128 and #5129 as they land), nothing is published, and nothing renders into these pages
   ([specs/README.md](specs/README.md) §Rule 5).
 - Exit codes mix two defer conventions (exit 0 and exit 1) —
   [LAUNCH-DISPATCH-EXIT](specs/dispatch.md#launch-dispatch-exit).
