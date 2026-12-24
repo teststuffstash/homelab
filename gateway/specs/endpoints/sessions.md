@@ -641,10 +641,13 @@ counted. `attempt` is what makes a re-run **detectable**. ⚖ The same caller re
 
 **Superseded**: the earlier session is released (`release_reason: superseded`), and its token is refused from then on (401 `session-released`); then this admission proceeds. **409 `held`**: nothing is released and no session is minted — the key is being served, and waiting does not free it. **What the gateway cannot detect:** two first admissions of one key in flight at the same instant — the duplicate check and the session insert are separate steps, so both can be admitted; and a re-run that restarts at attempt 1 after the earlier session was released or expired. The experiment saw Argo re-run a review as a fresh round-0
 admission. It is admitted as new, but it meets the task's strikes all the same.
-The consumers' side: report the outcome before the DELETE, and on a strike re-admit at the SAME
-round with `attempt + 1`, at most 2 automatic attempts (`agents/agent-session.sh`,
+The consumers' side: report the outcome before the DELETE, and re-admit at the SAME
+round with `attempt + 1` (`agents/agent-session.sh`,
 `agents/reviewer-session.sh` and `agents/specs-reviewer-session.sh`, under `AGENT_GATEWAY=sessions` /
 the specs review).
+
+⚖ When a launcher re-admits, and how many times, is that launcher's own rule and is not stated here; the worker launcher's is
+[LAUNCH-OUTCOME-GATEWAY](https://github.com/teststuffstash/homelab/blob/master/islands/launch/specs/outcome.md#launch-outcome-gateway). The alternative not taken is to list each launcher's conditions on this page: they differ between launchers, and they change without the gateway.
 
 #### Strikes walk the list
 
@@ -672,7 +675,7 @@ transport strike on that session, refuted by its `clean` outcome; `—` = none);
 and `opencode-go/deepseek-v4.1-flash` are twins ([GW-RAIL-CHOICE §The twin rule](catalog.md#gw-rail-choice), row "a Go id and its
 openrouter spelling are twins"). Legend: `T` = the task; `strikes` = `class on (rail, model)` for a cell strike, `class on model` for a
 model strike; `tier` is an input (the worker's policy tier is `standard`); `reason?` as [§Cooled, exhausted, or held](#cooled-exhausted-or-held)
-spells it, `—` on a dispatch. In every row one of the twins is struck for T, so no rail choice runs and the role's rail order stands
+spells it, `—` on a dispatch; in `rail?` and `model?`, `—` on a defer. In every row one of the twins is struck for T, so no rail choice runs and the role's rail order stands
 (GW-RAIL-CHOICE: "A twin struck for the task is the retry contract's business, not the choice's (no choice; the walk skips it)") — whatever
 the Go cell's price in the world.
 
@@ -689,7 +692,7 @@ model's own fault, not the cell's, so the twin — the same model under another 
 
 Legend: `strikes` as above, plus `a 429 cooled (openrouter, deepseek/deepseek-v4-flash)` = a worker
 standard ride on openrouter answered 429, so the light list's first cell is cooled, and `…; opencode at
-its 3` = the opencode rail at its cap, which defers `rail-capacity` and frees after the policy's `defer_retry_s`, 60 s; the prober walks `anthropic` alone at tier `light` (`claude/haiku`), the reviewer `anthropic`, then `opencode`, at tier `heavy`; `(absent)` = the defer carries no `retry_after_s` at all; `T`
+its 3` = the opencode rail at its cap, which defers `rail-capacity` and frees after the policy's `defer_retry_s`, 60 s; the prober walks `anthropic` alone at tier `light` (`claude/haiku`), the reviewer `anthropic`, then `opencode`, at tier `heavy`; `(absent)` = the defer carries no `retry_after_s` at all; `—` = not part of that answer (`rail?` and `model?` on a defer, `reason?` and `retry_after_s?` on a dispatch); `(policy)` = the body leaves the field out, so the role's own tier or rails stand; `T`
 is the task of every row.
 
 **World:** [policy-default](../worlds/README.md#policy-worlds); after the `·`, the fake upstream's behaviour ([worlds/README.md §Upstream behaviours](../worlds/README.md#upstream-behaviours-fake-upstreams)). The prober walks `anthropic` alone, on the light tier, `claude/haiku`; the reviewer walks `anthropic`, then `opencode`; a rail at its cap defers `rail-capacity`, `retry_after_s` = the policy's `defer_retry_s`, 60.
@@ -723,7 +726,7 @@ admissible to it: the strike names no model and no cell.
 worker task `homelab-2867-r1`, round 1, whose attempt 1 rode (opencode, `opencode-go/deepseek-v4.1-flash`)
 on the `opencode` harness. Legend: `strikes` = what that attempt reported (`harness-fault on harness
 opencode`; `…, then clean on attempt 2's opencode session` = attempt 2, admitted before the strike on
-the same harness, standard tier, then reported `clean`); `harness` = the body's, `(policy)` when absent.
+the same harness, standard tier, then reported `clean`); `harness` = the body's, `(policy)` when absent; `—` = not part of that answer (`rail?`, `harness?` and `model?` on a defer, `reason?` on a dispatch).
 
 | description | world | strikes | harness | attempt | decision? | rail? | harness? | model? | reason? |
 |---|---|---|---|---|---|---|---|---|---|
