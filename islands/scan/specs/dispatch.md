@@ -287,12 +287,12 @@ The item session's LLM is admitted by the gateway: on the platform stack, a head
 calls `gw_admit --stack platform --role coordinator --task <pod> --tier <heavy|""> --harness
 claude` in-pod (the `coordinator-gateway-session` block, `coordinator-session.sh:374-440`) and
 runs claude on the env the gateway returned; a `defer` ends the tick with exit 0, no claude run and no doorbell;
-a refusal before any request or a fail-closed answer (an HTTP 503 among them) falls back, with one loud line, to the old
-proxy path (FU-270 transition fallback). The pod's projected token is pod-bound, so the gateway
+a refusal before any request or a fail-closed answer (an HTTP 503 among them) ends the tick the same way, with one line
+that names the reason. The pod's projected token is pod-bound, so the gateway
 reaps the session when the pod ends ([GW-SESSIONS-LIVENESS](../../../gateway/specs/endpoints/sessions.md#gw-sessions-liveness)).
 The tier follows the unit's clause: `goal-decompose` and `goal-checkpoint` ask `--tier heavy`, every
-other clause passes `""`. A missing caller token is a refusal before any request, so it falls back
-with one loud line like any other refusal. A `--launch` pod ([SCAN-DISPATCH-RERUN](#scan-dispatch-rerun))
+other clause passes `""`. A missing caller token is a refusal before any request, so the tick waits
+like after any other refusal. A `--launch` pod ([SCAN-DISPATCH-RERUN](#scan-dispatch-rerun))
 makes no admission: it runs no LLM.
 
 ⚑ gaps (the redrawn contract is not reached):
@@ -304,7 +304,7 @@ makes no admission: it runs no LLM.
   subscription model). In the redrawn contract this is the gateway's `defer` with
   `retry_after_s`; the scan keeps no rail knowledge. Until then, today's scan: with the subscription clear it dispatches a unit on the stack's `coordinatorModel`; with Anthropic latched and the Go rail clear, it defers a `goal-decompose` or `goal-checkpoint` unit of a stack other than `platform` — no dispatch, and the unit's [item class](glossary.md#item-class) is written `deferred-capacity` — and dispatches a unit of any other clause with the Go model id. On the `platform` stack, whose item session the gateway admits, it dispatches such a goal unit on the stack's `coordinatorModel` (fixture: `coordinator-pick-rail/go-goal-lane-gateway`; no row yet → #3890).
 
-**World:** for `#### What does the item session do with the gateway's answer?`, the replay family `coordinator-gateway-session` (`agents/replay/fixtures/coordinator-gateway-session/`, table mode): its rows name no world (`—`), and each row's state is its `gateway / latch` cell, a constructed gateway answer. The family holds ten cases and seven have a row here; `unreachable-latched`, `go-model-fallback` and `interactive` have no row yet (#3890). For `#### Which rail does the scan pick before a spawn?`, the replay family `coordinator-pick-rail`: each row's case is named by its `world` cell (`coordinator-pick-rail/<case>`), and the latch answers what the row's `latch` cell states, from a stub. The family holds five cases and four have a row here; `go-goal-lane-gateway` (the `platform` stack's goal units on a Go pick) has no row yet (#3890). The `go` case passes no clause (its bridge calls `rail_model`, which reads none) and the `go-goal-lane` case places no stack (`goal_lane_clause` reads none), so the `go` row's clause condition and the `go-goal-lane ⚖` row's stack condition are unverified; the stack-dependent path is `go-goal-lane-gateway`'s (#3890). The old member runs in both (`agents/coordinator-session.sh`, `agents/coordinator-scan.sh`).
+**World:** for `#### What does the item session do with the gateway's answer?`, the replay family `coordinator-gateway-session` (`agents/replay/fixtures/coordinator-gateway-session/`, table mode): its rows name no world (`—`), and each row's state is its `gateway / latch` cell, a constructed gateway answer. Of the family's cases seven have a row here; among those with none are `unreachable-wait` and `interactive` (#3890). For `#### Which rail does the scan pick before a spawn?`, the replay family `coordinator-pick-rail`: each row's case is named by its `world` cell (`coordinator-pick-rail/<case>`), and the latch answers what the row's `latch` cell states, from a stub. The family holds five cases and four have a row here; `go-goal-lane-gateway` (the `platform` stack's goal units on a Go pick) has no row yet (#3890). The `go` case passes no clause (its bridge calls `rail_model`, which reads none) and the `go-goal-lane` case places no stack (`goal_lane_clause` reads none), so the `go` row's clause condition and the `go-goal-lane ⚖` row's stack condition are unverified; the stack-dependent path is `go-goal-lane-gateway`'s (#3890). The old member runs in both (`agents/coordinator-session.sh`, `agents/coordinator-scan.sh`).
 
 #### What does the item session do with the gateway's answer?
 
@@ -313,8 +313,8 @@ makes no admission: it runs no LLM.
 | dispatch | — | stack `platform`, `dispatch` | dispatch (claude on the returned env) |
 | goal-heavy-tier | — | stack `platform`, `dispatch`, clause `goal-decompose` | goal-heavy-tier (asks `tier: heavy`) |
 | defer | — | stack `platform`, `defer` | defer (exit 0, no claude) |
-| http-503-fallback | — | stack `platform`, HTTP 503 | http-503-fallback (old-proxy fallback, one loud line) |
-| no-token-fallback | — | stack `platform`, no caller token mounted | falls back to the old proxy path, one loud line |
+| http-503-wait ⚖ | — | stack `platform`, HTTP 503 | http-503-wait (exit 0, no claude, no doorbell, one line naming the reason) |
+| no-token-wait ⚖ | — | stack `platform`, no caller token mounted | no-token-wait (exit 0, no claude, no doorbell, one line naming the reason) |
 | oracle-stack | — | stack ≠ platform | oracle-stack (no gateway admission) |
 | launch-pod | — | `--launch` pod | launch-pod (no LLM, no admission) |
 

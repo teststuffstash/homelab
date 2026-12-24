@@ -1859,6 +1859,12 @@ labels) + **`pull_requests:write`** + **`contents`** (merge). It is minted from 
 `homelab-agents` GitHub App as the worker token (ESO generator, [`git-token.yaml`](git-token.yaml),
 ~1h) — no hand PAT; the App private key in Infisical is the only long-lived secret.
 
+**`gh` or `git` answers 401: your token is about an hour old.** Fetch a new one from the git broker and use
+it in the same shell command, without printing it (a variable set in one tool call is gone in the next):
+`D=/var/run/secrets/kubernetes.io/serviceaccount; export GH_TOKEN="$(curl -fsS -H "Authorization: Bearer $(cat $D/token)" "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=$(cat $D/namespace)&role=coordinator")"; gh …`
+`git` in `/work/homelab` also needs `-c http.extraHeader= -c "http.extraHeader=Authorization: Basic $(printf x-access-token:%s "$GH_TOKEN" | base64 -w0)"`.
+The `openrouter-proxy` address for this token is retired.
+
 The **image-build CI** pushes to `registry.teststuff.net` with the `REGISTRY_PUSH_TOKEN` repo secret (a
 copy of the registry's push credential — `scripts/github-secrets-sync.sh`). The only *new* credential the
 coordinator adds at runtime is `coordinator-git`.
