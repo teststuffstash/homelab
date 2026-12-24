@@ -1,7 +1,8 @@
 """SCAN-DISPATCH-ATOMIC and SCAN-DISPATCH-RERUN, the launch of a pass (specs/dispatch.md), rows read from the page.
 
-One case per row of `What does the launch of a pass do?` (stand-in processes for the launcher, the harvest stage and
-the signals, the worker pods of the recorded world `kube-workers` for the argv, a double of `POST /coordinate`) and of
+One case per row of `What does the launch of a pass do?` and of `Which units of a pass are launched, and with what limit?`
+(stand-in processes for the launcher, the harvest stage and the signals, the worker pods of the recorded world
+`kube-workers` and the open lists of `issue-board`, a double of `POST /coordinate`) and of
 `What does a no-op re-run launch?` (the recorded world `pr-board`, the launcher a stand-in). The description cell is the
 case id verbatim, every other header cell a parameter (tests/page.py). Each runs `python -m scan_island.scan.launch`.
 """
@@ -26,16 +27,31 @@ PAGE = SPECS / "dispatch.md"
 TABLES = tables(PAGE)
 PASS_Q = "What does the launch of a pass do?"
 RERUN_Q = "What does a no-op re-run launch?"
+LIMIT_Q = "Which units of a pass are launched, and with what limit?"
 PASS_ARGS, PASS_ROWS = params(TABLES, PASS_Q)
 RERUN_ARGS, RERUN_ROWS = params(TABLES, RERUN_Q)
+LIMIT_ARGS, LIMIT_ROWS = params(TABLES, LIMIT_Q)
 PASS_CELLS = {r[0]: r for r in table(TABLES, PASS_Q)[1]}
 RERUN_CELLS = {r[0]: r for r in table(TABLES, RERUN_Q)[1]}
 LETTERS = {
     "B": "spawn queued-dispatch|homelab|issue-3887|build goal/x",
     "C": "spawn merged-closeout|homelab|issue-3448 master",
-    "D": "spawn queued-dispatch|homelab|issue-3461|build master",
+    "D": "spawn queued-dispatch|homelab|issue-3885|build master",
     "R": "ring teststuffstash/homelab",
 }
+LIMIT_LETTERS = {
+    "E": "spawn queued-dispatch|homelab|issue-3885|build goal/a",
+    "F": "spawn queued-dispatch|homelab|issue-3882|build goal/b",
+    "G": "spawn queued-dispatch|homelab|issue-3883|build goal/c",
+    "K": "spawn queued-dispatch|homelab|issue-3883|goal goal/c",
+    "J": "spawn queued-dispatch|homelab|issue-4242|build goal/e",
+    "L": "spawn queued-dispatch|homelab|issue-3886|build goal/f",
+    "H": "spawn c4c5-redispatch|homelab|issue-3887|build goal/d",
+    "P": "spawn merge-conflict|homelab|pr-3901 goal/h",
+    "N": "report changes-requested-noop-rerun teststuffstash/homelab#3147 round=2",
+    "R": "ring teststuffstash/homelab",
+}
+PODS = "get.pods.homelab.agent-session.json"
 STANDIN = Path(__file__).resolve().parent / "launch_standin.py"
 STACK = ["--stack", "platform", "--repos", "agent-runtime agent-coordinator homelab openrouter-operator",
          "--main-repo", "homelab", "--loop-ns", "platform-agents", "--scan-start", "1000"]
@@ -95,12 +111,12 @@ def resolve(cell: str, column: int, cells: dict[str, list[str]]) -> str:
     return cells[ticks(cell)[0]][column] if cell.startswith("as `") else cell
 
 
-def letters(cell: str) -> list[str]:
+def letters(cell: str, table: dict[str, str] = LETTERS) -> list[str]:
     body = cell.split(";")[0]
-    return [LETTERS[x.strip()] for x in body.split(",")] if all(x.strip() in LETTERS for x in body.split(",")) else ticks(cell)
+    return [table[x.strip()] for x in body.split(",")] if all(x.strip() in table for x in body.split(",")) else ticks(cell)
 
 
-def run_launch(env: dict[str, str], stdin: str, tmp_path, gh: World | None = None):
+def run_launch(env: dict[str, str], stdin: str, tmp_path, gh: World | None = None, kube: KubeWorld | None = None):
     """The launch entry over the worker pods of `kube-workers` (the argv's probe), with `gh` served when given.
     `KubeWorld.run` gives no standard input, so the entry is started by a one-line shell that reads it from a file."""
     feed = tmp_path / "feed.txt"
@@ -109,7 +125,7 @@ def run_launch(env: dict[str, str], stdin: str, tmp_path, gh: World | None = Non
     script.write_text(f'#!/bin/sh\nexec "$@" < "{feed}"\n')
     script.chmod(0o755)
     argv = ["sh", str(script), sys.executable, "-m", "scan_island.scan.launch", "teststuffstash/homelab", *STACK]
-    return KubeWorld("kube-workers").run(argv, env=env, cwd=tmp_path, gh=gh)
+    return (kube or KubeWorld("kube-workers")).run(argv, env=env, cwd=tmp_path, gh=gh)
 
 
 @rule("SCAN-DISPATCH-ATOMIC")
@@ -126,7 +142,7 @@ def test_launch_of_a_pass(world, pass_output, harvest_prints, launcher_exits, ex
         with allure.step(f"Given the pass output {lines} and the launcher exiting {launcher_exits}"):
             env = standin_env(tmp_path, exits, harvest, bell)
         with allure.step("When the launch entry runs"):
-            run = run_launch(env, "\n".join(lines) + "\n", tmp_path)
+            run = run_launch(env, "\n".join(lines) + "\n", tmp_path, gh=World("issue-board"))
             stderr, rc, stdout = run.stderr, run.rc, run.stdout
     finally:
         bell.close()
@@ -214,3 +230,48 @@ def test_noop_rerun_launch(world, pull_request, launcher_exits, expected_item, e
         after = [] if expected_lines_after_the_report_line == "none" else ticks(expected_lines_after_the_report_line)
         assert run.stdout.splitlines() == [report, *after]
         assert run.rc == int(expected_exit)
+
+
+def wip_of(call: dict) -> str:
+    return call["argv"][call["argv"].index("--wip") + 1]
+
+
+@rule("SCAN-DISPATCH-ATOMIC")
+@pytest.mark.parametrize(LIMIT_ARGS, LIMIT_ROWS)
+def test_units_of_a_pass_and_their_limit(world, pass_output, repo_max_wip, fault, launcher_exits, expected_launches, expected_rings,
+                                         expected_lines, request, tmp_path):
+    lines = letters(pass_output, LIMIT_LETTERS)
+    assert world.startswith("stand-in + kube-workers + issue-board")
+    gh = World("issue-board", also="pr-board") if "pr-board" in world else World("issue-board")
+    kube = KubeWorld("kube-workers")
+    bell = Doorbell()
+    try:
+        with allure.step(f"Given the pass output {lines}, REPO_MAX_WIP {repo_max_wip}, fault {fault}, the launcher exiting {launcher_exits}"):
+            env = standin_env(tmp_path, "0" if launcher_exits == "none made" else launcher_exits.replace(" ", ""), "", bell)
+            env["REPO_MAX_WIP"] = "" if repo_max_wip == "—" else ticks(repo_max_wip)[0]
+            if fault == "the open issue list read":
+                gh.fault("issue-list.json", "fail")
+            elif fault == "the comparison":
+                env["SCAN_FOOTPRINT_SH"] = str(tmp_path / "no-such-footprint.sh")
+            elif fault == "the worker pod read":
+                kube.fault(PODS, "fail")
+            else:
+                assert fault == "—", fault
+        with allure.step("When the launch entry runs"):
+            run = run_launch(env, "\n".join(lines) + "\n", tmp_path, gh=gh, kube=kube)
+    finally:
+        bell.close()
+    launches = recorded(tmp_path, "launcher")
+    want = [] if expected_launches == "none" else [x.strip() for x in expected_launches.split(";")]
+    with allure.step("Then each launcher call carries the row's item and the one limit"):
+        got = [f"`{item_of(c).split()[1].removeprefix('item=')}` at {wip_of(c)}" for c in launches]
+        assert got == want, run.stderr
+    with allure.step("And the held lines, the doorbell and the exit are as the row says"):
+        printed = [x for x in run.stdout.splitlines() if x != LIMIT_LETTERS["N"]]
+        assert printed == ([] if expected_lines == "none" else ticks(expected_lines))
+        assert len(bell.bodies) == NUMBERS[expected_rings]
+        assert run.rc == 0, run.stderr
+    with allure.step("And the pods and the lists are read once"):
+        assert len([c for c in run.calls if c["argv"][:3] == ["-n", "homelab", "get"]]) == 1
+        issue_lists = [c for c in run.gh_run.calls if c["argv"][:2] == ["issue", "list"]]
+        assert len(issue_lists) <= 1
