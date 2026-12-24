@@ -221,7 +221,9 @@ hand in the same week (FU-240).
   state-format change.
 - **A reverted lock version is refused for 30 days** by `pin-only-lint` check (i), which holds the
   WHOLE weekly PR red. The lever out is a `devbox.json` pin of that one package
-  (`"<pkg>": {"version": "<x.y.z>"}`), dropped once nixpkgs moves on.
+  (`"<pkg>": {"version": "<x.y.z>"}`), dropped once nixpkgs moves on. The stamp's claude-code is
+  the exception: it is not a devbox package ([ADR-179](adr.md)), so its lever is one `x.y.z` line
+  in `version-sets/claude-code.pin`, removed once Anthropic's `latest` moves on.
 - **Files generated from a pinned tool's output** (today: the replay `gh-json-fields` allowlist)
   are re-rendered from the new lock on the same PR, so a tool bump does not red its own weekly PR.
 - **A locked build must be downloadable** (`scripts/lock-cache-check.sh`): devbox installs a
