@@ -41,7 +41,7 @@ must be launchable ("an opencode ride, idp stack, coordinator role, kimi model")
 |---|---|---|---|
 | **harness** | goose, opencode (agent-base) · claude (coordinator image) | hermes, … | agent-runtime (one image per harness family, **stack-agnostic**) |
 | **role** | fixer, coordinator, reviewer(+lenses), retro, responder, researcher, infra-fixer, prober (FU-102) | meta-coordinator, large-job | **[`roles.md`](roles.md)** — recipes/briefs + the role's ns/credential boundary + its **activation machinery** (see the boundaries bullet below) |
-| **stack** | sleep, oracle, platform, circles | … | AgentStack claim (ns, keys, repos) + the stack repo itself |
+| **stack** | sleep, oracle, platform, circles, idp | … | AgentStack claim (ns, keys, repos) + the stack repo itself |
 | **model / billing** | Claude subscription · OpenCode Go subscription · ChatGPT (codex) subscription · OpenRouter API (registry; static chains deleted — ADR-107) — the gateway's four rails ([`../../gateway/README.md`](../../gateway/README.md)) | … | model-routing registry + the ADR-081 proxy |
 
 Known constraint couplings (encode them, don't fight them):
