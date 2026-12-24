@@ -110,6 +110,31 @@
       "x-requirements": [
         "LAUNCH-BUDGET-ESTIMATE"
       ]
+    },
+    "child_item": {
+      "description": "the item of a child of a funded Goal that an estimate is asked for, as the sub-issue read gives it",
+      "type": "object",
+      "required": [
+        "labels"
+      ],
+      "properties": {
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "labels": {
+          "type": "array"
+        },
+        "unsized_cap_usd": {
+          "description": "not a field of the item: what is reserved for every child that cannot be sized",
+          "const": 4.00
+        }
+      },
+      "x-requirements": [
+        "LAUNCH-BUDGET-ESTIMATE"
+      ]
     }
   }
 }

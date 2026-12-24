@@ -44,7 +44,7 @@ def _state(row) -> GoalState:
         key = f"{OWNER}/{m.group(1)}#{m.group(2)}"
         riding = m.group(3) is not None
         if m.group(4) == "live":
-            children.append(CountedChild(key, None, riding=riding))
+            children.append(CountedChild(key, None, riding=riding, cap=CAP))
         else:
             children.append(
                 CountedChild(
@@ -52,6 +52,7 @@ def _state(row) -> GoalState:
                     Decimal(m.group(5)),
                     subscription=m.group(6) is not None,
                     riding=riding,
+                    cap=CAP,
                 )
             )
     failed = row["failed_read"]
@@ -61,7 +62,6 @@ def _state(row) -> GoalState:
         children=tuple(children),
         ledger_failed=failed == "the ledger",
         descendant_failed=failed == "a descendant fetch",
-        child_cap=CAP,
         dispatch_key=DISPATCH_KEY,
     )
 
