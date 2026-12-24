@@ -4,7 +4,7 @@
 # admission decides is not pinned here: the old one's is gateway-admit's, the island's is
 # islands/launch/tests/switch's.
 #
-#   · a BOUND call on the old default: the old answer reaches the caller unchanged, then one
+#   · a BOUND call under LAUNCH_ISLAND_FALLBACK=1: the old answer reaches the caller unchanged, then one
 #     `launch-shadow:` line and the reports; the request the island is given is the one sent (`match`);
 #   · a call refused before any request (rc 2) hands over no request, and still compares;
 #   · an UNBOUND call: no shadow, no report — its reply holds the session token;
