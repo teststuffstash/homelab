@@ -1,4 +1,4 @@
-"""The 8 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "What a parent read answers": the rows in `launcher-vars`.
+"""The 13 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "What a parent read answers": the rows in `launcher-vars`.
 
 id = the row's description cell; the `status` and `body` cells state the HTTP answer of the one parent read.
 """
@@ -13,9 +13,9 @@ import pytest
 
 from conftest import rule
 from launch.directive import Deferral
-from launch.goal_walk import Walk, parent_call, parent_read, walk
+from launch.goal_walk import BudgetReads, Walk, parent_call, parent_read, walk
 from page import table_under
-from test_base_read_cases import parse_in_place
+from test_base_read_cases import PARSER
 
 DISPATCH = Path(__file__).resolve().parent.parent / "specs" / "dispatch.md"
 ROWS = table_under("What a parent read answers", page=DISPATCH)
@@ -40,7 +40,7 @@ def test_what_a_parent_read_answers(case_id: str) -> None:
         return int(row["status"]), row["body"]
 
     with allure.step("when the launcher walks the parents of circles#88"):
-        result = walk(REPO, ISSUE, parent_read(get), parse_in_place)
+        result = walk(REPO, ISSUE, parent_read(get), BudgetReads(str(PARSER)))
     assert calls == [parent_call(REPO, ISSUE)]
     if row["rc?"] == "0 (deferred)":
         assert row["gate_subject?"] == "—" and row["hops?"] == "—"
@@ -53,4 +53,4 @@ def test_what_a_parent_read_answers(case_id: str) -> None:
     else:
         m = re.fullmatch(r"#([0-9]+)", gs)
         assert m, gs
-        assert result == Walk(int(m.group(1)), True, int(row["hops?"]))
+        assert result == Walk(f"{REPO}#{m.group(1)}", True, int(row["hops?"]))

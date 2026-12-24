@@ -1,4 +1,4 @@
-"""The 6 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "A chain the row states": the rows in `launcher-vars`.
+"""The 13 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "A chain the row states": the rows in `launcher-vars`.
 
 id = the row's description cell; the `parent_reads` cell states the answer of every read the walk makes.
 """
@@ -13,9 +13,9 @@ import pytest
 
 from conftest import rule
 from launch.directive import Deferral
-from launch.goal_walk import Walk, parent_call, walk
+from launch.goal_walk import BudgetReads, Walk, parent_call, walk
 from page import table_under
-from test_base_read_cases import parse_in_place
+from test_base_read_cases import PARSER
 
 DISPATCH = Path(__file__).resolve().parent.parent / "specs" / "dispatch.md"
 ROWS = table_under("A chain the row states", page=DISPATCH)
@@ -31,7 +31,14 @@ def issue_of(cell: str) -> tuple[str, int]:
     return f"{OWNER}/{m.group(1)}", int(m.group(2))
 
 
-def answers_of(cell: str) -> list:
+def url_of(repo: str) -> str:
+    """The `repository_url` GitHub sends on an issue of `<owner>/<repo>`."""
+    return f"https://api.github.com/repos/{repo}"
+
+
+def answers_of(cell: str, dispatched_repo: str = f"{OWNER}/homelab") -> list:
+    """The answers of a `parent_reads` cell: `#<k>` is an issue of the dispatched issue's repo, `<repo>#<k>`
+    one of `teststuffstash/<repo>`."""
     out: list = []
     for part in cell.split(" → "):
         if part == "no parent":
@@ -39,23 +46,26 @@ def answers_of(cell: str) -> list:
         elif part == "the read fails":
             out.append("the read fails")
         else:
-            m = re.fullmatch(r"#([0-9]+) \((task/goal|Budget:|nothing)\)", part)
+            m = re.fullmatch(r"([a-z0-9-]+)?#([0-9]+) \((task/goal|Budget:|nothing|no body)\)", part)
             assert m, part
-            out.append({
-                "number": int(m.group(1)),
-                "labels": [{"name": "task/goal"}] if m.group(2) == "task/goal" else [],
-                "body": BUDGET_BODY if m.group(2) == "Budget:" else "x\n",
-            })
+            answer = {
+                "number": int(m.group(2)),
+                "repository_url": url_of(f"{OWNER}/{m.group(1)}" if m.group(1) else dispatched_repo),
+                "labels": [{"name": "task/goal"}] if m.group(3) == "task/goal" else [],
+            }
+            if m.group(3) != "no body":
+                answer["body"] = BUDGET_BODY if m.group(3) == "Budget:" else "x\n"
+            out.append(answer)
     return out
 
 
 def calls_of(repo: str, n: int, answers: list) -> list[str]:
     calls: list[str] = []
-    at = n
+    at = (repo, n)
     for a in answers:
-        calls.append(parent_call(repo, at))
+        calls.append(parent_call(*at))
         if isinstance(a, dict):
-            at = a["number"]
+            at = (a["repository_url"].split("/repos/")[1], a["number"])
     return calls
 
 
@@ -65,7 +75,7 @@ def test_a_chain_the_row_states(case_id: str) -> None:
     allure.dynamic.title(case_id)
     allure.dynamic.parameter("world", row["world"])
     repo, n = issue_of(row["issue"])
-    answers = answers_of(row["parent_reads"])
+    answers = answers_of(row["parent_reads"], repo)
     asked: list[str] = []
     remaining = list(answers)
 
@@ -79,7 +89,7 @@ def test_a_chain_the_row_states(case_id: str) -> None:
         return a
 
     with allure.step(f"when the launcher walks the parents of {row['issue']}"):
-        result = walk(repo, n, read, parse_in_place)
+        result = walk(repo, n, read, BudgetReads(str(PARSER)))
     assert asked == calls_of(repo, n, answers)
     if row["rc?"] == "0 (deferred)":
         assert row["gate_subject?"] == "—" and row["hops?"] == "—"
@@ -90,8 +100,9 @@ def test_a_chain_the_row_states(case_id: str) -> None:
     if gs == "none (no card, no gate)":
         assert row["hops?"] == "—" and result == Walk(None, False, None)
     elif (m := re.fullmatch(r"#([0-9]+) \(card only, no gate\)", gs)):
-        assert row["hops?"] == "—" and result == Walk(int(m.group(1)), False, None)
+        assert row["hops?"] == "—" and result == Walk(f"{repo}#{m.group(1)}", False, None)
     else:
-        m = re.fullmatch(r"#([0-9]+)", gs)
+        m = re.fullmatch(r"([a-z0-9-]+)?#([0-9]+)", gs)
         assert m, gs
-        assert result == Walk(int(m.group(1)), True, int(row["hops?"]))
+        subject = f"{OWNER}/{m.group(1)}" if m.group(1) else repo
+        assert result == Walk(f"{subject}#{m.group(2)}", True, int(row["hops?"]))
