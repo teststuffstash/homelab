@@ -62,6 +62,13 @@ def _kubectl(argv: Sequence[str], stdin: str | None = None) -> Kubectl:
     return Kubectl(done.returncode, done.stdout, done.stderr)
 
 
+def _say(line: str) -> None:
+    try:
+        say(line)
+    except Exception:  # noqa: BLE001 — printing is no part of the ride
+        pass
+
+
 def _emit(data: bytes) -> None:
     try:
         sys.stdout.buffer.write(data)
@@ -153,15 +160,17 @@ def _follow(namespace: str, pod: str, deadline: int, now: Clock, wait: Wait) -> 
                 read = _read_pod(namespace, pod)
             break
         if now() - grown_at >= deadline:
-            say(f"→ gave up following {pod} after {deadline} s without a new log line ({read.phase}) — "
+            _say(f"→ gave up following {pod} after {deadline} s without a new log line ({read.phase}) — "
                 "the ride goes on without its launcher")
             return None
         wait(PAUSE)
-    if not kept and read.phase in ("Succeeded", "Failed"):
+    if read.phase in ("Succeeded", "Failed") and last_stats(_decode(kept)) is None:
         once = _kubectl(["kubectl", "-n", namespace, "logs", pod])
         if once.rc == 0:
-            kept = once.stdout.encode("utf-8")
-            _emit(kept)
+            full = once.stdout.encode("utf-8")
+            if last_stats(_decode(full)) is not None or len(full) > len(kept):
+                _emit(full[len(kept):])
+                kept = full
     return _decode(kept), read
 
 
@@ -215,7 +224,7 @@ def split_args(args: list[str]) -> tuple[dict[str, str], list[str]] | None:
 def run_follow(opts: Mapping[str, str], argv: list[str], env: Mapping[str, str], now: Clock, wait: Wait) -> None:
     launch = parse_launch(argv)
     if isinstance(launch, Refusal):
-        say(launch.stderr)
+        _say(launch.stderr)
         return
     params, repo = launch.params, launch.repo
     ride = Ride(
@@ -232,18 +241,18 @@ def run_follow(opts: Mapping[str, str], argv: list[str], env: Mapping[str, str],
 
     def flush() -> None:  # the lines of a release that failed
         while admission.stderr:
-            say(admission.stderr.pop(0))
+            _say(admission.stderr.pop(0))
 
     def leave() -> None:
         decision = ExitRelease(transport, _kubectl).on_exit(admission, caller_token, base, bind, True)
         if decision.stderr:
-            say(decision.stderr)
+            _say(decision.stderr)
         flush()
 
     try:
         _wait_ready(namespace, pod)
         RunPhase(
-            now=now, send=_push, say=say, repo=repo, task=ride.task, round=params.round,
+            now=now, send=_push, say=_say, repo=repo, task=ride.task, round=params.round,
             pushgateway=env.get("AGENT_PUSHGATEWAY_URL"), start=int(opts["--created"]),
             closed=[("dispatch-gates", int(opts["--gates"]))],
         ).close("pod-spinup")
@@ -257,7 +266,7 @@ def run_follow(opts: Mapping[str, str], argv: list[str], env: Mapping[str, str],
         outcome = classify(log, opts["--harness"], read)
         report = OutcomeReport(transport, caller_token, _kubectl).report(outcome, ride, admission, base, bind)
         for line in report.lines:
-            say(line)
+            _say(line)
         flush()
         ring(_ring, ride.task, repo, _stack_of(opts["--stacks"], repo), env.get("AGENT_LOOP_WEBHOOK"),
              runs_again=report.again is not None)

@@ -51,7 +51,7 @@ def test_what_a_follow_does(row, tmp_path: Path) -> None:
     phase, _, reason = row["pod"].partition(", ")
     stays_open = phase == "Running"
     with bench(tmp_path, row["world"], pod, [stream([log_cell(row["log"])], stays_open=stays_open)],
-               [pod_answer(phase, reason)] * 3) as at:
+               [pod_answer(phase, reason)] * 3, log_cell(row["log"]) + "\n") as at:
         env = {**at.env(os.environ["PATH"]), **extra}
         with allure.step(f"when the command is started for the ride {row['ride']}"):
             process = subprocess.Popen([sys.executable, "-m", "launch.follow_run", *at.args(pod, argv)], env=env,
