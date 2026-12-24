@@ -2760,8 +2760,8 @@ EOF_BUSYFPS_WL
     inert="$(gh issue list --repo "$slug" --state open --limit "$ISSUE_LIST_LIMIT" \
       --json number,title,author,labels,createdAt,blockedBy 2>/dev/null)" || inert='[]'
     jq -e . >/dev/null 2>&1 <<<"${inert:-null}" || inert='[]'
-    # Unlabelled = no `agent*` label at all, the same predicate meta-needs-attention.sh clause 3
-    # uses on platform repos (no clause of any kind can reach such an issue). >24h so a chain
+    # Unlabelled = no `agent*` label at all. meta-needs-attention.sh clause 3 tests the same on
+    # platform repos and also leaves out a goal/* label; this report does not (no clause of any kind can reach such an issue). >24h so a chain
     # filed and labelled inside one working session never flickers through the report.
     unb="$(printf '%s' "$inert" | jq -c --arg cutoff "$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)" \
       '[ .[]

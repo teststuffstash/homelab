@@ -160,7 +160,8 @@ while true; do
     | jq -r '.items[]? | "NEEDS-META blocked: \(.repository_url | sub(".*/";""))#\(.number) \(.title[:60])"' 2>/dev/null)
   [ -n "$blocked" ] && out="$out$blocked"$'\n'
   # Clause 3: unlabeled platform-repo issues >24h — no agent-* label at all means no clause can
-  # ever reach them. Renovate's dashboard issue is the one legitimate permanent resident.
+  # ever reach them. A goal/* label is excepted: such a Goal waits for its verdict, not for triage.
+  # Renovate's dashboard issue is the one legitimate permanent resident.
   for r in $PLATFORM_REPOS; do
     unl=$(devbox run -- gh issue list -R "teststuffstash/$r" --state open \
             --json number,title,labels,createdAt,body 2>/dev/null | tail -1 \

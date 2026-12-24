@@ -23,8 +23,8 @@
 #   #94 carries agent-fix/agent/queued, closed blocker                           → neither list
 #       A labelled issue is reachable by some clause; this report is about the unreachable ones.
 #   #95 carries `bug` only, closed blocker, >24h                                 → 🔓 …
-#       "Unlabelled" means NO `agent*` label — the same predicate meta-needs-attention.sh clause 3
-#       uses — not "no labels". A taxonomy label makes no clause able to reach it.
+#       "Unlabelled" means NO `agent*` label, not "no labels" (meta-needs-attention.sh
+#       clause 3 also leaves out a goal/* label). A taxonomy label makes no clause able to reach it.
 #
 # The 🌱 lines are asserted in full on purpose: a filter that quietly swallowed real sprouts would
 # also make the promotion look like it worked.
