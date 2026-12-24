@@ -49,7 +49,7 @@ subscriptions are FU-180's.
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-BUDGET-ESTIMATE](#launch-budget-estimate) | the estimate | 🚧 WIP → #5124 (every row runs locally as a case against islands/launch/src/launch/budget_estimate.py and is compared with agents/estimate_budget.py, every difference ruled in islands/launch/tests/compare/estimate-budget.rulings.tsv; nothing published; the 8 rows of "What a child's item gives" are cases sourced from this page, passing locally against islands/launch/src/launch/budget_estimate.py; the goal step of [LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget) takes each child's cap from it) |
+| [LAUNCH-BUDGET-ESTIMATE](#launch-budget-estimate) | the estimate | 🚧 WIP → #5124 (every row of "Estimate and tier" and "What a launcher reserves for a child" runs locally as a case against islands/launch/src/launch/budget_estimate.py and is compared with agents/estimate_budget.py, every difference ruled in islands/launch/tests/compare/estimate-budget.rulings.tsv; nothing published; the 8 rows of "What a child's item gives" are cases sourced from this page, passing locally against islands/launch/src/launch/budget_estimate.py; the goal step of [LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget) takes each child's cap from it) |
 
 ## The estimate
 
