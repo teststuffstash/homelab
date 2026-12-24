@@ -1,15 +1,13 @@
-# ── bridge ── the probe pod's state when the block starts: the env the composition renders for a
-# claim with prober.gateway (PROBE_MODEL, the ref rail's ANTHROPIC_* pair, PROBE_STACK), a claude
+# ── bridge ── the probe pod's state when the block starts: the env the composition renders for every
+# prober (PROBE_MODEL, PROBE_STACK, AGENT_GATEWAY_URL; no model address or token), a claude
 # child as the child block leaves it, the projected caller token (a temp file holding a fixture
 # string). `hostname` is the Argo pod name. `curl` serves the row's gateway answer exactly as in
 # gateway-admit (HTTP 000 = connection refused, curl exit 7) and records every call. vars.sh may
-# override any of it (the knob, the reply, a codex child with its own `_gw_release`).
+# override any of it (the stack, the reply, a codex child with its own `_gw_release`).
 _gw_tokf="$(mktemp)"; printf 'fake-caller-token-projected' > "$_gw_tokf"
 export AGENT_GATEWAY_CALLER_TOKEN_FILE="$_gw_tokf"
 export AGENT_GATEWAY_URL="http://agent-gateway.agent-egress.svc.cluster.local:8080"
-export PROBE_MODEL=haiku PROBE_STACK=platform PROBE_GATEWAY=sessions
-export ANTHROPIC_BASE_URL="http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic"
-export ANTHROPIC_AUTH_TOKEN="ref:platform-agents/claude-session"
+export PROBE_MODEL=haiku PROBE_STACK=platform
 export PROBE_CHILD_HARNESS=claude PROBE_CHILD_MODEL="$PROBE_MODEL"
 hostname() { printf 'probe-platform-1730000000\n'; }
 GW_REPLY_HTTP="200"; GW_REPLY_BODY='""'

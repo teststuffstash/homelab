@@ -43,10 +43,9 @@ spec:
   prober:
     enabled: true
     schedule: "41 */6 * * *"
-    model: haiku # the old-proxy fallback's model; under `gateway` the gateway picks
-    # FU-270 (operator ruling 2026-11-01): the outer session admits through the agent-gateway
-    # (prober.gateway in the XRD). Platform claim only — every other stack's prober parent stays
-    # on the ref rail.
+    model: haiku # no effect: the gateway picks the prober's model
+    # No effect (homelab#5323): every stack's prober parent is admitted by the agent-gateway, with
+    # or without this field. It stays until the field is removed (homelab#4822).
     gateway: sessions
   # 0731 DENY — kept UNCHANGED across the chainless flip (2026-09-19). Head-swapped 2026-08-05 on
   # wall-clock evidence, not on scores: the 0731 ride produced eight consecutive ~max_tokens
