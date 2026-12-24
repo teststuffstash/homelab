@@ -10,7 +10,7 @@ if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
   _gw_out="$(mktemp)"
   export -f curl gw_release
   export GW_OUTCOME_FAILS GW_REPLY_STRIKE REPLAY_ACTIONS GW_SESSION_ID GW_URL TASK NS POD ROUND POD_PHASE STRIKE_APPLIES \
-    STRIKE_LINE STRIKE_BY_POD ERR_CLASS KEY_RETRY_LINE STATS WORK_BRANCH AGENT_GATEWAY_ATTEMPT AGENT_GATEWAY_AUTO_ATTEMPTS
+    STRIKE_LINE STRIKE_BY_POD MODEL_RAIL ERR_CLASS KEY_RETRY_LINE STATS WORK_BRANCH AGENT_GATEWAY_ATTEMPT AGENT_GATEWAY_AUTO_ATTEMPTS
   "${LAUNCH_PYTHON:-python3}" "${LAUNCH_COMPARE_DIR:?LAUNCH_COMPARE_DIR names islands/launch/tests/compare}/gateway-outcome-adapter.py" "$_gw_out" || true
   # shellcheck disable=SC1090  # the adapter's own mktemp output
   . "$_gw_out"; rm -f "$_gw_out"

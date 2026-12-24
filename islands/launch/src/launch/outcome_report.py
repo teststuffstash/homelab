@@ -59,6 +59,7 @@ class Sent:
 class Report:
     sent: list[Sent] = field(default_factory=list)
     struck: str = ""  # the class of the strike the gateway's answer counted, '' = none
+    uncounted: str = ""  # an anthropic ride's non-clean class whose request succeeded with `strike` null (#5045); '' = none
     again: int | None = None  # the attempt to run the launcher again at
     blocked: str = ""  # after a counted strike with no re-admission: the condition that failed
     lines: list[str] = field(default_factory=list)
@@ -118,7 +119,9 @@ class OutcomeReport:
         sid = admission.session_id
         body = outcome_body(outcome, ride)
         if body is not None:
-            answer.struck = self._post(sid, body, base, answer)
+            answer.struck, ok = self._post(sid, body, base, answer)
+            if ok and not answer.struck and body["class"] != "clean" and admission.outputs.get("GW_RAIL") == "anthropic":
+                answer.uncounted = body["class"]
 
         pod: list[str | None] = []
 
@@ -138,11 +141,11 @@ class OutcomeReport:
         decision = ExitRelease(send, read).on_exit(admission, self._caller_token, base, bind, True)
         if decision.stderr:
             answer.lines.append(decision.stderr)
-        if answer.struck:
+        if answer.struck or answer.uncounted:
             self._again(answer, outcome, ride, pod[-1] if pod else "unreadable")
         return answer
 
-    def _post(self, sid: str, body: dict[str, Any], base: str, answer: Report) -> str:
+    def _post(self, sid: str, body: dict[str, Any], base: str, answer: Report) -> tuple[str, bool]:
         path = f"/sessions/{sid}/outcome"
         answer.sent.append(Sent("POST", path, body))
         warn = f"WARN gateway(sessions): outcome {body['class']} for {sid} NOT reported — no strike counted from this ride"
@@ -151,16 +154,16 @@ class OutcomeReport:
             reply = self._transport(Request("POST", path, headers, body, base))
         except (TransportError, CallerTokenError):
             answer.lines.append(warn)
-            return ""
+            return "", False
         if reply.status != 200:
             answer.lines.append(warn)
-            return ""
+            return "", False
         strike = reply.body.get("strike") if isinstance(reply.body, dict) else None
         struck = strike.get("class") if isinstance(strike, dict) else None
         struck = struck if isinstance(struck, str) and struck else ""
         answer.lines.append(f"→ gateway(sessions): outcome {body['class']} reported for {sid}"
                             + (f" — strike {struck} counted" if struck else ""))
-        return struck
+        return struck, True
 
     def _again(self, answer: Report, outcome: Outcome, ride: Ride, phase: str | None) -> None:
         salvage = salvage_verdict(outcome, ride)
@@ -173,10 +176,11 @@ class OutcomeReport:
             answer.blocked = "the salvage verdict"
         elif ride.attempt > ride.cap:
             answer.blocked = "the attempt cap"
+        what = f"strike {answer.struck}" if answer.struck else f"no strike counted for {answer.uncounted}"
         if answer.blocked:
-            answer.lines.append(f"→ gateway(sessions): strike {answer.struck} at attempt {ride.attempt} — no automatic "
+            answer.lines.append(f"→ gateway(sessions): {what} at attempt {ride.attempt} — no automatic "
                                 f"re-admission ({answer.blocked}; salvage {salvage}, cap {ride.cap}); the coordinator decides")
             return
         answer.again = ride.attempt + 1
-        answer.lines.append(f"→ gateway(sessions): strike {answer.struck} — re-admitting at attempt {answer.again} "
+        answer.lines.append(f"→ gateway(sessions): {what} — re-admitting at attempt {answer.again} "
                             "(the gateway excludes the struck cell; no coordinator hop)")
