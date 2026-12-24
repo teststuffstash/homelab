@@ -48,7 +48,7 @@ def main(argv: list[str]) -> int:
         lambda text: _gh("--method", "POST", f"repos/{slug}/issues/{goal}/comments", "-f", f"body={text}"),
         lambda cid, text: _gh("--method", "PATCH", f"repos/{slug}/issues/comments/{cid}", "-f", f"body={text}"),
     )
-    print(REFUSED_LINE.format(n=goal), file=sys.stderr)
+    print(REFUSED_LINE.format(goal=f"#{goal}"), file=sys.stderr)
     return 0
 
 

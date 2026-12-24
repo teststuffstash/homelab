@@ -21,8 +21,8 @@ gateway names it), its agent base image reference the launcher's `AGENT_BASE_IMA
 `ground_rules.py`'s for the file the launcher's `GROUND_RULES_FILE` names (read once through `read_file`; a launcher
 with no such variable, or an empty one, reads no file and takes the same degrade, with `(GROUND_RULES_FILE not set)`
 as the path of its stderr line), and its Goal the issue `goal_walk.py`'s walk stops at, taken from the answer of
-the parent read that gave it (each parent read is made at most once, through `read_parent`, and the one parser
-the walk calls is `parse`). The walk is made for a task `issue-<N>` or `research-<N>-<slug>`, pre-flight on or off.
+the parent read that gave it (each parent read is made at most once, through `read_parent`; the walk reads
+`Budget:` through the parser at `parser`, started by `run`, and the card run prints no line of those reads). The walk is made for a task `issue-<N>` or `research-<N>-<slug>`, pre-flight on or off.
 A walk that defers or refuses is the answer — its `Deferral` or `Refusal` — and no ride and no card are written.
 The ride's repo is the dispatch's `repo` (`<owner>/<name>`), given to the walk and to the arming.
 It makes no read of its own, reads no environment variable, prints nothing and ends no process.
@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from launch.arm import ride_arming
+from launch.base_read import Run, run_process
 from launch.card import CardParts, card
 from launch.card_facts import (
     PROXY_DEFAULTS,
@@ -55,7 +56,7 @@ from launch.card_facts import (
 from launch.directive import Deferral
 from launch.docker_daemon import docker_daemon
 from launch.goal_card import goal_card
-from launch.goal_walk import Parse, Refusal, Walk, walk
+from launch.goal_walk import BudgetReads, Refusal, Walk, walk
 from launch.ground_rules import ground_rules
 from launch.image_volumes import image_volume_outcomes
 from launch.specs_process import specs_process
@@ -169,28 +170,21 @@ def ride_card(
     served: Callable[[str], bool],
     read_parent: Callable[[str], Any] = _no_file,  # a parent read, as `goal_walk.walk`'s `read`
     read_file: Callable[[str], bytes] = _no_file,  # the ground-rules file's bytes; raises OSError
-    parse: Parse | None = None,  # the one parser the walk calls on an ancestor's body
+    parser: str | None = None,  # the path of the body parser the walk reads an ancestor's `Budget:` with
     read: Callable[[str], Any] | None = None,  # the open-PR list's answer; called only for a work branch
     read_pin: Callable[[str], str] = _no_file,  # the pin file's or a further root's README text; raises OSError
     manifest: Callable[[str], str | None] = _no_manifest,  # the registry's digest for an image, or None
+    run: Run = run_process,  # starts the body parser
 ) -> RideCard | Deferral | Refusal:
     goal: Mapping[str, Any] | None = None
     issue = issue_of(dispatch.task)
     if issue is not None:
-        assert parse is not None, "a dispatch whose task names an issue walks, and the walk needs its parser"
-        answers: dict[int, Mapping[str, Any]] = {}
-
-        def read_once(call: str) -> Any:
-            answer = read_parent(call)
-            if answer is not None:
-                answers[answer["number"]] = answer
-            return answer
-
-        walked = walk(dispatch.repo, issue, read_once, parse)
+        assert parser is not None, "a dispatch whose task names an issue walks, and the walk needs its parser"
+        walked = walk(dispatch.repo, issue, read_parent, BudgetReads(parser, run))
         if not isinstance(walked, Walk):
             return walked
-        if walked.subject is not None:
-            goal = answers[walked.subject]
+        if walked.issue is not None:
+            goal = {**walked.issue, "body": walked.issue.get("body") or ""}  # a body left out is an empty text
     harness, model = admission["GW_HARNESS"], admission["GW_MODEL"]
     base_image = dispatch.launcher_vars.get("AGENT_BASE_IMAGE", "")
     rules_path = dispatch.launcher_vars.get("GROUND_RULES_FILE", "")

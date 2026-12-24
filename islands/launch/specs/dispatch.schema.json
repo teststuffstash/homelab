@@ -60,6 +60,7 @@
           "additionalProperties": false,
           "properties": {
             "number": { "type": "integer" },
+            "repo": { "type": "string", "description": "the goal's own repo, `<owner>/<repo>`; it need not be the dispatched issue's" },
             "hops": { "type": "integer", "minimum": 0 },
             "verdict": { "enum": ["within", "exhausted", "terminal", "no-budget"] },
             "ledger_degraded": { "type": "boolean" },
@@ -85,7 +86,7 @@
         { "pattern": "^LEGACY-GRAMMAR [A-Za-z-]+ [^ ]+#[0-9]+$", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
         { "pattern": "^WARN: cannot reach the body parser at [^ ]+ — [A-Za-z-]+ reads as absent$", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
         { "pattern": "^PREFLIGHT REFUSED( \\(atomic\\))?: ", "x-requirements": ["LAUNCH-PREFLIGHT-DUPLICATE", "LAUNCH-DISPATCH-EXIT"] },
-        { "pattern": "^PREFLIGHT REFUSED: the decomposition of goal #[0-9]+ overruns its Budget\\.$", "x-requirements": ["LAUNCH-PREFLIGHT-GOAL-BUDGET"] },
+        { "pattern": "^PREFLIGHT REFUSED: the decomposition of goal ([^ #/]+/[^ #/]+)?#[0-9]+ overruns its Budget\\.$", "x-requirements": ["LAUNCH-PREFLIGHT-GOAL-BUDGET"] },
         { "pattern": "^FATAL: .* is not parseable YAML", "x-requirements": ["LAUNCH-DISPATCH-RECIPE"] },
         { "pattern": "^→ dispatch deferred — ", "x-requirements": ["LAUNCH-DISPATCH-EXIT"] }
       ]
