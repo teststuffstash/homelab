@@ -2208,12 +2208,12 @@ Legend: every row runs `python -m scan_island.scan.pods platform-agents homelab`
 | long-ride-just-succeeded-stays ⚖ | none | ride | Succeeded | 29 min | 300 min | no |
 | ride-failed-inside-the-hour-stays ⚖ | none | ride | Failed | 59 min | 300 min | no |
 | ride-failed-past-the-hour | none | ride | Failed | 61 min | 300 min | yes |
-| ride-failed-with-no-end-recorded | none | ride | Failed | not recorded | 61 min | yes |
+| ride-failed-with-no-end-recorded ⚖ | none | ride | Failed | not recorded | 61 min | yes |
 | ride-failed-with-no-end-young | none | ride | Failed | not recorded | 59 min | no |
 | running-ride-with-ended-agent-stays ⚖ | none | ride | Running | 180 min | 300 min | no |
 | session-inside-the-day-stays ⚖ | none | session | Succeeded | 23 h | 25 h | no |
 | session-past-the-day | none | session | Succeeded | 25 h | 26 h | yes |
-| failed-session-inside-the-day-stays | none | session | Failed | 23 h | 25 h | no |
+| failed-session-inside-the-day-stays ⚖ | none | session | Failed | 23 h | 25 h | no |
 | failed-session-past-the-day | none | session | Failed | 25 h | 26 h | yes |
 
 #### What does the pod stage do when a read or a delete fails?
