@@ -24,7 +24,8 @@ everything a worker sees before its first tool call. Island cut: the one measure
 
 The old members — the running launcher. A build reads them to explain a difference, never as its source
 ([Built from the specs](../README.md#built-from-the-specs-never-copied); their replay families are the comparison); this directory edits none of them. "Runtime-read" marks the
-files the new component will read in place, never copy:
+files the new component will read in place, never copy. `scripts/old-launcher-lint.sh` reads its
+member list from this table ([ADR-178](../../docs/adr.md)): a row that leaves ends the check for its files.
 
 | member | what it is | runtime-read? |
 |---|---|---|
@@ -92,6 +93,8 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 **Today:** `bin/member.sh` and the admission under `src/launch/` are read by every bound launch, from the
 launcher pod's fresh `master` checkout (the shadow run; the old answer stands) — a **revert PR**, in
 force from each pod's next start. Everything else here is read by nothing live.
+
+**The card:** [`bin/card.sh`](bin/card.sh) (whose environment card a ride gets, the shadow comparison, the report — [specs/card-switch.md](specs/card-switch.md)) and the card run `python3 -m launch.card_run` ([specs/card-run.md](specs/card-run.md)) exist. Nothing live sources them: the old launcher's `render_env_card` card stands until the seat's hook in `agents/agent-session.sh` and the flip of `LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT` ([#5117](https://github.com/teststuffstash/homelab/issues/5117)).
 The old launcher runs from the coordinator pod's fresh `master` checkout (`gateway-admit.sh` is
 sourced from the same checkout), so a bad change to it is also a **revert PR** (no image pin);
 recipes in stack repos revert in their own repo. **At switch-over** (a later, separate change —
@@ -137,6 +140,9 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   launcher's `REPLAY:goal-budget-refusal` clause and `budget_refusal.py` given the refusal `goal_step.refusal_body` states, every
   difference ruled in `tests/compare/goal-budget-refusal.rulings.tsv` (the adapter makes the old launcher's comment-list, create and
   patch calls, so the comparison does not show which calls the island makes), and
+  the `goal-budget-gate` family (12 rows) as a comparison between the old launcher's `REPLAY:goal-budget-gate` clause and
+  `goal_step.py`, every difference ruled in `tests/compare/goal-budget-gate.rulings.tsv` (the adapter makes the old launcher's
+  reads and writes, so the comparison does not show which calls the island makes), and
   the `fu042-guard-a` and `fu042-wip-cap` fixtures as a comparison
   between the old launcher's `REPLAY:fu042-guard-a` and `REPLAY:fu042-wip-cap` clauses and `duplicate.py` and `wip_cap.py`,
   every difference ruled in `tests/compare/fu042-guard-a.rulings.tsv` and `tests/compare/fu042-wip-cap.rulings.tsv` (the

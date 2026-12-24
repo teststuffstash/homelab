@@ -44,7 +44,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "${HERE}/machine-comment.sh"
 . "${HERE}/kube.sh"
 . "${HERE}/pr-last-edited.sh"   # pr_last_edited_merge — the body-edit leg of the changes-requested hold
-. "${HERE}/renovate-currency.sh"   # the Renovate-currency predicate — the FU-124 nudge, shared with update-pr-branch.sh
 # >>>REPLAY:config-defaults>>>
 # Config defaults that extracted clause blocks depend on. The replay harness (run.sh)
 # prepends this block to every composition sourced from coordinator-scan.sh, so a
@@ -2460,13 +2459,11 @@ EOF_DBCAND
     # <<<REPLAY:il-g06-detect<<<
     # TRACKS rule 1 (open-PR bound) needs the count BEFORE the queued loop; the merge-path
     # clauses below reuse this same fetch (moved up 2026-08-03, ADR-097 — do not re-fetch).
-    # mergeStateStatus is REQUIRED here: the FU-124 nudge below selects on it, and gh returns a
-    # field it was not asked for as absent -> jq reads null -> the selector matched nothing, ever
-    # (found 2026-08-05; the nudge had been silently falling back to the GitHub cron it exists to
-    # stop depending on). Adding a selector field without adding it to --json is the failure mode.
-    # `reviewDecision` is the nudge's OTHER selector field since #1649 (the merge-ready half of
-    # leg 1's predicate) — same rule: it is in this fetch, and a selector added without it here
-    # would match nothing.
+    # mergeStateStatus is REQUIRED here: the REPO_BLOCKPARK_CAP count below selects on it, and gh
+    # returns a field it was not asked for as absent -> jq reads null -> the selector matches
+    # nothing, ever. Adding a selector field without adding it to --json is the failure mode.
+    # `reviewDecision` is the same kind of field (the REPO_PR_CAP / REPO_BLOCKPARK_CAP split reads
+    # it) — same rule: it is in this fetch, and a selector added without it here would match nothing.
     # ⚠ It happened AGAIN the very next commit to touch a selector: 671a053 (2026-08-02) scoped
     # the changes-requested clause on .author.login WITHOUT adding author here — the clause
     # matched NOTHING for four days (fixed 2026-08-06, with headRefName added for the FU-143
@@ -2483,8 +2480,8 @@ EOF_DBCAND
     scan_reads_note "$openall_fetch_rc" "$prsjson_fetch_rc"   # the pass's read status (homelab#4768)
     # <<<REPLAY:scan-reads-pr<<<
     # TRACKS rule 1 counts ARMED PRs only. The bound exists because updater churn is
-    # O(open PRs x merges) — and the updater only ever touches armed PRs (the nudge below selects
-    # autoMergeRequest != null; un-armed PRs are "invisible to the merge path", FU-079). Counting
+    # O(open PRs x merges) — and the updater only ever touches armed PRs (the updater's pick
+    # is armed PRs only (agents/update-pr-branch.sh); un-armed PRs are "invisible to the merge path", FU-079). Counting
     # un-armed PRs charged the budget for work the updater never does: circles' twelve human-gated
     # research/comparison PRs held issue #17 out of dispatch indefinitely, silently, on 2026-08-05.
     # A parked PR awaiting a human is not churn — it is the human gate doing its job.
@@ -4250,67 +4247,10 @@ EOF_GTHEMES_OPEN
     # UN-ARMED — an armed PR is the review reflex's, never the coordinator's (arming is the boundary).
     # (prsjson fetched ABOVE the queued loop since ADR-097 — the open-PR cap reads it first.)
     prs="$(printf '%s' "$prsjson" | jq -r '[.[]|(.labels|map(.name)) as $L|select((($L|index("major/awaiting-human"))|not) and (($L|index("agent/error"))|not) and ((($L|index("major")) and (.autoMergeRequest==null)) or ($L|index("merge-conflict")) or (.reviewDecision=="CHANGES_REQUESTED")))|"  PR #\(.number) — \(.title)"]|.[]')"
-    # FU-124: an ARMED PR stuck BEHIND relies on GitHub's cron sweeper as its sole updater
-    # trigger for the LAST open PR, and GitHub drops scheduled runs (sleep#100 hung ~1h).
-    # DETERMINISTIC nudge: call the update-branch API directly — idempotent at GitHub (422 =
-    # already current), self-limiting (a nudged PR stops being BEHIND), FAIL-LOUD on 403 (a
-    # token-scope gap must be visible, not silent). No LLM, no unit, no session.
-    # ⚠ MERGE-READY ONLY (#1649) — this loop is the THIRD call site of the update-branch mutation
-    # (the other two are `agents/update-pr-branch.sh` legs 1 and 2) and it is a SIBLING of leg 1's
-    # pick, so it carries leg 1's predicate or it bypasses the merge queue. It did bypass it: the
-    # selector was armed ∧ BEHIND alone, so every armed+BEHIND PR was nudged on every master push —
-    # including the codeowner parks leg 1 deliberately leaves BEHIND (measured #1649: PR#1576 ×87,
-    # PR#1540 ×92, PR#1541 ×50 merge commits, each with its own `ci` run; the commits are authored
-    # by THIS loop's identity, coordinator-git, not by the updater's homelab-merge — which is how
-    # the churn was attributed to the updater for a week). The nudge now takes the half of leg 1's
-    # predicate the snapshot can decide — `reviewDecision == APPROVED`, "nothing but currency + CI
-    # left" — and leaves everything else to the updater, which owns the full predicate (the
-    # `bot_approved_head` arm needs `reviews` + a per-candidate commits probe this fetch does not
-    # carry, and duplicating it here would be a second reader of one predicate). A park
-    # (REVIEW_REQUIRED) is therefore never nudged: it waits for its human, as leg 1 intends.
-    # RENOVATE OWNS ITS OWN CURRENCY (ADR-153, 2026-10-12 — `rebaseWhen: behind-base-branch` is the org
-    # default; it was ADR-141's two grouped Actions rules alone). The same predicate as
-    # agents/update-pr-branch.sh leg 1, at this third call site: an UNTOUCHED Renovate PR (every
-    # non-merge commit Renovate's) is Renovate's to rebase — a foreign merge flips it "Edited/Blocked"
-    # and Renovate can then neither rebase nor autoclose it (sleep-tracking#185) — EXCEPT when it is
-    # merge-ready: this loop's candidates are armed + BEHIND + APPROVED already, so GREEN is the one
-    # test left, read from the shared per-PR probe (`renovate_probe`: commits + REST check-runs/status — the
-    # fields are not listable, the 500k-node cap 2026-09-08), paid only for Renovate-authored candidates.
-    # Green → nudge (currency is the only gap, the updater's); not green or no rollup → skip.
-    # Unreadable probe = HOLD (rule #6), never a nudge on unknown authorship.
-    # >>>REPLAY:fu124-nudge>>>
-    for u in $(printf '%s' "$prsjson" | jq -r '.[]|select((.autoMergeRequest!=null) and (.mergeStateStatus=="BEHIND") and (.reviewDecision=="APPROVED"))|.number'); do
-      u_oid="$(printf '%s' "$prsjson" | jq -r --argjson u "$u" '.[]|select(.number==$u)|.headRefOid//""')"
-      # Login shape (homelab#2007): `app/<slug>` from pr list, `<slug>[bot]` from the commits probe —
-      # strip both before the prefix test (the update-pr-branch.sh RENOVATE_LOGIN_JQ def, inlined).
-      # The predicate is agents/renovate-currency.sh's (shared with update-pr-branch.sh — one reader).
-      if renovate_author "$(printf '%s' "$prsjson" | jq -c --argjson u "$u" '.[]|select(.number==$u)')"; then
-        if ! u_cj="$(renovate_probe "$slug" "$u" "$u_oid")"; then
-          echo "  [$repo] FU-124: #${u} commit/checks probe unreadable — HOLDING, not nudging (rule #6; the updater cron retries)"
-          continue
-        fi
-        if renovate_untouched "$u_cj"; then
-          if renovate_green "$u_cj"; then
-            echo "  [$repo] FU-124: #${u} Renovate-authored, untouched and MERGE-READY (armed, APPROVED, green) — currency is the only gap, the updater's (ADR-153); nudging"
-          elif renovate_merged_into "$u_cj"; then
-            # A foreign merge commit is on it (an earlier nudge or updater pass whose update missed):
-            # Renovate has disowned it, so skipping would leave a zombie — hand it back (2026-10-24).
-            renovate_handback "$slug" "$u" "  [$repo] FU-124:"
-            continue
-          else
-            echo "  [$repo] FU-124: #${u} Renovate-authored, untouched and not green — Renovate's to rebase (rebaseWhen behind-base-branch, ADR-153); skipping"
-            continue
-          fi
-        fi
-      fi
-      if gh api -X PUT "repos/${slug}/pulls/${u}/update-branch" \
-        ${u_oid:+-f expected_head_sha="$u_oid"} >/dev/null 2>&1; then
-        echo "  [$repo] FU-124: nudged updater — update-branch on armed BEHIND PR #${u}"
-      else
-        echo "  [$repo] FU-124: update-branch on PR #${u} failed (422 = race safe; other = investigate) — updater cron remains the backstop"
-      fi
-    done
-    # <<<REPLAY:fu124-nudge<<<
+    # The scan issues no update-branch and ticks no Renovate rebase box for an armed, approved, BEHIND PR:
+    # the updater (agents/update-pr-branch.sh, ADR-111: the exporter's behind edge + a */15 CronWorkflow)
+    # is the only mover of one, so its pick and lane hold are never bypassed (homelab#5100). Pinned by the
+    # fu124-nudge replay family (a whole-file static check).
     # ADR-094 units: each predicate row IS an action class — (clause, repo, item), the LLM never picks.
     # AUTHOR-scoped (2026-08-02, found live on snore#15): the fix-round play only has a mandate
     # over WORKER-authored PRs (same WORKER_AUTHOR scope as the reflex's C9). A human/operator PR

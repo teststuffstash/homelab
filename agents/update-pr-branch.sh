@@ -101,8 +101,8 @@ PRS="$(gh pr list --repo "$REPO" --state open --limit 100 \
 # branch as edited — the exact defect this skip exists to prevent. Normalize BOTH affixes before
 # the prefix test, the same `sub("\\[bot\\]$"; "")` idiom the reviewer-identity reads below use.
 # The predicate's functions (renovate_author/_probe/_green/_untouched/_merged_into/_handback) live in
-# ONE file shared with coordinator-scan.sh's FU-124 nudge — two copies of it was how the nudge kept
-# minting the zombies after this file was fixed (2026-10-24).
+# ONE file — two copies of it was how the scan's retired nudge kept minting the zombies after this
+# file was fixed (2026-10-24).
 . "$(cd "$(dirname "$0")" && pwd)/renovate-currency.sh"
 
 # Defensive: create the label idempotently first (the porcelain add FAILED on a missing label; the

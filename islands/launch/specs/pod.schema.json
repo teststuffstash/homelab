@@ -12,19 +12,18 @@
         "name": {
           "type": "string",
           "pattern": "^agent-[a-z0-9-]+-((issue|pr)-[0-9]+-r[0-9]+|[0-9]{6})$",
-          "description": "tasked: agent-<repo>-<task>-r<round> (the idempotency key and, on a gateway ride, the bind's pod); untasked: agent-<repo>-<HHMMSS>",
+          "description": "the bind's pod (the third part of the admission's bind): tasked agent-<repo>-<task>-r<round>, the idempotency key; every other ride agent-<repo>-<HHMMSS>",
           "x-requirements": ["LAUNCH-POD-IDENTITY"]
         },
         "labels": {
           "type": "object",
-          "required": ["app", "project", "ride-size"],
+          "required": ["app", "project", "ride-size", "homelab.teststuff.net/gateway-session"],
+          "additionalProperties": false,
           "properties": {
             "app": { "const": "agent-session" },
             "project": { "type": "string" },
             "ride-size": { "enum": ["standard", "large"] },
-            "homelab.teststuff.net/gateway-session": { "type": "string", "description": "the gateway session id; gateway rides only", "x-requirements": ["LAUNCH-POD-ENV-PULL"] },
-            "homelab.teststuff.net/rail": { "enum": ["opencode-go", "subscription-fallback"], "description": "old path only" },
-            "homelab.teststuff.net/subscription-session": { "const": "claude", "description": "old path only — the old proxy's semaphore counts these" }
+            "homelab.teststuff.net/gateway-session": { "type": "string", "description": "the gateway session id", "x-requirements": ["LAUNCH-POD-IDENTITY"] }
           },
           "x-requirements": ["LAUNCH-POD-IDENTITY"]
         }
@@ -34,7 +33,7 @@
       "type": "object",
       "properties": {
         "serviceAccountName": { "const": "agentstack-worker", "x-requirements": ["LAUNCH-POD-IDENTITY"] },
-        "restartPolicy": { "const": "Never" },
+        "restartPolicy": { "const": "Never", "x-requirements": ["LAUNCH-POD-IDENTITY"] },
         "activeDeadlineSeconds": { "type": "integer", "default": 14400, "description": "AGENT_POD_DEADLINE_S; DeadlineExceeded → outcome class timeout", "x-requirements": ["LAUNCH-POD-IDENTITY"] }
       }
     },
@@ -53,13 +52,13 @@
           "x-requirements": ["LAUNCH-POD-ENV-PULL"]
         },
         "OPENROUTER_API_KEY": {
-          "description": "absent on a gateway or claude ride; ref:<ns>/<secret> on an old-path goose/opencode ride with a proxy; a secretKeyRef only without a proxy (break-glass)",
-          "oneOf": [ { "type": "null" }, { "type": "string", "pattern": "^ref:[^/]+/[^/]+$" }, { "type": "object", "required": ["secretKeyRef"] } ],
+          "description": "absent on every ride: no ride of the gateway holds an OpenRouter key, literal or by reference",
+          "type": "null",
           "x-requirements": ["LAUNCH-POD-CRED"]
         },
-        "GIT_CRED_BROKER_URL": { "type": "string", "pattern": "/git-token\\?ns=", "x-requirements": ["LAUNCH-POD-CRED"] },
+        "GIT_CRED_BROKER_URL": { "type": "string", "pattern": "^https?://[^/]+/git-token\\?ns=[a-z0-9-]+$", "x-requirements": ["LAUNCH-POD-CRED"] },
         "AGENT_ARM_PR": { "const": "0", "description": "present only when derived.arm is false (dispatch.schema.json)" },
-        "PR_OPEN_BASE": { "type": "string", "description": "the ride's base, read by pr-open \u2014 exported by the command's pr-open prelude, not a manifest env entry" }
+        "PR_OPEN_BASE": { "type": "string", "description": "the ride's base, read by pr-open \u2014 exported by the command's pr-open prelude, not a manifest env entry", "x-requirements": ["LAUNCH-POD-HARNESS-CMD"] }
       }
     },
     "volumes": {
@@ -70,7 +69,8 @@
           "properties": {
             "audience": { "const": "agent-gateway" },
             "expirationSeconds": { "const": 600 },
-            "mountPath": { "const": "/var/run/secrets/agent-gateway" }
+            "mountPath": { "const": "/var/run/secrets/agent-gateway" },
+            "readOnly": { "const": true }
           },
           "x-requirements": ["LAUNCH-POD-ENV-PULL"]
         },
@@ -86,10 +86,20 @@
           "required": ["harness"],
           "properties": {
             "harness": { "enum": ["claude", "goose", "opencode", "codex"] },
-            "model": { "type": "string", "description": "GW_WIRE_MODEL (claude), gateway/<GW_WIRE_MODEL> (opencode) on a gateway ride" },
+            "model": { "type": "string", "description": "\"$ANTHROPIC_MODEL\", expanded in the pod (claude), or gateway/<GW_WIRE_MODEL> (opencode); goose and codex read theirs from the pulled env" },
             "max_turns": { "type": "integer", "default": 200 },
             "context_tokens": { "type": ["integer", "null"], "description": "CLAUDE_CODE_MAX_CONTEXT_TOKENS from the dispatch's context_tokens; null = harness default" }
           },
+          "x-requirements": ["LAUNCH-POD-HARNESS-CMD"]
+        },
+        "session_config": {
+          "type": "object",
+          "required": ["path", "content"],
+          "properties": {
+            "path": { "enum": ["/tmp/mcp-config.json", "/tmp/opencode-session.json"] },
+            "content": { "type": ["string", "null"], "description": "the file's content, one line of JSON; null for goose and codex and for a claude ride without MCP" }
+          },
+          "description": "the harness's config file, written before the recipe",
           "x-requirements": ["LAUNCH-POD-HARNESS-CMD"]
         }
       }

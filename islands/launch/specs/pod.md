@@ -17,81 +17,110 @@ pulled by the pod itself.
 
 | requirement | schema path | exit codes |
 |---|---|---|
-| [LAUNCH-POD-IDENTITY](#launch-pod-identity) | `metadata.name`, `metadata.labels`, `spec.serviceAccountName`, `spec.activeDeadlineSeconds` | 3 (a live holder, a lost race) |
+| [LAUNCH-POD-IDENTITY](#launch-pod-identity) | `metadata.name`, `metadata.labels`, `spec.serviceAccountName`, `spec.restartPolicy`, `spec.activeDeadlineSeconds` | 3 (a live holder, a create that fails) |
 | [LAUNCH-POD-ENV-PULL](#launch-pod-env-pull) | `env.gateway`, `volumes.gateway-token`, `command.prelude` | the pod exits 97 before the harness |
-| [LAUNCH-POD-CRED](#launch-pod-cred) | `env.OPENROUTER_API_KEY`, `env.GIT_CRED_BROKER_URL`, `env.claude` | — |
-| [LAUNCH-POD-HARNESS-CMD](#launch-pod-harness-cmd) | `command.harness` | — |
+| [LAUNCH-POD-CRED](#launch-pod-cred) | `env.OPENROUTER_API_KEY`, `env.GIT_CRED_BROKER_URL` | — |
+| [LAUNCH-POD-HARNESS-CMD](#launch-pod-harness-cmd) | `command.harness`, `command.session_config`, `env.PR_OPEN_BASE` | 3 (no `pr-open`) |
 
 ## Requirement index
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-POD-IDENTITY](#launch-pod-identity) | identity | 🚧 WIP — no evidence pipeline yet; no fixture (the reap / refuse / race arms of the atomic gate are unpinned) |
-| [LAUNCH-POD-ENV-PULL](#launch-pod-env-pull) | env | 🚧 WIP — no evidence pipeline yet (fixture: `gateway-env-pull`) |
-| [LAUNCH-POD-CRED](#launch-pod-cred) | env | 🚧 WIP — no evidence pipeline yet (fixtures: `cred-inject-unconditional/*`) · ⚑ gap: the git token still comes from the old proxy's `/git-token` (FU-269) |
-| [LAUNCH-POD-HARNESS-CMD](#launch-pod-harness-cmd) | command | 🚧 WIP — no evidence pipeline yet (fixtures: `harness-run-cmd/{claude,claude-gateway,claude-mcp,go,goose,goose-mcp,opencode,codex-mcp}`, `harness-enforce-default/*`) |
+| [LAUNCH-POD-IDENTITY](#launch-pod-identity) | identity | 🚧 WIP → #5113 (every row of its two tables is a case sourced from this page, passing locally in `islands/launch/tests`; nothing published; no replay family runs the old launcher's create gate, so there is no comparison) |
+| [LAUNCH-POD-ENV-PULL](#launch-pod-env-pull) | env | 🚧 WIP → #5113 (its component, cases and comparison are #5115's; nothing published) |
+| [LAUNCH-POD-CRED](#launch-pod-cred) | env | 🚧 WIP → #5113 (its component, cases and comparison are #5115's; nothing published) |
+| [LAUNCH-POD-HARNESS-CMD](#launch-pod-harness-cmd) | command | 🚧 WIP → #5113 (its component, cases and comparison are #5116's; nothing published) |
+
+This page describes the pod of a ride the gateway admitted, the only kind the island launches. The pods of [the old path](glossary.md#the-old-path) — an OpenRouter key or a reference to one, `GOOSE_PROVIDER=openrouter`, a model id the launcher parsed, the flip from opencode to goose under enforced egress — are not described and not built: that path ends with #3409. A `--run` ride's command, and the parts of the manifest no row here names (ride size, package caches, telemetry, host aliases, the `dind` sidecar, the transcript key, goose's turn cap `GOOSE_MAX_TURNS` and its auto-approve mode `GOOSE_MODE`), are not on this page (#5021, "What must be built before the whole launcher can switch").
 
 ## Identity
 
 ### LAUNCH-POD-IDENTITY
 
-A tasked ride's pod is named `agent-<repo>-<task>-r<round>` (non-`[a-z0-9]` characters of the task
-become `-`); an untasked one `agent-<repo>-<HHMMSS>` (`agents/agent-session.sh` :1645–1650). On a
-gateway ride the name is computed once, before admission, and sent as the bind's `pod`; the
-pod-name block reuses it verbatim, so the pod that pulls is the pod the gateway admitted
-([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher)). The name is the (task, round)
-idempotency key: a terminal holder (`Succeeded`/`Failed`) is reaped, a live holder refuses with exit
-3, and `create` — never `apply` — makes a lost race a refusal too (:3005–3049). The pod runs as
-ServiceAccount `agentstack-worker` (the Composition renders it per fixer namespace; its projected
-token is what both the gateway's env pull and the old proxy's `/git-token` TokenReview), with
-`restartPolicy: Never`, `activeDeadlineSeconds` = `AGENT_POD_DEADLINE_S` (default 14 400 — the
-deadline a `timeout` outcome is classified from), and labels `app=agent-session`,
-`project=<repo>`, `ride-size=<class>`, plus `homelab.teststuff.net/gateway-session=<session id>` on
-a gateway ride.
+A ride's pod is the pod its session is bound to. Its name, namespace and ServiceAccount are the three parts of the bind the admission sent, `<namespace>/<serviceaccount>/<pod>` ([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher)). They are read from the bind and never computed a second time, so the pod that pulls its env is the pod the gateway admitted. An `issue-<N>` or `pr-<N>` ride is named `agent-<repo>-<task>-r<round>`; every other ride takes its name from the clock, `agent-<repo>-<HHMMSS>`.
 
-**World:** `launcher-vars` + a `kubectl get pod` answer.
+The pod never restarts (`restartPolicy: Never`). `activeDeadlineSeconds` is `AGENT_POD_DEADLINE_S`, or 14400 when that is not set; the outcome `timeout` is read from this deadline. ⚖ A value that is empty, or is not a whole number of 1 or more written with the digits `0` to `9` only, counts as not set. Not taken: passing it on, which fails at the create, after a session was admitted. The labels are `app=agent-session`, `project=<repo>` (the bind's namespace, which carries the repo's name), `ride-size=<class>`, the class the launcher was given, and `homelab.teststuff.net/gateway-session=<session id>`. There is no other label.
 
-#### The atomic gate
+**The create is the lock.** For an `issue-<N>` or `pr-<N>` ride the launcher reads the pod of the ride's name once: `kubectl -n <ns> get pod <pod> --ignore-not-found -o jsonpath={.status.phase}`. An answer with no text means no pod has the name. `Succeeded` or `Failed` is a finished ride: it is removed with `kubectl -n <ns> delete pod <pod> --ignore-not-found`, with the line `→ reaped pod <ns>/<pod> (<phase>)` when the delete succeeds. Any other phase is a live holder: nothing is written, and the launch ends with exit 3 and the line `PREFLIGHT REFUSED: pod <ns>/<pod> is <phase> — this (task, round) is already riding`. Then the launcher sends `kubectl -n <ns> create -f -` with the manifest on standard input. It never sends `apply`, which would adopt a live pod. A create that succeeds is exit 0: the launch goes on, and no line is answered for it. A create that fails is exit 3, with the line `PREFLIGHT REFUSED (atomic): pod <ns>/<pod> was not created — <the first line kubectl printed on stderr>` (that a longer text is cut to its first line is unverified — no row). ⚖ Every failed create is exit 3, whatever made it fail: the launcher reads the exit status, and `kubectl`'s text for each cause is recorded nowhere. Not taken: exit 0, a deferral, when the API did not perform the create — the caller would read a launch that made no pod as a ride that ran. A ride named by the clock is not read first: its launch starts at the create.
 
-Legend: `holder` = the phase of an existing pod of that name (`none` = no pod); `create?` = the
-`kubectl create` result.
+⚖ A pod read that fails, and a delete that fails, do not stop the create, and answer no line. The create is the test: a pod that is still there fails it. Not taken: ending the launch on a failed read, as the scan island's gate does. That gate reads a whole namespace's sessions and ends a pass that the next one repeats; here one admitted session waits on one name.
 
-| description | world | task | holder | create? | rc? |
-|---|---|---|---|---|---|
-| a fresh key | launcher-vars | issue-42 r1 | none | created | — (ride proceeds) |
-| a terminal holder is reaped | launcher-vars | issue-42 r1 | Succeeded | created after the delete | — |
-| a live holder refuses | launcher-vars | issue-42 r1 | Running | not attempted | 3 |
-| a lost race refuses atomically ⚖ | launcher-vars | issue-42 r1 | none, then created by another dispatcher | AlreadyExists | 3 (the bundle is kept) |
+**What becomes of the context bundle.** A launch that ends with exit 3 leaves the ConfigMap `<pod>-context` in place when a pod of the name exists, because that pod may have it mounted, and lets the exit remove it when none does ([LAUNCH-BUNDLE-DELIVERY](context.md#launch-bundle-delivery)). After a live holder, one exists. After a failed create, the launcher asks once more with the same read. ⚖ A read that fails counts as a pod that exists: one ConfigMap too many is the cheaper mistake. Not taken: removing it, which could take the bundle from a ride that is running. The ConfigMap is named after the pod, so after a live holder it is the name of that ride's own bundle.
 
-_Evidence: none yet — unverified._
+⚖ **The scan island's gate is another pod's.** `SCAN-DISPATCH-ATOMIC` (`islands/scan/specs/dispatch.md`) creates the coordinator's item session, `coordinator-<repo>-<item>` in `<stack>-agents`. This requirement creates the worker pod, `agent-<repo>-<task>-r<round>` in the repo's namespace. Neither calls the other. Not taken: one gate for both, which would tie two islands' exits together for the few lines they share.
+
+**World:** `launcher-vars` — the row's cells are its whole condition; the pod phases and the answers of `kubectl` are the row's own inputs.
+
+#### The pod's name and fields
+
+Legend: `bind` = the bind of the admitted session; `session` = its session id; `size` = the ride's size class; `deadline` = `AGENT_POD_DEADLINE_S` (`—` = not set, `''` = set and empty); `pod?` = the pod as `<namespace>/<name>`; `account?` = `spec.serviceAccountName`; `labels?` = every label; `deadline?` = `spec.activeDeadlineSeconds`. In every row `spec.restartPolicy` is `Never`.
+
+| description | world | bind | session | size | deadline | pod? | account? | labels? | deadline? |
+|---|---|---|---|---|---|---|---|---|---|
+| an issue's ride | launcher-vars | `homelab/agentstack-worker/agent-homelab-issue-42-r1` | `s-1` | standard | — | `homelab/agent-homelab-issue-42-r1` | `agentstack-worker` | `app=agent-session`, `project=homelab`, `ride-size=standard`, `homelab.teststuff.net/gateway-session=s-1` | 14400 |
+| a pull request's ride, its second round, large | launcher-vars | `agent-runtime/agentstack-worker/agent-agent-runtime-pr-7-r2` | `s-2` | large | — | `agent-runtime/agent-agent-runtime-pr-7-r2` | `agentstack-worker` | `app=agent-session`, `project=agent-runtime`, `ride-size=large`, `homelab.teststuff.net/gateway-session=s-2` | 14400 |
+| a ride named by the clock | launcher-vars | `homelab/agentstack-worker/agent-homelab-120000` | `s-3` | standard | — | `homelab/agent-homelab-120000` | `agentstack-worker` | `app=agent-session`, `project=homelab`, `ride-size=standard`, `homelab.teststuff.net/gateway-session=s-3` | 14400 |
+| a deadline is passed on | launcher-vars | `homelab/agentstack-worker/agent-homelab-issue-42-r1` | `s-1` | standard | `7200` | `homelab/agent-homelab-issue-42-r1` | `agentstack-worker` | `app=agent-session`, `project=homelab`, `ride-size=standard`, `homelab.teststuff.net/gateway-session=s-1` | 7200 |
+| a deadline of zero is not set ⚖ | launcher-vars | `homelab/agentstack-worker/agent-homelab-issue-42-r1` | `s-1` | standard | `0` | `homelab/agent-homelab-issue-42-r1` | `agentstack-worker` | `app=agent-session`, `project=homelab`, `ride-size=standard`, `homelab.teststuff.net/gateway-session=s-1` | 14400 |
+| an empty deadline is not set ⚖ | launcher-vars | `homelab/agentstack-worker/agent-homelab-issue-42-r1` | `s-1` | standard | `''` | `homelab/agent-homelab-issue-42-r1` | `agentstack-worker` | `app=agent-session`, `project=homelab`, `ride-size=standard`, `homelab.teststuff.net/gateway-session=s-1` | 14400 |
+| a deadline that is no number is not set ⚖ | launcher-vars | `homelab/agentstack-worker/agent-homelab-issue-42-r1` | `s-1` | standard | `4h` | `homelab/agent-homelab-issue-42-r1` | `agentstack-worker` | `app=agent-session`, `project=homelab`, `ride-size=standard`, `homelab.teststuff.net/gateway-session=s-1` | 14400 |
+
+#### The create gate
+
+Legend: every row launches into namespace `homelab`. `pod` = the ride's pod name, in which `issue-42-r1` stands for `agent-homelab-issue-42-r1` and `120000` for `agent-homelab-120000`. `first read` = what the pod read before the create answers: a phase, `none` (exit 0, no text) or `fails` (`—` = the row makes no such read). `delete` and `create` = what those calls answer: `ok`, `fails`, or for a create `fails: <the first line on stderr>` (`—` = the row makes no such call). `second read` = what the pod read after a failed create answers, in the same words. `calls?` = the calls sent, in order: `get`, `delete` and `create` are the three commands of the prose, on the row's pod. `rc?` = the exit code (0 = the launch goes on). `lines?` = every line answered, in order (`none` = no line). `bundle?` = what a launch that ends here does with the ConfigMap: `stays` or `removed` (`—` = the launch goes on).
+
+| description | world | pod | first read | delete | create | second read | calls? | rc? | lines? | bundle? |
+|---|---|---|---|---|---|---|---|---|---|---|
+| a fresh key | launcher-vars | issue-42-r1 | none | — | ok | — | get, create | 0 | none | — |
+| a finished holder is reaped | launcher-vars | issue-42-r1 | Succeeded | ok | ok | — | get, delete, create | 0 | `→ reaped pod homelab/agent-homelab-issue-42-r1 (Succeeded)` | — |
+| a failed holder is reaped | launcher-vars | issue-42-r1 | Failed | ok | ok | — | get, delete, create | 0 | `→ reaped pod homelab/agent-homelab-issue-42-r1 (Failed)` | — |
+| a running holder refuses | launcher-vars | issue-42-r1 | Running | — | — | — | get | 3 | `PREFLIGHT REFUSED: pod homelab/agent-homelab-issue-42-r1 is Running — this (task, round) is already riding` | stays |
+| a pending holder refuses | launcher-vars | issue-42-r1 | Pending | — | — | — | get | 3 | `PREFLIGHT REFUSED: pod homelab/agent-homelab-issue-42-r1 is Pending — this (task, round) is already riding` | stays |
+| a holder of unknown phase refuses | launcher-vars | issue-42-r1 | Unknown | — | — | — | get | 3 | `PREFLIGHT REFUSED: pod homelab/agent-homelab-issue-42-r1 is Unknown — this (task, round) is already riding` | stays |
+| a lost race refuses and keeps the bundle | launcher-vars | issue-42-r1 | none | — | fails: `pods "agent-homelab-issue-42-r1" already exists` | Pending | get, create, get | 3 | `PREFLIGHT REFUSED (atomic): pod homelab/agent-homelab-issue-42-r1 was not created — pods "agent-homelab-issue-42-r1" already exists` | stays |
+| a create that made no pod refuses, and gives the bundle up ⚖ | launcher-vars | issue-42-r1 | none | — | fails: `error validating data` | none | get, create, get | 3 | `PREFLIGHT REFUSED (atomic): pod homelab/agent-homelab-issue-42-r1 was not created — error validating data` | removed |
+| an unreadable pod after a failed create keeps the bundle ⚖ | launcher-vars | issue-42-r1 | none | — | fails: `connection refused` | fails | get, create, get | 3 | `PREFLIGHT REFUSED (atomic): pod homelab/agent-homelab-issue-42-r1 was not created — connection refused` | stays |
+| a first read that fails does not stop the create ⚖ | launcher-vars | issue-42-r1 | fails | — | ok | — | get, create | 0 | none | — |
+| a reap that fails does not stop the create ⚖ | launcher-vars | issue-42-r1 | Succeeded | fails | fails: `pods "agent-homelab-issue-42-r1" already exists` | Succeeded | get, delete, create, get | 3 | `PREFLIGHT REFUSED (atomic): pod homelab/agent-homelab-issue-42-r1 was not created — pods "agent-homelab-issue-42-r1" already exists` | stays |
+| a ride named by the clock starts at the create | launcher-vars | 120000 | — | — | ok | — | create | 0 | none | — |
+| a failed create of a ride named by the clock is read after | launcher-vars | 120000 | — | — | fails: `error validating data` | none | create, get | 3 | `PREFLIGHT REFUSED (atomic): pod homelab/agent-homelab-120000 was not created — error validating data` | removed |
+
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "LAUNCH-POD-IDENTITY.md"
+
+</details>
 
 ## Env
 
 ### LAUNCH-POD-ENV-PULL
 
-A gateway ride's pod carries **no LLM credential, literal or by reference**: its LLM env slot is
-`AGENT_GATEWAY_PULL_URL` (the dispatch's `pull_url`) and `AGENT_GATEWAY_ENV_KEYS` (the dispatch's
-`env_keys`, comma-joined); a projected ServiceAccount token with audience `agent-gateway` and the
-shortest expiry the API allows (600 s) is mounted read-only at `/var/run/secrets/agent-gateway`;
-and the helper's pull prelude runs first in the pod command, ahead of the harness and outside its
-log tee (`agents/agent-session.sh` `REPLAY:gateway-env-pull`, :3029–3042;
-`agents/gateway-admit.sh` `_GW_PULL_PRELUDE_TEXT`). The prelude reads the token, `POST`s the pull
-URL (30 s, three retries), exports exactly the listed keys from the answer's `env`, drops its
-locals, and exits **97** before the harness starts if the pull fails or the answer lacks a key — at
-most once, because the pod never restarts. Off the gateway, the slot is the old
-`GOOSE_PROVIDER=openrouter` + `GOOSE_MODEL`.
+A ride's pod carries **no LLM credential, literal or by reference**. The whole of its LLM env is two plain values: `AGENT_GATEWAY_PULL_URL`, the dispatch's `pull_url`, and `AGENT_GATEWAY_ENV_KEYS`, the dispatch's `env_keys` joined by commas in the order given. The pod proves who it is with a projected ServiceAccount token: volume `gateway-token`, audience `agent-gateway`, `expirationSeconds` 600 (the shortest the API allows), file `token`, mounted read-only at `/var/run/secrets/agent-gateway`.
 
-**World:** `launcher-vars`.
+The pull runs first in the pod's command, before the harness and outside its log. It is the admission's `GW_PULL_PRELUDE` ([LAUNCH-ADMIT-HELPER](admission.md#launch-admit-helper)), used as it is: it reads the token, sends `POST <pull_url>` (30 s, three retries), and exports the listed keys from the answer's `env`. A pull that fails, an answer that lacks a listed key, and a listed key whose value is not a string each end the pod with exit **97** before the harness starts. A key of the answer that is not listed is not exported. The gateway serves a session's env once ([GW-SESSIONS-PULL](../../../gateway/specs/endpoints/sessions.md#gw-sessions-pull)), and the pod never restarts, so it never asks twice.
+
+**World:** `launcher-vars` — the row's cells are its whole condition.
 
 #### The LLM env slot
 
-Legend: `gw` = a gateway dispatch (`GW_PULL_URL`, `GW_ENV_KEYS` set); `llm_env?` = the env names
-the slot renders; `token_volume?` = the projected-token volume.
+Legend: `pull_url` = the dispatch's, in which `<gw>` stands for `http://agent-gateway.agent-egress.svc.cluster.local:8080`; `env_keys` = the dispatch's list, in order; `llm_env?` = every variable of the slot with its value; `token?` = the audience, the lifetime in seconds and the read-only mount path of the projected token.
 
-| description | world | gw | llm_env? | token_volume? | label? |
+| description | world | pull_url | env_keys | llm_env? | token? |
 |---|---|---|---|---|---|
-| off | launcher-vars | no | `GOOSE_PROVIDER`, `GOOSE_MODEL` | none | none |
-| on | launcher-vars | yes, keys `OPENCODE_CONFIG_CONTENT` | `AGENT_GATEWAY_PULL_URL`, `AGENT_GATEWAY_ENV_KEYS` | audience `agent-gateway`, 600 s, `/var/run/secrets/agent-gateway` | `homelab.teststuff.net/gateway-session` |
+| three keys, in the dispatch's order | launcher-vars | `<gw>/sessions/0123abcd/env` | `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL` | `AGENT_GATEWAY_PULL_URL=<gw>/sessions/0123abcd/env`, `AGENT_GATEWAY_ENV_KEYS=ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL` | `agent-gateway`, 600, `/var/run/secrets/agent-gateway` |
+| one key | launcher-vars | `<gw>/sessions/s-2/env` | `OPENCODE_CONFIG_CONTENT` | `AGENT_GATEWAY_PULL_URL=<gw>/sessions/s-2/env`, `AGENT_GATEWAY_ENV_KEYS=OPENCODE_CONFIG_CONTENT` | `agent-gateway`, 600, `/var/run/secrets/agent-gateway` |
+
+#### What the pull does before the harness
+
+Legend: every row's `AGENT_GATEWAY_ENV_KEYS` is `A,B`. `answer` = what the pull gets: the JSON body of a 200, or `fails` (no usable answer after the retries). `exported?` = the variables of `A`, `B` and `C` the harness sees, with their values (`—` = the harness does not start). `exit?` = the exit code the pull ends the pod with (`—` = it does not end it, and the harness starts).
+
+| description | world | answer | exported? | exit? |
+|---|---|---|---|---|
+| a whole answer starts the harness | launcher-vars | `{"env": {"A": "x", "B": "y"}}` | `A=x`, `B=y` | — |
+| a key nobody listed is not exported | launcher-vars | `{"env": {"A": "x", "B": "y", "C": "z"}}` | `A=x`, `B=y` | — |
+| a pull that fails | launcher-vars | fails | — | 97 |
+| an answer that lacks a listed key | launcher-vars | `{"env": {"A": "x"}}` | — | 97 |
+| a listed key whose value is not a string | launcher-vars | `{"env": {"A": "x", "B": 42}}` | — | 97 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -101,31 +130,24 @@ the slot renders; `token_volume?` = the projected-token volume.
 
 ### LAUNCH-POD-CRED
 
-What the pod holds for git and for the model, by ride shape (`REPLAY:cred-inject`, :2244–2287).
-A gateway ride holds no OpenRouter key or reference; git tokens are fetched per operation from the
-proxy's broker (`GIT_CRED_BROKER_URL=<proxy>/git-token?ns=<ns>`, FU-089). A claude ride on the old
-path holds no OpenRouter key (the subscription is its only model credential) and the same broker
-URL. A goose or opencode ride on the old path holds `OPENROUTER_API_KEY=ref:<ns>/<secret>` — a
-reference the proxy resolves, never the key — and opencode is pointed at the proxy. Injection is
-unconditional while a proxy is configured: `AGENT_CRED_INJECT=0` is ignored (FU-251). The one path
-that renders a real key (a `secretKeyRef`) is no proxy at all — the break-glass.
+What a ride's pod holds beside the pulled env. For the model: nothing. It has no `OPENROUTER_API_KEY`, neither a key nor a reference to one, and no `OPENROUTER_HOST`. For git it holds an address, never a token: `GIT_CRED_BROKER_URL` is `<broker>/git-token?ns=<namespace>`, where the namespace is the bind's, and the pod asks there once per git operation with its own ServiceAccount token ([GW-GIT-BROKER](../../../gateway/specs/endpoints/git-broker.md#gw-git-broker)). `<broker>` is `AGENT_GIT_BROKER`, or `http://git-broker.agent-egress.svc.cluster.local:8080` when that is not set or is empty ⚖ (not taken: an empty value that selects the old proxy — that is how the old launcher's knob reads until the proxy is retired).
 
-⚑ gap (FU-269): the git broker is still the old proxy's `/git-token`, so a gateway ride depends on
-the old proxy for git; the redrawn contract has the gateway (or its git broker) answer it.
+⚖ The launcher gives the broker's address and does not ask first whether the broker answers. Not taken: a health check with the old proxy's address as the fallback. The old launcher has that check from #5040 on, while the broker has served nobody yet; it ends with the old proxy (#4822).
 
-**World:** `launcher-vars` with `PROXY_URL` set unless the row says otherwise.
+**World:** `launcher-vars` — the row's cells are its whole condition.
 
-#### Credentials by ride shape
+#### What the pod holds for git and for the model
 
-Legend: `shape` = harness and path; `or_key?` = the `OPENROUTER_API_KEY` rendering; `git_broker?` =
-`GIT_CRED_BROKER_URL`; `oc_inject?` = opencode pointed at the proxy.
+Legend: `harness` = the dispatch's; `namespace` = the bind's; `AGENT_GIT_BROKER` = the knob (`—` = not set, `''` = set and empty); `openrouter?` = the names among `OPENROUTER_API_KEY` and `OPENROUTER_HOST` that the pod's env has (`none` = neither); `git_broker?` = `GIT_CRED_BROKER_URL`.
 
-| description | world | shape | or_key? | git_broker? | oc_inject? |
-|---|---|---|---|---|---|
-| cred-inject-unconditional/gateway | stack-platform | any harness, gateway ride | none | set | unset |
-| cred-inject-unconditional/claude-opt-out-ignored | launcher-vars | claude, old path, `AGENT_CRED_INJECT=0` | none | set | unset |
-| cred-inject-unconditional/opt-out-ignored ⚖ | launcher-vars | goose, old path, `AGENT_CRED_INJECT=0` | `ref:oracle-fleet/oracle-fleet-openrouter` | set | unset |
-| cred-inject-unconditional/no-proxy-breakglass ⚖ | launcher-vars | goose, no proxy | real (`secretKeyRef`) | unset | unset |
+| description | world | harness | namespace | AGENT_GIT_BROKER | openrouter? | git_broker? |
+|---|---|---|---|---|---|---|
+| cred-inject-unconditional/gateway | launcher-vars | opencode | `homelab` | — | none | `http://git-broker.agent-egress.svc.cluster.local:8080/git-token?ns=homelab` |
+| a claude ride holds the same | launcher-vars | claude | `agent-runtime` | — | none | `http://git-broker.agent-egress.svc.cluster.local:8080/git-token?ns=agent-runtime` |
+| a goose ride holds no OpenRouter key either | launcher-vars | goose | `homelab` | — | none | `http://git-broker.agent-egress.svc.cluster.local:8080/git-token?ns=homelab` |
+| a codex ride holds the same | launcher-vars | codex | `homelab` | — | none | `http://git-broker.agent-egress.svc.cluster.local:8080/git-token?ns=homelab` |
+| another broker address | launcher-vars | opencode | `homelab` | `http://broker.example.test:9000` | none | `http://broker.example.test:9000/git-token?ns=homelab` |
+| an empty address is not set ⚖ | launcher-vars | opencode | `homelab` | `''` | none | `http://git-broker.agent-egress.svc.cluster.local:8080/git-token?ns=homelab` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -137,53 +159,70 @@ Legend: `shape` = harness and path; `or_key?` = the `OPENROUTER_API_KEY` renderi
 
 ### LAUNCH-POD-HARNESS-CMD
 
-The launcher builds the pod command from the recipe — never a caller-assembled `--run` for a recipe
-ride (`REPLAY:harness-run-cmd`, :1530–1621). Every arm first writes the carded recipe (base64,
-[LAUNCH-DISPATCH-RECIPE](dispatch.md#launch-dispatch-recipe)) to `/tmp/fix-recipe.yaml`, after the
-context-repo clones and the bundle prelude. **claude**: `claude -p --model <m>` with the recipe as an
-appended system prompt, `--max-turns ${CLAUDE_MAX_TURNS:-200}`, an MCP config when the claim
-declares one, and `CLAUDE_CODE_MAX_CONTEXT_TOKENS` set from the dispatch's `context_tokens` on a
-gateway ride (absent = the harness default, never a guess). **goose**: `goose run --recipe … --params
-issue=<N>` with `GOOSE_MAX_TOKENS=16384` and the MCP flag. **opencode**: `opencode run -m <m>` with
-stdin closed (`</dev/null` — opencode ≥2 waits for EOF on a piped stdin). **codex**: the image's
-`agent-codex` seam with `CODEX_MCP_URL` when MCP is declared. On a gateway ride `<m>` is
-`GW_WIRE_MODEL` (claude) or `gateway/<GW_WIRE_MODEL>` (opencode).
+The launcher builds the command of a recipe ride from the dispatch and the carded recipe. The harness is the dispatch's, whatever the claim says about egress ⚖: the pulled env is that harness's, so another one would start without a provider. Not taken: a line that says so on an enforced-egress ride. `--harness` reaches the gateway with the request ([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher)), and an answer for another harness is refused there ([LAUNCH-ADMIT-BOUND](admission.md#launch-admit-bound)). So here the two never differ, and the command is built without reading the flag or the claim's egress.
 
-The harness is the gateway's on a gateway ride. On the old path an enforced-egress ride whose
-harness is the baked default (opencode) runs goose instead — opencode's SDK-init fetches wedge
-under enforcement (homelab#990); an explicit `--harness` wins, and on a gateway ride the flip is
-announced and NOT applied, because the pulled env is opencode's (`REPLAY:harness-enforce-default`,
-:923–941).
+The pod's command is one `bash -c` string, in this order. The pull of [LAUNCH-POD-ENV-PULL](#launch-pod-env-pull). `set +e`. A group in braces whose output, both streams, goes through `tee /tmp/run.log`. Then `HARNESS_EXIT=${PIPESTATUS[0]} PATH=/opt/agent/.devbox/nix/profile/default/bin:$PATH agent-finalize /tmp/run.log`, so that agent-runtime's finalize runs, and knows the harness's exit code, however the harness ended. The group holds, in order: the install of `pr-open`; the text the caller hands in, as it is (the bundle's argv fallback, the clones of the context repos), which ends with its own command separator when it is not empty ⚖ (as the pull does; not taken: adding one, which turns a text that has it into a syntax error); the harness's config file, where it has one; the recipe; the harness.
 
-**World:** `launcher-vars` (`RECIPE_B64='UkVDSVBF'`, the recipe text `RECIPE`).
+A file is written into the pod with `printf '%s' '<its bytes in base64, on one line>' | base64 -d > <path>`. `pr-open` is `agents/pr-open.sh`, written to `/work/bin/pr-open` and made executable, with `/work/bin` put first on `PATH` and the ride's base exported as `PR_OPEN_BASE`. A checkout without that file, or with an empty one, refuses before any pod: exit 3, with the line `PREFLIGHT REFUSED: agents/pr-open.sh is missing or empty — a ride that opens a pull request needs it`. The recipe is written to `/tmp/fix-recipe.yaml` ([LAUNCH-DISPATCH-RECIPE](dispatch.md#launch-dispatch-recipe)). ⚖ A value that comes from outside the launcher — the MCP address, the base, the dispatched model, the text of a prompt — is written as one single-quoted shell word, a `'` in it as `'\''`. Not taken: quoting only what needs it, which leaves the reader to work out whether a value did.
+
+**claude** runs `claude -p --model "$ANTHROPIC_MODEL"`, then `--mcp-config /tmp/mcp-config.json` when the stack declares an MCP address, then `--dangerously-skip-permissions --max-turns <n> --append-system-prompt-file /tmp/fix-recipe.yaml` and its prompt. ⚖ The model is the variable the pod pulled, expanded in the pod, so the command names no model and the session runs the exact id the gateway scored. The old launcher makes the same change in #5045. Not taken: the dispatch's `GW_WIRE_MODEL`, a name of the model's family; and no `--model` at all, which leaves the CLI on its own default when the variable is missing. `<n>` is `CLAUDE_MAX_TURNS`, or 200 when that is not a whole number of 1 or more written with the digits `0` to `9` only ⚖ (not taken: passing it on, which fails inside a pod that already holds a session). `CLAUDE_CODE_MAX_CONTEXT_TOKENS=<c>` stands before `claude` when the dispatch declares `context_tokens`; without it the harness keeps its own window, never a guess.
+
+**goose** runs `GOOSE_MAX_TOKENS=16384 goose run --recipe /tmp/fix-recipe.yaml --params issue=<N>`, then `--with-streamable-http-extension <the MCP address>` when there is one. Its model is in the pulled env.
+
+**opencode** runs `OPENCODE_CONFIG=/tmp/opencode-session.json opencode run -m <model>` and its prompt, with standard input closed (`</dev/null`: it reads an open one as more prompt and waits for its end). `<model>` is `gateway/` and the dispatch's `GW_WIRE_MODEL`, the provider and the id the pulled env holds ([GW-SESSIONS-ENV](../../../gateway/specs/endpoints/sessions.md#gw-sessions-env)). The config file grants every permission, because nobody is there to be asked. ⚖ The variable stands in the command, beside the file it names. Not taken: a line of the pod's env, which names a file that another part of the pod has to write.
+
+**codex** runs the image's `agent-codex -c allow_login_shell=false --dangerously-bypass-approvals-and-sandbox` and its prompt, with standard input closed; `CODEX_MCP_URL=<the MCP address>` stands before it when there is one. A login shell would put `PATH` back and lose `pr-open`. Its model is in the pulled env.
+
+The prompts are fixed, `<N>` being the ride's issue number ⚖ (the words today's rides get; not taken: new wording, which would change what a worker is told in the same step that changes who launches it):
+
+- claude: `The appended system prompt is this repo's recipe (goose format) with the platform environment card at the top — TRUST the card over any assumption. Follow the recipe exactly; your task is its prompt with issue=<N>. End your final message with the JSON object its response schema describes (single line, all required keys).`
+- opencode and codex: `Read /tmp/fix-recipe.yaml (goose-format recipe) and follow its instructions exactly. Issue: <N>.`
+
+The config files are JSON on one line, without spaces, with the keys in the order shown; `stack-mcp` is the server's name in each. The claim's list of MCP tools is the card's, and decides nothing here.
+
+**World:** `launcher-vars` — the row's cells are its whole condition.
 
 #### The command per harness
 
-Legend: `harness` / `model` = what the ride runs; `ctx` = the declared context window;
-`command_head?` = the command after the recipe write (truncated at the prompt).
+Legend: every row is a ride of issue 19 on base `master`, and the caller hands in no text. `harness` and `wire_model` = the dispatch's harness and `GW_WIRE_MODEL`; `ctx` = its `context_tokens` (`—` = not declared); `mcp` = the address the stack declares (`—` = none); `turns` = `CLAUDE_MAX_TURNS` (`—` = not set). `config_file?` = the config file written before the recipe, and its content (`none` = no such file). `command?` = the harness's command, whole, after the recipe is written; in it `<P>` stands for that harness's prompt as one single-quoted word.
 
-| description | world | harness | model | ctx | command_head? |
+| description | world | harness | wire_model | ctx | mcp | turns | config_file? | command? |
+|---|---|---|---|---|---|---|---|---|
+| harness-run-cmd/claude ⚖ | launcher-vars | claude | `haiku` | — | — | — | none | `claude -p --model "$ANTHROPIC_MODEL" --dangerously-skip-permissions --max-turns 200 --append-system-prompt-file /tmp/fix-recipe.yaml <P>` |
+| harness-run-cmd/claude-gateway | launcher-vars | claude | `deepseek-v4-flash` | 1000000 | — | — | none | `CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000 claude -p --model "$ANTHROPIC_MODEL" --dangerously-skip-permissions --max-turns 200 --append-system-prompt-file /tmp/fix-recipe.yaml <P>` |
+| harness-run-cmd/claude-mcp | launcher-vars | claude | `haiku` | — | `https://mcp.oracle.teststuff.net/mcp` | — | `/tmp/mcp-config.json`: `{"mcpServers":{"stack-mcp":{"type":"http","url":"https://mcp.oracle.teststuff.net/mcp"}}}` | `claude -p --model "$ANTHROPIC_MODEL" --mcp-config /tmp/mcp-config.json --dangerously-skip-permissions --max-turns 200 --append-system-prompt-file /tmp/fix-recipe.yaml <P>` |
+| a turn limit is passed on | launcher-vars | claude | `haiku` | — | — | `40` | none | `claude -p --model "$ANTHROPIC_MODEL" --dangerously-skip-permissions --max-turns 40 --append-system-prompt-file /tmp/fix-recipe.yaml <P>` |
+| a turn limit that is no number is not set ⚖ | launcher-vars | claude | `haiku` | — | — | `many` | none | `claude -p --model "$ANTHROPIC_MODEL" --dangerously-skip-permissions --max-turns 200 --append-system-prompt-file /tmp/fix-recipe.yaml <P>` |
+| harness-run-cmd/goose | launcher-vars | goose | `deepseek/deepseek-v4-flash` | — | — | — | none | `GOOSE_MAX_TOKENS=16384 goose run --recipe /tmp/fix-recipe.yaml --params issue=19` |
+| harness-run-cmd/goose-mcp | launcher-vars | goose | `deepseek/deepseek-v4-flash` | — | `https://mcp.oracle.teststuff.net/mcp` | — | none | `GOOSE_MAX_TOKENS=16384 goose run --recipe /tmp/fix-recipe.yaml --params issue=19 --with-streamable-http-extension 'https://mcp.oracle.teststuff.net/mcp'` |
+| a quote in the MCP address stays inside its word ⚖ | launcher-vars | goose | `deepseek/deepseek-v4-flash` | — | `https://mcp.example.test/a'b` | — | none | `GOOSE_MAX_TOKENS=16384 goose run --recipe /tmp/fix-recipe.yaml --params issue=19 --with-streamable-http-extension 'https://mcp.example.test/a'\''b'` |
+| harness-run-cmd/opencode ⚖ | launcher-vars | opencode | `deepseek-v4.1-flash` | 1000000 | — | — | `/tmp/opencode-session.json`: `{"$schema":"https://opencode.ai/config.json","permission":{"*":"allow"}}` | `OPENCODE_CONFIG=/tmp/opencode-session.json opencode run -m 'gateway/deepseek-v4.1-flash' <P> </dev/null` |
+| opencode with an MCP address | launcher-vars | opencode | `deepseek-v4.1-flash` | 1000000 | `https://mcp.oracle.teststuff.net/mcp` | — | `/tmp/opencode-session.json`: `{"$schema":"https://opencode.ai/config.json","permission":{"*":"allow"},"mcp":{"stack-mcp":{"type":"remote","url":"https://mcp.oracle.teststuff.net/mcp"}}}` | `OPENCODE_CONFIG=/tmp/opencode-session.json opencode run -m 'gateway/deepseek-v4.1-flash' <P> </dev/null` |
+| codex | launcher-vars | codex | `gpt-6-astra` | — | — | — | none | `agent-codex -c allow_login_shell=false --dangerously-bypass-approvals-and-sandbox <P> </dev/null` |
+| harness-run-cmd/codex-mcp | launcher-vars | codex | `gpt-6-astra` | — | `https://mcp.oracle.teststuff.net/mcp` | — | none | `CODEX_MCP_URL='https://mcp.oracle.teststuff.net/mcp' agent-codex -c allow_login_shell=false --dangerously-bypass-approvals-and-sandbox <P> </dev/null` |
+
+#### The order of the pod's command
+
+Legend: every row is a ride of issue 19. `base` = the ride's base; `mcp` as above; `caller_text` = the text the caller hands in (`—` = none); `pr_open` = `agents/pr-open.sh` in the checkout: `there`, `absent` or `empty`. `order?` = the parts of the command in their order, `{` and `}` being the group whose output goes to the log (`—` = no command is built): `pull` = `GW_PULL_PRELUDE`; `pr-open` = the install; `caller` = the caller's text; `config`, `recipe` = the two file writes; `harness`; `finalize`. `PR_OPEN_BASE?` = the value the command exports (`—` = no command). `rc?` = 0 when the launch goes on, else the exit code. `line?` = the line answered (`none` = no line).
+
+| description | world | harness | base | mcp | caller_text | pr_open | order? | PR_OPEN_BASE? | rc? | line? |
+|---|---|---|---|---|---|---|---|---|---|---|
+| the pull is first and outside the log | launcher-vars | claude | `master` | — | — | there | pull, `set +e`, {, pr-open, recipe, harness, }, finalize | `master` | 0 | none |
+| the caller's text and a config file come before the recipe ⚖ | launcher-vars | claude | `goal/7-x` | `https://mcp.oracle.teststuff.net/mcp` | `mkdir -p /work/context; ` | there | pull, `set +e`, {, pr-open, caller, config, recipe, harness, }, finalize | `goal/7-x` | 0 | none |
+| no pr-open refuses | launcher-vars | claude | `master` | — | — | absent | — | — | 3 | `PREFLIGHT REFUSED: agents/pr-open.sh is missing or empty — a ride that opens a pull request needs it` |
+| an empty pr-open refuses | launcher-vars | claude | `master` | — | — | empty | — | — | 3 | `PREFLIGHT REFUSED: agents/pr-open.sh is missing or empty — a ride that opens a pull request needs it` |
+
+#### Which harness runs
+
+Legend: `dispatch` = the harness of the gateway's answer; `egress` = the claim's `fixer.egress.enforce` (`enforced` or `monitor`); `explicit` = the value of `--harness` (`—` = not passed); `harness?` = the harness whose command is in the pod's command, read from that command.
+
+| description | world | dispatch | egress | explicit | harness? |
 |---|---|---|---|---|---|
-| harness-run-cmd/claude | launcher-vars | claude | haiku | — | `claude -p --model haiku --dangerously-skip-permissions --max-turns 200 --append-system-prompt-file /tmp/fix-recipe.yaml …` |
-| harness-run-cmd/claude-gateway | stack-platform | claude | `deepseek-v4-flash` (wire) | 1000000 | `CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000 claude -p --model deepseek-v4-flash …` |
-| harness-run-cmd/go | launcher-vars | claude | `opencode-go/deepseek-v4-flash` | 1000000 (old path literal) | `CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000 claude -p --model opencode-go/deepseek-v4-flash …` |
-| harness-run-cmd/claude-mcp | launcher-vars | claude | haiku | — | the MCP config written to `/tmp/mcp-config.json`, then `claude … --mcp-config /tmp/mcp-config.json …` |
-| harness-run-cmd/goose | launcher-vars | goose | — | — | `GOOSE_MAX_TOKENS=16384 goose run --recipe /tmp/fix-recipe.yaml --params issue=<N>` |
-| harness-run-cmd/goose-mcp | launcher-vars | goose | — | — | the goose arm with the MCP extension flag |
-| harness-run-cmd/opencode | launcher-vars | opencode | `openrouter/deepseek/deepseek-v4-flash` | — | `opencode run -m openrouter/deepseek/deepseek-v4-flash '…Issue: 19.' </dev/null` |
-| harness-run-cmd/codex-mcp | launcher-vars | codex | — | — | `CODEX_MCP_URL=… agent-codex --dangerously-bypass-approvals-and-sandbox '…'` |
-
-#### The enforced-egress default
-
-Legend: `egress` = the claim's `fixer.egress.enforce`; `explicit` = `--harness` passed; `harness?`
-= what runs.
-
-| description | world | egress | explicit | gw | harness? |
-|---|---|---|---|---|---|
-| harness-enforce-default/flip | launcher-vars | enforced | no | no | goose |
-| harness-enforce-default/explicit-wins | launcher-vars | enforced | `opencode` | no | opencode |
-| harness-enforce-default/monitor-untouched | launcher-vars | monitor | no | no | opencode |
-| harness-enforce-default/gateway ⚖ | stack-platform | enforced | no | yes (opencode) | opencode (announced, not flipped) |
+| harness-enforce-default/gateway ⚖ | launcher-vars | opencode | enforced | — | opencode |
+| a `--harness` the gateway has answered changes nothing | launcher-vars | opencode | enforced | `opencode` | opencode |
+| harness-enforce-default/monitor-untouched | launcher-vars | opencode | monitor | — | opencode |
+| a dispatched goose is goose | launcher-vars | goose | enforced | — | goose |
+| a dispatched claude is claude | launcher-vars | claude | monitor | — | claude |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

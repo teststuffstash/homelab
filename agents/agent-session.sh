@@ -2439,6 +2439,26 @@ OR_KEY_ENV="        - name: OPENROUTER_API_KEY
           valueFrom:
             secretKeyRef: { name: ${SECRET}, key: OPENROUTER_API_KEY }"
 CRED_BROKER_ENV=""; OC_INJECT=""
+# #5040: a ride holds ONE git-token URL (agent-runtime's entrypoint retries it and has no second),
+# so the launcher picks the address at dispatch: the git broker when its /healthz answers 200,
+# else the old proxy's /git-token (the fallback until #4822 retires it). `AGENT_GIT_BROKER=""`
+# skips the probe. A ride the healthy broker refuses (its Secret missing from Role
+# git-broker-tokens) does NOT fall back — see the agentstack onboarding table.
+GIT_BROKER="${AGENT_GIT_BROKER-http://git-broker.agent-egress.svc.cluster.local:8080}"
+GIT_TOKEN_URL="${PROXY_URL}/git-token?ns=${NS}"
+if [ -n "$PROXY_URL" ]; then
+  if [ -z "$GIT_BROKER" ]; then
+    GIT_ADDR_NOTE="old proxy (AGENT_GIT_BROKER empty)"
+  else
+    _hz_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${GIT_BROKER}/healthz" 2>/dev/null)" || _hz_code="no answer"
+    if [ "$_hz_code" = "200" ]; then
+      GIT_TOKEN_URL="${GIT_BROKER}/git-token?ns=${NS}"; GIT_ADDR_NOTE="git broker (/healthz 200)"
+    else
+      GIT_ADDR_NOTE="old proxy (git broker /healthz: ${_hz_code:-no answer})"
+    fi
+  fi
+  echo "→ cred-inject git address: ${GIT_ADDR_NOTE}"
+fi
 if [ "$HARNESS" = "claude" ]; then
   OR_KEY_ENV=""   # subscription tier: no OpenRouter key at all — the pod's only cred is the claude ref
 fi
@@ -2450,7 +2470,7 @@ if [ -n "${GW_SESSIONS:-}" ]; then
   if [ -n "$PROXY_URL" ]; then
     echo "→ cred-inject (gateway sessions): no OpenRouter key/ref; git tokens fetched per-op from the proxy (FU-089)"
     CRED_BROKER_ENV="        - name: GIT_CRED_BROKER_URL
-          value: \"${PROXY_URL}/git-token?ns=${NS}\""
+          value: \"${GIT_TOKEN_URL}\""
   fi
 fi
 if [ -z "${GW_SESSIONS:-}" ] && [ -n "$PROXY_URL" ] && [ "$HARNESS" = "claude" ]; then
@@ -2459,7 +2479,7 @@ if [ -z "${GW_SESSIONS:-}" ] && [ -n "$PROXY_URL" ] && [ "$HARNESS" = "claude" ]
   # clone died tokenless — the goose/opencode-only gate was the gap).
   echo "→ cred-inject (claude): git tokens fetched per-op from the proxy (FU-089)"
   CRED_BROKER_ENV="        - name: GIT_CRED_BROKER_URL
-          value: \"${PROXY_URL}/git-token?ns=${NS}\""
+          value: \"${GIT_TOKEN_URL}\""
 fi
 if [ -z "${GW_SESSIONS:-}" ] && [ -n "$PROXY_URL" ] && { [ "$HARNESS" = "goose" ] || [ "$HARNESS" = "opencode" ]; }; then
   echo "→ cred-inject: pod holds ref:${NS}/${SECRET}; git tokens fetched per-op from the proxy (ADR-087)"
@@ -2468,7 +2488,7 @@ if [ -z "${GW_SESSIONS:-}" ] && [ -n "$PROXY_URL" ] && { [ "$HARNESS" = "goose" 
   # leg B: the entrypoint's credential helper + gh wrapper fetch the live token per operation from
   # the proxy's /git-token endpoint — the env/mount below stay as fallback until FU-020 removes them.
   CRED_BROKER_ENV="        - name: GIT_CRED_BROKER_URL
-          value: \"${PROXY_URL}/git-token?ns=${NS}\""
+          value: \"${GIT_TOKEN_URL}\""
   if [ "$HARNESS" = "opencode" ]; then
     OC_INJECT=1
     # agent-finalize's or_usage() reads the key's usage via OPENROUTER_HOST — under injection the

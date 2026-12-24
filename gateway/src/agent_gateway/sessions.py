@@ -59,6 +59,7 @@ from .pull import (
 from .ridecache import FLUSH_S, RideCache
 from .store import UNMINTED_PREFIX, Session, Store, iso
 from .tiers import clean_rate, cost_per_clean_ride, same_model
+from .versions import active_holds, dispatch_version
 
 log = logging.getLogger("gateway.sessions")
 
@@ -873,12 +874,23 @@ class SessionService:
                 cells.add((st["rail"], st["model"], st["provider"] or ""))
         return models, cells, harnesses
 
+    def version_for(self, rail: str, model: str) -> str | None:
+        """GW-MODEL-VERSION: the exact id of the family's newest version, on the anthropic rail; None = none known (the bare alias)."""
+        if rail != "anthropic" or self.tier_derivation is None:
+            return None
+        vs = self.tier_derivation.versions(model)
+        if not vs:
+            return None
+        return dispatch_version(vs, active_holds(self.store, self.clock(), self.policy.session_ttl_s))  # GW-MODEL-REFUSAL
+
     def _dispatch(self, adm: Admission, rail: str, model: str, now: float, choice: dict | None = None,
                   on_dispatch: Callable[[], None] | None = None) -> JSONResponse:
         """Take the slot and answer `dispatch`, or `defer rail-capacity` when the capped insert finds the rail full;
         `on_dispatch` runs only after the slot is taken (a caller's dispatch count and log never precede it)."""
         sid = uuid.uuid4().hex
-        common = dict(id=sid, stack=adm.stack.name, role=adm.role.name, task=adm.task, round=adm.round, attempt=adm.attempt, rail=rail,
+        version = self.version_for(rail, model)
+        wire = version or wire_model(rail, model)
+        common = dict(version=version, id=sid, stack=adm.stack.name, role=adm.role.name, task=adm.task, round=adm.round, attempt=adm.attempt, rail=rail,
                       harness=adm.harness, model=model, created_at=now, expires_at=now + self.policy.session_ttl_s,
                       caller=adm.caller, canary_provider=adm.canary[1] if adm.canary else None)
         who = adm.caller or "(unauthenticated)"
@@ -898,16 +910,16 @@ class SessionService:
             if on_dispatch is not None:
                 on_dispatch()
             self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
-            log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s bind=%s/%s pod=%s caller=%s",
+            log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s%s bind=%s/%s pod=%s caller=%s",
                      sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
-                     adm.bind.namespace, adm.bind.serviceaccount, adm.bind.pod or "(any)", who)
+                     f" version={version}" if version else "", adm.bind.namespace, adm.bind.serviceaccount, adm.bind.pod or "(any)", who)
             return JSONResponse({
                 "decision": "dispatch",
                 "session": {"id": row.id, "expires_at": iso(row.expires_at)},
                 "rail": rail,
                 "harness": adm.harness,
                 "model": model,
-                "env_keys": list(assemble_env(self.self_url, adm.harness, "", wire_model(rail, model))),
+                "env_keys": list(assemble_env(self.self_url, adm.harness, "", wire)),
                 "pull_url": f"{self.self_url}/sessions/{row.id}/env",
                 "context_tokens": self._context_tokens(rail, model),
                 "rail_choice": choice,
@@ -921,15 +933,16 @@ class SessionService:
         if adm.caller_pod and adm.caller:  # an unbound session lives in its caller's pod (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, adm.caller.split(":")[2], adm.caller_pod, adm.caller_pod_uid)
         self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
-        log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s caller=%s",
-                 sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model, who)
+        log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s%s caller=%s",
+                 sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
+                 f" version={version}" if version else "", who)
         return JSONResponse({
             "decision": "dispatch",
             "session": {"id": row.id, "token": token, "expires_at": iso(row.expires_at)},
             "rail": rail,
             "harness": adm.harness,
             "model": model,
-            "env": assemble_env(self.self_url, adm.harness, token, wire_model(rail, model)),
+            "env": assemble_env(self.self_url, adm.harness, token, wire),
             "context_tokens": self._context_tokens(rail, model),
             "rail_choice": choice,
         })
@@ -992,7 +1005,7 @@ class SessionService:
         pulled = review.extra.get(POD_NAME_EXTRA) or ()
         if pulled:  # a bound session lives in the pod that pulled its env (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, row.bind_namespace, pulled[0], (review.extra.get(POD_UID_EXTRA) or (None,))[0])
-        env = assemble_env(self.self_url, row.harness, token, wire_model(row.rail, row.model))
+        env = assemble_env(self.self_url, row.harness, token, row.version or wire_model(row.rail, row.model))
         log.info("session: env pulled id=%s by %s pod=%s keys=%s", row.id, review.username,
                  ",".join(review.extra.get(POD_NAME_EXTRA, ())) or "?", ",".join(env))
         return JSONResponse({"id": row.id, "expires_at": iso(row.expires_at), "env": env})
