@@ -8,7 +8,7 @@ schema: switch-over.schema.json
 *Which implementation runs an action of the retro pipeline, and how is a member that errs or stops noticed?* One entry
 point takes the place of `python3 agents/retro_pipeline.py <action> [args…]` in a caller: it starts the island's member
 or the old script, chosen by one flag, and reports each run, so that switching a member over is a one-line change that
-one line reverts. The flip itself is a later pull request on the caller (#5020).
+one line reverts. Each flip is a pull request on the caller (#5020).
 
 ## Interface — the machine half
 
@@ -37,9 +37,9 @@ flowchart LR
 
 `islands/retro/bin/pipeline.sh <action> [args…]` takes the arguments of `python3 agents/retro_pipeline.py`. The actions are `collect`, `prepare`, `publish`, `reconcile` and `accept`; any other first argument, or none (unverified for none — expected to hold; no row), is a usage error: one stderr line, exit `2`, nothing started and nothing pushed.
 
-The island's member is `python3 -m retro_island.pipeline <action> [args…]`, with `islands/retro/src` of the entry point's own checkout on `PYTHONPATH`; the old script is `python3 agents/retro_pipeline.py <action> [args…]` of the same checkout. Both are found from the entry point's own location, never from the working directory.
+The island's member is `python3 -m retro_island.pipeline <action> [args…]`, with `islands/retro/src` of the entry point's own checkout on `PYTHONPATH`; the old script is `python3 agents/retro_pipeline.py <action> [args…]` of the same checkout. Both are found from the entry point's own location, never from the working directory; nor does the island's member import a module from it (`PYTHONSAFEPATH=1`): the harvest publishes from a checkout of the report's repo.
 
-The island has a member for `reconcile` and `accept`. For these the flag `RETRO_ISLAND_FALLBACK` chooses (unverified for `accept` with the old script — expected to hold; no row): `0` starts the island's member; unset or empty takes the default, the line `RETRO_ISLAND_FALLBACK_DEFAULT=0` of `islands/retro/bin/member.sh`, which selects the island's member; ⚖ any other value starts the old script (the option not taken: only `1` does, and a mistyped value runs the new member for a caller that asked for the old one). ⚖ `collect`, `prepare` and `publish` start the old script whatever the flag says, until the island has their member (the option not taken: a second entry point beside this one; the live template serves `collect` and `reconcile` with one line). An action joins the island's list in the pull request that switches it.
+The island has a member for `publish`, `reconcile` and `accept`. For these the flag `RETRO_ISLAND_FALLBACK` chooses (unverified for `publish` and `accept` with the old script — expected to hold; no row): `0` starts the island's member; unset or empty takes the default, the line `RETRO_ISLAND_FALLBACK_DEFAULT=0` of `islands/retro/bin/member.sh`, which selects the island's member; ⚖ any other value starts the old script (the option not taken: only `1` does, and a mistyped value runs the new member for a caller that asked for the old one). ⚖ `collect` and `prepare` start the old script whatever the flag says, until the island has their member (the option not taken: a second entry point beside this one; the live template serves `collect` and `reconcile` with one line). An action joins the island's list in the pull request that switches it.
 
 Two [members](glossary.md#member) are not actions of the pipeline, and each has a command of its own beside the entry point. `islands/retro/bin/guard-expr.sh` takes the place of `python3 agents/retro_guard_expr.py`: no argument, the answer's body on stdin ([RETRO-GUARD-EXPR](guard.md#retro-guard-expr)). `islands/retro/bin/report-floor.sh <in> <out> <log|report>` takes the place of `bash agents/retro-report-floor.sh` ([RETRO-REPORT-FLOOR](cell.md#retro-report-floor)). The same flag, with the same default line, chooses between the island's member — `python3 -m retro_island.guard_expr`, `python3 -m retro_island.report_floor <in> <out> <log|report>`, with `islands/retro/src` of the command's own checkout on `PYTHONPATH` — and the old script of the same checkout. Both are found from the command's own location; `<in>` and `<out>` are read from the caller's working directory. The arguments, stdin, stdout, stderr and the exit code are the started command's. The two verdict commands need no place in the island's list of actions: each has its member, and the caller's line is the switch.
 
@@ -47,7 +47,7 @@ Two [members](glossary.md#member) are not actions of the pipeline, and each has 
 
 Before the start the entry point prints one stderr line, `retro-island: member=<action> impl=<new|old>`. The started command's stdout and stderr reach the caller unchanged (unverified — expected to hold; the stand-in prints nothing), and the entry point exits with its exit code.
 
-The revert is the variable where a caller can set it, or a one-line pull request that sets the default to `1`: each pod clones master, so it holds from the next start (unverified — no row edits the file).
+The revert is the variable where a caller can set it, or a one-line pull request that sets the default to `1`: each pod clones master, so it holds from the next start (unverified — no row edits the file). One run is the exception: a week fired again while its report pull request in this repo is open publishes from that pull request's checkout, and reads the default line there; that run takes the variable, the template's `fallback=1` (unverified — expected to hold; no row).
 
 ⚖ **World:** none — every input is a cell of the row; in the first table the started command is a stand-in `python3` that records its arguments and exits with the code the row gives (the option not taken: the real commands in every row; what they decide is their own pages').  The second table and the fourth run the real commands; in the third the stand-in is a `python3` and a `bash`, each first on `PATH` and each recording its arguments.
 
@@ -62,6 +62,7 @@ The revert is the variable where a caller can set it, or a one-line pull request
 | ⚖ any other value is the old script | — | `reconcile` | `yes` | 0 | `python3 agents/retro_pipeline.py reconcile` | `retro-island: member=reconcile impl=old` | 0 |
 | a failed run keeps its exit code | — | `reconcile` | unset | 1 | `python3 -m retro_island.pipeline reconcile` | `retro-island: member=reconcile impl=new` | 1 |
 | accept passes its arguments | — | `accept --decisions d.json --apply` | unset | 0 | `python3 -m retro_island.pipeline accept --decisions d.json --apply` | `retro-island: member=accept impl=new` | 0 |
+| publish passes its arguments | — | `publish --series platform --bundle b.json --pr u` | unset | 0 | `python3 -m retro_island.pipeline publish --series platform --bundle b.json --pr u` | `retro-island: member=publish impl=new` | 0 |
 | ⚖ collect has no member yet | — | `collect` | unset | 0 | `python3 agents/retro_pipeline.py collect` | `retro-island: member=collect impl=old` | 0 |
 | ⚖ the flag cannot select a member the island lacks | — | `prepare --min-tasks 8` | `0` | 3 | `python3 agents/retro_pipeline.py prepare --min-tasks 8` | `retro-island: member=prepare impl=old` | 3 |
 | an unknown action starts nothing | — | `rank` | unset | — | nothing | a usage line | 2 |
@@ -70,12 +71,13 @@ Legend: `arguments` = what the entry point is given. `the command exits` = the s
 
 #### Does the real command start?
 
-| description | world | arguments | `RETRO_ISLAND_FALLBACK` | stderr line? | stdout? | exit? |
-|---|---|---|---|---|---|---|
-| the island's member starts from the entry point | — | `reconcile` | unset | `retro-island: member=reconcile impl=new` | `no published findings to reconcile` | 0 |
-| the old script starts from the entry point | — | `reconcile` | `1` | `retro-island: member=reconcile impl=old` | `no published findings to reconcile` | 0 |
+| description | world | arguments | `RETRO_ISLAND_FALLBACK` | the working directory holds | stderr line? | stdout? | exit? |
+|---|---|---|---|---|---|---|---|
+| a package of the same name in the working directory is not run | — | `reconcile` | unset | another `retro_island` | `retro-island: member=reconcile impl=new` | `no published findings to reconcile` | 0 |
+| the island's member starts from the entry point | — | `reconcile` | unset | nothing | `retro-island: member=reconcile impl=new` | `no published findings to reconcile` | 0 |
+| the old script starts from the entry point | — | `reconcile` | `1` | nothing | `retro-island: member=reconcile impl=old` | `no published findings to reconcile` | 0 |
 
-Legend: every row runs the entry point with the real `python3`, with no `PYTHONPATH` of the caller's, from a working directory outside the checkout; after the arguments the cell gives stands `--store <directory>`, a directory that holds nothing. With no publication in the store both implementations print the line of the `stdout?` cell and exit 0 ([RETRO-RECONCILE-RUN](reconcile.md#retro-reconcile-run)). `stderr line?` as above.
+Legend: every row runs the entry point with the real `python3`, with no `PYTHONPATH` of the caller's, from a working directory outside the checkout; `another retro_island` = that directory has a package `retro_island` whose `pipeline` module prints one line, `the wrong package`, and exits 0; after the arguments the cell gives stands `--store <directory>`, a directory that holds nothing. With no publication in the store both implementations print the line of the `stdout?` cell and exit 0 ([RETRO-RECONCILE-RUN](reconcile.md#retro-reconcile-run)). `stderr line?` as above.
 
 #### Which verdict command starts?
 
@@ -115,7 +117,7 @@ The gateway is `AGENT_PUSHGATEWAY_URL`. Unset, it is the default gateway when th
 
 A push is a report, never a gate. It is bounded to 10 seconds (unverified — expected to hold; no row waits). When it gets no answer, or one that is not 2xx, the entry point prints one more stderr line, `retro-island: signal push failed (<gateway>) — member=<action> impl=<impl> exit=<code>`, and still exits with the command's exit code.
 
-Two alerts read the family, for the series `platform`. `RetroIslandMemberErred` is `retro_island_member_erred{impl="new",series="platform"} == 1` for 15 minutes; it never fires on the old script. ⚖ `reconcile` runs once a day, so one erred run holds the alert until the next day's run (the option not taken: two failed days before it fires, which leaves the finding state a day older for no gain). `RetroReconcileStale` is `time() - max by (series) (max_over_time(retro_island_member_last_run_timestamp_seconds{member="reconcile",series="platform"}[8d])) > 2 * 86400` for 6 hours, whichever implementation ran: a daily run that stops, or that fails before the entry point can report, is seen by nothing else. It is silent until the first run has reported.
+Two alerts read the family, for the series `platform`. `RetroIslandMemberErred` is `retro_island_member_erred{impl="new",series="platform"} == 1` for 15 minutes; it never fires on the old script. ⚖ `reconcile` runs once a day, so one erred run holds the alert until the next day's run (the option not taken: two failed days before it fires, which leaves the finding state a day older for no gain); `publish` runs once a week, so its erred run holds the alert until the next week's run, or until the week is fired again (unverified — no row). `RetroReconcileStale` is `time() - max by (series) (max_over_time(retro_island_member_last_run_timestamp_seconds{member="reconcile",series="platform"}[8d])) > 2 * 86400` for 6 hours, whichever implementation ran: a daily run that stops, or that fails before the entry point can report, is seen by nothing else. It is silent until the first run has reported.
 
 ⚖ Both alerts name the series `platform`, the only one with a daily `reconcile` (the option not taken: every series; the Pushgateway keeps a group until somebody deletes it, so one run by hand for another series, or one pushed as `invalid`, would hold an alert that no later run clears). A series that gets a daily run of its own joins the two expressions in the pull request that schedules it.
 

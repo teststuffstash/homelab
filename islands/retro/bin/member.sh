@@ -11,7 +11,7 @@ RETRO_ISLAND_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RETRO_ISLAND_ROOT="$(cd "$RETRO_ISLAND_BIN/../../.." && pwd)"
 
 # The actions the island has a member for; the others always start the old script.
-retro_island_has_member() { case "$1" in reconcile | accept) return 0 ;; *) return 1 ;; esac; }
+retro_island_has_member() { case "$1" in publish | reconcile | accept) return 0 ;; *) return 1 ;; esac; }
 
 # Which implementation an action starts, `new` or `old` (RETRO-SWITCH-SELECT): unset or empty takes the
 # default line; 0 is the island's member, any other value the old script.
@@ -53,7 +53,8 @@ retro_island_run() {
 
   rc=0
   if [ "$impl" = new ]; then
-    PYTHONPATH="$RETRO_ISLAND_ROOT/islands/retro/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m retro_island.pipeline "$@" || rc=$?
+    # PYTHONSAFEPATH: `-m` would import from the caller's working directory first, which can be another repo's checkout.
+    PYTHONSAFEPATH=1 PYTHONPATH="$RETRO_ISLAND_ROOT/islands/retro/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m retro_island.pipeline "$@" || rc=$?
   else
     python3 "$RETRO_ISLAND_ROOT/agents/retro_pipeline.py" "$@" || rc=$?
   fi

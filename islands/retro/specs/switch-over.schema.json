@@ -34,12 +34,12 @@
       }
     },
     "flag": {
-      "description": "RETRO_ISLAND_FALLBACK: 0 = the island's member; unset or empty = RETRO_ISLAND_FALLBACK_DEFAULT of bin/member.sh (0); any other value = the old script. Only reconcile and accept have a member. bin/guard-expr.sh and bin/report-floor.sh read the same flag.",
+      "description": "RETRO_ISLAND_FALLBACK: 0 = the island's member; unset or empty = RETRO_ISLAND_FALLBACK_DEFAULT of bin/member.sh (0); any other value = the old script. Only publish, reconcile and accept have a member. bin/guard-expr.sh and bin/report-floor.sh read the same flag.",
       "type": "object",
       "properties": {
         "variable": { "const": "RETRO_ISLAND_FALLBACK" },
         "default_line": { "const": "RETRO_ISLAND_FALLBACK_DEFAULT=0" },
-        "members": { "type": "array", "items": { "enum": ["reconcile", "accept"] } }
+        "members": { "type": "array", "items": { "enum": ["publish", "reconcile", "accept"] } }
       }
     },
     "retro_island_member": {

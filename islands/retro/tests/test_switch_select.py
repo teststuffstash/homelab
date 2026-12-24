@@ -58,6 +58,11 @@ def test_real_command_starts(tmp_path, row):
     store.mkdir()
     outside = tmp_path / "elsewhere"
     outside.mkdir()
+    if row["the working directory holds"] != "nothing":
+        assert row["the working directory holds"] == "another retro_island"
+        (outside / "retro_island").mkdir()
+        (outside / "retro_island" / "__init__.py").write_text("")
+        (outside / "retro_island" / "pipeline.py").write_text('print("the wrong package")\n')
     quiet = Pushgateway()
     try:
         run = run_entry(tmp_path, [*shlex.split(row["arguments"]), "--store", str(store)], flag=flag_of(row["RETRO_ISLAND_FALLBACK"]),
