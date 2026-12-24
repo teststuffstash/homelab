@@ -628,12 +628,14 @@ spec:
                 --title "retros: ${SERIES} ${RUN} ($N report(s), scheduled retro)" --body "$PR_BODY")
             fi
             # <<<REPLAY:retro-harvest-push<<<
+            # >>>REPLAY:retro-harvest-publish>>>
             REPORT_ARGS=()
             for report in "$REPORT_DIR"/"${DATE}-${SERIES}-${RUN}-"*.md; do
               REPORT_ARGS+=(--report "$(basename "$report")=$report")
             done
             bash "$HL/islands/retro/bin/pipeline.sh" publish --series "$SERIES" --bundle /work/bundle.json \
               --pr "$REPORT_PR" "${REPORT_ARGS[@]}"
+            # <<<REPLAY:retro-harvest-publish<<<
             # The publication checkpoint is independent of whether the human has merged the PR.
             # ADR-103 rule-3 belt (FU-058, 2026-08-10): a report that LANDED is the only success
             # signal — the cron trigger counter increments on guard-refused runs too (the 08-10
