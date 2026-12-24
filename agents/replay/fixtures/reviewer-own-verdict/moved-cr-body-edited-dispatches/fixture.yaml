@@ -1,0 +1,12 @@
+# reviewer-own-verdict/moved-cr-body-edited-dispatches (2026-12-24, #2182) — the same world with an own CHANGES_REQUESTED and the PR body edited after it ⇒ re-review (REOPENED, verdict floor set).
+name: reviewer-own-verdict-moved-cr-body-edited-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh
+  - file:../rebased-same-patch-body-edited-dispatches/handed.sh

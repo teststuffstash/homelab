@@ -513,7 +513,9 @@ pending findings without dispatching another full-model retro or silently accept
 The round container remains a `retro-batch` stint (below), never an automatically launched Goal.
 Report publication, findings disposition and execution are separate completion signals.
 
-**Operating the cadence.** `agents/retro_pipeline.py` owns bucket persistence and the cutoff.
+**Operating the cadence.** `agents/retro_pipeline.py` owns bucket persistence and the cutoff, except
+for two actions the retro island runs: `publish` (the publication and the checkpoint) and `reconcile`
+([switch-over.md](../../islands/retro/specs/switch-over.md)).
 `agents/coordinator/retro-activity-argo.yaml` collects at `*/30` and reconciles daily at
 07:30 UTC; `retro-argo.yaml` prepares one artifact at 05:00 Monday, passes it to both cells,
 and advances the checkpoint after publishing the report PR. A retry reuses the same bundle.

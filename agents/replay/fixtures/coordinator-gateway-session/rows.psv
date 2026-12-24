@@ -14,5 +14,6 @@ oracle-stack            |       |       |     | oracle-stack          |
 unresolved-stack         |       |       |     | unresolved-stack      |
 circles-stack            |       |       |     | circles-stack         |
 sleep-stack              |       |       |     | sleep-stack           |
+idp-stack              |       |       |     | idp-stack             |
 launch-pod              |       |       |     | launch-pod            |
 interactive             |       |       |     | interactive           |

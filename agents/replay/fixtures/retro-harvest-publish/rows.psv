@@ -1,0 +1,5 @@
+# retro-harvest-publish — the decision table (contract in fixture.yaml).
+# id              | world | patch | env                                                                 | expect           | params
+two-cells         |       |       | CELLS=opus,minimax-m4                                               | two-cells        |
+series-repo       |       |       | CELLS=opus SERIES=feedback-triage RUN=r6 REPORT_DIR=docs/retros REPORT_PR=https://github.com/teststuffstash/oracle-fleet/pull/1 | series-repo |
+refused           |       |       | CELLS=opus PUBLISH_RC=1                                             | refused          |

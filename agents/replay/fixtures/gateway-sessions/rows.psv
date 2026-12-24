@@ -39,5 +39,6 @@ dispatch-oracle                |       |       | AGENT_GATEWAY=sessions | dispat
 oracle-refused-fail-closed     |       |       | AGENT_GATEWAY=sessions | oracle-refused-fail-closed |
 dispatch-circles              |       |       | AGENT_GATEWAY=sessions | dispatch-circles |
 dispatch-sleep                |       |       | AGENT_GATEWAY=sessions | dispatch-sleep |
+dispatch-idp              |       |       | AGENT_GATEWAY=sessions | dispatch-idp |
 held                           |       |       | AGENT_GATEWAY=sessions                    | held |
 held-fallback-exit             |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_FALLBACK_EXIT=7 | held-fallback-exit |
