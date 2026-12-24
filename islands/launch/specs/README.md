@@ -14,7 +14,7 @@ question itself, the row is a `⚑ gap`, never the contract.
 > to explain a difference, never as the source ([Built from the specs](../../README.md#built-from-the-specs-never-copied)). Line citations (`file:<n>`) are against the spike's base `c34535a5`
 > (2026-11-07) and have drifted on master — the `REPLAY:` sentinels and fixture dirs are the stable
 > anchors. Nothing live reads this directory; the code built from
-> [switch-over.md](switch-over.md) and [admission.md](admission.md) runs beside every bound launch (#5021).
+> [switch-over.md](switch-over.md) and [admission.md](admission.md) answers every bound launch, with the old admission as the fallback (#5021).
 
 ## Rules — the pinned process, and what this island adds
 
@@ -96,7 +96,7 @@ Legend: …
 Start here: **[use-cases/uc-1-platform-fix-round.md](use-cases/uc-1-platform-fix-round.md)** (the
 spine) → [dispatch.md](dispatch.md) (what the scan calls) · [preflight.md](preflight.md) (the guards in a row) · [preflight-run.md](preflight-run.md) (the process that runs them) · [ledger.md](ledger.md) (what a goal's rides have cost) → [admission.md](admission.md) (what the
 launcher asks the gateway) → [pod.md](pod.md) (what it writes) → [pod-place.md](pod-place.md) (where it runs) → [pod-setup.md](pod-setup.md) (what it is given) → [bundle-run.md](bundle-run.md) (its bundle's calls) → [pod-manifest.md](pod-manifest.md) (the whole manifest) → [context.md](context.md) (what
-the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) · [card-run.md](card-run.md) (who writes the card) · [card-switch.md](card-switch.md) (whose card a ride gets) ·
+the worker reads) → [outcome.md](outcome.md) (what it reports) · [follow-run.md](follow-run.md) (the process that stays with the ride) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) · [card-run.md](card-run.md) (who writes the card) · [card-switch.md](card-switch.md) (whose card a ride gets) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
 
 | Requirement | Page | What it pins |
@@ -146,4 +146,5 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [budget.md](
 | [LAUNCH-OUTCOME-GATEWAY](outcome.md#launch-outcome-gateway) | outcome | the class reported to the gateway before release; the re-admission at the same round |
 | [LAUNCH-OUTCOME-DOORBELL](outcome.md#launch-outcome-doorbell) | outcome | a tasked ride's end rings its stack's doorbell |
 | [LAUNCH-OUTCOME-PHASES](outcome.md#launch-outcome-phases) | outcome | `agent_run_phase_seconds{phase}` — the two phases the launcher owns |
+| [LAUNCH-OUTCOME-FOLLOW](follow-run.md#launch-outcome-follow) | follow run | one process follows a ride's pod to its end, reports it, releases the session and says whether the round runs again |
 | [LAUNCH-BUDGET-ESTIMATE](budget.md#launch-budget-estimate) | budget | the estimate and the tier |

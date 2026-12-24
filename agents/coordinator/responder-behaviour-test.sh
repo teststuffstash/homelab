@@ -59,13 +59,49 @@ printf '%s\n' "kubectl $*" >> "$H/calls.log"
 case "$*" in
   *agentstacks*)                     [ -f "$H/claims.json" ] && { cat "$H/claims.json"; exit 0; }; exit 1 ;;  # denied → stacks.json belt (a scenario may serve claims)
   *"get applications.argoproj.io"*)  printf '{"items":[]}'; exit 0 ;; # no observation window open
-  # The ledger read the FU-149 budget counts from: empty (budget clear) unless the scenario
-  # serves one — the budget scenarios need a real ledger shape to count against.
-  *"get cm responder-seen -o json"*) [ -f "$H/ledger.json" ] && { cat "$H/ledger.json"; exit 0; }; printf '{"data":{}}'; exit 0 ;;
+  # The ledger (responder-seen) is KEPT (#5328): patches apply, single keys read back, and a write
+  # made against an older resourceVersion is refused. A scenario seeds $H/ledger.json.
+  *"cm responder-seen"*)             exec bash "$(dirname "$0")/ledger" "$@" ;;
   # FU-230 leg (b): the declared-window record. ABSENT by default — an unreadable/absent record
   # must read as NO window, so every other scenario exercises that path and a window can only ever
   # silence a name a person deliberately declared.
   *"get cm responder-window -o json"*) [ -f "$H/window.json" ] && { cat "$H/window.json"; exit 0; }; exit 1 ;;
+esac
+exit 0
+EOF
+cat > "$BIN/ledger" <<'EOF'
+#!/bin/bash
+L="$H/ledger.json"
+exec 9> "$H/ledger.lock"; flock 9
+[ -f "$L" ] || printf '{"data":{}}' > "$L"
+jq -e '.metadata.resourceVersion' "$L" >/dev/null || { jq '.metadata.resourceVersion = "1"' "$L" > "$L.new" && mv "$L.new" "$L"; }
+_type=""; _p=""; _prev=""
+for a in "$@"; do
+  [ "$_prev" = "--type" ] && _type="$a"
+  [ "$_prev" = "-p" ] && _p="$a"
+  _prev="$a"
+done
+case "$*" in
+  *"get cm responder-seen -o jsonpath="*) k="${*##*\{.data.}"; jq -j --arg k "${k%\}*}" '.data[$k] // ""' "$L" ;;
+  *"get cm responder-seen -o json"*)
+    [ ! -f "$H/read-fails-once" ] || { rm "$H/read-fails-once"; exit 1; }
+    cat "$L" ;;
+  *"patch cm responder-seen"*)
+    if [ "$_type" = json ]; then
+      jq --argjson p "$_p" 'reduce $p[] as $o (.; del(.data[$o.path | ltrimstr("/data/")]))' "$L" > "$L.new"
+    else
+      want="$(jq -r '.metadata.resourceVersion // ""' <<< "$_p")"
+      [ -z "$want" ] || [ "$want" = "$(jq -r .metadata.resourceVersion "$L")" ] \
+        || { echo 'Error from server (Conflict): the object has been modified' >&2; exit 1; }
+      jq --argjson p "$_p" '.data = (((.data // {}) + $p.data) | with_entries(select(.value != null)))' "$L" > "$L.new"
+    fi
+    jq '.metadata.resourceVersion |= (tonumber + 1 | tostring)' "$L.new" > "$L"
+    # $H/keep-answer-lost: the record write is APPLIED and reported as failed. With
+    # $H/read-after-lost too, the next read fails once.
+    if [ -f "$H/keep-answer-lost" ] && [[ "$_p" == *'"triaged-'* ]]; then
+      [ ! -f "$H/read-after-lost" ] || mv "$H/read-after-lost" "$H/read-fails-once"
+      echo 'Unable to connect to the server: net/http: request canceled' >&2; exit 1
+    fi ;;
 esac
 exit 0
 EOF
@@ -115,6 +151,7 @@ cat > "$BIN/claude" <<'EOF'
 # Never calls a model; captures the composed brief so the routing default, SUBJ, SELF_NOTE
 # and EGRESS_NOTE the real script built can be asserted on.
 printf '%s\n' "claude $*" >> "$H/calls.log"
+echo session >> "$H/sessions.log"   # one line per session, safe to count across parallel runs
 # Which LLM endpoint + credential the session was handed (FU-270: the gateway's dispatch env rides
 # `env` onto this call and must override the pod's old-proxy pair).
 printf 'claude-env ANTHROPIC_BASE_URL=%s ANTHROPIC_AUTH_TOKEN=%s\n' "${ANTHROPIC_BASE_URL:-}" "${ANTHROPIC_AUTH_TOKEN:-}" >> "$H/calls.log"
@@ -132,15 +169,20 @@ printf '%s\n' "curl $*" >> "$H/calls.log"
 # Alertmanager's alert list (the FU-230 claim read): served from $H/am.json when the scenario has
 # one. ABSENT = an empty 200, which the clause must read as UNREADABLE, never as "nothing firing".
 case "$*" in */api/v2/alerts*) [ -f "$H/am.json" ] && cat "$H/am.json" ;; esac
+# The pushgateway: what was pushed, for the budget gauges.
+case "$*" in */metrics/job/*) cat >> "$H/metrics.log"; exit 0 ;; esac
 # The agent-gateway's POST /sessions (FU-270, agents/gateway-admit.sh): the scenario's answer from
 # $H/gw-reply.json at $H/gw-http (default 200), written to curl's -o file; the code on stdout (the
-# helper's -w). No reply file = connection refused. DELETE (the release) succeeds.
+# helper's -w). No reply file = a dispatch. $H/gw-hook runs while the request is in flight;
+# $H/gw-delay is how long the answer takes. DELETE (the release) succeeds.
 case "$*" in
   *"-X DELETE"*/sessions/*) exit 0 ;;
   *"-X POST"*/sessions*)
-    [ -f "$H/gw-reply.json" ] || { printf '000'; exit 7; }
+    [ -f "$H/gw-hook" ] && bash "$H/gw-hook" >&2
+    [ -f "$H/gw-delay" ] && sleep "$(cat "$H/gw-delay")"
+    _r="$H/gw-reply.json"; [ -f "$_r" ] || _r="$GW_DEFAULT_REPLY"
     _o=""; _p=""; for _a in "$@"; do [ "$_p" = "-o" ] && _o="$_a"; _p="$_a"; done
-    [ -z "$_o" ] || cat "$H/gw-reply.json" > "$_o"
+    [ -z "$_o" ] || cat "$_r" > "$_o"
     cat "$H/gw-http" 2>/dev/null || printf '200'; exit 0 ;;
 esac
 exit 0
@@ -178,13 +220,21 @@ scenario() { H="$TMP/run/$1"; rm -rf "$H"; mkdir -p "$H/gh"; rm -f "$SCRATCH/rbo
 # in a REQUIRED `ci` task, hit by every worker running `devbox run diff-ci` in a pod, and it reads
 # exactly like "your change broke the capture path". `env -u` makes the scenario the scenario
 # regardless of who calls it.
+# Every run sits behind a gateway that dispatches unless the scenario says otherwise (#5328: the
+# responder triages on a gateway session or waits).
+GW_BASE="http://agent-gateway.agent-egress.svc.cluster.local:8080/anthropic"
+printf 'fake-caller-token-projected' > "$TMP/gw-caller-token"
+export GW_DEFAULT_REPLY="$TMP/gw-dispatch.json"
+printf '%s' '{"decision":"dispatch","session":{"id":"s-resp-gw","token":"gws_RESPONDERTOKEN","expires_at":"2026-11-01T16:00:00Z"},"rail":"anthropic","harness":"claude","model":"claude/gw-sonnet-x","env":{"ANTHROPIC_BASE_URL":"'"$GW_BASE"'","ANTHROPIC_AUTH_TOKEN":"gws_RESPONDERTOKEN","ANTHROPIC_MODEL":"gw-sonnet-x"},"context_tokens":200000}' > "$GW_DEFAULT_REPLY"
+export AGENT_GATEWAY=sessions AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token"
+unset AGENT_GATEWAY_CALLER_SA AGENT_GATEWAY_URL ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN RESPONDER_DAILY_MAX
 go() {
   env -u AGENT_TS_ACCESS_KEY_ID -u AGENT_TS_SECRET_ACCESS_KEY \
       -u AGENT_TS_BUCKET -u AGENT_TS_ENDPOINT \
   PAYLOAD="$1" ORG="teststuffstash" HOME="$TMP/home" REPO_UNDER_TEST="$REPO" RESPONDER_SCRATCH="$SCRATCH" \
   PUSHGATEWAY="" PATH="$BIN:$PATH" \
     bash "$TMP/respond.sh" > "$H/out.txt" 2> "$H/err.txt"
-  OUT="$(cat "$H/out.txt")"
+  RC=$?; OUT="$(cat "$H/out.txt")"
 }
 # go_ts — the same run WITH the §A1 transcripts key present. `go` deliberately UNSETS it (above),
 # so every other scenario exercises the degrade path (`optional: true` Secret absent) and the
@@ -372,7 +422,8 @@ scenario budget-fp-values-no-longer-count
 jq -n --arg d "$TD" '{data: ([range(12)] | map({key: "fp-x\(.)", value: "\($d)|KubePodNotReady/x"}) | from_entries)}' > "$H/ledger.json"
 go "$(alert b2 '{"alertname":"KubePodNotReady","namespace":"garage","pod":"garage-0","job":"kube-state-metrics","triage":"now"}')"
 wantcall "fp- values alone are not the count — clear to spawn" "claude -p"
-wantcall "…and the spawn writes its write-once key" "\"spawn-$TD-b2\":\"$TD|KubePodNotReady/garage\""
+jq -e --arg p "spawn-$TD-b2-" --arg v "$TD|KubePodNotReady/garage|b2|" '[.data | to_entries[] | select((.key | startswith($p)) and (.value | startswith($v)))] | length == 1' "$H/ledger.json" >/dev/null \
+  && ok "…and the admitted session is on record under its own slot key" || bad "slot record" "$(jq -c '.data' "$H/ledger.json" | head -c 400)"
 
 scenario budget-prunes-old-spawn-keys
 jq -n '{data: {"spawn-2026-01-01-old": "2026-01-01|X/y"}}' > "$H/ledger.json"
@@ -1144,28 +1195,16 @@ wantwould "report-only verdict + named imperative remediation → verdict record
 wantwould "…and the would-line is STILL typed (never suppressed by the verdict)" '.remediation_would | length == 1 and .[0].verb == "delete" and .[0].target == "monitoring/pod/loki-0"'
 
 # ────────────────────────────────────────────────────────────────────────────────────────────────
-section "FU-270 — the agent-gateway admits PLATFORM-routed triages (gateway rollout, #1640/#1769)"
-# The rollout rulings (2026-11-01): platform claim only, through the ONE helper's unbound lane shape
-# (agents/gateway-admit.sh gw_admit_lane); a gateway refusal before a request (rc 2) or fail-closed
-# (rc 3) falls back to the old proxy with one loud line (FU-270: transition fallback); a defer defers
-# as the latch does. The pod carries the old-proxy pair (manifest env), so "the gateway's env reached
-# claude" is the pair being OVERRIDDEN — asserted on the stub's claude-env line.
-OLD_BASE="http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic"
-GW_BASE="http://agent-gateway.agent-egress.svc.cluster.local:8080/anthropic"
-printf 'fake-caller-token-projected' > "$TMP/gw-caller-token"
+section "FU-270 / #5328 — the agent-gateway admits every triage; anything but a dispatch waits"
 go_gw() {
   env -u AGENT_TS_ACCESS_KEY_ID -u AGENT_TS_SECRET_ACCESS_KEY -u AGENT_TS_BUCKET -u AGENT_TS_ENDPOINT \
-  AGENT_GATEWAY="${GW_KNOB-sessions}" AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" \
-  ANTHROPIC_BASE_URL="$OLD_BASE" ANTHROPIC_AUTH_TOKEN="ref:agent-coordinator/coordinator-claude" \
   PAYLOAD="$1" ORG="teststuffstash" HOME="$TMP/home" REPO_UNDER_TEST="$REPO" RESPONDER_SCRATCH="$SCRATCH" \
   PUSHGATEWAY="" PATH="$BIN:$PATH" \
     bash "$TMP/respond.sh" > "$H/out.txt" 2> "$H/err.txt"
   RC=$?; OUT="$(cat "$H/out.txt")"
 }
 wanterr() { grep -qF -- "$2" "$H/err.txt" && ok "$1" || bad "$1" "stderr lacks: $2"; }
-gw_dispatch_reply() {
-  printf '%s' '{"decision":"dispatch","session":{"id":"s-resp-gw","token":"gws_RESPONDERTOKEN","expires_at":"2026-11-01T16:00:00Z"},"rail":"anthropic","harness":"claude","model":"claude/gw-sonnet-x","env":{"ANTHROPIC_BASE_URL":"'"$GW_BASE"'","ANTHROPIC_AUTH_TOKEN":"gws_RESPONDERTOKEN","ANTHROPIC_MODEL":"gw-sonnet-x"},"context_tokens":200000}' > "$H/gw-reply.json"
-}
+gw_dispatch_reply() { cp "$GW_DEFAULT_REPLY" "$H/gw-reply.json"; }
 # source=homelab routes PLATFORM (LEG 1's egress-homelab); source=oracle-fleet routes oracle.
 GW_PLATFORM_ALERT='{"alertname":"AgentWorkerEgressDropped","source":"homelab"}'
 
@@ -1174,9 +1213,8 @@ gw_dispatch_reply
 go_gw "$(alert gwp1 "$GW_PLATFORM_ALERT")"
 wantcall "platform route → POST /sessions as the responder, task alert-<fp>" '"stack":"platform","role":"responder","task":"alert-gwp1"'
 wantcall "…the session runs on the GATEWAY's model (rail prefix stripped)" "--model gw-sonnet-x"
-wantcall "…and its dispatch env overrides the pod's old-proxy pair" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
+wantcall "…on the dispatch env, the only LLM address and credential it has" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
 wantcall "…and the session is released after the triage" "-X DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-resp-gw"
-wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
 [ "$RC" -eq 0 ] && ok "…and the workflow succeeds" || bad "gw dispatch rc" "rc=$RC $(tail -3 "$H/err.txt")"
 
 scenario gw-oracle-stack
@@ -1184,68 +1222,223 @@ gw_dispatch_reply
 go_gw "$(alert gwo1 '{"alertname":"AgentWorkerEgressDropped","source":"oracle-fleet"}')"
 wantcall "oracle route → POST /sessions as the responder, stack oracle (the /sessions set, #4749)" '"stack":"oracle","role":"responder","task":"alert-gwo1"'
 wantcall "…the triage runs on the GATEWAY's dispatch env" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
-wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
 
 scenario gw-circles-stack
 gw_dispatch_reply
 go_gw "$(alert gwc1 '{"alertname":"AgentWorkerEgressDropped","source":"circles"}')"
 wantcall "circles route → POST /sessions as the responder, stack circles (the /sessions set, #4823)" '"stack":"circles","role":"responder","task":"alert-gwc1"'
 wantcall "…the triage runs on the GATEWAY's dispatch env" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
-wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
 
 scenario gw-sleep-stack
 gw_dispatch_reply
 go_gw "$(alert gws1 '{"alertname":"AgentWorkerEgressDropped","source":"sleep-tracking"}')"
 wantcall "sleep route → POST /sessions as the responder, stack sleep (the /sessions set, #4823)" '"stack":"sleep","role":"responder","task":"alert-gws1"'
 wantcall "…the triage runs on the GATEWAY's dispatch env" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
-wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
 
 scenario gw-idp-stack
 gw_dispatch_reply
 go_gw "$(alert gwi1 '{"alertname":"AgentWorkerEgressDropped","source":"idp-system"}')"
 wantcall "idp route → POST /sessions as the responder, stack idp (the /sessions set, #5248)" '"stack":"idp","role":"responder","task":"alert-gwi1"'
 wantcall "…the triage runs on the GATEWAY's dispatch env" "claude-env ANTHROPIC_BASE_URL=$GW_BASE ANTHROPIC_AUTH_TOKEN=gws_RESPONDERTOKEN"
-wantnocall "…and the old-proxy pair never reached claude" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
 
 scenario gw-other-stack
-gw_dispatch_reply
 printf '%s' '{"items":[{"metadata":{"name":"legacy"},"spec":{"repos":[{"name":"legacy-app"},{"name":"legacy-iac"}]}}]}' > "$H/claims.json"
 go_gw "$(alert gwo2 '{"alertname":"AgentWorkerEgressDropped","source":"legacy-app"}')"
-wantnocall "a route to a stack outside the /sessions set (a claim not in the set) → NO /sessions call (not in the /sessions set)" "/sessions"
-wantcall "…the triage runs on the old proxy" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
-wanterr "…and says why, naming the stack" "stack 'legacy' stays on the old proxy"
+wantcall "a stack outside the /sessions set is admitted as stack platform" '"stack":"platform","role":"responder","task":"alert-gwo2"'
+want     "…while its route and target repo stay as computed" "stack=legacy repo=teststuffstash/legacy-iac"
+wantcall "…and it is triaged on the dispatch env" "claude-env ANTHROPIC_BASE_URL=$GW_BASE"
 
 scenario gw-fallback-503
-gw_dispatch_reply; printf '503' > "$H/gw-http"; printf '{"error":"tokenreview-transient"}' > "$H/gw-reply.json"
+printf '503' > "$H/gw-http"; printf '{"error":"tokenreview-transient"}' > "$H/gw-reply.json"
 go_gw "$(alert gwf1 "$GW_PLATFORM_ALERT")"
-wanterr "gateway 503 (fail-closed) → the ONE loud transition-fallback line" "gateway admission refused rc=3 — old-proxy fallback"
-wantcall "…and the triage still runs, on the old proxy" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
-[ "$RC" -eq 0 ] && ok "…and a gateway outage never fails the lane" || bad "gw fallback rc" "rc=$RC"
+wantnocall "gateway 503 (fail-closed) → no triage on any other path" "claude -p"
+want "…one line names the reason" "got no session: the gateway did not admit [gateway-http 503"
+wantcall "…marked deferred-" '"fp-gwf1":"deferred-'
+[ "$RC" -ne 0 ] && ok "…and the workflow exits non-zero → Argo's retry" || bad "gw 503 rc" "rc=$RC"
 
 scenario gw-no-token-fallback
-gw_dispatch_reply
 mv "$TMP/gw-caller-token" "$TMP/gw-caller-token.off"
 go_gw "$(alert gwn1 "$GW_PLATFORM_ALERT")"
 mv "$TMP/gw-caller-token.off" "$TMP/gw-caller-token"
-wanterr "no caller token (refused before any request) → the fallback line, rc=2" "gateway admission refused rc=2 — old-proxy fallback"
-wantnocall "…and no /sessions request was sent" "-X POST http://agent-gateway"
-wantcall "…and the triage runs on the old proxy" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
+wantnocall "no caller token (refused before any request) → no /sessions request" "-X POST http://agent-gateway"
+wantnocall "…and no triage" "claude -p"
+want "…it waits, and says why" "got no session: the gateway did not admit [refused before the request]"
+[ "$RC" -ne 0 ] && ok "…non-zero" || bad "gw no-token rc" "rc=$RC"
 
 scenario gw-defer
 printf '%s' '{"decision":"defer","reason":"subscription-sessions-full","retry_after_s":120}' > "$H/gw-reply.json"
 go_gw "$(alert gwd1 "$GW_PLATFORM_ALERT")"
 wantnocall "gateway defer → no session" "claude -p"
-want "…the defer is said, like the latch's" "triage DEFERRED — the gateway deferred AgentWorkerEgressDropped (gwd1) [subscription-sessions-full]"
-wantcall "…the fp is re-marked deferred- (no longer reads as triaged today)" '"fp-gwd1":"deferred-'
+want "…one line names the reason" "triage WAITS — AgentWorkerEgressDropped (gwd1) got no session: the gateway deferred [subscription-sessions-full]"
+wantcall "…the fp is marked deferred- (it never read as triaged)" '"fp-gwd1":"deferred-'
 grep -E 'patch cm responder-seen .*"subj-[0-9a-f]{16}":"deferred-' "$H/calls.log" >/dev/null \
   && ok "…and so is its subject (the retry is not a subjdup)" || bad "gw defer subject" "no subj- deferred- re-mark"
 [ "$RC" -ne 0 ] && ok "…and the workflow exits non-zero → Argo's retry (FU-113b)" || bad "gw defer rc" "rc=$RC"
 
-scenario gw-knob-off
-gw_dispatch_reply
-GW_KNOB="" go_gw "$(alert gwk1 "$GW_PLATFORM_ALERT")"
-wantnocall "AGENT_GATEWAY unset → no /sessions call (today's path, byte-for-byte)" "/sessions"
-wantcall "…the triage runs on the old proxy" "claude-env ANTHROPIC_BASE_URL=$OLD_BASE"
+# ────────────────────────────────────────────────────────────────────────────────────────────────
+section "#5328 — a slot is taken, then kept or given back; a wait costs no budget and no alert"
+seed() { # <records> [age in seconds of one extra TAKEN slot]
+  jq -n --arg d "$TD" --argjson n "$1" --arg age "${2:-}" --argjson now "$(date -u +%s)" '{data:
+    (([range($n)] | map({key: "spawn-\($d)-x\(.)", value: "\($d)|KubePodNotReady/x"}) | from_entries)
+     + (if $age == "" then {} else {("spawn-\($d)-left-r0"): "taken|\($now - ($age | tonumber))|left|subj-left|r0"} end))}' > "$H/ledger.json"
+}
+led()      { jq -r "$1" "$H/ledger.json"; }
+slots()    { led "[.data | keys[] | select(startswith(\"spawn-$TD-\"))] | length"; }
+sessions() { cat "$H/sessions.log" 2>/dev/null | wc -l | tr -d ' '; }
+is()       { [ "$2" = "$3" ] && ok "$1" || bad "$1" "want '$3', got '$2'"; }
+nz()       { [ "$2" -ne 0 ] && ok "$1" || bad "$1" "rc=0"; }
+age_taken() { # every taken slot becomes 301 s old (a write, so the version moves)
+  jq '.data |= with_entries(if (.value | startswith("taken|")) then .value |= (split("|") | .[1] = ((.[1] | tonumber) - 301 | tostring) | join("|")) else . end)
+      | .metadata.resourceVersion |= (tonumber + 1 | tostring)' "$H/ledger.json" > "$H/ledger.aged" && mv "$H/ledger.aged" "$H/ledger.json"
+}
+one() { alert "$1" "{\"alertname\":\"$2\",\"namespace\":\"garage\",\"pod\":\"$3-0\"}"; }
+SUBJ_OF() { printf 'subj-%s' "$(printf '%s' "$1|workload:garage/$2-0" | sha256sum | cut -c1-16)"; }
+
+for variant in defer 503; do
+  scenario "two-runs-$variant"; seed 11
+  if [ "$variant" = defer ]; then printf '%s' '{"decision":"defer","reason":"subscription-sessions-full","retry_after_s":120}' > "$H/gw-reply.json"
+  else printf '503' > "$H/gw-http"; printf '{"error":"x"}' > "$H/gw-reply.json"; fi
+  go "$(one t1 AlertOne one)"
+  nz      "[$variant] run 1, not admitted, exits non-zero" "$RC"
+  is      "[$variant] …with no claude run" "$(sessions)" 0
+  is      "[$variant] …and 11 slots after it (the twelfth was given back)" "$(slots)" 11
+  rm -f "$H/gw-reply.json" "$H/gw-http"
+  go "$(one t2 AlertTwo two)"
+  is      "[$variant] run 2, admitted, runs one session" "$(sessions)" 1
+  is      "[$variant] …and the ledger holds 12" "$(slots)" 12
+done
+
+fifteen() { # → 15 runs at once over $H's ledger; rcs in $H/rc.N
+  local i
+  for i in $(seq 15); do
+    ( mkdir -p "$H/s$i"
+      PAYLOAD="$(one "p$i" "Alert$i" "obj$i")" ORG=teststuffstash HOME="$TMP/home" REPO_UNDER_TEST="$REPO" \
+      RESPONDER_SCRATCH="$H/s$i" PUSHGATEWAY="" PATH="$BIN:$PATH" AGENT_TS_ACCESS_KEY_ID="" \
+        bash "$TMP/respond.sh" > "$H/out.$i" 2> "$H/err.$i"
+      echo $? > "$H/rc.$i" ) &
+  done
+  wait
+}
+# Each run does `rm -rf <clonedir> && git clone` (a symlink here). Parallel runs would race on it, so
+# the link is made once and both verbs are inert for them.
+mkdir -p "$TMP/bin-par"; printf '#!/bin/bash\nexit 0\n' > "$TMP/bin-par/git"; cp "$TMP/bin-par/git" "$TMP/bin-par/rm"; chmod +x "$TMP/bin-par"/*
+parallel_case() { rm -rf "$TMP/homelab"; ln -s "$REPO" "$TMP/homelab"; PATH_WAS="$BIN"; BIN="$TMP/bin-par:$BIN"; fifteen; BIN="$PATH_WAS"; }
+
+scenario fifteen-admit; seed 11; echo 3 > "$H/gw-delay"
+parallel_case
+is "15 runs, one free slot, a slow admitting gateway: exactly one claude run" "$(sessions)" 1
+is "…12 records" "$(led "[.data | to_entries[] | select((.key | startswith(\"spawn-$TD-\")) and (.value | startswith(\"taken|\") | not))] | length")" 12
+is "…and 12 slots in all" "$(slots)" 12
+n="$(grep -lE 'triage WAITS|budget exhausted' "$H"/out.* | wc -l | tr -d ' ')"
+is "…the 14 others waited or stopped at the budget" "$n" 14
+
+scenario fifteen-defer; seed 11; echo 3 > "$H/gw-delay"
+printf '%s' '{"decision":"defer","reason":"subscription-sessions-full","retry_after_s":120}' > "$H/gw-reply.json"
+parallel_case
+is "15 runs, every request deferred: no claude run" "$(sessions)" 0
+is "…and 11 slots, all records" "$(slots)" 11
+
+# The second run arrives WHILE the first holds its slot: the gateway hook runs it in flight.
+scenario one-alert-two-runs
+cat > "$H/gw-hook" <<'HOOK'
+rm "$H/gw-hook"
+RESPONDER_SCRATCH="$H" bash "$H/../../respond.sh" > "$H/out2.txt" 2>&1; echo $? > "$H/rc2"
+HOOK
+go "$(one d1 AlertDup dup)"
+nz   "the second run of one alert waits while the first holds its slot" "$(cat "$H/rc2")"
+grep -q 'another run holds a slot' "$H/out2.txt" && ok "…and says so" || bad "held slot reason" "$(cat "$H/out2.txt")"
+is   "…one claude run" "$(sessions)" 1
+is   "…one record" "$(slots)" 1
+is   "…the alert reads as triaged" "$(led '.data["fp-d1"] | split("|")[0]')" "$TD"
+is   "…and so does its subject" "$(led ".data[\"$(SUBJ_OF AlertDup dup)\"]")" "triaged-$TD"
+go "$(one d1 AlertDup dup)"
+is   "a retry of the second run starts no session" "$(sessions)" 1
+is   "…and the alert still reads as triaged" "$(led '.data["fp-d1"] | split("|")[0]')" "$TD"
+
+scenario killed-while-asking
+echo 'kill -9 0' > "$H/gw-hook"
+{ PAYLOAD="$(one k1 AlertKill kill)" ORG=teststuffstash HOME="$TMP/home" REPO_UNDER_TEST="$REPO" RESPONDER_SCRATCH="$SCRATCH" \
+  PUSHGATEWAY="" PATH="$BIN:$PATH" setsid -w bash "$TMP/respond.sh" > "$H/out.txt" 2>&1; } 2>/dev/null || true
+is "a run killed while it asks leaves its taken slot and nothing else" "$(led '[.data[] | split("|")[0]] | join(",")')" taken
+rm "$H/gw-hook"; age_taken
+go "$(one k1 AlertKill kill)"
+is "…and more than five minutes later the next run triages the alert" "$(sessions)" 1
+is "…which now reads as triaged" "$(led '.data["fp-k1"] | split("|")[0]')" "$TD"
+
+scenario slot-expires-in-own-run
+declare -f age_taken > "$H/gw-hook"; echo age_taken >> "$H/gw-hook"
+go "$(one e1 AlertExpire expire)"
+is "a slot older than five minutes at admission: no claude run" "$(sessions)" 0
+wantcall "…the gateway session is released" "-X DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-resp-gw"
+nz "…and the exit is non-zero" "$RC"
+want "…naming the expiry" "the slot expired"
+is "…leaving no slot" "$(slots)" 0
+
+# The API commits the record but kubectl exits non-zero: the run's own record is success.
+for variant in write-only write-and-read; do
+  scenario "keep-answer-lost-$variant"; seed 11; : > "$H/keep-answer-lost"
+  [ "$variant" = write-only ] || : > "$H/read-after-lost"
+  go "$(one l1 AlertLost lost)"
+  is "[$variant] a record write applied but reported failed: one claude run" "$(sessions)" 1
+  is "[$variant] …exit 0" "$RC" 0
+  is "[$variant] …and one record for it, 12 slots in all" "$(led "[.data | to_entries[] | select((.key | startswith(\"spawn-$TD-l1-\")) and (.value | startswith(\"$TD|\")))] | length") $(slots)" "1 12"
+done
+
+# The same on the last attempt: SECONDS starts past RACE_LIMIT, so there is no second pass.
+scenario keep-answer-lost-last-attempt; : > "$H/keep-answer-lost"
+jq -n --arg d "$TD" --argjson now "$(date -u +%s)" '{data: {("spawn-\($d)-l2-r1"): "taken|\($now)|l2|subj-l2|r1"}}' > "$H/ledger.json"
+SECONDS=31 PATH="$BIN:$PATH" bash "$REPO/agents/responder-budget.sh" keep "$TD" l2 subj-l2 r1 X/y > "$H/out.txt" 2>&1
+is "a lost answer with the 30 s spent: keep still succeeds" "$?" 0
+
+scenario left-behind-old; seed 11 301
+go "$(one o1 AlertOld old)"
+is "11 records + a slot taken more than five minutes ago: the run is admitted" "$(sessions)" 1
+
+pgw() { PAYLOAD="$1" ORG=teststuffstash HOME="$TMP/home" REPO_UNDER_TEST="$REPO" RESPONDER_SCRATCH="$SCRATCH" \
+  PUSHGATEWAY=http://pgw.test:9091 PATH="$BIN:$PATH" bash "$TMP/respond.sh" > "$H/out.txt" 2> "$H/err.txt"; RC=$?; OUT="$(cat "$H/out.txt")"; }
+scenario left-behind-fresh; seed 11 0
+pgw "$(one f1x AlertFresh fresh)"
+is "11 records + a slot taken a moment ago: no session" "$(sessions)" 0
+nz "…it waits, exit non-zero" "$RC"
+wantnocall "…the gateway is not asked" "-X POST http://agent-gateway"
+is "…writes no budget- marker" "$(led '[.data[] | select(startswith("budget-"))] | length')" 0
+is "…and pushes responder_triage_blocked 0" "$(grep '^responder_triage_blocked ' "$H/metrics.log" | sort -u)" "responder_triage_blocked 0"
+
+scenario used-up; seed 12
+pgw "$(one u1 AlertUsed used)"
+is "12 records: the run ends with exit 0" "$RC" 0
+is "…with a budget- marker" "$(led '.data["fp-u1"]')" "budget-$TD"
+is "…and responder_triage_blocked 1" "$(grep '^responder_triage_blocked ' "$H/metrics.log" | sort -u)" "responder_triage_blocked 1"
+
+scenario ledger-unreadable; printf 'not json' > "$H/ledger.json"
+pgw "$(one z1 AlertZ z)"
+nz "an unreadable ledger waits" "$RC"
+is "…with no session" "$(sessions)" 0
+is "…and responder_triage_blocked 1" "$(grep '^responder_triage_blocked ' "$H/metrics.log" | sort -u)" "responder_triage_blocked 1"
+
+scenario mixed-payload
+printf '{"data":{"fp-m4":"%s|X/y"}}' "$TD" > "$H/ledger.json"
+MIXED='{"alerts":[{"status":"firing","fingerprint":"m1","labels":{"alertname":"AlertA","namespace":"garage","pod":"a-0"}},{"status":"firing","fingerprint":"m2","labels":{"alertname":"AlertB","namespace":"garage","pod":"b-0"}},{"status":"firing","fingerprint":"m3","labels":{"alertname":"AlertC","namespace":"garage","pod":"c-0"}},{"status":"firing","fingerprint":"m4","labels":{"alertname":"AlertD","namespace":"garage","pod":"d-0"}}]}'
+cat > "$H/gw-hook" <<'HOOK'
+echo x >> "$H/posts"
+[ "$(grep -c . "$H/posts")" != 2 ] || printf '%s' '{"decision":"defer","reason":"full","retry_after_s":1}' > "$H/gw-reply.json"
+HOOK
+go "$MIXED"
+nz "mixed payload: the second alert is not admitted, the run exits non-zero" "$RC"
+is "…the first reads as triaged" "$(led '.data["fp-m1"] | split("|")[0]')" "$TD"
+is "…the second and third deferred-" "$(led '.data["fp-m2"] + " " + .data["fp-m3"]')" "deferred-$TD deferred-$TD"
+is "…and the second's subject" "$(led ".data[\"$(SUBJ_OF AlertB b)\"]")" "deferred-$TD"
+is "…while a mark behind that reads as triaged today stays" "$(led '.data["fp-m4"]')" "$TD|X/y"
+rm "$H/gw-hook" "$H/gw-reply.json"; : > "$H/sessions.log"
+go "$MIXED"
+is "run 2 starts exactly the two missing sessions" "$(sessions)" 2
+is "…exit 0" "$RC" 0
+
+scenario grace-keeps-triaged
+printf '{"data":{"fp-gk":"%s|X/y"}}' "$TD" > "$H/ledger.json"
+_window "KubePodNotReady"; _am gk '[]'
+grace "$(alert gk "$KPNR")"
+is "the window grace's deferred- never replaces a triaged mark" "$(led '.data["fp-gk"]')" "$TD|X/y"
 
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
 if [ "$FAIL" -ne 0 ]; then printf 'failed:\n'; printf '  - %s\n' "${FAILED[@]}"; exit 1; fi

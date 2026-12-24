@@ -7,8 +7,8 @@ against the pages in [specs/](specs/README.md). The location is **provisional** 
 the operator's call). The files under [What this replaces](#what-this-replaces--still-live) are
 the running launcher and stay authoritative, member by member, until the change that switches each
 over. **One thing here runs in production:** on every bound call `gw_admit` in `agents/gateway-admit.sh`
-sources [`bin/member.sh`](bin/member.sh), which compares this island's admission with the old one's
-answer and changes neither ([specs/switch-over.md](specs/switch-over.md), #5021). Carved from the spike PR #3147
+sources [`bin/member.sh`](bin/member.sh), and this island's admission answers it; the old one is the
+fallback, one line away ([specs/switch-over.md](specs/switch-over.md), #5021). Carved from the spike PR #3147
 (`agents/islands/launch/`, 2026-11-07/08); index: [islands/README.md](../README.md).
 
 **What it is.** The launcher turns one dispatch decision (a scan or coordinator saying "ride
@@ -90,8 +90,8 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 
 ## Revert class
 
-**Today:** `bin/member.sh` and the admission under `src/launch/` are read by every bound launch, from the
-launcher pod's fresh `master` checkout (the shadow run; the old answer stands) — a **revert PR**, in
+**Today:** `bin/member.sh` and the admission under `src/launch/` answer every bound launch, from the
+launcher pod's fresh `master` checkout — a **revert PR** (`LAUNCH_ISLAND_FALLBACK_DEFAULT=1`), in
 force from each pod's next start. Everything else here is read by nothing live.
 
 **The card:** [`bin/card.sh`](bin/card.sh) (whose environment card a ride gets, the shadow comparison, the report — [specs/card-switch.md](specs/card-switch.md)) and the card run `python3 -m launch.card_run` ([specs/card-run.md](specs/card-run.md)) exist. Nothing live sources them: the old launcher's `render_env_card` card stands until the seat's hook in `agents/agent-session.sh` and the flip of `LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT` ([#5117](https://github.com/teststuffstash/homelab/issues/5117)).

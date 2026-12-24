@@ -171,7 +171,7 @@
       "id": 5,
       "type": "stat",
       "title": "Responder sessions today",
-      "description": "Sessions spawned since 00:00 UTC, against the 12/day ceiling (ADR on FU-149). The gauge is pushed only when an alert arrives, so a value from an earlier day reads 0 here.",
+      "description": "Sessions spawned since 00:00 UTC (plus slots taken at that moment), against the 12/day ceiling (ADR on FU-149). The gauge is pushed only when an alert arrives, so a value from an earlier day reads 0 here.",
       "gridPos": {
         "x": 8,
         "y": 5,
@@ -237,7 +237,7 @@
       "id": 6,
       "type": "stat",
       "title": "Triage budget",
-      "description": "BLOCKED = 12 sessions spent today, or the ledger is unreadable (the latch fails closed). New `now` alerts still reach Home Assistant; they triage after 00:00 UTC. Next step: `kubectl -n agent-coordinator get cm responder-seen -o yaml` — spawn-<today>- keys are the sessions.",
+      "description": "BLOCKED = 12 sessions spent today, or the ledger is unreadable (the budget fails closed). Slots that are only taken do not read BLOCKED. New `now` alerts still reach Home Assistant; they triage after 00:00 UTC. Next step: `kubectl -n agent-coordinator get cm responder-seen -o yaml` — spawn-<today>- keys are the day's slots: a value starting `taken|` is a request in flight (it stops counting after 5 minutes), any other is a session.",
       "gridPos": {
         "x": 12,
         "y": 5,

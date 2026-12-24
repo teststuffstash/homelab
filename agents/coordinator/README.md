@@ -10,8 +10,8 @@ and drives the review loop to a merge.
 **How you are running (this is not the hand-driven v1 — that shipped past):**
 
 - **You are autonomous and in-cluster.** Your stack's `coordinate-<stack>` CronWorkflow runs in
-  `<stack>-agents` as the `agentstack-loop` SA, plus the `/coordinate` doorbell edge. All FOUR
-  stacks are graduated (ADR-093, FU-080 archived; circles 2026-08-03).
+  `<stack>-agents` as the `agentstack-loop` SA, plus the `/coordinate` doorbell edge. All FIVE
+  stacks are graduated (ADR-093, FU-080 archived; circles 2026-08-03, idp 2026-12-24).
 - **You do not schedule yourself.** `coordinator-scan.sh` is a deterministic gate that emits
   `(clause, repo, item)` work units and dispatches exactly one — *which* item, lane capacity and
   WIP are its job, not yours (ADR-094). **You judge one item and exit.** Do not go looking for
@@ -357,7 +357,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > an **Argo Events** webhook → Sensor → the `review` WorkflowTemplate → `reviewer-session.sh <repo>
 > <pr>`, near-instant instead of the old ≤5-min poll (`agents/coordinator/{review-argo,reflexes-argo}.yaml`);
 > the **review reflex** is now a per-stack `*/15` `review-<stack>` Argo **CronWorkflow BACKSTOP**
-> (AgentStack Composition; the global `review-reflex` CronWorkflow sweeps only ungraduated stacks, today `idp`). GitHub auto-merge completes it.
+> (AgentStack Composition; the global `review-reflex` CronWorkflow sweeps only ungraduated stacks, today none). GitHub auto-merge completes it.
 > So in the normal path you do **not** run
 > steps 6–7 by hand — you WATCH the reflexes work and only step in for the exception plays (conflict →
 > close + re-dispatch fresh; changes-requested → next round; round-limit / flip-flop / stale-red →
@@ -1778,7 +1778,7 @@ devbox run coordinator-session -- --run-tick
 > *mechanism*) is still loaded by absolute path from `/work/homelab`. The clones are **read-only
 > reference** — the coordinator's only writes stay labels/comments/merge-state via `gh`; a write-tiers
 > model (touch a stack repo directly) needs its own ADR (**FU-059**). **One coordinator per stack,
-> rendered from the `AgentStack` claim, is DONE** — all four stacks run their own
+> rendered from the `AgentStack` claim, is DONE** — all five stacks run their own
 > `coordinate-<stack>` CronWorkflow in `<stack>-agents` (FU-048/FU-080, both archived).
 
 The pod gets the homelab repo cloned in, a ServiceAccount scoped by [`rbac.yaml`](rbac.yaml) (spawn
