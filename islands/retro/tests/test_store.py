@@ -145,3 +145,47 @@ def test_dir_publications(tmp_path, world, held, expected_publications):
         (tmp_path / key).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / key).write_text("{}", encoding="utf-8")
     assert DirStore(tmp_path).publications("platform") == expected_publications
+
+
+CHECKPOINTS_LIST = f"ls s3://{BUCKET}/_retro/*/checkpoint.json"
+BOTH = "feedback-triage/checkpoint.json, platform/checkpoint.json"
+CHECKPOINT_LISTING = "2026/12/21 05:47:08               237  platform/checkpoint.json / 2026/12/23 05:06:24               241  feedback-triage/checkpoint.json"
+
+CHECKPOINT_ROWS = [
+    pytest.param("—", "0", CHECKPOINT_LISTING, "—", CHECKPOINTS_LIST, "reader", BOTH, id="the checkpoints of all series are listed in order"),
+    pytest.param("—", "1", "—", f'ERROR "{CHECKPOINTS_LIST}": no object found', CHECKPOINTS_LIST, "reader", "none", id="no series has published"),
+    pytest.param("—", "1", "—", "AccessDenied", CHECKPOINTS_LIST, "reader", "raises", id="⚖ a checkpoint list the bucket refuses is never an empty one"),
+]
+
+CHECKPOINT_DIR_ROWS = [
+    pytest.param("—", "platform/checkpoint.json, feedback-triage/checkpoint.json, platform/runs/20261221T000000Z/bundle.json", BOTH, id="a directory lists the checkpoints of all series in order"),
+    pytest.param("—", "platform/runs/20261221T000000Z/bundle.json", "none", id="a series that has not published is not listed"),
+]
+
+
+@pytest.mark.parametrize("world, exit, stdout, stderr, expected_command, expected_key_used, expected_checkpoints", CHECKPOINT_ROWS)
+def test_bucket_checkpoints(world, exit, stdout, stderr, expected_command, expected_key_used, expected_checkpoints):
+    allure.dynamic.parameter("world", world)
+    runs = []
+
+    def run(args, key_used):
+        runs.append((" ".join(args), key_used))
+        return int(exit), "" if stdout == "—" else stdout.replace(" / ", "\n"), "" if stderr == "—" else stderr
+
+    store = BucketStore(BUCKET, run)
+    if expected_checkpoints == "raises":
+        with pytest.raises(StoreError):
+            store.checkpoints()
+    else:
+        assert (", ".join(store.checkpoints()) or "none") == expected_checkpoints
+    assert runs == [(expected_command, expected_key_used)]
+
+
+@pytest.mark.parametrize("world, held, expected_checkpoints", CHECKPOINT_DIR_ROWS)
+def test_dir_checkpoints(tmp_path, world, held, expected_checkpoints):
+    allure.dynamic.parameter("world", world)
+    for key in held.split(", "):
+        (tmp_path / key).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / key).write_text("{}", encoding="utf-8")
+    assert (", ".join(DirStore(tmp_path).checkpoints()) or "none") == expected_checkpoints
+

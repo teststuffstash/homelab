@@ -29,9 +29,9 @@ What this island adds, by rule:
   specs reviewer reads this root: homelab's claim lists it under `extraSpecs` (#3379), a rows
   review with no tests root declared and no evidence — an unproven row carries its `🚧 WIP` / `⚑ gap` mark.
 - **Rule 3 (IDs):** prefix `RETRO-`; areas `GUARD`, `WINDOW`, `BUNDLE`, `LEDGER`, `PUBLISH`, `STORE`,
-  `ACTIVITY`, `RANK`, `CELL`, `REPORT`, `HARVEST`, `BELT`, `FINDINGS`, `ACCEPT`, `RECONCILE`, `SWITCH`, `KPI`.
+  `ACTIVITY`, `COLLECT`, `RANK`, `CELL`, `REPORT`, `HARVEST`, `BELT`, `FINDINGS`, `ACCEPT`, `RECONCILE`, `SWITCH`, `KPI`.
 - **Rule 5 (evidence):** raw Allure results are generated locally by `islands/retro/tests/`
-  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-EXPR`, `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT`, `RETRO-LEDGER-WINDOW`, `RETRO-ACTIVITY-COLLECT`, `RETRO-ACTIVITY-SCORE` and `RETRO-ACTIVITY-PRUNE`) and
+  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-EXPR`, `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT`, `RETRO-LEDGER-WINDOW`, `RETRO-ACTIVITY-COLLECT`, `RETRO-ACTIVITY-SCORE`, `RETRO-ACTIVITY-PRUNE` and `RETRO-COLLECT-RUN`) and
   packed by `islands/retro/scripts/evidence.sh`, both run by `islands/retro/scripts/ci.sh` — at the
   worker's `pr-open` through `diff-ci` and in required `ci` (#3391). Nothing is published, so every
   row stays unproven to the specs reviewer. The comparison beside them is the replay harness's fixtures
@@ -52,7 +52,7 @@ What this island adds, by rule:
   the row's `env` variable names (`PREP_RC`, `CURL_RC_1`, `HANDOFF_RC`, `LOG_A_NAME`, …) — the
   bridge's real argnames. Tables over the unittest suites are written in words and are **unkeyed**
   until those cases become parametrized rows.
-- **Rule 7 (coupling):** eight pages, eight schemas; every heading below is annotated by at least one
+- **Rule 7 (coupling):** nine pages, nine schemas; every heading below is annotated by at least one
   `x-requirements`. No spec gate runs it (the gateway's `gateway/scripts/spec_gate.py` is the template); the
   island's `devbox run` has none yet.
 - **Rule 9 (external facts):** Linux `MAX_ARG_STRLEN`
@@ -85,7 +85,7 @@ with `EP-<INTERFACE>` ids, `RETRO-<AREA>-<NAME>` headings, and a `world` column 
 ## Index
 
 Start here: **[use-cases/uc-1-weekly-series.md](use-cases/uc-1-weekly-series.md)** (the spine) →
-[activity.md](activity.md) → [pipeline.md](pipeline.md) → [guard.md](guard.md) → [cell.md](cell.md)
+[activity.md](activity.md) → [collect.md](collect.md) → [pipeline.md](pipeline.md) → [guard.md](guard.md) → [cell.md](cell.md)
 → [harvest.md](harvest.md) → [findings.md](findings.md) → [reconcile.md](reconcile.md) → [switch-over.md](switch-over.md) · [glossary.md](glossary.md) ·
 [worlds/](worlds/README.md).
 
@@ -94,6 +94,7 @@ Start here: **[use-cases/uc-1-weekly-series.md](use-cases/uc-1-weekly-series.md)
 | [RETRO-ACTIVITY-COLLECT](activity.md#retro-activity-collect) | activity | the 30-minute transactional pass, event identity, corrections vs new events, transient retries |
 | [RETRO-ACTIVITY-SCORE](activity.md#retro-activity-score) | activity | the pain score: weights, cancellation classes, PR → issue crediting, population before sampling |
 | [RETRO-ACTIVITY-PRUNE](activity.md#retro-activity-prune) | activity | what a published window lets the shared state forget — only what every series has published: the earliest `until` and the earliest `covered_at` of all checkpoints |
+| [RETRO-COLLECT-RUN](collect.md#retro-collect-run) | collect | one 30-minute run: the claims' repos, one pass, the prune, one key written |
 | [RETRO-RANK-LEGACY](activity.md#retro-rank-legacy) | activity | the whole-ledger ranker · `⚑ gap`: no live caller |
 | [RETRO-WINDOW-CUTOFF](pipeline.md#retro-window-cutoff) | pipeline | Monday cutoffs, windows from the checkpoint, missed weeks folded in, per-series state |
 | [RETRO-BUNDLE-FROZEN](pipeline.md#retro-bundle-frozen) | pipeline | one immutable bundle per window: contents, hash, 60 KB budget, the `--no-ledger` shape |
