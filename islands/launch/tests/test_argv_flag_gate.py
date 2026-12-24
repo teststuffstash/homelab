@@ -20,7 +20,7 @@ STDERR = SCHEMA["properties"]["stderr"]["anyOf"]
 
 def test_every_flag_row_has_a_case_and_every_case_a_row() -> None:
     assert len(LEAVES) == len(table_under("What each flag leaves", page=DISPATCH)) == 13
-    assert len(REFUSES) == len(table_under("An argument the parse refuses", page=DISPATCH)) == 18
+    assert len(REFUSES) == len(table_under("An argument the parse refuses", page=DISPATCH)) == 19
 
 
 def _validate(name: str, value: object) -> bool:
@@ -57,7 +57,7 @@ def test_every_bad_value_row_fails_its_schema_type() -> None:
         elif name in ("round", "max_turns") and re.fullmatch("[0-9]+", value):
             value = int(value)
         assert not _validate(name, value), row.id
-    assert seen == 13
+    assert seen == 14
 
 
 def test_every_stderr_line_matches_a_schema_pattern_of_this_requirement() -> None:

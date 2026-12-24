@@ -2,7 +2,7 @@
 
 > The §Island facts block for the **retro** island — a component to be BUILT FRESH under
 > [`islands/retro/`](../../islands/retro/README.md) beside the old code it replaces; its
-> daily `reconcile` run is live ([switch-over.md](../../islands/retro/specs/switch-over.md)), the rest is
+> daily `reconcile` run and weekly `publish` are live ([switch-over.md](../../islands/retro/specs/switch-over.md)), the rest is
 > read by nothing live. The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
 > file holds only the island's facts, under `## Sources` the island's own rows of its §What you read
 > table, and under `## What a ride can do` the recipe, write tier, gates and reach. Island index:

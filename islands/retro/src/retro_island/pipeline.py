@@ -2,6 +2,7 @@
 
     python3 -m retro_island.pipeline reconcile [--series S] [--store DIR] [--now T]
     python3 -m retro_island.pipeline accept --decisions <file> [--series S] [--store DIR] [--batch URL] [--apply] [--now T]
+    python3 -m retro_island.pipeline publish --bundle FILE --report MODEL=PATH [--report MODEL=PATH …] --pr URL [--series S] [--store DIR] [--now T]
 
 `main(argv, get, send)` returns the exit code: `get` and `send` are the two callables `GitHubPort` is given
 (`gh_transport.get` / `gh_transport.send` unless the caller gives its own). The machine-block parser is
@@ -22,6 +23,7 @@ from pathlib import Path
 from retro_island import gh_transport
 from retro_island.accept_entry import accept
 from retro_island.github_port import GitHubPort, Unread, Unsent
+from retro_island.publish import publish
 from retro_island.reconcile_run import reconcile_run
 from retro_island.store import BucketStore, DirStore, StoreError
 
@@ -47,14 +49,24 @@ def _series(text: str) -> str:
 
 def _args(argv):
     ap = argparse.ArgumentParser(prog="python3 -m retro_island.pipeline")
-    ap.add_argument("action", choices=["accept", "reconcile"])
+    ap.add_argument("action", choices=["accept", "publish", "reconcile"])
     ap.add_argument("--series", type=_series, default="platform")
     ap.add_argument("--store")
     ap.add_argument("--now", default=None)
     ap.add_argument("--decisions")
     ap.add_argument("--batch")
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--bundle")
+    ap.add_argument("--report", action="append", default=[])
+    ap.add_argument("--pr")
     a = ap.parse_args(argv)
+    if a.action == "publish":
+        if not a.bundle or not a.report or not a.pr:
+            ap.error("publish requires --bundle, at least one --report and --pr")
+        for entry in a.report:
+            model, eq, path = entry.partition("=")
+            if not (model and eq and path):
+                ap.error(f"--report must be MODEL=PATH: {entry}")
     if a.action == "accept" and not a.decisions:
         ap.error("accept requires --decisions; --apply explicitly authorizes filing/queueing")
     return a
@@ -71,6 +83,30 @@ def _reconcile(a, now, get) -> int:
     return 0
 
 
+def _publish(a, now) -> int:
+    try:
+        bundle = json.loads(Path(a.bundle).read_text(encoding="utf-8"))
+        if not isinstance(bundle, dict):
+            raise ValueError("the bundle file does not hold one JSON object")
+        window = bundle.get("window")
+        if not isinstance(window, dict) or "since" not in window or "until" not in window:
+            raise ValueError("the bundle holds no window")
+        for field in ("storage_key", "prepared_at", "run_id"):
+            if field not in bundle:
+                raise ValueError(f"the bundle holds no {field}")
+        reports = []
+        for entry in a.report:
+            model, path = entry.split("=", 1)
+            reports.append((model, Path(path).read_text(encoding="utf-8")))
+        store = DirStore(a.store) if a.store else BucketStore(os.environ.get("AGENT_TS_BUCKET", "agent-transcripts"))
+        publish(a.series, now, store, bundle=bundle, reports=reports, pr=a.pr)
+    except (OSError, ValueError, StoreError, KeyError, TypeError) as e:
+        print(FAILED + str(e), file=sys.stderr)
+        return 1
+    print("published evidence coverage through " + window["until"])
+    return 0
+
+
 def main(argv=None, get=None, send=None) -> int:
     try:
         a = _args(argv)
@@ -79,6 +115,8 @@ def main(argv=None, get=None, send=None) -> int:
     now = a.now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if a.action == "reconcile":
         return _reconcile(a, now, get)
+    if a.action == "publish":
+        return _publish(a, now)
     parse_block, block_error = load_parser()
     try:
         given = json.loads(Path(a.decisions).read_text(encoding="utf-8"))

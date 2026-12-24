@@ -21,7 +21,6 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +42,6 @@ class Env:
     namespace: str  # the pod list's namespace and `project` label
     wip_limit: str | None  # the value of AGENT_WIP_LIMIT; None = unset
     preflight_on: bool  # False = AGENT_PREFLIGHT=0
-    child_cap: Decimal
 
 
 @dataclass(frozen=True)
@@ -160,7 +158,7 @@ def preflight(
     lines += arm_lines
 
     if issue is not None:
-        step = goal_step(repo, issue, env.child_cap, goal_reads, goal_writes, parse)
+        step = goal_step(repo, issue, goal_reads, goal_writes, parse)
         if step.deferred:
             return stop("deferred", step.rc, step.line)
         if step.rc == 1:

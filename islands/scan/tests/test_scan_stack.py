@@ -34,7 +34,7 @@ import sys
 
 def go(who, args):
     spec = json.loads(open(os.environ["STANDIN_SPEC"], encoding="utf-8").read())
-    stdin = "" if who in ("collapse", "fast", "old", "dead") else sys.stdin.read()
+    stdin = "" if who in ("collapse", "fast", "old", "dead", "strike", "unlatch") else sys.stdin.read()
     key = who if who in ("collapse", "fast", "old") else f"{who}:{args[0].split('/')[-1]}"
     mine = spec.get(key, {})
     with open(os.environ["STANDIN_LOG"], "a", encoding="utf-8") as f:
@@ -42,7 +42,8 @@ def go(who, args):
     sys.stdout.write(mine.get("stdout", ""))
     return mine.get("rc", 0)
 '''
-MODULES = {"collapse": "scan/wake/collapse.py", "fast": "scan/wake/fast_path.py", "facts": "scan/facts.py", "pass": "scan/run.py", "launch": "scan/launch.py"}
+MODULES = {"collapse": "scan/wake/collapse.py", "fast": "scan/wake/fast_path.py", "facts": "scan/facts.py", "pass": "scan/run.py", "launch": "scan/launch.py",
+           "strike": "scan/fleet/strike.py", "unlatch": "scan/fleet/unlatch.py"}
 _COPY: list[Path] = []
 
 
@@ -91,6 +92,8 @@ def decode_starts(cell: str) -> list[str]:
     for tok in cell.split(", "):
         if m := re.fullmatch(r"repo\(([\w-]+)\)", tok):
             out += [f"{x}:{m[1]}" for x in ("dead", "facts", "pass", "launch")]
+        elif tok == "fleet":
+            out += [f"{x}:{n}" for n in ("homelab", "agent-runtime") for x in ("strike", "unlatch")]
         elif m := re.fullmatch(r"(\w+)\(([\w-]+)\)", tok):
             out.append(f"{m[1]}:{m[2]}")
         else:

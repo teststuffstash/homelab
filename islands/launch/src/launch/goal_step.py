@@ -1,12 +1,13 @@
 """The goal step of a pre-flight — LAUNCH-PREFLIGHT-GOAL-BUDGET, "The goal step of a pre-flight"
 (specs/dispatch.md).
 
-`goal_step(repo, n, child_cap, reads, writes, parse)` answers the goal step for the dispatched issue
+`goal_step(repo, n, reads, writes, parse)` answers the goal step for the dispatched issue
 `<repo>#<n>`, making the reads in the page's order and stopping at the first answer that settles the
 dispatch: the walk to the goal (`goal_walk.walk`), the goal's labels (terminal ends the step), the
 goal's `Budget:` through the one parser (malformed refuses, no amount ends the step), the goal's
 descendants (`goal_descendants.walk_descendants`), the ledger read, once, then `goal_gate.goal_gate`
-over the entries `goal_children.count_children` gives. An exhausted goal keeps its refusal comment
+over the entries `goal_children.count_children` gives, each with the cap the walk sized from its sub-issue
+item. An exhausted goal keeps its refusal comment
 (`budget_refusal.keep_refusal`) and refuses with exit 1.
 
 The goal's labels and body are those of the parent read the walk handed its answer from: the step keeps
@@ -17,8 +18,8 @@ parent read is made twice. The reads and writes are the caller's: `read_parent(c
 raises; `list_comments()`, `create(body)` and `patch(id, body)` as in `budget_refusal.keep_refusal`.
 The module makes no read of its own, reads no environment variable, prints nothing and ends no process.
 
-Not built here (no row decides them): sending a read or a write to GitHub, the ledger, the estimator's
-cap, calling the step from a pre-flight that runs the other guards.
+Not built here (no row decides them): sending a read or a write to GitHub, the ledger,
+calling the step from a pre-flight that runs the other guards.
 """
 
 from __future__ import annotations
@@ -112,9 +113,7 @@ def _end(verdict: str | None = None, rc: int = 0, line: str | None = None) -> Go
     return GoalStepAnswer(verdict, rc, False, line, None, "none", None)
 
 
-def goal_step(
-    repo: str, n: int, child_cap: Decimal, reads: Reads, writes: Writes, parse: Parse
-) -> GoalStepAnswer:
+def goal_step(repo: str, n: int, reads: Reads, writes: Writes, parse: Parse) -> GoalStepAnswer:
     answered: list[dict[str, Any]] = []
 
     def read_parent(call: str) -> Any:
@@ -159,7 +158,7 @@ def goal_step(
     result = goal_gate(GoalState(
         labels, budget, children,
         ledger_failed=ledger_failed, descendant_failed=tree.descendant_failed,
-        child_cap=child_cap, dispatch_key=f"{repo}#{n}",
+        dispatch_key=f"{repo}#{n}",
     ))
     terms = Terms(result.settled, result.live_caps, result.this_dispatch, result.total)
     if result.verdict != "exhausted":

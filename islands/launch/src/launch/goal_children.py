@@ -1,7 +1,7 @@
 """Which descendants the goal-budget gate counts — LAUNCH-PREFLIGHT-GOAL-BUDGET,
 "Which descendants the gate counts" (specs/dispatch.md).
 
-`count_children(...)` takes a goal's descendants — each with its state, its labels and what the
+`count_children(...)` takes a goal's descendants — each with its state, its labels, its cap and what the
 ledger holds for it — the read that failed, if one did, and the dispatched issue's key, and
 answers the entries `goal_gate` is given. The module reads no environment variable, makes no
 read, prints nothing and ends no process.
@@ -9,9 +9,10 @@ read, prints nothing and ends no process.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
+from launch.budget_estimate import UNSIZED_CAP
 from launch.goal_gate import CountedChild
 
 RIDDEN_LABELS = frozenset(
@@ -34,6 +35,9 @@ class Descendant:
     closed: bool
     labels: frozenset[str]
     ledger: LedgerEntry | None = None  # None = the ledger holds no entry
+    # What is reserved for the child; no part of which descendant this is, so not compared. A
+    # descendant built with no item cannot be sized.
+    cap: Decimal = field(default=UNSIZED_CAP, compare=False)
 
 
 def has_ridden(d: Descendant) -> bool:
@@ -54,7 +58,9 @@ def count_children(
         riding = RIDING_LABEL in d.labels
         if ledger_failed or d.ledger is None:
             if degraded or has_ridden(d) or d.key == dispatch_key:
-                out.append(CountedChild(d.key, None, riding=riding))
+                out.append(CountedChild(d.key, None, riding=riding, cap=d.cap))
             continue
-        out.append(CountedChild(d.key, d.ledger.spend, subscription=d.ledger.subscription, riding=riding))
+        out.append(
+            CountedChild(d.key, d.ledger.spend, subscription=d.ledger.subscription, riding=riding, cap=d.cap)
+        )
     return tuple(out)

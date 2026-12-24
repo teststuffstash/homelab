@@ -37,7 +37,7 @@ gateway request, and never advances it.
 ## attempt
 
 The infra-attempt counter inside one round (`AGENT_GATEWAY_ATTEMPT`, default 1): the launcher's
-own re-admission after a counted strike re-enters itself with the same argv and `attempt + 1`.
+own re-admission after a counted strike, or after an uncounted non-clean outcome on rail `anthropic` (LAUNCH-OUTCOME-GATEWAY), re-enters itself with the same argv and `attempt + 1`.
 Sent to the gateway as `post.input.attempt` (GW-SESSIONS-RETRY). Not a round.
 
 ## dispatch params

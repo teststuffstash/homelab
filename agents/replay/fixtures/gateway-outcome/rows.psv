@@ -19,3 +19,5 @@ canary-no-stats        |       |       |                         | adhoc-failed 
 harness-fault          |       |       |                         | harness-fault        |
 oom-no-readmit         |       |       |                         | oom-no-readmit       |
 deliberate-stop        |       |       |                         | deliberate-stop      |
+nostrike-retry         |       |       |                         | nostrike-retry       |
+nostrike-cap-reached   |       |       | AGENT_GATEWAY_ATTEMPT=3 | nostrike-cap-reached |

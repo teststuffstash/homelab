@@ -116,7 +116,9 @@ class Gateway:
 
 
 def admission(row) -> Admission:
-    return Admission(0, {} if row["end"] == "the launcher holds no session" else {"GW_SESSION_ID": "0123abcd"})
+    if row["end"] == "the launcher holds no session":
+        return Admission(0, {})
+    return Admission(0, {"GW_SESSION_ID": "0123abcd", **({"GW_RAIL": "anthropic"} if "rail anthropic" in row["end"] else {})})
 
 
 @pytest.mark.parametrize("case_id", [pytest.param(r.id, marks=rule("LAUNCH-OUTCOME-GATEWAY"), id=r.id) for r in ROWS])
@@ -142,7 +144,8 @@ def test_what_is_sent_and_whether_the_round_is_tried_again(case_id: str) -> None
     with allure.step(f"then the round is tried again: {row['again?']}"):
         again, blocked = again_cell(row["again?"])
         assert answer.again == again
-        assert answer.blocked == (blocked if answer.struck else "")
+        assert answer.blocked == (blocked if answer.struck or answer.uncounted else "")
+    assert answer.uncounted == ("harness-death" if "rail anthropic" in row["end"] else "")
     assert answer.struck == ("" if row["world"] != "gw-outcome-strike" or not any(m == "POST" for m, _ in sent_cells(row["sent?"]))
                              else sent_cells(row["sent?"])[0][1]["class"])
     assert (len(pods) == 1) is (row["end"] != "the launcher holds no session")

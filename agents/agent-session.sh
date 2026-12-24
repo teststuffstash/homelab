@@ -1738,8 +1738,13 @@ if [ -n "${RECIPE:-}" ]; then
     _claude_model="${GW_CLAUDE_MODEL:-$_claude_model}"
     _go_ctx="${GW_CONTEXT_TOKENS:+CLAUDE_CODE_MAX_CONTEXT_TOKENS=${GW_CONTEXT_TOKENS} }"
   fi
+  # #5045: a BOUND ride (the pod pulls its env) takes the model from the pulled ANTHROPIC_MODEL,
+  # expanded in-pod — the command carries no alias. Everything else keeps today's value.
+  _claude_model_arg="${_claude_model}"
+  [ -z "${GW_SESSIONS:-}" ] || [ -z "${GW_PULL_PRELUDE:-}" ] || [ "$HARNESS" != "claude" ] || [ "${MODEL_RAIL:-}" != "anthropic" ] \
+    || _claude_model_arg='"$ANTHROPIC_MODEL"'
   case "$HARNESS" in
-    claude) RUN_CMD="${CTX_PRELUDE}${MCP_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; ${_go_ctx}claude -p --model ${_claude_model}${MCP_CONFIG_B64:+ --mcp-config /tmp/mcp-config.json} --dangerously-skip-permissions --max-turns ${CLAUDE_MAX_TURNS:-200} --append-system-prompt-file /tmp/fix-recipe.yaml 'The appended system prompt is this repo'\\''s recipe (goose format) with the platform environment card at the top — TRUST the card over any assumption. Follow the recipe exactly; your task is its prompt with issue=${ISSUE_N}. End your final message with the JSON object its response schema describes (single line, all required keys).'";;
+    claude) RUN_CMD="${CTX_PRELUDE}${MCP_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; ${_go_ctx}claude -p --model ${_claude_model_arg}${MCP_CONFIG_B64:+ --mcp-config /tmp/mcp-config.json} --dangerously-skip-permissions --max-turns ${CLAUDE_MAX_TURNS:-200} --append-system-prompt-file /tmp/fix-recipe.yaml 'The appended system prompt is this repo'\\''s recipe (goose format) with the platform environment card at the top — TRUST the card over any assumption. Follow the recipe exactly; your task is its prompt with issue=${ISSUE_N}. End your final message with the JSON object its response schema describes (single line, all required keys).'";;
     goose)  RUN_CMD="${CTX_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; GOOSE_MAX_TOKENS=16384 goose run --recipe /tmp/fix-recipe.yaml --params issue=${ISSUE_N}${MCP_GOOSE_FLAG}";;
     # </dev/null: opencode >=2 `run` reads a piped stdin as extra prompt input and waits for EOF; the
     # pod's stdin is an open pipe that never closes, so the run idles in epoll forever — no network,
@@ -3901,7 +3906,7 @@ if [ -n "$RUN_CMD" ]; then
     # itself with the SAME argv (same --round: an infra failure consumes no round) and attempt + 1 —
     # at most AGENT_GATEWAY_AUTO_ATTEMPTS (2) automatic re-admissions; the gateway's walk excludes the
     # struck cell. A failed report is non-fatal (no retry: the gateway saw no strike from us).
-    GW_OUTCOME=""; GW_STRUCK=""; GW_SERVED_MODEL=""
+    GW_OUTCOME=""; GW_STRUCK=""; GW_SERVED_MODEL=""; GW_REPORTED=""; GW_NOSTRIKE_RETRY=""
     if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
       if [ -n "${STRIKE_APPLIES:-}" ]; then
         if [ -n "${STRIKE_LINE:-}" ] || [ "${STRIKE_BY_POD:-false}" = "true" ]; then
@@ -3947,6 +3952,7 @@ if [ -n "$RUN_CMD" ]; then
         _gw_ores="$(curl -fsS --max-time 10 -H 'Content-Type: application/json' -H @<(gw_auth_header) -X POST \
             "${GW_URL}/sessions/${GW_SESSION_ID}/outcome" \
             -d "$(jq -nc --arg c "$GW_OUTCOME" --arg s "${ERR_CLASS:-}" '{class: $c} + (if $s != "" and $s != $c then {subclass: $s} else {} end)')" 2>/dev/null)" \
+          && GW_REPORTED=1 \
           && GW_STRUCK="$(printf '%s' "$_gw_ores" | jq -r '.strike.class // empty' 2>/dev/null || true)" \
           && echo "→ gateway(sessions): outcome ${GW_OUTCOME} reported for ${GW_SESSION_ID} (attempt ${AGENT_GATEWAY_ATTEMPT:-1})${GW_STRUCK:+ — strike ${GW_STRUCK} counted}" \
           || echo "WARN gateway(sessions): outcome ${GW_OUTCOME} for ${GW_SESSION_ID} NOT reported — no strike counted from this ride" >&2
@@ -3973,7 +3979,19 @@ if [ -n "$RUN_CMD" ]; then
       # locally). Riding the existing salvage gate, it gets no automatic re-admission: the next cell
       # rides the same pod envelope, and a false "nothing to resume" loses work (#33's direction).
       [ "${ERR_CLASS:-}" != "oom" ] || _gw_salvage="unknown"
-      if [ -n "$GW_STRUCK" ] && [ -n "${STRIKE_APPLIES:-}" ] && [ "$_gw_salvage" = "none" ] \
+      # #5045: a non-clean anthropic outcome the gateway answered with NO strike (a refused model id
+      # held by the gateway, or a relayed 429) is re-admitted like a counted one — the ride is lost
+      # either way; the gateway defers or serves another cell. The launcher's AGENT_STRIKE line is
+      # never posted for it (the re-entry exits below); at the cap or with salvage it posts as today.
+      [ -z "$GW_REPORTED" ] || [ -n "$GW_STRUCK" ] || [ "$GW_OUTCOME" = "clean" ] || [ "${MODEL_RAIL:-}" != "anthropic" ] \
+        || GW_NOSTRIKE_RETRY=1
+      if [ -n "$GW_NOSTRIKE_RETRY" ] && [ -n "${STRIKE_APPLIES:-}" ] && [ "$_gw_salvage" = "none" ] \
+         && [ "$_gw_attempt" -le "${AGENT_GATEWAY_AUTO_ATTEMPTS:-2}" ]; then
+        echo "→ gateway(sessions): outcome ${GW_OUTCOME} answered with no strike (rail anthropic) — re-admitting round ${ROUND} at attempt $(( _gw_attempt + 1 )) (no AGENT_STRIKE line; no coordinator hop)"
+        rm -f "$RUNLOG"
+        AGENT_GATEWAY_ATTEMPT="$(( _gw_attempt + 1 ))" bash "$0" "${ORIG_ARGS[@]}"
+        exit $?
+      elif [ -n "$GW_STRUCK" ] && [ -n "${STRIKE_APPLIES:-}" ] && [ "$_gw_salvage" = "none" ] \
          && [ "$_gw_attempt" -le "${AGENT_GATEWAY_AUTO_ATTEMPTS:-2}" ]; then
         echo "→ gateway(sessions): strike ${GW_STRUCK} — re-admitting round ${ROUND} at attempt $(( _gw_attempt + 1 )) (the gateway excludes the struck cell; no coordinator hop)"
         rm -f "$RUNLOG"

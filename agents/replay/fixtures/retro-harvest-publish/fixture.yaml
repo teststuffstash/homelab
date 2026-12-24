@@ -1,0 +1,21 @@
+# retro-harvest-publish — the harvest's one publish call: which command, with which reports (FU-058).
+#
+# THE CONTRACT: the harvest publishes through the retro island's entry point of ITS homelab clone
+# (`$HL`; the working directory may be the clone of a stack's report repo), naming every report of
+# this run and no other file of the directory. A refused publish ends the step with its exit code,
+# before the success push, so the week stays unpublished and is folded into the next window.
+#
+# Rows: `two-cells` (both reports, an older run's report beside them) · `series-repo` (a named series
+# in its stack's report repo) · `refused` (publish exits 1 → the step does).
+name: retro-harvest-publish
+mode: table
+source: agents/coordinator/retro-argo.yaml
+parts:
+  - file:bridge.sh
+  - block:retro-harvest-publish
+  - file:post.sh
+env:
+  - DATE=2026-12-21
+  - SERIES=platform
+  - RUN=r17
+rows: rows.psv
