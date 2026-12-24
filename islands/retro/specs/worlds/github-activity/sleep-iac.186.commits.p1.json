@@ -1,0 +1,15 @@
+{
+  "surface": "github",
+  "request": {
+    "method": "GET",
+    "path": "/repos/teststuffstash/sleep-iac/pulls/186/commits",
+    "query": {
+      "per_page": "100",
+      "page": "1"
+    }
+  },
+  "recorded_at": "2026-12-24T02:51:07Z",
+  "recorded_by": "island recorder, ride for #5177",
+  "status": 200,
+  "body": "[{\"sha\":\"7a5d2103fbd5f67daee135dcab39ee7c227b6f88\",\"node_id\":\"C_kwDOTNNqgdoAKDdhNWQyMTAzZmJkNWY2N2RhZWUxMzVkY2FiMzllZTdjMjI3YjZmODg\",\"commit\":{\"author\":{\"name\":\"sleep-deploy[bot]\",\"email\":\"sleep-deploy@users.noreply.github.com\",\"date\":\"2026-12-23T13:07:38Z\"},\"committer\":{\"name\":\"sleep-deploy[bot]\",\"email\":\"sleep-deploy@users.noreply.github.com\",\"date\":\"2026-12-23T13:07:38Z\"},\"message\":\"deploy: sleep-ingester 2026.12.23-gfa31608dcc59\\n\\nAuto-bump from sleep-tracking@fa31608dcc596f430b5539c943b06daf9f196f39. Image tag = chart appVersion (2026.12.23-gfa31608dcc59).\",\"tree\":{\"sha\":\"27d12c46c1c77036c69c340417029237ffbaa29b\",\"url\":\"https://api.github.com/repos/teststuffstash/sleep-iac/git/trees/27d12c46c1c77036c69c340417029237ffbaa29b\"},\"url\":\"https://api.github.com/repos/teststuffstash/sleep-iac/git/commits/7a5d2103fbd5f67daee135dcab39ee7c227b6f88\",\"comment_count\":0,\"verification\":{\"verified\":false,\"reason\":\"unsigned\",\"signature\":null,\"payload\":null,\"verified_at\":null}},\"url\":\"https://api.github.com/repos/teststuffstash/sleep-iac/commits/7a5d2103fbd5f67daee135dcab39ee7c227b6f88\",\"html_url\":\"https://github.com/teststuffstash/sleep-iac/commit/7a5d2103fbd5f67daee135dcab39ee7c227b6f88\",\"comments_url\":\"https://api.github.com/repos/teststuffstash/sleep-iac/commits/7a5d2103fbd5f67daee135dcab39ee7c227b6f88/comments\",\"author\":null,\"committer\":null,\"parents\":[{\"sha\":\"d3785891713f89f9d8864a7950cbe399992eb002\",\"url\":\"https://api.github.com/repos/teststuffstash/sleep-iac/commits/d3785891713f89f9d8864a7950cbe399992eb002\",\"html_url\":\"https://github.com/teststuffstash/sleep-iac/commit/d3785891713f89f9d8864a7950cbe399992eb002\"}]}]"
+}
