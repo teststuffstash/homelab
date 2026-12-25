@@ -36,7 +36,6 @@ prometheus:
       - {source_labels: [triage, alertname], regex: ';etcdMembersDown', target_label: triage, replacement: now}  # a member down (outside a window) = one failure from no quorum on 3 CPs; acute (scraped since FU-303)
       - {source_labels: [triage, alertname], regex: ';etcdNoLeader', target_label: triage, replacement: now}  # no leader = no writes cluster-wide; acute (scraped since FU-303)
       # ── dig ──
-      - {source_labels: [triage, alertname], regex: ';etcdDatabaseHighFragmentationRatio', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
       - {source_labels: [triage, alertname], regex: ';etcdDatabaseQuotaLowSpace', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
       - {source_labels: [triage, alertname], regex: ';etcdExcessiveDatabaseGrowth', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
       - {source_labels: [triage, alertname], regex: ';etcdGRPCRequestsSlow', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
