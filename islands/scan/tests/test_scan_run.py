@@ -9,13 +9,16 @@ recorded world. Unlabelled cases hold what the page marks "unverified, no row".
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 
 import pytest
 
+from scan_island import gh
 from scan_island.scan.run import ENTRIES, ESCALATE, MARKER, MIDPOINT, RELABEL, TICK
 
 from . import pass_standin
@@ -200,7 +203,7 @@ def test_one_pass_prints_for_a_worker_pull_request(
     assert r.stdout.splitlines() == expect(expected_lines, LINES, 3557)
 
 
-MC_FAULTS = {"the merge-conflict entry's open list read fails": PR_LIST, "the merge-conflict entry's commit and review probe fails": PR_PROBE}
+MC_FAULTS = {"the open pull request list reads fail": PR_LIST, "the merge-conflict entry's commit and review probe fails": PR_PROBE}
 
 
 def mc_board(w: World, author: str, labels: str, decision: str, edited: str, fault: str) -> World:
@@ -215,7 +218,7 @@ def mc_board(w: World, author: str, labels: str, decision: str, edited: str, fau
     if edited == "before the verdict":
         w.set(PR_EDITED, ("data", "repository", "pullRequest", "lastEditedAt"), "2026-11-19T22:20:00Z")
     if fault != "none":
-        w.fault(MC_FAULTS[fault], "fail", occurrence=2)
+        w.fault(MC_FAULTS[fault], "fail", occurrence=None if MC_FAULTS[fault] == PR_LIST else 2)
     return w
 
 
@@ -242,8 +245,8 @@ ES_QUESTION = "What does one pass write for a no-op round?"
 ES_NAMES, ES_CASES = params(TABLES, ES_QUESTION)
 ES_COMMENTS = f"{ALSO}/api.issues.3147.comments@per_page=100.json"
 ES_VIEW = f"{ALSO}/pr-view-3147.commits,reviews.json"
-QUEUED_LIST = "the queued clause's open issue list read fails"  # the third read of the open issue list in a pass
-ES_FAULTS = {"the label add fails": ("add-labels", 1), "the escalation's comments read fails": (ES_COMMENTS, 2), QUEUED_LIST: ("issue-list.json", 3)}
+ISSUE_LISTS = "the open issue list reads fail"  # every read of the open issue list in the pass
+ES_FAULTS = {"the label add fails": ("add-labels", 1), "the escalation's comments read fails": (ES_COMMENTS, 2), ISSUE_LISTS: ("issue-list.json", None)}
 ES_PATHS = {"create-label": f"repos/{REPO}/labels", "add-labels": f"repos/{REPO}/issues/3147/labels"}
 ES_FACTS = {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1, "pr_session_pods": []}
 
@@ -287,7 +290,7 @@ RT_QUESTION = "What does one pass write for a Renovate pull request in conflict?
 RT_NAMES, RT_CASES = params(TABLES, RT_QUESTION)
 RT_VIEW = f"{ALSO}/pr-view-3147.commits.json"
 RT_PULL = f"{ALSO}/api.pulls.3147.json"
-RT_FAULTS = {"the pull update fails": "update-pull", "#3147's comments read fails": ES_COMMENTS, QUEUED_LIST: "issue-list.json"}
+RT_FAULTS = {"the pull update fails": "update-pull", "#3147's comments read fails": ES_COMMENTS, ISSUE_LISTS: "issue-list.json"}
 RT_PATHS = {"update-pull": f"repos/{REPO}/pulls/3147", "create-comment": f"repos/{REPO}/issues/3147/comments"}
 RT_BOX = " - [ ] <!-- rebase-check -->If you want to rebase/retry this PR, check this box"
 
@@ -306,7 +309,7 @@ def rt_board(labels: str, fault: str) -> World:
             w.set(RT_VIEW, ("commits", c, "authors", a, "login"), "homelab-renovate-1234[bot]")
     w.set(RT_PULL, ("body",), w.get(RT_PULL, ("body",)) + "\n" + RT_BOX)
     if fault != "none":
-        w.fault(RT_FAULTS[fault], "fail", occurrence=3 if fault == QUEUED_LIST else 1)
+        w.fault(RT_FAULTS[fault], "fail", occurrence=None if fault == ISSUE_LISTS else 1)
     return w
 
 
@@ -335,11 +338,11 @@ CW_RUNS = f"{ALSO}/api.commits.{CW_HEAD}.check-runs@per_page=100.json"
 CW_STATUS = f"{ALSO}/api.commits.{CW_HEAD}.status.json"
 CW_FP = "6fe254f288fc"
 CW_FAULTS = {
-    "the conflict marker's open list read fails": (PR_LIST, 5, "fail"),
+    "the conflict marker's open list read fails": (PR_LIST, 3, "fail"),
     "the check runs read fails": (CW_RUNS, 1, "fail"),
     "the status read fails": (CW_STATUS, 1, "fail"),
     "the marker's create is refused": ("create-comment", 1, "status"),
-    QUEUED_LIST: ("issue-list.json", 3, "fail"),
+    ISSUE_LISTS: ("issue-list.json", None, "fail"),
 }
 CW_LINES = {
     "conflict": "spawn merge-conflict|homelab|pr-3147 master",
@@ -391,7 +394,7 @@ UM_FAULTS = {
     "the label add fails": ("add-labels", 1, "fail"),
     "the entry's comments read fails": (ES_COMMENTS, 1, "fail"),
     "the marker stage's check runs read fails": (CW_RUNS, 2, "fail"),
-    QUEUED_LIST: ("issue-list.json", 3, "fail"),
+    ISSUE_LISTS: ("issue-list.json", None, "fail"),
 }
 UM_LINES = {
     "major": "spawn unarmed-major|homelab|pr-3147 master",
@@ -500,12 +503,12 @@ def test_a_refused_or_unreadable_marker_passes_its_warning_on(tmp_path):
 def test_the_marker_makes_no_read_without_a_merge_conflict_spawn(tmp_path):
     r = _cw_row(tmp_path, "marker-equal-not-marked")
     assert sum(c.get("file") == CW_RUNS for c in r.calls) == 1
-    assert sum(c.get("file") == PR_LIST for c in r.calls) == 4
+    assert sum(c.get("file") == PR_LIST for c in r.calls) == 2
 
 
 def test_the_marker_reads_the_open_list_once(tmp_path):
     r = _cw_row(tmp_path, "conflict-marked ⚖")
-    assert sum(c.get("file") == PR_LIST for c in r.calls) == 5
+    assert sum(c.get("file") == PR_LIST for c in r.calls) == 3
 
 
 def _es_row(tmp_path, description: str):
@@ -518,7 +521,7 @@ def _comments_reads(r) -> int:
 
 
 def test_the_escalation_is_not_run_when_another_stage_stops_the_pass(tmp_path):
-    assert _comments_reads(_es_row(tmp_path, "stopped-pass-writes-nothing ⚖")) == 1
+    assert _comments_reads(_es_row(tmp_path, "stopped-pass-writes-nothing ⚖")) == 0  # stopped at the pass's first stage
     assert _comments_reads(_es_row(tmp_path, "noop-round-escalated ⚖")) == 2
 
 
@@ -631,19 +634,16 @@ def test_two_queued_on_one_base_give_one_spawn(tmp_path):
     assert r.stdout.splitlines() == [f"spawn queued-dispatch|homelab|issue-{other}|build goal/x", f"ring {REPO}"]
 
 
-@pytest.mark.parametrize("fault", list(MC_FAULTS))
-def test_a_faulted_read_of_the_merge_conflict_entry_is_made_twice(tmp_path, fault):
-    """A probe of one pull request skips that item; the entry's open list stops the pass."""
-    w = mc_board(board("docs/intake/scan.md", 2000, 0), "worker", "`merge-conflict`", "as recorded" if "probe" in fault else "`REVIEW_REQUIRED`", "before the verdict", fault)
+def test_a_faulted_probe_of_the_merge_conflict_entry_is_made_twice(tmp_path):
+    """A probe of one pull request skips that item."""
+    fault = "the merge-conflict entry's commit and review probe fails"
+    w = mc_board(board("docs/intake/scan.md", 2000, 0), "worker", "`merge-conflict`", "as recorded", "before the verdict", fault)
     r = run(w, tmp_path, {"live_workers": [HOLDER], "session_pods": [], "live_worker_pods": 1, "pr_session_pods": []})
     recorded = next(x["argv"] for x in World(ALSO).provenance["reads"] if x["file"] == MC_FAULTS[fault].split("/", 1)[1])
     assert r.argvs.count(recorded) == 2
     assert sum(x.startswith("UNREADABLE: ") for x in r.stderr.splitlines()) == 1
-    if "probe" in fault:
-        assert r.rc == 0, r.stderr
-        assert f"report item-unreadable {REPO}#3557" in r.stdout.splitlines()
-    else:
-        assert (r.stdout, r.rc) == ("", 4)
+    assert r.rc == 0, r.stderr
+    assert f"report item-unreadable {REPO}#3557" in r.stdout.splitlines()
 
 
 # --- SCAN-LANE-WALK: what one pass hands its stages (every stage but the walk a stand-in process) ---
@@ -756,3 +756,82 @@ def test_the_entries_get_the_arguments_their_sections_state(tmp_path):
     assert [m for m, _ in got] == [e for e in ENTRIES]
     for module, args in got:
         assert args == ([REPO] if module in alone else [REPO, "--facts", str(facts)])
+
+
+# --- SCAN-LANE-WALK: which list reads of a pass reach `gh` (every stage but the walk a stand-in, the transport as it is) ---
+
+LR_QUESTION = "Does a pass send a list read twice?"
+LR_NAMES, LR_CASES = params(TABLES, LR_QUESTION)
+_OPEN_PRS = ["pr", "list", "--repo", REPO, "--state", "open", "--limit", "100", "--json"]
+LR_READS = {
+    "I": ["issue", "list", "--repo", REPO, "--state", "open", "--limit", "200", "--json", "number"],
+    "P": [*_OPEN_PRS, "number"],
+    "P2": [*_OPEN_PRS, "number,title"],
+    "V": ["api", f"repos/{REPO}/issues/{HOLDER}"],
+}
+LR_STAGES = {
+    "ownership entry": "scan_island.scan",
+    "queued clause": SHORT["queued"],
+    "structural hold": HOLD_MODULES[0],
+    "arbitrate entry": SHORT["arb"],
+    "assembly entry": SHORT["asm"],
+    "changes-requested entry": SHORT["cr"],
+    "tick": TICK,
+    "marker stage": MARKER,
+    "`c4c5-redispatch` entry": SHORT["c4"],
+}
+RECORDING_GH = """import json, os, sys
+with open(os.environ["RECORDING_GH_LOG"], "a+", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+    f.seek(0)
+    k = len(f.readlines())
+if str(k) == os.environ.get("RECORDING_GH_FAILS"):
+    sys.exit(1)
+sys.stdout.write(f"A{k}")
+"""
+
+
+def lr_read(cell: str) -> tuple[str, list[str], bool, bool]:
+    """A `first read` / `second read` cell: the stage's module, the read, whether it fails, whether the stage runs alone."""
+    m = re.fullmatch(r"(.+?)(, run alone(?: again)?)?: `(\w+)`(, which fails)?", cell)
+    assert m, cell
+    return LR_STAGES[m[1]], LR_READS[m[3]], bool(m[4]), bool(m[2])
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(",".join(LR_NAMES), [c.values for c in LR_CASES], ids=[c.id for c in LR_CASES])
+def test_a_pass_sends_a_list_read(tmp_path, world, first_read, second_read, expected_second_sent, expected_second_answer):
+    assert world == "stand-in"
+    one, two = lr_read(first_read), lr_read(second_read)
+    spec: dict = {m: {"reads": []} for m, *_ in (one, two)}
+    for module, read, *_ in (one,) if one[3] else (one, two):  # run alone, each of the two runs makes the one read
+        spec[module]["reads"].append(read)
+    (tmp_path / "spec.json").write_text(json.dumps(spec))
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "gh").write_text(f"#!{sys.executable}\n{RECORDING_GH}")
+    (tmp_path / "bin" / "gh").chmod(0o755)
+    (tmp_path / "facts.json").write_text(json.dumps(GOOD))
+    log, sent = tmp_path / "calls.jsonl", tmp_path / "gh.jsonl"
+    env = {
+        **{k: v for k, v in os.environ.items() if k not in (*ENV_OFF, gh.KEPT)},
+        **files(tmp_path),
+        "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        "PYTHONPATH": pass_standin.path_of(EVERY_STAGE),
+        "STANDIN_SPEC": str(tmp_path / "spec.json"),
+        "STANDIN_LOG": str(log),
+        "RECORDING_GH_LOG": str(sent),
+        "RECORDING_GH_FAILS": "1" if one[2] else "",
+    }
+    facts = ["--facts", str(tmp_path / "facts.json")]
+    if one[3]:
+        argvs = [[sys.executable, "-m", module, REPO, *facts] for module, *_ in (one, two)]
+    else:
+        argvs = [[sys.executable, "-m", "scan_island.scan.run", REPO, "--default-branch", "master", *facts]]
+    for argv in argvs:
+        r = subprocess.run(argv, env=env, input="", capture_output=True, text=True, check=False)
+        assert r.returncode == 0, r.stderr
+    answers = [a for c in pass_standin.calls(log) for a in c.get("answers", [])]
+    got = [json.loads(x) for x in sent.read_text("utf-8").splitlines()]
+    assert got == [one[1], two[1]][: 2 if expected_second_sent == "yes" else 1]
+    assert len(answers) == 2
+    assert answers[1] == expected_second_answer.strip("`")
