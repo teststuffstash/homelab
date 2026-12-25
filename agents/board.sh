@@ -393,32 +393,43 @@ if [ "$machine" = 1 ]; then
     [ -n "$item" ] || continue
     id="${repo}#${item}"
     dtok="$(disp_token "$item")"
-    # Map to board display format
-    case "$class" in
-      riding)                  echo "who=machine  class=riding id=${id} age=${elapsed}${dtok}" ;;
-      phantom)   # two kinds share the class; the series' `who` tells them apart (homelab#5315)
-        case "$who" in
-          operator)            echo "who=operator class=phantom id=${id} since=${elapsed} note=\"agent/review with no open pull request — check for a merged one, then close or re-queue\"${dtok}" ;;
-          machine)             echo "who=machine  class=phantom id=${id} since=${elapsed} note=\"agent/in-progress with no live ride — the scan sends it again\"${dtok}" ;;
-          *)                   echo "who=${who} class=${class} id=${id} since=${elapsed}${dtok}" ;;
-        esac ;;
-      strike-held)             echo "who=operator class=strike-held id=${id} pod=none since=${elapsed} next=\"verify goal branch, then close or re-queue\"${dtok}" ;;
-      footprint-held)          echo "who=operator class=footprint-held id=${id} since=${elapsed} note=\"held by in-progress issue's Touches\"${dtok}" ;;
-      cap-held)                echo "who=operator class=cap-held id=${id} since=${elapsed} note=\"held by PR budget cap\"${dtok}" ;;
-      blockpark)               echo "who=operator class=blockpark id=${id} since=${elapsed} note=\"held by codeowner-parked PR budget\"${dtok}" ;;
-      parked-blocked)          echo "who=operator class=parked-blocked id=${id} since=${elapsed} note=\"human-gated — agent/blocked\"${dtok}" ;;
-      parked-infeasible)       echo "who=operator class=parked-infeasible id=${id} since=${elapsed} note=\"AGENT_INFEASIBLE — re-scope needed\"${dtok}" ;;
-      arbitrate-standing)      echo "who=operator class=arbitrate-standing id=${id} since=${elapsed} note=\"escalated to human — agent/arbitrate\"${dtok}" ;;
-      queued-held)             echo "who=machine  class=queued-held id=${id} since=${elapsed} note=\"held by in-progress footprint\"${dtok}" ;;
-      queued-held-by-ghost)    echo "who=operator class=queued-held-by-ghost id=${id} since=${elapsed} note=\"held by phantom/infeasible blocker\"${dtok}" ;;
-      queued-ready)            echo "who=machine  class=queued-ready id=${id} since=${elapsed} note=\"dispatchable — next tick\"${dtok}" ;;
-      deferred-capacity)       echo "who=machine  class=deferred-capacity id=${id} since=${elapsed} note=\"held by WIP ceiling\"${dtok}" ;;
-      guarded-path)            echo "who=operator class=guarded-path id=${id} since=${elapsed} note=\"pin-only guarded path — operator push needed\"${dtok}" ;;
-      orphan-unarmed)          echo "who=operator class=orphan-unarmed id=${id} since=${elapsed} note=\"open PR not on merge path — arm or park\"${dtok}" ;;
-      container)               echo "who=none     class=container id=${id} note=\"post-launch bucket, container\"${dtok}" ;;
-      backlog-aggregate)       echo "who=operator class=backlog-aggregate id=${repo}/aggregate note=\"suitable-unqueued backlog\"" ;;
-      *)                       echo "who=${who} class=${class} id=${id} since=${elapsed}${dtok}" ;;
+    # `who` is the series' own for EVERY class: the scan decides whose move an item is, the board
+    # never says it a second time. Only the note is the board's, one per class and `who`; a pair
+    # with none prints without a note.
+    note=""
+    case "$class/$who" in
+      phantom/operator)            note="agent/review with no open pull request — check for a merged one, then close or re-queue" ;;
+      phantom/machine)             note="agent/in-progress with no live ride — the scan sends it again" ;;
+      strike-held/machine)         note="the issue's machine block does not parse — held until the body is repaired" ;;
+      footprint-held/*)            note="held by in-progress issue's Touches" ;;
+      cap-held/*)                  note="held by PR budget cap" ;;
+      blockpark/*)                 note="held by codeowner-parked PR budget" ;;
+      parked-blocked/operator)     note="agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker" ;;
+      parked-blocked/machine)      note="agent/queued, waits on an open blocker the loop is moving — nothing to do" ;;
+      parked-infeasible/operator)  note="AGENT_INFEASIBLE — re-scope needed" ;;
+      parked-infeasible/machine)   note="pull request with a merge conflict — the scan sent a session" ;;
+      arbitrate-standing/*)        note="escalated to human — agent/arbitrate" ;;
+      queued-held/*)               note="held by in-progress footprint" ;;
+      queued-held-by-ghost/*)      note="held by phantom/infeasible blocker" ;;
+      queued-held-malformed-block/*) note="the issue's machine block does not parse — repair the body" ;;
+      queued-ready/*)              note="dispatchable — next tick" ;;
+      deferred-capacity/*)         note="held by WIP ceiling" ;;
+      ci-red-held/*)               note="red that is not this PR's own — held until it clears" ;;
+      guarded-path/*)              note="pin-only guarded path — operator push needed" ;;
+      orphan-unarmed/operator)     note="open PR not on merge path — arm or park" ;;
+      orphan-unarmed/machine)      note="open PR not on merge path — the scan sent a session" ;;
+      container/*)                 note="post-launch bucket, container" ;;
+      backlog-aggregate/*)         note="suitable-unqueued backlog" ;;
     esac
+    tail="since=${elapsed}${note:+ note=\"${note}\"}"
+    case "$class" in
+      riding)                      tail="age=${elapsed}" ;;
+      container)                   tail="note=\"${note}\"" ;;
+      backlog-aggregate)           tail="note=\"${note}\""; id="${repo}/${item}" ;;
+      strike-held)
+        if [ "$who" = operator ]; then tail="pod=none since=${elapsed} next=\"verify goal branch, then close or re-queue\""; fi ;;
+    esac
+    printf '%-12s class=%s id=%s %s%s\n' "who=${who}" "$class" "$id" "$tail" "$dtok"
     had_rows=1
   done <<< "$rows"
 

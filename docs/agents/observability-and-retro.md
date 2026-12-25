@@ -778,9 +778,9 @@ health signal.
 |---|---|---|
 | `riding` | machine | A worker pod is actively riding this issue |
 | `phantom` | machine or operator | `agent/in-progress` with no live ride (`machine`: the scan sends it again), or `agent/review` with no open pull request (`operator`) |
-| `strike-held` | operator | C4/C5 goal-child held on strike evidence — undecidable state |
+| `strike-held` | machine or operator | C4/C5 goal-child held: on strike evidence, undecidable state (`operator`), or because its machine block does not parse (`machine`, the old script only) |
 | `parked-blocked` | machine or operator | `agent/queued`, held by an open native blocker. `machine`: the scan's reads show that the loop moves every blocker next, its open pull requests included; `operator`: anything else (SCAN-SIGNAL-CLASS, `islands/scan/specs/signals.md`). A stack the old script scans gets `operator` for every wait |
-| `parked-infeasible` | operator | `AGENT_INFEASIBLE` — re-scope needed |
+| `parked-infeasible` | machine or operator | `AGENT_INFEASIBLE` — re-scope needed (`operator`), or a pull request with a merge conflict the scan sent a session for (`machine`) |
 | `arbitrate-standing` | operator | Escalated to human — `agent/arbitrate` |
 | `queued-held` | machine | Held by in-progress footprint |
 | `queued-held-by-ghost` | operator | Held by a phantom/infeasible blocker — the blocker's liveness is the question |
@@ -791,8 +791,8 @@ health signal.
 | `blockpark` | operator | Queued issue held by the codeowner-parked PR budget (`REPO_BLOCKPARK_CAP`) |
 | `ci-red-held` | machine | Armed red PR held by the ci-red clause's fleet-class hold — the red is master's or a sibling-ruled infra/environment fault (homelab#1909); releases when master greens / the 24 h window lapses |
 | `guarded-path` | operator | Pin-only guarded path — operator push needed |
-| `orphan-unarmed` | operator | Open PR not on merge path — arm or park |
-| `container` | none | Post-launch bucket, container issue |
+| `orphan-unarmed` | machine or operator | Open PR not on merge path: the scan sent a session (`machine`), or arm or park it (`operator`; no writer gives this today) |
+| `container` | machine | Goal container the scan sends a session for |
 | `backlog-aggregate` | operator | Suitable-unqueued backlog (ADR-109: count + oldest, never per-issue) |
 
 **Hold-chain propagation rule:** a `queued-held` item whose blocking item is itself
@@ -811,16 +811,18 @@ who=operator class=queued-held-by-ghost id=homelab#834 since=7h30m note="held by
 who=machine  class=riding id=homelab#889 age=6m
 who=operator class=phantom id=homelab#issue-835 since=7h30m note="agent/review with no open pull request — check for a merged one, then close or re-queue"
 who=machine  class=phantom id=homelab#issue-836 since=7h30m note="agent/in-progress with no live ride — the scan sends it again"
-who=none     class=container id=homelab#840 note="post-launch bucket, container"
+who=operator class=parked-blocked id=homelab#issue-837 since=7h30m note="agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker"
+who=machine  class=parked-blocked id=homelab#issue-838 since=7h30m note="agent/queued, waits on an open blocker the loop is moving — nothing to do"
+who=machine  class=container id=homelab#840 note="post-launch bucket, container"
 who=operator class=backlog-aggregate id=homelab/aggregate note="suitable-unqueued backlog"
 ```
 
 **Rules:**
 - One line per item; anchored key=value tokens (the `AGENT_STRIKE:` culture)
 - Rows carry the join verdict + next action so no follow-up query is needed
-- A `phantom` row takes its `who` from the series, and its note from that `who`: `operator` is an
-  `agent/review` issue with no open pull request, `machine` an `agent/in-progress` issue with no
-  live ride. Any other `who` prints with no note
+- Every row prints the `who` its series carries: the scan decides whose move an item is, the board
+  never decides it a second time. The note belongs to the class and its `who` (the one `case` in
+  `agents/board.sh`); a pair the table there does not know prints with no note
 - Stable sort: who, class, repo, item
 - Freshness header is line 1
 - `--scope goal:<n>` resolves tree membership from the exporter's `goal_descendant_info`
