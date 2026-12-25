@@ -158,6 +158,19 @@ def test_with_both_runs(row, tmp_path: Path) -> None:
 # Below: cases of no row of the page — what it states and marks as unverified there.
 
 
+def test_a_canary_s_strike_is_reported_and_not_run_again(tmp_path: Path) -> None:
+    """The dispatch run's row "an entry canary", its ride ending in a harness death."""
+    (row,) = [r for r in dispatch.COMMANDS if r.id == "an entry canary"]
+    case = dispatch.command_case(row)
+    status, body = case.gateway
+    result = run_both(tmp_path, case.argv, ["gw-dispatch-bound", "gw-outcome-strike"], ["harness-death"],
+                      dispatch.Case().standins, "", admitted={"status": status, "body": body}, extra=case.env)
+    assert result.rc == 0, result.stderr
+    assert [json.loads(e["body"])["class"] for e in result.of("outcome")] == ["harness-death"]
+    assert (len(result.of("admission")), len(result.of("release")), len(result.of("ring"))) == (1, 1, 0)
+    assert [e["key"] for e in result.of("kubectl")].count("create Pod") == 1
+
+
 def test_the_follow_run_is_given_the_dispatch_runs_records_and_the_stacks_file(tmp_path: Path) -> None:
     result = run_standins(tmp_path, [created()], [followed()])
     (follow,) = result.of("follow")

@@ -75,6 +75,7 @@ class SetupInputs:
     images: Sequence[tuple[str, str, str, str]] = ()  # image_volumes.image_volume_outcomes
     process_image: str | None = None  # specs_process: the image by digest when mounted
     bundle: str = "none"  # delivery.Delivery.mode
+    task: str | None = None  # the task the caller has taken; None = from the argv and the clock
 
 
 @dataclass(frozen=True)
@@ -261,7 +262,7 @@ def pod_setup(i: SetupInputs, uv_claim: Callable[[str], bool], manifest: Callabl
     volumes, mounts, lines = _disk(i, uv_claim, manifest, tools)
     return PodSetup(
         tools=tools,
-        report=_report(i, task(params, now), params.round, params.work_branch, int(now.timestamp())),
+        report=_report(i, i.task or task(params, now), params.round, params.work_branch, int(now.timestamp())),
         telemetry=_telemetry(i),
         annotations={STRUCK_MODEL: i.model},
         volumes=volumes,

@@ -215,10 +215,11 @@ sys.exit(answer["exit"])
 BOTH_KUBECTL = """#!{python}
 import json, os, sys
 args = sys.argv[1:]
+named = [a for a in args if a.startswith("agent-homelab-")]  # the ride's pod, whichever name it has
 state_path = os.path.join(os.environ["STANDIN_ROOT"], "state.json")
 state = json.load(open(state_path))
 own = "launch.launch_run" in open("/proc/%d/cmdline" % os.getppid()).read()
-pod = "agent-homelab-issue-4300-r1"
+pod = named[0] if named else "agent-homelab-issue-4300-r1"
 key, out, rc = None, "", 0
 if args == ["get", "agentstacks.platform.teststuff.net", "-o", "json"]:
     key, out = "claims", json.dumps({{"items": [{{"spec": {{"repos": [{{"name": "homelab", "fixer": {{}}}}]}}}}]}})
@@ -261,10 +262,12 @@ sys.exit(rc)
 """
 
 
-def run_both(root: Path, argv: list[str], gateway: list[str], logs: list[str], gh: dict, recipe: str) -> Result:
+def run_both(root: Path, argv: list[str], gateway: list[str], logs: list[str], gh: dict, recipe: str,
+             admitted: dict | None = None, extra: dict[str, str] | None = None) -> Result:
     """`gateway` = the world of each admission, then the worlds of the outcomes, in turn; `gh` = the answer of
-    each path; `recipe` = the text of `.agents/fix.yaml`."""
-    admit, outcomes = load_world(gateway[0]), [load_world(w) for w in gateway[1:]]
+    each path; `recipe` = the text of `.agents/fix.yaml`; `admitted` = the admission's answer in place of the
+    first world's; `extra` = further variables."""
+    admit, outcomes = admitted or load_world(gateway[0]), [load_world(w) for w in gateway[1:]]
     log = root / "calls.log"
     sent = []
 
@@ -313,7 +316,7 @@ def run_both(root: Path, argv: list[str], gateway: list[str], logs: list[str], g
     url = f"http://127.0.0.1:{server.server_address[1]}"
     env = {**_env(root, str(ISLAND / "src")), "STANDIN_WORLD": str(root / "world.json"), "AGENT_STACK_CACHE": "0",
            "AGENT_GATEWAY_URL": url, "AGENT_PUSHGATEWAY_URL": url, "AGENT_LOOP_WEBHOOK": url,
-           "LAUNCH_ISLAND_REGISTRY_URL": url}
+           "LAUNCH_ISLAND_REGISTRY_URL": url, **(extra or {})}
     cmd = [sys.executable, "-m", "launch.launch_run", "--checkout", str(root), "--", *argv]
     try:
         done = _finish(cmd, env, root, None)
