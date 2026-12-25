@@ -35,6 +35,9 @@ ROWS = [
     ('a pull request is not bound', '—', 'bind', 'o/r!2', 'o/r#9', '—', '—', '—', 'none', 'unsent'),
     ('a parent that is a pull request binds nothing', '—', 'bind', 'o/r#2', 'o/r!9', '—', '—', '—', 'none', 'unsent'),
     ('a pull request is not labelled', '—', 'label', 'o/r!2', '—', 'agent-fix, agent/queued', '—', '—', 'none', 'unsent'),
+    ('⚖ an issue that has another parent is not bound again', '—', 'bind', 'o/r#2', 'o/r#9', '—', '200, id 77, parent o/r#8', '—', 'GET /repos/o/r/issues/2', 'kept'),
+    ("an issue whose parent is the bind's parent is not bound again", '—', 'bind', 'o/r#2', 'o/r#9', '—', '200, id 77, parent o/r#9', '—', 'GET /repos/o/r/issues/2', 'kept'),
+    ('an issue whose `parent_issue_url` is null is bound', '—', 'bind', 'o/r#2', 'o/r#9', '—', '200, id 77, parent null', '201', 'GET /repos/o/r/issues/2, POST /repos/o/r/issues/9/sub_issues {"sub_issue_id": 77}', 'sent'),
 ]
 
 
@@ -59,9 +62,13 @@ def answer_of(cell, field):
         return status, json.dumps({})
     if value == "not JSON":
         return status, "not json"
+    value, _, parent = value.partition(", parent ")
     name, _, v = value.partition(" ")
     assert name == field, cell
-    return status, json.dumps({field: json.loads(v) if field == "id" else v})
+    held = {field: json.loads(v) if field == "id" else v}
+    if parent:
+        held["parent_issue_url"] = None if parent == "null" else url(parent).replace("https://github.com/", "https://api.github.com/repos/")
+    return status, json.dumps(held)
 
 
 @pytest.mark.parametrize(HEADERS, [pytest.param(*row[1:], id=row[0]) for row in ROWS])
@@ -85,8 +92,7 @@ def test_github_port_writes(world, write, issue, parent, labels, id_read, answer
         if write == "create":
             result = gh.create("o/r", "a finding", "text", labels_of(labels))
         elif write == "bind":
-            gh.bind(url(parent), url(issue))
-            result = "sent"
+            result = "sent" if gh.bind(url(parent), url(issue)) else "kept"
         else:
             gh.label(url(issue), labels_of(labels))
             result = "sent"

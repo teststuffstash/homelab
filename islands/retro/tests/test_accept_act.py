@@ -38,6 +38,9 @@ ROWS = [
     ('an origin issue goes before the batch', 'accepted new work with an origin_issue', 'open', 'none', '0', '—', '—', '—', 'create, receipt, bind, labels', 'origin', '—'),
     ('an accepted canonical issue is not bound under a batch', 'accepted canonical', 'open', 'none', '0', 'no', 'open, no agent/*', 'yes', 'labels', '—', '—'),
     ('the writes before a refusal of the queue write stand', 'accepted new work', 'open', 'none', '1', 'no', 'open, no agent/*', 'no', 'receipt, bind', 'batch', 'cannot queue issue without Touches'),
+    ('⚖ a held receipt whose issue has another parent is queued and not bound', 'accepted new work', 'open', 'held', '1', 'elsewhere', 'open, no agent/*', 'yes', 'labels', '—', '—'),
+    ('⚖ an issue found by its marker that has another parent gets its receipt and no bind', 'accepted new work', 'open', 'none', '1', 'elsewhere', 'open, no agent/*', 'yes', 'receipt, labels', '—', '—'),
+    ('⚖ a finished act run again under another batch writes nothing', 'accepted new work', 'open', 'held', '1', 'elsewhere', 'open, agent/queued', 'yes', 'none', '—', '—'),
 ]
 
 
@@ -54,7 +57,8 @@ class Gh:
         self.issues = issues
         self.sent = []
         self._marked = marked
-        self._bound = bound
+        self._bound = bound == "yes"
+        self._elsewhere = bound == "elsewhere"
 
     def read(self, url):
         assert url in self.issues, f"unexpected read of {url}"
@@ -74,7 +78,10 @@ class Gh:
         return [EXISTING] if self._bound else []
 
     def bind(self, parent, url):
+        if self._elsewhere:
+            return False
         self.sent.append(("bind", parent, url))
+        return True
 
     def label(self, url, labels):
         assert labels == ["agent-fix", "agent/queued"]
@@ -112,7 +119,7 @@ def build(decision, batch, receipt, marked, bound, issue_state, touches):
             pytest.fail(f"unknown batch {batch!r}")
         issues[BATCH] = {"state": "open", "labels": [], "title": titles[batch], "body": ""}
     receipts = {FID: EXISTING} if receipt == "held" else {}
-    return d, receipts, batch_url, Gh(issues, [EXISTING, SECOND][: int(marked)], bound == "yes")
+    return d, receipts, batch_url, Gh(issues, [EXISTING, SECOND][: int(marked)], bound)
 
 
 def run(decision, batch, receipt, marked, bound, issue_state, touches, block):
