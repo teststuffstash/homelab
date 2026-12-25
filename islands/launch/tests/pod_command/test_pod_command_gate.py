@@ -12,6 +12,7 @@ from pod_command_rows import (
     ISSUE,
     ORDER_ROWS,
     RECIPE,
+    RUN_ROWS,
     WHICH_ROWS,
     assert_row_per_case,
     case_ids,
@@ -39,6 +40,9 @@ def test_every_row_has_a_case_and_every_case_a_row() -> None:
     assert_row_per_case(COMMAND_ROWS, case_ids(cases.test_command_per_harness))
     assert_row_per_case(ORDER_ROWS, case_ids(cases.test_order_of_the_command))
     assert_row_per_case(WHICH_ROWS, case_ids(cases.test_which_harness_runs))
+    assert len(RUN_ROWS) == 10
+    assert_row_per_case(RUN_ROWS, case_ids(cases.test_command_of_a_command_ride))
+    assert len(cases._REAL_BASH) == 3  # the first row and both opencode rows
 
 
 def test_a_row_without_a_case_and_a_case_without_a_row_are_found() -> None:
@@ -118,6 +122,28 @@ def test_a_turn_limit_of_digits_is_passed_on(value: str) -> None:
 def test_the_window_stands_only_when_the_dispatch_declares_it() -> None:
     assert "CLAUDE_CODE_MAX_CONTEXT_TOKENS" not in _build("claude").command
     assert "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000 claude -p" in _build("claude", ctx=1000000).command
+
+
+def test_a_command_ride_takes_no_recipe_and_a_recipe_ride_needs_one() -> None:
+    with pytest.raises(ValueError):
+        pod_command(Dispatch("claude", "m"), RECIPE, ISSUE, "master", None, "", None, run="true")
+    with pytest.raises(ValueError):
+        pod_command(Dispatch("claude", "m"), None, ISSUE, "master", None, "", None)
+
+
+def test_a_command_ride_joins_the_parts_of_a_pod() -> None:
+    from pod_manifest_rows import parts as pod_parts
+
+    url = "https://github.com/teststuffstash/circles-iac.git"
+    p = pod_parts(harness="opencode", mode="argv-fallback", flags=["--task", "canary-x", "--context-repo", url])
+    command = pod_command(Dispatch("opencode", "the-model"), None, None, "master", None, "", None, run="opencode run x")
+    assert isinstance(command, PodCommand)
+    joined = p.join(command=command)
+    assert joined.rc == 0
+    got = joined.manifest["spec"]["containers"][0]["args"][2]
+    assert p.bundle.command_text and p.setup.clones
+    caller = p.bundle.command_text + p.setup.clones
+    assert got == command.command.replace("set +e; { ", "set +e; { " + caller, 1)
 
 
 def test_an_unknown_harness_and_a_non_numeric_issue_are_not_built() -> None:
