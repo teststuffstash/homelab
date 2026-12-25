@@ -21,8 +21,9 @@ below carries `source: operator` and this ruling — a sitting does not re-ask i
 - **Live**, each behind `SCAN_ISLAND_FALLBACK` (members:
   [`switch-over.md`](../../../islands/scan/specs/switch-over.md)): the updater, the major handoff, the review reflex, the
   signals, the item gate and create, and since #4997 (2026-12-23T07:32Z) **the scan decision** for
-  [the platform stack](../../../docs/glossary.md). The old script ends each full run in report mode; every other
-  stack and the janitor still run it.
+  [the platform stack](../../../docs/glossary.md); `SCAN_ISLAND_STACKS` in `islands/scan/bin/member.sh` lists the
+  stacks it runs for. The old script ends each full run in report mode; a stack not on the list and the janitor
+  still run it.
 - **The watch** of that flip closes 2026-12-24T07:33Z (meta-state PICKUP has the reads and the revert).
 - **After it**: the old script's report run at the end of each full run still writes. The table of those writes is on
   [#3448](https://github.com/teststuffstash/homelab/issues/3448) (2026-12-23); the island builds them one requirement
