@@ -1,4 +1,4 @@
-"""LAUNCH-SWITCH-RIDE-SHADOW with the real plan run (Acceptance 3 of #5370): the base case of LAUNCH-DISPATCH-PLAN,
+"""LAUNCH-SWITCH-RIDE-SHADOW with the real plan run (Acceptance 3 of #5370 and of #5417): the base case of LAUNCH-DISPATCH-PLAN,
 an earlier plan's manifest as the old one, its namespace left out. `gh`, the server and every read are the plan run
 cases' stand-ins; `kubectl` answers the glue's dry run and hands every other call to theirs."""
 
@@ -12,9 +12,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ride_support import BASH, ISLAND, kubectl_stub
+import allure
+import pytest
+from ride_support import BASH, GW, ISLAND, Case, agent, kubectl_stub, planned
 
+from card_switch.card_support import Server
 from conftest import rule
+from dispatch_run import test_dispatch_run_cases as dispatch
+from launch.gateway_admit import GatewayAdmit, Reply
 from plan_run import test_plan_run_cases as plans
 
 pytestmark = rule("LAUNCH-SWITCH-RIDE-SHADOW")
@@ -76,3 +81,59 @@ def test_the_real_plan_of_the_base_case_matches_an_earlier_one(tmp_path: Path) -
         server.server_close()
     assert re.fullmatch(r"launch-shadow: ride repo=homelab task=issue-4300 result=match( ruled=env)?\n", done.stderr), \
         done.stderr
+
+
+# one row of each harness of the dispatch run's table "A command of the caller's own" → what the shadow says
+COMMAND_PAIRS = {
+    "an entry canary": "result=match ruled=env,command",
+    "a codex canary": "result=match ruled=command",
+    "a series that ends in a pull request": "result=match ruled=command",
+}
+EXPORT = "export OPENCODE_CONFIG=/tmp/opencode-session.json; "
+
+
+@pytest.mark.parametrize("name", [pytest.param(n, id=n) for n in COMMAND_PAIRS])
+def test_the_real_plan_of_a_command_matches_the_old_launchers_form(name: str, tmp_path: Path) -> None:
+    (row,) = [r for r in dispatch.COMMANDS if r.id.removesuffix(" ⚖") == name]
+    allure.dynamic.parameter("world", row["world"])
+    command = dispatch.command_case(row)
+    status, body = command.gateway
+    bind = "homelab/agentstack-worker/agent-homelab-000000"
+    admission = GatewayAdmit(lambda _request: Reply(status, body), lambda: "t").admit(
+        ["--stack", "platform", "--role", "worker", "--task", "t", "--round", "1", "--bind", bind,
+         "--harnesses", body["harness"]])
+    assert admission.rc == 0, admission.stderr
+    for key in plans.WRITES:
+        command.standins.pop(key)
+    with allure.step(f"given the plan run's manifest of {row['argv']}"):
+        result = plans.run(plans.Plan(command, {**admission.outputs, "BIND": bind}))
+        assert result.one("OUTCOME") == "planned", (result.records, result.stderr)
+        manifest = json.loads(result.one("MANIFEST"))
+
+    old = json.loads(result.one("MANIFEST"))
+    text = command.argv[command.argv.index("--run") + 1]
+    script = agent(old)["args"][2]
+    framed = "{ " + text + " ; } </dev/null"
+    assert script.count(framed) == 1
+    script = script.replace(framed, text)
+    if body["harness"] == "opencode":
+        assert script.count(EXPORT) == 1
+        script = script.replace(EXPORT, "")
+        agent(old)["env"].append({"name": "OPENCODE_CONFIG", "value": "/tmp/opencode-session.json"})
+    agent(old)["args"][2] = script
+
+    case = Case(tmp_path)
+    case.env.update(command.env)
+    case.env["AGENT_GATEWAY"] = "sessions"
+    case.preset = {**GW, "GW_POD": bind.rsplit("/", 1)[1]}
+    case.plan_records = planned(manifest)
+    (tmp_path / "old.yaml").write_text(json.dumps(old), encoding="utf-8")
+    push = Server()
+    try:
+        with allure.step("when the shadow is given the same pod with the text unframed, as the old launcher runs it"):
+            run = case.run("launch_island_ride_shadow", ["pod", str(tmp_path / "old.yaml"), *command.argv], push)
+    finally:
+        push.close()
+    with allure.step(f"then {COMMAND_PAIRS[name]}"):
+        task = command.argv[command.argv.index("--task") + 1]
+        assert run.stderr == f"launch-shadow: ride repo=homelab task={task} {COMMAND_PAIRS[name]}\n"

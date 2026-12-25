@@ -1,7 +1,8 @@
 """The launcher shadow's comparison — LAUNCH-SWITCH-RIDE-SHADOW (specs/launcher-switch.md).
 
-Run by `islands/launch/bin/launcher.sh` as `python3 -m launch.launcher_compare --out FILE --old-answer VALUE
---old OLD_JSON --plan PLAN_FILE --admission ADMISSION_FILE`: the old launcher's answer (`pod` or its exit
+Run by `islands/launch/bin/launcher.sh` as `python3 -m launch.launcher_compare --out FILE --ride KIND
+--old-answer VALUE --old OLD_JSON --plan PLAN_FILE --admission ADMISSION_FILE`: whether the launch has a `--run`
+(`command`) or not (`recipe`), the old launcher's answer (`pod` or its exit
 code), its manifest as JSON, the plan run's answer file and the admission file the plan run was given.
 Standard library and this island only; it parses at Python 3.11's grammar.
 
@@ -38,10 +39,15 @@ OLD_LABELS = ("homelab.teststuff.net/subscription-session", "homelab.teststuff.n
 OLD_VARIABLES = ("AGENT_REPORT_URL", "AGENT_SESSION_KEY", "OPENROUTER_KEY_HASH")
 CONFIG_VARIABLE = "OPENCODE_CONFIG"
 CLOCK = "AGENT_DISPATCH_EPOCH"
+TASK_VARIABLE = "AGENT_TASK"
+_ADHOC = re.compile(r"adhoc-[0-9]{8}T[0-9]{6}Z")
 TOML_OLD, TOML_NEW = "/docker-run/buildkitd.toml", "/run/buildkitd.toml"
 BASE_LINE = "- **Base branch: "
 OLD_WORDS = "mkdir -p /work/context;"
 NEW_WORDS = "OPENCODE_CONFIG=/tmp/opencode-session.json"
+NEW_EXPORT = f"export {NEW_WORDS}; "
+# the island's frame around a command ride's text: the first `{ ` inside the logged group, to its last close
+_FRAME = re.compile(r"(set \+e; \{ .*?)\{ (.*) ; \} </dev/null( ; \} 2>&1 \| tee /tmp/run\.log)", re.DOTALL)
 
 PLACEMENT = ("affinity", "tolerations", "nodeSelector", "runtimeClassName", "hostAliases")
 _OPERATORS = "();<>|&\n"
@@ -146,7 +152,7 @@ def _variables(pod: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     return out
 
 
-def _env(old: dict[str, Any], new: dict[str, Any]) -> Sides:
+def _env(old: dict[str, Any], new: dict[str, Any], command_ride: bool) -> Sides:
     a, b = _variables(old), _variables(new)
     ruled = False
     for name in OLD_VARIABLES:
@@ -155,12 +161,17 @@ def _env(old: dict[str, Any], new: dict[str, Any]) -> Sides:
             ruled = True
     if CONFIG_VARIABLE in a and CONFIG_VARIABLE not in b:
         value = a[CONFIG_VARIABLE][-1].get("value")
-        if f"{CONFIG_VARIABLE}={value} " in _script(new)[1]:
+        script, setting = _script(new)[1], f"{CONFIG_VARIABLE}={value}"
+        if f"{setting} " in script or (command_ride and f"export {setting};" in script):
             del a[CONFIG_VARIABLE]
             ruled = True
     if CLOCK in a and CLOCK in b and a[CLOCK] != b[CLOCK]:
         del a[CLOCK], b[CLOCK]
         ruled = True
+    if TASK_VARIABLE in a and TASK_VARIABLE in b and a[TASK_VARIABLE] != b[TASK_VARIABLE]:
+        if all(_ADHOC.fullmatch(side[TASK_VARIABLE][-1].get("value") or "") for side in (a, b)):
+            del a[TASK_VARIABLE], b[TASK_VARIABLE]
+            ruled = True
     return a, b, ruled
 
 
@@ -342,18 +353,26 @@ def _words(script: str) -> list[Any] | str:
     return words
 
 
-def _command(old: dict[str, Any], new: dict[str, Any], prelude: str) -> Sides:
+def _command(old: dict[str, Any], new: dict[str, Any], prelude: str, command_ride: bool) -> Sides:
     (old_argv, a), (new_argv, b) = _script(old), _script(new)
     a, b = _WRITE.sub("", a), _WRITE.sub("", b)
     ruled = False
     if OLD_WORDS in a and OLD_WORDS not in b:
         a = a.replace(OLD_WORDS, "")
         ruled = True
-    if NEW_WORDS in b and NEW_WORDS not in a:
+    if f"{NEW_WORDS} " in b and NEW_WORDS not in a:
         b = b.replace(NEW_WORDS + " ", "")
         ruled = True
     if prelude and prelude != PULL_PRELUDE and prelude in a and PULL_PRELUDE in b and PULL_PRELUDE not in a:
         a, b = a.replace(prelude, "", 1), b.replace(PULL_PRELUDE, "", 1)
+        ruled = True
+    # counted by occurrence: the caller's own text, on both sides, may set the variable too
+    if command_ride and b.count(NEW_EXPORT) > a.count(NEW_EXPORT):
+        b = b.replace(NEW_EXPORT, "", 1)
+        ruled = True
+    # sides that are alike need nothing taken out, though the caller's text may look like the frame
+    if command_ride and a != b and _FRAME.search(b):
+        b = _FRAME.sub(r"\1\2\3", b, count=1)
         ruled = True
     return [old_argv, _words(a)], [new_argv, _words(b)], ruled
 
@@ -376,7 +395,7 @@ def _other(pod: dict[str, Any]) -> dict[str, Any]:
     return {**rest, AGENT: agent, "unmounted volumes": _unordered(loose)}
 
 
-def sides(old: dict[str, Any], new: dict[str, Any], prelude: str) -> dict[str, Sides]:
+def sides(old: dict[str, Any], new: dict[str, Any], prelude: str, command_ride: bool = False) -> dict[str, Sides]:
     """Every fact of two manifests but `outcome`."""
     name = tuple([p["metadata"].get("name"), p["metadata"].get("namespace")] for p in (old, new))
     return {
@@ -385,10 +404,10 @@ def sides(old: dict[str, Any], new: dict[str, Any], prelude: str) -> dict[str, S
         "placement": (_placement(old), _placement(new), False),
         "containers": _sidecar(old, new),
         "image": (_reference(_agent(old).get("image")), _reference(_agent(new).get("image")), False),
-        "env": _env(old, new),
+        "env": _env(old, new, command_ride),
         "mounts": (_mounts(old), _mounts(new), False),
         "files": _written(old, new),
-        "command": _command(old, new, prelude),
+        "command": _command(old, new, prelude, command_ride),
         "other": (_other(old), _other(new), False),
     }
 
@@ -410,7 +429,7 @@ def _detail(old: Any, new: Any) -> tuple[str, str]:
 Answer = tuple[str, list[str], list[str], dict[str, tuple[str, str]]]
 
 
-def compare(old_answer: str, old_file: str, plan_file: str, admission_file: str) -> Answer:
+def compare(ride: str, old_answer: str, old_file: str, plan_file: str, admission_file: str) -> Answer:
     """(result, counted facts, ruled facts, counted fact → (old text, new text))."""
     records = read_answer(plan_file)
     if records is None:
@@ -425,7 +444,8 @@ def compare(old_answer: str, old_file: str, plan_file: str, admission_file: str)
     try:
         with open(old_file, encoding="utf-8") as handle:
             old = json.load(handle)
-        found = sides(old, json.loads(plan["MANIFEST"]), read_admission(admission_file).get("GW_PULL_PRELUDE", ""))
+        prelude = read_admission(admission_file).get("GW_PULL_PRELUDE", "")
+        found = sides(old, json.loads(plan["MANIFEST"]), prelude, ride == "command")
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
         return "unreadable", [], [], {}
     counted = [f for f in FACTS[1:] if found[f][0] != found[f][1]]
@@ -433,8 +453,8 @@ def compare(old_answer: str, old_file: str, plan_file: str, admission_file: str)
     return ("differs" if counted else "match"), counted, ruled, {f: _detail(found[f][0], found[f][1]) for f in counted}
 
 
-def run(out: str, old_answer: str, old_file: str, plan_file: str, admission_file: str) -> None:
-    result, counted, ruled, detail = compare(old_answer, old_file, plan_file, admission_file)
+def run(out: str, ride: str, old_answer: str, old_file: str, plan_file: str, admission_file: str) -> None:
+    result, counted, ruled, detail = compare(ride, old_answer, old_file, plan_file, admission_file)
     records = [("RESULT", result), ("FACTS", ",".join(counted)), ("RULED", ",".join(ruled))]
     records += [("LINE", f"launch-shadow: difference {f} old={detail[f][0]} new={detail[f][1]}") for f in counted]
     records.append(("END", "1"))
@@ -445,13 +465,13 @@ def run(out: str, old_answer: str, old_file: str, plan_file: str, admission_file
     os.replace(part, out)
 
 
-OPTIONS = ("--out", "--old-answer", "--old", "--plan", "--admission")
+OPTIONS = ("--out", "--ride", "--old-answer", "--old", "--plan", "--admission")
 
 
 def main(args: list[str]) -> int:
     given = dict(zip(args[0::2], args[1::2], strict=False))
     if len(args) != 2 * len(OPTIONS) or set(given) != set(OPTIONS):
-        print("usage: launcher_compare --out F --old-answer V --old F --plan F --admission F", file=sys.stderr)
+        print("usage: launcher_compare --out F --ride K --old-answer V --old F --plan F --admission F", file=sys.stderr)
         return 2
     run(*(given[name] for name in OPTIONS))
     return 0

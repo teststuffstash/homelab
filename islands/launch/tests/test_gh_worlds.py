@@ -30,7 +30,7 @@ def digest(value) -> str:
 
 
 def test_the_world_ids() -> None:
-    assert gh_world_ids() == [W, "homelab-278-parents", "homelab-3147-ci-red", "homelab-3480-sub-issues", "homelab-4193-fix-round", "homelab-open-prs", "homelab-snippets-pin"]
+    assert gh_world_ids() == ["homelab-150-red-round", W, "homelab-278-parents", "homelab-3147-ci-red", "homelab-3480-sub-issues", "homelab-4193-fix-round", "homelab-open-prs", "homelab-snippets-pin"]
 
 
 def test_the_answers_match_the_recorded_digests() -> None:
@@ -352,3 +352,106 @@ def test_ci_red_annotations() -> None:
 def test_ci_red_log_is_not_recorded() -> None:
     with pytest.raises(WorldError):
         load_gh_world(CR).answer(R + "/actions/jobs/128835415197/logs")
+
+
+RR = "homelab-150-red-round"
+RR_SHA = "5c44ba0830bd1f253321bab95ce43e6f4139428e"
+RR_FIRST_SHA = "52de29df"
+RR_BRANCH = "fix/issue-148-resolve-leg-open-issue-no-comment"
+RR_BOT = ("homelab-agents-1234[bot]", "Bot", "CONTRIBUTOR")
+RR_ISSUE = R + "/issues/148"
+RR_ISSUE_COMMENTS = R + "/issues/148/comments?per_page=100"
+RR_PR = R + "/pulls/150"
+RR_COMMITS = R + "/pulls/150/commits?per_page=100"
+RR_REVIEWS = R + "/pulls/150/reviews?per_page=100"
+RR_INLINE = R + "/pulls/150/comments?per_page=100"
+RR_CONVERSATION = R + "/issues/150/comments?per_page=100"
+RR_CHECKS = R + f"/commits/{RR_SHA}/check-runs?per_page=100"
+RR_RUNS = R + f"/actions/runs?branch={RR_BRANCH}&per_page=100"
+RR_JOBS = R + "/actions/runs/31271869336/jobs?per_page=100"
+
+
+def _authors(items):
+    return [(c["user"]["login"], c["user"]["type"], c["author_association"], c["created_at"]) for c in items]
+
+
+def test_red_round_provenance_is_the_ten_calls() -> None:
+    prov = load_gh_world(RR).provenance
+    assert [c["call"] for c in prov["calls"]] == [
+        RR_ISSUE, RR_ISSUE_COMMENTS, RR_PR, RR_COMMITS, RR_REVIEWS,
+        RR_INLINE, RR_CONVERSATION, RR_CHECKS, RR_RUNS, RR_JOBS,
+    ]
+    assert prov["recorder"] == "islands/launch/scripts/record_gh_world.py"
+    for entry in prov["calls"]:
+        data = (GH_WORLDS / RR / entry["file"]).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == entry["sha256"]
+
+
+def test_red_round_issue() -> None:
+    world = load_gh_world(RR)
+    issue = world.answer(RR_ISSUE)
+    assert (issue["number"], issue["state"], issue["user"]["login"]) == (148, "closed", "RasmusSoot")
+    assert [label["name"] for label in issue["labels"]] == ["agent-fix"]
+    assert _authors(world.answer(RR_ISSUE_COMMENTS)) == [
+        (*RR_BOT, "2026-08-08T18:13:40Z"),
+        (*RR_BOT, "2026-08-08T18:32:39Z"),
+    ]
+
+
+def test_red_round_pr() -> None:
+    world = load_gh_world(RR)
+    pr = world.answer(RR_PR)
+    assert (pr["number"], pr["merged"], pr["user"]["login"]) == (150, True, "homelab-agents-1234[bot]")
+    assert (pr["head"]["ref"], pr["head"]["sha"], pr["base"]["ref"]) == (RR_BRANCH, RR_SHA, "master")
+    assert [c["sha"][:8] for c in world.answer(RR_COMMITS)] == [RR_FIRST_SHA, RR_SHA[:8]]
+    reviews = world.answer(RR_REVIEWS)
+    assert [(r["user"]["login"], r["user"]["type"], r["author_association"], r["state"], r["submitted_at"])
+            for r in reviews] == [("RasmusSoot", "User", "COLLABORATOR", "APPROVED", "2026-08-08T18:34:11Z")]
+    assert world.answer(RR_INLINE) == []
+    assert _authors(world.answer(RR_CONVERSATION)) == [
+        (*RR_BOT, "2026-08-08T18:22:38Z"),
+        (*RR_BOT, "2026-08-08T18:23:11Z"),
+        (*RR_BOT, "2026-08-08T18:32:17Z"),
+    ]
+
+
+def test_red_round_has_no_arbitrate_comment() -> None:
+    world = load_gh_world(RR)
+    for item in [*world.answer(RR_ISSUE_COMMENTS), *world.answer(RR_CONVERSATION)]:
+        assert not item["body"].startswith("ARBITRATE")
+
+
+def test_red_round_check_runs() -> None:
+    ans = load_gh_world(RR).answer(RR_CHECKS)
+    assert ans["total_count"] == 2
+    assert [(c["name"], c["status"], c["conclusion"]) for c in ans["check_runs"]] == [
+        ("ci", "completed", "failure"),
+        ("approve / approve", "completed", "skipped"),
+    ]
+
+
+def test_red_round_run_list() -> None:
+    ans = load_gh_world(RR).answer(RR_RUNS)
+    runs = ans["workflow_runs"]
+    assert ans["total_count"] == 4
+    assert all(r["head_branch"] == RR_BRANCH and r["status"] == "completed" for r in runs)
+    assert [(r["id"], r["name"], r["conclusion"], r["head_sha"][:8]) for r in runs] == [
+        (31271869336, "CI", "failure", RR_SHA[:8]),
+        (31271868005, "renovate-approve", "skipped", RR_SHA[:8]),
+        (31271718544, "renovate-approve", "skipped", RR_FIRST_SHA),
+        (31271718411, "CI", "failure", RR_FIRST_SHA),
+    ]
+    assert runs[0]["created_at"] == "2026-08-08T18:25:01Z"
+
+
+def test_red_round_jobs() -> None:
+    ans = load_gh_world(RR).answer(RR_JOBS)
+    assert ans["total_count"] == 1
+    assert [(j["id"], j["run_id"], j["name"], j["conclusion"]) for j in ans["jobs"]] == [
+        (93139103491, 31271869336, "ci", "failure")
+    ]
+
+
+def test_red_round_log_is_not_recorded() -> None:
+    with pytest.raises(WorldError):
+        load_gh_world(RR).answer(R + "/actions/jobs/93139103491/logs")
