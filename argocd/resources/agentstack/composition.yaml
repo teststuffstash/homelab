@@ -615,7 +615,7 @@ spec:
                         - name: crashnet
                           # The coordinator image (bash + jq + s5cmd), same pin as the loop
                           # CronWorkflows above — the deploy-pin sweep bumps them together.
-                          image: registry.teststuff.net/agent-coordinator:2026.12.24-g32a74e77f0b7
+                          image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                           command: ["bash", "-lc"]
                           args:
                             - |
@@ -908,7 +908,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.24-g32a74e77f0b7
+                      image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -1005,7 +1005,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.24-g32a74e77f0b7
+                      image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -1093,7 +1093,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.24-g32a74e77f0b7
+                      image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                       command: ["bash", "-lc"]
                       args:
                         - |
