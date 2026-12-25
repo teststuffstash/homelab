@@ -1,5 +1,5 @@
 """RETRO-CELL-PATH comparison (unlabelled): the old launcher's `retro-cell-path` and `retro-gateway-cell` clauses
-beside the component, on the ten rows. A difference needs a rulings.json entry."""
+beside the component, on every row of the page's table. A difference needs a rulings.json entry."""
 
 import pytest
 from old_member import old_cell_path
@@ -19,6 +19,4 @@ def test_old_vs_new(request, tmp_path, world, STACK, CELL, REVIEW, run_id, HANDO
     new = ""
     if answer.gateway:
         new += f"gateway {CELL.partition(':')[0]} {answer.task}; "
-    if answer.old_proxy:
-        new += f"old-proxy {answer.old_proxy[0]}/{answer.old_proxy[1]} {answer.task}; "
     check(REQ, request.node.callspec.id, old, new + f"rc {answer.rc}")

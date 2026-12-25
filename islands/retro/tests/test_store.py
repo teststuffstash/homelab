@@ -110,6 +110,7 @@ LIST_ROWS = [
     pytest.param("—", "1", "—", f'ERROR "{LIST}": no object found', LIST, "reader", [], id="a series with no publication"),
     pytest.param("—", "1", "—", "AccessDenied", LIST, "reader", "raises", id="⚖ a list the bucket refuses is never an empty one"),
     pytest.param("—", "none", "—", "—", LIST, "reader", "raises", id="⚖ a list with no answer raises"),
+    pytest.param("—", "1", "—", "NoSuchKey", LIST, "reader", "raises", id="⚖ a list that answers `NoSuchKey` is never an empty one"),
 ]
 
 LIST_DIR_ROWS = [
@@ -155,6 +156,7 @@ CHECKPOINT_ROWS = [
     pytest.param("—", "0", CHECKPOINT_LISTING, "—", CHECKPOINTS_LIST, "reader", BOTH, id="the checkpoints of all series are listed in order"),
     pytest.param("—", "1", "—", f'ERROR "{CHECKPOINTS_LIST}": no object found', CHECKPOINTS_LIST, "reader", "none", id="no series has published"),
     pytest.param("—", "1", "—", "AccessDenied", CHECKPOINTS_LIST, "reader", "raises", id="⚖ a checkpoint list the bucket refuses is never an empty one"),
+    pytest.param("—", "none", "—", "—", CHECKPOINTS_LIST, "reader", "raises", id="⚖ a checkpoint list with no answer raises"),
 ]
 
 CHECKPOINT_DIR_ROWS = [
@@ -170,6 +172,8 @@ def test_bucket_checkpoints(world, exit, stdout, stderr, expected_command, expec
 
     def run(args, key_used):
         runs.append((" ".join(args), key_used))
+        if exit == "none":
+            return None
         return int(exit), "" if stdout == "—" else stdout.replace(" / ", "\n"), "" if stderr == "—" else stderr
 
     store = BucketStore(BUCKET, run)
@@ -200,11 +204,13 @@ LEDGER_ROWS = [
     pytest.param("—", "1", "—", f'ERROR "{LEDGER}": given object s3://{BUCKET}/_ledger.jsonl not found', LEDGER, "reader", "none", id="⚖ a ledger the bucket does not hold has no rows"),
     pytest.param("—", "1", "—", "AccessDenied", LEDGER, "reader", "raises", id="a ledger the bucket refuses raises"),
     pytest.param("—", "0", '{"key": "homelab#1"} / not json', "—", LEDGER, "reader", "raises", id="⚖ a ledger line that is not JSON raises"),
+    pytest.param("—", "none", "—", "—", LEDGER, "reader", "raises", id="⚖ a ledger read with no answer raises"),
 ]
 
 LEDGER_DIR_ROWS = [
     pytest.param("—", '{"key": "homelab#1"} / (blank) / {"key": "homelab#2"}', TWO_KEYS, id="a directory's ledger is read, a blank line is no row"),
     pytest.param("—", "—", "none", id="⚖ a directory with no ledger has no rows"),
+    pytest.param("—", '{"key": "homelab#1"} / not json', "raises", id="⚖ a directory's ledger line that is not JSON raises"),
 ]
 
 
@@ -228,6 +234,8 @@ def test_bucket_ledger(world, exit, stdout, stderr, expected_command, expected_k
 
     def run(args, key_used):
         runs.append((" ".join(args), key_used))
+        if exit == "none":
+            return None
         return int(exit), lines(stdout), "" if stderr == "—" else stderr
 
     check_rows(BucketStore(BUCKET, run), expected_rows)

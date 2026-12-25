@@ -32,13 +32,19 @@ ROWS = [
     ('an origin issue is the parent', 'accepted new work with an origin_issue', '—', 'none', '0', '—', '—', '—', 'create, receipt, bind, labels', 'origin', '—'),
     ('an accepted canonical issue is queued and not bound', 'accepted canonical', '—', 'none', '0', 'no', 'open, no agent/*', 'yes', 'labels', '—', '—'),
     ('⚖ a marked issue that is closed is bound and not queued', 'accepted new work', 'open', 'none', '1', 'no', 'closed, no agent/*', 'yes', 'receipt, bind', 'batch', '—'),
+    ('a held receipt whose issue is closed writes nothing', 'accepted new work', 'open', 'held', '1', 'no', 'closed, no agent/*', 'yes', 'none', '—', '—'),
+    ('⚖ a held receipt with no parent is refused', 'accepted new work', '—', 'held', '1', 'no', 'open, no agent/*', 'yes', 'none', '—', 'new findings require a --batch or origin_issue before filing'),
+    ('a finding with a held receipt is not looked for', 'accepted new work', 'open', 'held', '2', 'no', 'open, no agent/*', 'yes', 'bind, labels', 'batch', '—'),
+    ('an origin issue goes before the batch', 'accepted new work with an origin_issue', 'open', 'none', '0', '—', '—', '—', 'create, receipt, bind, labels', 'origin', '—'),
+    ('an accepted canonical issue is not bound under a batch', 'accepted canonical', 'open', 'none', '0', 'no', 'open, no agent/*', 'yes', 'labels', '—', '—'),
+    ('the writes before a refusal of the queue write stand', 'accepted new work', 'open', 'none', '1', 'no', 'open, no agent/*', 'no', 'receipt, bind', 'batch', 'cannot queue issue without Touches'),
 ]
 
 
 def block(body):
     """The keys of the machine block of the bodies `build` writes."""
-    assert body in (BODY, BODY + "\n\n" + MARKER, "")
-    return {} if body == "" else {"Touches": TOUCHES, "Base": "master"}
+    assert body in (BODY, BODY + "\n\n" + MARKER, MARKER, "")
+    return {} if body in (MARKER, "") else {"Touches": TOUCHES, "Base": "master"}
 
 
 class Gh:
@@ -91,7 +97,10 @@ def build(decision, batch, receipt, marked, bound, issue_state, touches):
         assert touches == "—" and bound == "—" and marked == "0"
     else:
         state, labels = issue_state.split(", ")
-        body = "" if touches == "no" else BODY if decision == "accepted canonical" else BODY + "\n\n" + MARKER
+        if decision == "accepted canonical":
+            body = "" if touches == "no" else BODY
+        else:  # found by its marker, so the body holds it with or without the machine block
+            body = MARKER if touches == "no" else BODY + "\n\n" + MARKER
         for url in (EXISTING, SECOND):
             issues[url] = {"state": state, "labels": [] if labels == "no agent/*" else [labels], "title": "a finding", "body": body}
     if batch == "—":

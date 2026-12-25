@@ -100,10 +100,7 @@ def test_old_vs_new(tmp_path, case):
     assert int(old["starts"]) == 1
     for item in ITEMS:
         a, b = old[item], new[item]
-        if item == "brief" and a != b and new["starts"] != old["starts"]:
-            assert set(b.split("\x00")) == {a}  # the second start carries the same brief
-            a, b = f"{old['starts']} brief", f"{new['starts']} briefs, the same"
-        elif item == "brief" and a != b:
+        if item == "brief" and a != b:
             assert a.split("-->", 1)[1].lstrip() == b  # the header is the whole difference
             a, b = shape(a), shape(b)
         check(REQ, f"{case}: {item}", a, b)
