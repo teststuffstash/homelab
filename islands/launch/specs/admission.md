@@ -23,7 +23,7 @@ place the code still names one is counted under [LAUNCH-ADMIT-NO-MODEL](#launch-
 
 | requirement | schema path | return / exit | stderr line |
 |---|---|---|---|
-| [LAUNCH-ADMIT-HELPER](#launch-admit-helper) | `gw_admit.args`, `gw_admit.rc`, `gw_admit.outputs`, `gw_admit_lane.rc` | rc 0 · 1 · 2 · 3; lane rc 0 · 1 · 4 | `→ gateway(sessions): dispatch …`, `→ gateway(sessions): defer — [<reason>] retry_after=<s>s …` |
+| [LAUNCH-ADMIT-HELPER](#launch-admit-helper) | `gw_admit.args`, `gw_admit.rc`, `gw_admit.outputs`, `gw_admit_lane.rc` | rc 0 · 1 · 2 · 3; lane rc 0 · 1 | `→ gateway(sessions): dispatch …`, `→ gateway(sessions): defer — [<reason>] retry_after=<s>s …` |
 | [LAUNCH-ADMIT-BOUND](#launch-admit-bound) | `gw_admit.outputs.defer_reason` (`dispatch-unusable: …`) | rc 3 + one DELETE | `… FAIL CLOSED, releasing and not dispatching.` |
 | [LAUNCH-ADMIT-LAUNCHER](#launch-admit-launcher) | `launcher.knobs`, `launcher.bind` | exit 0 · 1 · 2 · 3 · `AGENT_GATEWAY_FALLBACK_EXIT` | `PREFLIGHT REFUSED: --model … under AGENT_GATEWAY=sessions …`, `PREFLIGHT REFUSED: gateway held — …`, `→ session … left to its ride — …` |
 | [LAUNCH-ADMIT-NO-MODEL](#launch-admit-no-model) | `launcher.request` (no model field) | — | — |
@@ -72,11 +72,17 @@ failed one warns and leaves the slot to the session TTL.
 Every call also says its verdict in one stderr line — the outcome and its operative values (a dispatch names the model, rail and harness; a defer its reason and retry; a fail-closed its cause), never a session token. ⚖ The start of that line is pinned for rc 0, 1 and 3 ("The line a caller reads"), because the retro harvest and the coordinator brief read it: a fail-closed starts as a defer does, since the caller requeues both (a key the gateway holds excepted: [LAUNCH-ADMIT-LAUNCHER](#launch-admit-launcher)). Not taken: a wording of its own for a fail-closed. A refusal's (rc 2) line is not pinned; a release that succeeds is silent.
 
 `gw_admit_lane <env-file> …` is the unbound shape for a workflow pod that runs its own claude: the
-knob check (`AGENT_GATEWAY=sessions`), the stack gate (the `/sessions` set), the caller preflight and `gw_admit
---harnesses claude --env-file` in one call; **rc 0** puts the dispatch env in the array
-`GW_LLM_ENV` and removes the file; **rc 1** is the gateway's defer; **rc 4** is "take the old
-proxy" — the knob is off (silent), the stack is outside that set (one line), or a refusal / fail-closed
-became the transition fallback (one loud line, FU-270).
+caller preflight and `gw_admit --harnesses claude --env-file` in one call. Calling it is asking the
+gateway: it reads no knob and no stack set, and which stack a session is admitted as is the calling
+lane's rule. **rc 0** puts the dispatch env in the array `GW_LLM_ENV` and removes the file; **rc 1**
+is "not admitted", and the lane waits: there is no other path to a session. `GW_DEFER_REASON` is
+never empty at rc 1: it is the gateway's reason for a defer, the cause of a fail-closed
+(`gateway-…`, `dispatch-unusable: …`), or `refused-before-request: <why>` for a call refused before
+any request (no env-file path, no caller identity, a missing or malformed field, as a stack that did
+not resolve); `GW_RETRY_AFTER` is `?` in the last two, and they add one stderr line,
+`gateway admission refused rc=<2|3> — not admitted [<reason>]`. ⚖ A refusal and a fail-closed are
+one answer with a defer, because a lane does the same on each. Not taken: a code of their own, which
+every lane would then read as a wait anyway (unverified — no row on this page).
 
 **World:** `launcher-vars` + the gateway seam; no row reads an unset value as an empty one.
 

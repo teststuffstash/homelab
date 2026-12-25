@@ -751,9 +751,6 @@ cat > "$BIN/git" <<EOF
 # clone stub: the checkout under test, minus .git (untracked/ignored excluded; a re-entry guard makes a PATH loop fail, never fork-bomb)
 [ -n "\${STUB_GIT_ACTIVE:-}" ] && { echo "git stub re-entered" >&2; exit 97; }; export STUB_GIT_ACTIVE=1
 dest="\${@: -1}"; mkdir -p "\$dest"; (cd "$REPO" && $(command -v git) ls-files -z | tar --null -T - -cf -) | (cd "\$dest" && tar -xf -)
-# the rail + model resolution are the proxy's — served flat here
-printf '#!/bin/bash\necho anthropic\n' > "\$dest/agents/subscription-latch.sh"
-printf '#!/bin/bash\necho opus\n' > "\$dest/agents/resolve-model.sh"
 # the island's specs index: a row's fixture (\$H/specs-index.md), else one with no gap row — the gap
 # source then holds and the dig/pile rows below see exactly the sittings they always saw
 if [ -f "\$H/specs-index.md" ]; then cp "\$H/specs-index.md" "\$dest/gateway/specs/README.md"; else printf '# specs\n' > "\$dest/gateway/specs/README.md"; fi
@@ -771,6 +768,14 @@ EOF
 cat > "$BIN/curl" <<'EOF'
 #!/bin/bash
 echo "curl $*" >> "$H/curl.calls"
+# the agent-gateway (homelab#5324: the sitting's only path to a session) — every row's runs are admitted
+case "$*" in
+  *"-X DELETE"*/sessions/*) exit 0 ;;
+  *"-X POST"*/sessions*)
+    _o=""; _p=""; for _a in "$@"; do [ "$_p" = "-o" ] && _o="$_a"; _p="$_a"; done
+    printf '%s' '{"decision":"dispatch","session":{"id":"s-row-1","token":"gws_ROWSTUBTOKEN","expires_at":"2026-10-27T09:00:00Z"},"rail":"anthropic","harness":"claude","model":"claude/opus","env":{"ANTHROPIC_BASE_URL":"http://agent-gateway.invalid/anthropic","ANTHROPIC_AUTH_TOKEN":"gws_ROWSTUBTOKEN","ANTHROPIC_MODEL":"opus"},"context_tokens":200000}' > "$_o"
+    printf '200'; exit 0 ;;
+esac
 # a pushgateway write (`--data-binary @-`): keep the exposition text the launcher piped in
 case " $* " in *" --data-binary @- "*) cat >> "$H/pgw.body";; esac
 EOF
@@ -804,6 +809,8 @@ cat > "$BIN/kubectl" <<'EOF'
 echo "Unable to connect to the server (stub: no cluster)" >&2; exit 1
 EOF
 chmod +x "$BIN"/*
+printf 'fake-caller-token-projected' > "$TMP/gw-caller-token"
+export AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token"
 echo '[]' > "$TMP/pile-empty.json"   # the pile source's seam: an empty pile unless a row sets PILE_JSON
 echo '{}' > "$TMP/refs-empty.json"   # the target-state seam: a row that needs a target sets REFS_JSON (a lookup here fails loud, never reaches gh)
 # the wait source reads the same pile seam; its cap is 0 unless a row sets WAIT_MAX, so the dig/pile/review rows
@@ -835,7 +842,7 @@ run_script apply; rc=$?
   && ok "the bootstrap installs the island's devbox and runs the launcher through \`devbox run\` in islands/intake/" || bad "devbox run" "$(cat "$TMP/devbox.calls")"
 [ "$(jq -c '.projects | to_entries | map([.key, .value.hasTrustDialogAccepted])' "$TMP/home/.claude.json" 2>/dev/null)" = "[[\"$TMP/work/homelab\",true]]" ] \
   && ok "…and seeds claude's workdir trust for the clone (the base image seeds a worker's /work/repo only)" || bad "trust seed" "$(cat "$TMP/home/.claude.json" 2>&1 | head -2)"
-[ -s "$TMP/claude.calls" ] && grep -q -- "--model opus" "$TMP/claude.calls" && ok "one sitting, on the resolved model" || bad "session" "$(cat "$TMP/claude.calls")"
+[ -s "$TMP/claude.calls" ] && grep -q -- "--model opus" "$TMP/claude.calls" && ok "one sitting, on the gateway's model" || bad "session" "$(cat "$TMP/claude.calls")"
 grep -q "Read islands/intake/rules/intake.md IN FULL" "$TMP/up/brief.md" 2>/dev/null && grep -q "mode: apply" "$TMP/up/brief.md" \
   && jq -e '.inputs | length == 2' "$TMP/up/inputs.json" >/dev/null 2>&1 \
   && ok "brief names the island brief + mode; the inputs ride beside it" || bad "brief" "$(head -3 "$TMP/up/brief.md" 2>/dev/null)"
@@ -1104,9 +1111,9 @@ if in_part main review; then
 section "island-intake-argo.yaml — the gateway admits the sitting (FU-270)"
 # Rulings 2026-11-01: intake acts for the platform (platform islands; the bell rings platform), so
 # its ONE sitting admits as stack platform, role coordinator, tier heavy (the goal-decompose sitting
-# the old path runs on opus), through agents/gateway-admit.sh's unbound lane shape — the dispatch env
-# overrides the pod's old-proxy pair on the claude call. Refusal-before-request / fail-closed = the
-# FU-270 transition fallback (one loud line, the old path); defer = exit 1 like a rail not clear.
+# the old path ran on opus), through agents/gateway-admit.sh's unbound lane shape — the dispatch env is
+# the only LLM address and credential a session has (homelab#5324). Anything but a dispatch = exit 1,
+# no session.
 # Same extracted script and stubs as above, with `curl` answering POST /sessions and `claude`
 # recording the env it was handed (GBIN shadows BIN).
 GBIN="$TMP/gbin"; mkdir -p "$GBIN"
@@ -1132,10 +1139,8 @@ cat "$H/claude.out"
 [ ! -f "$H/claude.rc" ] || exit "$(cat "$H/claude.rc")"
 EOF
 chmod +x "$GBIN"/*
-printf 'fake-caller-token-projected' > "$TMP/gw-caller-token"
-I_OLD_BASE="http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic"
 I_GW_BASE="http://agent-gateway.agent-egress.svc.cluster.local:8080/anthropic"
-gw_intake_run() { # <reply-kind> [knob]
+gw_intake_run() { # <reply-kind>
   rm -rf "$TMP/work" "$TMP/up"/* "$TMP/run"/* "$TMP/gw-reply.json" "$TMP/gw-http"
   : > "$TMP/claude.calls"; : > "$TMP/curl.calls"; mkdir -p "$TMP/work"
   case "$1" in
@@ -1148,8 +1153,6 @@ gw_intake_run() { # <reply-kind> [knob]
       INTAKE_ISSUES_JSON="$TMP/pile-empty.json" INTAKE_PRS_JSON="$TMP/pile-empty.json" \
       INTAKE_TS_DIR="$TS" INTAKE_NOW="$NOW" GH_TOKEN=x AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e \
       AGENT_TS_ACCESS_KEY_ID=k AGENT_TS_SECRET_ACCESS_KEY=s PUSHGATEWAY="" \
-      AGENT_GATEWAY="${2-sessions}" AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" \
-      ANTHROPIC_BASE_URL="$I_OLD_BASE" ANTHROPIC_AUTH_TOKEN="ref:agent-coordinator/coordinator-claude" \
       bash "$TMP/script.sh" ) > "$TMP/run.log" 2>&1
 }
 rm -rf "$TS/homelab/intake-gateway-2026-10-26/intake-r1-e"   # un-rule the hold row's inputs: these rows need a sitting
@@ -1159,7 +1162,7 @@ grep -qF '"stack":"platform","role":"coordinator","task":"intake-gateway-' "$TMP
   || bad "gw admit body" "$(grep sessions "$TMP/curl.calls" | head -2) | $(tail -3 "$TMP/run.log")"
 grep -qx "model gw-intake-model" "$TMP/claude.calls" && ok "…the sitting runs on the GATEWAY's model (rail prefix stripped)" || bad "gw model" "$(cat "$TMP/claude.calls")"
 grep -qxF "env ANTHROPIC_BASE_URL=$I_GW_BASE ANTHROPIC_AUTH_TOKEN=gws_INTAKETOKEN" "$TMP/claude.calls" \
-  && ok "…and its dispatch env overrides the pod's old-proxy pair" || bad "gw env" "$(grep '^env' "$TMP/claude.calls")"
+  && ok "…and its dispatch env reaches claude" || bad "gw env" "$(grep '^env' "$TMP/claude.calls")"
 grep -qF -- "-X DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-int-1" "$TMP/curl.calls" \
   && ok "…and the EXIT trap releases the session" || bad "gw release" "$(grep sessions "$TMP/curl.calls")"
 [ "$rc" = 0 ] && jq -e '.rail == "gateway:anthropic" and .model == "gw-intake-model"' "$TMP/up/receipt.json" >/dev/null 2>&1 \
@@ -1175,7 +1178,7 @@ rm -f "$TMP/claude.rc"; mv "$TMP/claude.out.keep" "$TMP/claude.out"
 
 gw_intake_run defer; rc=$?
 { [ "$rc" = 1 ] && ! grep -q '^claude' "$TMP/claude.calls" && grep -qF "the gateway deferred [subscription-sessions-full]" "$TMP/run.log"; } \
-  && ok "defer → no sitting, exit 1 → the retry wrapper (as a rail not clear does)" || bad "gw defer" "rc=$rc $(tail -3 "$TMP/run.log")"
+  && ok "defer → no sitting, exit 1 → the retry wrapper" || bad "gw defer" "rc=$rc $(tail -3 "$TMP/run.log")"
 
 gw_intake_run go; rc=$?
 { [ "$rc" = 1 ] && ! grep -q '^claude' "$TMP/claude.calls" && grep -qF -- "-X DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-int-go" "$TMP/curl.calls" \
@@ -1184,14 +1187,10 @@ gw_intake_run go; rc=$?
   || bad "gw go rail" "rc=$rc $(tail -3 "$TMP/run.log")"
 
 gw_intake_run fallback; rc=$?
-grep -qF "gateway admission refused rc=3 — old-proxy fallback" "$TMP/run.log" \
-  && ok "gateway 503 (fail-closed) → the ONE loud transition-fallback line" || bad "gw fallback line" "$(tail -5 "$TMP/run.log")"
-{ [ "$rc" = 0 ] && grep -qx "model opus" "$TMP/claude.calls" && grep -qxF "env ANTHROPIC_BASE_URL=$I_OLD_BASE ANTHROPIC_AUTH_TOKEN=ref:agent-coordinator/coordinator-claude" "$TMP/claude.calls"; } \
-  && ok "…and the sitting runs on the old path (resolved model, old-proxy pair)" || bad "gw fallback path" "rc=$rc $(cat "$TMP/claude.calls")"
-
-gw_intake_run dispatch ""; rc=$?
-{ ! grep -q '/sessions' "$TMP/curl.calls" && grep -qx "model opus" "$TMP/claude.calls"; } \
-  && ok "AGENT_GATEWAY unset → no /sessions call, the old path byte-for-byte" || bad "gw knob off" "$(grep sessions "$TMP/curl.calls")"
+grep -qF "gateway admission refused rc=3 — not admitted [gateway-http 503" "$TMP/run.log" \
+  && ok "gateway 503 (fail-closed) → the one line naming the cause" || bad "gw fail-closed line" "$(tail -5 "$TMP/run.log")"
+{ [ "$rc" = 1 ] && ! grep -q '^claude' "$TMP/claude.calls"; } \
+  && ok "…and no sitting: exit 1 → the retry wrapper, no claude run" || bad "gw fail-closed wait" "rc=$rc $(cat "$TMP/claude.calls")"
 
 # ── night run 2026-11-14: scan / launch / retro rows (the selector's island table) ──────────────
 # Expected from the header contract: a title `<island> island:` or every Touches entry under

@@ -111,6 +111,7 @@ Start here: **[use-cases/uc-1-weekly-series.md](use-cases/uc-1-weekly-series.md)
 | [RETRO-CELL-RUNID](cell.md#retro-cell-runid) | cell | the frozen run id wins; the task key per series |
 | [RETRO-REPORT-FLOOR](cell.md#retro-report-floor) | cell | what a report is — the one helper, three callers |
 | [RETRO-CELL-SELFCHECK](cell.md#retro-cell-selfcheck) | cell | a cell with no report fails itself; siblings keep running |
+| [RETRO-CELL-RUN](cell.md#retro-cell-run) | cell | one cell as one command: the brief, the ceiling, the hand-off, the log, the verdict |
 | [RETRO-HARVEST-NAME](harvest.md#retro-harvest-name) | harvest | reports named after the served model; collision passes |
 | [RETRO-HARVEST-PARTIAL](harvest.md#retro-harvest-partial) | harvest | a dead cell named in the PR body; no report fails the harvest |
 | [RETRO-HARVEST-PR](harvest.md#retro-harvest-pr) | harvest | PR reuse on retry; the merge ruling the body states |

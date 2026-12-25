@@ -16,8 +16,8 @@
 #                island intake. No Sensor: a weekly read is never urgent.
 #   capacity   = ONE session per run on the subscription-capacity semaphore, on the LEAF (FU-198 — the
 #                retry wrapper holds no slot), activeDeadline 1 h. The model is the gateway's for role
-#                `retro` (the summarising role; agents/gateway-admit.sh's unbound lane shape) — the
-#                transition fallback resolves the same role through agents/resolve-model.sh.
+#                `retro` (the summarising role; agents/gateway-admit.sh's unbound lane shape). Not
+#                admitted = exit 1 for the retry; there is no other path.
 #   inputs     = the change record, `git diff` per changed file over the window, each commit's full
 #                message (the stated reason), and the island's own gauges read from Prometheus
 #                in-cluster (OPTIONAL: an absent gauge or an unreachable Prometheus is "not measured"
@@ -107,11 +107,8 @@ spec:
           image: registry.teststuff.net/agent-coordinator
           env:
             - { name: HOME, value: "/home/node" }
-            # FU-270: the agent-gateway admits the session (agents/gateway-admit.sh's unbound lane);
-            # the ANTHROPIC_* pair is the old-proxy path the transition fallback still uses.
-            - { name: AGENT_GATEWAY, value: "sessions" }
-            - { name: ANTHROPIC_BASE_URL, value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic" }
-            - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:agent-coordinator/coordinator-claude" }
+            # FU-270: the agent-gateway admits the session (agents/gateway-admit.sh's unbound lane).
+            # The pod carries no LLM address or credential of its own: the dispatch env is the only one.
             - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
             - { name: CLAUDE_CODE_ENABLE_TELEMETRY, value: "1" }
             - { name: OTEL_METRICS_EXPORTER, value: "otlp" }
@@ -221,17 +218,12 @@ spec:
               tar -C /tmp -czf /tmp/digest-inputs.tgz digest
               _ts_put /tmp/digest-inputs.tgz inputs.tgz
 
-              # ── 3. ONE session: admitted by the agent-gateway as role retro (FU-270), else the old path
+              # ── 3. ONE session: admitted by the agent-gateway as role retro (FU-270), else wait ──
               . agents/gateway-admit.sh
-              _gw=0; gw_admit_lane /tmp/gw-llm.env --stack platform --role retro --task "island-rules-$LASTDAY" || _gw=$?
-              case "$_gw" in
-                0) trap gw_release EXIT; rail="gateway:$GW_RAIL"; TS_MODEL="$GW_WIRE_MODEL";;
-                1) _push 1 "$NFILES" "$NCOMMITS" 0 0 0; echo "island-rules-digest: the gateway deferred [$GW_DEFER_REASON] — exit 1, Argo retries with backoff"; exit 1;;
-                *)
-              rail="$(SUBSCRIPTION_TIER=dispatch bash agents/subscription-latch.sh --pick-rail)" || rail=""
-              if [ -z "$rail" ]; then _push 1 "$NFILES" "$NCOMMITS" 0 0 0; echo "island-rules-digest: both rails latched — exit 1, Argo retries with backoff"; exit 1; fi
-              TS_MODEL="$(case "$rail" in opencode-go/*) echo "$rail";; *) _rm="$(bash agents/resolve-model.sh --role retro --fallback opus)"; eval "$(python3 agents/model_id.py --shell "$_rm")"; echo "${MODEL_MODEL:-$_rm}";; esac)";;
-              esac
+              if ! gw_admit_lane /tmp/gw-llm.env --stack platform --role retro --task "island-rules-$LASTDAY"; then
+                _push 1 "$NFILES" "$NCOMMITS" 0 0 0; echo "island-rules-digest: the gateway deferred [$GW_DEFER_REASON] — exit 1, Argo retries with backoff"; exit 1
+              fi
+              trap gw_release EXIT; rail="gateway:$GW_RAIL"; TS_MODEL="$GW_WIRE_MODEL"
 
               {
               cat docs/agents/retros/ISLAND-RULES-BRIEF.md

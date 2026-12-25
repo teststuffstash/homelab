@@ -27,6 +27,6 @@ curl() {
 }
 gw_preflight_caller
 rc=0
-if [ -n "${LANE:-}" ]; then   # the lane gate (#4749): gw_admit_lane reads the /sessions set; rc 4 = the old-proxy path
+if [ -n "${LANE:-}" ]; then   # the lane function: gw_admit_lane answers 0 (dispatch) or 1 (not admitted)
   gw_admit_lane "$ENVF" "${ADMIT_ARGS[@]}" || rc=$?
 else gw_admit "${ADMIT_ARGS[@]}" || rc=$?; fi
