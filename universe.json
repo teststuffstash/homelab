@@ -116,6 +116,12 @@
   ]
  },
  "teststuffstash/idp-system": {
+  "docker.io/library/python": [
+   "3.13-slim-trixie"
+  ],
+  "docker.io/oryd/hydra": [
+   "v2.1.2"
+  ],
   "ghcr.io/test-government/charts/ee-eid-test-pki": [
    "0.1.0-dev.20261218110329.g53a402e"
   ]
@@ -177,6 +183,17 @@
   ],
   "python": [
    "3.15-slim-bookworm"
+  ]
+ },
+ "teststuffstash/tara-reference": {
+  "docker.io/library/python": [
+   "3.13-slim-trixie"
+  ],
+  "docker.io/oryd/hydra": [
+   "v2.1.2"
+  ],
+  "ghcr.io/test-government/charts/ee-eid-test-pki": [
+   "0.1.0-dev.20261218110329.g53a402e"
   ]
  }
 }
