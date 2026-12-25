@@ -32,7 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn
 
-from launch.argv import Launch, parse_launch
+from launch.argv import Launch, parse_launch, task
 from launch.argv import Refusal as ArgvRefusal
 from launch.bundle import Bundle, read_bundle
 from launch.bundle_run import BundleRun, Created
@@ -40,6 +40,7 @@ from launch.card_reads import REGISTRY, registry_manifest
 from launch.card_run import REGISTRY_ENV, card_of, put_in_place, registry_question
 from launch.claim_read import Claim, claim_items, ride_claim
 from launch.directive import Deferral, _deferral, issue_call
+from launch.docker_daemon import docker_daemon
 from launch.exit_release import ExitRelease
 from launch.gateway_admit import CallerTokenError
 from launch.gh_read import GhOnce, ReadFailed, json_reader
@@ -75,6 +76,8 @@ TIMEOUT = 10  # of each `kubectl` call and of the parse check
 CREATE_TIMEOUT = 60  # of the pod's create
 
 _TASK = re.compile(r"(?:issue-([0-9]+)|research-([0-9]+)-[a-z0-9-]+)")
+_NOT_FOR_A_COMMAND = re.compile(r"(?:issue|pr)-[0-9]+|research-[0-9]+-[a-z0-9-]+")  # a command rides none of these
+_RETRO_SECRETS = ("RETRO_GH_SECRET", "RETRO_PG_SECRET")  # the order of the refusal
 
 
 def _rel(name: str) -> str:
@@ -169,10 +172,19 @@ class Given:
     """What step 1 leaves: the parsed argv and what it names."""
 
     launch: Launch
-    task: str
-    issue: int
+    task: str  # the passed one; of a command ride with none, the run's own `adhoc-<stamp>`
+    issue: int | None  # None = a command ride
     research: bool
     stack: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Ridden:
+    """What step 7 leaves for the pod's parts."""
+
+    recipe: str | None  # the recipe's text as the pod writes it; None = a command ride
+    docker: bool
+    process_image: str | None
 
 
 class DispatchRun:
@@ -203,18 +215,26 @@ class DispatchRun:
         if isinstance(launch, ArgvRefusal):
             _refused(launch.rc, launch.stderr)
         p = launch.params
-        if p.run is not None:
-            _refused(2, "PREFLIGHT REFUSED: --run is not built in the dispatch run — pass --recipe")
-        if p.recipe is None:
+        if p.recipe is None and p.run is None:
             _refused(2, "PREFLIGHT REFUSED: an interactive ride needs --run or --recipe under AGENT_GATEWAY=sessions")
         if p.model is not None:
             _refused(2, f"PREFLIGHT REFUSED: --model {p.model} under AGENT_GATEWAY=sessions — "
                         "the gateway owns the model; drop --model")
-        found = _TASK.fullmatch(p.task or "")
-        if found is None:
-            _refused(2, f"FATAL: --recipe needs --task issue-<N> or research-<N>-<slug> (got '{p.task or ''}')")
-        if not os.path.isfile(p.recipe):
-            _refused(2, f"FATAL: --recipe {p.recipe} not found (pass the dispatcher-side clone's path)")
+        issue, research = None, False
+        if p.run is None:
+            found = _TASK.fullmatch(p.task or "")
+            if found is None:
+                _refused(2, f"FATAL: --recipe needs --task issue-<N> or research-<N>-<slug> (got '{p.task or ''}')")
+            if not os.path.isfile(p.recipe):
+                _refused(2, f"FATAL: --recipe {p.recipe} not found (pass the dispatcher-side clone's path)")
+            issue, research = int(found[1] or found[2]), found[1] is None
+        else:
+            if _NOT_FOR_A_COMMAND.fullmatch(p.task or ""):
+                _refused(2, f"PREFLIGHT REFUSED: --run rides no issue or pull request — pass --recipe for {p.task}")
+            for name in _RETRO_SECRETS:
+                if self.env.get(name):
+                    _refused(2, f"PREFLIGHT REFUSED: {name} is not built in the dispatch run — "
+                                "the pod would ride without that Secret")
         for name in CHECKOUT_FILES:
             if not os.path.isfile(_checkout(self.checkout, name)):
                 _refused(2, f"PREFLIGHT REFUSED: the checkout has no {_rel(name)}")
@@ -222,9 +242,11 @@ class DispatchRun:
         if stack is None:
             _refused(2, f"PREFLIGHT REFUSED: no stack of {_rel('stacks.json')} lists {launch.repo}")
         pr_open = Path(_checkout(self.checkout, "pr-open.sh"))
-        if not pr_open.is_file() or pr_open.stat().st_size == 0:
+        installs = p.run is None or bool(self.env.get("AGENT_PR_OPEN"))
+        if installs and (not pr_open.is_file() or pr_open.stat().st_size == 0):
             _refused(3, NO_PR_OPEN)
-        return Given(launch, p.task, int(found[1] or found[2]), found[1] is None, stack)
+        # the time is taken once: the admission's request and the pod's `AGENT_TASK` name one task
+        return Given(launch, task(p, datetime.now(UTC)), issue, research, stack)
 
     # ── steps 2 to 5 ──────────────────────────────────────────────────────────────────────────────
 
@@ -251,6 +273,7 @@ class DispatchRun:
         return lint
 
     def recipe(self, g: Given) -> Recipe:
+        assert g.issue is not None, "a command ride has no recipe"
         call = issue_call(f"{OWNER}/{g.launch.repo}", g.issue)
         try:
             issue = json_reader(self.gh.get)(call)
@@ -287,7 +310,7 @@ class DispatchRun:
         return claim
 
     def read_bundle(self, g: Given, pr: int | None) -> Bundle | None:
-        if g.research or self.env.get("AGENT_PREFLIGHT") == "0":
+        if g.issue is None or g.research or self.env.get("AGENT_PREFLIGHT") == "0":
             return None
 
         def text(call: str) -> str:
@@ -313,7 +336,8 @@ class DispatchRun:
         p = g.launch.params
         with self.stop.held():  # a session that is given is noted before a stop is obeyed
             asked = LauncherAdmission(self.transport, _read_token_file, _mint).ask(
-                knobs, g.stack, g.launch.repo, g.task, round=p.round, recipe=p.recipe, harness=p.harness)
+                knobs, g.stack, g.launch.repo, g.task, round=p.round, run=p.run, recipe=p.recipe,
+                harness=p.harness)
             if isinstance(asked, AdmissionRefusal):
                 _refused(asked.rc, asked.stderr)
             self._release_lines(asked)
@@ -382,14 +406,8 @@ class DispatchRun:
             return done
         return _kubectl(argv, stdin)
 
-    def pod(self, g: Given, preflight: PreflightAnswer, picked: Recipe, claim: Claim | None,
-            bundle: Bundle | None, asked: Asked) -> list[tuple[str, str]]:
-        gw = asked.admission.outputs
-        p, repo = g.launch.params, g.launch.repo
-        namespace, _serviceaccount, pod = asked.admitted.bind.split("/")
-        fixer = None if claim is None else claim.fixer
-        base = preflight.base or ""
-
+    def card(self, g: Given, claim: Claim | None, picked: Recipe, gw: Mapping[str, str]) -> Ridden:
+        """Step 7 and the splice of step 8, of a recipe ride."""
         carded = card_of(g.launch, claim, gw["GW_HARNESS"], gw["GW_MODEL"],
                          _checkout(self.checkout, "issue_body.py"), _checkout(self.checkout, "footprint.sh"),
                          self.env, self.gh.get, self.image_served)
@@ -398,8 +416,24 @@ class DispatchRun:
         self.lines += carded.lines
         recipe = splice_recipe(picked, carded.card.card, self._lint(picked.path))
         self.lines += recipe.lines
+        return Ridden(recipe.text, carded.card.ride["docker"] == "yes", carded.process_image)
 
-        place = pod_place(p.size, fixer, gw["GW_HARNESS"], carded.card.ride["docker"] == "yes", self.env)
+    def uncarded(self, g: Given, claim: Claim | None) -> Ridden:
+        """A command ride: no card, no recipe, no spec process; the Docker rule is asked with its own task."""
+        docker = docker_daemon(g.launch.params.docker, None if claim is None else claim.fixer, g.task,
+                               self.env.get("AGENT_PREFLIGHT") != "0", None, lambda _touches, _paths: False)
+        return Ridden(None, docker.daemon, None)
+
+    def pod(self, g: Given, preflight: PreflightAnswer, picked: Recipe | None, claim: Claim | None,
+            bundle: Bundle | None, asked: Asked) -> list[tuple[str, str]]:
+        gw = asked.admission.outputs
+        p, repo = g.launch.params, g.launch.repo
+        namespace, _serviceaccount, pod = asked.admitted.bind.split("/")
+        fixer = None if claim is None else claim.fixer
+        base = preflight.base or ""
+        ride = self.uncarded(g, claim) if picked is None else self.card(g, claim, picked, gw)
+
+        place = pod_place(p.size, fixer, gw["GW_HARNESS"], ride.docker, self.env)
         self.lines += place.lines
         if bundle is not None:
             with self.stop.held():  # a ConfigMap that is made is noted before a stop is obeyed
@@ -413,8 +447,8 @@ class DispatchRun:
                 repo=repo, stack=g.stack["name"], namespace=namespace, pod=pod, base=base, rail=gw["GW_RAIL"],
                 harness=gw["GW_HARNESS"], model=gw["GW_MODEL"], flags=self.argv[1:], knobs=self.env,
                 no_arm=preflight.no_arm == "1", egress_profile=profile if isinstance(profile, str) else None,
-                images=self.images, process_image=carded.process_image,
-                bundle="none" if self.bundle is None else self.bundle.mode),
+                images=self.images, process_image=ride.process_image,
+                bundle="none" if self.bundle is None else self.bundle.mode, task=g.task),
             lambda ns: _kubectl(["kubectl", "-n", ns, "get", "pvc", "agent-uv-cache"]).rc == 0,
             registry_manifest(self.env.get(REGISTRY_ENV) or REGISTRY),
             lambda: datetime.now(UTC),
@@ -425,9 +459,9 @@ class DispatchRun:
         window = gw.get("GW_CONTEXT_TOKENS", "")
         command = pod_command(
             Dispatch(gw["GW_HARNESS"], gw["GW_WIRE_MODEL"], int(window) if window.isdigit() else None),
-            recipe.text, str(g.issue), base, mcp if isinstance(mcp, str) else None, "",
+            ride.recipe, None if g.issue is None else str(g.issue), base, mcp if isinstance(mcp, str) else None, "",
             p.claude_max_turns or self.env.get("CLAUDE_MAX_TURNS"),
-            Path(_checkout(self.checkout, "pr-open.sh")))
+            Path(_checkout(self.checkout, "pr-open.sh")), run=p.run, agent_pr_open=self.env.get("AGENT_PR_OPEN"))
         if isinstance(command, CommandRefusal):
             _refused(command.rc, command.stderr)
         manifest = pod_manifest(
@@ -446,7 +480,7 @@ class DispatchRun:
         preflight = self.preflight()
         if preflight.outcome == "own ride":  # the gateway says whether the ride is held
             self.held_ride(self.admit(g))
-        picked = self.recipe(g)
+        picked = None if g.launch.params.run is not None else self.recipe(g)
         claim = self.claim(g.launch.repo)
         bundle = self.read_bundle(g, preflight.pr)
         asked = self.admit(g)

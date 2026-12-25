@@ -1,4 +1,4 @@
-"""LAUNCH-DISPATCH-RUN: the rows of the page's three tables — one case per row, each starting the command as a
+"""LAUNCH-DISPATCH-RUN: the rows of the page's tables — one case per row, each starting the command as a
 process. `gh` and `kubectl` are stand-ins on PATH; the gateway and the Pushgateway are one stand-in server on
 127.0.0.1; all of them write to one log, so the order of the calls is the log's. A case is the legend's base case
 changed by its row's `differs` cell; a call that no stand-in has an answer for fails it.
@@ -10,6 +10,7 @@ import base64
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -44,6 +45,7 @@ ANSWERS = table_under("What a run answers", page=PAGE)
 CALLS = table_under("Which calls a dispatch makes", page=PAGE)
 REACHES = table_under("What reaches the pod", page=PAGE)
 VOLUMES = table_under("A claim's image volumes", page=PAGE)
+COMMANDS = table_under("A command of the caller's own", page=PAGE)
 ENTRY = {"name": "corpus", "mountPath": "/corpus",
          "reference": "registry.teststuff.net/oracle-fleet/ert-corpus@sha256:"
                       "d0e86892e2ded179be6588904a20ed0131ce89669e536f4fddcd6fe990bea3f0"}
@@ -204,7 +206,15 @@ def flow(cell: str):
 # `differs` cells, as the page writes them (backticks dropped)
 DIFFERS: dict[str, Callable[[Case], object]] = {
     "—": lambda c: None,
-    "the gateway answers 503 tokenreview-transient, the answer of gw-error": lambda c: None,
+    'the gateway answers 503 with the body {"error":{"code":"tokenreview-transient","message":"TokenReview '
+    'unavailable; retry"}}, the answer of gw-error': lambda c: None,
+    "the argv is homelab --task retro-r12 --run true, and RETRO_GH_SECRET is retro-git": lambda c: (
+        _argv(c, "homelab --task retro-r12 --run true"), c.env.update({"RETRO_GH_SECRET": "retro-git"})),
+    "the argv is homelab --task retro-r12 --run true, AGENT_PR_OPEN is 1, and the checkout has no agents/pr-open.sh":
+        lambda c: (_argv(c, "homelab --task retro-r12 --run true"), c.env.update({"AGENT_PR_OPEN": "1"}),
+                   setattr(c, "missing", "pr-open.sh")),
+    "the argv is homelab --task retro-r12 --run true, and the checkout has no agents/pr-open.sh": lambda c: (
+        _argv(c, "homelab --task retro-r12 --run true"), setattr(c, "missing", "pr-open.sh")),
     "the argv is homelab --task issue-4300 --run true": lambda c: _argv(c, "homelab --task issue-4300 --run true"),
     "the argv is homelab --task issue-4300": lambda c: _argv(c, "homelab --task issue-4300"),
     "the argv ends with --model x": lambda c: c.argv.extend(["--model", "x"]),
@@ -237,8 +247,8 @@ DIFFERS: dict[str, Callable[[Case], object]] = {
     "the issue's text is a machine block that declares Base: goal/12-slug": lambda c: c.standins.update(
         {R + "/issues/4300": gh(200, issue(4300, "---\nBase: goal/12-slug\n---\n\nx\n"))}),
     "the claim read exits 1": _claim_read_fails,
-    "the task is issue-4191 with --work-branch fix/issue-4191-extra-specs; the issue has no parent; the open-PR list "
-    "holds #4193 alone, with that head branch, no label and the text Fixes #4191; the head's check runs are an empty "
+    "the task is issue-4191 with --work-branch fix/issue-4191-extra-specs; the issue has no parent and declares no "
+    "Base:; the open-PR list holds #4193 alone, with that head branch, no label and the text Fixes #4191; the head's check runs are an empty "
     "list": _fix_round,
 }
 
@@ -287,7 +297,7 @@ def _server(case: Case, log: Path) -> ThreadingHTTPServer:
             pass
 
         def _send(self) -> None:
-            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            sent = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
             what = self.command + " " + self.path
             status, body = 404, {}
             if what == "POST /sessions" and case.gateway is not None:
@@ -300,7 +310,10 @@ def _server(case: Case, log: Path) -> ThreadingHTTPServer:
             if what == MANIFEST_CALL and case.manifest is not None:  # the LAN registry is this server too
                 status, stated = case.manifest, True
             with log.open("a") as handle:
-                handle.write(json.dumps({"key": what, "argv": [], "stdin": None, "stated": stated}) + "\n")
+                entry = {"key": what, "argv": [], "stdin": None, "stated": stated}
+                if what == "POST /sessions":
+                    entry["body"] = sent
+                handle.write(json.dumps(entry) + "\n")
             raw = json.dumps(body).encode()
             self.send_response(status)
             self.send_header("Content-Length", str(len(raw)))
@@ -446,7 +459,8 @@ def test_what_a_run_answers(row) -> None:
             assert [e["key"] for e in result.entries if e["argv"][:1] == ["gh"]] == [R + "/issues/4300"]
     if row["outcome?"] == "created":
         with allure.step("then the follow run is given what it needs"):
-            assert result.one("BIND") == "homelab/agentstack-worker/agent-homelab-issue-4300-r1"
+            name = "[0-9]{6}" if "--run" in case.argv else "issue-4300-r1"
+            assert re.fullmatch("homelab/agentstack-worker/agent-homelab-" + name, result.one("BIND"))
             assert (result.one("SESSION"), result.one("HARNESS"), result.one("RAIL")) == (
                 "s-coord-1", "claude", "anthropic")
             assert result.one("GATEWAY", ).startswith("http://127.0.0.1:")
@@ -544,6 +558,83 @@ def test_a_claims_image_volumes(row) -> None:
         assert row["asked?"] == "once, before POST /sessions"
         assert result.calls.count(MANIFEST_CALL) == 1
         assert result.calls.index(MANIFEST_CALL) < result.calls.index("POST /sessions")
+
+
+MODEL_KEYS = {"claude": "ANTHROPIC_MODEL", "opencode": "OPENCODE_CONFIG_CONTENT", "codex": "CODEX_MODEL"}
+
+
+def command_case(row) -> Case:
+    """A row of "A command of the caller's own": the base case's stand-ins under the row's argv, variables and
+    gateway answer."""
+    case = Case()
+    case.argv = ["homelab", *shlex.split(row["argv"])]
+    if row["variables"] != "—":
+        case.env.update(dict(part.split("=", 1) for part in row["variables"].split(", ")))
+    harness, rail, model = (part.strip() for part in row["dispatch"].split(","))
+    status, body = gateway_reply("gw-dispatch-bound")
+    keys = [MODEL_KEYS[harness] if key == "ANTHROPIC_MODEL" else key for key in body["env_keys"]]
+    case.gateway = (status, {**body, "harness": harness, "rail": rail, "model": model, "env_keys": keys})
+    return case
+
+
+def _request(cell: str, task: str) -> dict:
+    """The role, task and canary a `request?` cell states; `task` stands for `adhoc-<stamp>`."""
+    parts = dict(part.split(" ", 1) for part in cell.split("; "))
+    wanted = {"role": parts["role"], "task": task if parts["task"] == "adhoc-<stamp>" else parts["task"]}
+    if "canary" in parts:
+        found = re.fullmatch(r"\{model: (.+), provider: (.+)\}", parts["canary"])
+        wanted["canary"] = {"model": found[1], "provider": found[2]}
+    return wanted
+
+
+def _group(command: str, run_text: str) -> list[str]:
+    """The parts between the command's braces, by name; the text left over fails the case."""
+    group = command.split("set +e; { ", 1)[1].rsplit(" ; } 2>&1 | tee /tmp/run.log; ", 1)[0]
+    write = r"printf '%s' '[A-Za-z0-9+/=]+' \| base64 -d > "
+    parts = (
+        ("pr-open", r"mkdir -p /work/bin; " + write + r"/work/bin/pr-open; chmod \+x /work/bin/pr-open; "
+                    r"export PATH=/work/bin:\$PATH PR_OPEN_BASE='[^']*'; "),
+        ("config", write + r"(/tmp/opencode-session\.json); export OPENCODE_CONFIG=\1; "),
+        ("run", re.escape("{ " + run_text + " ; } </dev/null")),
+    )
+    found = []
+    for name, pattern in parts:
+        match = re.match(pattern, group)
+        if match:
+            found.append(name)
+            group = group[match.end():]
+    assert group == "", command
+    return found
+
+
+@pytest.mark.parametrize("row", cases(COMMANDS))
+def test_a_command_of_the_callers_own(row) -> None:
+    allure.dynamic.title(row.id)
+    allure.dynamic.parameter("world", row["world"])
+    case = command_case(row)
+    with allure.step(f"when the command is started with {row['argv']} and {row['variables']}"):
+        result = run(case)
+    assert result.one("OUTCOME") == "created", (result.records, result.stderr)
+    (pod,) = result.sent("create pod")
+    with allure.step("then the pod is clock-named, has one container and no ConfigMap"):
+        assert re.fullmatch("agent-homelab-[0-9]{6}", pod["metadata"]["name"])
+        assert [c["name"] for c in [*pod["spec"].get("initContainers", []), *pod["spec"]["containers"]]] == ["agent"]
+        assert "context-bundle" not in [v["name"] for v in pod["spec"]["volumes"]]
+    agent = pod["spec"]["containers"][0]
+    env = {e["name"]: e.get("value") for e in agent["env"]}
+    (body,) = [json.loads(e["body"]) for e in result.entries if e["key"] == "POST /sessions"]
+    with allure.step(f"then the request is {row['request?']}"):
+        wanted = _request(row["request?"], body["task"])
+        assert {k: body[k] for k in ("role", "task", "canary") if k in body} == wanted
+        if "--task" not in case.argv:
+            assert re.fullmatch("adhoc-[0-9]{8}T[0-9]{6}Z", body["task"])
+    with allure.step(f"then the group is {row['group?']}"):
+        run_text = case.argv[case.argv.index("--run") + 1]
+        assert _group(agent["args"][2], run_text) == _listed(row["group?"])
+    with allure.step(f"then AGENT_TASK is {row['task?']}"):
+        assert env["AGENT_TASK"] == (body["task"] if row["task?"] == "the task of request?" else row["task?"])
+    with allure.step("then the calls are the four of the legend, in order"):
+        assert result.calls == ["claims", "POST /sessions", "uv claim", "create pod"]
 
 
 # Below: cases of no row of the page — what a run does where its rows state nothing.
