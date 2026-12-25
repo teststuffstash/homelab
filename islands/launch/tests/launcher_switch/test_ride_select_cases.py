@@ -1,0 +1,72 @@
+"""LAUNCH-SWITCH-RIDE-SELECT: the rows of "Whose launcher does a ride get?" and "What does the launch run get?" —
+one case per row."""
+
+from __future__ import annotations
+
+import allure
+import pytest
+from ride_support import ARGV, Case, rows
+
+from conftest import rule
+
+IMPL = {r.id: r for r in rows("Whose launcher does a ride get?")}
+RUN = {r.id: r for r in rows("What does the launch run get?")}
+
+
+def _no_recipe(argv: list[str]) -> list[str]:
+    i = argv.index("--recipe")
+    return argv[:i] + argv[i + 2:]
+
+
+# a `ride` cell → (the argv, the environment it changes; None = unset)
+RIDES = {
+    "—": (ARGV, {}),
+    "AGENT_GATEWAY is unset": (ARGV, {"AGENT_GATEWAY": None}),
+    "--run x in the place of --recipe .agents/fix.yaml": ([*_no_recipe(ARGV), "--run", "x"], {}),
+    "no --recipe": (_no_recipe(ARGV), {}),
+    "AGENT_GATEWAY_FALLBACK_EXIT=75": (ARGV, {"AGENT_GATEWAY_FALLBACK_EXIT": "75"}),
+    "AGENT_GATEWAY_FALLBACK_EXIT=": (ARGV, {"AGENT_GATEWAY_FALLBACK_EXIT": ""}),
+    "AGENT_GATEWAY_CALLER_SA=platform-agents/agentstack-loop": (
+        ARGV, {"AGENT_GATEWAY_CALLER_SA": "platform-agents/agentstack-loop"}),
+    "AGENT_GATEWAY_CANARY=m@p": (ARGV, {"AGENT_GATEWAY_CANARY": "m@p"}),
+}
+FLAG = {"unset": None, "empty": "", "0": "0", "1": "1", "no": "no"}
+
+
+@pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-SWITCH-RIDE-SELECT"), id=i) for i in IMPL])
+def test_whose_launcher(case_id: str, tmp_path) -> None:
+    row = IMPL[case_id]
+    case = Case(tmp_path)
+    case.default_line = row["default line"]
+    argv, changes = RIDES[row["ride"]]
+    if FLAG[row["flag"]] is not None:
+        case.env["LAUNCH_ISLAND_RIDE_FALLBACK"] = FLAG[row["flag"]]
+    if row["other flags"] == "both 0":
+        case.env.update({"LAUNCH_ISLAND_FALLBACK": "0", "LAUNCH_ISLAND_CARD_FALLBACK": "0"})
+    else:
+        assert row["other flags"] == "unset"
+    for name, value in changes.items():
+        if value is None:
+            case.env.pop(name)
+        else:
+            case.env[name] = value
+    with allure.step(f"when launch_island_ride_impl; flag {row['flag']}, ride {row['ride']}"):
+        run = case.run("launch_island_ride_impl", argv)
+    with allure.step(f"then it prints {row['impl?']}"):
+        assert run.rc == 0 and run.same
+        assert run.stdout == row["impl?"] + "\n", run.stderr
+
+
+@pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-SWITCH-RIDE-SELECT"), id=i) for i in RUN])
+def test_what_the_launch_run_gets(case_id: str, tmp_path) -> None:
+    row = RUN[case_id]
+    case = Case(tmp_path)
+    case.exit = int(row["run"])
+    with allure.step("when launch_island_ride, with a command after it"):
+        run = case.run("launch_island_ride", ARGV)
+    with allure.step(f"then the launch run gets {row['argv?']}"):
+        wanted = row["argv?"].replace("<checkout>", str(run.root)).split(" ")
+        assert run.launch_args == ["-m", "launch.launch_run", *wanted]
+    with allure.step(f"then the shell ends with {row['rc?']} and writes `after`: {row['after?']}"):
+        assert run.rc == int(row["rc?"])
+        assert ("after" in run.stdout) == (row["after?"] == "yes")

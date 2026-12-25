@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/launcher-switch.schema.json",
+  "$comment": "MACHINE half of the launcher's switch-over (launcher-switch.md is the human half): the functions of islands/launch/bin/launcher.sh, the variables they read, and the three Pushgateway groups. The launcher argv is the dispatch's (argv.py), never re-declared here.",
+  "x-interface": "launcher-switch",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "x-requirements": {
+    "/properties/impl": ["LAUNCH-SWITCH-RIDE-SELECT"],
+    "/properties/ride": ["LAUNCH-SWITCH-RIDE-SELECT"],
+    "/properties/flag": ["LAUNCH-SWITCH-RIDE-SELECT"],
+    "/properties/shadow": ["LAUNCH-SWITCH-RIDE-SHADOW"],
+    "/properties/launch_island_ride": ["LAUNCH-SWITCH-RIDE-REPORT"],
+    "/properties/launch_island_ride_shadow": ["LAUNCH-SWITCH-RIDE-REPORT"]
+  },
+  "$defs": {
+    "gauge": {
+      "type": "object",
+      "required": ["type", "value"],
+      "properties": {
+        "type": {"const": "gauge"},
+        "labels": {"type": "array", "items": {"type": "string"}},
+        "value": {"type": "string"}
+      }
+    },
+    "group": {
+      "type": "object",
+      "required": ["grouping", "metrics"],
+      "properties": {
+        "grouping": {"type": "string"},
+        "metrics": {"type": "object", "additionalProperties": {"$ref": "#/$defs/gauge"}}
+      }
+    },
+    "launcher_argv": {"description": "the launcher's own argv, as the dispatch run parses it", "type": "array", "items": {"type": "string"}}
+  },
+  "properties": {
+    "impl": {
+      "description": "launch_island_ride_impl <launcher argv…>: prints whose launcher the ride gets",
+      "type": "object",
+      "properties": {
+        "prints": {"enum": ["new", "old"]},
+        "rc": {"enum": [0]}
+      }
+    },
+    "ride": {
+      "description": "launch_island_ride <launcher argv…>: takes the calling shell's place with `python3 -m launch.launch_run --checkout <checkout> -- <launcher argv…>`, in the caller's exported environment; does not return",
+      "type": "object",
+      "properties": {
+        "arguments": {"const": ["<launcher argv…>"]},
+        "launcher_argv": {"$ref": "#/$defs/launcher_argv"},
+        "rc": {"description": "the launch run's exit code", "type": "integer"}
+      }
+    },
+    "flag": {
+      "type": "object",
+      "properties": {
+        "LAUNCH_ISLAND_RIDE_FALLBACK": {"description": "unset or empty takes the default (islands/launch/bin/launcher.sh: LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1); 0 selects the island's launcher, any other value the old one", "type": "string"},
+        "LAUNCH_ISLAND_RIDE_SHADOW": {"description": "0 turns the shadow off; any other value, or none, leaves it on", "type": "string"},
+        "AGENT_PUSHGATEWAY_URL": {"description": "the Pushgateway, as the admission's report reads it (switch-over.schema.json test_variables)", "type": "string"}
+      }
+    },
+    "shadow": {
+      "description": "launch_island_ride_shadow <old answer> <old manifest file> <launcher argv…>: always returns 0; changes nothing in the caller's shell",
+      "type": "object",
+      "properties": {
+        "arguments": {"const": ["<old answer>", "<old manifest file>", "<launcher argv…>"]},
+        "rc": {"enum": [0]},
+        "line": {"description": "stderr: launch-shadow: ride repo=<repo> task=<task> result=<result>", "enum": ["match", "differs", "no-plan", "unreadable"]},
+        "facts": {
+          "description": "the facts a pod is compared by, in the order they are named",
+          "const": ["outcome", "name", "labels", "placement", "containers", "image", "env", "mounts", "files", "command", "other"]
+        },
+        "ruled": {
+          "description": "per fact, what is named after the result and not counted",
+          "const": {
+            "labels": ["homelab.teststuff.net/subscription-session on the old pod only", "homelab.teststuff.net/rail on the old pod only"],
+            "env": ["AGENT_REPORT_URL on the old pod only", "AGENT_SESSION_KEY on the old pod only", "OPENROUTER_KEY_HASH on the old pod only", "OPENCODE_CONFIG on the old pod only, its value then being in the island's command", "the value of AGENT_DISPATCH_EPOCH"],
+            "containers": ["in the start script of dind, the lines that are a comment", "in the start script of dind, /docker-run/buildkitd.toml on the old side for /run/buildkitd.toml on the island's"],
+            "files": ["in /tmp/fix-recipe.yaml, blanks at the end of a line", "in /tmp/fix-recipe.yaml, a line that holds nothing, or nothing but >, blanks apart", "in /tmp/fix-recipe.yaml, the line that starts with - **Base branch: "],
+            "command": ["mkdir -p /work/context; on the old side only", "OPENCODE_CONFIG=/tmp/opencode-session.json on the island's only", "the caller's GW_PULL_PRELUDE on the old side for the island's own pull text"]
+          }
+        },
+        "bound_seconds": {"description": "at most 110 s: 60 for the plan run, 10 for kubectl, 10 for the comparison, 10 for each of at most three pushes", "const": 110}
+      }
+    },
+    "launch_island_ride": {
+      "$ref": "#/$defs/group",
+      "examples": [
+        {
+          "grouping": "/metrics/job/launch_island_member/member/ride/repo/<repo>",
+          "metrics": {
+            "launch_island_ride_last_run_timestamp_seconds": {"type": "gauge", "labels": ["impl"], "value": "unix time of the push"}
+          }
+        }
+      ]
+    },
+    "launch_island_ride_shadow": {
+      "type": "object",
+      "examples": [
+        {
+          "grouping": "/metrics/job/launch_island_member/member/ride-shadow/repo/<repo>",
+          "metrics": {
+            "launch_island_ride_shadow_last_run_timestamp_seconds": {"type": "gauge", "value": "unix time of the push"},
+            "launch_island_ride_shadow_differences": {"type": "gauge", "value": "the number of facts counted"},
+            "launch_island_ride_shadow_uncompared": {"type": "gauge", "value": "1 for no-plan and unreadable, else 0"}
+          }
+        },
+        {
+          "grouping": "/metrics/job/launch_island_member/member/ride-shadow-miss/repo/<repo>",
+          "metrics": {
+            "launch_island_ride_shadow_last_miss_timestamp_seconds": {"type": "gauge", "value": "unix time of a shadow whose result is not match"}
+          }
+        }
+      ]
+    }
+  }
+}
