@@ -1,4 +1,4 @@
-"""The rows of LAUNCH-POD-HARNESS-CMD's three tables, read from specs/pod.md at collection (rule 1), the
+"""The rows of LAUNCH-POD-HARNESS-CMD's four tables, read from specs/pod.md at collection (rule 1), the
 prompts the page fixes, and the readers that take a built command apart again (a case compares what it
 DECODES from the command with the row, never what the component says it built)."""
 
@@ -15,6 +15,8 @@ POD_PAGE = SPECS / "pod.md"
 COMMAND_ROWS = {r.id: r for r in table_under("The command per harness", POD_PAGE)}
 ORDER_ROWS = {r.id: r for r in table_under("The order of the pod's command", POD_PAGE)}
 WHICH_ROWS = {r.id: r for r in table_under("Which harness runs", POD_PAGE)}
+
+RUN_ROWS = {r.id: r for r in table_under("The command of a command ride", POD_PAGE)}
 
 RECIPE = "recipe: text\nwith 'quotes' and — a dash\n"
 ISSUE = "19"
