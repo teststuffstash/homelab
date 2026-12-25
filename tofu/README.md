@@ -57,8 +57,8 @@ Provider hashes are pinned in `.terraform.lock.hcl` (committed, on purpose).
   (`lbipam.cilium.io/ips` + `bgp=advertise`).
 - `unifi.tf` — UniFi Network Application + MongoDB on Longhorn (replaces the previous Docker controller);
   `LoadBalancer` VIP `192.168.40.12` (mixed TCP/UDP). **Applied & live**; image pinned by digest.
-- `longhorn.tf` — Longhorn storage (default StorageClass, replicated) + a `longhorn-fast`
-  node-local scratch tier on nx-01's 7600p.
+- `longhorn.tf` — Longhorn storage (default StorageClass, replicated) + `longhorn-scratch`,
+  replica-1 ride scratch on ride nodes' `scratch`-tagged disks (nx-01's 7600p).
 - `metal.tf` — bare-metal Talos workers (PXE/USB-installed, not Proxmox VMs), incl. the
   `HostnameConfig` hostname pinning; see `../docs/provisioning.md`.
 - `monitoring.tf` — the namespace, the HA scrape token and the `grafana-admin` Secret the chart

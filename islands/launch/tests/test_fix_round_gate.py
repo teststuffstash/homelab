@@ -210,15 +210,15 @@ def test_the_inline_comments_table_is_whole() -> None:
     import test_inline_comments_cases as ic
     rows = table_under("Inline comments", page=ic.CONTEXT)
     ids = [r.id for r in rows]
-    assert len(rows) == 7
-    assert len(set(ids)) == 7
+    assert len(rows) == 10
+    assert len(set(ids)) == 10
     assert not set(ids) & {r.id for r in ROWS}
     params = ic.test_inline_comments.pytestmark[0].args[1]
     assert [p.id for p in params] == ids
     assert ids == ic.CASE_IDS
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
     assert all(r["world"] == WORLD and r["rc?"] == "—" for r in rows)
-    assert sum(1 for r in rows if r["inline_md?"] == "—") == 3
+    assert sum(1 for r in rows if r["inline_md?"] == "—") == 5
 
 
 def test_inline_comment_entries_in_the_answers_order() -> None:

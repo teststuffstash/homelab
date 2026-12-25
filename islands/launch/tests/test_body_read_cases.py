@@ -112,6 +112,18 @@ ANSWER_BODIES = {k.replace('`', ''): v for k, v in {
     "two spaces after a legacy `Touches:` line's colon are no part of the value": legacy("Touches:  a/b"),
     "a legacy `Budget:` line with no space after its colon declares the key": legacy("Budget:30"),
     "a legacy `Base:` line with no space after its colon declares the key": legacy("Base:goal/12-slug"),
+    "a sign before a legacy `Budget:` value's first digit is dropped": legacy("Budget: -30"),
+    "a dot before a legacy `Budget:` value's first digit is dropped": legacy("Budget: .5"),
+    "a text before a legacy `Budget:` value's first digit is dropped": legacy("Budget: TBD, max 5"),
+    "white space between two digits of a legacy `Budget:` value joins them": legacy("Budget: 30 40"),
+    "white space before the dot of a legacy `Budget:` value is removed": legacy("Budget: 30 .5"),
+    "a block's `Budget:` value that is no bare number is answered as written": block("Budget: $30"),
+    "two spaces after a legacy `Budget:` line's colon are no part of the value": legacy("Budget:  30"),
+    "two spaces after a legacy `Base:` line's colon are removed with the rest": legacy("Base:  goal/12-slug"),
+    "a block line with a tab after its colon declares the key": block("Base:\tgoal/12-slug"),
+    "a legacy `Touches:` line with a tab after its colon declares the key": legacy("Touches:\ta/b"),
+    "a legacy `Budget:` line with a tab after its colon declares the key": legacy("Budget:\t30"),
+    "a legacy `Base:` line with a tab after its colon declares the key": legacy("Base:\tgoal/12-slug"),
 }.items()}
 UNUSABLE_BODIES = {k.replace('`', ''): v for k, v in {
     "an unreachable parser degrades loudly": block("Base: goal/12-slug"),

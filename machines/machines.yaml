@@ -58,7 +58,7 @@
 #                     node.longhorn.io CR — so renaming one makes Longhorn see a new empty disk
 #                     and declare the old one missing. Never rename an entry that holds replicas.
 #                     `tags` selects the ADR-089 tier (docs/storage-ledger.md); registration is
-#                     scripts/longhorn-tag-disks.sh (std/bulk/fast/garage). `garage` fences a
+#                     scripts/longhorn-tag-disks.sh (std/bulk/scratch/garage). `garage` fences a
 #                     Garage zone's disk (docs/glossary.md); a node's DEFAULT disk is not an
 #                     entry here — its tags live in that script only.
 #                     ⚠ Prefer a /dev/disk/by-id/wwn-* device here over /dev/sdX: this directive
@@ -267,7 +267,7 @@ machines:
                        # VM disks are declared there, not here). The zone names were NOT collapsed,
                        # and that is the per-service call the 2026-09-23 deferral asked for, taken
                        # on evidence: `bulk`'s ONLY member in this chassis is that disk, because
-                       # nx-01 carries `fast` alone (PR#1956), so longhorn-bulk cannot put both
+                       # nx-01 carries `scratch` alone, so longhorn-bulk cannot put both
                        # replicas of a volume inside the twin. The selector-less classes were
                        # checked too, as the ledger's Requirements row demands before a first disk
                        # lands: `longhorn-local-xfs` is fenced by its consumer's REQUIRED node
@@ -644,13 +644,13 @@ machines:
     zone: nx-01        # ⚠ SAME 2U twin chassis as nx-02 (shared backplane + 1+1 PSUs), so these
                        # two zone labels are NOT the independent domains Longhorn/Garage
                        # anti-affinity reads them as. What keeps that harmless is that the ONLY
-                       # Longhorn class reaching this node is `longhorn-fast` — replica-1 and
+                       # Longhorn class reaching this node is `longhorn-scratch` — replica-1 and
                        # strict-local — and zone anti-affinity is meaningless for a single replica.
                        # The collapse-to-one-zone question is DEFERRED (operator 2026-09-23) and
                        # its trigger is unchanged: a REPLICATED volume landing on either node
                        # (docs/storage-ledger.md §Requirements).
     label: "`nx-01` (Nutanix NX-6035-G5 node 1, 2U twin, PXE)"
-    role: k8s worker, RIDE/ARC tier (tainted; kata node, EPHEMERAL on NVMe) — Longhorn SCRATCH only (`fast`)
+    role: k8s worker, RIDE/ARC tier (tainted; kata node, EPHEMERAL on NVMe) — Longhorn SCRATCH only (`scratch`)
     hardware: Supermicro X10DRT-P-G5-NI22 (Nutanix NX-6035-G5, CSE-827HD+ 2U twin), 2 × Xeon E5-2640 v4
     cpu_cores: 40        # 2 sockets × 10C/20T — the largest node in the fleet
     memory_gb: 64        # since the 2026-10-09 DIMM window: 2 × Hynix + 2 × Micron 16 GB 2Rx4 PC4-2133P (pve's old set); 12 of 16 slots FREE
@@ -680,18 +680,14 @@ machines:
     # It carries exactly ONE Longhorn disk, and only SCRATCH, by ROLE rather than by trial
     # (operator, 2026-09-23): this is the big kata/ARC box and rides are what a storm kills — data
     # does not belong on it. SCRATCH disks for rides are in scope; Longhorn replicas and Garage
-    # zones are not, and the `fast` tag below is what MAKES that structural instead of a promise.
-    # ⚠ Why `fast` and not `bulk` (operator ruling, 2026-09-24). The one-bulk-tier ruling of the
-    # same day said nx-01's freed 7600p should join `bulk` so `longhorn-scratch` would reach it
-    # unchanged. That does not survive contact with the role fence: `bulk` is read by TWO classes —
-    # `longhorn-scratch` (replica-1, best-effort: throwaway, wanted here) and `longhorn-bulk`
-    # (replica-2: the registry mirrors and FU-280's store, emphatically NOT wanted here). Longhorn's
-    # diskSelector is inclusive-AND with no negation, so one tag cannot express both: tagging this
-    # disk `bulk` would buy ride scratch AND silently make this box a service replica host.
-    # `longhorn-fast` is the answer that coins NOTHING — it already exists (replica-1,
-    # strict-local), it has been HOMELESS since the Optane pair left with thinkcentre on 2026-09-12
-    # (FU-234), and FU-159's operator ruling already scopes it to exactly this: "SCRATCH for
-    # disk-write-heavy pods (CI builds and the like) … NEVER load-bearing data/metadata".
+    # zones are not, and the `scratch` tag below is what MAKES that structural instead of a promise.
+    # ⚠ Why `scratch` alone and never `bulk`: `bulk` is read by `longhorn-bulk` (replica-2: the
+    # registry mirrors and FU-280's store), and Longhorn's diskSelector is inclusive-AND with no
+    # negation, so a `bulk` tag here would silently make this box a service replica host.
+    # `longhorn-scratch` (replica-1, best-effort) selects `scratch`, a tag of its own since
+    # 2026-12-25 (docs/storage-ledger.md, the amendment of that date). From 2026-09-24 until then
+    # the disk carried `fast` for a `longhorn-fast` class no ride ever claimed, so the biggest
+    # ride node had its ride scratch on other nodes' `bulk` disks, over the network.
     # ⚠ The two nodes share a chassis but ARE two physically separate machines, and the operator
     # DEFERRED collapsing their zone names (2026-09-23): whether two replicas inside one chassis is
     # acceptable is a per-service call, not a blanket rule. The fence meanwhile is ROLE, not zone —
@@ -735,16 +731,12 @@ machines:
     ephemeral_disk_selector: disk.serial == "CYA5N060310805K39"
     longhorn_disks:
       # Intel SSD Pro 7600p 256G (SSDPEKKF256G8L, serial BTHH82940HA4256B), x8 SLOT2. Freed
-      # 2026-09-24 when EPHEMERAL moved onto the BC711 by serial pin (above). Tagged `fast`, NOT
-      # `bulk` — the ⚠ block above is the whole argument. It is the fleet's best MEASURED
-      # all-rounder (QD1+fsync 2,348 IOPS / 0.43 ms, QD128 75,532, seq 1M QD4 298.5 MiB/s mean with
-      # a 226 MiB/s FLOOR and no SLC cliff — 2026-09-24, the raw-device protocol), which is the
+      # 2026-09-24 when EPHEMERAL moved onto the BC711 by serial pin (above). Tagged `scratch`
+      # alone — the ⚠ block above is the argument. It is the fleet's best MEASURED all-rounder
+      # (QD1+fsync 2,348 IOPS / 0.43 ms, QD128 75,532, seq 1M QD4 298.5 MiB/s mean with a
+      # 226 MiB/s FLOOR and no SLC cliff — 2026-09-24, the raw-device protocol), which is the
       # right character for ride scratch: disk-write-heavy, bursty, throwaway.
-      # What this fixes: `longhorn-scratch` selects `bulk`, and nx-01 has no `bulk` disk, so the
-      # fleet's BIGGEST ride box (40 threads, 64 GB) has been getting its ride scratch OVER THE
-      # NETWORK. Consumers move to `longhorn-fast` here; retiring one of the two replica-1 scratch
-      # classes is the still-open half of the ledger plan's step 4.
-      - { device: /dev/disk/by-id/nvme-eui.5cd2e42a81a41125, name: intel7600p, tags: [fast] }
+      - { device: /dev/disk/by-id/nvme-eui.5cd2e42a81a41125, name: intel7600p, tags: [scratch] }
     notes: Nutanix NX-6035-G5 node 1; the fleet's RIDE/ARC box (storage-ledger §a RIDE/ARC box); BMC `nx-01-bmc` (management segment); onboarded 2026-09-15, converted from compute-only 2026-09-15.
 
   - name: nx-02
