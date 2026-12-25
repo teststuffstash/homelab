@@ -139,7 +139,7 @@ spec:
                     actions.github.com/scale-set-name: homelab-ephemeral
             initContainers:
               - name: init-dind-externals
-                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.21-g8825128b6992
+                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.25-g0605339aa2a0
                 command: ["cp"]
                 args: ["-r", "/home/runner/externals/.", "/home/runner/tmpDir/"]
                 volumeMounts:
@@ -181,7 +181,7 @@ spec:
                     mountPath: /home/runner/externals
             containers:
               - name: runner
-                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.21-g8825128b6992
+                image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.25-g0605339aa2a0
                 command: ["/home/runner/run.sh"]
                 resources:
                   requests:
