@@ -20,20 +20,30 @@ if ! declare -F _launch_island_push >/dev/null 2>&1 || ! declare -F _launch_isla
   source "$_LAUNCH_ISLAND_RIDE_BIN/member.sh"
 fi
 
-# Whether the island's launcher takes a launch of this form (LAUNCH-SWITCH-RIDE-SELECT), the flag apart.
+# Whether the island's launcher can make a launch of this form (LAUNCH-SWITCH-RIDE-SELECT), the flag apart:
+# a recipe ride, or a command ride that the dispatch run takes. A flag's value is never a flag's name (the
+# parse refuses that), so the word after `--run` or `--task` is its value.
 _launch_island_ride_selectable() {
   [ "${AGENT_GATEWAY-}" = sessions ] || return 1
   [ -z "${AGENT_GATEWAY_FALLBACK_EXIT:-}" ] || return 1
   [ -z "${AGENT_GATEWAY_CALLER_SA:-}" ] || return 1
-  [ -z "${AGENT_GATEWAY_CANARY:-}" ] || return 1
-  local w recipe=""
+  local w prev="" recipe="" run="" text="" task=""
   for w in "$@"; do
+    case "$prev" in
+      --run) text="$w" ;;
+      --task) task="$w" ;;
+    esac
     case "$w" in
       --recipe) recipe=1 ;;
-      --run) return 1 ;;
+      --run) run=1 ;;
     esac
+    prev="$w"
   done
-  [ -n "$recipe" ]
+  [ -z "$recipe" ] || return 0
+  [ -n "$run" ] || return 1
+  [[ "$text" =~ [^[:space:]] ]] || return 1
+  if [[ "$task" =~ ^((issue|pr)-[0-9]+|research-[0-9]+-[a-z0-9-]+)$ ]]; then return 1; fi
+  [ -z "${RETRO_GH_SECRET:-}" ] && [ -z "${RETRO_PG_SECRET:-}" ]
 }
 
 # Whose launcher a ride gets: `0` selects the island's; unset or empty takes the default line above; any
@@ -63,13 +73,14 @@ launch_island_ride() {
 # The comparison, run in a subshell: nothing of the caller's shell changes.
 _launch_island_ride_shadow_body() {
   local old="$1" manifest="$2" repo task="" prev="" w dir="" name
-  local result="" facts="" ruled="" diffs=0 uncompared=0 ended="" head k v now
+  local ride=recipe result="" facts="" ruled="" diffs=0 uncompared=0 ended="" head k v now
   shift 2
   _launch_island_ride_selectable "$@" || return 0
   [ -n "${GW_SESSION_ID:-}" ] || return 0   # no session: not compared, not reported
   repo="${1-}"
   for w in "$@"; do
     if [ "$prev" = --task ]; then task="$w"; fi
+    if [ "$w" = --run ]; then ride=command; fi
     prev="$w"
   done
   [ -n "$task" ] || task=none
@@ -93,7 +104,7 @@ _launch_island_ride_shadow_body() {
         2>/dev/null < "$manifest" > "$dir/old.json" || rm -f "$dir/old.json"
     fi
     PYTHONPATH="$src" ${timer[@]+"${timer[@]}"} python3 -m launch.launcher_compare --out "$dir/result" \
-      --old-answer "$old" --old "$dir/old.json" --plan "$dir/plan" --admission "$dir/admission" \
+      --ride "$ride" --old-answer "$old" --old "$dir/old.json" --plan "$dir/plan" --admission "$dir/admission" \
       </dev/null >/dev/null 2>&1 || true
     if [ -f "$dir/result" ]; then
       while IFS= read -r -d '' k && IFS= read -r -d '' v; do

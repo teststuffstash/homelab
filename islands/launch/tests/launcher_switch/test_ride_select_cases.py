@@ -18,6 +18,13 @@ def _no_recipe(argv: list[str]) -> list[str]:
     return argv[:i] + argv[i + 2:]
 
 
+def _command(*words: str) -> list[str]:
+    """The argv with `words` in the place of `--task issue-42 --recipe .agents/fix.yaml`."""
+    return [ARGV[0], *words]
+
+
+IN_PLACE = "in the place of --task issue-42 --recipe .agents/fix.yaml"
+
 # a `ride` cell → (the argv, the environment it changes; None = unset)
 RIDES = {
     "—": (ARGV, {}),
@@ -28,7 +35,12 @@ RIDES = {
     "AGENT_GATEWAY_FALLBACK_EXIT=": (ARGV, {"AGENT_GATEWAY_FALLBACK_EXIT": ""}),
     "AGENT_GATEWAY_CALLER_SA=platform-agents/agentstack-loop": (
         ARGV, {"AGENT_GATEWAY_CALLER_SA": "platform-agents/agentstack-loop"}),
-    "AGENT_GATEWAY_CANARY=m@p": (ARGV, {"AGENT_GATEWAY_CANARY": "m@p"}),
+    f"--run x {IN_PLACE}": (_command("--run", "x"), {}),
+    f"--run ' ' {IN_PLACE}": (_command("--run", " "), {}),
+    f"--task retro-r12 --run x {IN_PLACE}, and RETRO_GH_SECRET=retro-git": (
+        _command("--task", "retro-r12", "--run", "x"), {"RETRO_GH_SECRET": "retro-git"}),
+    f"--task canary-m --run x {IN_PLACE}, and AGENT_GATEWAY_CANARY=m@p": (
+        _command("--task", "canary-m", "--run", "x"), {"AGENT_GATEWAY_CANARY": "m@p"}),
 }
 FLAG = {"unset": None, "empty": "", "0": "0", "1": "1", "no": "no"}
 

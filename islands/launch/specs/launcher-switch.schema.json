@@ -74,10 +74,10 @@
           "description": "per fact, what is named after the result and not counted",
           "const": {
             "labels": ["homelab.teststuff.net/subscription-session on the old pod only", "homelab.teststuff.net/rail on the old pod only"],
-            "env": ["AGENT_REPORT_URL on the old pod only", "AGENT_SESSION_KEY on the old pod only", "OPENROUTER_KEY_HASH on the old pod only", "OPENCODE_CONFIG on the old pod only, its value then being in the island's command", "the value of AGENT_DISPATCH_EPOCH"],
+            "env": ["AGENT_REPORT_URL on the old pod only", "AGENT_SESSION_KEY on the old pod only", "OPENROUTER_KEY_HASH on the old pod only", "OPENCODE_CONFIG on the old pod only, its value then being in the island's command", "the value of AGENT_DISPATCH_EPOCH", "the value of AGENT_TASK, an adhoc-<stamp> on both sides"],
             "containers": ["in the start script of dind, the lines that are a comment", "in the start script of dind, /docker-run/buildkitd.toml on the old side for /run/buildkitd.toml on the island's"],
             "files": ["in /tmp/fix-recipe.yaml, blanks at the end of a line", "in /tmp/fix-recipe.yaml, a line that holds nothing, or nothing but >, blanks apart", "in /tmp/fix-recipe.yaml, the line that starts with - **Base branch: "],
-            "command": ["mkdir -p /work/context; on the old side only", "OPENCODE_CONFIG=/tmp/opencode-session.json on the island's only", "the caller's GW_PULL_PRELUDE on the old side for the island's own pull text"]
+            "command": ["mkdir -p /work/context; on the old side only", "OPENCODE_CONFIG=/tmp/opencode-session.json on the island's only, on a command ride with its export", "the caller's GW_PULL_PRELUDE on the old side for the island's own pull text", "on a command ride, { <the text> ; } </dev/null on the island's only, for the bare text"]
           }
         },
         "bound_seconds": {"description": "at most 110 s: 60 for the plan run, 10 for kubectl, 10 for the comparison, 10 for each of at most three pushes", "const": 110}
