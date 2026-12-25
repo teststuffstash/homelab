@@ -24,14 +24,24 @@ ROWS = [
     ('⚖ an issue whose id read answers 404 is not bound', '—', 'bind', 'o/r#2', 'o/r#9', '—', '404', '—', 'GET /repos/o/r/issues/2', 'unread'),
     ('a bind GitHub refuses is unsent', '—', 'bind', 'o/r#2', 'o/r#9', '—', '200, id 77', '422', 'GET /repos/o/r/issues/2, POST /repos/o/r/issues/9/sub_issues {"sub_issue_id": 77}', 'unsent'),
     ('the queue labels are added', '—', 'label', 'o/r#2', '—', 'agent-fix, agent/queued', '—', '200', 'POST /repos/o/r/issues/2/labels {"labels": ["agent-fix", "agent/queued"]}', 'sent'),
-    ('a label write with no answer is unsent', '—', 'label', 'o/r#2', '—', 'agent-fix, agent/queued', '—', 'none', 'POST /repos/o/r/issues/2/labels {"labels": ["agent-fix", "agent/queued"]}', 'unsent')
+    ('a label write with no answer is unsent', '—', 'label', 'o/r#2', '—', 'agent-fix, agent/queued', '—', 'none', 'POST /repos/o/r/issues/2/labels {"labels": ["agent-fix", "agent/queued"]}', 'unsent'),
+    ('⚖ a label write answered with another 2xx status is sent', '—', 'label', 'o/r#2', '—', 'agent-fix, agent/queued', '—', '202', 'POST /repos/o/r/issues/2/labels {"labels": ["agent-fix", "agent/queued"]}', 'sent'),
+    ('a filing whose answer holds no URL is unsent', '—', 'create', '—', '—', 'task/build', '—', '201', 'POST /repos/o/r/issues {"title": "a finding", "body": "text", "labels": ["task/build"]}', 'unsent'),
+    ('a filing whose answer is not JSON is unsent', '—', 'create', '—', '—', 'task/build', '—', '201, not JSON', 'POST /repos/o/r/issues {"title": "a finding", "body": "text", "labels": ["task/build"]}', 'unsent'),
+    ('⚖ a filing whose answer spells the repo in another case is unsent', '—', 'create', '—', '—', 'task/build', '—', '201, html_url https://github.com/O/R/issues/3', 'POST /repos/o/r/issues {"title": "a finding", "body": "text", "labels": ["task/build"]}', 'unsent'),
+    ('an issue whose id read has no answer is not bound', '—', 'bind', 'o/r#2', 'o/r#9', '—', 'none', '—', 'GET /repos/o/r/issues/2', 'unread'),
+    ('an issue whose id is a text is not bound', '—', 'bind', 'o/r#2', 'o/r#9', '—', '200, id "77"', '—', 'GET /repos/o/r/issues/2', 'unread'),
+    ('an issue whose answer holds no id is not bound', '—', 'bind', 'o/r#2', 'o/r#9', '—', '200', '—', 'GET /repos/o/r/issues/2', 'unread'),
+    ('a pull request is not bound', '—', 'bind', 'o/r!2', 'o/r#9', '—', '—', '—', 'none', 'unsent'),
+    ('a parent that is a pull request binds nothing', '—', 'bind', 'o/r#2', 'o/r!9', '—', '—', '—', 'none', 'unsent'),
+    ('a pull request is not labelled', '—', 'label', 'o/r!2', '—', 'agent-fix, agent/queued', '—', '—', 'none', 'unsent'),
 ]
 
 
 def url(cell):
-    m = re.fullmatch(r"([^#]+)#([0-9]+)", cell)
+    m = re.fullmatch(r"([^#!]+)([#!])([0-9]+)", cell)
     assert m, cell
-    return f"https://github.com/{m.group(1)}/issues/{m.group(2)}"
+    return f"https://github.com/{m.group(1)}/{'issues' if m.group(2) == '#' else 'pull'}/{m.group(3)}"
 
 
 def labels_of(cell):
@@ -39,16 +49,19 @@ def labels_of(cell):
 
 
 def answer_of(cell, field):
-    """(status, body) the cell says: `none` = no answer; a status alone = an object without the field."""
+    """(status, body) the cell says: `none` = no answer; a status alone = an object without the field; `not JSON` = the text `not json`;
+    a value in double quotes = a JSON text."""
     if cell == "none":
         return None, None
     status, _, value = cell.partition(", ")
     status = int(status)
     if not value:
         return status, json.dumps({})
+    if value == "not JSON":
+        return status, "not json"
     name, _, v = value.partition(" ")
     assert name == field, cell
-    return status, json.dumps({field: int(v) if field == "id" else v})
+    return status, json.dumps({field: json.loads(v) if field == "id" else v})
 
 
 @pytest.mark.parametrize(HEADERS, [pytest.param(*row[1:], id=row[0]) for row in ROWS])
@@ -81,5 +94,5 @@ def test_github_port_writes(world, write, issue, parent, labels, id_read, answer
         result = "unsent"
     except Unread:
         result = "unread"
-    assert ", ".join(requests) == expected_requests
+    assert (", ".join(requests) or "none") == expected_requests
     assert result == expected_result

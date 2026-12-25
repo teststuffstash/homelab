@@ -15,6 +15,7 @@ ROWS = [
     pytest.param("—", "r0", "r6", "—", "no", "—", "—", 1, id="a run id of zero is refused"),
     pytest.param("—", "r99", "r6", "feedback-triage", "no", "r99", "retro-feedback-triage-r99", 0, id="⚖ a named series has its own key"),
     pytest.param("—", "—", "r6", "—", "yes", "r6", "retro-r6-xrev", 0, id="a cross-review"),
+    pytest.param("—", "—", "r6", "feedback-triage", "yes", "r6", "retro-feedback-triage-r6-xrev", 0, id="a named series' cross-review"),
 ]
 
 

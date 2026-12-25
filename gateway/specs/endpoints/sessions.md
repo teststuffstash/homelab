@@ -838,7 +838,7 @@ blocks lifts. When every rail of the walk is blocked or full, the defer carries 
 
 - **Window utilization** (`anthropic`): the last-seen `anthropic-ratelimit-unified-<w>-utilization`
   of each window at/over `utilization_thresholds.<w>` blocks the rail until that window's
-  `-reset` (`rail-window`, `retry_after_s` = that reset). ⚖ The deployed policy sets 5h and 7d to **0.95** (operator ruling: defer at 95 % of a
+  `-reset` (`rail-window`, `retry_after_s` = that reset). ⚖ The deployed policy sets 5h and 7d to **0.99** (operator ruling: defer at 99 % of a
   window); the worlds keep the old proxy's 5h **0.80** (`ANTHROPIC_UTIL_THRESHOLD`'s code default,
   `openrouter-proxy.py`) and 7d **0.95** (`ANTHROPIC_UTIL_THRESHOLD_7D`) as fixture values. A reading
   whose reset has passed is no reading (the old proxy's "dead data" rule); a reading older than
