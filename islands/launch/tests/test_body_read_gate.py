@@ -21,8 +21,8 @@ from test_body_read_cases import (
 
 def test_every_row_has_a_case_and_every_case_a_row() -> None:
     assert set(MALFORMED) == set(MALFORMED_BODIES) and len(MALFORMED) == 10
-    assert set(ANSWERS) == set(ANSWER_BODIES) and len(ANSWERS) == 28
-    assert set(UNUSABLE) == set(UNUSABLE_BODIES) and len(UNUSABLE) == 8
+    assert set(ANSWERS) == set(ANSWER_BODIES) and len(ANSWERS) == 44
+    assert set(UNUSABLE) == set(UNUSABLE_BODIES) and len(UNUSABLE) == 9
 
 
 def test_every_stderr_and_meter_line_matches_a_pattern_of_this_requirement() -> None:
