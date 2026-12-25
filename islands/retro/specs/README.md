@@ -60,8 +60,7 @@ What this island adds, by rule:
   ([pipeline.md#retro-store-read](pipeline.md#retro-store-read)); Argo's `continueOn` failed/error split
   and GitHub's sub-issues API — verify during implementation.
 - **Rule 10 (incompleteness) — the gaps this island carries:** the old-proxy self-routing on the
-  transition path (3 sites left in the workflow, [cell.md](cell.md#self-routing-left-on-the-transition-path)); the
-  cell command's old-proxy path, which leaves with it ([RETRO-CELL-PATH](cell.md#retro-cell-path)); the queue's label grammar
+  transition path (3 sites left in the workflow, [cell.md](cell.md#self-routing-left-on-the-transition-path)); the queue's label grammar
   ([findings.md](findings.md#grammar-sites-outside-the-shared-parser)); the bucket-A count no code
   computes ([RETRO-KPI-BUCKET-A](findings.md#retro-kpi-bucket-a)); the legacy ranker with no caller
   ([RETRO-RANK-LEGACY](activity.md#retro-rank-legacy)).
@@ -105,7 +104,7 @@ Start here: **[use-cases/uc-1-weekly-series.md](use-cases/uc-1-weekly-series.md)
 | [RETRO-GUARD-EXPR](guard.md#retro-guard-expr) | guard | the PromQL guard of a named series; an absent gauge fails |
 | [RETRO-GUARD-QUIET](guard.md#retro-guard-quiet) | guard | a quiet week: skipped cells, no publication, the `outcome=quiet` push |
 | [RETRO-GUARD-RUN](guard.md#retro-guard-run) | guard | the guard step as one command: the probe, the verdict, the freeze, the quiet week |
-| [RETRO-CELL-PATH](cell.md#retro-cell-path) | cell | the gateway admission for role `retro`, the rc-75 fallback, the off-platform old proxy · `⚑ gap`: 3 self-routing sites |
+| [RETRO-CELL-PATH](cell.md#retro-cell-path) | cell | one gateway admission for role `retro` on every stack; a named model is refused · `⚑ gap`: 3 self-routing sites |
 | [~~RETRO-CELL-KEY~~](cell.md#retro-cell-key) | cell | removed by PR #5412 (#5386) |
 | [RETRO-CELL-PAYLOAD](cell.md#retro-cell-payload) | cell | the argv ceiling refused before any pod |
 | [RETRO-CELL-RUNID](cell.md#retro-cell-runid) | cell | the frozen run id wins; the task key per series |

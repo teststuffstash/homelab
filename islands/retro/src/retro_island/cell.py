@@ -2,8 +2,8 @@
 
     python3 -m retro_island.cell --stack S [--series NAME] --cell CELL [--bundle FILE] [--review FILE] [--deep-dive-k K] --log FILE
 
-It joins the built parts and states none of their rules: the run id and the task key (`run_id`), the path and its
-transition models (`cell_path`), the ride namespace (`guard_busy`), the report floor (`report_floor`) and the step's
+It joins the built parts and states none of their rules: the run id and the task key (`run_id`), the path
+(`cell_path`), the ride namespace (`guard_busy`), the report floor (`report_floor`) and the step's
 verdict (`cell_step`). Its own are the brief, the ride command and its ceiling, the hand-off, the log and the review.
 It reads its templates, harness sources and launcher from its own checkout and starts nothing but the launcher.
 Exit 0 = a report or a review, or an empty cell; 1 = `CELL FAILED: …` last on stderr; 2 = `CELL REFUSED: …`.
@@ -39,8 +39,7 @@ RIDE_COMMAND = {
     "goose": "GOOSE_MAX_TOKENS=16384 goose run --text",
 }
 CEILING_BYTES = 131072  # Linux MAX_ARG_STRLEN: one argv string, its NUL included
-GATEWAY_ENV = {"AGENT_GATEWAY": "sessions", "AGENT_GATEWAY_ROLE": "retro", "AGENT_GATEWAY_FALLBACK_EXIT": "75"}
-SUBSCRIPTION_HARNESS = "claude"  # the one old-proxy ride that needs no OpenRouter key
+GATEWAY_ENV = {"AGENT_GATEWAY": "sessions", "AGENT_GATEWAY_ROLE": "retro"}
 REVIEW_BEGIN, REVIEW_END = "BEGIN-RETRO-REVIEW", "END-RETRO-REVIEW"
 _PLACEHOLDER = re.compile(r"\{\{([^{}\n]*)\}\}")
 
@@ -186,7 +185,7 @@ def _run(a: argparse.Namespace, root: Path, environ: Mapping[str, str]) -> None:
         raise CellRefused(f"harness {harness!r} has no ride command")
     # the path's own refusal, asked with a stand-in hand-off before anything is read
     if cell_path(a.stack, a.cell, False, "r1", lambda _harness, _task: 0).rc == 2:
-        raise CellRefused(f"--cell {a.cell} names a model on the platform stack — the gateway serves the model")
+        raise CellRefused(f"--cell {a.cell} names a model — the gateway serves the model")
 
     # 2. the run id
     series = a.series or a.stack
@@ -232,29 +231,16 @@ def _run(a: argparse.Namespace, root: Path, environ: Mapping[str, str]) -> None:
         env["AGENT_PR_OPEN"] = "1"
         env.pop("RETRO_GH_SECRET", None)
     launcher = ["bash", str(root / LAUNCHER), RIDE_NAMESPACE[a.stack]]
-    codes: list[int] = []
 
     def gateway(harness: str, task: str) -> int:
         line = f"→ {a.stack} {run_id} cell {harness} (role retro — the gateway serves the model) — brief {len(brief)} bytes"
         argv = [*launcher, "--harness", harness, "--task", task, "--run", ride]
-        codes.append(log.hand_off(line, argv, env | GATEWAY_ENV))
-        return codes[-1]
+        return log.hand_off(line, argv, env | GATEWAY_ENV)
 
     path = cell_path(a.stack, a.cell, cross, run_id, gateway, series=series if a.named else None)
-    if path.old_proxy:
-        old_harness, model = path.old_proxy
-        secret = env.get("RETRO_OPENROUTER_SECRET", "")
-        if not secret and old_harness != SUBSCRIPTION_HARNESS:
-            after = f" after the gateway hand-off exited {codes[-1]}" if codes else ""
-            raise CellFailed(f"an old-proxy {old_harness} ride needs RETRO_OPENROUTER_SECRET, the command mints no key{after}")
-        line = f"→ {a.stack} {run_id} cell {old_harness}:{model} — brief {len(brief)} bytes"
-        argv = [*launcher, "--harness", old_harness, "--model", model, "--task", path.task]
-        argv += ["--openrouter-secret", secret] if secret else []
-        old_env = {name: value for name, value in env.items() if name not in GATEWAY_ENV}
-        codes.append(log.hand_off(line, [*argv, "--run", ride], old_env))
 
     # 7. the log and the verdict
-    rc, text = codes[-1], _text(log.path)
+    rc, text = path.rc, _text(log.path)
     if cross:
         found = _review(text) if rc == 0 else None
         missing = f"no review between {REVIEW_BEGIN} and {REVIEW_END}"
