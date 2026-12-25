@@ -244,8 +244,7 @@ With no row left and the argument `--reads-ok`, the push is one `PUT` to `<gatew
 
 > **External:** MUST — Prometheus Pushgateway, README § API: a `PUT` replaces every metric of the group the URL names (as [switch-over.md](switch-over.md#scan-switch-report) cites it). Observed on the wire and not read in the README: on Pushgateway 1.11.5, a `PUT` with an empty body to a group that exists leaves the group with no pushed sample and a fresh `push_time_seconds`, and a `DELETE` removes the group. Observed in a seat dry-run against a local Pushgateway 1.11.5 on 2026-12-21; the live gateway reports `pushgateway_build_info{version="1.11.5"}` (read 2026-12-21).
 
-The pod, the namespace and the gateway are read as [SCAN-SIGNAL-PHASE](#scan-signal-phase) states; with no
-pod or no gateway nothing is requested, no line is printed on standard error and the exit is 0.
+The pod, the namespace and the gateway are read as [SCAN-SIGNAL-PHASE](#scan-signal-phase) states. With no pod (`SCAN_PHASE_POD` and `HOSTNAME` each unset or empty) or no gateway (`AGENT_PUSHGATEWAY_URL` set and empty) nothing is requested, no line is printed on standard error and the exit is 0.
 
 The previous state is one `GET <gateway>/metrics`. The previous since-timestamp of a row is the value of
 the `agent_item_class_since_timestamp_seconds` sample whose `job` is `agent_board`, whose `namespace` is
@@ -281,7 +280,7 @@ among them `agent_item_class_since_timestamp_seconds` for (`homelab`, `issue-388
 `machine`, `master`) is `1.795999592e+09` and for (`homelab`, `pr-3901`, `riding`, `machine`,
 `goal/3878-scan-review-reflex`) is `1.795999894e+09`; it holds no item `issue-4242`, and no sample names `issue-3889` with a label set other than (`homelab`, `queued-ready`, `machine`, `master`). `requests?` lists the
 requests the gateway received, in order: `GET` is `GET /metrics`, `POST` is
-`POST /metrics/job/agent_board/namespace/platform-agents`. `items in the POST?` lists the `item` values of
+`POST /metrics/job/agent_board/namespace/platform-agents`; `none` means it received none. `items in the POST?` lists the `item` values of
 the `POST` body, each with one `agent_item_class` sample of value `1` and one since sample carrying the
 row's five labels; the body holds no other item. `since?` gives, per item of the `POST` in that order and
 separated by `;`, the value of its since sample: a quoted text is that text exactly, `now` is a whole
@@ -321,7 +320,7 @@ Legend: the rows hold `SCAN_PHASE_NS=platform-agents` and `SCAN_PHASE_POD=coordi
 | reads-ok-no-gateway | push-scan | none | `--reads-ok` | `AGENT_PUSHGATEWAY_URL` set and empty | none | no PUT | 0 | 0 |
 | reads-ok-no-pod-identity | push-scan | none | `--reads-ok` | answers; `SCAN_PHASE_POD` and `HOSTNAME` empty | none | no PUT | 0 | 0 |
 
-**The classification.** `python -m scan_island.scan.classes <owner/repo> --default-branch <name> --facts <file>` reads what a pass printed ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)) on standard input, the pass's facts file, and the open issue list and the open pull request list, by the same two calls the pass's entries make. It writes nothing and prints one class row, `<repo> <item> <class> <who> <base>`, for each item that has a class: the issues in number order, then the pull requests in number order, then the backlog row. `<repo>` is the name without the owner. `<base>` of an issue is its block's `Base:` up to the first blank, and the default branch when it declares none or its block does not parse; of a pull request, its base branch; of the backlog row, the default branch.
+**The classification.** `python -m scan_island.scan.classes <owner/repo> --default-branch <name> --facts <file>` reads what a pass printed ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)) on standard input, the pass's facts file, and the open issue list and the open pull request list, by the same two calls the pass's entries make. It writes nothing and prints one class row, `<repo> <item> <class> <who> <base>`, for each item that has a class: the issues in number order, then the pull requests in number order, then the backlog row. `<repo>` is the name without the owner. `<item>` is `issue-<number>` for an issue, `pr-<number>` for a pull request and `aggregate` for the backlog row. `<base>` of an issue is its block's `Base:` up to the first blank, and the default branch when it declares none or its block does not parse; of a pull request, its base branch; of the backlog row, the default branch.
 
 An open issue gets the first that applies:
 
@@ -337,7 +336,7 @@ An open issue gets the first that applies:
 
 An open pull request gets `riding machine` when a `spawn` line names it, else `arbitrate-standing operator` when it carries `agent/arbitrate`, else `ci-red-held machine` when a `report ci-red-held` line names it, else no row (which of two wins, and pull requests after issues in the output: unverified, no row). When at least one open issue carries `agent-fix` and no label that starts with `agent/`, the backlog row is `<repo> aggregate backlog-aggregate operator <default branch>`.
 
-⚖ An `agent/review` issue with no pull request is the operator's (7), and the island never puts `agent/queued` back on it. Until the old script's report run is dropped, that run still does so, 900 s after the issue's last change, when no merged pull request mentions it; the row then ends before its 4 h. `AgentAttentionStanding` reads `phantom` rows whose `who` is `operator` and pages when one has stood for 4 h; a merge that is still closing its issue is gone long before that. The alternative, the old script's move back to `agent/queued`, pays for merged work again when it is wrong. In the 7 days to 2026-12-24 the old script made that move on no issue and refused it 39 times, because a merged pull request mentioned the issue.
+⚖ An `agent/review` issue with no pull request is the operator's (7), and the island never puts `agent/queued` back on it. The old script still does so when it runs, 900 s after the issue's last change, when no merged pull request mentions it. For a stack whose scan the island runs, that is the old script's daily run and any scan under `SCAN_ISLAND_FALLBACK` ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)); the row can then end before its 4 h. `AgentAttentionStanding` reads `phantom` rows whose `who` is `operator` and pages when one has stood for 4 h; a merge that is still closing its issue is gone long before that. The alternative, the old script's move back to `agent/queued`, pays for merged work again when it is wrong. In the 7 days to 2026-12-24 the old script made that move on no issue and refused it 39 times, because a merged pull request mentioned the issue.
 
 ⚖ An abandoned issue is `phantom machine` (2 and 6): the pass sends its ride again by itself, on every pass until one runs, so nobody has to act. The alternative, `operator` for every `phantom` row, pages a person for what the next scan does. ⚖ One whose block the parser refuses is `strike-held operator` (4), as a queued issue with such a block is the operator's (3): the pass sends no ride until somebody repairs the block. The alternative, the old script's `machine`, tells nobody.
 
@@ -355,7 +354,7 @@ A list, or a facts file, that cannot be read stops the entry before any row: not
 
 #### Which class does an open issue get?
 
-Legend: every row runs the entry for `teststuffstash/homelab` with `--default-branch master`. #3887 is the only open issue that carries any label, and `labels` are all it carries. `block` is its machine block: that one line, or `refused`, a block that holds the line `Base: goal/x` twice, which the parser refuses. `pass line` is all of standard input, `none` an empty one. `live` is `yes` when #3887 is in `live_workers`, and `session_pods` is empty. `linked by an open pull request` is `yes` when the body of an open pull request holds `Implements #3887`, and otherwise no open pull request names #3887. No open pull request carries a label. `class, who and base?` are the last three fields of the one line printed, whose first two are `homelab issue-3887`; `no row` is an empty standard output. Every row exits 0.
+Legend: every row runs the entry for `teststuffstash/homelab` with `--default-branch master`. #3887 is the only open issue that carries any label, and `labels` are all it carries. `block` is its machine block: that one line, or `refused`, a block that holds the line `Base: goal/x` twice, which the parser refuses. `pass line` is all of standard input, `none` an empty one. `live` is `yes` when #3887 is in `live_workers`, and `session_pods` is empty. `linked by an open pull request` is `yes` when the body of an open pull request holds `Implements #3887`, which strongly links #3887, and otherwise no open pull request names #3887. No open pull request carries a label. `class, who and base?` are the last three fields of the one line printed, whose first two are `homelab issue-3887`; `no row` is an empty standard output. Every row exits 0.
 
 | description | world | labels | block | pass line | live | linked by an open pull request | class, who and base? |
 |---|---|---|---|---|---|---|---|
