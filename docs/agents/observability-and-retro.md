@@ -811,6 +811,8 @@ who=operator class=queued-held-by-ghost id=homelab#834 since=7h30m note="held by
 who=machine  class=riding id=homelab#889 age=6m
 who=operator class=phantom id=homelab#issue-835 since=7h30m note="agent/review with no open pull request — check for a merged one, then close or re-queue"
 who=machine  class=phantom id=homelab#issue-836 since=7h30m note="agent/in-progress with no live ride — the scan sends it again"
+who=operator class=parked-blocked id=homelab#issue-837 since=7h30m note="agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker"
+who=machine  class=parked-blocked id=homelab#issue-838 since=7h30m note="agent/queued, waits on an open blocker the loop is moving — nothing to do"
 who=none     class=container id=homelab#840 note="post-launch bucket, container"
 who=operator class=backlog-aggregate id=homelab/aggregate note="suitable-unqueued backlog"
 ```
@@ -821,6 +823,9 @@ who=operator class=backlog-aggregate id=homelab/aggregate note="suitable-unqueue
 - A `phantom` row takes its `who` from the series, and its note from that `who`: `operator` is an
   `agent/review` issue with no open pull request, `machine` an `agent/in-progress` issue with no
   live ride. Any other `who` prints with no note
+- A `parked-blocked` row takes its `who` from the series, and its note from that `who`: `operator`
+  is a wait on an open blocker the loop is not seen moving, `machine` one the loop is moving. Any
+  other `who` prints with no note
 - Stable sort: who, class, repo, item
 - Freshness header is line 1
 - `--scope goal:<n>` resolves tree membership from the exporter's `goal_descendant_info`

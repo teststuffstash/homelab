@@ -406,7 +406,12 @@ if [ "$machine" = 1 ]; then
       footprint-held)          echo "who=operator class=footprint-held id=${id} since=${elapsed} note=\"held by in-progress issue's Touches\"${dtok}" ;;
       cap-held)                echo "who=operator class=cap-held id=${id} since=${elapsed} note=\"held by PR budget cap\"${dtok}" ;;
       blockpark)               echo "who=operator class=blockpark id=${id} since=${elapsed} note=\"held by codeowner-parked PR budget\"${dtok}" ;;
-      parked-blocked)          echo "who=operator class=parked-blocked id=${id} since=${elapsed} note=\"human-gated — agent/blocked\"${dtok}" ;;
+      parked-blocked)   # a queued issue behind an open blocker; the series' `who` says whose move it is (homelab#5434)
+        case "$who" in
+          operator)            echo "who=operator class=parked-blocked id=${id} since=${elapsed} note=\"agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker\"${dtok}" ;;
+          machine)             echo "who=machine  class=parked-blocked id=${id} since=${elapsed} note=\"agent/queued, waits on an open blocker the loop is moving — nothing to do\"${dtok}" ;;
+          *)                   echo "who=${who} class=${class} id=${id} since=${elapsed}${dtok}" ;;
+        esac ;;
       parked-infeasible)       echo "who=operator class=parked-infeasible id=${id} since=${elapsed} note=\"AGENT_INFEASIBLE — re-scope needed\"${dtok}" ;;
       arbitrate-standing)      echo "who=operator class=arbitrate-standing id=${id} since=${elapsed} note=\"escalated to human — agent/arbitrate\"${dtok}" ;;
       queued-held)             echo "who=machine  class=queued-held id=${id} since=${elapsed} note=\"held by in-progress footprint\"${dtok}" ;;
