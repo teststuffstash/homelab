@@ -362,9 +362,9 @@ def _candidates_cell(v: dict) -> str:
 
 
 BENCHED_ROWS = [
-    pytest.param("ok, the ranking served without one benched id", "7 (12 ranked, 8 benched)", "8 ids, the unranked one among them",
+    pytest.param("ranking-without-one", "7 (12 ranked, 8 benched)", "8 ids, the unranked one among them",
                  id="every benched row is kept, ranked or not ⚖"),
-    pytest.param("ok, the ranking served without one benched id", "7 (12 ranked, 8 benched)", "`xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` 37, `coding_agent_name` `Fixture Agent`",
+    pytest.param("ranking-without-one", "7 (12 ranked, 8 benched)", "`xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` 37, `coding_agent_name` `Fixture Agent`",
                  id="a benched row outside the ranking is served with its indices and its harness name ⚖"),
     pytest.param("ok", "8 (13 ranked, 8 benched)", "`deepseek/deepseek-v4.1-flash`: `intelligence` 24.7, `coding` null, `agentic` null, `coding_agent` null, `coding_agent_name` null",
                  id="an index or a name the feed does not give stays null, never 0 ⚖"),
@@ -386,7 +386,7 @@ BENCHED_ROWS = [
 async def test_benched_set_kept_whole(gw, app, mcp, mcp_answer, expected_candidates, expected_benchmarks):
     world(note=f"{WORLD}; mcp {mcp_answer}")
     with given(f"mcp_answer = {mcp_answer}"):
-        mcp.mcp = "ranking-without-one" if "without one" in mcp_answer else mcp_answer
+        mcp.mcp = mcp_answer
     await or_refresh(app)
     v = await or_view(gw)
     got, rec = v["benchmarks"], _recorded()
