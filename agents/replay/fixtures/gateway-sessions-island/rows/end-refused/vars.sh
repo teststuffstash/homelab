@@ -1,2 +1,3 @@
 # row end-refused
 END_WITH=3
+LAUNCH_ISLAND_RIDE_FALLBACK=1

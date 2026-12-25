@@ -17,7 +17,7 @@ schema: launch-run.schema.json
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-DISPATCH-WHOLE](#launch-dispatch-whole) | the launch | 🚧 WIP → #5021 (its rows are cases in `islands/launch/tests/launch_run/`, passing locally against `islands/launch/src/launch/launch_run.py`, those of "With both runs" with the island's own two runs and a stand-in `gh`, `kubectl`, gateway, Pushgateway and doorbell, the others with stand-ins for the two runs; nothing published; no case reaches a cluster; no live caller starts the run) |
+| [LAUNCH-DISPATCH-WHOLE](#launch-dispatch-whole) | the launch | 🚧 WIP → #5021 (its rows are cases in `islands/launch/tests/launch_run/`, passing locally against `islands/launch/src/launch/launch_run.py`, those of "With both runs" with the island's own two runs and a stand-in `gh`, `kubectl`, gateway, Pushgateway and doorbell, the others with stand-ins for the two runs; nothing published; no case reaches a cluster; the live launcher starts it for every ride that [LAUNCH-SWITCH-RIDE-SELECT](launcher-switch.md#launch-switch-ride-select) gives the island) |
 
 ### LAUNCH-DISPATCH-WHOLE
 

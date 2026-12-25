@@ -54,7 +54,7 @@
     "flag": {
       "type": "object",
       "properties": {
-        "LAUNCH_ISLAND_RIDE_FALLBACK": {"description": "unset or empty takes the default (islands/launch/bin/launcher.sh: LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1); 0 selects the island's launcher, any other value the old one", "type": "string"},
+        "LAUNCH_ISLAND_RIDE_FALLBACK": {"description": "unset or empty takes the default (islands/launch/bin/launcher.sh: LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=0); 0 selects the island's launcher, any other value the old one", "type": "string"},
         "LAUNCH_ISLAND_RIDE_SHADOW": {"description": "0 turns the shadow off; any other value, or none, leaves it on", "type": "string"},
         "AGENT_PUSHGATEWAY_URL": {"description": "the Pushgateway, as the admission's report reads it (switch-over.schema.json test_variables)", "type": "string"}
       }

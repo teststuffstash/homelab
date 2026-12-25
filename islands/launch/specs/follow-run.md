@@ -17,7 +17,7 @@ schema: follow-run.schema.json
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-OUTCOME-FOLLOW](#launch-outcome-follow) | the follow | 🚧 WIP → #3861 (its rows are cases in `islands/launch/tests/follow_run/`, passing locally against `islands/launch/src/launch/follow_run.py`, with a stand-in `kubectl`, gateway, Pushgateway and doorbell; nothing published; no live launcher starts the run) |
+| [LAUNCH-OUTCOME-FOLLOW](#launch-outcome-follow) | the follow | 🚧 WIP → #3861 (its rows are cases in `islands/launch/tests/follow_run/`, passing locally against `islands/launch/src/launch/follow_run.py`, with a stand-in `kubectl`, gateway, Pushgateway and doorbell; nothing published; the live launcher starts it for every ride that [LAUNCH-SWITCH-RIDE-SELECT](launcher-switch.md#launch-switch-ride-select) gives the island) |
 
 ### LAUNCH-OUTCOME-FOLLOW
 

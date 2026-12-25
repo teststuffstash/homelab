@@ -17,7 +17,7 @@ schema: dispatch-run.schema.json
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-DISPATCH-RUN](#launch-dispatch-run) | the run | 🚧 WIP → #4024 (its rows are cases in `islands/launch/tests/dispatch_run/`, passing locally against `islands/launch/src/launch/dispatch_run.py`, with a stand-in `gh`, `kubectl`, gateway, Pushgateway and registry; nothing published; no case reaches a cluster; no live launcher starts the run) |
+| [LAUNCH-DISPATCH-RUN](#launch-dispatch-run) | the run | 🚧 WIP → #4024 (its rows are cases in `islands/launch/tests/dispatch_run/`, passing locally against `islands/launch/src/launch/dispatch_run.py`, with a stand-in `gh`, `kubectl`, gateway, Pushgateway and registry; nothing published; no case reaches a cluster; the live launcher starts it for every ride that [LAUNCH-SWITCH-RIDE-SELECT](launcher-switch.md#launch-switch-ride-select) gives the island) |
 
 ### LAUNCH-DISPATCH-RUN
 
