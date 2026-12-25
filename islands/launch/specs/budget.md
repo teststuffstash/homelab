@@ -16,7 +16,7 @@ the tool of the lanes that still mint a key (`retro-session.sh`, `research-fanou
 this item's pull request.
 
 - **Time:** the pod's deadline, 14 400 s by default ([pod.md](pod.md) owns it).
-- **Turns:** `--max-turns`, 200 by default, on the harnesses `goose` and `claude`
+- **Turns:** `--max-turns`, 200 by default, on the harnesses `goose` and `claude`, but for claude on a [command ride](glossary.md#command-ride), whose own text names it
   ([LAUNCH-POD-HARNESS-CMD](pod.md#launch-pod-harness-cmd) owns it); `opencode` and `codex` have no
   turn cap (unverified, no row).
 - **Money, on the openrouter rail:** the stack's own key, which the gateway resolves

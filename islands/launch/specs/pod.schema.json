@@ -92,14 +92,15 @@
           },
           "x-requirements": ["LAUNCH-POD-HARNESS-CMD"]
         },
+        "run": { "type": "string", "description": "a command ride's `--run` text, as it is, in the place of the recipe and the harness", "x-requirements": ["LAUNCH-POD-HARNESS-CMD"] },
         "session_config": {
           "type": "object",
           "required": ["path", "content"],
           "properties": {
             "path": { "enum": ["/tmp/mcp-config.json", "/tmp/opencode-session.json"] },
-            "content": { "type": ["string", "null"], "description": "the file's content, one line of JSON; null for goose and codex and for a claude ride without MCP" }
+            "content": { "type": ["string", "null"], "description": "the file's content, one line of JSON; null for goose and codex, for a claude ride without MCP and for every claude command ride" }
           },
-          "description": "the harness's config file, written before the recipe",
+          "description": "the harness's config file, written before the recipe or the caller's command",
           "x-requirements": ["LAUNCH-POD-HARNESS-CMD"]
         }
       }

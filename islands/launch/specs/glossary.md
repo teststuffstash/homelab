@@ -16,17 +16,25 @@ the supplier's meaning. This file defines only what the launcher coins or narrow
 
 ## ride
 
-One worker pod running one recipe on one `(repo, task, round)`. The launcher creates it and
+One worker pod running one recipe, or one command of its caller's own, on one `(repo, task, round)`. The launcher creates it and
 reports its end; a ride admitted by the gateway is exactly one [session](../../../gateway/specs/glossary.md#session).
 
 ## task
 
-The ride's key on the work item: `issue-<N>`, `pr-<N>`, `research-<N>-<slug>`, or `adhoc-<stamp>`
-when none is passed. Only `issue-*` and `pr-*` are **tasked** — the doorbell and the
+The ride's key on the work item: `issue-<N>`, `pr-<N>`, `research-<N>-<slug>`, a key its caller
+made for a ride that names no issue (`canary-<cell>`, `canary-codex-<stamp>-<id>`, `retro-<run>`,
+`capture-codex-<stamp>-<id>`, `adhoc…`), or `adhoc-<stamp>` when none is passed. Only `issue-*` and `pr-*` are **tasked** — the doorbell and the
 same-round re-admission apply to tasked rides only; a strike applies to a tasked ride and to an
-entry canary, whose key is its own, `canary-<cell>`.
+entry canary, whose key is its own.
 
-**Entry canary**: a ride launched with `AGENT_GATEWAY_CANARY` to test one cell of the gateway; untasked, keyed `canary-<cell>`.
+**Entry canary**: a ride launched with `AGENT_GATEWAY_CANARY` to test one cell of the gateway; untasked, keyed `canary-<cell>`, or for a codex model
+`canary-codex-<stamp>-<id>` or, when its traffic is recorded, `capture-codex-<stamp>-<id>`.
+
+## command ride
+
+A ride whose caller passes the pod's command (`--run`) in the place of a recipe: an entry canary, a
+retro's cell, a drill. It has no recipe, and so no environment card. Whether it is tasked follows
+from its task key, as for any ride; today's callers name no issue.
 
 ## round
 
