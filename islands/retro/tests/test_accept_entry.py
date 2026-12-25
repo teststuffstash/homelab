@@ -134,6 +134,7 @@ class Gh:
     def bind(self, parent, url):
         assert parent == BATCH
         self.log.append(("b" if url == FILED else LETTER_OF_ISSUE[url]) + " bind")
+        return True
 
     def label(self, url, labels):
         assert labels == ["agent-fix", "agent/queued"]

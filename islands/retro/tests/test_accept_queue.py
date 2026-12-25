@@ -104,7 +104,11 @@ def parser():
 def new_issue(cell):
     """The decision's `issue` for an `issue` cell: that of `accepted new work` with the change the cell names."""
     issue = {"repo": "o/r", "title": "a finding", "body": BODY, "labels": ["task/build"]}
-    if cell.startswith("without "):
+    if cell == "the text x":
+        issue = "x"
+    elif cell.endswith(" the number 1") and not cell.startswith("labels "):
+        issue[cell.removesuffix(" the number 1")] = 1
+    elif cell.startswith("without "):
         del issue[cell.removeprefix("without ")]
     elif cell.startswith("body without "):
         key = cell.removeprefix("body without ")
@@ -113,7 +117,7 @@ def new_issue(cell):
         key, value = cell.removeprefix("body with ").split(": ")
         issue["body"] = BODY.replace(f"{key}: master", f"{key}: {value}")
     elif cell.startswith("labels "):
-        issue["labels"] = cell.removeprefix("labels ").split(", ")
+        issue["labels"] = [1 if x == "the number 1" else x for x in cell.removeprefix("labels ").split(", ")]
     else:
         pytest.fail(f"unknown issue cell {cell!r}")
     assert issue != {"repo": "o/r", "title": "a finding", "body": BODY, "labels": ["task/build"]}
