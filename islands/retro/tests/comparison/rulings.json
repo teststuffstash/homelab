@@ -16,14 +16,6 @@
     "why": "The page says the task key carries the cell's run id (specs/cell.md RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before the frozen run id replaces RUN_ID (agents/retro-session.sh), so a retry whose counted id has moved on stores the frozen run's transcripts under the counted run's prefix."
   },
   {
-    "requirement": "RETRO-CELL-PATH",
-    "case": "⚖ gateway-fallback-unknown-harness",
-    "old": "gateway opencode retro-r10; rc 75",
-    "new": "gateway opencode retro-r10; rc 2",
-    "ruling": "spec",
-    "why": "The page refuses a harness with no transition model after a hand-off's exit 75 with exit 2 (specs/cell.md RETRO-CELL-PATH). The old launcher ends with the hand-off's status. The comparison runs the two clauses alone: the whole old launcher refuses this harness with exit 2 (`not wired here`) before any hand-off. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
     "requirement": "RETRO-RECONCILE-RUN",
     "case": "a later publication adds a finding and an occurrence",
     "old": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 2, 1; work open, open; defects none; reads 2",
@@ -235,9 +227,9 @@
     "requirement": "RETRO-CELL-RUN",
     "case": "platform claude refused: task keys",
     "old": "retro-r10",
-    "new": "retro-r1, retro-r1",
+    "new": "retro-r1",
     "ruling": "spec",
-    "why": "The page has a hand-off's exit 75 followed by a second start on the old proxy (specs/cell.md RETRO-CELL-PATH). The old launcher starts once and ends with that status. The first key also differs as on the other rows: the page gives the frozen run id (RETRO-CELL-RUNID), the old launcher the counted one. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
+    "why": "The page says the task key carries the cell's run id, so the frozen run id wins (specs/cell.md RETRO-CELL-RUN step 6, RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before it reads the frozen one (agents/retro-session.sh)."
   },
   {
     "requirement": "RETRO-CELL-RUN",
@@ -254,125 +246,5 @@
     "new": "header left out, report 1 time(s)",
     "ruling": "spec",
     "why": "The page says the header of all three templates is left out (specs/cell.md RETRO-CELL-RUN step 4). The old launcher keeps CROSS-REVIEW.md's header, which names {{REPORT}}, so the report travels twice."
-  },
-  {
-    "requirement": "RETRO-CELL-PATH",
-    "case": "⚖ gateway-fallback-claude",
-    "old": "gateway claude retro-r10; rc 75",
-    "new": "gateway claude retro-r10; old-proxy claude/opus retro-r10; rc 0",
-    "ruling": "spec",
-    "why": "The page has a platform cell whose hand-off exits 75 ride the old proxy (specs/cell.md RETRO-CELL-PATH). The old launcher now ends with the hand-off's status. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-PATH",
-    "case": "gateway-fallback-goose",
-    "old": "gateway goose retro-r10; rc 75",
-    "new": "gateway goose retro-r10; old-proxy goose/deepseek/deepseek-v4-pro retro-r10; rc 0",
-    "ruling": "spec",
-    "why": "The page has a platform cell whose hand-off exits 75 ride the old proxy (specs/cell.md RETRO-CELL-PATH). The old launcher now ends with the hand-off's status. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-PATH",
-    "case": "oracle-bare-harness",
-    "old": "gateway goose retro-r10; rc 0",
-    "new": "old-proxy goose/deepseek/deepseek-v4-pro retro-r10; rc 0",
-    "ruling": "spec",
-    "why": "The page has an off-platform cell ride the old proxy on its transition model (specs/cell.md RETRO-CELL-PATH). The old launcher now hands off to the gateway on every stack. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-PATH",
-    "case": "oracle-pinned",
-    "old": "rc 2",
-    "new": "old-proxy claude/sonnet retro-r10; rc 0",
-    "ruling": "spec",
-    "why": "The page lets an off-platform cell pin a model on the old proxy (specs/cell.md RETRO-CELL-PATH). The old launcher now refuses a model on every stack, exit 2. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-PATH",
-    "case": "oracle-unknown-harness",
-    "old": "gateway opencode retro-r10; rc 0",
-    "new": "rc 2",
-    "ruling": "spec",
-    "why": "The page refuses an off-platform harness with no transition model before any hand-off (specs/cell.md RETRO-CELL-PATH). The old launcher has no transition model left and takes the one gateway path. The comparison runs the two clauses alone: the whole old launcher refuses this harness with exit 2 (`not wired here`) before any hand-off. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-RUN",
-    "case": "platform claude: variables",
-    "old": "AGENT_GATEWAY=sessions AGENT_GATEWAY_ROLE=retro AGENT_GATEWAY_FALLBACK_EXIT=<unset> RETRO_GH_SECRET=retro-git RETRO_PG_SECRET=pg AGENT_PR_OPEN=<unset>",
-    "new": "AGENT_GATEWAY=sessions AGENT_GATEWAY_ROLE=retro AGENT_GATEWAY_FALLBACK_EXIT=75 RETRO_GH_SECRET=retro-git RETRO_PG_SECRET=pg AGENT_PR_OPEN=<unset>",
-    "ruling": "spec",
-    "why": "The page's gateway hand-off sets AGENT_GATEWAY_FALLBACK_EXIT=75 to ask for the fallback (specs/cell.md RETRO-CELL-PATH). The old launcher no longer sets it. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-RUN",
-    "case": "platform goose: variables",
-    "old": "AGENT_GATEWAY=sessions AGENT_GATEWAY_ROLE=retro AGENT_GATEWAY_FALLBACK_EXIT=<unset> RETRO_GH_SECRET=retro-git RETRO_PG_SECRET=pg AGENT_PR_OPEN=<unset>",
-    "new": "AGENT_GATEWAY=sessions AGENT_GATEWAY_ROLE=retro AGENT_GATEWAY_FALLBACK_EXIT=75 RETRO_GH_SECRET=retro-git RETRO_PG_SECRET=pg AGENT_PR_OPEN=<unset>",
-    "ruling": "spec",
-    "why": "The page's gateway hand-off sets AGENT_GATEWAY_FALLBACK_EXIT=75 to ask for the fallback (specs/cell.md RETRO-CELL-PATH). The old launcher no longer sets it. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-RUN",
-    "case": "platform claude refused: starts",
-    "old": "1",
-    "new": "2",
-    "ruling": "spec",
-    "why": "The page has a hand-off's exit 75 followed by a second start on the old proxy (specs/cell.md RETRO-CELL-PATH). The old launcher starts once and ends with that status. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-RUN",
-    "case": "platform claude refused: arguments",
-    "old": "openrouter-operator --harness claude --task --run",
-    "new": "openrouter-operator --harness claude --task --run; openrouter-operator --harness claude --model opus --task --run",
-    "ruling": "spec",
-    "why": "The page has a hand-off's exit 75 followed by a second start on the old proxy (specs/cell.md RETRO-CELL-PATH). The old launcher starts once and ends with that status. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-RUN",
-    "case": "platform claude refused: brief",
-    "old": "1 brief",
-    "new": "2 briefs, the same",
-    "ruling": "spec",
-    "why": "The page has a hand-off's exit 75 followed by a second start on the old proxy (specs/cell.md RETRO-CELL-PATH). The old launcher starts once and ends with that status. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-RUN",
-    "case": "platform claude refused: rest of --run",
-    "old": " > /tmp/retro-brief.md; claude -p --dangerously-skip-permissions --max-turns ${CLAUDE_MAX_TURNS:-200} 'Read /tmp/retro-brief.md and execute it exactly. Your final message must contain the complete report between the markers it specifies.'",
-    "new": " > /tmp/retro-brief.md; claude -p --dangerously-skip-permissions --max-turns ${CLAUDE_MAX_TURNS:-200} 'Read /tmp/retro-brief.md and execute it exactly. Your final message must contain the complete report between the markers it specifies.';  > /tmp/retro-brief.md; claude -p --dangerously-skip-permissions --max-turns ${CLAUDE_MAX_TURNS:-200} 'Read /tmp/retro-brief.md and execute it exactly. Your final message must contain the complete report between the markers it specifies.'",
-    "ruling": "spec",
-    "why": "The page has a hand-off's exit 75 followed by a second start on the old proxy (specs/cell.md RETRO-CELL-PATH). The old launcher starts once and ends with that status. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-RUN",
-    "case": "platform claude refused: variables",
-    "old": "AGENT_GATEWAY=sessions AGENT_GATEWAY_ROLE=retro AGENT_GATEWAY_FALLBACK_EXIT=<unset> RETRO_GH_SECRET=retro-git RETRO_PG_SECRET=pg AGENT_PR_OPEN=<unset>",
-    "new": "AGENT_GATEWAY=sessions AGENT_GATEWAY_ROLE=retro AGENT_GATEWAY_FALLBACK_EXIT=75 RETRO_GH_SECRET=retro-git RETRO_PG_SECRET=pg AGENT_PR_OPEN=<unset>; AGENT_GATEWAY=<unset> AGENT_GATEWAY_ROLE=<unset> AGENT_GATEWAY_FALLBACK_EXIT=<unset> RETRO_GH_SECRET=retro-git RETRO_PG_SECRET=pg AGENT_PR_OPEN=<unset>",
-    "ruling": "spec",
-    "why": "The page has a hand-off's exit 75 followed by a second start on the old proxy (specs/cell.md RETRO-CELL-PATH). The old launcher starts once and ends with that status. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-RUN",
-    "case": "oracle feedback-triage: arguments",
-    "old": "oracle-fleet --harness claude --task --run",
-    "new": "oracle-fleet --harness claude --model opus --task --run",
-    "ruling": "spec",
-    "why": "The page has an off-platform cell pass its transition model as --model on the old proxy (specs/cell.md RETRO-CELL-PATH). The old launcher passes no model on any stack. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-RUN",
-    "case": "oracle feedback-triage: variables",
-    "old": "AGENT_GATEWAY=sessions AGENT_GATEWAY_ROLE=retro AGENT_GATEWAY_FALLBACK_EXIT=<unset> RETRO_GH_SECRET=<unset> RETRO_PG_SECRET=pg AGENT_PR_OPEN=1",
-    "new": "AGENT_GATEWAY=<unset> AGENT_GATEWAY_ROLE=<unset> AGENT_GATEWAY_FALLBACK_EXIT=<unset> RETRO_GH_SECRET=<unset> RETRO_PG_SECRET=pg AGENT_PR_OPEN=1",
-    "ruling": "spec",
-    "why": "The page sets no gateway variables on an off-platform cell, which rides the old proxy (specs/cell.md RETRO-CELL-PATH). The old launcher hands every stack off to the gateway. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
-  },
-  {
-    "requirement": "RETRO-CELL-RUN",
-    "case": "platform cross-review: variables",
-    "old": "AGENT_GATEWAY=sessions AGENT_GATEWAY_ROLE=retro AGENT_GATEWAY_FALLBACK_EXIT=<unset> RETRO_GH_SECRET=retro-git RETRO_PG_SECRET=pg AGENT_PR_OPEN=<unset>",
-    "new": "AGENT_GATEWAY=sessions AGENT_GATEWAY_ROLE=retro AGENT_GATEWAY_FALLBACK_EXIT=75 RETRO_GH_SECRET=retro-git RETRO_PG_SECRET=pg AGENT_PR_OPEN=<unset>",
-    "ruling": "spec",
-    "why": "The page's gateway hand-off sets AGENT_GATEWAY_FALLBACK_EXIT=75 to ask for the fallback (specs/cell.md RETRO-CELL-PATH). The old launcher no longer sets it. #5386 removes the old-proxy path from the old launcher (operator ruling on #4746); the island's page and component still have it."
   }
 ]
