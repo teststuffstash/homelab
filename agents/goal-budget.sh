@@ -396,7 +396,7 @@ print(json.dumps(result))
     _gb_live="${_gb_rest%%:*}"; _gb_ridden="${_gb_rest#*:}"
     _gb_c_cap="$(gb_cap "${_gb_c:-0}" "$_gb_model" "$_gb_l")"
     _gb_proj="${_gb_repo#*/}"
-    _gb_spent="$(printf '%s\n' "$_gb_led" | awk -v p="$_gb_proj" -v n="$_gb_n" '$1==p && $2==n{print $3; exit}')"
+    _gb_spent="$(printf '%s\n' "$_gb_led" | awk -v p="$_gb_proj" -v n="$_gb_n" '!f && $1==p && $2==n{print $3; f=1}')"
     if [ -z "$_gb_led" ]; then
       _gb_charge="$_gb_c_cap"; _gb_why="cap (no ledger)"
     elif [ "$_gb_live" = "true" ] || { [ -n "$_gb_dispatch" ] && [ "$_gb_n" = "$_gb_dispatch" ] && [ "$_gb_repo" = "$_gb_slug" ]; }; then

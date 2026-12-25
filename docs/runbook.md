@@ -383,9 +383,9 @@ soft-anti-affinity). All stateful services use Longhorn PVCs (not node-pinned). 
 2026-09-12 the `std` tier has exactly TWO schedulable nodes** (m70s + hp-01; wk-02 left the tier
 for good on 2026-09-14 and thinkcentre left cluster duty), so every r=2 std volume must hold
 one copy on each — soft anti-affinity means a capacity squeeze surfaces as SILENT co-location,
-not a Pending volume. The `longhorn-fast` SC (replica=1, node-local; SCRATCH for disk-write-heavy
-pods — eligibility ruling in `docs/storage-ledger.md`) is backed by nx-01's Intel 7600p since
-2026-09-24 (the Optane pair is shelved, FU-234); registration is `scripts/longhorn-register-optane.sh <node>`,
+not a Pending volume. Ride scratch (`longhorn-scratch`, replica=1, throwaway) lands on disks tagged `scratch` — nx-01's Intel 7600p and
+wk-metal-01's MX500 ([`storage-ledger.md`](storage-ledger.md), the 2026-12-25 amendment); tags are set by
+`scripts/longhorn-tag-disks.sh`,
 the mounts come from that node's `longhorn_disks` in `machines/machines.yaml` (`tofu/metal.tf`
 only consumes it).
 

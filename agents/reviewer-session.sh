@@ -1616,7 +1616,7 @@ echo "→ waiting for ${POD} (clone + checkout + review)…"
 # verdict text. A caller that ingests this (the coordinator) gets a couple of lines, not the full run, and
 # we record exact tokens+cost — Claude Code computes total_cost_usd itself (subscription-equivalent).
 raw=$("$KUBECTL" $KUBE -n "$NS" logs -f "${POD}" 2>/dev/null || true)
-printf '%s\n' "$raw" | awk '/^\{/{exit} NF'                       # preamble before claude's JSON
+printf '%s\n' "$raw" | awk '/^\{/{f = 1} !f && NF'                       # preamble before claude's JSON
 json=$(printf '%s\n' "$raw" | awk '/^\{/{f=1} f')                 # claude's JSON result (from first {)
 if [ -n "$json" ]; then
   printf '%s' "$json" | jq -r '"→ reviewer \(.subtype // "done"): in=\(.usage.input_tokens // 0) out=\(.usage.output_tokens // 0) cache_read=\(.usage.cache_read_input_tokens // 0) turns=\(.num_turns // 0) cost=$\(.total_cost_usd // 0)", (.result // "")' 2>/dev/null \

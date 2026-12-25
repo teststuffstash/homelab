@@ -406,13 +406,13 @@ spec:
                           fast:
                             type: string
                             description: >-
-                              Cap for StorageClass `longhorn-fast` (Optane scratch, replica=1,
-                              pinned to one node), e.g. "5Gi".
+                              INERT since 2026-12-25: `longhorn-fast` is retired, so no PVC can
+                              charge this cap. The key stays so existing claims still validate.
                           scratch:
                             type: string
                             description: >-
                               Cap for StorageClass `longhorn-scratch` (per-ride throwaway
-                              volumes, replica=1 on the bulk disks; the docker-mode dind
+                              volumes, replica=1 on the `scratch`-tagged disks; the docker-mode dind
                               /var/lib/docker block PVC, FU-081), e.g. "40Gi" — size for
                               20Gi × concurrent docker rides.
                       argo:
