@@ -40,8 +40,9 @@ spec:
             # 0.95 restored 2026-08-13 (the same ruling's second half): the latch sat at 1.0 for one day while
             # the Go-rail failover was built. The reviewer no longer reads this latch or fails over itself; it
             # is admitted by the agent-gateway or waits (#5384).
+            # 0.99 (operator, 2026-12-25), with the gateway policy's utilization_thresholds.
             - name: ANTHROPIC_UTIL_THRESHOLD_7D
-              value: "0.95"
+              value: "0.99"
             # FU-088 concurrency semaphore, EXPLICIT since 2026-08-08 (was the code default 3):
             # operator upgraded the subscription Max 5x → Max 20x and raised this to 5. The
             # utilization thresholds above need NO recalibration — they read Anthropic's own
