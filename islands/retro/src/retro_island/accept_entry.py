@@ -44,8 +44,11 @@ def accept(series: str, given: dict, store, gh, block, batch_url: str | None, ap
 
     def lay():
         for key in receipts:
-            if isinstance(decisions.get(key), dict):  # anything else is the reconciliation's to refuse
-                decisions[key] = {**decisions[key], "canonical_issue": receipts[key]}
+            if key not in decisions:
+                continue
+            if not isinstance(decisions[key], dict):  # `null` included: the reconciliation reads it as `{}`
+                raise AcceptRefused("decision must be an object")
+            decisions[key] = {**decisions[key], "canonical_issue": receipts[key]}
 
     def save(values):
         nonlocal receipts
