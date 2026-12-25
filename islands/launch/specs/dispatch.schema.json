@@ -15,13 +15,13 @@
         "repo": { "type": "string", "minLength": 1, "description": "the claim's repos[].name; also the pod namespace" },
         "task": {
           "type": "string",
-          "pattern": "^(issue-[0-9]+|pr-[0-9]+|research-[0-9]+-[a-z0-9-]+|adhoc.*)$",
+          "pattern": "^(issue-[0-9]+|pr-[0-9]+|research-[0-9]+-[a-z0-9-]+|adhoc.*|(canary|retro|capture-codex)-.+)$",
           "description": "absent = adhoc-<UTC stamp>",
           "x-requirements": ["LAUNCH-DISPATCH-ARGV", "LAUNCH-PREFLIGHT-BODY"]
         },
         "round": { "type": "integer", "minimum": 1, "default": 1 },
         "recipe": { "type": "string", "description": "path in the dispatcher's clone; mutually exclusive with run", "x-requirements": ["LAUNCH-DISPATCH-RECIPE"] },
-        "run": { "type": "string", "description": "a raw pod command (drills); mutually exclusive with recipe" },
+        "run": { "type": "string", "description": "a pod command of the caller's own (an entry canary, a retro's cell, a drill); mutually exclusive with recipe" },
         "work_branch": { "type": "string", "description": "resume this PR branch (a fix round)", "x-requirements": ["LAUNCH-PREFLIGHT-DUPLICATE", "LAUNCH-PREFLIGHT-ARM"] },
         "ref": { "type": "string", "minLength": 1, "description": "explicit base; when passed it wins over a declared Base:, also when it names master. Not passed: the declared Base:, else master (derived.base)" },
         "max_turns": { "type": "integer", "minimum": 1, "description": "exports GOOSE_MAX_TURNS and CLAUDE_MAX_TURNS both" },
