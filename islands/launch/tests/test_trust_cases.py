@@ -1,10 +1,12 @@
-"""The 26 labelled LAUNCH-BUNDLE-TRUST cases: the rows of "Who reaches the worker" that run over the
+"""The 34 labelled LAUNCH-BUNDLE-TRUST cases: the rows of "Who reaches the worker" that run over the
 recorded world `homelab-4193-fix-round`.
 
 id = the row's description cell. Each row sets the author of ONE recorded item (the row's `source`
 cell names it; `ITEM` says which) to the row's `user.type` / `author_association`, or removes the
 `user` / `author_association` key from it (`no user`, `no author_association`), or sets `user`
-to `null` or to its login's text (`user null`, `user a text`), or removes `user.type` (`no type`);
+to `null` or to its login's text (`user null`, `user a text`), or removes `user.type` (`no type`), or
+sets `user.type` / `author_association` to `null` (`type null`, `association null`), or puts a text in
+place of the item itself (`the item a text`);
 a varied answer is a copy, the world's own answer is never changed. The components under test are
 `launch.directive` and `launch.fix_round`, as they are.
 """
@@ -56,6 +58,14 @@ ITEM = {
     "a ruling with no user and an outsider's association": (conversation_call(REPO, PR), "created_at", "06:06:32Z"),
     "a user's ruling whose answer has no association": (conversation_call(REPO, PR), "created_at", "06:06:32Z"),
     "a Bot's ruling whose answer has no association": (conversation_call(REPO, PR), "created_at", "06:06:32Z"),
+    "a user's comment whose association is null": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "a Bot's comment whose association is null": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "a type of null and an outsider's association": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "a type of null is judged on its association": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "a user's review whose association is null": (reviews_call(REPO, PR), "submitted_at", "06:15:18Z"),
+    "a user's ruling whose association is null": (conversation_call(REPO, PR), "created_at", "06:06:32Z"),
+    "an entry of the issue's comment list that is no object": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "an entry of the PR conversation that is no object": (conversation_call(REPO, PR), "created_at", "06:06:32Z"),
 }
 WITHHELD = "_(1 comment(s) by non-collaborators withheld — untrusted input, never a directive.)_"
 RULING_ON_PR = "## Coordinator Ruling (homelab-agents-1234[bot], 2026-12-06T06:06:32Z)"
@@ -68,7 +78,8 @@ def read_for(case_id: str, world):
     call, key, time = ITEM[case_id]
     assert time in row["source"]
     author = row["author"]
-    user_type, association = author.split(",", 1)[0].split(" / ")
+    item_a_text = author == "the item a text"
+    user_type, association = ("", "") if item_a_text else author.split(",", 1)[0].split(" / ")
     no_user, no_assoc = user_type == "no user", association == "no author_association"
     as_recorded = author.endswith(", as recorded")
 
@@ -77,6 +88,9 @@ def read_for(case_id: str, world):
             return world.answer(c)
         answer = copy.deepcopy(world.answer(c))
         (item,) = [e for e in answer if e[key] == DAY + time]
+        if item_a_text:
+            answer[answer.index(item)] = "not an object"
+            return answer
         if as_recorded:
             assert item["user"]["type"] == user_type
             assert item["author_association"] == association
@@ -86,12 +100,16 @@ def read_for(case_id: str, world):
             item["user"] = None
         elif user_type == "user a text":
             item["user"] = item["user"]["login"]
+        elif user_type == "type null":
+            item["user"]["type"] = None
         elif user_type == "no type":
             del item["user"]["type"]
         else:
             item["user"]["type"] = user_type
         if no_assoc:
             del item["author_association"]
+        elif association == "association null":
+            item["author_association"] = None
         else:
             item["author_association"] = association
         return answer
@@ -141,6 +159,8 @@ def test_who_reaches_the_worker(case_id: str) -> None:
             "a forged ruling on the PR, the newer one",
             "a ruling with no user and an outsider's association",
             "a user's ruling whose answer has no association",
+            "a user's ruling whose association is null",
+            "an entry of the PR conversation that is no object",
         ):
             assert "withheld" not in last
             assert ruling == RULING_ON_ISSUE
@@ -148,6 +168,7 @@ def test_who_reaches_the_worker(case_id: str) -> None:
             "an outsider's review is the newest",
             "a review with no user and an outsider's association",
             "a user's review whose answer has no association",
+            "a user's review whose association is null",
         ):
             assert "withheld" not in last
             # the three reviews, each with its state and its time, in the cell's order
@@ -189,6 +210,9 @@ def test_who_reaches_the_worker(case_id: str) -> None:
             "a user with no type and an outsider's association",
             "an association in another letter case",
             "a type in another letter case",
+            "a user's comment whose association is null",
+            "a type of null and an outsider's association",
+            "an entry of the issue's comment list that is no object",
         ):
             assert last == WITHHELD
             assert not reaches
@@ -199,7 +223,11 @@ def test_who_reaches_the_worker(case_id: str) -> None:
             # asserts nothing of the login the heading names (the page does not pin it)
             assert any(ln.startswith("### ") and ln.endswith(DAY + time + ")") for ln in issue_md.splitlines())
             assert "withheld" not in last
-        elif case_id == "a user with no type is judged on its association":
+        elif case_id in (
+            "a user with no type is judged on its association",
+            "a Bot's comment whose association is null",
+            "a type of null is judged on its association",
+        ):
             assert "### homelab-agents-1234[bot] (2026-12-06T05:49:43Z)" in issue_md.splitlines()
             assert "withheld" not in last
         else:  # pragma: no cover
