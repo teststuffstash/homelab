@@ -18,7 +18,8 @@ fires is a race on pipe-buffer timing, so it surfaces as CI FLAKES (agents/board
 An awk program that calls `exit` outside its END block, and a sed script with a `q`, read no
 further either (2026-12-25: `goal-budget.sh`'s ledger lookup ended a fixture with rc 1). Keep a
 flag instead: `awk '!f && $1==k {print $2; f=1}'`; the result is the same and the input is read
-to its end. A quoted script is judged; an unquoted one (`sed 5q`) is not.
+to its end. A quoted script is judged, on one line or
+several; an unquoted one (`sed 5q`) is not.
 
 THE RULE (agents/board-test.sh documented it once; this makes it mechanical): read the haystack
 from a HERE-STRING — `grep -q -- "$needle" <<< "$hay"` — or, for the first line, a parameter
@@ -54,13 +55,52 @@ import sys
 PENDING = {}
 
 WRITER_RE = re.compile(r"^(printf|echo)(\s|$)")
+SCRIPT_RE = re.compile(r"\|\s*(?:command\s+)?(?:[gm]?awk|sed)(?=\s)")
 LEAD_WORDS = ("!", "if", "then", "elif", "else", "while", "until", "do", "{", "time")
 
 
+def quote_open(rest):
+    """True when `rest` ends inside a quote that its pipeline stage opened."""
+    quote, i = "", 0
+    while i < len(rest):
+        c = rest[i]
+        if c == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote:
+            quote = "" if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c in "|;&)":
+            return False
+        i += 1
+    return bool(quote)
+
+
+def join_scripts(lines):
+    """Join the lines of an awk/sed script that a pipeline opens on one line and closes on a later one.
+    A quote that never closes is a misread (a pipe inside a string): that line is left as it is."""
+    out, i = [], 0
+    while i < len(lines):
+        buf, j = lines[i], i
+        if not buf.lstrip().startswith("#"):
+            at = next((m.end() for m in SCRIPT_RE.finditer(buf) if quote_open(buf[m.end():])), None)
+            while at is not None and quote_open(buf[at:]):
+                j += 1
+                if j >= len(lines):
+                    buf, j = lines[i], i
+                    break
+                buf += "\n" + lines[j]
+        out.append((i + 1, buf))
+        i = j + 1
+    return out
+
+
 def logical_lines(text):
-    """[(first_lineno, joined_text)]: backslash continuations, trailing-`|` and leading-`|` lines joined."""
+    """[(first_lineno, joined_text)]: backslash continuations, trailing-`|` and leading-`|` lines, and
+    the lines of a quoted awk/sed script joined."""
     out, buf, start, cont = [], "", None, False
-    for n, raw in enumerate(text.split("\n"), 1):
+    for n, raw in join_scripts(text.split("\n")):
         line = raw.rstrip("\r")
         stripped = line.rstrip()
         lead = line.lstrip()
@@ -110,6 +150,7 @@ def script_quits(tool, stage):
     if tool == "sed":
         return any(re.search(r"(^|[;{}]|[0-9$/])\s*[qQ]\s*[0-9]*\s*($|[;}])", p) for p in progs)
     for prog in progs:
+        prog = re.sub(r"(?m)(^|\s)#.*$", "", prog)   # an awk comment
         end = re.search(r"\bEND\s*\{", prog)
         while end:
             depth, j = 1, end.end()
@@ -298,6 +339,11 @@ FIXTURES = [
     ("printf '%s\\n' \"$s\" | awk 'NR>1 && NF>14 {exit 1}' || die x", True),
     ("printf '%s' \"$m\" | awk '/^## /{exit !ok} END{exit !ok}'", True),
     ("printf '%s' \"$m\" | sed -n '/^a/{p;q}'", True),
+    # the script on several lines (scripts/agents-registration-lint.sh list_repos, 2026-12-25)
+    ("printf '%s\\n' \"$buf\" | awk '\n  /^a/ { f = 1; next }\n  f { exit }\n  { print }\n'", True),
+    ("printf '%s\\n' \"$2\" | awk -v h=\"$1\" '\n  $0 == h { f = 1; next }\n  f && /^S / { exit }\n  f { print }' | sort", True),
+    ("printf '%s' \"$m\" | awk '\n  # exit early? no\n  !f && /^a/ { print; f = 1 }\n  END { exit !f }\n'\nexit 1", False),
+    ("echo \"a | sed 's\"\nprintf '%s' \"$x\" | grep -q y", True),   # an odd quote hides nothing after it
     ("echo \"$m\" | tr , ' ' | sed 5q", False),   # an unquoted script is not read
     ("v=\"$(printf '%s\\n' \"$led\" | awk '!f && $1==p{print $3; f=1}')\"", False),
     ("printf '%s' \"$m\" | awk '{if ($1) f=1} END {exit !f}'", False),
