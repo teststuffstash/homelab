@@ -1,14 +1,13 @@
 # fix-debounce-setpass-admit — the decision table (family contract in fixture.yaml). Row state (the
 # set's repos, the gateway's reply, the caller token) lives in rows/<id>/vars.sh.
 # id                       | world | patch | env                    | expect                   | params
-platform-dispatch          |       |       | AGENT_GATEWAY=sessions | platform-dispatch        |
-mixed-set-oracle-dispatch | | | AGENT_GATEWAY=sessions | mixed-set-oracle-dispatch |
-mixed-set-circles-dispatch | | | AGENT_GATEWAY=sessions | mixed-set-circles-dispatch |
-sleep-dispatch | | | AGENT_GATEWAY=sessions | sleep-dispatch |
-idp-dispatch | | | AGENT_GATEWAY=sessions | idp-dispatch |
-mixed-set-oracle-circles-platform | | | AGENT_GATEWAY=sessions | mixed-set-oracle-circles-platform |
-unclaimed-repo-old-proxy   |       |       | AGENT_GATEWAY=sessions | unclaimed-repo-old-proxy |
-knob-off                   |       |       |                        | knob-off                 |
-defer                      |       |       | AGENT_GATEWAY=sessions | defer                    |
-fail-closed-fallback       |       |       | AGENT_GATEWAY=sessions | fail-closed-fallback     |
-no-token-fallback          |       |       | AGENT_GATEWAY=sessions | no-token-fallback        |
+platform-dispatch                 |       |       |     | platform-dispatch |
+mixed-set-oracle-dispatch         |       |       |     | mixed-set-oracle-dispatch |
+mixed-set-circles-dispatch        |       |       |     | mixed-set-circles-dispatch |
+sleep-dispatch                    |       |       |     | sleep-dispatch |
+idp-dispatch                      |       |       |     | idp-dispatch |
+mixed-set-oracle-circles-platform |       |       |     | mixed-set-oracle-circles-platform |
+unclaimed-repo-platform           |       |       |     | unclaimed-repo-platform |
+defer                             |       |       |     | defer |
+fail-closed-wait                  |       |       |     | fail-closed-wait |
+no-token-wait                     |       |       |     | no-token-wait |

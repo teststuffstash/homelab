@@ -539,9 +539,7 @@ spec:
             - { name: INTAKE_WAIT_MAX, value: "6" }
             - { name: INTAKE_WAIT_LOOKBACK_D, value: "30" }
             # FU-270: the agent-gateway admits this sitting (the deep dig's wiring, deep-dig-argo.yaml).
-            - { name: AGENT_GATEWAY, value: "sessions" }
-            - { name: ANTHROPIC_BASE_URL, value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic" }
-            - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:agent-coordinator/coordinator-claude" }
+            # The pod carries no LLM address or credential of its own: the dispatch env is the only one.
             - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
             # Cost attribution: role=coordinator (the authoring role), lane=intake.
             - { name: CLAUDE_CODE_ENABLE_TELEMETRY, value: "1" }

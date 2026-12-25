@@ -231,7 +231,7 @@ transitions:
   - id: IL-T25
     name: "≥2 pending → ONE set-pass: queue the CAUSE, link the downstream, leave the unsure"
     owner: sonnet set-pass session (judges) → the same `decide` shell (acts — ADR-094)
-    when: "two or more pending → the FU-088 subscription latch, then ONE session ranks the whole set
+    when: "two or more pending → the agent-gateway's admission (not admitted = the set stays pending), then ONE session ranks the whole set
       as fenced JSON: `queue` (the cause, through IL-T24's same gates), `link` (downstream symptoms
       → `agent/linked` + a comment naming the cause, inert), `unsure` (waits). A failed session or
       unparseable output labels NOTHING and the set stays pending for the next bell. Re-entry from
@@ -244,8 +244,8 @@ transitions:
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "the shell applies your JSON deterministically" }
       - desc: "fail-safe is NOT to label: unparseable output queues nobody, and `unsure` waits — an un-queued issue waits safely, three fixers on one cause spend budget and produce conflicting PRs"
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "fail-safe: nothing labelled" }
-      - desc: "latch-gated like every spawn, and the shared claude semaphore is held only across `decide` — a suspended debounce never parks a subscription slot"
-        anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "SUBSCRIPTION_TIER=dispatch" }
+      - desc: "gateway-admitted or it waits, and the shared claude semaphore is held only across `decide` — a suspended debounce never parks a subscription slot"
+        anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "if ! gw_admit_lane" }
       - desc: "a linked issue is TOLD what it was judged downstream of and how to re-enter the pending set — the judgement is legible and reversible"
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "judged downstream of a queued cause by fix-debounce" }
     incidents:

@@ -36,7 +36,7 @@
 #       rc 1  defer — the gateway said so. GW_DEFER_REASON / GW_RETRY_AFTER set; no session.
 #       rc 3  fail closed — unreachable, non-200, unknown decision, or an unusable dispatch
 #             (released here before returning). GW_DEFER_REASON names it. gw_admit picks no
-#             other path itself — the CALLER decides (gw_admit_lane maps it to rc 4).
+#             other path itself — the CALLER decides (gw_admit_lane answers it as rc 1).
 #       rc 2  refused before any request (a bad round/attempt).
 #       A BOUND call asks the launch island first (islands/launch/bin/member.sh, switch-over.md
 #       LAUNCH-SWITCH-SELECT): on `new` the island's admission answers, with the same rc and GW_*
@@ -46,15 +46,14 @@
 #   gw_auth_header    the caller header for `curl -H @<(gw_auth_header)` — the token never rides argv.
 #   gw_admit_lane <env-file> --stack S --role R --task T [gw_admit options]
 #       The UNBOUND LANE shape: a workflow pod that runs its OWN claude (the coordinator namespace's
-#       responder, deep dig, island intake, fix-debounce set-pass). Knob, platform gate, caller
+#       responder, deep dig, island intake, fix-debounce set-pass, island rules digest). Caller
 #       preflight and gw_admit in one call; the dispatch env lands in the array GW_LLM_ENV (KEY=VALUE
-#       items for `env "${GW_LLM_ENV[@]}" claude …`, which overrides the pod's old-proxy ANTHROPIC_*;
-#       the file is read and removed). --harnesses defaults to claude (later options override).
+#       items for `env "${GW_LLM_ENV[@]}" claude …`; the file is read and removed). --harnesses
+#       defaults to claude (later options override). Calling it IS asking the gateway: it reads no
+#       knob and no stack set, and a lane has no other path to a session.
 #       rc 0 dispatch — GW_LLM_ENV + gw_admit's outputs set; the caller owns `trap gw_release EXIT`.
-#       rc 1 defer — the caller defers exactly as it defers today.
-#       rc 4 the old-proxy path — AGENT_GATEWAY is not `sessions` (silent), the stack is not in the /sessions set
-#            (GW_SESSIONS_STACKS below; one line naming the stack), or the TRANSITION FALLBACK (FU-270): a refusal
-#            before any request (2) or a fail-closed (3), logged as one loud line.
+#       rc 1 not admitted — GW_DEFER_REASON names the cause: the gateway's defer, or (with one more
+#            stderr line) a refusal before any request or a fail-closed answer. The caller waits.
 #
 # The model is the GATEWAY's: no argument names one. --harness only narrows the walk to a dialect;
 # without it, a --harnesses list of exactly one entry is sent as the request's harness.
@@ -326,28 +325,22 @@ gw_stack_in_set() {
   return 1
 }
 
-# gw_admit_lane — the interface is in the header. The stack gate lives HERE, once, for every
-# lane (the set above; the stacks outside it stay on the old proxy), so a lane that serves several
-# stacks passes the item's stack and never re-states the rule.
+# gw_admit_lane — the interface is in the header. Which stack a lane names is the lane's rule.
 gw_admit_lane() {
-  local envfile="${1-}" stack="" prev="" a rc=0
+  local envfile="${1-}" why="" rc=0
   [ $# -gt 0 ] && shift
-  GW_LLM_ENV=()
-  [ "${AGENT_GATEWAY:-}" = "sessions" ] || return 4
-  for a in "$@"; do [ "$prev" = "--stack" ] && stack="$a"; prev="$a"; done
-  if ! gw_stack_in_set "$stack"; then
-    echo "→ gateway(sessions): stack '${stack:-unresolved}' stays on the old proxy — not in the /sessions set (FU-270)" >&2
-    return 4
+  GW_LLM_ENV=(); GW_DEFER_REASON=""; GW_RETRY_AFTER=""
+  if [ -z "$envfile" ]; then why="no env-file path"; rc=2
+  elif ! gw_preflight_caller; then why="no gateway caller identity"; rc=2
+  else
+    why="a missing or malformed request field"
+    gw_admit --harnesses claude "$@" --env-file "$envfile" || rc=$?
   fi
-  [ -n "$envfile" ] || { echo "gw_admit_lane: an env-file path is required" >&2; rc=2; }
-  [ "$rc" -ne 0 ] || gw_preflight_caller || rc=$?
-  [ "$rc" -ne 0 ] || gw_admit --harnesses claude "$@" --env-file "$envfile" || rc=$?
   case "$rc" in
     0) mapfile -t GW_LLM_ENV < "$envfile"; rm -f "$envfile"; return 0;;
     1) return 1;;
+    2) GW_DEFER_REASON="refused-before-request: ${why}"; GW_RETRY_AFTER="?";;
   esac
-  # FU-270: transition fallback — deleted when the old proxy retires. A gateway outage must never
-  # stop a lane while the old proxy still serves it.
-  echo "gateway admission refused rc=${rc} — old-proxy fallback" >&2
-  return 4
+  echo "gateway admission refused rc=${rc} — not admitted [${GW_DEFER_REASON}]" >&2
+  return 1
 }

@@ -197,8 +197,7 @@ wait case names the rules file at the commit it was recorded on.
 | the next sitting | the receipts under `s3://agent-transcripts/homelab/intake-<island>-<day>/`, read back by the selector as the record of what was ruled |
 
 **Consumes** (unchanged by the move, all read from the same clone): `agents/gateway-admit.sh`
-(every session's admission), `agents/subscription-latch.sh`, `agents/resolve-model.sh` and
-`agents/model_id.py` (the old path's rail and model), `agents/machine-comment.sh` (the label
+(every session's admission), `agents/machine-comment.sh` (the label
 write), `agents/issue_body.py` (the `Touches` parser), `agents/coordinator-scan.sh` (the
 `blocked-on:` definition the selector copies), `gateway/scripts/lib/snippets.sh` (the pinned
 snippets wheel for the rows lens), and each island's alert-rule file and specs index.
