@@ -231,61 +231,90 @@ cat > "$TMP/bin/curl" <<'CURLSTUB'
 # Distinguishes goal_descendant_info (scope resolution), agent_item_class_since_timestamp_seconds
 # (age computation), and agent_item_class (classification). Scoped variants carry an
 # item=~"..." filter that narrows the returned rows to the goal's descendants.
-if [[ "$*" == *"goal_descendant_info"* ]]; then
+if [ -n "${STUB_CLASS_ROWS:-}" ] && [[ "$*" == *"/api/v1/query"* ]]; then
+  # The class x who sweep below: its rows for the class series, nothing for every other query.
+  if [[ "$*" == *"agent_item_class"* ]] && [[ "$*" != *"_since_"* ]]; then cat "$STUB_CLASS_ROWS"
+  elif [ -n "${STUB_SINCE_ROWS:-}" ] && [[ "$*" == *"_since_"* ]]; then cat "$STUB_SINCE_ROWS"
+  else echo '{"status":"success","data":{"resultType":"vector","result":[]}}'; fi
+elif [[ "$*" == *'goal_descendant_info{stack="platform",goal="776"}'* ]]; then
+  echo '{"status":"success","data":{"resultType":"vector","result":[]}}'   # a goal with no member series
+elif [[ "$*" == *'goal_descendant_info{stack="platform",goal="777"}'* ]]; then   # one number, a goal in two repositories
+  echo '{"status":"success","data":{"resultType":"vector","result":[{"metric":{"project":"homelab","issue":"777","depth":"0"},"value":[1787054400,"1"]},{"metric":{"project":"agent-runtime","issue":"777","depth":"0"},"value":[1787054400,"1"]}]}}'
+elif [ -n "${STUB_SCOPED_ROWS:-}" ] && [[ "$*" == *'agent_item_class{repo="homelab",item=~"issue-('*')"}'* ]]; then
+  cat "$STUB_SCOPED_ROWS"
+elif [ -n "${STUB_CLASS_ROWS_UNSCOPED:-}" ] && [[ "$*" == *"query=agent_item_class" ]]; then
+  cat "$STUB_CLASS_ROWS_UNSCOPED"
+elif [[ "$*" == *"goal_descendant_info"* ]]; then
   # Goal descendant info: return a strict subset of the agent_item_class items
-  # (items 833-836 are in scope for goal 775; 889, 840-842, issue-843, aggregate are out)
+  # (items 833-839 are in scope for goal 775; 889, 840-842, issue-843, aggregate are out)
   cat <<'JSON'
 {"status":"success","data":{"resultType":"vector","result":[
-  {"metric":{"item":"833"},"value":[1787054400,"1"]},
-  {"metric":{"item":"834"},"value":[1787054400,"1"]},
-  {"metric":{"item":"835"},"value":[1787054400,"1"]},
-  {"metric":{"item":"836"},"value":[1787054400,"1"]}
+  {"metric":{"project":"homelab","issue":"775","depth":"0"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"833","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"834","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"835","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"836","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"837","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"838","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"839","depth":"1"},"value":[1787054400,"1"]}
 ]}}
 JSON
 elif [[ "$*" == *"agent_item_class_since_timestamp_seconds"* ]]; then
-  if [[ "$*" == *"item=~"* ]]; then
-    # Scoped timestamp series — only items in scope (833-836)
+  if [[ "$*" == *'repo="homelab",item=~"issue-(775|833|834|835|836|837|838|839)"'* ]]; then
+    # Scoped timestamp series — only items in scope (833-839)
     cat <<'JSON'
 {"status":"success","data":{"resultType":"vector","result":[
-  {"metric":{"repo":"homelab","item":"833"},"value":[1787054400,"1787027400"]},
-  {"metric":{"repo":"homelab","item":"834"},"value":[1787054400,"1787027400"]},
-  {"metric":{"repo":"homelab","item":"835"},"value":[1787054400,"1787027400"]},
-  {"metric":{"repo":"homelab","item":"836"},"value":[1787054400,"1787027400"]}
+  {"metric":{"repo":"homelab","item":"issue-833","class":"strike-held"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-834","class":"queued-held-by-ghost"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-835","class":"phantom"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-836","class":"phantom"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-837","class":"parked-blocked"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-838","class":"parked-blocked"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-839","class":"parked-blocked"},"value":[1787054400,"1787027400"]}
 ]}}
 JSON
   else
     # Full timestamp series: item -> start epoch in value[1]
     cat <<'JSON'
 {"status":"success","data":{"resultType":"vector","result":[
-  {"metric":{"repo":"homelab","item":"833"},"value":[1787054400,"1787027400"]},
-  {"metric":{"repo":"homelab","item":"834"},"value":[1787054400,"1787027400"]},
-  {"metric":{"repo":"homelab","item":"835"},"value":[1787054400,"1787027400"]},
-  {"metric":{"repo":"homelab","item":"836"},"value":[1787054400,"1787027400"]},
-  {"metric":{"repo":"homelab","item":"889"},"value":[1787054400,"1787054040"]},
-  {"metric":{"repo":"homelab","item":"840"},"value":[1787054400,"1787054400"]},
-  {"metric":{"repo":"homelab","item":"aggregate"},"value":[1787054400,"1785931200"]}
+  {"metric":{"repo":"homelab","item":"issue-833","class":"strike-held"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-834","class":"queued-held-by-ghost"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-835","class":"phantom"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-836","class":"phantom"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-837","class":"parked-blocked"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-838","class":"parked-blocked"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"issue-839","class":"parked-blocked"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"homelab","item":"889","class":"riding"},"value":[1787054400,"1787054040"]},
+  {"metric":{"repo":"homelab","item":"840","class":"container"},"value":[1787054400,"1787054400"]},
+  {"metric":{"repo":"homelab","item":"aggregate","class":"backlog-aggregate"},"value":[1787054400,"1785931200"]}
 ]}}
 JSON
   fi
 elif [[ "$*" == *"/api/v1/query"* ]]; then
-  if [[ "$*" == *"item=~"* ]]; then
-    # Scoped class series — only items in scope (833-836)
+  if [[ "$*" == *'repo="homelab",item=~"issue-(775|833|834|835|836|837|838|839)"'* ]]; then
+    # Scoped class series — only items in scope (833-839)
     cat <<'JSON'
 {"status":"success","data":{"resultType":"vector","result":[
-  {"metric":{"repo":"homelab","item":"833","class":"strike-held","who":"operator"},"value":[1787054400,"1"]},
-  {"metric":{"repo":"homelab","item":"834","class":"queued-held-by-ghost","who":"operator"},"value":[1787054400,"1"]},
-  {"metric":{"repo":"homelab","item":"835","class":"phantom","who":"operator"},"value":[1787054400,"1"]},
-  {"metric":{"repo":"homelab","item":"836","class":"phantom","who":"machine"},"value":[1787054400,"1"]}
+  {"metric":{"repo":"homelab","item":"issue-833","class":"strike-held","who":"operator"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-834","class":"queued-held-by-ghost","who":"operator"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-835","class":"phantom","who":"operator"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-836","class":"phantom","who":"machine"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-837","class":"parked-blocked","who":"operator"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-838","class":"parked-blocked","who":"machine"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-839","class":"parked-blocked","who":"none"},"value":[1787054400,"1"]}
 ]}}
 JSON
   else
     # Full class series (includes one item absent from timestamp series to test unknown case)
     cat <<'JSON'
 {"status":"success","data":{"resultType":"vector","result":[
-  {"metric":{"repo":"homelab","item":"833","class":"strike-held","who":"operator"},"value":[1787054400,"1"]},
-  {"metric":{"repo":"homelab","item":"834","class":"queued-held-by-ghost","who":"operator"},"value":[1787054400,"1"]},
-  {"metric":{"repo":"homelab","item":"835","class":"phantom","who":"operator"},"value":[1787054400,"1"]},
-  {"metric":{"repo":"homelab","item":"836","class":"phantom","who":"machine"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-833","class":"strike-held","who":"operator"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-834","class":"queued-held-by-ghost","who":"operator"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-835","class":"phantom","who":"operator"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-836","class":"phantom","who":"machine"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-837","class":"parked-blocked","who":"operator"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-838","class":"parked-blocked","who":"machine"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-839","class":"parked-blocked","who":"none"},"value":[1787054400,"1"]},
   {"metric":{"repo":"homelab","item":"842","class":"phantom","who":"none"},"value":[1787054400,"1"]},
   {"metric":{"repo":"homelab","item":"issue-843","class":"phantom","who":"machine"},"value":[1787054400,"1"]},
   {"metric":{"repo":"homelab","item":"889","class":"riding","who":"machine"},"value":[1787054400,"1"]},
@@ -305,8 +334,8 @@ if [ "$BOARD_RC" = 0 ]; then ok "machine: board.sh --machine exits 0"; else bad 
 present "machine: header has board v1 prefix" "board v1" "$BOARD_OUT"
 present "machine: header has scope=stack:platform" "scope=stack:platform" "$BOARD_OUT"
 present "machine: header has sources=labels:live pods:live derived:tick@" "sources=labels:live pods:live derived:tick@" "$BOARD_OUT"
-present "machine: strike-held row (who=operator)" "who=operator class=strike-held id=homelab#833" "$BOARD_OUT"
-present "machine: queued-held-by-ghost row (who=operator)" "who=operator class=queued-held-by-ghost id=homelab#834" "$BOARD_OUT"
+present "machine: strike-held row (who=operator)" "who=operator class=strike-held id=homelab#issue-833" "$BOARD_OUT"
+present "machine: queued-held-by-ghost row (who=operator)" "who=operator class=queued-held-by-ghost id=homelab#issue-834" "$BOARD_OUT"
 present "machine: computed elapsed times (7h30m for items 833 and 834)" "since=7h30m" "$BOARD_OUT"
 present "machine: backlog-aggregate row (who=operator)" "who=operator class=backlog-aggregate id=homelab/aggregate" "$BOARD_OUT"
 present "machine: riding row (who=machine) with computed age" "who=machine  class=riding id=homelab#889 age=6m" "$BOARD_OUT"
@@ -316,13 +345,69 @@ line() { # line <desc> <exact-line> <haystack>
   if grep -Fxq -- "$2" <<< "$3"; then ok "$1"; else bad "$1 — no such line: $2" "$3"; fi
 }
 line "machine: phantom operator row (review with no pull request)" \
-  'who=operator class=phantom id=homelab#835 since=7h30m note="agent/review with no open pull request — check for a merged one, then close or re-queue"' "$BOARD_OUT"
+  'who=operator class=phantom id=homelab#issue-835 since=7h30m note="agent/review with no open pull request — check for a merged one, then close or re-queue"' "$BOARD_OUT"
 line "machine: phantom machine row (in-progress with no ride)" \
-  'who=machine  class=phantom id=homelab#836 since=7h30m note="agent/in-progress with no live ride — the scan sends it again"' "$BOARD_OUT"
+  'who=machine  class=phantom id=homelab#issue-836 since=7h30m note="agent/in-progress with no live ride — the scan sends it again"' "$BOARD_OUT"
 line "machine: phantom row of another who prints the generic form, no note" \
-  'who=none class=phantom id=homelab#842 since=unknown' "$BOARD_OUT"
+  'who=none     class=phantom id=homelab#842 since=unknown' "$BOARD_OUT"
 line "machine: phantom row with an issue-<n> item prints the label as it is" \
   'who=machine  class=phantom id=homelab#issue-843 since=unknown note="agent/in-progress with no live ride — the scan sends it again"' "$BOARD_OUT"
+# ── parked-blocked (homelab#5434): who and note follow the series' `who` ─────────────────────
+line "machine: parked-blocked operator row (blocker not seen moving)" \
+  'who=operator class=parked-blocked id=homelab#issue-837 since=7h30m note="agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker"' "$BOARD_OUT"
+line "machine: parked-blocked operator row with no timestamp" \
+  'who=operator class=parked-blocked id=homelab#841 since=unknown note="agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker"' "$BOARD_OUT"
+line "machine: parked-blocked machine row (the loop is moving the blocker)" \
+  'who=machine  class=parked-blocked id=homelab#issue-838 since=7h30m note="agent/queued, waits on an open blocker the loop is moving — nothing to do"' "$BOARD_OUT"
+line "machine: parked-blocked row of another who prints the generic form, no note" \
+  'who=none     class=parked-blocked id=homelab#issue-839 since=7h30m' "$BOARD_OUT"
+# ── every class prints the series' `who` ──────────────────────────────────────────────────────
+# The classes are the scan's own enum, so a class added there is swept without an edit here.
+SCHEMA="$HERE/../islands/scan/specs/signals.schema.json"
+jq '[.. | objects | .enum? // empty | select(index("phantom"))][0] as $c
+  | {status: "success", data: {resultType: "vector", result:
+      [$c[] as $k | ("operator", "machine", "none") as $w
+       | {metric: {repo: "homelab", item: "\($k)-\($w)", class: $k, who: $w}, value: [1787054400, "1"]}]}}' \
+  "$SCHEMA" > "$TMP/class-rows.json"
+WANT="$(jq -r '.data.result[].metric | "who=\(.who) class=\(.class) id=homelab#\(.item)"' "$TMP/class-rows.json" | sort)"
+swept="$(grep -c . <<< "$WANT")"
+MAIN_OUT="$BOARD_OUT"
+board "$TMP/sweep.actions" "$TMP/sweep.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_CLASS_ROWS=$TMP/class-rows.json" --machine platform
+# The backlog row's id is <repo>/<item>; the capability demand rows are no item rows.
+GOT="$(awk '/^who=/ && !/class=platform-request/ {sub("/", "#", $3); print $1, $2, $3}' <<< "$BOARD_OUT" | sort)"
+if [ "$swept" -ge 50 ] && [ "$GOT" = "$WANT" ]; then ok "machine: every class prints the who the series carries ($swept rows)"
+else bad "machine: a row's who is not the series' ($swept rows)" "$(diff <(echo "$WANT") <(echo "$GOT"))"; fi
+if [ "$(awk '/^who=/ && !/class=platform-request/ {print $1, $2}' <<< "$BOARD_OUT")" = "$(awk '/^who=/ && !/class=platform-request/ {print $1, $2}' <<< "$BOARD_OUT" | LC_ALL=C sort)" ]
+then ok "machine: rows are sorted by who, then class"; else bad "machine: rows are not sorted by who, then class" "$BOARD_OUT"; fi
+note() { # note <class> <who> <text>
+  present "machine: note of $1 / $2" "class=$1 id=homelab#$1-$2 since=unknown note=\"$3\"" "$BOARD_OUT"
+}
+note strike-held machine "the issue's machine block does not parse — held until the body is repaired"
+note ci-red-held machine "red that is not this PR's own — held until it clears"
+note queued-held-malformed-block operator "the issue's machine block does not parse — repair the body"
+note parked-infeasible machine "pull request with a merge conflict — the scan queued a session"
+note orphan-unarmed machine "open PR that does not move by itself — the scan queued a session"
+present "machine: note of container" 'class=container id=homelab#container-machine note="goal container — its decomposition or a checkpoint is due"' "$BOARD_OUT"
+# One issue number in two repositories: each row's age is its own repository's.
+cat > "$TMP/two-repos.json" <<'JSON'
+{"status":"success","data":{"resultType":"vector","result":[
+  {"metric":{"repo":"homelab","item":"issue-11","class":"cap-held","who":"operator"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"oracle-fleet","item":"issue-11","class":"cap-held","who":"operator"},"value":[1787054400,"1"]}
+]}}
+JSON
+cat > "$TMP/two-repos-ts.json" <<'JSON'
+{"status":"success","data":{"resultType":"vector","result":[
+  {"metric":{"repo":"homelab","item":"issue-11","class":"cap-held"},"value":[1787054400,"1787027400"]},
+  {"metric":{"repo":"oracle-fleet","item":"issue-11","class":"cap-held"},"value":[1787054400,"1787054040"]}
+]}}
+JSON
+board "$TMP/two.actions" "$TMP/two.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_CLASS_ROWS=$TMP/two-repos.json STUB_SINCE_ROWS=$TMP/two-repos-ts.json" --machine platform
+present "machine: issue-11 of homelab has its own age" "id=homelab#issue-11 since=7h30m" "$BOARD_OUT"
+present "machine: issue-11 of oracle-fleet has its own age" "id=oracle-fleet#issue-11 since=6m" "$BOARD_OUT"
+echo '{"status":"error","errorType":"timeout","error":"query timed out"}' > "$TMP/ts-err.json"
+board "$TMP/noage.actions" "$TMP/noage.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_CLASS_ROWS=$TMP/two-repos.json STUB_SINCE_ROWS=$TMP/ts-err.json" --machine platform
+present "machine: a failed age query keeps the row" "id=homelab#issue-11 since=unknown" "$BOARD_OUT"
+BOARD_OUT="$MAIN_OUT"
 present "machine: container row (who=none)" "who=none     class=container id=homelab#840" "$BOARD_OUT"
 present "machine: item absent from timestamp series renders unknown" "since=unknown" "$BOARD_OUT"
 absent "machine: no § REVIEW section" "§ " "$BOARD_OUT"
@@ -347,8 +432,8 @@ present "machine: platform-request oldest age" "oldest=17d" "$BOARD_OUT"
 # --scope=goal:775 (equals form) — also tests the --scope=value parsing codepath
 board "$TMP/scope-eq.actions" "$TMP/scope-eq.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW" --machine --scope=goal:775 platform 2>/dev/null || true
 if [ "$BOARD_RC" = 0 ]; then ok "machine: --scope=goal:775 (equals form) parsing works"; else bad "machine: --scope=goal:775 parsing failed"; fi
-present "scope-eq: in-scope item 833 present" "id=homelab#833" "$BOARD_OUT"
-present "scope-eq: in-scope item 834 present" "id=homelab#834" "$BOARD_OUT"
+present "scope-eq: in-scope item 833 present" "id=homelab#issue-833" "$BOARD_OUT"
+present "scope-eq: in-scope item 834 present" "id=homelab#issue-834" "$BOARD_OUT"
 absent  "scope-eq: out-of-scope item 889 absent" "id=homelab#889" "$BOARD_OUT"
 absent  "scope-eq: out-of-scope item 840 absent" "id=homelab#840" "$BOARD_OUT"
 # ── dispositions in goal scope (ADR-122 (4), homelab#1419) ─────────────────────────────────
@@ -357,22 +442,68 @@ absent  "scope-eq: out-of-scope item 840 absent" "id=homelab#840" "$BOARD_OUT"
 # rows must render the CONTAINER's ruling verbatim. The board never derives one — the
 # one-computer rule — so these tokens can only come from the store.
 present "scope-eq: member 833 carries its adopted disposition" \
-  "id=homelab#833 pod=none since=7h30m next=\"verify goal branch, then close or re-queue\" disposition=adopted" "$BOARD_OUT"
+  "id=homelab#issue-833 pod=none since=7h30m next=\"verify goal branch, then close or re-queue\" disposition=adopted" "$BOARD_OUT"
 present "scope-eq: member 834 carries its deferred disposition" "disposition=deferred" "$BOARD_OUT"
 line "scope-eq: phantom operator member ends with its disposition" \
-  'who=operator class=phantom id=homelab#835 since=7h30m note="agent/review with no open pull request — check for a merged one, then close or re-queue" disposition=adopted' "$BOARD_OUT"
+  'who=operator class=phantom id=homelab#issue-835 since=7h30m note="agent/review with no open pull request — check for a merged one, then close or re-queue" disposition=adopted' "$BOARD_OUT"
 line "scope-eq: phantom machine member ends with its disposition" \
-  'who=machine  class=phantom id=homelab#836 since=7h30m note="agent/in-progress with no live ride — the scan sends it again" disposition=deferred' "$BOARD_OUT"
-absent  "scope-eq: no member is reported undispositioned (both carry rows)" "disposition=undispositioned" "$BOARD_OUT"
+  'who=machine  class=phantom id=homelab#issue-836 since=7h30m note="agent/in-progress with no live ride — the scan sends it again" disposition=deferred' "$BOARD_OUT"
+line "scope-eq: parked-blocked operator member ends with its disposition" \
+  'who=operator class=parked-blocked id=homelab#issue-837 since=7h30m note="agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker" disposition=adopted' "$BOARD_OUT"
+line "scope-eq: parked-blocked machine member ends with its disposition" \
+  'who=machine  class=parked-blocked id=homelab#issue-838 since=7h30m note="agent/queued, waits on an open blocker the loop is moving — nothing to do" disposition=deferred' "$BOARD_OUT"
+line "scope-eq: parked-blocked member of another who ends with its disposition" \
+  'who=none     class=parked-blocked id=homelab#issue-839 since=7h30m disposition=adopted' "$BOARD_OUT"
+absent  "scope-eq: no member is reported undispositioned (all carry rows)" "disposition=undispositioned" "$BOARD_OUT"
 
 # --scope goal:775 (space form) — the form that was actually broken in round 3
 board "$TMP/scope-sp.actions" "$TMP/scope-sp.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW" --machine --scope goal:775 platform 2>/dev/null || true
 if [ "$BOARD_RC" = 0 ]; then ok "machine: --scope goal:775 (space form) parsing works"; else bad "machine: --scope goal:775 parsing failed"; fi
-present "scope-sp: in-scope item 833 present" "id=homelab#833" "$BOARD_OUT"
-present "scope-sp: in-scope item 834 present" "id=homelab#834" "$BOARD_OUT"
+present "scope-sp: in-scope item 833 present" "id=homelab#issue-833" "$BOARD_OUT"
+present "scope-sp: in-scope item 834 present" "id=homelab#issue-834" "$BOARD_OUT"
 absent  "scope-sp: out-of-scope item 889 absent" "id=homelab#889" "$BOARD_OUT"
 absent  "scope-sp: out-of-scope item 840 absent" "id=homelab#840" "$BOARD_OUT"
-present "scope-sp: member 833 carries its adopted disposition" "id=homelab#833" "$BOARD_OUT"
+present "scope-sp: member 833 carries its adopted disposition" "id=homelab#issue-833" "$BOARD_OUT"
 present "scope-sp: dispositions ride the space form of --scope too" "disposition=adopted" "$BOARD_OUT"
+
+# A goal with no member series prints no row; the whole board under a goal's name would mislead.
+board "$TMP/scope-none.actions" "$TMP/scope-none.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW" --machine --scope goal:776 platform 2>/dev/null || true
+present "scope-none: the header names the goal" "scope=goal:776" "$BOARD_OUT"
+absent  "scope-none: no row of the unscoped board" "who=" "$BOARD_OUT"
+# A goal whose members have no classed item says so, and does not call Prometheus unreachable.
+echo '{"status":"success","data":{"resultType":"vector","result":[]}}' > "$TMP/no-rows.json"
+board "$TMP/scope-idle.actions" "$TMP/scope-idle.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_SCOPED_ROWS=$TMP/no-rows.json" --machine --scope goal:775 platform 2>/dev/null || true
+present "scope-idle: the goal is named as having no classified item" "# no classified issue among the members of goal:775" "$BOARD_OUT"
+# A query that failed is never an idle goal: an error reply, and no reply at all.
+echo '{"status":"error","errorType":"timeout","error":"query timed out"}' > "$TMP/err-rows.json"
+: > "$TMP/void-rows.json"
+for f in err void; do
+  board "$TMP/scope-$f.actions" "$TMP/scope-$f.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_SCOPED_ROWS=$TMP/$f-rows.json" --machine --scope goal:775 platform 2>/dev/null || true
+  present "scope-$f: the failed query is named" "# agent_item_class query FAILED" "$BOARD_OUT"
+  present "scope-$f: the stamp claims no tick" "derived:tick@none" "$BOARD_OUT"
+  absent  "scope-$f: the goal is not called idle" "no classified issue" "$BOARD_OUT"
+done
+board "$TMP/scope-two.actions" "$TMP/scope-two.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW" --machine --scope goal:777 platform 2>/dev/null || true
+present "scope-two: one number in two repositories is refused" "is a goal in more than one repository" "$BOARD_OUT"
+absent  "scope-two: no row is printed" "who=" "$BOARD_OUT"
+# The goal's own row: no store rules the goal itself.
+cat > "$TMP/own-rows.json" <<'JSON'
+{"status":"success","data":{"resultType":"vector","result":[
+  {"metric":{"repo":"homelab","item":"issue-775","class":"container","who":"machine"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-833","class":"cap-held","who":"operator"},"value":[1787054400,"1"]}
+]}}
+JSON
+board "$TMP/scope-own.actions" "$TMP/scope-own.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_SCOPED_ROWS=$TMP/own-rows.json" --machine --scope goal:775 platform 2>/dev/null || true
+line "scope-own: the goal's own row carries no disposition" \
+  'who=machine  class=container id=homelab#issue-775 note="goal container — its decomposition or a checkpoint is due"' "$BOARD_OUT"
+present "scope-own: its member's row does" "disposition=adopted" "$BOARD_OUT"
+present "scope-own: the header names the goal" "board v1 scope=goal:775 " "$BOARD_OUT"
+present "scope-own: the output says what it lists" "# goal scope lists the issues of homelab only" "$BOARD_OUT"
+absent  "scope-own: the stack's demand rows are not the goal's" "class=platform-request" "$BOARD_OUT"
+# The scan has pushed nothing at all: no tick is claimed for the goal either.
+board "$TMP/scope-notick.actions" "$TMP/scope-notick.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_SCOPED_ROWS=$TMP/no-rows.json STUB_CLASS_ROWS_UNSCOPED=$TMP/no-rows.json" --machine --scope goal:775 platform 2>/dev/null || true
+present "scope-notick: the stamp claims no tick" "sources=derived:tick@none" "$BOARD_OUT"
+present "scope-notick: the missing push is named" "# no agent_item_class series found" "$BOARD_OUT"
+absent  "scope-notick: the goal is not called idle" "no classified issue" "$BOARD_OUT"
 
 [ "$FAIL" -eq 0 ] || exit 1
