@@ -21,7 +21,7 @@ def _answer(**kw):
 
 
 def test_every_row_has_a_case_and_every_case_a_row() -> None:
-    assert len(cases.ROWS) == 9
+    assert len(cases.ROWS) == 14
     params = cases.test_the_two_reads.pytestmark[0].args[1]
     assert [p.id for p in params] == [r.id for r in cases.ROWS]
     assert all(r["world"] == "homelab-snippets-pin" for r in cases.ROWS)

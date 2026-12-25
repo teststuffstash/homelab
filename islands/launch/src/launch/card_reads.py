@@ -11,6 +11,9 @@ anonymous token, then a HEAD of the image's manifest; the digest when the answer
 `Docker-Content-Digest` of the form `sha256:` and 64 lowercase hex digits, else `None`. A redirect is
 not followed. Each request waits at most `TIMEOUT` seconds.
 
+A registry request fails when it gets no answer or is answered `429` or `500`-`599`; a failed one is sent
+again after each of `WAITS`, so 3 times at most. Every other answer is taken as it comes.
+
 `registry_served(ghcr_url, lan_url)` answers the `served(reference) -> bool` of
 `image_volume_outcomes()` for the two forms of reference the fence leaves: a HEAD of the manifest by its
 digest, with no token at the LAN registry and with an anonymous one at `ghcr.io`; served when that
@@ -27,6 +30,7 @@ import binascii
 import http.client
 import json
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -36,6 +40,7 @@ from typing import Any
 REGISTRY = "https://ghcr.io"
 LAN_REGISTRY = "https://registry.teststuff.net"
 TIMEOUT = 5
+WAITS = (1, 2)  # seconds before the second and the third sending of a failed request
 ACCEPT = ", ".join((
     "application/vnd.oci.image.index.v1+json",
     "application/vnd.oci.image.manifest.v1+json",
@@ -73,16 +78,29 @@ Send = Callable[[str, str, dict[str, str]], tuple[int, Any, "str | None"]]
 
 
 def _sender(timeout: float) -> Send:
-    """One request, no redirect followed: the status, the body and the `Docker-Content-Digest`."""
+    """One request, sent again while it fails, no redirect followed: the last sending's status, body and
+    `Docker-Content-Digest`; raises when the last sending got no answer."""
     opener = urllib.request.build_opener(_NoRedirect)
 
-    def send(url: str, method: str, headers: dict[str, str]) -> tuple[int, Any, str | None]:
+    def send_once(url: str, method: str, headers: dict[str, str]) -> tuple[int, Any, str | None]:
         wire = urllib.request.Request(url, headers=headers, method=method)
         try:
             with opener.open(wire, timeout=timeout) as resp:
                 return resp.status, resp.read(1_000_000), resp.headers.get("Docker-Content-Digest")
         except urllib.error.HTTPError as err:
             return err.code, b"", err.headers.get("Docker-Content-Digest")
+
+    def send(url: str, method: str, headers: dict[str, str]) -> tuple[int, Any, str | None]:
+        for wait in WAITS:
+            try:
+                answer = send_once(url, method, headers)
+            except (OSError, http.client.HTTPException):
+                pass
+            else:
+                if answer[0] != 429 and not 500 <= answer[0] <= 599:
+                    return answer
+            time.sleep(wait)
+        return send_once(url, method, headers)
 
     return send
 

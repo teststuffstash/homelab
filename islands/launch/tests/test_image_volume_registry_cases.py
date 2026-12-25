@@ -52,10 +52,10 @@ def test_how_an_entrys_registry_is_asked(row) -> None:
     regs = {name: VolumeRegistry() for name in ("lan", "ghcr")}
     reg = regs[host]
     if row["token"] != "—":
-        reg.token = 200 if row["token"] == "a token" else int(row["token"])
+        reg.token = [200 if t == "a token" else int(t) for t in row["token"].split(" then ")]
     answer = row["manifest"]
     if answer not in ("—", "no answer"):
-        reg.manifest = int(answer.split(",")[0])
+        reg.manifest = [int(a.split(",")[0]) for a in answer.split(" then ")]
         reg.digest = None if answer == "200, no digest header" else DIGEST
     servers = [serve(r) for r in regs.values()]
     try:
