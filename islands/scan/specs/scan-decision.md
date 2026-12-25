@@ -257,7 +257,7 @@ blocker is open when its `state` is `open`; a closed blocker is a ghost when its
 > `issue_dependencies_summary`. Read 2026-12-22: the issue read of an issue without a parent (#4823, #4643, #4709) has no `parent_issue_url` field at all.
 
 The hold lines are `hold transient queued-blocked <owner/repo>#<n> waiting=#<a>[,#<b>…]`, naming
-every open blocker in number order, one in another repository as <owner/repo>#<n> (the repository is
+every open blocker in number order, one in another repository as `<owner/repo>#<n>` (the repository is
 the end of the blocker's repository_url; a blocker without that field is unreadable, as below), and
 `hold transient queued-held-by-ghost <owner/repo>#<n> ghost=#<a>[,#<b>…]`, naming every ghost in
 number order. `queued-blocked` is `transient` ([hold](glossary.md#hold): open dependency). ⚖
