@@ -20,9 +20,10 @@ class CellPath:
     rc: int
 
 
-def cell_path(stack: str, cell: str, review: bool, run_id: str, handoff: Callable[[str, str], int]) -> CellPath:
+def cell_path(stack: str, cell: str, review: bool, run_id: str, handoff: Callable[[str, str], int], series: str | None = None) -> CellPath:
+    """`series` names a named series, whose task key carries it; None = the stack's own."""
     harness, _, model = cell.partition(":")
-    task = task_key(run_id, None, review)
+    task = task_key(run_id, series, review)
     if stack == "platform":
         if model:
             return CellPath(False, None, None, 2)
