@@ -433,7 +433,7 @@ def _credential_probe(rail: str, p) -> CredentialProbe | None:
 class RailPolicy:
     name: str
     max_sessions: int
-    models: dict[str, tuple[str, ...]]  # tier -> the ORDERED policy model ids (model-classes.json spelling, rail-prefixed); a string in the file = a one-item list
+    models: dict[str, tuple[str, ...]]  # tier -> the ORDERED policy model ids (the policy's spelling, rail-prefixed); a string in the file = a one-item list
     side_models: tuple[str, ...] = ()  # policy ids a harness's side-calls name, admitted on every session of this rail
     admission: AdmissionPolicy = field(default_factory=AdmissionPolicy)
     headroom: HeadroomPolicy | None = None  # codex (required) / opencode (optional: absent = the Go rail admits as today)
