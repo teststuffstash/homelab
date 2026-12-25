@@ -3,17 +3,17 @@ cat() {
   command cat "$@"
 }
 export -f cat
-# World switches: BROKER_RC = curl's exit for the broker call (0 = serves); OLD_RC likewise.
-# The mock prints the host it was asked, so each case shows who served and who was never called.
+# World switches: BROKER_RC = curl's exit for the broker's coordinator call (0 = serves); INTAKE_RC for intake.
+# The mock records the host it was asked, so each case shows who was called.
 curl() {
   case "$*" in
     *git-broker.agent-egress.svc.cluster.local:8080/loop-git-token\?ns=test-ns\&role=*)
       echo "CALL broker" >> "$CALLS"
-      [ "$BROKER_RC" = 0 ] || return "$BROKER_RC"
+      case "$*" in *role=intake*) _rc="$INTAKE_RC";; *) _rc="$BROKER_RC";; esac
+      [ "$_rc" = 0 ] || return "$_rc"
       printf 'broker-token'; return 0 ;;
     *openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token\?ns=test-ns\&role=*)
       echo "CALL old-proxy" >> "$CALLS"
-      [ "$OLD_RC" = 0 ] || return "$OLD_RC"
       printf 'old-proxy-token'; return 0 ;;
     *) echo "UNEXPECTED_CURL: $*" >&2; return 1 ;;
   esac
@@ -29,7 +29,7 @@ run() {  # $1 label  — runs LOOP_FETCH, stderr merged so the fallback line is 
   set -e
   echo "calls: $(tr '\n' ' ' < "$CALLS")"
 }
-export BROKER_RC=0 OLD_RC=0;  run "Case 1: the broker serves — its token, the old proxy never called"
-export BROKER_RC=22 OLD_RC=0; run "Case 2: the broker answers non-2xx (22) — the old proxy's token, one fallback line"
-export BROKER_RC=7 OLD_RC=0;  run "Case 3: the broker does not answer (7) — the old proxy's token"
-export BROKER_RC=22 OLD_RC=22; run "Case 4: both fail — the guard fires, no token"
+export BROKER_RC=0 INTAKE_RC=0;   run "Case 1: the broker serves — its token"
+export BROKER_RC=22 INTAKE_RC=22; run "Case 2: the broker answers non-2xx (22) — the guard fires, no token"
+export BROKER_RC=7 INTAKE_RC=7;   run "Case 3: the broker does not answer (7) — the guard fires, no token"
+export BROKER_RC=0 INTAKE_RC=22;  run "Case 4: only the intake fetch fails — a warning, an empty intake token"

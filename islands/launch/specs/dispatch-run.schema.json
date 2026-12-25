@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/dispatch-run.schema.json",
+  "$comment": "MACHINE half of the dispatch run (dispatch-run.md is the human half): the arguments of `python3 -m launch.dispatch_run` and the records it writes. The launcher's argv after `--` is dispatch.schema.json's `argv`, never re-declared here.",
+  "x-interface": "dispatch-run",
+  "x-use-cases": [
+    "UC-1"
+  ],
+  "type": "object",
+  "x-requirements": {
+    "/properties/arguments": [
+      "LAUNCH-DISPATCH-RUN"
+    ],
+    "/properties/records": [
+      "LAUNCH-DISPATCH-RUN"
+    ]
+  },
+  "properties": {
+    "arguments": {
+      "description": "python3 -m launch.dispatch_run --out <file> --checkout <dir> -- <launcher argv…>",
+      "type": "object",
+      "required": [
+        "out",
+        "checkout",
+        "launcher_argv"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "out": {
+          "type": "string",
+          "description": "the file the records are put in place in, whole"
+        },
+        "checkout": {
+          "type": "string",
+          "description": "the root of the platform's checkout"
+        },
+        "launcher_argv": {
+          "description": "everything after `--`: dispatch.schema.json argv",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "records": {
+      "description": "the --out file: each record is a name, a NUL, a value and a NUL; LINE any number of times, then BIND, SESSION, GATEWAY, HARNESS, RAIL, CREATED and GATES on created or EXIT on refused and deferred (neither on own ride), then OUTCOME last",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "LINE",
+              "BIND",
+              "SESSION",
+              "GATEWAY",
+              "HARNESS",
+              "RAIL",
+              "CREATED",
+              "GATES",
+              "EXIT",
+              "OUTCOME"
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "x-outcome": {
+        "enum": [
+          "created",
+          "own ride",
+          "refused",
+          "deferred"
+        ]
+      },
+      "x-exit": {
+        "enum": [
+          "0",
+          "1",
+          "2",
+          "3"
+        ]
+      }
+    }
+  }
+}

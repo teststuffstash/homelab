@@ -247,9 +247,9 @@ MAP=(
   # The facts page's cases also read the facts check, the selector's island list and the facts files.
   # The transcripts and metrics rows read the transcripts Workspace, the egress policy and the launcher.
   "-- bash islands/intake/scripts/ci.sh:^(scripts/uv-sync-retry\.sh$|islands/intake/(specs/|specs-tests/|scripts/((ci|facts-check|intake-select|pipeline-publish|sitting)\.sh|intake-wait-ledger\.py)$)|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token|intake-git|intake-read-git|garage-workspace|egress-cnp)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
-  # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155); its only input
-  # is the script. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
-  "specs-review-self-test:^agents/specs-reviewer-session\.sh$"
+  # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155) + the pack
+  # reduction's cases; its inputs are the script, the helper it sources and agents/specs-pack/. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
+  "specs-review-self-test:^agents/(specs-reviewer-session\.sh$|pr-last-edited\.sh$|specs-pack/)"
   # pr-open's refusals, stamp and base against a throwaway repo + stubbed devbox/gh (workflow.md
   # §Gate A); its only input is the script. Its ci.yaml step lands operator-direct, like the row above.
   "pr-open-self-test:^agents/pr-open\.sh$"
