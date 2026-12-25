@@ -27,6 +27,7 @@ PAGE = ISLAND / "specs" / "launcher-switch.md"
 BASH = shutil.which("bash") or "/bin/bash"
 ARGV = ["homelab", "--task", "issue-42", "--recipe", ".agents/fix.yaml"]
 SCRUB = ("AGENT_GATEWAY", "AGENT_GATEWAY_FALLBACK_EXIT", "AGENT_GATEWAY_CALLER_SA", "AGENT_GATEWAY_CANARY",
+         "RETRO_GH_SECRET", "RETRO_PG_SECRET",
          "AGENT_PUSHGATEWAY_URL", "LAUNCH_ISLAND_FALLBACK", "LAUNCH_ISLAND_CARD_FALLBACK", "LAUNCH_ISLAND_RIDE_FALLBACK",
          "LAUNCH_ISLAND_RIDE_SHADOW", "LAUNCH_ISLAND_PUSHGATEWAY_DEFAULT", "LAUNCH_ISLAND_POD_NAMESPACE_FILE",
          "PYTHONPATH", "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")

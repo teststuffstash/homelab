@@ -160,6 +160,54 @@ PLAN = {
 }
 
 
+# The command rides: `C` is the old launcher's run of a caller's text, `F` the island's
+BARE = "set +e; { echo x ; } 2>&1 | tee /tmp/run.log"
+FRAMED = "set +e; { { echo x ; } </dev/null ; } 2>&1 | tee /tmp/run.log"
+CONFIG = "/tmp/opencode-session.json"
+EXPORT = f"export OPENCODE_CONFIG={CONFIG}; "
+CANARY_ARGV = ["homelab", "--task", "canary-m", "--run", "echo x"]
+RECIPE_LAUNCH = ", and the launch is homelab --task issue-42 --recipe .agents/fix.yaml"
+NO_TASK = ", and the launch has no --task"
+
+
+def _pod_of(script: str, **variables: str) -> dict:
+    manifest = pod()
+    agent(manifest)["args"][2] = script
+    agent(manifest)["env"] += [{"name": n, "value": v} for n, v in variables.items()]
+    return manifest
+
+
+OLD.update({
+    "pod C": lambda: _pod_of(BARE),
+    "pod F": lambda: _pod_of(FRAMED),
+    f"pod C with the variable OPENCODE_CONFIG={CONFIG}": lambda: _pod_of(BARE, OPENCODE_CONFIG=CONFIG),
+    f"pod C{RECIPE_LAUNCH}": lambda: _pod_of(BARE),
+    f"pod C with the variable AGENT_TASK=adhoc-20261225T085018Z{NO_TASK}":
+        lambda: _pod_of(BARE, AGENT_TASK="adhoc-20261225T085018Z"),
+    "pod C with the variable AGENT_TASK=canary-m": lambda: _pod_of(BARE, AGENT_TASK="canary-m"),
+})
+PLAN.update({
+    "F": lambda: planned(_pod_of(FRAMED)),
+    "C": lambda: planned(_pod_of(BARE)),
+    "F whose command has echo y for echo x": lambda: planned(_pod_of(FRAMED.replace("echo x", "echo y"))),
+    f"F whose command has {EXPORT} right before {{ echo x ; }}":
+        lambda: planned(_pod_of(FRAMED.replace("{ echo x ; }", EXPORT + "{ echo x ; }"))),
+    f"C whose command has {EXPORT} right before echo x":
+        lambda: planned(_pod_of(BARE.replace("echo x", EXPORT + "echo x"))),
+    "F with the variable AGENT_TASK=adhoc-20261225T085019Z":
+        lambda: planned(_pod_of(FRAMED, AGENT_TASK="adhoc-20261225T085019Z")),
+    "F with the variable AGENT_TASK=canary-n": lambda: planned(_pod_of(FRAMED, AGENT_TASK="canary-n")),
+})
+
+
+def _launch(row) -> list[str]:
+    """The launcher argv of a row: a row with `C` or `F` is the canary's launch, except as `old` says."""
+    cell = row["old"]
+    if not cell.startswith(("pod C", "pod F")) or cell.endswith(RECIPE_LAUNCH):
+        return ARGV
+    return [w for w in CANARY_ARGV if w not in ("--task", "canary-m")] if cell.endswith(NO_TASK) else CANARY_ARGV
+
+
 def build(case: Case, row) -> list[str]:
     """Sets the case up and answers the shadow's argv."""
     cell = row["old"]
@@ -181,7 +229,10 @@ def build(case: Case, row) -> list[str]:
         case.env["AGENT_GATEWAY_FALLBACK_EXIT"] = "75"
     if "LAUNCH_ISLAND_RIDE_SHADOW=0" in cell:
         case.env["LAUNCH_ISLAND_RIDE_SHADOW"] = "0"
-    return [answer, manifest_arg, *ARGV]
+    argv = _launch(row)
+    if "--run" in argv:
+        case.env["AGENT_GATEWAY_CANARY"] = "m@p"
+    return [answer, manifest_arg, *argv]
 
 
 def _shadow(case: Case, args: list[str]):
@@ -215,7 +266,9 @@ def test_what_a_shadow_says(case_id: str, tmp_path) -> None:
         if want == "no line":
             assert lines == [] and run.stderr == ""
             return
-        assert lines == [f"{SIGNAL}repo=homelab task=issue-42 {want}"], run.stderr
+        argv = _launch(row)
+        task = argv[argv.index("--task") + 1] if "--task" in argv else "none"
+        assert lines == [f"{SIGNAL}repo=homelab task={task} {want}"], run.stderr
         differences = [ln for ln in run.stderr.splitlines() if ln.startswith("launch-shadow: difference ")]
         facts = want.split("facts=")[1].split(" ")[0].split(",") if "facts=" in want else []
         assert [ln.split(" ")[2] for ln in differences] == facts
