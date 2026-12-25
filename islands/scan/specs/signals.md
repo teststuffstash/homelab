@@ -338,7 +338,7 @@ An open issue gets the first that applies:
 
 1. It carries `task/goal`: `container machine` when it carries `agent/queued` too, else no row.
 2. A `spawn` line of the pass names it: `phantom machine` for the clause `c4c5-redispatch`, `queued-ready machine` for `queued-dispatch`, `riding machine` for any other clause.
-3. A `hold` line names it: `queued-held-malformed-block operator` for `body-block-malformed`, `parked-blocked operator` for `queued-blocked`, `queued-held-by-ghost operator` for `queued-held-by-ghost`, `footprint-held operator` for `footprint`, `cap-held operator` for `pr-cap-per-base`, `deferred-capacity machine` for `wip-ceiling` and `item-session-in-flight`, and `guarded-path operator` for every `hold structural` line.
+3. A `hold` line names it: `queued-held-malformed-block operator` for `body-block-malformed`, `parked-blocked` for `queued-blocked`, with the `who` that **Who ends a wait** below gives, `queued-held-by-ghost operator` for `queued-held-by-ghost`, `footprint-held operator` for `footprint`, `cap-held operator` for `pr-cap-per-base`, `deferred-capacity machine` for `wip-ceiling` and `item-session-in-flight`, and `guarded-path operator` for every `hold structural` line.
 4. A `report c4c5-undecidable` line names it: `strike-held operator`; a `report c4c5-block-malformed` line: `strike-held operator` too.
 5. It carries `agent/error` or `agent/blocked`: no row.
 6. It carries `agent/in-progress`: `riding machine` when its number is in `live_workers` or `session_pods` of the facts file or an open pull request strongly links it (as [SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom) defines the link), else `phantom machine` (`session_pods`: unverified, no row).
@@ -347,6 +347,15 @@ An open issue gets the first that applies:
 9. No row.
 
 An open pull request gets `riding machine` when a `spawn` line names it, else `arbitrate-standing operator` when it carries `agent/arbitrate`, else `ci-red-held machine` when a `report ci-red-held` line names it, else no row (which of two wins, and pull requests after issues in the output: unverified, no row). When at least one open issue carries `agent-fix` and no label that starts with `agent/`, the backlog row is `<repo> aggregate backlog-aggregate operator <default branch>`.
+
+**Who ends a wait.** The `who` of a `parked-blocked` row is `machine` when the loop moves every issue the line's `waiting=` names, else `operator`. What the pass cannot read, does not know, or finds waiting on itself is `operator`.
+
+The loop moves an issue when it is in the open issue list of the pass's own repository, carries none of `agent/blocked`, `agent/error`, `direction-change` and `task/goal`, is strongly linked by no open pull request, and one of these holds:
+
+- it carries `agent/queued`, and a `spawn queued-dispatch` line names it, or a `hold transient wip-ceiling` or `hold transient item-session-in-flight` line does, or a `hold transient queued-blocked` line does and the loop moves every issue that line waits on. An issue that already stands on the path from the waiting issue, that issue itself among them, is not moved;
+- it carries `agent/in-progress` or `agent/review`, and its number is in `live_workers` or `session_pods` of the facts file, or a `spawn` line names it.
+
+Unverified, no row: a wait through more than one further issue; two issues that both wait on a third.
 
 ⚖ An `agent/review` issue with no pull request is the operator's (7), and the island never puts `agent/queued` back on it. The old script still does so when it runs, 900 s after the issue's last change, when no merged pull request mentions it. For a stack whose scan the island runs, that is the old script's daily run and any scan under `SCAN_ISLAND_FALLBACK` ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)); the row can then end before its 4 h. `AgentAttentionStanding` reads `phantom` rows whose `who` is `operator` and pages when one has stood for 4 h; a merge that is still closing its issue is gone long before that. The alternative, the old script's move back to `agent/queued`, pays for merged work again when it is wrong. In the 7 days to 2026-12-24 the old script made that move on no issue and refused it 39 times, because a merged pull request mentioned the issue.
 
@@ -358,11 +367,19 @@ An open pull request gets `riding machine` when a `spawn` line names it, else `a
 
 ⚖ An issue that carries `agent/blocked` or `agent/error` gets no row, as with the old script (5); this includes one the pass has just parked. The alternative pages the operator for every wait that intake already owns.
 
+⚖ A wait is the machine's only on evidence that the loop moves the blocker next. The alternative, `operator` for every wait, pages for work under way: in the 7 days to 2026-12-25 `AgentAttentionStanding` fired for 11 waiting issues, most of them behind a blocker that was being worked on. The other alternative, `machine` unless a sign says a person is needed, turns every sign the pass does not read into a wait that nobody is told of.
+
+⚖ A blocker with an open pull request is the operator's, also while a session works on it. A pull request can wait for a person in ways this entry does not tell from the ones the loop moves. The alternative, reading the pull request's state here, is a rule of its own (homelab#5436). The cost is that a wait on a long review still pages.
+
+⚖ Issues that wait on each other are the operator's, since no scan ends such a ring. ⚖ A blocker in another repository is the operator's, since the pass reads one repository. ⚖ A queued blocker with no line is the operator's: it lost its lane or the pass did not decide it, and the lines do not say which. The alternative, `machine` for each, is silent when the wait never ends.
+
+⚖ A blocker whose session hangs counts as moved while its pod is live. A ride's pod ends after 4 h at the latest and a session's after 1 h. The alternative, a clock in this entry, needs a read of what happened last.
+
 ⚖ Four classes the old script pushed have no row here: `blockpark` (the pass has no such cap), `queued-held` (it told a queued issue with closed dependencies from one with none), `orphan-unarmed`, and `parked-infeasible` on a pull request in conflict, which is `riding` while its session runs. The alternative keeps names that no alert or panel would tell apart from the ones above. `AgentAttentionStanding` keeps its terms for `blockpark` and `parked-infeasible`; they match nothing.
 
 A list, or a facts file, that cannot be read stops the entry before any row: nothing on standard output, one line starting `UNREADABLE: ` on standard error (that line: unverified, no row), exit 4 (of these only the open issue list has a row). Otherwise it exits 0.
 
-**World (the three tables below):** `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)): a row's state is the recorded answer with the row's cells and the table's legend applied as value overrides; the pass's lines and the facts file are inputs of the row, not something the world holds.
+**World (the four tables below):** `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)): a row's state is the recorded answer with the row's cells and the table's legend applied as value overrides; the pass's lines and the facts file are inputs of the row, not something the world holds.
 
 #### Which class does an open issue get?
 
@@ -414,6 +431,42 @@ Legend: every row runs the entry for `teststuffstash/homelab` with `--default-br
 | issues-in-order-then-the-backlog | issue-board | #3887: `agent-fix`, `agent/queued`, Base `goal/x`; #3448: `agent-fix`, `agent/review`, no Base; #3886: `agent-fix`, no Base | none | `homelab issue-3448 phantom operator master`; `homelab issue-3887 queued-ready machine goal/x`; `homelab aggregate backlog-aggregate operator master` | 0 |
 | nothing-to-classify | issue-board | none | none | none | 0 |
 | unreadable-list-prints-nothing | issue-board | #3887: `agent/queued`, Base `goal/x` | the open issue list read fails | none | 4 |
+
+#### Who ends a wait on another issue?
+
+Legend: every row runs the entry as `#### Which class does an open issue get?` states, with #3887 carrying `agent/queued` and the block `Base: goal/x`. `waiting` is what the pass's line `hold transient queued-blocked teststuffstash/homelab#3887 waiting=<waiting>` names, and `other pass line` is the one line that follows it on standard input, `none` when there is none. `blockers` are the only other open issues that carry a label, each with all its labels; `none` means there is none. #3448 and #3886 are in the recorded open list, and #4242 is not. `live workers` are the numbers in the facts file's `live_workers`, `live sessions` those in its `session_pods`; `none` is an empty list. `pull request` is `none` when no open pull request names one of these issues; `links #<n>` is the recorded pull request #3901 with `Implements #<n>` as its body. No open pull request carries a label. `who?` is the fourth field of the one line of standard output that starts `homelab issue-3887 parked-blocked `; its last field is `goal/x`. Lines for other issues are not part of the row. Every row exits 0.
+
+| description | world | waiting | blockers | other pass line | live workers | live sessions | pull request | who? |
+|---|---|---|---|---|---|---|---|---|
+| blocker-sent ⚖ | issue-board | `#3448` | #3448: `agent/queued` | `spawn queued-dispatch\|homelab\|issue-3448\|build master` | none | none | none | `machine` |
+| blocker-waits-for-room ⚖ | issue-board | `#3448` | #3448: `agent/queued` | `hold transient wip-ceiling teststuffstash/homelab#3448 live=10 ceiling=10` | none | none | none | `machine` |
+| blocker-behind-its-session ⚖ | issue-board | `#3448` | #3448: `agent/queued` | `hold transient item-session-in-flight teststuffstash/homelab#3448` | none | #3448 | none | `machine` |
+| blocker-ridden ⚖ | issue-board | `#3448` | #3448: `agent/in-progress` | none | #3448 | none | none | `machine` |
+| blocker-in-its-session ⚖ | issue-board | `#3448` | #3448: `agent/in-progress` | none | none | #3448 | none | `machine` |
+| blocker-sent-again ⚖ | issue-board | `#3448` | #3448: `agent/in-progress` | `spawn c4c5-redispatch\|homelab\|issue-3448\|build master` | none | none | none | `machine` |
+| blocker-in-closeout ⚖ | issue-board | `#3448` | #3448: `agent/review` | `spawn merged-closeout\|homelab\|issue-3448 master` | none | none | none | `machine` |
+| blocker-waits-on-a-ridden-issue ⚖ | issue-board | `#3448` | #3448: `agent/queued`; #3886: `agent/in-progress` | `hold transient queued-blocked teststuffstash/homelab#3448 waiting=#3886` | #3886 | none | none | `machine` |
+| both-blockers-ridden | issue-board | `#3448,#3886` | #3448: `agent/in-progress`; #3886: `agent/in-progress` | none | #3448, #3886 | none | none | `machine` |
+| one-of-two-parked | issue-board | `#3448,#3886` | #3448: `agent/in-progress`; #3886: `agent/blocked` | none | #3448 | none | none | `operator` |
+| blocker-waits-on-a-parked-issue ⚖ | issue-board | `#3448` | #3448: `agent/queued`; #3886: `agent/blocked` | `hold transient queued-blocked teststuffstash/homelab#3448 waiting=#3886` | none | none | none | `operator` |
+| two-issues-wait-on-each-other ⚖ | issue-board | `#3448` | #3448: `agent/queued` | `hold transient queued-blocked teststuffstash/homelab#3448 waiting=#3887` | none | none | none | `operator` |
+| blocker-ridden-with-a-pull-request ⚖ | issue-board | `#3448` | #3448: `agent/in-progress` | none | #3448 | none | links #3448 | `operator` |
+| blocker-in-review ⚖ | issue-board | `#3448` | #3448: `agent/review` | none | none | none | links #3448 | `operator` |
+| blocker-waits-on-an-issue-with-a-pull-request ⚖ | issue-board | `#3448` | #3448: `agent/queued`; #3886: `agent/in-progress` | `hold transient queued-blocked teststuffstash/homelab#3448 waiting=#3886` | #3886 | none | links #3886 | `operator` |
+| blocker-in-another-repository ⚖ | issue-board | `teststuffstash/agent-runtime#3448` | #3448: `agent/in-progress` | none | #3448 | none | none | `operator` |
+| blocker-parked-while-ridden ⚖ | issue-board | `#3448` | #3448: `agent/in-progress`, `agent/blocked` | none | #3448 | none | none | `operator` |
+| blocker-errored-while-ridden ⚖ | issue-board | `#3448` | #3448: `agent/in-progress`, `agent/error` | none | #3448 | none | none | `operator` |
+| blocker-changes-direction ⚖ | issue-board | `#3448` | #3448: `agent/in-progress`, `direction-change` | none | #3448 | none | none | `operator` |
+| blocker-is-a-goal ⚖ | issue-board | `#3448` | #3448: `agent/queued`, `task/goal` | `hold transient item-session-in-flight teststuffstash/homelab#3448` | none | #3448 | none | `operator` |
+| blocker-queued-with-no-line ⚖ | issue-board | `#3448` | #3448: `agent/queued` | none | none | none | none | `operator` |
+| blocker-held-by-a-footprint ⚖ | issue-board | `#3448` | #3448: `agent/queued` | `hold transient footprint teststuffstash/homelab#3448 overlaps=#3886` | none | none | none | `operator` |
+| blocker-held-by-the-cap ⚖ | issue-board | `#3448` | #3448: `agent/queued` | `hold transient pr-cap-per-base teststuffstash/homelab#3448 base=master armed=3 cap=3` | none | none | none | `operator` |
+| blocker-on-a-guarded-path ⚖ | issue-board | `#3448` | #3448: `agent/queued` | `hold structural pin-only-guarded teststuffstash/homelab#3448 guarded=policy/x` | none | none | none | `operator` |
+| blocker-with-a-broken-block ⚖ | issue-board | `#3448` | #3448: `agent/queued` | `hold fail-closed body-block-malformed teststuffstash/homelab#3448` | none | none | none | `operator` |
+| blocker-in-progress-with-no-ride ⚖ | issue-board | `#3448` | #3448: `agent/in-progress` | none | none | none | none | `operator` |
+| blocker-in-review-with-no-pull-request ⚖ | issue-board | `#3448` | #3448: `agent/review` | none | none | none | none | `operator` |
+| blocker-not-admitted ⚖ | issue-board | `#3448` | #3448: `agent-fix` | none | none | none | none | `operator` |
+| blocker-not-in-the-list ⚖ | issue-board | `#4242` | none | none | none | none | none | `operator` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

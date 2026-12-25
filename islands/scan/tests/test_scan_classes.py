@@ -23,6 +23,7 @@ TABLES = tables(SPECS / "signals.md")
 ISSUE_ARGS, ISSUE_ROWS = params(TABLES, "Which class does an open issue get?")
 PR_ARGS, PR_ROWS = params(TABLES, "Which class does an open pull request get?")
 REPO_ARGS, REPO_ROWS = params(TABLES, "What does a repository's classification print?")
+WAIT_ARGS, WAIT_ROWS = params(TABLES, "Who ends a wait on another issue?")
 WORLD, SLUG = "issue-board", "teststuffstash/homelab"
 ISSUES, PRS = "issue-list.json", "pr-list.json"
 
@@ -57,9 +58,9 @@ def an_issue(world: World, number: int, labels: list[str], block: str) -> None:
     world.set(ISSUES, (i, "body"), block)
 
 
-def classify(tmp_path, world: World, lines: str, live: list[int]):
+def classify(tmp_path, world: World, lines: str, live: list[int], sessions: list[int] | None = None):
     facts = tmp_path / "facts.json"
-    facts.write_text(json.dumps({"live_workers": live, "session_pods": []}), "utf-8")
+    facts.write_text(json.dumps({"live_workers": live, "session_pods": sessions or []}), "utf-8")
     with allure.step("When the classification runs"):
         run = world.run([sys.executable, "-m", "scan_island.scan.classes", SLUG, "--default-branch", "master", "--facts", str(facts)], stdin=lines)
         allure.attach(run.stdout + run.stderr, "output", allure.attachment_type.TEXT)
@@ -147,6 +148,46 @@ def test_a_repository_s_classification(world, labelled_issues, fault, expected_r
             assert len(run.stderr.splitlines()) == 1 and run.stderr.startswith("UNREADABLE: ")
 
 
+def numbers(cell: str) -> list[int]:
+    return [] if cell == "none" else [int(n) for n in re.findall(r"#([0-9]+)", cell)]
+
+
+def decode_blockers(cell: str) -> list[tuple[int, list[str]]]:
+    """`#<n>: `<label>`, …`, issues separated by `;`."""
+    if cell == "none":
+        return []
+    return [(numbers(head)[0], ticks(labels)) for head, _, labels in (part.partition(":") for part in cell.split(";"))]
+
+
+@rule("SCAN-SIGNAL-CLASS")
+@pytest.mark.parametrize(WAIT_ARGS, WAIT_ROWS)
+def test_who_ends_a_wait_on_another_issue(
+    world, waiting, blockers, other_pass_line, live_workers, live_sessions, pull_request, expected_who, tmp_path
+):
+    with allure.step(f"Given {world}: #3887 waiting on {waiting}, blockers {blockers}, pass line {other_pass_line}"):
+        assert world == WORLD
+        board = the_board()
+        an_issue(board, 3887, ["agent/queued"], body("Base: goal/x"))
+        for number, labels in decode_blockers(blockers):
+            i = at(board, ISSUES, number)
+            board.set(ISSUES, (i, "labels"), labelled(board, labels))
+        assert not any(re.search(r"#(3448|3886|3887|4242)(?![0-9])", p["body"] or "") for p in board.get(PRS, ()))
+        if pull_request != "none":
+            [linked] = numbers(pull_request)
+            assert pull_request.startswith("links ")
+            board.set(PRS, (at(board, PRS, 3901), "body"), f"Implements #{linked}")
+        lines = f"hold transient queued-blocked {SLUG}#3887 waiting={ticks(waiting)[0]}\n"
+        if other_pass_line != "none":
+            lines += ticks(other_pass_line)[0] + "\n"
+    with allure.step(f"And live workers {live_workers}, live sessions {live_sessions}, pull request {pull_request}"):
+        run = classify(tmp_path, board, lines, numbers(live_workers), numbers(live_sessions))
+    with allure.step(f"Then who = {expected_who}"):
+        want = f"homelab issue-3887 parked-blocked {ticks(expected_who)[0]} goal/x"
+        assert [x for x in run.stdout.splitlines() if x.startswith("homelab issue-3887 ")] == [want], run.stderr
+        assert run.rc == 0, run.stderr
+        assert_two_lists(run)
+
+
 @rule("SCAN-SIGNAL-CLASS")
 def test_every_class_and_who_the_entry_can_print_is_in_the_schema():
     board = json.loads((SPECS / "signals.schema.json").read_text("utf-8"))["properties"]["agent_board"]["properties"]
@@ -155,4 +196,5 @@ def test_every_class_and_who_the_entry_can_print_is_in_the_schema():
     # The tables print every pair the entry holds, so the two checks above cover what it can print.
     cells = [r.values[-1] for r in ISSUE_ROWS] + [r.values[-1] for r in PR_ROWS] + [r.values[-2] for r in REPO_ROWS]
     shown = {tuple(t.split()[-3:-1]) for cell in cells for t in ticks(cell)}
+    shown |= {("parked-blocked", ticks(r.values[-1])[0]) for r in WAIT_ROWS}
     assert shown == set(classes.PRINTED)
