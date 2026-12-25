@@ -943,6 +943,8 @@ Log each instance here, so the next author sees a register rather than a precede
 **by CLASS** — the precedent is the class, the ids are the provenance (collapsed 2026-09-05, the
 S5 heat pass; the per-instance prose is in git and in the cited PRs):
 
+- **Comment-only** — the diff emits no action stream because no executed line changes. **homelab#5492 /
+  PR#5500** (the two `retroKeySecret` comments in `retro-argo.yaml`).
 - **Class A — a DECLARATION to the scheduler/kubelet/controller.** No clause reads the field, no
   branch turns on it, and the diff emits no action stream. Evidence rather than assertion: the
   full suite stays green with every `expected/actions.txt` untouched. Instances: **homelab#103**
