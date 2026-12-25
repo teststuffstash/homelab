@@ -240,12 +240,10 @@ elif [[ "$*" == *'goal_descendant_info{stack="platform",goal="776"}'* ]]; then
   echo '{"status":"success","data":{"resultType":"vector","result":[]}}'   # a goal with no member series
 elif [[ "$*" == *'goal_descendant_info{stack="platform",goal="777"}'* ]]; then   # one number, a goal in two repositories
   echo '{"status":"success","data":{"resultType":"vector","result":[{"metric":{"project":"homelab","issue":"777","depth":"0"},"value":[1787054400,"1"]},{"metric":{"project":"agent-runtime","issue":"777","depth":"0"},"value":[1787054400,"1"]}]}}'
-elif [[ "$*" == *'goal_descendant_info{stack="platform",goal="778"}'* ]]; then   # members in two repositories, one of them numbered as the goal is
-  echo '{"status":"success","data":{"resultType":"vector","result":[{"metric":{"project":"agent-runtime","issue":"778","depth":"1"},"value":[1787054400,"1"]},{"metric":{"project":"agent-runtime","issue":"833","depth":"1"},"value":[1787054400,"1"]},{"metric":{"project":"homelab","issue":"778","depth":"0"},"value":[1787054400,"1"]},{"metric":{"project":"homelab","issue":"833","depth":"1"},"value":[1787054400,"1"]}]}}'
-elif [ -n "${STUB_SCOPED_ROWS:-}" ] && [[ "$*" == *'agent_item_class{repo=~"'*'",item=~"issue-('*')"}'* ]]; then
+elif [ -n "${STUB_SCOPED_ROWS:-}" ] && [[ "$*" == *'agent_item_class{repo="homelab",item=~"issue-('*')"}'* ]]; then
   cat "$STUB_SCOPED_ROWS"
-elif [[ "$*" == *'since_timestamp_seconds{repo=~"agent-runtime|homelab",item=~"issue-(778|833)"}'* ]]; then
-  echo '{"status":"success","data":{"resultType":"vector","result":[]}}'
+elif [ -n "${STUB_CLASS_ROWS_UNSCOPED:-}" ] && [[ "$*" == *"query=agent_item_class" ]]; then
+  cat "$STUB_CLASS_ROWS_UNSCOPED"
 elif [[ "$*" == *"goal_descendant_info"* ]]; then
   # Goal descendant info: return a strict subset of the agent_item_class items
   # (items 833-839 are in scope for goal 775; 889, 840-842, issue-843, aggregate are out)
@@ -262,7 +260,7 @@ elif [[ "$*" == *"goal_descendant_info"* ]]; then
 ]}}
 JSON
 elif [[ "$*" == *"agent_item_class_since_timestamp_seconds"* ]]; then
-  if [[ "$*" == *'repo=~"homelab",item=~"issue-(775|833|834|835|836|837|838|839)"'* ]]; then
+  if [[ "$*" == *'repo="homelab",item=~"issue-(775|833|834|835|836|837|838|839)"'* ]]; then
     # Scoped timestamp series — only items in scope (833-839)
     cat <<'JSON'
 {"status":"success","data":{"resultType":"vector","result":[
@@ -293,7 +291,7 @@ JSON
 JSON
   fi
 elif [[ "$*" == *"/api/v1/query"* ]]; then
-  if [[ "$*" == *'repo=~"homelab",item=~"issue-(775|833|834|835|836|837|838|839)"'* ]]; then
+  if [[ "$*" == *'repo="homelab",item=~"issue-(775|833|834|835|836|837|838|839)"'* ]]; then
     # Scoped class series — only items in scope (833-839)
     cat <<'JSON'
 {"status":"success","data":{"resultType":"vector","result":[
@@ -488,25 +486,24 @@ done
 board "$TMP/scope-two.actions" "$TMP/scope-two.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW" --machine --scope goal:777 platform 2>/dev/null || true
 present "scope-two: one number in two repositories is refused" "is a goal in more than one repository" "$BOARD_OUT"
 absent  "scope-two: no row is printed" "who=" "$BOARD_OUT"
-# A row the crossed filter lets in and the goal does not hold.
-cat > "$TMP/cross-rows.json" <<'JSON'
+# The goal's own row: no store rules the goal itself.
+cat > "$TMP/own-rows.json" <<'JSON'
 {"status":"success","data":{"resultType":"vector","result":[
-  {"metric":{"repo":"homelab","item":"issue-833","class":"cap-held","who":"operator"},"value":[1787054400,"1"]},
-  {"metric":{"repo":"agent-runtime","item":"issue-833","class":"cap-held","who":"operator"},"value":[1787054400,"1"]}
+  {"metric":{"repo":"homelab","item":"issue-775","class":"container","who":"machine"},"value":[1787054400,"1"]},
+  {"metric":{"repo":"homelab","item":"issue-833","class":"cap-held","who":"operator"},"value":[1787054400,"1"]}
 ]}}
 JSON
-board "$TMP/scope-cross.actions" "$TMP/scope-cross.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_SCOPED_ROWS=$TMP/cross-rows.json" --machine --scope goal:775 platform 2>/dev/null || true
-present "scope-cross: the member prints" "id=homelab#issue-833" "$BOARD_OUT"
-absent  "scope-cross: the same number of another repository does not" "id=agent-runtime#issue-833" "$BOARD_OUT"
-present "scope-cross: the output says it lists issues only" "# goal scope lists issues only" "$BOARD_OUT"
-# Members in two repositories: the store is the goal's own, and the other repository's member has
-# its qualified key there. The other repository's row comes first in the answer.
-jq '.data.result |= reverse' "$TMP/cross-rows.json" > "$TMP/cross-rev.json"
-board "$TMP/scope-x.actions" "$TMP/scope-x.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_SCOPED_ROWS=$TMP/cross-rev.json" --machine --scope goal:778 platform 2>/dev/null || true
-line "scope-x: the goal's own member has its ruling" \
-  'who=operator class=cap-held id=homelab#issue-833 since=unknown note="held by PR budget cap" disposition=deferred' "$BOARD_OUT"
-line "scope-x: the other repository's member has its own" \
-  'who=operator class=cap-held id=agent-runtime#issue-833 since=unknown note="held by PR budget cap" disposition=adopted' "$BOARD_OUT"
-present "scope-x: the header names the goal" "board v1 scope=goal:778 " "$BOARD_OUT"
+board "$TMP/scope-own.actions" "$TMP/scope-own.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_SCOPED_ROWS=$TMP/own-rows.json" --machine --scope goal:775 platform 2>/dev/null || true
+line "scope-own: the goal's own row carries no disposition" \
+  'who=machine  class=container id=homelab#issue-775 note="goal container — its decomposition or a checkpoint is due"' "$BOARD_OUT"
+present "scope-own: its member's row does" "disposition=adopted" "$BOARD_OUT"
+present "scope-own: the header names the goal" "board v1 scope=goal:775 " "$BOARD_OUT"
+present "scope-own: the output says what it lists" "# goal scope lists the issues of homelab only" "$BOARD_OUT"
+absent  "scope-own: the stack's demand rows are not the goal's" "class=platform-request" "$BOARD_OUT"
+# The scan has pushed nothing at all: no tick is claimed for the goal either.
+board "$TMP/scope-notick.actions" "$TMP/scope-notick.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_SCOPED_ROWS=$TMP/no-rows.json STUB_CLASS_ROWS_UNSCOPED=$TMP/no-rows.json" --machine --scope goal:775 platform 2>/dev/null || true
+present "scope-notick: the stamp claims no tick" "sources=derived:tick@none" "$BOARD_OUT"
+present "scope-notick: the missing push is named" "# no agent_item_class series found" "$BOARD_OUT"
+absent  "scope-notick: the goal is not called idle" "no classified issue" "$BOARD_OUT"
 
 [ "$FAIL" -eq 0 ] || exit 1

@@ -314,22 +314,22 @@ if [ "$machine" = 1 ]; then
     if [ -n "$scope_label" ] && [[ "$scope" == goal:* ]]; then
       # Resolve goal descendants from the exporter's series
       gid="${scope#goal:}"
-      # The exporter labels a member `project` and `issue`; the scan's item label is `issue-<n>`.
+      # The exporter walks one repository's tree at a time: `project` on every member is the goal's
+      # own repository, and a member in another repository has no series.
       gmembers="$(prom_query "goal_descendant_info{stack=\"${stack}\",goal=\"${gid}\"}")"
       none="board v1 scope=${scope} ts=${DERIVED_TS} sources=derived:tick@none"
       if [ -z "$gmembers" ]; then
         echo "$none"; echo "# goal_descendant_info query FAILED — nothing is known about ${scope}"; exit 0
       fi
-      if [ "$(printf '%s' "$gmembers" | jq --arg g "$gid" '[.[].metric | select(.issue == $g and .depth == "0") | .project] | unique | length')" -gt 1 ]; then
-        echo "$none"; echo "# ${scope} is a goal in more than one repository of stack ${stack} — the series cannot tell their members apart"; exit 0
-      fi
-      goal_repo="$(printf '%s' "$gmembers" | jq -r --arg g "$gid" 'first(.[].metric | select(.issue == $g and .depth == "0") | .project) // ""')"
-      members="$(printf '%s' "$gmembers" | jq -c '[.[].metric | select(.issue and .project) | "\(.project)/issue-\(.issue)"] | unique')"
-      if [ "$members" = "[]" ]; then   # never the unscoped board under a goal's name
-        echo "$none"; echo "# no goal_descendant_info series for ${scope} on stack ${stack} — not an open goal the exporter knows"; exit 0
-      fi
-      scope_filter="$(printf '%s' "$gmembers" | jq -r 'map(.metric | select(.issue and .project))
-        | "repo=~\"\(map(.project) | unique | join("|"))\",item=~\"issue-(\(map(.issue) | unique | join("|")))\""')"
+      goal_repo="$(printf '%s' "$gmembers" | jq -r '[.[].metric.project | select(.)] | unique | join(" ")')"
+      case "$goal_repo" in
+        "")    # never the unscoped board under a goal's name
+          echo "$none"; echo "# no goal_descendant_info series for ${scope} on stack ${stack} — the exporter walks no open goal of that number"; exit 0 ;;
+        *" "*)
+          echo "$none"; echo "# ${scope} is a goal in more than one repository of stack ${stack}: ${goal_repo}"; exit 0 ;;
+      esac
+      scope_filter="$(printf '%s' "$gmembers" | jq -r --arg r "$goal_repo" '"repo=\"\($r)\",item=~\"issue-(\([.[].metric.issue | select(.)] | unique | join("|")))\""')"
+      scope_note="# goal scope lists the issues of ${goal_repo} only — pull requests, and members in other repositories, are on the stack's board"
     fi
   fi
 
@@ -348,15 +348,16 @@ if [ "$machine" = 1 ]; then
     if [ -z "$raw" ]; then
       echo "$none"; echo "# agent_item_class query FAILED — nothing is known about the members of ${scope}"; exit 0
     fi
-    # The filter crosses every repository with every number: keep the members only.
-    raw="$(printf '%s' "$raw" | jq -c --argjson m "$members" 'map(select("\(.metric.repo)/\(.metric.item)" as $k | $m | index($k)))')"
+    if [ "$raw" = "[]" ] && [[ "$(prom_query agent_item_class)" != "[{"* ]]; then
+      echo "$none"; echo "# no agent_item_class series found — the scan has not pushed a tick yet, or Prometheus is unreachable"; exit 0
+    fi
   fi
 
   if [ -z "$raw" ] || [ "$raw" = "[]" ]; then
     if [ -n "$scope_filter" ]; then
       echo "board v1 scope=${scope} ts=${DERIVED_TS} sources=derived:tick@${DERIVED_TS}"
       echo "# no classified issue among the members of ${scope}"
-      echo "# goal scope lists issues only — a member's pull requests are on the stack's board"
+      echo "$scope_note"
       exit 0
     fi
     # No data from Prometheus — emit empty machine board
@@ -398,18 +399,13 @@ if [ "$machine" = 1 ]; then
   # the container already ruled.
   disp_json=""
   if [ -n "$scope_label" ] && [[ "$scope" == goal:* ]] && command -v python3 >/dev/null 2>&1; then
-    # The store is the goal's own issue, so its repository is the goal's (the depth-0 row), never
-    # a member's: a goal can have members in other repositories.
-    disp_repo="$goal_repo"
-    if [ -n "$disp_repo" ]; then
-      disp_json="$(python3 "$HERE/epic_dispositions.py" read "$ORG/$disp_repo" "${scope#goal:}" 2>/dev/null || true)"
-    fi
+    disp_json="$(python3 "$HERE/epic_dispositions.py" read "$ORG/$goal_repo" "${scope#goal:}" 2>/dev/null || true)"
   fi
-  disp_token() {   # disp_token <item> <repo> → " disposition=<state>" or "" (no store / not goal scope)
+  disp_token() {   # disp_token <item> → " disposition=<state>" or "" (no store / not goal scope)
     [ -n "$disp_json" ] || return 0
     local n="${1#issue-}"
     case "$n" in ''|*[!0-9]*) return 0 ;; esac   # `aggregate` and `pr-<n>` are no tree members
-    [ "$2" = "$goal_repo" ] || n="$2#$n"   # the store's key for a member of another repository
+    [ "$n" != "$gid" ] || return 0   # the goal's own row: the store rules its members, never itself
     printf ' disposition=%s' \
       "$(printf '%s' "$disp_json" | jq -r --arg k "$n" '.[$k].disposition // "undispositioned"' 2>/dev/null || echo undispositioned)"
   }
@@ -420,14 +416,14 @@ if [ "$machine" = 1 ]; then
   printf 'board v1 scope=%s ts=%s sources=labels:live pods:live derived:tick@%s\n' \
     "$hdr_scope" "$hdr" "$DERIVED_TS"
 
-  if [ -n "$scope_filter" ]; then echo "# goal scope lists issues only — a member's pull requests are on the stack's board"; fi
+  if [ -n "$scope_filter" ]; then echo "$scope_note"; fi
 
   # Build per-item rows from the parsed data
   had_rows=0
   while IFS=$'\t' read -r who class repo item elapsed; do
     [ -n "$item" ] || continue
     id="${repo}#${item}"
-    dtok="$(disp_token "$item" "$repo")"
+    dtok="$(disp_token "$item")"
     # `who` is the series' own for EVERY class: the scan decides whose move an item is, the board
     # never says it a second time. Only the note is the board's, one per class and `who`; a pair
     # with none prints without a note.
@@ -471,7 +467,7 @@ if [ "$machine" = 1 ]; then
   [ "$had_rows" = 0 ] && echo "# no classified items from current tick"
 
   # Emit platform-request rows (ADR-119)
-  if [ -n "$demand_rows" ]; then
+  if [ -n "$demand_rows" ] && [ -z "$scope_filter" ]; then   # the stack's demand, no goal's
     printf '%s\n' "$demand_rows"
   fi
 

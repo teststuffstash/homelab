@@ -827,9 +827,10 @@ who=operator class=backlog-aggregate id=homelab/aggregate note="suitable-unqueue
 - Stable sort: who, class, repo, item
 - Freshness header is line 1
 - `--scope goal:<n>` resolves tree membership from the exporter's `goal_descendant_info`
-  series — never a fresh recursive API walk. It lists the members' issue rows only: the series
-  holds no pull request, so a member's `pr-<n>` rows are on the stack's board. A query that
-  failed is named as failed, never shown as a goal with nothing waiting
+  series — never a fresh recursive API walk. It lists the issues of the goal's own
+  repository only: the series holds no pull request and no member in another repository; both are
+  on the stack's board, and the output says so. A query that failed, or a scan that has pushed
+  nothing, is named, never shown as a goal with nothing waiting
 
 **Prometheus endpoint:** in-cluster `http://kube-prometheus-stack-prometheus.monitoring.svc:9090`;
 from the jail `https://prometheus.teststuff.net` — the script must work in both (env-picked,
