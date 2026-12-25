@@ -96,7 +96,7 @@ Legend: …
 Start here: **[use-cases/uc-1-platform-fix-round.md](use-cases/uc-1-platform-fix-round.md)** (the
 spine) → [dispatch.md](dispatch.md) (what the scan calls) · [preflight.md](preflight.md) (the guards in a row) · [preflight-run.md](preflight-run.md) (the process that runs them) · [ledger.md](ledger.md) (what a goal's rides have cost) → [admission.md](admission.md) (what the
 launcher asks the gateway) → [pod.md](pod.md) (what it writes) → [pod-place.md](pod-place.md) (where it runs) → [pod-setup.md](pod-setup.md) (what it is given) → [bundle-run.md](bundle-run.md) (its bundle's calls) → [pod-manifest.md](pod-manifest.md) (the whole manifest) → [dispatch-run.md](dispatch-run.md) (the process that goes through all of it) · [launch-run.md](launch-run.md) (the launcher: that process, then the one that follows the ride) · [plan-run.md](plan-run.md) (the same steps with nothing written) → [context.md](context.md) (what
-the worker reads) → [outcome.md](outcome.md) (what it reports) · [follow-run.md](follow-run.md) (the process that stays with the ride) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) · [card-run.md](card-run.md) (who writes the card) · [card-switch.md](card-switch.md) (whose card a ride gets) ·
+the worker reads) → [outcome.md](outcome.md) (what it reports) · [follow-run.md](follow-run.md) (the process that stays with the ride) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) · [card-run.md](card-run.md) (who writes the card) · [card-switch.md](card-switch.md) (whose card a ride gets) · [launcher-switch.md](launcher-switch.md) (whose launcher a ride gets) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
 
 | Requirement | Page | What it pins |
@@ -132,6 +132,9 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [follow-run.
 | [LAUNCH-DISPATCH-RUN](dispatch-run.md#launch-dispatch-run) | dispatch run | one process takes a dispatch from the argv to a created pod, each read made once, and gives back session and ConfigMap when it ends without one |
 | [LAUNCH-DISPATCH-WHOLE](launch-run.md#launch-dispatch-whole) | launch run | one process is the launcher of a recipe ride: the dispatch run, the follow run, the round again, one exit code |
 | [LAUNCH-DISPATCH-PLAN](plan-run.md#launch-dispatch-plan) | plan run | the pod a dispatch would have got, by the dispatch run's steps and reads, with nothing written anywhere |
+| [LAUNCH-SWITCH-RIDE-SELECT](launcher-switch.md#launch-switch-ride-select) | launcher switch | whose launcher a ride gets: one flag, and only for a ride the island's can make |
+| [LAUNCH-SWITCH-RIDE-SHADOW](launcher-switch.md#launch-switch-ride-shadow) | launcher switch | the island's planned pod against the old launcher's, by fact, with nothing written |
+| [LAUNCH-SWITCH-RIDE-REPORT](launcher-switch.md#launch-switch-ride-report) | launcher switch | who launched, and what the comparison found, on the Pushgateway |
 | [LAUNCH-BUNDLE-DIRECTIVE](context.md#launch-bundle-directive) | context | the issue and its comments are required; unreadable defers |
 | [LAUNCH-BUNDLE-TRUST](context.md#launch-bundle-trust) | context | only loop identities and collaborators reach the worker; the rest is withheld and counted |
 | [LAUNCH-BUNDLE-FIX-ROUND](context.md#launch-bundle-fix-round) | context | a fix round adds the PR, its reviews and the ARBITRATE ruling |
