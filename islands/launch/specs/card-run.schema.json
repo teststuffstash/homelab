@@ -40,7 +40,8 @@
         "AGENT_MIRROR_MCR": {"type": "string"},
         "AGENT_PYPI_CACHE_URL": {"type": "string"},
         "AGENT_NPM_CACHE_URL": {"type": "string"},
-        "LAUNCH_ISLAND_REGISTRY_URL": {"description": "replaces the registry address", "type": "string", "default": "https://ghcr.io"}
+        "LAUNCH_ISLAND_REGISTRY_URL": {"description": "replaces the address of ghcr.io", "type": "string", "default": "https://ghcr.io"},
+        "LAUNCH_ISLAND_LAN_REGISTRY_URL": {"description": "replaces the address of the LAN registry", "type": "string", "default": "https://registry.teststuff.net"}
       }
     },
     "records": {

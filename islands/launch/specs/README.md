@@ -130,9 +130,9 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [follow-run.
 | [LAUNCH-SETUP-DISK](pod-setup.md#launch-setup-disk) | pod setup | the caches, image volumes, the bundle's volume and the clones |
 | [LAUNCH-MANIFEST-WHOLE](pod-manifest.md#launch-manifest-whole) | pod manifest | every part joined into one manifest; a command too long to start is refused |
 | [LAUNCH-DISPATCH-RUN](dispatch-run.md#launch-dispatch-run) | dispatch run | one process takes a dispatch from the argv to a created pod, each read made once, and gives back session and ConfigMap when it ends without one |
-| [LAUNCH-DISPATCH-WHOLE](launch-run.md#launch-dispatch-whole) | launch run | one process is the launcher of a recipe ride: the dispatch run, the follow run, the round again, one exit code |
+| [LAUNCH-DISPATCH-WHOLE](launch-run.md#launch-dispatch-whole) | launch run | one process is the launcher of a ride: the dispatch run, the follow run, the round again, one exit code |
 | [LAUNCH-DISPATCH-PLAN](plan-run.md#launch-dispatch-plan) | plan run | the pod a dispatch would have got, by the dispatch run's steps and reads, with nothing written anywhere |
-| [LAUNCH-SWITCH-RIDE-SELECT](launcher-switch.md#launch-switch-ride-select) | launcher switch | whose launcher a ride gets: one flag, and only for a ride the island's can make |
+| [LAUNCH-SWITCH-RIDE-SELECT](launcher-switch.md#launch-switch-ride-select) | launcher switch | whose launcher a ride gets: one flag, and only for a recipe launch without a wrapper's variables |
 | [LAUNCH-SWITCH-RIDE-SHADOW](launcher-switch.md#launch-switch-ride-shadow) | launcher switch | the island's planned pod against the old launcher's, by fact, with nothing written |
 | [LAUNCH-SWITCH-RIDE-REPORT](launcher-switch.md#launch-switch-ride-report) | launcher switch | who launched, and what the comparison found, on the Pushgateway |
 | [LAUNCH-BUNDLE-DIRECTIVE](context.md#launch-bundle-directive) | context | the issue and its comments are required; unreadable defers |

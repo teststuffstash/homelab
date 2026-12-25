@@ -26,6 +26,7 @@ from dispatch_run import test_dispatch_run_cases as dispatch
 from launch.gateway_admit import GatewayAdmit, Reply
 from launch.plan_run import REQUIRED
 from page import table_under
+from volume_registry import VolumeRegistry, serve
 
 PAGE = dispatch.ISLAND / "specs" / "plan-run.md"
 SCHEMA = dispatch.ISLAND / "specs" / "plan-run.schema.json"
@@ -108,6 +109,9 @@ DIFFERS = {
     "the admission file has no GW_SESSION_ID": lambda p: p.admission.pop("GW_SESSION_ID"),
     "AGENT_BASE_IMAGE=r/base:0": lambda p: p.case.env.update({"AGENT_BASE_IMAGE": "r/base:0"}),
     "GROUND_RULES_FILE names a file that is the line other rules": _other_rules,
+    "the task is issue-4191 with --work-branch fix/issue-4191-extra-specs; the issue has no parent; the open-PR list "
+    "holds #4193 alone, with that head branch, no label and the text Fixes #4191; the head's check runs are an empty "
+    "list": lambda p: dispatch._fix_round(p.case),
 }
 
 
@@ -169,6 +173,7 @@ def run(plan: Plan) -> dispatch.Result:
             "AGENT_GATEWAY_URL": url,
             "AGENT_PUSHGATEWAY_URL": url,
             "LAUNCH_ISLAND_REGISTRY_URL": url,
+            "LAUNCH_ISLAND_LAN_REGISTRY_URL": url,
             "GH_TOKEN": dispatch.GH_SECRET,
             "GITHUB_TOKEN": dispatch.GH_SECRET,
             **plan.case.env,
@@ -332,6 +337,66 @@ def test_the_planned_pod_is_the_one_the_dispatch_run_creates(row, monkeypatch) -
     assert planned.one("BUNDLE") == (",".join(sorted(maps[0]["data"])) if maps else "")
 
 
+@pytest.mark.parametrize("row", [pytest.param(r, id=r.id) for r in dispatch.COMMANDS])
+def test_the_planned_pod_of_a_command_is_the_one_the_dispatch_run_creates(row, monkeypatch) -> None:
+    """The dispatch run's table "A command of the caller's own", both runs: one launch, one admission."""
+    case = dispatch.command_case(row)
+    status, body = case.gateway
+    setup = dispatch._setup
+
+    def supplied(one: dispatch.Case, root: Path) -> None:
+        setup(one, root)
+        (root / "ground-rules.md").write_text(f"- {CHECKOUT_RULES}\n", encoding="utf-8")
+
+    monkeypatch.setattr(dispatch, "_setup", supplied)
+    case.env["AGENT_BASE_IMAGE"] = "r/base:1"
+    created = dispatch.run(case)
+    monkeypatch.setattr(dispatch, "_setup", setup)
+    assert created.one("OUTCOME") == "created", (created.records, created.stderr)
+    (sent,) = created.sent("create pod")
+    admission = GatewayAdmit(lambda _request: Reply(status, body), lambda: "t").admit(
+        ["--stack", "platform", "--role", "worker", "--task", "t", "--round", "1",
+         "--bind", created.one("BIND"), "--harnesses", body["harness"]])
+    assert admission.rc == 0, admission.stderr
+
+    for key in WRITES:
+        case.standins.pop(key)
+    del case.env["AGENT_BASE_IMAGE"]
+    planned = run(Plan(case, {**admission.outputs, "BIND": created.one("BIND")[:-6] + "000000"}))
+    assert planned.one("OUTCOME") == "planned", (planned.records, planned.stderr)
+
+    def compared(manifest: str | dict) -> dict:
+        pod = _without_epoch(manifest)
+        pod["metadata"].pop("name")
+        if "--task" not in case.argv:
+            for container in pod["spec"]["containers"]:
+                container["env"] = [e for e in container["env"] if e["name"] != "AGENT_TASK"]
+        return pod
+
+    assert compared(planned.one("MANIFEST")) == compared(sent)
+    assert planned.one("BUNDLE") == ""
+
+
 def test_the_names_that_must_be_there_are_the_schema_s() -> None:
     records = json.loads(SCHEMA.read_text(encoding="utf-8"))["properties"]["arguments"]["properties"]["admission"]
     assert records["x-admission"] == [*REQUIRED, "GW_CONTEXT_TOKENS"]
+
+
+def test_a_claim_with_an_image_volume_is_planned_with_its_volume() -> None:
+    """A case of no row of this page: the plan run asks the registry as the dispatch run does."""
+    case = dispatch.Case()
+    case.standins["kubectl claims"] = dispatch.claims({"imageVolumes": [dispatch.ENTRY]})
+    for key in WRITES:
+        case.standins.pop(key)
+    registry = VolumeRegistry()
+    server = serve(registry)
+    case.env["LAUNCH_ISLAND_LAN_REGISTRY_URL"] = registry.url
+    try:
+        result = run(Plan(case, _admission_of("gw-dispatch-bound")))
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert result.one("OUTCOME") == "planned", (result.records, result.stderr)
+    assert registry.requests == [dispatch.MANIFEST_CALL]
+    volumes = json.loads(result.one("MANIFEST"))["spec"]["volumes"]
+    assert [v["image"]["reference"] for v in volumes if v["name"] == "iv-corpus"] == [dispatch.ENTRY["reference"]]

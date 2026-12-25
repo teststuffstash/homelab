@@ -17,7 +17,7 @@ schema: plan-run.schema.json
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-DISPATCH-PLAN](#launch-dispatch-plan) | the plan | 🚧 WIP → #5021 (its rows are cases in `islands/launch/tests/plan_run/`, passing locally against `islands/launch/src/launch/plan_run.py`, with a stand-in `gh` and `kubectl`; nothing published; no live launcher starts the run) |
+| [LAUNCH-DISPATCH-PLAN](#launch-dispatch-plan) | the plan | 🚧 WIP → #5021 (its rows are cases in `islands/launch/tests/plan_run/`, passing locally against `islands/launch/src/launch/plan_run.py`, with a stand-in `gh` and `kubectl`; nothing published; the launcher's shadow starts it, [LAUNCH-SWITCH-RIDE-SHADOW](launcher-switch.md#launch-switch-ride-shadow)) |
 
 ### LAUNCH-DISPATCH-PLAN
 

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from gh_worlds import world_answers  # noqa: F401 — the cases import it from here
 from page import table_under
+from volume_registry import VolumeRegistry, serve
 
 ISLAND = Path(__file__).resolve().parent.parent.parent
 REPO = ISLAND.parent.parent
@@ -111,6 +112,7 @@ class Result:
     unanswered: list[str]
     asked: list[list[str]]
     registry_seen: list[str]
+    lan_seen: list[str]
     streams: str
     returncode: int
 
@@ -138,8 +140,11 @@ def read_records(raw: bytes) -> list[tuple[str, str]]:
 
 
 def run_card(argv: list[str], answers: dict[str, dict], claims: dict | None, *, env_extra: dict[str, str] | None = None,
-             parser: str = str(PARSER), footprint: str = str(FOOTPRINT), rules: bool = True) -> Result:
+             parser: str = str(PARSER), footprint: str = str(FOOTPRINT), rules: bool = True,
+             lan_manifest: int = 404) -> Result:
     reg, server = registry()
+    lan = VolumeRegistry(manifest=lan_manifest)
+    lan_server = serve(lan)
     with tempfile.TemporaryDirectory() as tmp:
         tmpdir = Path(tmp)
         bindir = tmpdir / "bin"
@@ -157,6 +162,7 @@ def run_card(argv: list[str], answers: dict[str, dict], claims: dict | None, *, 
             "GH_STANDIN_LOG": str(tmpdir / "gh.log"),
             "GH_STANDIN_ANSWERS": str(tmpdir / "answers.json"),
             "LAUNCH_ISLAND_REGISTRY_URL": reg.url,
+            "LAUNCH_ISLAND_LAN_REGISTRY_URL": lan.url,
             "AGENT_BASE_IMAGE": "registry.teststuff.net/agent-base:1",
             "GH_TOKEN": SECRET,
             "GITHUB_TOKEN": SECRET,
@@ -175,13 +181,14 @@ def run_card(argv: list[str], answers: dict[str, dict], claims: dict | None, *, 
                                   stdin=subprocess.DEVNULL, cwd=tmp)
         finally:
             server.shutdown()
+            lan_server.shutdown()
         out = tmpdir / "out"
         records = read_records(out.read_bytes()) if out.exists() else []
         log = tmpdir / "gh.log"
         entries = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
     unanswered = [e[1] for e in entries if e and e[0] == "UNANSWERED"]
     asked = [e for e in entries if not (e and e[0] == "UNANSWERED")]
-    return Result(records, [e[2] for e in asked if len(e) == 3], unanswered, asked, reg.seen,
+    return Result(records, [e[2] for e in asked if len(e) == 3], unanswered, asked, reg.seen, lan.requests,
                   done.stdout + done.stderr, done.returncode)
 
 

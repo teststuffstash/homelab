@@ -1,0 +1,2 @@
+CALL island-launcher homelab --task issue-42 --recipe .agents/fix.yaml
+RC 0
