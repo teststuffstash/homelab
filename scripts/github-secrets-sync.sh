@@ -94,7 +94,8 @@ forgejo:idp/idp-standards        | registry | registry-push-token-idp-standards 
 #   token (an authenticated ping as the repo's own user; else `releaser`), so a sync of these rows
 #   is safe at any time. teststuffstash/oracle-fleet has moved the same way: release-corpus.sh and
 #   registry-prune.sh derive the user (oracle-fleet scripts/lib/registry-push-user.sh).
-#   teststuffstash/idp-system and forgejo:idp/idp-standards never held `releaser`: each publish step
+#   teststuffstash/idp-system, forgejo:idp/idp-standards and (its row comes with its first push)
+#   teststuffstash/tara-reference never held `releaser`: each publish step
 #   logs in as the repo's own user, with no fallback. The user NAME is not a secret and this table has
 #   no literal column.
 

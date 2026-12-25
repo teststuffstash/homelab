@@ -780,7 +780,7 @@ first (it exits the tick before the helm gate is read).
 3. The apply — the loop's own `tofu apply <plan>`.
 4. **Longhorn engines.** `concurrent-automatic-engine-upgrade-per-node-limit` is 0, so a chart upgrade
    moves no volume. The box moves them one at a time to the manager's `--engine-image`, least valuable
-   disk class first (`engine_order`: fast → none → bulk → slow-bulk → std; an unnamed class last),
+   disk class first (`engine_order`: scratch → none → bulk → slow-bulk → std; an unnamed class last),
    each waited to the new image and back to its old robustness; the first that does not come back stops it.
    **The wait is bounded at 60 min per volume** (`HELM_ENGINE_TIMEOUT`, ≈2× the first breakage record
    below): one patch, then reads only — Longhorn's own retry converging inside the bound is a pass,
