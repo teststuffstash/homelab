@@ -76,6 +76,7 @@ spec:
     - circles                # added 2026-08-03: circles stack (homelab-reviewer App covers it — verified on exporter /apps)
     - circles-iac            # ditto (install extended 2026-08-03 — the -iac issue lane needs coordinator labels)
     - idp-system
+    - tara-reference
     - idp-iac
     - homelab                # ditto — homelab PRs were invisible to the reflex while it derived its scan set from the claims
 ---

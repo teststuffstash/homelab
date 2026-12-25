@@ -162,7 +162,7 @@
     "system:serviceaccount:idp-agents:agentstack-loop": {
       "stacks": ["idp"],
       "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
-      "bind_namespaces": ["idp-agents", "idp-system"]
+      "bind_namespaces": ["idp-agents", "idp-system", "tara-reference"]
     },
     "system:serviceaccount:oracle-agents:agentstack-workbench-run": {
       "stacks": ["oracle"],
