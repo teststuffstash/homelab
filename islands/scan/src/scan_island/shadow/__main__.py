@@ -116,6 +116,7 @@ class Shadow:
     def pass_run(self, branch: str, nth: int) -> str:
         env = self.env("new")
         env["PYTHONPATH"] = str(SRC)
+        env["LOOP_NS"] = f"{self.stack}-agents"
         facts = self.run([sys.executable, "-m", "scan_island.scan.facts", self.repo], env)
         if facts.returncode:
             raise Unreadable("new", facts.returncode, first_line(facts.stderr))
