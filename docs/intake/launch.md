@@ -56,7 +56,7 @@ Body shape: spec
   gives every ride the island can make to the launch run, from the pre-flight to the ride's end; under the fallback it
   compares the two pods instead ([launcher-switch.md](../../islands/launch/specs/launcher-switch.md)). Which side serves is the default at the top of each
   script (`LAUNCH_ISLAND_FALLBACK_DEFAULT`, `LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT`; `0` = the island). The card
-  (`bin/card.sh`) has no live caller. A body whose `Touches` reaches `src/` or `bin/` says what the change does to a live
+  (`bin/card.sh`) has no live caller; the island's card itself is in every recipe ride the island makes. A body whose `Touches` reaches `src/` or `bin/` says what the change does to a live
   launch, and waits while [#5021](https://github.com/teststuffstash/homelab/issues/5021) holds a comparison window.
 - **Switch-over is `seat`**, never `queue`/`goal`: making any live caller (a scan, a workflow, a
   launcher, a Sensor) read or call the new component — or retiring an old member — is a separate

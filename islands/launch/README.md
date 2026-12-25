@@ -23,7 +23,7 @@ everything a worker sees before its first tool call. Island cut: the one measure
 
 ## What this replaces — still live
 
-The old members — the running launcher. A build reads them to explain a difference, never as its source
+The old members — the launcher of every launch the island does not make, and the fallback of the rest. A build reads them to explain a difference, never as its source
 ([Built from the specs](../README.md#built-from-the-specs-never-copied); their replay families are the comparison); this directory edits none of them. "Runtime-read" marks the
 files the new component will read in place, never copy. `scripts/old-launcher-lint.sh` reads its
 member list from this table ([ADR-178](../../docs/adr.md)): a row that leaves ends the check for its files.
@@ -102,11 +102,11 @@ else here is read by nothing live.
 
 **The launcher:** [`bin/launcher.sh`](bin/launcher.sh) (whose launcher a ride gets, the comparison of the two pods, the report — [specs/launcher-switch.md](specs/launcher-switch.md)). `agents/agent-session.sh` sources it and hands it every ride it can take; the old launcher makes the others, and is the fallback, one line away (#5021).
 
-**The card:** [`bin/card.sh`](bin/card.sh) (whose environment card a ride gets, the shadow comparison, the report — [specs/card-switch.md](specs/card-switch.md)) and the card run `python3 -m launch.card_run` ([specs/card-run.md](specs/card-run.md)) exist. Nothing live sources them: the old launcher's `render_env_card` card stands until the seat's hook in `agents/agent-session.sh` and the flip of `LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT` ([#5117](https://github.com/teststuffstash/homelab/issues/5117)).
+**The card:** [`bin/card.sh`](bin/card.sh) (whose environment card a ride gets, the shadow comparison, the report — [specs/card-switch.md](specs/card-switch.md)) and the card run `python3 -m launch.card_run` ([specs/card-run.md](specs/card-run.md)) exist. A recipe ride the island's launcher takes gets the island's card, written by the card run's module inside the dispatch run; it goes back to the old card with the ride (`LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`). `bin/card.sh` and its flag `LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT` are for the rides the old launcher makes, and nothing live sources them: those rides keep the old launcher's `render_env_card` card ([#5117](https://github.com/teststuffstash/homelab/issues/5117)).
 The old launcher runs from the coordinator pod's fresh `master` checkout (`gateway-admit.sh` is
 sourced from the same checkout), so a bad change to it is also a **revert PR** (no image pin);
-recipes in stack repos revert in their own repo. **At switch-over** (a later, separate change —
-`seat`): the new launcher inherits that class unless its build adds an image.
+recipes in stack repos revert in their own repo. The island's launcher runs from the same checkout and is
+of the same class.
 
 ## Open
 
