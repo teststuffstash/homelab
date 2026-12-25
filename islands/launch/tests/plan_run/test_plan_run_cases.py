@@ -194,16 +194,25 @@ def run(plan: Plan) -> dispatch.Result:
     return result
 
 
-def _only_reads(result: dispatch.Result) -> None:
-    dispatch._holds_for_every_run(result)  # every call has an answer, each path once, no token anywhere
+def _writes(result: dispatch.Result) -> list[str]:
+    """The calls of the run that are not a read: a read is a `gh` GET by path, a `kubectl get` or the ledger read."""
+    found = []
     for entry in result.entries:
         argv = entry["argv"]
         if argv[:1] == ["gh"]:
-            assert argv[:3] == ["gh", "api", "--include"] and len(argv) == 4 and argv[3].startswith("/"), argv
+            read = argv[:3] == ["gh", "api", "--include"] and len(argv) == 4 and argv[3].startswith("/")
         elif argv[:1] == ["kubectl"]:
-            assert argv[3 if argv[1] == "-n" else 1] == "get", argv
+            read = argv[3 if argv[1] == "-n" else 1] == "get"
         else:
-            assert entry["key"] == LEDGER, entry["key"]
+            read = entry["key"] == LEDGER
+        if not read:
+            found.append(entry["key"])
+    return found
+
+
+def _only_reads(result: dispatch.Result) -> None:
+    dispatch._holds_for_every_run(result)  # every call has an answer, each path once, no token anywhere
+    assert _writes(result) == []
 
 
 def agent(result: dispatch.Result) -> dict:
@@ -234,6 +243,8 @@ def test_what_a_plan_answers(row) -> None:
             None if row["pod?"] == "—" else row["pod?"])
     with allure.step(f"then the bundle is {row['bundle?']}"):
         assert result.one("BUNDLE") == {"—": None, "empty": ""}.get(row["bundle?"], row["bundle?"])
+    with allure.step(f"then the writes are {row['writes?']}"):
+        assert _writes(result) == ([] if row["writes?"] == "none" else row["writes?"].split(","))
     with allure.step(f"then the last line is {row['last_line?']}"):
         if row["last_line?"] != "not stated":
             wanted = row["last_line?"].split(", <n> being")[0]
