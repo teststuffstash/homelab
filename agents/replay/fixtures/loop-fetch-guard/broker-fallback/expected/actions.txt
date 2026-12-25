@@ -1,27 +1,22 @@
-OUT >>> Case 1: the broker serves — its token, the old proxy never called
+OUT >>> Case 1: the broker serves — its token
 OUT GH_TOKEN_HEX=62726f6b65722d746f6b656e
 OUT INTAKE=broker-token
 OUT REACHED
 OUT EXIT: 0
 OUT calls: CALL broker CALL broker 
-OUT >>> Case 2: the broker answers non-2xx (22) — the old proxy's token, one fallback line
-OUT loop-git-token: git broker failed (curl exit 22) — old proxy served
-OUT loop-git-token: git broker failed (curl exit 22) — old proxy served
-OUT GH_TOKEN_HEX=6f6c642d70726f78792d746f6b656e
-OUT INTAKE=old-proxy-token
-OUT REACHED
-OUT EXIT: 0
-OUT calls: CALL broker CALL old-proxy CALL broker CALL old-proxy 
-OUT >>> Case 3: the broker does not answer (7) — the old proxy's token
-OUT loop-git-token: git broker failed (curl exit 7) — old proxy served
-OUT loop-git-token: git broker failed (curl exit 7) — old proxy served
-OUT GH_TOKEN_HEX=6f6c642d70726f78792d746f6b656e
-OUT INTAKE=old-proxy-token
-OUT REACHED
-OUT EXIT: 0
-OUT calls: CALL broker CALL old-proxy CALL broker CALL old-proxy 
-OUT >>> Case 4: both fail — the guard fires, no token
+OUT >>> Case 2: the broker answers non-2xx (22) — the guard fires, no token
 OUT FATAL: loop-git token fetch refused/failed — not running blind
 OUT EXIT: 1
-OUT calls: CALL broker CALL old-proxy 
+OUT calls: CALL broker 
+OUT >>> Case 3: the broker does not answer (7) — the guard fires, no token
+OUT FATAL: loop-git token fetch refused/failed — not running blind
+OUT EXIT: 1
+OUT calls: CALL broker 
+OUT >>> Case 4: only the intake fetch fails — a warning, an empty intake token
+OUT WARN: intake token fetch failed — homelab issue mutations degrade to create-only (homelab#1095)
+OUT GH_TOKEN_HEX=62726f6b65722d746f6b656e
+OUT INTAKE=
+OUT REACHED
+OUT EXIT: 0
+OUT calls: CALL broker CALL broker 
 RC 0

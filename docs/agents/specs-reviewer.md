@@ -131,6 +131,30 @@ posted through the REST reviews endpoint with `commit_id` = the reviewed head (`
 `APPROVE`, `CHANGES_REQUESTED` → `REQUEST_CHANGES`); an unparsable result is no terminal. The
 mechanical approval takes the same path.
 
+**The pack is reduced.** A change to a page's index or preamble marks every rule on the page as
+touched, so after `evidence-pack` the tick runs
+[`agents/specs-pack/reduce.py`](../../agents/specs-pack/reduce.py) over the pack (live and shadow
+alike; homelab#5329). Terms: the **review surface** is `spec-sections.md`, `digest.md` and the
+`<RULE>.md` files; an **index row** is a table row above the page's first rule heading whose first
+cell names the rule.
+
+- A touched rule is **listed** — named with its reason, its text not printed — only when all of
+  these hold: its section is the same at the head and at the merge base (where the spec diff
+  starts); its index row is on no added or removed line; its sources are only `page-preamble`
+  and/or `glossary`; the digest has no finding for it but `NO_EVIDENCE` / `ROW_UNPROVEN`; and the
+  prior review has no finding id `#<RULE>`. Every other rule is printed whole.
+- A listed rule has one line in `spec-sections.md` and one in `spec-sections-masked.md` (page under
+  `tree/`, size, sources, the two finding counts, the index row's `🚧 WIP` / `⚑ gap` mark), and no
+  digest block, per-rule file or `pass1-prior.tsv` key. `row-keys.tsv`, `touched-rules.*`, `tree/`
+  and `evidence/` are unchanged.
+- In the spec diff, a changed `worlds/**/*.json` file (not `*.schema.json`) is one line: path,
+  added / changed / deleted, size, line counts. Every other file keeps its full diff.
+- `manifest.json` → `listed` names every listed rule and world. What the reviewer owes them is the
+  lens's §Listed parts.
+- **Fallback:** the reducer works on a copy. Any failure — including a section it reads
+  differently from the producer — leaves the full pack, with a `WARN pack reduction FAILED` line in
+  the tick's log. Each tick logs the review surface's size before and after.
+
 **The staged read (rows-brief check 10 in two passes).** When the pinned wheel's `evidence-pack`
 offers `--mask-descriptions`, the tick passes it, so the pin bump turns the staged read on
 (`SPECS_STAGED_READ=0` turns it off). The pack's `manifest.json` → `masked.files` then lists the
@@ -156,8 +180,8 @@ place of the section. The tick posts NO review on it: one `PARTIAL READ:` commen
 content commit holds the PR (`classify` → `partial-held`) until a push moves it, and the tick
 counts `kind=partial` (the `SpecsReviewPartialRead` belt fires on any occurrence). It is not an
 error (the model did its job, no gateway strike) and not a round (a worker cannot fix the
-reviewer's read): the lever is the pack's size — a smaller PR, a narrower touched-rule scope (a
-page-preamble rewrite marks every rule on the page), or the read-map unit — the stack's or the
+reviewer's read): the lever is the pack's size — a smaller PR, fewer changed rules (unchanged
+ones are already listed, above), or the read-map unit — the stack's or the
 operator's call. Reviewing any size by splitting the pack is a noted requirement with one trial
 (FU-334, [`../spikes/specs-review-split.md`](../spikes/specs-review-split.md)). Pass 1 of the staged read honours `pass1-prior.tsv` when the pack carries it
 (snippets ≥ 0.6.8: the prior rounds' pass-2 rulings as keys, so a survivor is re-listed, never

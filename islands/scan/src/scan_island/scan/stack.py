@@ -11,14 +11,12 @@ when every repository was classified, one push of all the class rows (`python -m
 then, for each repository of the claim in order, the two fleet stages
 (`python -m scan_island.scan.fleet.strike <owner/repo>`, then `...unlatch <owner/repo>`; a stage that exits other than 0 is one warning and stops
 nothing); then the pod stage (`python -m scan_island.scan.pods <LOOP_NS> <name> …`), once, with every repository of the claim in its order (one
-warning when it exits other than 0); then the old script in report mode, once, on a full run with `AGENT_PUSHGATEWAY_URL` set and empty (the
-run is the board's one writer). A stack whose claim does not enable the coordinator runs the collapse and the reconcile leg only, the leg with the
-run's own environment. The run exits with the first code other than 0 it met: a stopped repository's, a launch's, a classification's, a fleet
-stage's, the pod stage's, else the reconcile leg's.
+warning when it exits other than 0). No process of the old script is started: a full run ends with the pod stage. A stack whose claim does not
+enable the coordinator runs the collapse only and the run exits 0. A full run exits with the first code other than 0 it met: a stopped
+repository's, a launch's, a classification's, a fleet stage's, else the pod stage's.
 
-The processes it starts are named by `SCAN_ISLAND_OLD_SCAN` (default `bash <checkout>/agents/coordinator-scan.sh`),
-`SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`) and `SCAN_ISLAND_SIGNALS` (default `python -m scan_island.signals`),
-each split as a shell word list; the stack's claim is read with
+Two of the processes it starts are named by the environment: `SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`)
+and `SCAN_ISLAND_SIGNALS` (default `python -m scan_island.signals`), each split as a shell word list; the stack's claim is read with
 `$KUBECTL` (default `kubectl`) and the mirror is `SCAN_ISLAND_STACKS_FILE` (default `agents/stacks.json`).
 """
 
@@ -96,7 +94,6 @@ class Run:
     def __init__(self, stack: Stack, loop_ns: str) -> None:
         self.stack, self.loop_ns = stack, loop_ns
         self.start = int(time.time())
-        self.old = words("SCAN_ISLAND_OLD_SCAN", ["bash", str(ROOT / "agents" / "coordinator-scan.sh")])
         self.ride_ended = words("SCAN_ISLAND_RIDE_ENDED", ["bash", str(ROOT / "agents" / "ride-ended.sh")])
         self.signals = words("SCAN_ISLAND_SIGNALS", py("scan_island.signals"))
 
@@ -181,14 +178,6 @@ class Run:
             print(line, flush=True)
         return not any(x.startswith("report fast-path-fallthrough") for x in lines), 0
 
-    def reconcile(self, push: bool = True) -> int:
-        """The old script in report mode; `push=False` turns off its own pushes (a full run has pushed the board)."""
-        env = {k: v for k, v in os.environ.items() if k != "SCAN_UNIT"}
-        if not push:
-            env["AGENT_PUSHGATEWAY_URL"] = ""
-        sys.stdout.flush()
-        return subprocess.run(self.old, env=env, check=False).returncode
-
     def fleet(self) -> int:
         """The fleet stages (SCAN-CLAUSE-FLEET) of every repository of the claim, in its order; the first exit other than 0 met."""
         code = 0
@@ -238,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
     unit = os.environ.get("SCAN_UNIT", "")
     if not stack.enabled:
         run.collapse(unit)
-        return run.reconcile()
+        return 0
     if unit not in ("", "-"):
         ended, rc = run.fast(unit)
         if ended:
@@ -247,8 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     code = run.full()
     fleet = run.fleet()
     pods = run.pods()
-    leg = run.reconcile(push=False)
-    return code or fleet or pods or leg
+    return code or fleet or pods
 
 
 if __name__ == "__main__":
