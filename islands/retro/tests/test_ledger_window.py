@@ -40,6 +40,7 @@ LEDGER_ROWS = {k: json.loads(v) for k, v in {
     'free': '{"ts": "2026-09-22T08:00:00Z", "key": "homelab#2010", "terminal_label": "agent/done", "rounds": [{"model": "sonnet", "exit_status": "clean", "ci": true}]}',
     'later': '{"ts": "2026-09-22T10:00:00Z", "key": "homelab#2011", "terminal_label": "agent/done", "total_cost_usd": 0, "rounds": [{"model": "sonnet", "exit_status": "clean", "ci": true}]}',
     'full': '{"ts": "2026-09-25T14:00:00Z", "key": "homelab#2012", "stack": "platform", "project": "homelab", "issue": 2012, "terminal_label": "agent/done", "issue_state": "closed", "snapshot": false, "budget_tier": "medium", "budget_cap_usd": 5, "total_cost_usd": 0, "wall_time_s": 60, "pr_url": "https://github.com/o/r/pull/1", "reviewer_rounds": 0, "rounds": [{"model": "sonnet", "exit_status": "clean", "ci": true}]}',
+    'unpriced': '{"ts": "2026-09-22T11:00:00Z", "key": "homelab#2013", "terminal_label": "agent/done", "rounds": [{"model": "sonnet", "exit_status": "clean", "ci": true}]}',
 }.items()}
 # `n1` … `n26`: one finished task per minute, as the section's list spells them out
 LEDGER_ROWS |= {f"n{i}": {"ts": f"2026-09-26T00:{i:02d}:00Z", "key": f"homelab#{3000 + i}", "terminal_label": "agent/done",
@@ -63,6 +64,7 @@ ROWS = [
     pytest.param('—', 'empties', '1', '1', '0', '{"none": 1}', '1', '{"unknown": 1}', '{}', '{"unknown": {"tasks": 1, "non_clean": 1}}', 'homelab#2009', '[["", "", null, false]]', id='⚖ an empty label, status and class read as missing'),
     pytest.param('—', 'free, costly', '2', '2', '0', '{"agent/done": 2}', '2', '{"clean": 2}', '{}', '{"sonnet": {"tasks": 1, "non_clean": 0}, "opus": {"tasks": 1, "non_clean": 0}}', 'homelab#2003, homelab#2010', '[["opus", "clean", null, true]]', id='a row with no cost sorts after one with a cost'),
     pytest.param('—', 'later, free', '2', '2', '0', '{"agent/done": 2}', '2', '{"clean": 2}', '{}', '{"sonnet": {"tasks": 2, "non_clean": 0}}', 'homelab#2010, homelab#2011', '[["sonnet", "clean", null, true]]', id='⚖ a tie puts the earlier row first, a missing cost being 0'),
+    pytest.param('—', 'unpriced, later', '2', '2', '0', '{"agent/done": 2}', '2', '{"clean": 2}', '{}', '{"sonnet": {"tasks": 2, "non_clean": 0}}', 'homelab#2011, homelab#2013', '[["sonnet", "clean", null, true]]', id='⚖ a missing cost does not sort above a cost of 0'),
     pytest.param('—', 'n26, n25, n24, n23, n22, n21, n20, n19, n18, n17, n16, n15, n14, n13, n12, n11, n10, n9, n8, n7, n6, n5, n4, n3, n2, n1', '26', '26', '0', '{"agent/done": 26}', '26', '{"clean": 26}', '{}', '{"m": {"tasks": 26, "non_clean": 0}}', 'homelab#3001, homelab#3002, homelab#3003, homelab#3004, homelab#3005, homelab#3006, homelab#3007, homelab#3008, homelab#3009, homelab#3010, homelab#3011, homelab#3012, homelab#3013, homelab#3014, homelab#3015, homelab#3016, homelab#3017, homelab#3018, homelab#3019, homelab#3020, homelab#3021, homelab#3022, homelab#3023, homelab#3024, homelab#3025', '[["m", "clean", null, null]]', id='no more than 25 tasks are sampled, and all are counted'),
 ]
 
