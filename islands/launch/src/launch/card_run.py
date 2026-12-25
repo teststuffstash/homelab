@@ -2,7 +2,7 @@
 
 `python3 -m launch.card_run --out <file> --harness <h> --model <m> --parser <path> --footprint <path>
 [--claims <file>] -- <launcher argv…>` writes the environment card of one dispatch from the launcher's own
-argv, making its own reads: GitHub through `gh_read.py`, the registry through `card_reads.py`, the body parser
+argv, making its own reads: GitHub through `gh_read.py`, the registries through `card_reads.py`, the body parser
 and the scan's footprint predicate in place at the paths it is given. Everything a card says is the island's
 components': `argv.py` parses, `base_read.py` reads the issue's keys, `ride_card.py` derives the ride and the
 card. This module only makes the reads and writes the answer.
@@ -29,18 +29,19 @@ from launch.argv import Refusal as ArgvRefusal
 from launch.arm import base_and_no_arm
 from launch.base_read import Refusal, read_base, read_key
 from launch.card_facts import PROXY_DEFAULTS
-from launch.card_reads import REGISTRY, pin_reader, registry_manifest
+from launch.card_reads import LAN_REGISTRY, REGISTRY, pin_reader, registry_manifest, registry_served
 from launch.claim_read import Claim, read_claims, ride_claim
 from launch.directive import Deferral, _deferral, issue_call
 from launch.gh_read import ReadFailed, gh_get, json_reader
 from launch.goal_walk import Refusal as WalkRefusal
 from launch.goal_walk import parent_read
-from launch.image_volumes import image_volume_outcomes
+from launch.image_volumes import asked_once
 from launch.ride_card import Dispatch, RideCard, issue_of, ride_card
 
 OWNER = "teststuffstash"
 PROCESS_TIMEOUT = 10
 REGISTRY_ENV = "LAUNCH_ISLAND_REGISTRY_URL"
+LAN_REGISTRY_ENV = "LAUNCH_ISLAND_LAN_REGISTRY_URL"
 LAUNCHER_VARS = ("ROUNDS_MAX", "AGENT_BASE_IMAGE", "GROUND_RULES_FILE", *PROXY_DEFAULTS)
 OPTIONS = ("--out", "--harness", "--model", "--parser", "--footprint", "--claims")
 
@@ -126,15 +127,9 @@ def _dispatch(launch: Launch, claim: Claim | None, env, parser: str, gh: Get) ->
     )
 
 
-def volume_refusal(claim: Claim | None) -> str | None:
-    """The line of a claim entry for which there is no card: an image volume that would have to be asked of its
-    registry; `None` when the claim holds none."""
-    if claim is not None:
-        for name, _, _, outcome in image_volume_outcomes(claim.fixer, lambda _ref: False) or []:
-            if outcome == "not served":
-                return ("launch-card: no card — the claim's image volume " + name
-                        + " is not asked of its registry")
-    return None
+def registry_question(env) -> Callable[[str], bool]:
+    """Whether a registry serves an image-volume reference, each reference asked once."""
+    return asked_once(registry_served(env.get(REGISTRY_ENV) or REGISTRY, env.get(LAN_REGISTRY_ENV) or LAN_REGISTRY))
 
 
 @dataclass(frozen=True)
@@ -145,8 +140,9 @@ class Carded:
 
 
 def card_of(launch: Launch, claim: Claim | None, harness: str, model: str, parser: str, footprint: str, env,
-            gh: Get = gh_get) -> Carded:
-    """The card of a parsed dispatch and a claim already read; `gh` sends its GitHub reads."""
+            gh: Get = gh_get, image_served: Callable[[str], bool] | None = None) -> Carded:
+    """The card of a parsed dispatch and a claim already read; `gh` sends its GitHub reads. `image_served`
+    is the registry question of a caller that has asked it already; else the card asks its own."""
     served: list[str] = []
     ask = registry_manifest(env.get(REGISTRY_ENV) or REGISTRY)
 
@@ -160,15 +156,12 @@ def card_of(launch: Launch, claim: Claim | None, harness: str, model: str, parse
         for path, what in ((parser, "body parser"), (footprint, "footprint predicate")):
             if not os.path.isfile(path):
                 raise NoCard("launch-card: no card — no " + what + " at " + path)
-        refused = volume_refusal(claim)
-        if refused is not None:
-            raise NoCard(refused)
         dispatch = _dispatch(launch, claim, env, parser, gh)
         get = json_reader(gh)
         base = base_and_no_arm(dispatch.ref, dispatch.declared, dispatch.recipe, dispatch.no_arm_flag)[0]
         result = ride_card(
             dispatch, {"GW_HARNESS": harness, "GW_MODEL": model},
-            _reaches(footprint), _not_asked,
+            _reaches(footprint), image_served or registry_question(env),
             parent_read(gh), _read_file, parser, get,
             pin_reader(get, dispatch.repo, base),
             manifest, run_process)
@@ -191,10 +184,6 @@ def make_card(opts: dict[str, str], argv: list[str], env) -> tuple[RideCard | No
     claim = None if items is None else ride_claim(items, launch.repo)
     carded = card_of(launch, claim, opts["--harness"], opts["--model"], opts["--parser"], opts["--footprint"], env)
     return carded.card, carded.lines
-
-
-def _not_asked(reference: str) -> bool:
-    raise AssertionError("an image volume was asked of its registry: " + reference)
 
 
 def records(lines: list[str], card: str | None) -> bytes:

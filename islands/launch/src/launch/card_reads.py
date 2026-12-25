@@ -1,4 +1,5 @@
-"""The card's two reads — LAUNCH-CARD-SPECS-PROCESS, "The two reads" (specs/context.md).
+"""The card's reads of GitHub and of the registries — LAUNCH-CARD-SPECS-PROCESS, "The two reads", and
+LAUNCH-CARD-FACTS, "How an entry's registry is asked" (specs/context.md).
 
 `pin_reader(get, repo, base)` answers the `read_pin(path) -> str` of `specs_process()`: one GitHub
 contents read, `GET /repos/<repo>/contents/<path>?ref=<base>`, whose JSON answer is `get(call)`
@@ -8,8 +9,13 @@ every other answer is a file that cannot be read, and the read raises `OSError`.
 `registry_manifest(base_url)` answers the `manifest(image) -> str | None` of `specs_process()`: an
 anonymous token, then a HEAD of the image's manifest; the digest when the answer is `200` with a
 `Docker-Content-Digest` of the form `sha256:` and 64 lowercase hex digits, else `None`. A redirect is
-not followed. Each request waits at most `TIMEOUT` seconds. Nothing here prints, ends a process or
-is called by a live launcher.
+not followed. Each request waits at most `TIMEOUT` seconds.
+
+`registry_served(ghcr_url, lan_url)` answers the `served(reference) -> bool` of
+`image_volume_outcomes()` for the two forms of reference the fence leaves: a HEAD of the manifest by its
+digest, with no token at the LAN registry and with an anonymous one at `ghcr.io`; served when that
+request answers `200`, whatever its headers. Nothing here prints, ends a process or is called by a live
+launcher.
 
 Standard library only; it parses at Python 3.11's grammar (the launcher pods' `python3`).
 """
@@ -28,6 +34,7 @@ from collections.abc import Callable
 from typing import Any
 
 REGISTRY = "https://ghcr.io"
+LAN_REGISTRY = "https://registry.teststuff.net"
 TIMEOUT = 5
 ACCEPT = ", ".join((
     "application/vnd.oci.image.index.v1+json",
@@ -62,9 +69,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def registry_manifest(base_url: str = REGISTRY, timeout: float = TIMEOUT) -> Callable[[str], str | None]:
+Send = Callable[[str, str, dict[str, str]], tuple[int, Any, "str | None"]]
+
+
+def _sender(timeout: float) -> Send:
+    """One request, no redirect followed: the status, the body and the `Docker-Content-Digest`."""
     opener = urllib.request.build_opener(_NoRedirect)
-    root = base_url.rstrip("/")
 
     def send(url: str, method: str, headers: dict[str, str]) -> tuple[int, Any, str | None]:
         wire = urllib.request.Request(url, headers=headers, method=method)
@@ -74,22 +84,64 @@ def registry_manifest(base_url: str = REGISTRY, timeout: float = TIMEOUT) -> Cal
         except urllib.error.HTTPError as err:
             return err.code, b"", err.headers.get("Docker-Content-Digest")
 
+    return send
+
+
+def _bearer(send: Send, root: str, name: str) -> str | None:
+    """The anonymous pull token of the repository `name`, or `None`."""
+    status, body, _ = send(root + "/token?scope=" + urllib.parse.quote("repository:" + name + ":pull", safe=":/"),
+                           "GET", {})
+    token = json.loads(body).get("token") if status == 200 else None
+    return token if isinstance(token, str) and token else None
+
+
+_NO_ANSWER = (OSError, http.client.HTTPException, ValueError, AttributeError)
+
+
+def registry_manifest(base_url: str = REGISTRY, timeout: float = TIMEOUT) -> Callable[[str], str | None]:
+    send = _sender(timeout)
+    root = base_url.rstrip("/")
+
     def manifest(image: str) -> str | None:
         name, _, tag = image.partition("/")[2].rpartition(":")
         if not name or not tag:
             return None
         try:
-            status, body, _ = send(root + "/token?scope=" + urllib.parse.quote("repository:" + name + ":pull", safe=":/"),
-                                   "GET", {})
-            token = json.loads(body).get("token") if status == 200 else None
-            if not isinstance(token, str) or not token:
+            token = _bearer(send, root, name)
+            if token is None:
                 return None
             status, _, digest = send(root + "/v2/" + name + "/manifests/" + tag, "HEAD",
                                      {"Authorization": "Bearer " + token, "Accept": ACCEPT})
-        except (OSError, http.client.HTTPException, ValueError, AttributeError):
+        except _NO_ANSWER:
             return None
         if status == 200 and digest is not None and _DIGEST.fullmatch(digest):
             return digest
         return None
 
     return manifest
+
+
+def registry_served(ghcr_url: str = REGISTRY, lan_url: str = LAN_REGISTRY,
+                    timeout: float = TIMEOUT) -> Callable[[str], bool]:
+    send = _sender(timeout)
+    ghcr, lan = ghcr_url.rstrip("/"), lan_url.rstrip("/")
+
+    def served(reference: str) -> bool:
+        host, _, rest = reference.partition("/")
+        name, _, digest = rest.rpartition("@")
+        if host not in ("ghcr.io", "registry.teststuff.net") or not name or not digest:
+            return False
+        headers = {"Accept": ACCEPT}
+        try:
+            if host == "ghcr.io":
+                token = _bearer(send, ghcr, name)
+                if token is None:
+                    return False
+                headers["Authorization"] = "Bearer " + token
+            root = ghcr if host == "ghcr.io" else lan
+            status, _, _ = send(root + "/v2/" + name + "/manifests/" + digest, "HEAD", headers)
+        except _NO_ANSWER:
+            return False
+        return status == 200
+
+    return served

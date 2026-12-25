@@ -1,10 +1,11 @@
-"""LAUNCH-CARD-RUN: the 26 rows of the page's three tables — one case per row, each starting the command as a
+"""LAUNCH-CARD-RUN: the 27 rows of the page's four tables — one case per row, each starting the command as a
 process. `gh` is a stand-in on PATH (the recorded worlds, or the row's own answer); the registry is a stand-in
 server on 127.0.0.1; no case reaches a live address and none sees a token in its output or on a `gh` argv.
 """
 
 from __future__ import annotations
 
+import json
 import re
 
 import allure
@@ -13,6 +14,7 @@ from card_run_support import (
     CLAIMS,
     FOOTPRINT,
     PARSER,
+    SCHEMA,
     SECRET,
     R,
     Result,
@@ -41,6 +43,7 @@ from launch.goal_card import FIRST_LINE
 WHICH = rows("Which card a run writes")
 NONE = rows("When a run gives no card")
 SAYS = rows("What gh's output says")
+VOLUMES = rows("A claim's image volumes")
 
 
 def _block(cell: str) -> str:
@@ -126,6 +129,38 @@ def test_which_card_a_run_writes(row) -> None:
         _no_writes(result)
     with allure.step(f"then the card tells: {row['card?']}"):
         _check_card(result.card, row["card?"])
+
+
+def _volume_line(key: str) -> str:
+    schema = json.loads((SCHEMA.parent / "context.schema.json").read_text(encoding="utf-8"))
+    (volumes,) = _values(schema, "image_volumes", key)
+    entry = CLAIMS["C3"]["items"][0]["spec"]["repos"][0]["fixer"]["imageVolumes"][0]
+    for name in ("name", "mountPath", "reference"):
+        volumes = volumes.replace(f"<{name}>", entry[name])
+    return volumes
+
+
+def _values(node, name: str, key: str) -> list[str]:
+    if not isinstance(node, dict):
+        return []
+    own = [node[name][key]] if isinstance(node.get(name), dict) and key in node[name] else []
+    return own + [v for child in node.values() for v in _values(child, name, key)]
+
+
+@pytest.mark.parametrize("row", [pytest.param(r, marks=rule("LAUNCH-CARD-RUN"), id=r.id) for r in VOLUMES])
+def test_a_claims_image_volumes(row) -> None:
+    allure.dynamic.title(row.id)
+    allure.dynamic.parameter("world", row["world"])
+    argv, env = argv_cell(row["argv"])
+    with allure.step(f"when the command is started with {row['argv']} and the LAN registry answers {row['manifest']}"):
+        result = run_card(argv, {}, CLAIMS[row["claims"]], env_extra=env, lan_manifest=int(row["manifest"]))
+    with allure.step(f"then the card has the {row['volume_line?']} of the entry, and gh is asked for nothing"):
+        assert result.outcome == "card", result.records
+        assert _volume_line(row["volume_line?"]) in result.card.splitlines()
+        assert result.asked == []
+        assert len(result.lan_seen) == 1 and result.registry_seen == []
+        assert row["lines?"] == "none"
+        assert result.lines == []
 
 
 def _files(cell: str) -> tuple[str, str]:

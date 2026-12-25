@@ -26,6 +26,7 @@ from dispatch_run import test_dispatch_run_cases as dispatch
 from launch.gateway_admit import GatewayAdmit, Reply
 from launch.plan_run import REQUIRED
 from page import table_under
+from volume_registry import VolumeRegistry, serve
 
 PAGE = dispatch.ISLAND / "specs" / "plan-run.md"
 SCHEMA = dispatch.ISLAND / "specs" / "plan-run.schema.json"
@@ -169,6 +170,7 @@ def run(plan: Plan) -> dispatch.Result:
             "AGENT_GATEWAY_URL": url,
             "AGENT_PUSHGATEWAY_URL": url,
             "LAUNCH_ISLAND_REGISTRY_URL": url,
+            "LAUNCH_ISLAND_LAN_REGISTRY_URL": url,
             "GH_TOKEN": dispatch.GH_SECRET,
             "GITHUB_TOKEN": dispatch.GH_SECRET,
             **plan.case.env,
@@ -335,3 +337,23 @@ def test_the_planned_pod_is_the_one_the_dispatch_run_creates(row, monkeypatch) -
 def test_the_names_that_must_be_there_are_the_schema_s() -> None:
     records = json.loads(SCHEMA.read_text(encoding="utf-8"))["properties"]["arguments"]["properties"]["admission"]
     assert records["x-admission"] == [*REQUIRED, "GW_CONTEXT_TOKENS"]
+
+
+def test_a_claim_with_an_image_volume_is_planned_with_its_volume() -> None:
+    """A case of no row of this page: the plan run asks the registry as the dispatch run does."""
+    case = dispatch.Case()
+    case.standins["kubectl claims"] = dispatch.claims({"imageVolumes": [dispatch.ENTRY]})
+    for key in WRITES:
+        case.standins.pop(key)
+    registry = VolumeRegistry()
+    server = serve(registry)
+    case.env["LAUNCH_ISLAND_LAN_REGISTRY_URL"] = registry.url
+    try:
+        result = run(Plan(case, _admission_of("gw-dispatch-bound")))
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert result.one("OUTCOME") == "planned", (result.records, result.stderr)
+    assert registry.requests == [dispatch.MANIFEST_CALL]
+    volumes = json.loads(result.one("MANIFEST"))["spec"]["volumes"]
+    assert [v["image"]["reference"] for v in volumes if v["name"] == "iv-corpus"] == [dispatch.ENTRY["reference"]]
