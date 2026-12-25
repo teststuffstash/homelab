@@ -4,6 +4,8 @@
 # Sourced by each entry point under bin/:  scan_island_run <member> [<owner/repo>] [args…]
 # The revert is the next line: set it to 1 and each pod's next clone of master runs the old scripts.
 SCAN_ISLAND_FALLBACK_DEFAULT=0
+# The stacks whose scan is the island's. Taking a name out is that stack's revert, from its next scan.
+SCAN_ISLAND_STACKS="platform circles"
 
 SCAN_ISLAND_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCAN_ISLAND_ROOT="$(cd "$SCAN_ISLAND_BIN/../../.." && pwd)"
@@ -33,8 +35,11 @@ scan_island_run() {
 
   # Selection: scan_island_impl (above), the one home of the flag's reading.
   impl="$(scan_island_impl)"
-  # The stack's run serves the platform stack only, and never a janitor call: one Sensor serves every stack (SCAN-SWITCH-SELECT).
-  if [ "$member" = scan ] && { [ "${SCAN_STACK:-}" != platform ] || [ "${SCAN_JANITOR:-}" = 1 ]; }; then impl=old; fi
+  # The stack's run serves the stacks listed above, and never a janitor call: one Sensor serves every stack (SCAN-SWITCH-SELECT).
+  if [ "$member" = scan ]; then
+    case " $SCAN_ISLAND_STACKS " in *" ${SCAN_STACK:-none} "*) ;; *) impl=old ;; esac
+    if [ "${SCAN_JANITOR:-}" = 1 ]; then impl=old; fi
+  fi
   echo "scan-island: member=$member impl=$impl" >&2
 
   if [ "$impl" = new ]; then

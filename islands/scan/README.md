@@ -80,8 +80,7 @@ notice the switch-over:
 **Consumes:** the machine block parser `agents/issue_body.py` and the REST label transport
 `agents/machine-comment.sh` (shared libraries, P3 of §The plan); the claim mirror
 `agents/stacks.json`; the gateway island's `POST /sessions` **through the launch island's**
-`agents/gateway-admit.sh` (platform stack only today — never `/route` in the redrawn contract;
-today the other stacks' coordinator still resolves via `resolve-model.sh` → `/route`, and the scan
+`agents/gateway-admit.sh` (never `/route` in the redrawn contract; the old scan
 itself still probes `subscription-latch.sh --pick-rail`: ⚑ gaps on
 [specs/dispatch.md](specs/dispatch.md)); `slo-teeth.sh` + `reviewer-optout.sh` (the review island's
 knobs); `scripts/pin-only-lint.sh` / `scripts/governance-lint.sh` declarations (read, never
