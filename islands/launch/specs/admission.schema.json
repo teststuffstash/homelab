@@ -20,6 +20,7 @@
             "round": { "type": "integer", "minimum": 0, "default": 0 },
             "attempt": { "type": "integer", "minimum": 1, "default": 1, "description": "sent only when > 1" },
             "tier": { "type": "string" },
+            "prefer": { "type": "string", "description": "which end of each rail's tier list the gateway walks from; sent as given" },
             "harness": { "type": "string" },
             "rail": { "type": "string" },
             "canary": { "type": "string", "pattern": "^[^@]+@[^@]+$", "description": "<model>@<provider> → request.canary {model, provider}" },

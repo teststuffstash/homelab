@@ -30,21 +30,24 @@ _SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _SHELL_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _BIND = re.compile(r"^([^/]+)/([^/]+)/([^/]+)$")
 _CANARY = re.compile(r"^([^@]+)@([^@]+)$")
+_LINE_BREAK = re.compile(r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
+_SHOWN = 200  # how much of a value of a reply a line or GW_DEFER_REASON holds
 
 # the in-pod pull (LAUNCH-POD-ENV-PULL): first in the pod command, exits 97 before the harness
 PULL_PRELUDE = r"""
 _gw_ans=$(printf 'Authorization: Bearer %s\n' "$(cat /var/run/secrets/agent-gateway/token)" \
-  | curl -sf --max-time 30 --retry 3 --retry-delay 2 --retry-connrefused -X POST -H @- "$AGENT_GATEWAY_PULL_URL") || {
+  | curl -fsS --max-time 30 --retry 3 --retry-delay 2 --retry-connrefused -X POST -H @- "$AGENT_GATEWAY_PULL_URL") || {
   echo "gateway(sessions): env pull FAILED at ${AGENT_GATEWAY_PULL_URL} - the harness does not start" >&2
   exit 97
 }
 for _gw_k in $(printf '%s' "$AGENT_GATEWAY_ENV_KEYS" | tr ',' ' '); do
-  _gw_v=$(printf '%s' "$_gw_ans" | jq -er --arg k "$_gw_k" '.env[$k] | strings') || {
+  _gw_v=$(printf '%s' "$_gw_ans" | jq -er --arg k "$_gw_k" '.env? | .[$k]? | strings') || {
     echo "gateway(sessions): the env pull answer lacks ${_gw_k} as a string - the harness does not start" >&2
     exit 97
   }
   export "$_gw_k=$_gw_v"
 done
+echo "gateway(sessions): env pulled (${AGENT_GATEWAY_ENV_KEYS})" >&2
 unset _gw_ans _gw_k _gw_v
 """.strip() + "; "  # ends in a separator: a caller writes its command directly after it
 
@@ -82,6 +85,8 @@ class Admission:
     outputs: dict[str, str] = field(default_factory=dict)
     stderr: list[str] = field(default_factory=list)
     released: bool = field(default=False, repr=False)
+    status: int = field(default=0, repr=False)  # of a non-200 answer to the POST
+    error_code: str = field(default="", repr=False)  # its envelope's code, read before the reply is cut
 
     @property
     def session_id(self) -> str:
@@ -94,7 +99,7 @@ class _Refused(Exception):
 
 def _parse_args(argv: list[str]) -> dict[str, Any]:
     flags = {"stack", "role", "task", "round", "attempt", "tier", "harness", "rail", "canary", "bind",
-             "env-file", "harnesses"}
+             "env-file", "prefer", "harnesses"}
     given: dict[str, str] = {}
     it = iter(argv)
     for arg in it:
@@ -105,7 +110,7 @@ def _parse_args(argv: list[str]) -> dict[str, Any]:
             given[name] = next(it)
         except StopIteration:
             raise _Refused(f"--{name} needs a value") from None
-    for name in ("tier", "harness", "rail", "canary"):
+    for name in ("tier", "prefer", "harness", "rail", "canary"):
         if name in given and not given[name]:
             del given[name]  # an empty option is not given: a launcher passes its unset knobs as empty words
     for name in ("stack", "role", "task"):
@@ -142,7 +147,7 @@ def _request_body(a: dict[str, Any]) -> dict[str, Any]:
     body: dict[str, Any] = {"stack": a["stack"], "role": a["role"], "task": a["task"], "round": a["round"]}
     if a["attempt"] > 1:
         body["attempt"] = a["attempt"]
-    for key in ("tier", "harness", "rail"):
+    for key in ("tier", "prefer", "harness", "rail"):
         if key in a:
             body[key] = a[key]
     if "canary" in a:
@@ -152,6 +157,22 @@ def _request_body(a: dict[str, Any]) -> dict[str, Any]:
         ns, sa, pod = _BIND.fullmatch(a["bind"]).groups()  # type: ignore[union-attr]
         body["bind"] = {"namespace": ns, "serviceaccount": sa, "pod": pod}
     return body
+
+
+def _shown(value: Any) -> str:
+    """A value of a reply as a line quotes it: a text as it is, anything else compact; one line, cut."""
+    text = value if isinstance(value, str) else json.dumps(value, separators=(",", ":"))
+    return _LINE_BREAK.sub(" ", text)[:_SHOWN]
+
+
+def _error_code(body: Any) -> str:
+    error = body.get("error") if isinstance(body, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) else ""
+
+
+def _named(a: dict[str, Any]) -> str:
+    return f"(task={a['task']}, round={a['round']})"
 
 
 def _pull_url(session_id: str) -> re.Pattern[str]:
@@ -200,7 +221,7 @@ def _unusable(answer: dict[str, Any], a: dict[str, Any], session_id: str) -> lis
         failed.append("rail")
     harness = answer.get("harness")
     if harness not in a["harnesses"]:
-        failed.append(f"harness '{harness}' (this launcher runs {','.join(a['harnesses'])})")
+        failed.append(f"harness '{_shown(harness)}' (this launcher runs {','.join(a['harnesses'])})")
     elif MODEL_KEY[harness] not in keys:
         failed.append(f"env_keys lacks {MODEL_KEY[harness]}")
     return failed
@@ -229,42 +250,47 @@ class GatewayAdmit:
         try:
             reply = self._transport(Request("POST", "/sessions", headers, _request_body(a), self._base))
         except TransportError:
-            return self._fail("gateway-unreachable")
+            return self._fail("gateway-unreachable", a)
         if reply.status != 200:
-            return self._fail(f"gateway-http {reply.status}: {json.dumps(reply.body, separators=(',', ':'))}")
+            quoted = _shown(reply.body)
+            adm = self._fail(f"gateway-http {reply.status}" + (f": {quoted}" if quoted else ""), a)
+            adm.status, adm.error_code = reply.status, _error_code(reply.body)
+            return adm
         answer = reply.body if isinstance(reply.body, dict) else {}
         decision = answer.get("decision")
         if decision == "defer":
-            return self._defer(answer)
+            return self._defer(answer, a)
         if decision != "dispatch":
             # never printed beyond the decision: a 200 that is neither verdict could carry a token
-            return self._fail(f"gateway-http 200, unknown decision '{decision}'")
+            return self._fail(f"gateway-http 200, unknown decision '{_shown(decision)}'", a)
         return self._dispatch(answer, a)
 
-    def _fail(self, reason: str) -> Admission:
-        shown = reason.split(": {")[0] if reason.startswith("gateway-http ") else reason  # the envelope stays out of the line
+    def _fail(self, reason: str, a: dict[str, Any], releasing: bool = False) -> Admission:
+        ending = "releasing and not dispatching." if releasing else "not dispatching."
         return Admission(3, {"GW_DEFER_REASON": reason, "GW_RETRY_AFTER": "?"},
-                         [f"→ gateway(sessions): defer — [{shown}] retry_after=?s — FAIL CLOSED, not dispatching."])
+                         [f"→ gateway(sessions): defer — [{reason}] retry_after=?s {_named(a)} — FAIL CLOSED, {ending}"])
 
-    def _defer(self, answer: dict[str, Any]) -> Admission:
-        reason = str(answer.get("reason", ""))
-        retry = str(answer["retry_after_s"]) if "retry_after_s" in answer else "?"
+    def _defer(self, answer: dict[str, Any], a: dict[str, Any]) -> Admission:
+        reason = _shown(answer.get("reason", ""))
+        retry = _shown(answer["retry_after_s"]) if "retry_after_s" in answer else "?"
         return Admission(1, {"GW_DEFER_REASON": reason, "GW_RETRY_AFTER": retry},
-                         [f"→ gateway(sessions): defer — [{reason}] retry_after={retry}s"])
+                         [f"→ gateway(sessions): defer — [{reason}] retry_after={retry}s {_named(a)}"])
+
+    def _release_unusable(self, what: str, a: dict[str, Any], session_id: str) -> Admission:
+        adm = self._fail(f"dispatch-unusable: {what}", a, releasing=True)
+        adm.outputs["GW_SESSION_ID"] = session_id
+        self.release(adm)
+        adm.outputs.pop("GW_SESSION_ID")
+        return adm
 
     def _dispatch(self, answer: dict[str, Any], a: dict[str, Any]) -> Admission:
         session = answer.get("session") if isinstance(answer.get("session"), dict) else {}
         session_id = session.get("id")
         if not (isinstance(session_id, str) and _SESSION_ID.fullmatch(session_id)):
-            return self._fail("dispatch-unusable: session id")
+            return self._fail("dispatch-unusable: session id", a)
         failed = _unusable(answer, a, session_id)
         if failed:
-            adm = self._fail("dispatch-unusable: " + ", ".join(failed))
-            adm.outputs["GW_SESSION_ID"] = session_id
-            adm.stderr[-1] = adm.stderr[-1].replace("FAIL CLOSED, not dispatching.", "FAIL CLOSED, releasing and not dispatching.")
-            self.release(adm)
-            adm.outputs.pop("GW_SESSION_ID")
-            return adm
+            return self._release_unusable(", ".join(failed), a, session_id)
         model = answer["model"]
         prefix = RAIL_PREFIX.get(answer.get("rail"), "")
         keys = list(answer["env_keys"]) if "bind" in a else list(answer["env"])
@@ -291,12 +317,10 @@ class GatewayAdmit:
                 _write_env(a["env-file"], answer["env"])
             except (OSError, ValueError):
                 _remove(a["env-file"])
-                adm = self._fail("dispatch-unusable: env-file")
-                adm.outputs["GW_SESSION_ID"] = session_id
-                self.release(adm)
-                adm.outputs.pop("GW_SESSION_ID")
-                return adm
-        return Admission(0, out, [f"→ gateway(sessions): dispatch {model} [rail={out['GW_RAIL']},harness={out['GW_HARNESS']}]"])
+                return self._release_unusable("env-file", a, session_id)
+        line = (f"→ gateway(sessions): dispatch {_shown(model)} [rail={_shown(out['GW_RAIL'])},"
+                f"harness={out['GW_HARNESS']},session={session_id}] {_named(a)}")
+        return Admission(0, out, [line])
 
     def release(self, admission: Admission) -> None:
         """One DELETE for the session, however often it is called; a failed one warns and leaves the

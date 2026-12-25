@@ -48,8 +48,8 @@ EXTRA_ARGS = {"harness-not-run": "--harnesses claude"}
 class Gateway:
     """Injected transport: answers POST /sessions from a world, records every request."""
 
-    def __init__(self, world, body=None):
-        self.world, self.body, self.requests = world, body, []
+    def __init__(self, world, body=None, status=None):
+        self.world, self.body, self.status, self.requests = world, body, status, []
 
     def __call__(self, req: Request) -> Reply:
         self.requests.append(req)
@@ -60,7 +60,8 @@ class Gateway:
         if req.method == "GET":  # the admission lists no session: a GET fails the case
             raise AssertionError(f"the admission asked for a session list: {req.path}")
         body = self.world.get("body") if self.body is None else self.body
-        return Reply(self.world.get("status"), copy.deepcopy(body))
+        status = self.world.get("status") if self.status is None else self.status
+        return Reply(status, copy.deepcopy(body))
 
     def posts(self):
         return [r for r in self.requests if r.method == "POST"]
@@ -74,9 +75,9 @@ def _request_validator() -> jsonschema.Draft202012Validator:
     return jsonschema.Draft202012Validator({**schema["post"]["input"], "$defs": schema["$defs"]})
 
 
-def _run(row: Row, tmp_path, args_cell: str, body=None):
+def _run(row: Row, tmp_path, args_cell: str, body=None, status=None):
     world = None if row["world"] == "launcher-vars" else load_world(row["world"])
-    gw = Gateway(world, body)
+    gw = Gateway(world, body, status)
     env_file = tmp_path / "env"
     words = [str(env_file) if w == "F" else w for w in shlex.split(args_cell)]
     argv = ["--stack", "platform", *words]
@@ -97,14 +98,42 @@ def _exact_body(body: dict) -> dict:
     return {**body, "model": "claude/opus", "env": {**body["env"], "ANTHROPIC_MODEL": "claude-opus-5-6"}}
 
 
+LONG = "x" * 5000
+CUT = "x" * 200
+
+# a HELPER row's id → its reply cell, what the seam answers for it (status, body), and its outputs? cell with the outputs that states
+ANSWERS = {
+    "a long reply that is not JSON is cut": (
+        "502 with a body of 5000 x, which is not JSON", (502, LONG),
+        "GW_DEFER_REASON is gateway-http 502:  and 200 x", {"GW_DEFER_REASON": f"gateway-http 502: {CUT}"}),
+    "a reply of two lines is one line": (
+        "502 with the body a, a line break, b", (502, "a\nb"),
+        "GW_DEFER_REASON=gateway-http 502: a b", {"GW_DEFER_REASON": "gateway-http 502: a b"}),
+    "a reply with no body is its status alone": (
+        "502 with no body", (502, ""),
+        "GW_DEFER_REASON=gateway-http 502", {"GW_DEFER_REASON": "gateway-http 502"}),
+    "a long reason of a defer is cut": (
+        "defer with a reason of 5000 x and retry_after_s 120",
+        (200, {"decision": "defer", "reason": LONG, "retry_after_s": 120}),
+        "GW_DEFER_REASON is 200 x, GW_RETRY_AFTER=120", {"GW_DEFER_REASON": CUT, "GW_RETRY_AFTER": "120"}),
+}
+
+
 def _helper(row: Row, tmp_path):
     body = _exact_body(copy.deepcopy(load_world(row["world"]).get("body"))) if row.id == "unbound-exact-model" else None
-    adm, result, gw, env_file = _run(row, tmp_path, row["args"], body=body)
+    status, answered = None, ANSWERS.get(row.id)
+    if answered:
+        assert (row["reply"], row["outputs?"]) == (answered[0], answered[2])
+        status, body = answered[1]
+    adm, result, gw, env_file = _run(row, tmp_path, row["args"], body=body, status=status)
     with allure.step(f"then rc {row['rc?']}"):
         assert result.rc == _expected_rc(row)
     out = result.outputs
     rid = row.id
-    if rid == "bound-dispatch":
+    if answered:
+        for name, value in answered[3].items():
+            assert out[name] == value
+    elif rid == "bound-dispatch":
         assert out["GW_WIRE_MODEL"] == "opus"
         assert out["GW_ENV_KEYS"] == "ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL"
         assert out["GW_PULL_URL"].endswith("/sessions/s-coord-1/env")
@@ -128,8 +157,8 @@ def _helper(row: Row, tmp_path):
         assert out["GW_RETRY_AFTER"] == "120"
         assert gw.deletes() == []
     elif rid == "http-503":
-        assert out["GW_DEFER_REASON"].startswith("gateway-http 503: {")
-        assert "tokenreview-transient" in out["GW_DEFER_REASON"] and out["GW_RETRY_AFTER"] == "?"
+        assert f"GW_DEFER_REASON={out['GW_DEFER_REASON']}" == row["outputs?"]
+        assert out["GW_RETRY_AFTER"] == "?"
     else:  # refused before any request: all outputs empty
         assert gw.requests == [] and out == {} and not env_file.exists()
 
@@ -172,12 +201,23 @@ def _option(row: Row, tmp_path):
     assert result.outputs.get("GW_DEFER_REASON", "") == (want if result.rc else "")
 
 
-# a LINE row's reply cell → what the case does to the world (None = the world as it is)
+# a LINE row's id → (the status, None = the world's; what the case does to the world's body)
 LINE_REPLIES = {
-    "defer-without-retry": lambda b: {"decision": "defer", "reason": "cells-exhausted"},
-    "unusable-line": lambda b: {**b, "pull_url": "http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-other/env"},
-    "unknown-decision-line": lambda b: {**b, "decision": "maybe"},
+    "defer-without-retry": (None, lambda b: {"decision": "defer", "reason": "cells-exhausted"}),
+    "unusable-line": (None, lambda b: {**b, "pull_url": "http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-other/env"}),
+    "unknown-decision-line": (None, lambda b: {**b, "decision": "maybe"}),
+    "a long reply does not flood the line": (502, lambda b: LONG),
+    "a long reason of a defer does not flood the line": (None, lambda b: {**b, "reason": LONG}),
+    "a long unknown decision does not flood the line": (None, lambda b: {**b, "decision": LONG}),
+    "a long model does not flood the line": (None, lambda b: {**b, "model": LONG}),
 }
+
+
+def _whole_line(cell: str) -> str:
+    """The line a `line?` cell gives: its pieces joined by `, then `, `200 x` being the letter x 200 times."""
+    return "".join(CUT if piece == "200 x" else piece for piece in cell.split(", then "))
+
+
 LINE_ARGS = "--role worker --task issue-42 --round 1 --bind platform-agents/agentstack-loop/p1"
 
 
@@ -188,9 +228,9 @@ def _line(row: Row, tmp_path):
         gw = Gateway(None)
     else:
         body = copy.deepcopy(world.get("body"))
-        change = LINE_REPLIES.get(row.id)
+        status, change = LINE_REPLIES.get(row.id, (None, None))
         assert (change is None) == (reply == "the world"), row.id
-        gw = Gateway(world, change(body) if change else body)
+        gw = Gateway(world, change(body) if change else body, status)
     result = GatewayAdmit(gw, lambda: "placeholder-caller-token").admit(["--stack", "platform", *shlex.split(LINE_ARGS)])
     for req in gw.posts():
         assert list(_request_validator().iter_errors(req.body)) == [], req.body
@@ -199,7 +239,7 @@ def _line(row: Row, tmp_path):
     assert result.outputs["GW_RETRY_AFTER"] == want
     lines = [ln for ln in result.stderr if ln.startswith("→ gateway(sessions): ")]
     assert len(lines) == 1, result.stderr
-    assert lines[0].startswith(row["line starts?"]), lines[0]
+    assert lines[0] == _whole_line(row["line?"])
 
 
 CASES = {r.id: (r, "LAUNCH-ADMIT-HELPER", _helper) for r in HELPER_ROWS} | {
