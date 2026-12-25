@@ -37,8 +37,8 @@ Body shape: spec
   and the new component, and every difference gets a ruling (`spec` / `old` / `new`); equality is not
   required and is not the acceptance. A build item never edits a fixture (an existing
   assertion changed is a red flag, `agents/jail-subagent-card.md`). The supplier contract is the gateway's ([`gateway/specs/endpoints/sessions.md`](../../gateway/specs/endpoints/sessions.md)) — consumed, never re-declared; `agents/ground-rules.md` and the `.agents/` recipes are read in place.
-- **Evidence first**: a requirement's mark is its Status cell in the spec index
-  ([`islands/launch/specs/README.md`](../../islands/launch/specs/README.md)), read there and counted nowhere else. The tests
+- **Evidence first**: a requirement's mark is the Status cell in its page's `## Requirement index`; the page is found through
+  the spec index ([`islands/launch/specs/README.md`](../../islands/launch/specs/README.md)). The marks are read there and counted nowhere else. The tests
   under `islands/launch/tests/` are `rule("LAUNCH-…")`-labelled and
   take their cases from the page's rows over recorded worlds, run by `scripts/ci.sh` at `pr-open` and in required `ci` (#3391); nothing is published; a component row is queue-ready only once the evidence it would turn green
   can exist. Rows are COPIED from the page into the issue (`## Spec changes`), never re-authored.
