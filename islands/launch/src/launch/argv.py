@@ -36,7 +36,8 @@ FLAGS: dict[str, tuple[str, bool]] = {
 }
 
 
-_TASK = re.compile(r"(issue-[0-9]+|pr-[0-9]+|research-[0-9]+-[a-z0-9-]+)")
+# the last form is a key its caller makes; what follows its prefix is not checked, but it is one line
+_TASK = re.compile(r"(issue-[0-9]+|pr-[0-9]+|research-[0-9]+-[a-z0-9-]+|(canary|retro|capture-codex)-.+)")
 _WHOLE = re.compile(r"[0-9]+")
 _ENUMS = {
     "harness": ("goose", "opencode", "claude", "codex"),

@@ -1,6 +1,6 @@
 """The launch run — LAUNCH-DISPATCH-WHOLE (specs/launch-run.md).
 
-`python3 -m launch.launch_run --checkout <dir> -- <launcher argv…>` is the whole launcher of a recipe ride. It
+`python3 -m launch.launch_run --checkout <dir> -- <launcher argv…>` is the whole launcher of a ride. It
 starts the dispatch run, then the follow run with what that one left, runs the round again when the follow run
 says so, and ends with the launcher's exit code. Each run is a process of its own; this module makes no call of
 `gh` or `kubectl` and sends no request. It supplies what a launcher supplies by itself (the ground rules, the

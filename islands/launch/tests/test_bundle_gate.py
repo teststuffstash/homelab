@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from gh_worlds import load_gh_world
 from launch.bundle import Bundle, assemble, read_bundle
 from launch.ci_red import CiFailure
 from launch.delivery import deliver
@@ -86,20 +87,49 @@ def test_the_reads_table_has_its_cases() -> None:
     import test_bundle_reads_cases as m
 
     rows = table_under("A ride's reads, one after the other", page=CONTEXT)
-    assert len(rows) == 5
-    assert len({r.id for r in rows}) == 5
+    assert len(rows) == 8
+    assert len({r.id for r in rows}) == 8
     other = {r.id for r in table_under("The required reads", page=CONTEXT)} | {r.id for r in ROWS}
     assert not other & {r.id for r in rows}
     params = m.test_reads_one_after_the_other.pytestmark[0].args[1]
     assert [p.id for p in params] == [r.id for r in rows] == m.CASE_IDS
     assert all(any(mk.name == "rule" for mk in p.marks) for p in params)
-    assert {r["world"] for r in rows} == {"homelab-1622-issue", "homelab-4193-fix-round"}
+    assert {r["world"] for r in rows} == {"homelab-1622-issue", "homelab-4193-fix-round", "homelab-150-red-round"}
+    assert {r["log"] for r in rows} == {"—", "3 lines", "the read fails"}
     assert {r["rc?"] for r in rows} == {"—", "0 (deferred)"}
     assert {r["varied"] for r in rows} == {
         "as recorded",
         "the issue's comments read fails",
         "the reviews read answers an empty list",
+        "the conclusion of the check run ci is replaced by success",
     }
+
+
+def test_the_ci_failure_file_of_a_red_head() -> None:
+    world = load_gh_world("homelab-150-red-round")
+    got = read_bundle(
+        "teststuffstash/homelab",
+        148,
+        "fix/issue-148-resolve-leg-open-issue-no-comment",
+        150,
+        world.answer,
+        lambda call: "line 1\nline 2\nline 3\n",
+    )
+    assert isinstance(got, Bundle)
+    assert dict(got.files)["ci-failure.md"].splitlines() == [
+        "## CI Failures (head 5c44ba08)",
+        "",
+        "| Check | Conclusion | URL |",
+        "|---|---|---|",
+        "| ci | failure | https://github.com/teststuffstash/homelab/actions/runs/31271869336/job/93139103491 |",
+        "",
+        "## Log tail (last 200 lines)",
+        "```",
+        "line 1",
+        "line 2",
+        "line 3",
+        "```",
+    ]
 
 
 def test_directive_and_comments() -> None:

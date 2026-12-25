@@ -28,11 +28,11 @@ spec:
     module: |
       resource "garage_bucket" "transcripts" {
         global_alias = "agent-transcripts"
-        # 20Gi since 2026-09-10 (ADR-089 quota-as-contract). The 5Gi of 2026-08-03 was "~11× actual"
-        # (448 MiB) and the bucket stood at 5.3 GB / 26.7k objects five weeks later — 98 %, found the
-        # hour GarageBucketQuotaNear first ran (#1577). ~1 GB/week of ride exhaust with no retention
-        # (FU-228); at rf=3 every zone holds a full copy, per-zone headroom ~71 GiB on 2026-09-10.
-        max_size     = 21474836480 # 20Gi
+        # 40Gi since 2026-12-25 (ADR-089 quota-as-contract). 20Gi stood at 91 %, growing 1–1.5 GB a day
+        # in the week's last three days, and a refused put is a lost transcript. The ruling is to keep
+        # about 30 days and grow the storage; no retention runs yet (FU-228). Every zone holds a full
+        # copy (rf=3); 82 GB were free in each on that day.
+        max_size     = 42949672960 # 40Gi
       }
 
       # Rotation = a NEW resource address (+ name suffix): provider-terraform creates the new key,

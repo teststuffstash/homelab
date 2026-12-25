@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from card_run_support import ISLAND, PAGE, SCHEMA
-from test_card_run_cases import NONE, SAYS, WHICH
+from test_card_run_cases import NONE, SAYS, VOLUMES, WHICH
 
 from conftest import rule_pages
 from launch.arm import ride_arming
@@ -23,7 +23,7 @@ ENTRY = "card_run"
 
 
 def test_every_page_row_has_a_case() -> None:
-    assert (len(WHICH), len(NONE), len(SAYS)) == (13, 7, 6)
+    assert (len(WHICH), len(VOLUMES), len(NONE), len(SAYS)) == (13, 2, 6, 6)
 
 
 def test_the_requirement_is_on_the_page_and_in_the_schema() -> None:

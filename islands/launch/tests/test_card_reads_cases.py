@@ -1,4 +1,4 @@
-"""The 9 labelled LAUNCH-CARD-SPECS-PROCESS cases of "The two reads": id = the row's description cell.
+"""The 14 labelled LAUNCH-CARD-SPECS-PROCESS cases of "The two reads": id = the row's description cell.
 
 The GitHub read is served from the recorded world `homelab-snippets-pin` by the strict reader; the
 registry is a stand-in HTTP server on 127.0.0.1 — no case reaches a live address.
@@ -42,6 +42,11 @@ def _always(_touches: str, _roots: str) -> bool:
 
 def _server(token: str, manifest: str):
     seen: list[str] = []
+    tokens, manifests = token.split(" then "), manifest.split(" then ")
+
+    def nth(answers: list[str], method: str) -> str:
+        sending = sum(request.startswith(method + " ") for request in seen)
+        return answers[min(sending, len(answers)) - 1]
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args) -> None:
@@ -60,9 +65,10 @@ def _server(token: str, manifest: str):
             seen.append("GET " + self.path)
             if urlsplit(self.path).path != "/token":
                 return self._reply(404, {})
-            if token == "a token":
+            answer = nth(tokens, "GET")
+            if answer == "a token":
                 return self._reply(200, {"Content-Type": "application/json"}, b'{"token": "' + BEARER.encode() + b'"}')
-            self._reply(401, {"Content-Type": "application/json"}, b'{"errors": []}')
+            self._reply(int(answer), {"Content-Type": "application/json"}, b'{"errors": []}')
 
         def do_HEAD(self) -> None:
             seen.append("HEAD " + self.path)
@@ -70,13 +76,17 @@ def _server(token: str, manifest: str):
             if (self.headers.get("Authorization") != "Bearer " + BEARER
                     or any(t not in [a.strip() for a in accept.split(",")] for t in ACCEPT.split(", "))):
                 return self._reply(406, {})
-            if manifest.startswith("200, sha256:"):
-                return self._reply(200, {"Docker-Content-Digest": manifest.removeprefix("200, ")})
-            if manifest == "200, no digest":
+            answer = nth(manifests, "HEAD")
+            if answer == "cut":
+                self.close_connection = True
+                return None
+            if answer.startswith("200, sha256:"):
+                return self._reply(200, {"Docker-Content-Digest": answer.removeprefix("200, ")})
+            if answer == "200, no digest":
                 return self._reply(200, {})
-            if manifest == "301":
+            if answer == "301":
                 return self._reply(301, {"Location": self.path + "/"})
-            self._reply(404, {})
+            self._reply(int(answer), {})
 
     srv = HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

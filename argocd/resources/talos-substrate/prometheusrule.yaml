@@ -302,6 +302,48 @@ spec:
               The stock
               etcdHighCommitDurations (p99 over 0.25 s) is the next step of the same slope.
 
+    # ── etcd-db-size: is a defragmentation worth it? ──────────────────────────────────────────────
+    #
+    # Replaces the stock etcdDatabaseHighFragmentationRatio (switched off in
+    # argocd/platform/values/kube-prometheus-stack.yaml), which fired on the ratio alone. Both arms
+    # must hold: under half of the file in use AND the file over half of the member's quota.
+    #
+    # Sizing (Prometheus, 2026-12-25): a compact database regrows to twice its live data in about
+    # eight days with live data flat (12-10: 157 MB allocated, 119 MB in use, ratio 0.76; 12-18:
+    # 248 MB, 118 MB, ratio about 0.5). On 12-25 each member had 300 MB allocated, 156 MB in use
+    # (ratio 0.52, 12-hour low 0.476). Quota 2147483648 B on each member; the largest file was
+    # 14.1 % of it. Half the quota is 1074 MB, 3.5 times that file: there a defragmentation gives
+    # back over 537 MB, before the stock etcdDatabaseQuotaLowSpace (kept) is reached.
+    #
+    # A member with no etcd_server_quota_backend_bytes sample gets no alert, on purpose: all three
+    # series come from one scrape of its :2381, so the quota is absent only when the whole scrape
+    # is, and that is not this alert's to report.
+    - name: etcd-db-size
+      rules:
+        - alert: EtcdDatabaseFragmentedNearQuota
+          expr: |
+            (
+              etcd_mvcc_db_total_size_in_use_in_bytes{job="kube-etcd"}
+                / etcd_mvcc_db_total_size_in_bytes{job="kube-etcd"}
+            ) < 0.5
+              and on (instance)
+            (
+              etcd_mvcc_db_total_size_in_bytes{job="kube-etcd"}
+                > 0.5 * etcd_server_quota_backend_bytes{job="kube-etcd"}
+            )
+          for: 1h
+          # triage dig: a standing condition; the remedy is an attended act, not a real-time one
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "etcd on {{ $labels.node }}: database over half its quota with only {{ $value | humanizePercentage }} of it in use"
+            description: >-
+              For an hour, this etcd member's database file has been over half of its backend quota
+              while under half of the file holds live data. Check the two sizes against the quota:
+              `etcd_mvcc_db_total_size_in_bytes{node="{{ $labels.node }}"}` and
+              `etcd_mvcc_db_total_size_in_use_in_bytes{node="{{ $labels.node }}"}` against
+              `etcd_server_quota_backend_bytes{node="{{ $labels.node }}"}`. The remedy is an
+              attended `talosctl etcd defrag`, one member at a time.
+
     # FU-268 leg 2 — a kube-system workload that git does not declare (docs/controlplane-ha.md §CP9).
     #
     # 2026-09-21 05:50Z wk-metal-02 rejoined as a control plane WITHOUT the cluster-scoped CP patch

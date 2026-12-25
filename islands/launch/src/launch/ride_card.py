@@ -195,7 +195,6 @@ def ride_card(
              else ground_rules(NOT_SET, _not_set))
     docker = docker_daemon(
         dispatch.docker_flag, dispatch.fixer, dispatch.task, dispatch.preflight, dispatch.touches, reaches)
-    outcomes = image_volume_outcomes(None if dispatch.fixer is None else dict(dispatch.fixer), served)
     base, no_arm, _ = ride_arming(
         dispatch.repo, dispatch.ref, dispatch.declared, dispatch.recipe, dispatch.no_arm_flag, 0,
         dispatch.work_branch, read if read is not None else _no_read)
@@ -203,6 +202,8 @@ def ride_card(
     enforced, profile = _egress(dispatch.fixer)
     mcp = _mcp_declared(dispatch)
     specs_state = _specs_state(dispatch, reaches, read_pin, manifest)
+    # asked last, after every GitHub read (LAUNCH-CARD-RUN, "The reads")
+    outcomes = image_volume_outcomes(None if dispatch.fixer is None else dict(dispatch.fixer), served)
     if specs_state and process_clash(outcomes or []) is not None:
         specs_state = "unmounted"  # the pod keeps the claim's volume and leaves the process out
     round_n = _round(dispatch.round)

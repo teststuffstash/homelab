@@ -2,7 +2,7 @@
 
 A stand-in records its arguments and standard input (one JSON line per call, appended to the file `STANDIN_LOG`) and prints what the
 spec file `STANDIN_SPEC` (JSON: module → {"stdout", "stderr", "rc"}) gives its module — nothing, with exit 0, when the file gives it none.
-A hold stand-in (`echo` in the spec) prints its input. The copy is made once per test process.
+A hold stand-in (`echo` in the spec) prints its input. A stand-in with `reads` (a list of `gh` argument lists) makes them and records each answer. The copy is made once per test process.
 """
 
 from __future__ import annotations
@@ -34,9 +34,14 @@ def main(module):
         spec = json.loads(open(os.environ["STANDIN_SPEC"], encoding="utf-8").read())
     mine = spec.get(module, {})
     text = sys.stdin.read()
+    record = {"module": module, "args": sys.argv[1:], "stdin": text}
+    if mine.get("reads"):  # each read through the island's transport
+        from scan_island import gh
+
+        record["answers"] = [gh.run(*read).stdout for read in mine["reads"]]
     if os.environ.get("STANDIN_LOG"):
         with open(os.environ["STANDIN_LOG"], "a", encoding="utf-8") as f:
-            f.write(json.dumps({"module": module, "args": sys.argv[1:], "stdin": text}) + "\\n")
+            f.write(json.dumps(record) + "\\n")
     sys.stdout.write(text if mine.get("echo") else mine.get("stdout", ""))
     sys.stderr.write(mine.get("stderr", ""))
     return mine.get("rc", 0)

@@ -323,7 +323,7 @@ MANUAL_ROWS = [
                  id="the derivation scores a manual row for an alias the feed lacks ⚖"),
     pytest.param("a file", "FXD = 95", "claude/fxd 80", "used none · retired anthropic/claude-fxd-1.0 · refused none",
                  id="a row the feed carries is reported retired and does not score ⚖"),
-    pytest.param("none", "FXE = 90", "claude/fxd 80", "used none · retired none · refused none", id="no file, no manual rows"),
+    pytest.param("none", "—", "claude/fxd 80", "used none · retired none · refused none", id="no file, no manual rows"),
     pytest.param("a file", "no source", "claude/fxd 80", "used none · retired none · refused naming source_url",
                  id="a malformed file is refused whole and the derivation runs without it ⚖"),
 ]
