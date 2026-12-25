@@ -1252,7 +1252,7 @@ scenario gw-fallback-503
 printf '503' > "$H/gw-http"; printf '{"error":"tokenreview-transient"}' > "$H/gw-reply.json"
 go_gw "$(alert gwf1 "$GW_PLATFORM_ALERT")"
 wantnocall "gateway 503 (fail-closed) → no triage on any other path" "claude -p"
-want "…one line names the reason" "got no session: the gateway did not admit [gateway-http 503"
+want "…one line names the reason" "got no session: the gateway deferred [gateway-http 503"
 wantcall "…marked deferred-" '"fp-gwf1":"deferred-'
 [ "$RC" -ne 0 ] && ok "…and the workflow exits non-zero → Argo's retry" || bad "gw 503 rc" "rc=$RC"
 
@@ -1262,7 +1262,7 @@ go_gw "$(alert gwn1 "$GW_PLATFORM_ALERT")"
 mv "$TMP/gw-caller-token.off" "$TMP/gw-caller-token"
 wantnocall "no caller token (refused before any request) → no /sessions request" "-X POST http://agent-gateway"
 wantnocall "…and no triage" "claude -p"
-want "…it waits, and says why" "got no session: the gateway did not admit [refused before the request]"
+want "…it waits, and says why" "got no session: the gateway deferred [refused-before-request: no gateway caller identity]"
 [ "$RC" -ne 0 ] && ok "…non-zero" || bad "gw no-token rc" "rc=$RC"
 
 scenario gw-defer

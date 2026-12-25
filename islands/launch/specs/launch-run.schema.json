@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/launch-run.schema.json",
+  "$comment": "MACHINE half of the launch run (launch-run.md is the human half): the arguments of `python3 -m launch.launch_run`, what it supplies to its two runs, and its exit code. The launcher's argv after `--` is dispatch.schema.json's `argv`, never re-declared here.",
+  "x-interface": "launch-run",
+  "x-use-cases": [
+    "UC-1"
+  ],
+  "type": "object",
+  "x-requirements": {
+    "/properties/arguments": [
+      "LAUNCH-DISPATCH-WHOLE"
+    ],
+    "/properties/supplied": [
+      "LAUNCH-DISPATCH-WHOLE"
+    ],
+    "/properties/exit": [
+      "LAUNCH-DISPATCH-WHOLE"
+    ]
+  },
+  "properties": {
+    "arguments": {
+      "description": "python3 -m launch.launch_run --checkout <dir> -- <launcher argv…>",
+      "type": "object",
+      "required": [
+        "checkout",
+        "launcher_argv"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "checkout": {
+          "type": "string",
+          "description": "the root of the platform's checkout"
+        },
+        "launcher_argv": {
+          "description": "everything after `--`: dispatch.schema.json argv",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "supplied": {
+      "description": "what the environment of the two runs has that the launch run's own need not",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "GROUND_RULES_FILE": {
+          "type": "string",
+          "description": "when it is not set, agents/ground-rules.md of the checkout"
+        },
+        "AGENT_BASE_IMAGE": {
+          "type": "string",
+          "description": "the value argocd/components/agent-images/images.env of the checkout gives it, whatever the environment says"
+        },
+        "AGENT_DIND_IMAGE": {
+          "type": "string",
+          "description": "the value argocd/components/agent-images/images.env of the checkout gives it, whatever the environment says"
+        },
+        "AGENT_GATEWAY_ATTEMPT": {
+          "type": "string",
+          "description": "set on a round that is run again, and only then, to the number AGAIN gave"
+        }
+      }
+    },
+    "exit": {
+      "enum": [
+        0,
+        1,
+        2,
+        3,
+        130,
+        143
+      ],
+      "x-meaning": {
+        "0": "the ride ran or was left to itself (also a follow run that ended without an answer); or a deferral that exits 0",
+        "1": "a refusal about the work, or a gateway defer; or a dispatch run that ended without an answer",
+        "2": "a usage refusal, the launch run's own command line included",
+        "3": "a refusal about the cluster",
+        "130": "the launch run was told to stop with SIGINT",
+        "143": "the launch run was told to stop with SIGTERM"
+      }
+    }
+  }
+}

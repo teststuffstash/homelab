@@ -23,15 +23,15 @@ def _lines(text: str) -> list[str]:
     return parts
 
 
-def _last_block(log: str) -> str:
-    """The LAST complete BEGIN/END block, markers and inter-block text dropped (the old awk pass)."""
+def last_block(log: str, begin: str = BEGIN, end: str = END) -> str:
+    """The LAST complete `begin`/`end` block, markers and inter-block text dropped (the old awk pass)."""
     buf: list[str] = []
     last: list[str] = []
     inside = False
     for line in _lines(log):
-        if BEGIN in line:
+        if begin in line:
             buf, inside = [], True
-        elif END in line:
+        elif end in line:
             inside, last, buf = False, buf, []
         elif inside:
             buf.append(line + "\n")
@@ -51,7 +51,7 @@ def report_floor(text: str, kind: str) -> str:
     if kind == "log":
         if BEGIN not in text or END not in text:
             return "no-markers"
-        report = _last_block(text)
+        report = last_block(text)
     elif kind == "report":
         report = text
     else:
@@ -69,6 +69,15 @@ def is_reason(result: str) -> bool:
     return result in ("no-markers", "empty") or result.startswith("under-floor: ")
 
 
+def read_input(path: str) -> str | None:
+    """The text of the file the floor is given, or None when the path names none."""
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
 USAGE = "usage: python3 -m retro_island.report_floor <in> <out> <log|report>"
 
 
@@ -83,11 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         print(USAGE, file=sys.stderr)
         return 2
     src, out, kind = args[0], args[1], args[2]
-    try:
-        with open(src, encoding="utf-8", errors="surrogateescape", newline="") as f:
-            text = f.read()
-    except OSError:
-        text = None
+    text = read_input(src)
     result = "empty" if text is None else report_floor(text, kind)
     if is_reason(result):
         print(result, file=sys.stderr)

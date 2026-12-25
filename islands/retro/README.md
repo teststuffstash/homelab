@@ -103,8 +103,8 @@ templates (it floats) and reverts only by rebuilding it. The detector is `RetroR
   `RETRO-ACTIVITY-SCORE`, `RETRO-ACTIVITY-PRUNE`, `RETRO-COLLECT-RUN`, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT` and `RETRO-LEDGER-WINDOW`, and packs them with `scripts/evidence.sh` (Goal #3384); nothing is published
   (specs §Rule 5).
 - The old-proxy transition path — the self-routing sites, the key mint, `retroKeySecret` and the
-  `subscription-capacity` semaphore — is old contract; the new build admits only through the
-  gateway. The retro-cell's `subscription` input is declared and read by nothing.
+  `subscription-capacity` semaphore — is old contract; the new build mints no key and rides the old proxy only where
+  [RETRO-CELL-PATH](specs/cell.md#retro-cell-path) says. The retro-cell's `subscription` input is declared and read by nothing.
 - `retro-rank.py`, its suite and fixture have no live caller.
 - The bucket-A count is estimated per cell, computed nowhere; the cells disagree.
 - `retro_queue.py` finds its own issues by scanning every issue of the target repo (`state=all`, all

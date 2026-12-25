@@ -41,7 +41,7 @@
         "0": "the ride ran; or a deferral by an unreadable read / an old-path capacity gate",
         "1": "a refusal about the work (malformed block, goal over budget, chainless without verdict); or a gateway / router defer",
         "2": "a usage refusal (argv, recipe missing or unparseable, --model or interactive under the gateway, argv over the element ceiling)",
-        "3": "a refusal about the cluster (duplicate PR or pod, WIP cap, poisoned devbox.lock, expiring key, pr-open missing, lost create race)"
+        "3": "a refusal about the cluster (duplicate PR or pod, WIP cap, pr-open missing, lost create race)"
       },
       "x-requirements": ["LAUNCH-DISPATCH-EXIT", "LAUNCH-PREFLIGHT-BODY", "LAUNCH-PREFLIGHT-DUPLICATE", "LAUNCH-PREFLIGHT-GOAL-BUDGET"]
     },

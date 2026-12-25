@@ -233,33 +233,24 @@ fi
 # islands; the bell below rings platform), tier heavy, the STRONGEST model of that tier (`prefer`,
 # GW-SESSIONS-ADMIT: an authoring sitting rules a whole pile once a day — a wrong ruling costs
 # rides). agents/gateway-admit.sh's UNBOUND lane shape: the dispatch env rides `env` onto the claude
-# call. rc 4 = the old path (knob off, or the FU-270 transition fallback, logged by the helper): the
-# subscription rail. Nothing of this run is served on the Go rail (the goal-decompose class is not
-# on Go): a gateway answer there is released unused. The helper keeps ONE session in its globals,
+# call. There is no other path: not admitted = this session waits. Nothing of this run is served on the
+# Go rail (the goal-decompose class is not on Go): a gateway answer there is released unused. The helper keeps ONE session in its globals,
 # so a session is released before the next admission (gw_release; the EXIT trap is the backstop).
 . agents/gateway-admit.sh
 ADMIT_WHY=""
 _admit() { # <task suffix> → rc 0 (rail + TS_MODEL + GW_LLM_ENV set) | 1 (not admitted: ADMIT_WHY says why)
-  local _gw=0 _rm
-  gw_admit_lane /tmp/gw-llm.env --stack platform --role coordinator --task "intake-${ISLAND_KEY}-$DAY$1" --tier heavy --prefer strongest || _gw=$?
-  case "$_gw" in
-    0) trap gw_release EXIT
-       case "$GW_RAIL $GW_MODEL" in
-         opencode\ *|*opencode-go/*) ADMIT_WHY="the gateway answered on the Go rail ($GW_RAIL $GW_MODEL) — released unused"; gw_release; GW_LLM_ENV=(); return 1;;
-       esac
-       # every admission's session values, kept for the stack copy's redaction (_ts_put_stack)
-       local _kv; for _kv in "${GW_LLM_ENV[@]}"; do
-         case "${_kv%%=*}" in *TOKEN*|*KEY*|*SECRET*) printf '%s\n' "${_kv#*=}" >> /tmp/redact-values;; esac
-       done
-       rail="gateway:$GW_RAIL"; TS_MODEL="$GW_WIRE_MODEL"; return 0;;
-    1) ADMIT_WHY="the gateway deferred [$GW_DEFER_REASON]"; return 1;;
+  if ! gw_admit_lane /tmp/gw-llm.env --stack platform --role coordinator --task "intake-${ISLAND_KEY}-$DAY$1" --tier heavy --prefer strongest; then
+    ADMIT_WHY="the gateway deferred [$GW_DEFER_REASON]"; return 1
+  fi
+  trap gw_release EXIT
+  case "$GW_RAIL $GW_MODEL" in
+    opencode\ *|*opencode-go/*) ADMIT_WHY="the gateway answered on the Go rail ($GW_RAIL $GW_MODEL) — released unused"; gw_release; GW_LLM_ENV=(); return 1;;
   esac
-  rail="$(SUBSCRIPTION_TIER=heavy bash agents/subscription-latch.sh --pick-rail)" || rail=""
-  case "$rail" in
-    ''|opencode-go/*) ADMIT_WHY="subscription rail not clear (rail='$rail')"; return 1;;
-  esac
-  _rm="$(bash agents/resolve-model.sh --role coordinator --class goal-decompose --fallback opus)"
-  eval "$(python3 agents/model_id.py --shell "$_rm")"; TS_MODEL="${MODEL_MODEL:-$_rm}"; return 0
+  # every admission's session values, kept for the stack copy's redaction (_ts_put_stack)
+  local _kv; for _kv in "${GW_LLM_ENV[@]}"; do
+    case "${_kv%%=*}" in *TOKEN*|*KEY*|*SECRET*) printf '%s\n' "${_kv#*=}" >> /tmp/redact-values;; esac
+  done
+  rail="gateway:$GW_RAIL"; TS_MODEL="$GW_WIRE_MODEL"; return 0
 }
 # The author and the repair sessions run with the pod's environment minus the transcripts WRITER keys only
 # this shell uses (_ts_put, _ts_put_stack). Scope: hygiene, not a boundary — the keys leave the session's own
@@ -536,8 +527,8 @@ LENS_MAX="${INTAKE_REVIEW_LENS_MAX:-3}"   # lens sessions per run: a budget, not
 # issues unlabelled and no receipt
 RUN_DEADLINE_S="${RUN_DEADLINE_S:-14400}"
 _fits() { [ $(( SECONDS + $1 + REPAIR_TIMEOUT_S + 600 )) -le "$RUN_DEADLINE_S" ]; }
-_lens_env() { # <home> → KEY=VALUE lines for `env -i`: PATH, a throwaway HOME, the pod's LLM pair + OTEL, then the gateway's env over them
-  printf '%s\n' "PATH=$PATH" "HOME=$1" "ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL:-}" "ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN:-}" \
+_lens_env() { # <home> → KEY=VALUE lines for `env -i`: PATH, a throwaway HOME, OTEL, then the gateway's env (the only LLM address and credential)
+  printf '%s\n' "PATH=$PATH" "HOME=$1" \
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1" "CLAUDE_CODE_ENABLE_TELEMETRY=${CLAUDE_CODE_ENABLE_TELEMETRY:-}" \
     "OTEL_METRICS_EXPORTER=${OTEL_METRICS_EXPORTER:-}" "OTEL_LOGS_EXPORTER=${OTEL_LOGS_EXPORTER:-}" \
     "OTEL_EXPORTER_OTLP_PROTOCOL=${OTEL_EXPORTER_OTLP_PROTOCOL:-}" "OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}" \

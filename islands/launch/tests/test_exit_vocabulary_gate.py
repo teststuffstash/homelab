@@ -5,8 +5,6 @@ from __future__ import annotations
 import test_exit_vocabulary_cases as cases
 from page import table_under
 
-UNCASED = {"the ride ran"}
-
 
 def test_every_case_is_a_row_and_carries_the_rule() -> None:
     assert len(cases.ROWS) == 8
@@ -14,15 +12,9 @@ def test_every_case_is_a_row_and_carries_the_rule() -> None:
     assert marks.args[0] == "case_id"
     params = marks.args[1]
     ids = [p.id for p in params]
-    assert ids == cases.CASE_IDS and len(ids) == 7
-    assert set(ids) <= {r.id for r in table_under("Which code a verdict carries", page=cases.DISPATCH)}
+    assert ids == cases.CASE_IDS and len(ids) == 8
+    assert set(ids) == {r.id for r in table_under("Which code a verdict carries", page=cases.DISPATCH)}
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
-
-
-def test_the_uncased_row_is_a_row_and_not_a_case() -> None:
-    row_ids = {r.id for r in cases.ROWS}
-    assert UNCASED <= row_ids
-    assert not UNCASED & set(cases.CASE_IDS)
 
 
 def test_the_unreadable_directive_row_runs_in_the_recorded_issue_world() -> None:
