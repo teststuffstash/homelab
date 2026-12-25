@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import test_ci_red_answers_cases as answer_cases
 from gh_worlds import load_gh_world
 from launch.ci_red import CiFailure, check_runs_call, jobs_call, log_call, read_ci_failure, runs_call
 from launch.directive import Deferral
@@ -27,6 +28,15 @@ def test_every_row_has_a_case() -> None:
     assert [p.id for p in params] == [r.id for r in ROWS] == CASE_IDS
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
     assert all(CASES[i]["world"] == WORLD for i in CASE_IDS)
+
+
+def test_every_answer_row_has_a_case() -> None:
+    assert len(answer_cases.ROWS) == 11
+    assert len({r.id for r in answer_cases.ROWS}) == 11
+    params = answer_cases.test_ci_red_answer.pytestmark[0].args[1]
+    assert [p.id for p in params] == [r.id for r in answer_cases.ROWS]
+    assert all(any(m.name == "rule" for m in p.marks) for p in params)
+    assert all(r["world"] == WORLD for r in answer_cases.ROWS)
 
 
 def test_the_recorded_world_unvaried() -> None:
