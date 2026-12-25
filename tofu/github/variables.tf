@@ -4,6 +4,12 @@ variable "org" {
   default     = "teststuffstash"
 }
 
+variable "operator_login" {
+  description = "GitHub login of the operator, a direct collaborator on every managed repo (collaborators.tf). Public: CODEOWNERS names it."
+  type        = string
+  default     = "RasmusSoot"
+}
+
 # Rollout. ⚠ "evaluate" (dry-run) AND its Insights are GitHub Enterprise-only — on Team the API accepts
 # evaluate but the ruleset is inert and uninspectable (looks protected, isn't). On Team the only
 # meaningful values are "active" and "disabled"; there is no observe-first mode. Default is "active":
