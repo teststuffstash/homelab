@@ -376,17 +376,20 @@ and `subscription-fallback` (the §M12 degrade). The folded accounting view is i
   - anchor: `agents/agent-session.sh` (the `GET /router-status` read).
   - evidence: replay `agents/replay/fixtures/rail-degrade` (CAP5 the stale-`reason` trap, CAP4 the
     lost payload).
-- **The coordinator/reviewer/retro override rules (ADR-094, settled #810):** an explicit CLI
+- **The coordinator/retro override rules (ADR-094, settled #810):** an explicit CLI
   `--model` is an override (route skipped); a scan-supplied default (`coordinatorModel`) is a
   constraint with a fail-OPEN fallback; a retro `--cell` model is an explicit override (cells are
   experiment ARMS — the router may never collapse the A/B axis); `AGENT_MODEL` is the universal
-  override. ADR-094 holds throughout: routing verbs are labels, never model ids.
+  override. The reviewer has no override and consults no route: it refuses an explicit `--model`
+  (exit 2 — the gateway serves the model). ADR-094 holds throughout: routing verbs are labels,
+  never model ids.
   - anchor: `agents/resolve-model.sh`; `agents/coordinator-session.sh`,
-    `agents/reviewer-session.sh`, `agents/retro-session.sh`.
+    `agents/retro-session.sh`; the refusal: `agents/reviewer-session.sh`.
   - evidence: replays `agents/replay/fixtures/resolve-model`,
-    `agents/replay/fixtures/reviewer-route-carrier`.
-- **Every role routes.** `goal-decompose`, the dispatch units, the reviewer and the responder/retro
-  launchers all call `/route`; a class that must stay on one rail says so in
+    `agents/replay/fixtures/reviewer-gateway-admit`.
+- **Every role routes.** `goal-decompose`, the dispatch units and the responder/retro
+  launchers all call `/route` (the reviewer is admitted by the agent-gateway's `/sessions` instead);
+  a class that must stay on one rail says so in
   `classes.<cls>.chain_head`/`rails` (`audit`/`research` pin `rails: ["openrouter"]` with a fusion
   head; `review` carries `chain_head: ["claude/sonnet"]`; `coding` carries
   `chain_head: ["deepseek/deepseek-v4-flash", "deepseek/deepseek-v4.1-flash"]` — the platform

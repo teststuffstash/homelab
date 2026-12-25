@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# reviewer-session — review a project PR with Claude Code (subscription) in a scoped pod.
+# reviewer-session — review a project PR in a scoped pod, on the rail and harness the agent-gateway picks.
 #
 # The GATE between "worker opened a PR" and "GitHub auto-merges it". Shape-wise it's the worker's
 # sibling (agent-session.sh): clone the PROJECT repo, check out the PR branch, run a headless pass,
@@ -76,7 +76,7 @@ KUBECTL="$(command -v kubectl || true)"
 [ -x "$KUBECTL" ] || KUBECTL="kubectl"
 
 ORIG_ARGS=("$@")   # the gateway-outcome re-admission re-enters with the SAME argv (reviewer-gateway-outcome)
-PROJECT="${1:?usage: reviewer-session <project> <pr-number> [--repo owner/name] [--model m] [--rubric path]}"
+PROJECT="${1:?usage: reviewer-session <project> <pr-number> [--repo owner/name] [--rubric path]}"
 PR="${2:?usage: reviewer-session <project> <pr-number> ...}"
 shift 2 || true
 # Stack for the telemetry attrs (cost attribution): derived from the claims mirror, tolerant of

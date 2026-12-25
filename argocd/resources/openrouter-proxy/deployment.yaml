@@ -98,11 +98,6 @@ spec:
             # `400 MissingSessionID`, so the pre-fix allowlist would be failing this rail today.
             # The 09-14 "rides reached opencode.ai while parked" seam is closed too — the knob
             # was "0" at the time (operator, 2026-09-17), not a leak past the switch.
-            # The GO leg stays live because the subscription's 7d window is latched at 0.95 and
-            # the reviewer's failover (reviewer-session.sh: latched + Go clear ⇒
-            # opencode-go/qwen3.7-plus — qwen3.5-plus is DELISTED/DEAD since 2026-09-17) is the
-            # sanctioned backup role for this rail — no reviews land without it.
-            #
             # ZEN PARKED 2026-09-18 (operator): the Zen leg "just works" since the session-header
             # fix, which is exactly why it needs parking — it is reachable and UNMETERED. Zen is
             # pay-per-token USD, and the platform has no Zen pricing table, no window/spend meter
