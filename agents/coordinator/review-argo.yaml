@@ -387,12 +387,9 @@ spec:
                           # review-<stack> cron's pattern); reviewer-session.sh --loop-ns fetches
                           # its own role=reviewer token for the pod's verdict writes.
                           SA_TOKEN="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+                          # The git broker is the only source of this token (homelab#5385): no second server.
                           GH_TOKEN="$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer ${SA_TOKEN}" \
-                            "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator" \
-                            || { _brc=$?; \
-                            curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer ${SA_TOKEN}" \
-                            "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator" \
-                            && echo "loop-git-token: git broker failed (curl exit $_brc) — old proxy served" >&2; })" \
+                            "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator")" \
                             || { echo "FATAL: loop-git token fetch refused/failed — not reviewing blind"; exit 1; }
                           export GH_TOKEN
                           rm -rf /work/homelab
