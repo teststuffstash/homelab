@@ -85,6 +85,8 @@ def _old_plan(d, related_work, fetch):
         entries = _old().plan(state, {FID: d}, fetch)
     except ValueError as e:
         return f"—; error {e}"
+    except (AttributeError, TypeError) as e:  # the old member's traceback
+        return f"—; crash {type(e).__name__}"
     return f"{entries[0]['action'] if entries else 'no entry'}; error —"
 
 
