@@ -295,9 +295,10 @@ if [ "$machine" = 1 ]; then
   DERIVED_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
   # Query Prometheus for the current agent_item_class series
+  # Prints the result array; prints nothing when the query failed, an error reply included.
   prom_query() {
     curl -sS --max-time 10 "${PROMETHEUS_URL}/api/v1/query" \
-      --data-urlencode "query=$1" 2>/dev/null | jq -r '.data.result? // []' 2>/dev/null || true
+      --data-urlencode "query=$1" 2>/dev/null | jq -c 'select(.status == "success") | .data.result // []' 2>/dev/null || true
   }
 
   # Build the scope filter
@@ -315,13 +316,19 @@ if [ "$machine" = 1 ]; then
       gid="${scope#goal:}"
       # The exporter labels a member `project` and `issue`; the scan's item label is `issue-<n>`.
       gmembers="$(prom_query "goal_descendant_info{stack=\"${stack}\",goal=\"${gid}\"}")"
-      scope_filter="$(printf '%s' "$gmembers" | jq -r 'map(.metric | select(.issue and .project)) | select(length > 0)
-        | "repo=~\"\(map(.project) | unique | join("|"))\",item=~\"issue-(\(map(.issue) | unique | join("|")))\""' 2>/dev/null || true)"
-      if [ -z "$scope_filter" ]; then   # never the unscoped board under a goal's name
-        echo "board v1 scope=${scope} ts=${DERIVED_TS} sources=derived:tick@none"
-        echo "# no goal_descendant_info series for ${scope} on stack ${stack} — not an open goal the exporter knows, or Prometheus is unreachable"
-        exit 0
+      none="board v1 scope=${scope} ts=${DERIVED_TS} sources=derived:tick@none"
+      if [ -z "$gmembers" ]; then
+        echo "$none"; echo "# goal_descendant_info query FAILED — nothing is known about ${scope}"; exit 0
       fi
+      if [ "$(printf '%s' "$gmembers" | jq --arg g "$gid" '[.[].metric | select(.issue == $g) | .project] | unique | length')" -gt 1 ]; then
+        echo "$none"; echo "# ${scope} is a goal in more than one repository of stack ${stack} — the series cannot tell their members apart"; exit 0
+      fi
+      members="$(printf '%s' "$gmembers" | jq -c '[.[].metric | select(.issue and .project) | "\(.project)/issue-\(.issue)"] | unique')"
+      if [ "$members" = "[]" ]; then   # never the unscoped board under a goal's name
+        echo "$none"; echo "# no goal_descendant_info series for ${scope} on stack ${stack} — not an open goal the exporter knows"; exit 0
+      fi
+      scope_filter="$(printf '%s' "$gmembers" | jq -r 'map(.metric | select(.issue and .project))
+        | "repo=~\"\(map(.project) | unique | join("|"))\",item=~\"issue-(\(map(.issue) | unique | join("|")))\""')"
     fi
   fi
 
@@ -334,11 +341,21 @@ if [ "$machine" = 1 ]; then
   query_ts="agent_item_class_since_timestamp_seconds${scope_filter:+{$scope_filter}}"
   [ -z "$scope_filter" ] && query_ts="agent_item_class_since_timestamp_seconds"
   raw_ts="$(prom_query "$query_ts" 2>/dev/null || true)"
+  [ -n "$raw_ts" ] || raw_ts="[]"   # no ages: the rows still print, each with since=unknown
+
+  if [ -n "$scope_filter" ]; then
+    if [ -z "$raw" ]; then
+      echo "$none"; echo "# agent_item_class query FAILED — nothing is known about the members of ${scope}"; exit 0
+    fi
+    # The filter crosses every repository with every number: keep the members only.
+    raw="$(printf '%s' "$raw" | jq -c --argjson m "$members" 'map(select("\(.metric.repo)/\(.metric.item)" as $k | $m | index($k)))')"
+  fi
 
   if [ -z "$raw" ] || [ "$raw" = "[]" ]; then
     if [ -n "$scope_filter" ]; then
       echo "board v1 scope=${scope} ts=${DERIVED_TS} sources=derived:tick@${DERIVED_TS}"
-      echo "# no classified item among the members of ${scope}"
+      echo "# no classified issue among the members of ${scope}"
+      echo "# goal scope lists issues only — a member's pull requests are on the stack's board"
       exit 0
     fi
     # No data from Prometheus — emit empty machine board
@@ -348,14 +365,14 @@ if [ "$machine" = 1 ]; then
   fi
 
   # Parse both series and compute elapsed times
-  rows="$(printf '%s' "$raw" | jq -r --arg now "$NOW" --argjson ts_series "$(printf '%s' "$raw_ts" | jq -c 'reduce .[] as $r ({}; .["\($r.metric.repo)/\($r.metric.item)"] = ($r.value[1] | tonumber))')" '
+  rows="$(printf '%s' "$raw" | jq -r --arg now "$NOW" --argjson ts_series "$(printf '%s' "$raw_ts" | jq -c 'reduce .[] as $r ({}; .["\($r.metric.repo)/\($r.metric.item)/\($r.metric.class)"] = ($r.value[1] | tonumber))')" '
     [.[] |
     {
       repo: .metric.repo,
       item: .metric.item,
       class: .metric.class,
       who: .metric.who,
-      since_seconds: (($ts_series["\(.metric.repo)/\(.metric.item)"]) as $t | if $t == null then null else (($now | tonumber) - $t) end)
+      since_seconds: (($ts_series["\(.metric.repo)/\(.metric.item)/\(.metric.class)"]) as $t | if $t == null then null else (($now | tonumber) - $t) end)
     }] | sort_by(.who, .class, .repo, .item) | .[] |
     def format_elapsed:
       if . == null then "unknown" else
@@ -399,6 +416,8 @@ if [ "$machine" = 1 ]; then
   printf 'board v1 scope=stack:%s ts=%s sources=labels:live pods:live derived:tick@%s\n' \
     "$stack" "$hdr" "$DERIVED_TS"
 
+  if [ -n "$scope_filter" ]; then echo "# goal scope lists issues only — a member's pull requests are on the stack's board"; fi
+
   # Build per-item rows from the parsed data
   had_rows=0
   while IFS=$'\t' read -r who class repo item elapsed; do
@@ -429,7 +448,7 @@ if [ "$machine" = 1 ]; then
       ci-red-held/*)               note="red that is not this PR's own — held until it clears" ;;
       guarded-path/*)              note="pin-only guarded path — operator push needed" ;;
       orphan-unarmed/operator)     note="open PR not on merge path — arm or park" ;;
-      orphan-unarmed/machine)      note="open PR not on merge path — the scan queued a session" ;;
+      orphan-unarmed/machine)      note="open PR that does not move by itself — the scan queued a session" ;;
       container/*)                 note="goal container — its decomposition or a checkpoint is due" ;;
       backlog-aggregate/*)         note="suitable-unqueued backlog" ;;
     esac

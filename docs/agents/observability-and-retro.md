@@ -784,6 +784,7 @@ health signal.
 | `arbitrate-standing` | operator | Escalated to human — `agent/arbitrate` |
 | `queued-held` | machine | Held by in-progress footprint |
 | `queued-held-by-ghost` | operator | Held by a phantom/infeasible blocker — the blocker's liveness is the question |
+| `queued-held-malformed-block` | operator | Queued issue whose machine block does not parse — repair the body |
 | `queued-ready` | machine | Dispatchable — next tick |
 | `deferred-capacity` | machine | Held by WIP ceiling |
 | `footprint-held` | operator | Queued issue held by an in-progress issue's `Touches` (ADR-097 intersection) |
@@ -791,7 +792,7 @@ health signal.
 | `blockpark` | operator | Queued issue held by the codeowner-parked PR budget (`REPO_BLOCKPARK_CAP`) |
 | `ci-red-held` | machine | Armed red PR held by the ci-red clause's fleet-class hold — the red is master's or a sibling-ruled infra/environment fault (homelab#1909); releases when master greens / the 24 h window lapses |
 | `guarded-path` | operator | Pin-only guarded path — operator push needed |
-| `orphan-unarmed` | machine or operator | Open PR not on merge path: the scan queued a session (`machine`), or arm or park it (`operator`; no writer gives this today) |
+| `orphan-unarmed` | machine or operator | Open PR that does not move by itself: the scan queued a session (`machine`: an un-armed major, or an armed one of the `deps-review` and `automerge` lanes), or arm or park it (`operator`; no writer gives this today) |
 | `container` | machine | Goal container: its decomposition or a checkpoint is due |
 | `backlog-aggregate` | operator | Suitable-unqueued backlog (ADR-109: count + oldest, never per-issue) |
 
@@ -826,7 +827,9 @@ who=operator class=backlog-aggregate id=homelab/aggregate note="suitable-unqueue
 - Stable sort: who, class, repo, item
 - Freshness header is line 1
 - `--scope goal:<n>` resolves tree membership from the exporter's `goal_descendant_info`
-  series — never a fresh recursive API walk
+  series — never a fresh recursive API walk. It lists the members' issue rows only: the series
+  holds no pull request, so a member's `pr-<n>` rows are on the stack's board. A query that
+  failed is named as failed, never shown as a goal with nothing waiting
 
 **Prometheus endpoint:** in-cluster `http://kube-prometheus-stack-prometheus.monitoring.svc:9090`;
 from the jail `https://prometheus.teststuff.net` — the script must work in both (env-picked,
