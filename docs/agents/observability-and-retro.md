@@ -554,7 +554,7 @@ requires renewed substance checking; a closed issue does not prove a fix. Receip
 finding markers prevent retry duplicates. Existing lifecycle holds are preserved.
 
 
-Guardrails: own budget-capped OpenRouterKey; read-only everywhere + PR-only writes; max-K
+Guardrails: gateway-admitted, no key of its own; read-only everywhere + PR-only writes; max-K
 transcripts per run; may touch **process files only** — never product repos' `specs/` (spec
 evolution belongs to the fixer/human loop, not the retro).
 
@@ -737,13 +737,7 @@ on the FU-057 ledger axes (which doubles as FU-095(b) evidence). Tooling parity 
 agent-base ships every harness plus the full toolkit, so retro-er and reviewer are freely mixable.
 Standing guardrails: outside the fixer namespace and WIP slot, bounded output tokens, reports land
 in `docs/agents/retros/` via PR, the retro token is the stack jail's read-only REPOS boundary, and
-**each OpenRouter cell rides an ephemeral key it mints itself** — `retro-session.sh` applies an
-`xs`/$0.50 `OpenRouterKey` per (run, cell) and refuses the ride if the operator does not stamp it
-(homelab#270). The cap is the lane's own measurement (an audit cell costs $0.02–0.08) × the
-estimator's ×2.0 buffer, NOT `estimate_budget.py`'s band — that band models a fixer round and would
-cap nothing at ~$0.54. Before #270 the key was an operator step with a warning behind it, and the
-ride fell back to the stack FIXER's standing budget key — which is what run 3's dead cell-b spent
-a provider retry against.
+a retro cell holds no key: the gateway holds the credentials and the budget.
 
 **On the gateway (FU-270, operator ruling 2026-11-01): the cells stop naming models.** A cell is a
 harness (`retro-argo.yaml` `harnessA=claude`, `harnessB=goose` — the ride command is
@@ -753,10 +747,10 @@ bound into the ride namespace), and the gateway picks the model per role/tier. T
 each report after the model its session was SERVED — read off the cell's ride log, from the
 admission's dispatch line — so the report filename and the published ledger key carry it. The
 controlled two-model comparison above is given up: two admissions may be served one model, and the
-report names record that instead of forcing them apart. Off-platform stacks, and a platform
-admission refused before any request or failed closed (FU-270: transition fallback), ride the old
-proxy on the harness's transition model (claude → opus, goose → deepseek-v4-pro;
-`agents/retro-session.sh`).
+report names record that instead of forcing them apart. This holds for every stack
+`agents/retro-project.sh` maps, and there is no other path: a cell whose admission is refused or
+deferred does not run and fails with the hand-off's exit status.
+
 
 ## Part C — the attention layer v1: derived-class export, board --machine, standing belt (#892)
 

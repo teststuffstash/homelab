@@ -484,7 +484,6 @@ is stale, so it cannot drift the way the prose register did.
 | `renovate-rebase-tick-already-ticked` | actions | - | `agents/coordinator-scan.sh` | - |
 | `renovate-rebase-tick-no-checkbox` | actions | - | `agents/coordinator-scan.sh` | - |
 | `renovate-rebase-tick-unticked` | actions | - | `agents/coordinator-scan.sh` | - |
-| `research-draw-roster/research-draw-roster` | actions | - | `agents/research-fanout.sh` | - |
 | `research-gateway-arms` | table | - | `agents/research-fanout.sh` | - |
 | `resolve-model` | table | - | `agents/resolve-model.sh` | - |
 | `responder-behaviour/responder-behaviour` | suite | - | `agents/coordinator/responder-argo.yaml` | - |
@@ -549,11 +548,6 @@ is stale, so it cannot drift the way the prose register did.
 | `retro-harvest-publish` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-harvest-push` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-harvest` | table | - | `agents/coordinator/retro-argo.yaml` | - |
-| `retro-key/minted-block-style` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/minted-labels-first` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/minted` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/pinned` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/subscription` | actions | - | `agents/retro-session.sh` | - |
 | `retro-pg-env` | table | - | `agents/agent-session.sh` | - |
 | `retro-push-belt` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-quiet-guard` | table | - | `agents/coordinator/retro-argo.yaml` | - |
