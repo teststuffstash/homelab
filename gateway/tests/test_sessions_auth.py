@@ -450,7 +450,7 @@ DEPLOYED_CALLERS = {
                "bind_namespaces": ["idp-agents", "idp-system"], "outcome": "own"},
     ORACLE_WORKBENCH: {"stacks": ["oracle"], "roles": ["prober"], "bind_namespaces": [], "outcome": "own"},
     DEPLOYED_SPECS: {"stacks": ["circles", "idp", "oracle", "platform", "sleep"], "roles": ["reviewer", "worker"], "bind_namespaces": [], "outcome": "own"},
-    COORDINATOR_NS: {"stacks": ["circles", "idp", "oracle", "platform", "sleep"], "roles": ["coordinator", "responder", "retro"], "bind_namespaces": ["openrouter-operator"], "outcome": "own"},
+    COORDINATOR_NS: {"stacks": ["circles", "idp", "oracle", "platform", "sleep"], "roles": ["coordinator", "responder", "retro"], "bind_namespaces": ["openrouter-operator", "oracle-fleet", "sleep-tracking"], "outcome": "own"},
     INTAKE: {"stacks": ["circles", "idp", "oracle", "platform", "sleep"], "roles": ["coordinator"], "bind_namespaces": [], "outcome": "own"},
     RESPONDER: {"stacks": ["circles", "idp", "oracle", "platform", "sleep"], "roles": ["responder"], "bind_namespaces": [], "outcome": "own"},
     JUDGE: {"stacks": ["platform"], "roles": [], "bind_namespaces": [], "outcome": "any"},

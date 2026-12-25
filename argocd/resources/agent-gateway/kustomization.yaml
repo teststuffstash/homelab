@@ -119,9 +119,9 @@ resources:
 # it) — and `researcher` (the jail's agents/research-fanout.sh mints this SA's token; each platform
 # arm is a worker-launcher ride, FU-270). `agent-coordinator:agent-coordinator` = the coordinator
 # namespace's SHARED SA — the deep dig and fix-debounce workflows: `coordinator` + `responder`
-# (the dig still admits as role `responder`), unbound; and `retro`, bound into `openrouter-operator` (the retro
-# cron's cells hand off to the worker launcher, whose ride pod lives in the platform retro's ride
-# namespace — agents/retro-project.sh) (shared, so the grant reaches every workflow on it — the
+# (the dig still admits as role `responder`), unbound; and `retro`, bound into `openrouter-operator`, `oracle-fleet`
+# and `sleep-tracking` (the retro cron's cells hand off to the worker launcher, whose ride pod lives
+# in the retro ride namespace of the cell's stack — agents/retro-project.sh) (shared, so the grant reaches every workflow on it — the
 # #2685 per-SA split is the narrower alternative). `agent-coordinator:specs-review` = the specs-review tick + its shadow cells
 # (agents/coordinator/specs-review-argo.yaml), their OWN ServiceAccount since #2685 (callers are
 # per SA; as `agent-coordinator` the key covered every workflow in that namespace): `reviewer`, and
