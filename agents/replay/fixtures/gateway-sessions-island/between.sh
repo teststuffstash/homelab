@@ -5,3 +5,5 @@ if [ -n "$PREFETCH_TRAP" ]; then
 fi
 [ -z "$END_WITH" ] || exit "$END_WITH"
 POD_MANIFEST="$(mktemp)"; printf 'the-manifest\nsecond line\n' > "$POD_MANIFEST"
+[ -z "$CRASH" ] || false
+[ -z "$SIGNAL" ] || kill -TERM "$$"   # a real one: `exit 143` is not what the trap sees

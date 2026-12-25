@@ -7,7 +7,7 @@ AGENT_GATEWAY=sessions; ORIG_ARGS=(homelab --task issue-42 --recipe .agents/fix.
 _srow='{"name":"platform","repos":["homelab"]}'
 _gw_tokf="$(mktemp)"; printf 'fake-caller-token-projected' > "$_gw_tokf"
 AGENT_GATEWAY_CALLER_TOKEN_FILE="$_gw_tokf"
-END_WITH=""; PREFETCH_TRAP=""; CREATE_FAILS=""; NO_GLUE=""
+END_WITH=""; PREFETCH_TRAP=""; CREATE_FAILS=""; NO_GLUE=""; SIGNAL=""; CRASH=""
 . "$REPLAY_WORLD/vars.sh"
 if [ -n "$NO_GLUE" ]; then
   HERE="$(mktemp -d)/agents"; mkdir "$HERE"; cp "$REPLAY_ROOT/agents/gateway-admit.sh" "$HERE/"
@@ -18,6 +18,10 @@ else
     printf 'CALL compare old=%s manifest=%s session=%s argv=%s\n' "$1" "$([ -z "$2" ] || head -1 "$2")" "$GW_SESSION_ID" "${*:3}" >> "$REPLAY_ACTIONS"
   }
 fi
+rm() {
+  case "$*" in "-f ${POD_MANIFEST:-none}") echo "CALL rm the manifest file" >> "$REPLAY_ACTIONS";; esac
+  command rm "$@"
+}
 kubectl() {
   case "$*" in
     *" create -f -") printf 'CALL kubectl %s < %s\n' "$*" "$(head -1)" >> "$REPLAY_ACTIONS"; [ -z "$CREATE_FAILS" ];;

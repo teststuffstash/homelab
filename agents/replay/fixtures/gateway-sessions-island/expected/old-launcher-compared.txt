@@ -1,9 +1,10 @@
 CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions
 CALL compare old=pod manifest=the-manifest session=s-1 argv=homelab --task issue-42 --recipe .agents/fix.yaml
 CALL kubectl -n homelab create -f - < the-manifest
+CALL rm the manifest file
 CALL kubectl -n homelab get pod agent-homelab-issue-42-r1 --ignore-not-found -o jsonpath={.status.phase}
 CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-1
 OUT → gateway(sessions): dispatch claude/sonnet [rail=anthropic,harness=claude,session=s-1,context_tokens=null] (task=issue-42, round=1) — bound to homelab/agentstack-worker pod agent-homelab-issue-42-r1; the pod pulls env ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
-OUT created; manifest file left: no
+OUT created
 OUT → gateway(sessions): released s-1
 RC 0

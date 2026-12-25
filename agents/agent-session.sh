@@ -276,7 +276,7 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 # --model / interactive refusals, the bind (its pod), and the harness invocation model.
 # A replay composition has no $HERE — $REPLAY_ROOT/agents covers it (coordinator-scan.sh's idiom).
 . "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
-GW_SESSIONS=""; GW_CLAUDE_MODEL=""; GW_POD=""; GW_TRAP_HOOK=""; GW_POD_SENT=""
+GW_SESSIONS=""; GW_CLAUDE_MODEL=""; GW_POD=""; GW_TRAP_HOOK=""; GW_POD_SENT=""; POD_MANIFEST=""
 # The launch island's switch-over seam (islands/launch/specs/launcher-switch.md). Sourced on first use;
 # a checkout without the glue, or with one that does not parse, launches as if the seam were not here.
 _gw_ride_member() {
@@ -358,13 +358,15 @@ if [ -n "${GW_SESSIONS:-}" ]; then
   # The context-prefetch trap below chains this hook, because a later `trap … EXIT` replaces an
   # earlier one.
   # A launch that ends before its create hands the island its exit code to compare, after the release:
-  # the comparison may take a minute and must not hold the rail slot. One ended by a signal does not.
+  # the comparison may take a minute and must not hold the rail slot. Only an `exit` is an answer: after
+  # a signal bash runs this trap with the last command's status (0, not 143), and a crash decided nothing.
   gw_release_on_exit() {
-    local _rc="${GW_EXIT_RC:-$?}" _sid="${GW_SESSION_ID:-}"
+    local _rc="${GW_EXIT_RC:-$?}" _cmd="${GW_EXIT_CMD:-$BASH_COMMAND}" _sid="${GW_SESSION_ID:-}"
+    [ -z "${POD_MANIFEST:-}" ] || rm -f "$POD_MANIFEST"
     [ -n "$_sid" ] || return 0
     if [ -z "${GW_POD_SENT:-}" ]; then
       gw_release
-      if [ "$_rc" -lt 128 ] && _gw_ride_member; then
+      if [ "${_cmd%% *}" = exit ] && _gw_ride_member; then
         GW_SESSION_ID="$_sid"; launch_island_ride_shadow "$_rc" "" "${ORIG_ARGS[@]}"; GW_SESSION_ID=""
       fi
       return 0
@@ -2262,7 +2264,7 @@ $(printf '%s' "$PF_CI_FAILURE_MD" | sed 's/^/    /')"
         # deleting a bundle a live pod has mounted is the failure mode this must not have.
         # FU-270: `${GW_TRAP_HOOK:-}` chains the gateway session's exit hook (gw_release_on_exit) (set only after a /sessions
         # dispatch) — this trap REPLACES the one the gateway-sessions block installed. Empty = no-op.
-        trap 'GW_EXIT_RC=$?; [ -n "${PF_CM_CREATED:-}" ] && [ -z "${PF_POD_CREATED:-}" ] && "$KUBECTL" $KUBE -n "$NS" delete configmap "${PF_CM_NAME}" --ignore-not-found >/dev/null 2>&1 || true; ${GW_TRAP_HOOK:-}' EXIT
+        trap 'GW_EXIT_RC=$? GW_EXIT_CMD=$BASH_COMMAND; [ -n "${PF_CM_CREATED:-}" ] && [ -z "${PF_POD_CREATED:-}" ] && "$KUBECTL" $KUBE -n "$NS" delete configmap "${PF_CM_NAME}" --ignore-not-found >/dev/null 2>&1 || true; ${GW_TRAP_HOOK:-}' EXIT
         # Record the ConfigMap mount for the pod manifest
         PF_CM_MOUNT=$'\n        - { name: context-bundle, mountPath: /work/context }'
         PF_CM_VOLUME=$'\n    - name: context-bundle\n      configMap: { name: '"${PF_CM_NAME}"$' }'
@@ -3543,11 +3545,11 @@ if [ -n "${GW_SESSIONS:-}" ] && _gw_ride_member; then
 fi
 GW_POD_SENT="1"   # homelab#3895: from here an exit reads the pod before it releases the session (gw_release_on_exit)
 "$KUBECTL" $KUBE -n "$NS" create -f - < "$POD_MANIFEST" \
-  || { PF_POD_RACE="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.metadata.uid}' 2>/dev/null || echo UNREADABLE)"; \
+  || { rm -f "$POD_MANIFEST"; POD_MANIFEST=""; PF_POD_RACE="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.metadata.uid}' 2>/dev/null || echo UNREADABLE)"; \
        [ -z "$PF_POD_RACE" ] || PF_POD_CREATED="1"; \
        echo "PREFLIGHT REFUSED (atomic): create of ${POD} failed — a racing dispatcher won the (task, round) key, or the manifest is invalid (see kubectl error above)." >&2; \
        exit 3; } # Empty ⇒ no pod exists ⇒ the bundle is ours and the trap cleans it up. A uid **or an unreadable probe** ⇒ set the flag and leak one ConfigMap. That asymmetry is the point and is not a bug to tidy: an unreadable read must never authorise a destructive write (ground rule #6).
-rm -f "$POD_MANIFEST"
+rm -f "$POD_MANIFEST"; POD_MANIFEST=""
 PF_POD_CREATED="1"
 # <<<REPLAY:pod-create<<<
 if [ -n "${PF_CM_CREATED:-}" ]; then

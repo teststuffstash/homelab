@@ -5,6 +5,8 @@ end-refused | | | | end-refused |
 end-deferred-through-prefetch-trap | | | | end-deferred-through-prefetch-trap |
 end-refused-through-prefetch-trap | | | | end-refused-through-prefetch-trap |
 end-by-signal | | | | end-by-signal |
+end-by-signal-through-prefetch-trap | | | | end-by-signal-through-prefetch-trap |
+end-by-crash | | | | end-by-crash |
 create-refused | | | | create-refused |
 island-takes-the-ride | | | | island-takes-the-ride |
 no-glue | | | | no-glue |
