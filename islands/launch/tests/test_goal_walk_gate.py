@@ -53,15 +53,17 @@ def test_the_chain_cases_are_the_rows_of_the_table() -> None:
     params = [p for m in labelled if m.name == "parametrize" for p in m.args[1]]
     assert [p.id for p in params] == [r.id for r in mod.ROWS] == mod.CASE_IDS
     assert all(any(x.name == "rule" for x in p.marks) for p in params)
-    assert len(set(mod.CASE_IDS)) == 13 and not set(mod.CASE_IDS) & set(CASE_IDS)
+    assert len(set(mod.CASE_IDS)) == 16 and not set(mod.CASE_IDS) & set(CASE_IDS)
     assert all(r["world"] == "launcher-vars" for r in mod.ROWS)
-    assert [r["rc?"] for r in mod.ROWS].count("continues") == 10
+    assert [r["rc?"] for r in mod.ROWS].count("continues") == 13
     assert [r["rc?"] for r in mod.ROWS].count("0 (deferred)") == 3
     assert _budgets().read("o/r#1", mod.BUDGET_BODY).value == "8"
     assert mod.answers_of("#91 (Budget:) → circles#62 (task/goal)", "o/r") == [
         {"number": 91, "repository_url": URL, "labels": [], "body": mod.BUDGET_BODY},
         {"number": 62, "repository_url": url_of("teststuffstash/circles"), "labels": [{"name": "task/goal"}],
          "body": "x\n"}]
+    assert mod.answers_of("example/homelab#61 (null body)", "o/r") == [
+        {"number": 61, "repository_url": url_of("example/homelab"), "labels": [], "body": None}]
     assert mod.calls_of("o/r", 5, [{"number": 7, "repository_url": URL}, None]) == [
         "GET /repos/o/r/issues/5/parent", "GET /repos/o/r/issues/7/parent"]
 
@@ -163,11 +165,11 @@ def test_the_parent_answer_cases_are_the_rows_of_the_table() -> None:
     params = [p for m in labelled if m.name == "parametrize" for p in m.args[1]]
     assert [p.id for p in params] == [r.id for r in mod.ROWS] == mod.CASE_IDS
     assert all(any(x.name == "rule" for x in p.marks) for p in params)
-    assert len(set(mod.CASE_IDS)) == 13
+    assert len(set(mod.CASE_IDS)) == 17
     assert all(r["world"] == "launcher-vars" for r in mod.ROWS)
-    assert [r["rc?"] for r in mod.ROWS].count("continues") == 3
-    assert [r["rc?"] for r in mod.ROWS].count("0 (deferred)") == 10
-    assert [r["status"] for r in mod.ROWS] == ["200", "404", "404", "500", "(none)", "200", "200", "404", "200", "200", "200", "404", "301"]
+    assert [r["rc?"] for r in mod.ROWS].count("continues") == 4
+    assert [r["rc?"] for r in mod.ROWS].count("0 (deferred)") == 13
+    assert [r["status"] for r in mod.ROWS] == ["200", "404", "404", "500", "(none)", "200", "200", "404", "200", "200", "200", "404", "301", "200", "200", "200", "200"]
 
 
 def test_parent_answer_by_hand() -> None:
