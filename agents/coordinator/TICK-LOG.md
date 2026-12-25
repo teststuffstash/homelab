@@ -16891,3 +16891,13 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   → both builds by dispatch → #5317 #5318 pins.
 - End state: `version-set-probe-tlldb` (hand submit) — worker and coordinator images both report claude-code 2.1.358, stamp 2.1.358.
 - Not checked: a 5.6 session's effort level in a live ride. #5311 also carried the box flake's weekly move.
+
+## 2026-12-25 ~17:00Z → 20:00Z — ride scratch gets its own Longhorn tag; `fast` retired (second jail + primary)
+
+- Condition: nx-01's Intel 7600p sat unused. It was tagged `fast`, `longhorn-fast` had no claims, rides ask for
+  `longhorn-scratch` (selector `bulk`), and all 49 docker rides of the last 7 days ran on nx-01 with scratch on other nodes.
+- Second jail → #5475 (tag `scratch`, `longhorn-fast` gone, one review round), merged 19:16Z, nothing applied.
+- Primary, window seat-1798228419-5699: `longhorn-tag-disks.sh` → `mgmt-tf plan` (1 add, 2 destroy) → apply 19:56Z. The first
+  apply sat at the y/N prompt until its timeout (a seat needs `MGMT_YES=1`). Test pod: replica on nx-01 `intel7600p`. No alerts.
+- Not checked: a real docker ride's `docker-lib` replica; `live/storage.md` (not in this checkout).
+- Read live: nx-01 BC711 at 2.1 TB/day → FU-335. FU-328: the 7600p stays in nx-01.

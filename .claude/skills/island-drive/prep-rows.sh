@@ -2,8 +2,8 @@
 # prep-rows.sh <out-dir> <issue>... — the rows lens's inputs for a seat-run sitting (SKILL.md §Sittings, step 2):
 # <out-dir>/<n>/process/ (the snippets release gateway/scripts/lib/snippets.sh pins) and <out-dir>/<n>/masked/<n>.md.
 #   devbox run -- bash .claude/skills/island-drive/prep-rows.sh "$SCRATCH/rows" 5022 5023
-# The mask is islands/intake/scripts/sitting.sh `_mask` plus two repairs it lacks (homelab#5051): a section ends only at
-# a heading OUTSIDE a fence, and an indented table is masked too. Exit 1 = an issue whose tables were not all keyed.
+# The mask is islands/intake/scripts/sitting.sh `_mask` plus the repairs it lacks (homelab#5051): a section ends only at
+# a heading OUTSIDE a fence, and a table that is indented or in a `>` quote is masked too. Exit 1 = an issue whose tables were not all keyed.
 set -uo pipefail
 OUT="${1:?out dir}"; shift; [ $# -gt 0 ] || { echo "usage: prep-rows.sh <out-dir> <issue>..." >&2; exit 2; }
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.." || exit 2
@@ -39,7 +39,7 @@ for i, line in enumerate(lines):
             break
 if start is None:
     sys.exit("no `## Spec changes` section")
-sec = [re.sub(r"^\s+(?=\|)", "", x) for x in lines[start:end] if not re.match(r"\s*`{4,}", x)]
+sec = [re.sub(r"^\s+(?=\|)", "", re.sub(r"^\s*> ?", "", x)) for x in lines[start:end] if not re.match(r"\s*`{4,}", x)]
 masked, keys = mask_page("\n".join(sec))
 print(masked)
 print(f"{sys.argv[2]}: {len(keys)} description cells keyed", file=sys.stderr)
