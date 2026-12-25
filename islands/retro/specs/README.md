@@ -31,7 +31,7 @@ What this island adds, by rule:
 - **Rule 3 (IDs):** prefix `RETRO-`; areas `GUARD`, `WINDOW`, `BUNDLE`, `LEDGER`, `PUBLISH`, `STORE`,
   `ACTIVITY`, `COLLECT`, `RANK`, `CELL`, `REPORT`, `HARVEST`, `BELT`, `FINDINGS`, `ACCEPT`, `RECONCILE`, `SWITCH`, `KPI`.
 - **Rule 5 (evidence):** raw Allure results are generated locally by `islands/retro/tests/`
-  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-BUSY`, `RETRO-GUARD-LEDGER`, `RETRO-GUARD-EXPR`, `RETRO-GUARD-QUIET`, `RETRO-GUARD-RUN`, `RETRO-REPORT-FLOOR`, `RETRO-HARVEST-NAME`, `RETRO-HARVEST-PARTIAL`, `RETRO-HARVEST-PR`, `RETRO-BELT`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT`, `RETRO-LEDGER-WINDOW`, `RETRO-ACTIVITY-COLLECT`, `RETRO-ACTIVITY-SCORE`, `RETRO-ACTIVITY-PRUNE` and `RETRO-COLLECT-RUN`) and
+  (`rule("RETRO-…")`-labelled cases for `RETRO-GUARD-BUSY`, `RETRO-GUARD-LEDGER`, `RETRO-GUARD-EXPR`, `RETRO-GUARD-QUIET`, `RETRO-GUARD-RUN`, `RETRO-REPORT-FLOOR`, `RETRO-HARVEST-NAME`, `RETRO-HARVEST-PARTIAL`, `RETRO-HARVEST-PR`, `RETRO-BELT`, `RETRO-HARVEST-RUN`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT`, `RETRO-LEDGER-WINDOW`, `RETRO-ACTIVITY-COLLECT`, `RETRO-ACTIVITY-SCORE`, `RETRO-ACTIVITY-PRUNE` and `RETRO-COLLECT-RUN`) and
   packed by `islands/retro/scripts/evidence.sh`, both run by `islands/retro/scripts/ci.sh` — at the
   worker's `pr-open` through `diff-ci` and in required `ci` (#3391). Nothing is published, so every
   row stays unproven to the specs reviewer. The comparison beside them is the replay harness's fixtures
@@ -115,6 +115,7 @@ Start here: **[use-cases/uc-1-weekly-series.md](use-cases/uc-1-weekly-series.md)
 | [RETRO-HARVEST-PARTIAL](harvest.md#retro-harvest-partial) | harvest | a dead cell named in the PR body; no report fails the harvest |
 | [RETRO-HARVEST-PR](harvest.md#retro-harvest-pr) | harvest | PR reuse on retry; the merge ruling the body states |
 | [RETRO-BELT](harvest.md#retro-belt) | harvest | the success push and `RetroReportOverdue` per series |
+| [RETRO-HARVEST-RUN](harvest.md#retro-harvest-run) | harvest | the harvest step as one command: stage, decide the PR, commit and push, publish, the success push |
 | [RETRO-FINDINGS-BLOCK](findings.md#retro-findings-block) | findings | the candidate envelope; reports cannot authorize themselves |
 | [RETRO-FINDINGS-IDENTITY](findings.md#retro-findings-identity) | findings | identity by mechanism + surface; occurrences accumulate |
 | [RETRO-FINDINGS-RECONCILE](findings.md#retro-findings-reconcile) | findings | dispositions derived from decisions + live GETs |
