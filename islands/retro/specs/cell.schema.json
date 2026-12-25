@@ -7,7 +7,7 @@
   "type": "object",
   "properties": {
     "cli": {
-      "description": "retro-session.sh <stack> --cell <harness>[:<model>] (--ledger <bundle.json> | --review <report.md>) [--series <name>] [--deep-dive-k N]",
+      "description": "retro-session.sh <stack> --cell <harness> (--ledger <bundle.json> | --review <report.md>) [--series <name>] [--deep-dive-k N]",
       "type": "object",
       "required": ["stack", "cell"],
       "properties": {
