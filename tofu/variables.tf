@@ -316,7 +316,7 @@ variable "nodes" {
     # ⚠ ZONE, the per-service call the 2026-09-23 deferral asked for: wk-04's zone is `nx-02` and
     # nx-01/nx-02 are one 2U twin (shared backplane + 1+1 PSUs), so two replicas inside the chassis
     # would not be two failure domains. It is safe here BY CONSTRUCTION, not by luck: `bulk`'s only
-    # member in that chassis is this disk (nx-01 carries `fast` alone, PR#1956), so `longhorn-bulk`
+    # member in that chassis is this disk (nx-01 carries `scratch` alone), so `longhorn-bulk`
     # can never place both replicas of a volume inside the twin. Re-ask this if a SECOND bulk disk
     # ever lands on an nx node — that is the moment the zone names must collapse.
     # disk_gb 80→110 (2026-10-10, operator): wk-04 is the only untainted node with room for a 4-CPU

@@ -67,7 +67,7 @@ truth.
   [`docs/patterns/app-owned-resources.md`](docs/patterns/app-owned-resources.md#buckets-keys-and-passwords-reposprovision-adr-169).
   Reach data at `https://s3.teststuff.net` (region `garage`, path-style) with your key.
 - **Storage (Longhorn):** request a PVC with `storageClassName: longhorn` (small, replicated),
-  `longhorn-bulk` (large volumes: S3 data, backups, datasets) or `longhorn-fast` (SCRATCH: single-node replica-1 on nx-01's 7600p since 2026-09-24 — intent is disk-write-heavy pods (CI builds), NEVER load-bearing data/metadata; FU-159 ruling 2026-08-11; one replica-1 class too many beside `longhorn-scratch`, FU-234).
+  `longhorn-bulk` (large volumes: S3 data, backups, datasets). Ride scratch is `longhorn-scratch` (replica-1, throwaway, on the `scratch`-tagged disks of ride nodes — the launcher requests it, stacks do not). `longhorn-fast` is retired (2026-12-25, never claimed).
   **Your cap comes from your stack's AgentStack claim** (`spec.repos[].storage`, ADR-089) — an
   over-cap PVC fails at creation with a quota error; ask for a bigger grant via the claim, checked
   against the advertised tier ceilings above. Buckets: `maxSizeMi` on every `repos[].provision` bucket.

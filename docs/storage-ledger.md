@@ -30,9 +30,8 @@ volume must hold one copy on m70s and one on hp-01 — **there is no third zone 
 `replica-soft-anti-affinity=true` makes the failure mode silent CO-LOCATION of both copies, not a
 Pending volume.** Check for it after any eviction (the one-liner is in the runbook recipe).
 
-**`fast` eligibility (operator ruling 2026-08-11, FU-159):** SCRATCH for disk-write-heavy pods
-(CI builds and the like) — single-node replica-1 Optane of modest speed; NEVER load-bearing
-data/metadata (Garage-meta migration onto it was proposed and REJECTED).
+**`fast` is retired (2026-12-25).** Ride scratch has its own tag, `scratch` — §Amendment, 2026-12-25 below.
+FU-159's ruling carries over to it: scratch disks hold throwaway volumes, NEVER load-bearing data/metadata.
 
 **`bulk` committed above 100 % is deliberate, not drift** — the registry mirrors were oversized on
 purpose (see homelab#116 below), which spends nominal headroom to buy the thing that actually
@@ -672,6 +671,38 @@ data+meta volumes, which are `longhorn-local-xfs` — **selector-less**, so they
 because they are node-pinned to those nodes. Nobody chose that. It is the same selector-less hole the
 plan lists as its blocker, which makes that audit a live cleanup rather than hygiene. Fenced 2026-12-08 (#4228): the six Garage
 volumes carry `diskSelector: [garage]`; the class-level selector is still open (§2026-12-08/09).
+
+### ⚠ Amendment, 2026-12-25 (operator) — scratch gets its own tag, `fast` is retired
+
+**Tracked by:** FU-234.
+
+Three months on, the 2026-09-24 resolution had not worked: `longhorn-fast` never had a claim, the
+launcher still asked for `longhorn-scratch` (selector `bulk`), and nx-01 has no `bulk` disk. Read
+live on 2026-12-25: all 49 docker rides of the past 7 days ran on nx-01, with their scratch on
+other nodes' `bulk` disks over the network, and nx-01's 7600p held nothing. The operator's
+reading: `fast` is a per-node optimisation, not a tier, and scratch-on-`bulk` was a stopgap.
+
+**`longhorn-scratch` selects `scratch`.** A Longhorn disk carries several tags and a class matches
+any disk that has its own, so the fence no longer needs a second class:
+
+| disk | tags | why |
+|---|---|---|
+| nx-01 `intel7600p` | `scratch` | local ride scratch; still no replica-2 class can reach the node |
+| wk-metal-01 `mx500` | `bulk`, `scratch` | a kata node with a disk: its rides stay local |
+| hp-01 `sn530`, wk-04 `sn530` | `bulk` | not kata nodes — they held ride scratch only because `bulk` included them |
+
+This reverses "coin no tag" above (the [glossary](glossary.md) row is in the coining change) and
+ends the two-classes question of step 4: `longhorn-fast` and the `fast` tag are gone. Ride scratch
+no longer draws on the registry mirrors' budget, the 2026-07-25 collision. A kata node without a
+`scratch` disk (wk-metal-02/-03/-04) gets its scratch from another node's, as before.
+
+**Rollout order matters:** `scripts/longhorn-tag-disks.sh` first, then the tofu apply — the class's
+selector is immutable, so tofu replaces it, and with no `scratch` disk every ride PVC faults.
+
+**Not done here:** the AgentStack claim's `storage.fast` key and its ResourceQuota line stay as
+inert leftovers (claims in other repos set the key). The writes that load nx-01's BC711 — runner
+work directories and ride workspaces, on EPHEMERAL — do not move with this; only the dind layer
+store does.
 
 ### The fleet rule this is really about
 

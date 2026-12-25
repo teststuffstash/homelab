@@ -161,7 +161,7 @@ resource "helm_release" "longhorn" {
       # wk-02's 15). Enabled only now that the metering exists (argocd/resources/longhorn-alerts).
       replicaAutoBalance = "least-effort"
       # Drains: the default `block-if-contains-last-replica` blocks a maintenance window on any
-      # replica-1 volume (longhorn-single/-fast/-scratch are replica-1 BY DESIGN) even when the
+      # replica-1 volume (longhorn-single/-scratch are replica-1 BY DESIGN) even when the
       # volume is detached and the replica stopped — 2026-09-09, thinkcentre (then a storage node)
       # held two detached coordinator-transcripts volumes. `allow-if-replica-is-stopped` lets the drain proceed when
       # the last replica is stopped (data offline for the window, back with the disk); an
@@ -310,38 +310,6 @@ resource "helm_release" "longhorn" {
   })]
 }
 
-# ---- Fast (Optane) tier --------------------------------------------------
-# ⚠ NO BACKING DISK SINCE 2026-09-12: the two Intel Optane M10 16GB drives were thinkcentre's,
-# and thinkcentre left cluster duty (→ the R12 pilot). They are queued to move to wk-metal-04 as
-# ride/ARC scratch, physically — until then this class has ZERO schedulable disks and a
-# longhorn-fast PVC stays Pending. Kept declared (not deleted) because the move is planned and a
-# StorageClass delete/recreate would orphan the XRD's `fast` storage-quota key; the class had zero
-# consumers at retirement, which is what makes that safe (FU-159's scratch-only ruling).
-# The drives mount via Talos machine.disks (machines.yaml `longhorn_disks` → metal.tf) at
-# /var/lib/longhorn/optane{0,1} and are registered into Longhorn with the "fast" tag
-# (scripts/longhorn-register-optane.sh — disk registration on an existing Longhorn node isn't
-# cleanly tofu-managed, so it's an idempotent kubectl-patch script, not a resource).
-#
-# This StorageClass targets those disks. replica=1 + strict-local = lowest latency, no
-# redundancy: pure scratch/cache. Both Optane live on ONE node, so a longhorn-fast volume is
-# bound to that node's availability and its consumer pod must be schedulable there. NOT the
-# default class — opt in by setting storageClassName: longhorn-fast.
-resource "kubernetes_storage_class" "longhorn_fast" {
-  metadata { name = "longhorn-fast" }
-  storage_provisioner    = "driver.longhorn.io"
-  reclaim_policy         = "Delete"
-  allow_volume_expansion = true
-  volume_binding_mode    = "Immediate"
-  parameters = {
-    numberOfReplicas    = "1"
-    diskSelector        = "fast"
-    dataLocality        = "strict-local"
-    staleReplicaTimeout = "30"
-    fsType              = "ext4"
-  }
-  depends_on = [helm_release.longhorn]
-}
-
 # ---- Bulk tier (ADR-089) ---------------------------------------------------
 # Big, cheap, replicated capacity for large volumes (Garage S3 data, backups, datasets):
 # wk-metal-01's 500G MX500 + wk-02's grown 240G virtual disk, both tagged "bulk"
@@ -399,6 +367,16 @@ resource "kubernetes_storage_class" "longhorn_single" {
   depends_on = [helm_release.longhorn]
 }
 
+# ---- Scratch (ride scratch) -------------------------------------------------
+# Throwaway replica-1 volumes for rides (the dind /var/lib/docker block PVC, FU-081). Selects the
+# `scratch` disk tag, its own since 2026-12-25: it selected `bulk` before, which left nx-01 (the
+# biggest ride node, fenced off `bulk`) with no local scratch and charged ride scratch to the
+# registry mirrors' budget. A ride node's disk carries `scratch`; one that also holds replica-2
+# service volumes carries `bulk` beside it (docs/storage-ledger.md, the 2026-12-25 amendment).
+# ⚠ StorageClass parameters are immutable, so a selector change REPLACES the class. Run
+# scripts/longhorn-tag-disks.sh FIRST: with no `scratch`-tagged disk every ride PVC faults.
+# `longhorn-fast` (replica-1 strict-local on the `fast` tag) was retired in the same change: it
+# never had a claim.
 resource "kubernetes_storage_class" "longhorn_scratch" {
   metadata { name = "longhorn-scratch" }
   storage_provisioner    = "driver.longhorn.io"
@@ -407,8 +385,8 @@ resource "kubernetes_storage_class" "longhorn_scratch" {
   volume_binding_mode    = "Immediate"
   parameters = {
     numberOfReplicas    = "1"
-    diskSelector        = "bulk"
-    dataLocality        = "best-effort" # a ride on wk-metal-01 can land next to its replica
+    diskSelector        = "scratch"
+    dataLocality        = "best-effort" # the replica follows the ride onto its own node's scratch disk
     staleReplicaTimeout = "30"
   }
   depends_on = [helm_release.longhorn]
