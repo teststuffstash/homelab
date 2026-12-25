@@ -507,7 +507,7 @@ spec:
             summary: "Ride phase {{ $labels.phase }} p50 is {{ $value }}s — over 2× its own baseline"
             description: "SYMPTOM ONLY, and deliberately so — this says a ride phase got slower, never why. `pod-spinup` = schedule + image pull + container start, and the first thing to check is whether the node had the image (a `:latest` tag defeats the node cache — agents/README.md pinned-versions warning, seen live 2026-08-09); `dispatch-gates` = the launcher's deterministic pre-flight, so a slow gh/kubectl API or a pre-flight that started making more calls. Those two are ALL the launcher emits (homelab#324) — everything after pod-Ready carries `source=\"in-pod\"` and is agent-finalize's: `clone`, `devbox-install` (the nix-cache mirror is the first suspect), `llm-loop` (the model, not the platform — a slow provider raises this and no infra change will lower it) and `finalize`. Compare against the fleet: `sum by (phase) (agent_run_phase_seconds)` and the `Ride phase breakdown` panel on the `agent-issue` dashboard. Baseline is this metric's own pre-1h history in the pushgateway, so a gateway reschedule (emptyDir) resets it and this alert goes quiet, not red. Subject-collision note (homelab#724): this is a fleet-level signal — the responder uses the catch-all `alert:AgentRunPhaseSlow` subject, and two projects tripping it in one window subject-dedupe into one triage (accepted: the one live firing was fleet-wide)."
         # 017790c doctrine (ADR-106 (5), the A2 famine chunk): ALL events have doorbells — the
-        # cron is a FAILURE DETECTOR, so a dispatch the cron serviced is a dead doorbell edge
+        # cron is a FAILURE DETECTOR, so a dispatch the cron serviced with no ring waiting is a dead doorbell edge
         # with an id, not background noise. The scan stamps epoch-valued wake gauges per dispatch
         # (agents/coordinator-scan.sh `dp_wake`: two metric NAMES, not a source label — a
         # pushgateway POST replaces per name, and one name per source keeps an edge dispatch from
@@ -516,9 +516,9 @@ spec:
         # changes(cron[7d]))` on the dashboard, and THIS alert is the regression tooth: fires on
         # a SECOND cron-woken dispatch inside 24h PER STACK (`sum by (project)` — the pushgateway
         # group key; the tolerance is per stack, so two unrelated stacks each hitting the single
-        # tolerated race in one window must NOT sum to a false page — bot review, PR#393): the
+        # tolerated event in one window must NOT sum to a false page — bot review, PR#393): the
         # charter's acceptance is "≈ 0, alerted on regression" — one event in isolation is the
-        # tolerated mid-scan race, recurrence means some transition's emitter is dead or
+        # tolerated event, recurrence means some transition's emitter is dead or
         # mis-routed. (A brand-new series appearing counts 0
         # in changes(), so the very first cron-woken dispatch after this ships is invisible here
         # — the accepted cost of an epoch-gauge design; the second one fires.)
@@ -610,7 +610,7 @@ spec:
             triage: dig
           annotations:
             summary: "{{ $value }} cron-woken coordinator dispatches on stack {{ $labels.project }} lane {{ $labels.base }} in 24h — a doorbell edge is dead"
-            description: "SYMPTOM ONLY — real work reached dispatch via the level-triggered cron sweep instead of an edge, at least twice in 24h, on ONE LANE (repo, base — ADR-125). Some transition that should ring /coordinate is not ringing (dead emitter, mis-routed payload, latched-then-forgotten ring, or a collapse/fan-out defect — agents/coordinator-scan.sh §doorbell-collapse/§doorbell-fanout). WHICH stack and lane: the labels above; `changes(agent_dispatch_cron_woken_timestamp[24h]) > 0` enumerates them. A single firing lane beside healthy siblings points at that lane's emitters (a goal-branch PR's events, the assembly path) rather than at the doorbell as a whole. Then reconstruct what the dispatch was from that stack's coordinate workflow logs (Loki, ns <stack>-agents) and walk the emitter inventory in docs/agents/workflow.md §Triggers for the transition that produced it. The tolerated single race: a ring landing mid-scan after the re-list point is absorbed nowhere and falls to the cron once — one event in isolation is that race, recurrence is a defect (017790c)."
+            description: "SYMPTOM ONLY — real work reached dispatch via the level-triggered cron sweep with no doorbell ring waiting, at least twice in 24h, on ONE LANE (repo, base — ADR-125). Some transition that should ring /coordinate is not ringing (dead emitter, mis-routed payload, latched-then-forgotten ring, or a collapse/fan-out defect — agents/coordinator-scan.sh §doorbell-collapse/§doorbell-fanout). WHICH stack and lane: the labels above; `changes(agent_dispatch_cron_woken_timestamp[24h]) > 0` enumerates them. A single firing lane beside healthy siblings points at that lane's emitters (a goal-branch PR's events, the assembly path) rather than at the doorbell as a whole. Then reconstruct what the dispatch was from that stack's coordinate workflow logs (Loki, ns <stack>-agents) and walk the emitter inventory in docs/agents/workflow.md §Triggers for the transition that produced it. A cron pass that deleted a pending ring, or that had one pending when it dispatched, is counted as edge-woken and is not in this number (SCAN-SIGNAL-DISPATCH, islands/scan/specs/signals.md). One event in isolation is tolerated, recurrence is a defect (017790c)."
         # The #1162 class: a level-triggered dispatch clause whose predicate stays TRUE after the
         # session rules, so every doorbell (including the session's own stamp) re-summons it.
         # Two sightings, two clauses: goal-checkpoint 2026-10-04 (sleep-tracking#121 — a legacy

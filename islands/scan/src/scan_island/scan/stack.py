@@ -15,6 +15,9 @@ warning when it exits other than 0). No process of the old script is started: a 
 enable the coordinator runs the collapse only and the run exits 0. A full run exits with the first code other than 0 it met: a stopped
 repository's, a launch's, a classification's, a fleet stage's, else the pod stage's.
 
+Every launch is given `SCAN_RINGS_ABSORBED`, the number of `report doorbell-collapse-deleted` lines the run's collapse printed, `0` when
+it ran none before the launch or the collapse deleted nothing; an inherited value is replaced.
+
 Two of the processes it starts are named by the environment: `SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`)
 and `SCAN_ISLAND_SIGNALS` (default `python -m scan_island.signals`), each split as a shell word list; the stack's claim is read with
 `$KUBECTL` (default `kubectl`) and the mirror is `SCAN_ISLAND_STACKS_FILE` (default `agents/stacks.json`).
@@ -94,6 +97,7 @@ class Run:
     def __init__(self, stack: Stack, loop_ns: str) -> None:
         self.stack, self.loop_ns = stack, loop_ns
         self.start = int(time.time())
+        self.rings = 0  # the pending rings this run's collapse deleted
         self.ride_ended = words("SCAN_ISLAND_RIDE_ENDED", ["bash", str(ROOT / "agents" / "ride-ended.sh")])
         self.signals = words("SCAN_ISLAND_SIGNALS", py("scan_island.signals"))
 
@@ -101,7 +105,8 @@ class Run:
         a = [*py("scan_island.scan.launch"), f"{OWNER}/{name}", "--stack", self.stack.name, "--repos", " ".join(self.stack.repos),
              "--main-repo", self.stack.main_repo, "--loop-ns", self.loop_ns, "--scan-start", str(self.start)]
         sys.stdout.flush()
-        return subprocess.run(a, input=text, text=True, check=False).returncode
+        env = {**os.environ, "SCAN_RINGS_ABSORBED": str(self.rings)}
+        return subprocess.run(a, input=text, text=True, env=env, check=False).returncode
 
     def default_branch(self, slug: str) -> str | None:
         p = subprocess.run(["gh", "api", f"repos/{slug}", "--jq", ".default_branch"], capture_output=True, text=True, check=False)
@@ -161,7 +166,9 @@ class Run:
         if unit not in ("", "-"):
             cmd += ["--unit", unit]
         sys.stdout.flush()
-        subprocess.run(cmd, check=False)
+        out = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, check=False).stdout
+        print(out, end="", flush=True)
+        self.rings = sum(x.startswith("report doorbell-collapse-deleted ") for x in out.splitlines())
 
     def fast(self, unit: str) -> tuple[bool, int]:
         """(whether the run ends here, its exit)."""
