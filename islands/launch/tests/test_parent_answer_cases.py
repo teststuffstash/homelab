@@ -1,4 +1,4 @@
-"""The 13 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "What a parent read answers": the rows in `launcher-vars`.
+"""The 17 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "What a parent read answers": the rows in `launcher-vars`.
 
 id = the row's description cell; the `status` and `body` cells state the HTTP answer of the one parent read.
 """
