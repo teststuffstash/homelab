@@ -12,7 +12,6 @@ world; nothing here ends the calling process.
 
 from __future__ import annotations
 
-import json
 import re
 import time
 from collections.abc import Callable, Mapping
@@ -53,16 +52,7 @@ class Asked:
 
 def _held(admission: Admission) -> bool:
     """A fail-closed whose answer was HTTP 409 with error code `held` (GW-SESSIONS-RETRY); no other 409 is."""
-    reason = admission.outputs.get("GW_DEFER_REASON", "")
-    prefix = "gateway-http 409: "
-    if admission.rc != 3 or not reason.startswith(prefix):
-        return False
-    try:
-        envelope = json.loads(reason[len(prefix):])
-    except ValueError:
-        return False
-    error = envelope.get("error") if isinstance(envelope, dict) else None
-    return isinstance(error, dict) and error.get("code") == "held"
+    return admission.rc == 3 and admission.status == 409 and admission.error_code == "held"
 
 
 class LauncherAdmission:
