@@ -23,7 +23,7 @@ the shared helper `agents/gateway-admit.sh`; the brief templates `docs/agents/re
 | Requirement | Governs (schema) | Exit | Status |
 |---|---|---|---|
 | [RETRO-CELL-PATH](#retro-cell-path) | `cli.cell`, `$defs.dispatch_line`, `$defs.old_proxy_line` | `2` model on platform / no transition model | 🚧 WIP → #4326 — no evidence pipeline yet (world: none; comparison: the `retro-cell-path` and `retro-gateway-cell` clauses of `agents/retro-session.sh`, which since #5386 differ from this page: see the note under the table); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: 3 old self-routing sites remain on the transition path ([§Self-routing](#self-routing-left-on-the-transition-path)) |
-| [RETRO-CELL-KEY](#retro-cell-key) | `$defs.key_cr` | `1` no key, no ride | 🚧 WIP → #4326 — no evidence pipeline yet (world: none — the `retro-key` fixtures were removed with the old member's key mint, #5386); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: old-proxy only — the gateway cell holds no key; deleted with the old proxy |
+| [~~RETRO-CELL-KEY~~](#retro-cell-key) | — | — | removed by PR #5412 (#5386) |
 | [RETRO-CELL-PAYLOAD](#retro-cell-payload) | `cli`, `exit` | `1` over the argv ceiling | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `argv-payload/retro-handoff`, a launch-island family) |
 | [RETRO-CELL-RUNID](#retro-cell-runid) | `$defs.run_id`, `$defs.task_key` | `1` invalid frozen run id | 🚧 WIP → #4326 — no evidence pipeline yet (world: none; comparison: the `retro-window-run-id` lines of `agents/retro-session.sh`) |
 | [RETRO-REPORT-FLOOR](#retro-report-floor) | `$defs.report_floor` | `1` with one reason line | 🚧 WIP → #4326 — no evidence pipeline yet (world: `ride-logs`; comparison: `retro-cell-report`) |
@@ -41,7 +41,7 @@ flowchart LR
   G --> P{"stack = platform?"}
   P -->|yes| GW["POST /sessions role retro\n(via agent-session.sh)"]
   GW -->|rc 75: refused / fail-closed| OP
-  P -->|no| OP["old proxy: transition model\n(a key: pinned, or minted by the old member)"]
+  P -->|no| OP["old proxy: transition model\n(a key: pinned)"]
   GW --> L["ride log"]
   OP --> L
   L --> S{"report floor"}
@@ -49,7 +49,7 @@ flowchart LR
   S --> OK["cell Succeeded"]
   click P href "#retro-cell-path" "RETRO-CELL-PATH" _self
   click GW href "#retro-cell-path" "RETRO-CELL-PATH" _self
-  click OP href "#retro-cell-key" "RETRO-CELL-KEY" _self
+  click OP href "#retro-cell-path" "RETRO-CELL-PATH" _self
   click G href "#retro-cell-payload" "RETRO-CELL-PAYLOAD" _self
   click A href "#retro-cell-runid" "RETRO-CELL-RUNID" _self
   click S href "#retro-report-floor" "RETRO-REPORT-FLOOR" _self
@@ -73,7 +73,7 @@ request, or a fail-closed admission) is the transition fallback: the cell rides 
 harness's transition model (`claude` → `opus`, `goose` → `deepseek/deepseek-v4-pro`). Off-platform
 stacks ride the old proxy directly — a bare harness on its transition model, `<harness>:<model>` as given. A harness with no transition model and no model is refused with exit 2: off-platform before any hand-off, and ⚖ on the platform stack after the hand-off's exit 75, when the fallback would need the model: the platform stack hands a bare harness to the gateway whatever its name (the option not taken: exit 1, as a failed hand-off exits). The cell command refuses a harness it has no ride command for before this decision ([RETRO-CELL-RUN](#retro-cell-run)). The cross-review leg (`--review`) takes the same path with task `retro-rN-xrev` (unverified off the gateway path — expected to hold).
 
-**The old member differs** since #5386: `agents/retro-session.sh` makes the one gateway admission on every stack, refuses `<harness>:<model>` on every stack and has no transition model or old-proxy hand-off; a hand-off's exit status, 75 included, is the cell's. The rows below are the cell command's side; the differences are ruled in [`tests/comparison/rulings.json`](../tests/comparison/rulings.json).
+**The old member differs** since #5386: `agents/retro-session.sh` makes the one gateway admission on every stack, refuses `<harness>:<model>` on every stack and has no transition model or old-proxy hand-off; a hand-off's exit status, 75 included, is the cell's. The rows below are this path decision alone: the cell command applies it after the step 1 refusals of [RETRO-CELL-RUN](#retro-cell-run) and before its pinned-key check, and the command's own outcome and exit code are RETRO-CELL-RUN's. The old member's differences are ruled in [`tests/comparison/rulings.json`](../tests/comparison/rulings.json).
 
 **World:** none — every input is a cell of the row, and `—` in `world` = the row runs in no world. `STACK` is the stack and `CELL` the cell as given (`<harness>` or `<harness>:<model>`). `REVIEW` is the report a cross-review leg reads; `—` = no `--review`. `run_id` is the cell's run id ([RETRO-CELL-RUNID](#retro-cell-runid)). `HANDOFF_RC` is the exit code the gateway hand-off answers; `—` = no gateway hand-off is made. `path?` lists the hand-offs the cell decides, in order: `gateway` = the gateway hand-off with role `retro`, for the row's harness and task; `old-proxy h/m` = the cell rides the old proxy next with `--harness h --model m`; `none` = refused before any hand-off, and `task?` is then `—`; otherwise `task?` is `retro-rN`, rN being `run_id`, with `-xrev` appended under `--review` (no row here names a series; a named one's key is [RETRO-CELL-RUNID](#retro-cell-runid)'s). `rc?` is `2` on a refusal, the gateway hand-off's exit code when that is not 75, and `0` where the row reaches the old proxy: the old-proxy hand-off is not this requirement's, and its exit code has no row here.
 
@@ -111,31 +111,11 @@ the workflow still holds of the old path:
 Together: 3 sites. All leave with the old proxy (FU-270's transition table "is deleted with the old
 proxy"). The cell command's own old-proxy path is [RETRO-CELL-PATH](#retro-cell-path)'s.
 
-## RETRO-CELL-KEY
+<a id="retro-cell-key"></a>
 
-This requirement describes the old member's key mint, which `agents/retro-session.sh` no longer has (#5386 removed it, with the `retro-key` fixtures; no world runs the rows below). On its old-proxy branch a non-subscription cell rode an `OpenRouterKey` it minted for itself — one per
-(run, cell), forced to tier `xs` / `budgetUSD: 0.5` (the lane's measured $0.02–0.08 per cell × the
-estimator's ×2.0 buffer, never the estimator's fixer-shaped band) — deleting any same-named CR first
-(OpenRouter's PATCH cannot extend a key's expiry), reading `secretName` out of the emitted CR, and
-waiting up to 120 s for `.status.openrouter.hash` before the hand-off. ⚖ There is no fallback: a mint
-that fails ends the ride; the stack fixer's standing key is never spent. A `claude` cell mints
-nothing (subscription); `RETRO_OPENROUTER_SECRET` pins a pre-minted key and mints nothing. The cell command mints no key, and fails where only a minted one would let it ride ([RETRO-CELL-RUN](#retro-cell-run)).
+## ~~RETRO-CELL-KEY~~
 
-**World: [key-world](worlds/README.md)** — `STACK=oracle`, run `r4`, `CELL=goose` unless a row overrides; the stubbed `kubectl` applies the CR and answers `.status.openrouter.hash` on the first read. `—` in `RETRO_OPENROUTER_SECRET` = unset; `—` in `cr_shape` and `budgetUSD?` = no CR is emitted. `cr_shape` is the form of the OpenRouterKey CR the cell's key-mint step emits and then reads back (the stubbed `kubectl apply` input): `inline` = flow-style `metadata` on one line with `name` first, `block` = the same CR with `metadata` rewritten to block style, `labels before name` = flow-style `metadata` on one line with the `labels` key before `name`.
-
-| description | world | CELL | RETRO_OPENROUTER_SECRET | cr_shape | minted? | budgetUSD? | handoff_secret? |
-|---|---|---|---|---|---|---|---|
-| minted | key-world | goose | — | inline | yes | 0.5 | the CR's `secretName` |
-| minted-block-style | key-world | goose | — | block | yes | 0.5 | the CR's `secretName` |
-| minted-labels-first | key-world | goose | — | labels before `name` | yes | 0.5 | the CR's `secretName` |
-| pinned | key-world | goose | a Secret name | — | no | — | that Secret |
-| subscription | key-world | claude | — | — | no | — | none |
-
-<details markdown="1"><summary>Evidence — latest run</summary>
-
---8<-- "RETRO-CELL-KEY.md"
-
-</details>
+Removed by PR #5412 (#5386), which took the key mint out of `agents/retro-session.sh`.
 
 ## RETRO-CELL-PAYLOAD
 
