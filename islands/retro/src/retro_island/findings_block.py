@@ -2,7 +2,8 @@
 
 Pure. The shapes (schema_version, the findings bound, the candidate's fields, the evidence and
 related_work patterns) and the error strings are read from `specs/findings.schema.json`, never
-re-declared here. Same outcomes as the old member `agents/retro_findings.py` `extract`.
+re-declared here. Where the outcomes differ from the old member `agents/retro_findings.py` `extract`, the
+difference is ruled in `tests/comparison/rulings-findings.json`.
 """
 
 from __future__ import annotations

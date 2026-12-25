@@ -6,7 +6,8 @@ import re
 
 import allure
 import pytest
-from conftest import rule
+from conftest import ISLAND, rule
+from switch_support import rows
 
 from retro_island import reports
 from retro_island.findings_block import FindingsBlockError, extract
@@ -68,3 +69,41 @@ def test_findings_block(world, block, candidate_fields, expected_accepted, expec
         with pytest.raises(FindingsBlockError) as exc:
             extract(text)
         assert str(exc.value) == expected_error
+
+
+CANDIDATE = {"mechanism": "m", "surface": "s", "summary": "x", "evidence": ["https://github.com/o/r/issues/1"]}
+_C = re.compile(r"\bC(?: (without|with) (\w+))?")
+
+
+def expand(block: str) -> str:
+    """One `blocks` text with each `C` of the legend written out."""
+    out, pos = "", 0
+    while m := _C.search(block, pos):
+        candidate, end = dict(CANDIDATE), m.end()
+        if m.group(1) == "without":
+            del candidate[m.group(2)]
+        elif m.group(1) == "with":
+            candidate[m.group(2)], end = json.JSONDecoder().raw_decode(block, end + 1)
+        out, pos = out + block[pos:m.start()] + json.dumps(candidate), end
+    return out + block[pos:]
+
+
+def report_of(blocks: str) -> str:
+    return "# r\n" + "".join(f"```retro-findings-json\n{expand(b)}\n```\n" for b in blocks.split(" and "))
+
+
+BLOCK_ROWS = rows("Which blocks are refused?", ISLAND / "specs" / "findings.md")
+
+
+@pytest.mark.parametrize(
+    "world, blocks, expected_candidates, expected_error",
+    [pytest.param(r["world"], r["blocks"], r["candidates?"], r["error?"], id=r["id"]) for r in BLOCK_ROWS],
+)
+def test_which_blocks_are_refused(world, blocks, expected_candidates, expected_error):
+    assert world == "—"
+    text = report_of(blocks)
+    try:
+        got = (str(len(extract(text))), "—")
+    except FindingsBlockError as e:
+        got = ("—", str(e))
+    assert got == (expected_candidates, expected_error)
