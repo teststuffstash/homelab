@@ -780,7 +780,7 @@ health signal.
 | `phantom` | machine or operator | `agent/in-progress` with no live ride (`machine`: the scan sends it again), or `agent/review` with no open pull request (`operator`) |
 | `strike-held` | machine or operator | C4/C5 goal-child held: on strike evidence, undecidable state (`operator`), or because its machine block does not parse (`machine`, the old script only) |
 | `parked-blocked` | machine or operator | `agent/queued`, held by an open native blocker. `machine`: the scan's reads show that the loop moves every blocker next, its open pull requests included; `operator`: anything else (SCAN-SIGNAL-CLASS, `islands/scan/specs/signals.md`). A stack the old script scans gets `operator` for every wait |
-| `parked-infeasible` | machine or operator | `AGENT_INFEASIBLE` — re-scope needed (`operator`), or a pull request with a merge conflict the scan sent a session for (`machine`) |
+| `parked-infeasible` | machine or operator | `AGENT_INFEASIBLE` — re-scope needed (`operator`), or a pull request with a merge conflict the scan queued a session for (`machine`) |
 | `arbitrate-standing` | operator | Escalated to human — `agent/arbitrate` |
 | `queued-held` | machine | Held by in-progress footprint |
 | `queued-held-by-ghost` | operator | Held by a phantom/infeasible blocker — the blocker's liveness is the question |
@@ -791,8 +791,8 @@ health signal.
 | `blockpark` | operator | Queued issue held by the codeowner-parked PR budget (`REPO_BLOCKPARK_CAP`) |
 | `ci-red-held` | machine | Armed red PR held by the ci-red clause's fleet-class hold — the red is master's or a sibling-ruled infra/environment fault (homelab#1909); releases when master greens / the 24 h window lapses |
 | `guarded-path` | operator | Pin-only guarded path — operator push needed |
-| `orphan-unarmed` | machine or operator | Open PR not on merge path: the scan sent a session (`machine`), or arm or park it (`operator`; no writer gives this today) |
-| `container` | machine | Goal container the scan sends a session for |
+| `orphan-unarmed` | machine or operator | Open PR not on merge path: the scan queued a session (`machine`), or arm or park it (`operator`; no writer gives this today) |
+| `container` | machine | Goal container: its decomposition or a checkpoint is due |
 | `backlog-aggregate` | operator | Suitable-unqueued backlog (ADR-109: count + oldest, never per-issue) |
 
 **Hold-chain propagation rule:** a `queued-held` item whose blocking item is itself
@@ -813,7 +813,7 @@ who=operator class=phantom id=homelab#issue-835 since=7h30m note="agent/review w
 who=machine  class=phantom id=homelab#issue-836 since=7h30m note="agent/in-progress with no live ride — the scan sends it again"
 who=operator class=parked-blocked id=homelab#issue-837 since=7h30m note="agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker"
 who=machine  class=parked-blocked id=homelab#issue-838 since=7h30m note="agent/queued, waits on an open blocker the loop is moving — nothing to do"
-who=machine  class=container id=homelab#840 note="post-launch bucket, container"
+who=machine  class=container id=homelab#issue-840 note="goal container — its decomposition or a checkpoint is due"
 who=operator class=backlog-aggregate id=homelab/aggregate note="suitable-unqueued backlog"
 ```
 

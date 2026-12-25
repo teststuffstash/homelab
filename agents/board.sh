@@ -313,8 +313,15 @@ if [ "$machine" = 1 ]; then
     if [ -n "$scope_label" ] && [[ "$scope" == goal:* ]]; then
       # Resolve goal descendants from the exporter's series
       gid="${scope#goal:}"
-      gmembers="$(prom_query "goal_descendant_info{goal=\"${gid}\"}" | jq -r '.[] | .metric.item // ""' 2>/dev/null || true)"
-      [ -n "$gmembers" ] && scope_filter="item=~\"$(printf '%s' "$gmembers" | tr '\n' '|' | sed 's/|$//')\""
+      # The exporter labels a member `project` and `issue`; the scan's item label is `issue-<n>`.
+      gmembers="$(prom_query "goal_descendant_info{stack=\"${stack}\",goal=\"${gid}\"}")"
+      scope_filter="$(printf '%s' "$gmembers" | jq -r 'map(.metric | select(.issue and .project)) | select(length > 0)
+        | "repo=~\"\(map(.project) | unique | join("|"))\",item=~\"issue-(\(map(.issue) | unique | join("|")))\""' 2>/dev/null || true)"
+      if [ -z "$scope_filter" ]; then   # never the unscoped board under a goal's name
+        echo "board v1 scope=${scope} ts=${DERIVED_TS} sources=derived:tick@none"
+        echo "# no goal_descendant_info series for ${scope} on stack ${stack} — not an open goal the exporter knows, or Prometheus is unreachable"
+        exit 0
+      fi
     fi
   fi
 
@@ -329,6 +336,11 @@ if [ "$machine" = 1 ]; then
   raw_ts="$(prom_query "$query_ts" 2>/dev/null || true)"
 
   if [ -z "$raw" ] || [ "$raw" = "[]" ]; then
+    if [ -n "$scope_filter" ]; then
+      echo "board v1 scope=${scope} ts=${DERIVED_TS} sources=derived:tick@${DERIVED_TS}"
+      echo "# no classified item among the members of ${scope}"
+      exit 0
+    fi
     # No data from Prometheus — emit empty machine board
     echo "board v1 scope=stack:${stack} ts=${DERIVED_TS} sources=derived:tick@none"
     echo "# no agent_item_class series found — the scan has not pushed a tick yet, or Prometheus is unreachable"
@@ -336,15 +348,15 @@ if [ "$machine" = 1 ]; then
   fi
 
   # Parse both series and compute elapsed times
-  rows="$(printf '%s' "$raw" | jq -r --arg now "$NOW" --argjson ts_series "$(printf '%s' "$raw_ts" | jq -c 'reduce .[] as $r ({}; .[$r.metric.item] = ($r.value[1] | tonumber))')" '
-    .[] |
+  rows="$(printf '%s' "$raw" | jq -r --arg now "$NOW" --argjson ts_series "$(printf '%s' "$raw_ts" | jq -c 'reduce .[] as $r ({}; .["\($r.metric.repo)/\($r.metric.item)"] = ($r.value[1] | tonumber))')" '
+    [.[] |
     {
       repo: .metric.repo,
       item: .metric.item,
       class: .metric.class,
       who: .metric.who,
-      since_seconds: (($ts_series[.metric.item // ""]) as $t | if $t == null then null else (($now | tonumber) - $t) end)
-    } |
+      since_seconds: (($ts_series["\(.metric.repo)/\(.metric.item)"]) as $t | if $t == null then null else (($now | tonumber) - $t) end)
+    }] | sort_by(.who, .class, .repo, .item) | .[] |
     def format_elapsed:
       if . == null then "unknown" else
         (. | floor) as $secs |
@@ -377,13 +389,13 @@ if [ "$machine" = 1 ]; then
   fi
   disp_token() {   # disp_token <item> → " disposition=<state>" or "" (no store / not goal scope)
     [ -n "$disp_json" ] || return 0
-    case "$1" in ''|*[!0-9]*) return 0 ;; esac   # `aggregate` is not a tree member
+    local n="${1#issue-}"
+    case "$n" in ''|*[!0-9]*) return 0 ;; esac   # `aggregate` and `pr-<n>` are no tree members
     printf ' disposition=%s' \
-      "$(printf '%s' "$disp_json" | jq -r --arg k "$1" '.[$k].disposition // "undispositioned"' 2>/dev/null || echo undispositioned)"
+      "$(printf '%s' "$disp_json" | jq -r --arg k "$n" '.[$k].disposition // "undispositioned"' 2>/dev/null || echo undispositioned)"
   }
 
-  # Build machine output rows
-  # Stable sort: who, class, repo, item
+  # Build machine output rows, sorted above by who, class, repo, item
   printf 'board v1 scope=stack:%s ts=%s sources=labels:live pods:live derived:tick@%s\n' \
     "$stack" "$hdr" "$DERIVED_TS"
 
@@ -407,7 +419,7 @@ if [ "$machine" = 1 ]; then
       parked-blocked/operator)     note="agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker" ;;
       parked-blocked/machine)      note="agent/queued, waits on an open blocker the loop is moving — nothing to do" ;;
       parked-infeasible/operator)  note="AGENT_INFEASIBLE — re-scope needed" ;;
-      parked-infeasible/machine)   note="pull request with a merge conflict — the scan sent a session" ;;
+      parked-infeasible/machine)   note="pull request with a merge conflict — the scan queued a session" ;;
       arbitrate-standing/*)        note="escalated to human — agent/arbitrate" ;;
       queued-held/*)               note="held by in-progress footprint" ;;
       queued-held-by-ghost/*)      note="held by phantom/infeasible blocker" ;;
@@ -417,8 +429,8 @@ if [ "$machine" = 1 ]; then
       ci-red-held/*)               note="red that is not this PR's own — held until it clears" ;;
       guarded-path/*)              note="pin-only guarded path — operator push needed" ;;
       orphan-unarmed/operator)     note="open PR not on merge path — arm or park" ;;
-      orphan-unarmed/machine)      note="open PR not on merge path — the scan sent a session" ;;
-      container/*)                 note="post-launch bucket, container" ;;
+      orphan-unarmed/machine)      note="open PR not on merge path — the scan queued a session" ;;
+      container/*)                 note="goal container — its decomposition or a checkpoint is due" ;;
       backlog-aggregate/*)         note="suitable-unqueued backlog" ;;
     esac
     tail="since=${elapsed}${note:+ note=\"${note}\"}"
