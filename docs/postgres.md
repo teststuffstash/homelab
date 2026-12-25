@@ -68,7 +68,10 @@ don't.
 - **Services `<cluster>-rw` (always the primary), `<cluster>-ro` (replicas), `<cluster>-r`
   (any), all on `:5432`.** The read/write split lives at the *Service* level, not the
   credential level — CNPG mints ONE app-role secret, not Zalando-style per-role read/write
-  secrets. A genuinely reduced read-only *role* is SQL you own, with a secret you manage.
+  secrets. A genuinely reduced read-only *role* is SQL you own, with a secret you manage. On
+  databases created by operator 1.31, `CONNECT` is revoked from `PUBLIC`, so such a non-owner role
+  must also be granted `CONNECT` (`Database` `.spec.permissions.connect`, or SQL). Existing
+  databases are unchanged.
 - **TLS**: CNPG serves a self-signed cert; `sslmode=require` is the in-cluster dial (encrypts
   without CA verification — see the rationale in
   [`kube-prometheus-stack.yaml`](../argocd/platform/values/kube-prometheus-stack.yaml)'s Grafana
