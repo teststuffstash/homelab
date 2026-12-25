@@ -4,6 +4,7 @@ imported read-only) beside the component, on every row of the first and `covered
 the outcome and the store's keys and values after the run, but `findings.checked_at` of a publication; on the `covered` table, the checkpoint's `covered_at`. A difference needs a rulings.json entry."""
 
 import json
+import re
 import subprocess
 import sys
 from argparse import Namespace
@@ -11,12 +12,31 @@ from argparse import Namespace
 import pytest
 from conftest import REPO
 from rulings import check
-from test_publish import COVERED_NAMES, COVERED_ROWS, NAMES, NOW, PR, ROWS, SERIES, make_bundle, make_covered_bundle, make_reports, snapshot
+from test_publish import (
+    COVERED_NAMES,
+    COVERED_ROWS,
+    NAMES,
+    NOW,
+    PR,
+    REPORT_ROWS,
+    ROWS,
+    SERIES,
+    SINCE,
+    UNTIL,
+    make_bundle,
+    make_covered_bundle,
+    make_listed_reports,
+    make_reports,
+    seed_checkpoint,
+    seed_publication,
+    snapshot,
+)
 
 from retro_island.publish import publish
 from retro_island.store import DirStore
 
 REQ = "RETRO-PUBLISH-CHECKPOINT"
+WALL_CLOCK = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+\+00:00")
 
 
 def _old_module():
@@ -29,13 +49,6 @@ def _old_module():
         sys.path.remove(str(REPO / "agents"))
 
 
-def _seed(root, checkpoint):
-    if checkpoint != "—":
-        (root / SERIES).mkdir()
-        held = {"until": checkpoint, "covered_at": "2026-09-14T05:00:00Z", "bundle_id": "1" * 64, "run_id": "r1", "report_pr": "https://github.com/teststuffstash/homelab/pull/0"}
-        (root / SERIES / "checkpoint.json").write_text(json.dumps(held), encoding="utf-8")
-
-
 def _normal(files):
     out = {}
     for k, v in files.items():
@@ -43,18 +56,33 @@ def _normal(files):
         if k.endswith("publication.json"):
             d["findings"].pop("checked_at", None)
         out[k] = d
-    return json.dumps(out, sort_keys=True)
+    # the old member stamps a finding with the wall clock, the new one with `--now`: one word, so a ruling can state it
+    return WALL_CLOCK.sub("<the wall clock>", json.dumps(out, sort_keys=True))
 
 
 @pytest.mark.parametrize(NAMES, ROWS)
 def test_old_vs_new(request, tmp_path, world, checkpoint, bundle_series, since, until, bundle_id, reports, outcome, checkpoint_after, report_defects):
     case = request.node.callspec.id
-    old_mod = _old_module()
     bundle, given = make_bundle(bundle_series, since, until, bundle_id), make_reports(reports)
-    old_root, new_root, work = tmp_path / "old", tmp_path / "new", tmp_path / "work"
-    for d in (old_root, new_root, work):
-        d.mkdir()
-        _seed(d, checkpoint) if d != work else None
+    old_root, new_root = tmp_path / "old", tmp_path / "new"
+    for root in (old_root, new_root):
+        root.mkdir()
+        seed_checkpoint(root, checkpoint)
+    _compare(case, tmp_path, old_root, new_root, bundle, given)
+
+
+@pytest.mark.parametrize("row", REPORT_ROWS, ids=[r["id"] for r in REPORT_ROWS])
+def test_reports_old_vs_new(tmp_path, row):
+    old_root, new_root = tmp_path / "old", tmp_path / "new"
+    for root in (old_root, new_root):
+        root.mkdir()
+        seed_publication(root, row["before"])
+    _compare(row["id"], tmp_path, old_root, new_root, make_bundle(SERIES, SINCE, UNTIL, "re-hashes"), make_listed_reports(row["reports"]))
+
+
+def _compare(case, tmp_path, old_root, new_root, bundle, given):
+    old_mod, work = _old_module(), tmp_path / "work"
+    work.mkdir()
     (work / "bundle.json").write_text(json.dumps(bundle), encoding="utf-8")
     entries = []
     for i, (model, text) in enumerate(given):

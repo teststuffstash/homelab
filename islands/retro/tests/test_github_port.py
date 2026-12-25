@@ -1,12 +1,14 @@
 """RETRO-ACCEPT-QUEUE (specs/findings.md) — worlds github-refs and github-lookups. One case per row of the page's
-third table: the read of the port that the row names, over the recorded entry that answers it."""
+third table: the read of the port that the row names, over the recorded entry that answers it. The table "Which
+answers of status 200 does a read take?" is read from the page and runs in no world: the answer is a cell of the row."""
 
 import json
 import re
 
 import allure
 import pytest
-from conftest import rule
+from conftest import SPECS, rule
+from switch_support import rows
 
 from retro_island import worlds
 from retro_island.github_port import GitHubReads, Unread
@@ -80,3 +82,42 @@ def test_github_port(world, read, entry, status, expected_answer):
             got = "unread"
     assert calls == [(e.request.path, e.request.query)]
     assert got == expected_answer
+
+
+ANSWER_ROWS = rows("Which answers of status 200 does a read take?", SPECS / "findings.md")
+ANSWER_HEADERS = "world, read, body, expected_answer"
+
+
+def listed(n):
+    return [f"https://github.com/o/r/issues/{i}" for i in range(1, n + 1)]
+
+
+@pytest.mark.parametrize(ANSWER_HEADERS, [pytest.param(r["world"], r["read"], r["body"], r["answer?"], id=r["id"]) for r in ANSWER_ROWS])
+def test_github_port_answers(world, read, body, expected_answer):
+    allure.dynamic.parameter("world", world)
+    many = re.fullmatch(r"a list of ([0-9]+) issues", body)
+    text = json.dumps([{"html_url": u} for u in listed(int(many.group(1)))]) if many else body
+    calls = []
+
+    def get(path, query):
+        calls.append(path)
+        return 200, text
+
+    gh = GitHubReads(get)
+    try:
+        if read == "read":
+            answer = gh.read("https://github.com/o/r/issues/2")
+            assert answer == json.loads(expected_answer)
+        elif read == "marked":
+            answer = gh.marked("o/r", "<!-- retro-finding:rf-0000000000000001 -->")
+        else:
+            kind = {"children": "issues", "children of a pull request": "pull"}[read]
+            answer = gh.children(f"https://github.com/o/r/{kind}/9")
+    except Unread:
+        assert expected_answer == "unread"
+    else:
+        if read != "read":
+            count = re.fullmatch(r"([0-9]+) issues", expected_answer)
+            assert count, expected_answer
+            assert answer == listed(int(count.group(1)))
+    assert len(calls) == (0 if body == "no request" else 1)
