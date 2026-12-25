@@ -78,7 +78,7 @@ rf_gateway_arm() {   # rf_gateway_arm <slot> <arm-count> <log> — one admission
 }
 rf_arm_served() {   # rf_arm_served <log> <arm-status> → the table cell: the served model, or why there is none
   local _m _refused
-  _refused="$(sed -n -E '/^PREFLIGHT REFUSED: /{s/^PREFLIGHT REFUSED: //p;q}' "$1" 2>/dev/null)" || _refused=""
+  _refused="$(sed -n -E '/^PREFLIGHT REFUSED[^:]*: /{s/^PREFLIGHT REFUSED[^:]*: //p;q}' "$1" 2>/dev/null)" || _refused=""
   # A refusal can follow the dispatch line (a later launcher check): that arm never rode.
   if [ "$2" -ne 0 ] && [ -n "$_refused" ]; then printf 'no ride (%s)\n' "$_refused"; return 0; fi
   _m="$(sed -n -E '/^→ gateway\(sessions\): dispatch [^ ]+ \[/{s/^→ gateway\(sessions\): dispatch ([^ ]+) \[.*/\1/p;q}' "$1" 2>/dev/null)" || _m=""

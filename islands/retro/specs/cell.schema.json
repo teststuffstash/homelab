@@ -67,7 +67,7 @@
       "x-requirements": ["RETRO-CELL-PATH"]
     },
     "old_proxy_line": {
-      "description": "retro-session.sh's old-proxy announcement",
+      "description": "the cell command's ride-log line for an old-proxy ride; that announcement and the key mint left retro-session.sh with #5386",
       "type": "string",
       "pattern": "^→ [^ ]+ r[0-9]+ cell [a-z0-9]+:[^ ]+ ",
       "x-requirements": ["RETRO-CELL-PATH", "RETRO-CELL-RUN"]

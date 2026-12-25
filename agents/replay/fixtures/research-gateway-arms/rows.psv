@@ -9,3 +9,4 @@ other-stack   |       |       | STACK=oracle | other-stack   |
 unclaimed     |       |       | STACK=       | unclaimed     |
 none-rode     |       |       |              | none-rode     |
 ride-failed   |       |       |              | ride-failed   |
+atomic-refused |       |       |              | atomic-refused
