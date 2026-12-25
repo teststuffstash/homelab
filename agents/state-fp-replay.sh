@@ -269,7 +269,7 @@ _go() {
     bash "$TMP/$1.sh" > "$TMP/out.txt" 2> "$TMP/err.txt"
   RC=$?; OUT="$(cat "$TMP/out.txt")"; ERR="$(cat "$TMP/err.txt")"
 }
-field() { printf '%s\n' "$OUT" | awk -v k="$1" '$1==k{sub("^" k " ?",""); print; exit}'; }
+field() { printf '%s\n' "$OUT" | awk -v k="$1" '!f && $1==k{sub("^" k " ?",""); print; f=1}'; }
 fp()    { _go probe; field CUR; }
 prev()  { _go probe; field PREV; }
 
