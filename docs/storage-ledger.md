@@ -693,8 +693,26 @@ any disk that has its own, so the fence no longer needs a second class:
 
 This reverses "coin no tag" above (the [glossary](glossary.md) row is in the coining change) and
 ends the two-classes question of step 4: `longhorn-fast` and the `fast` tag are gone. Ride scratch
-no longer draws on the registry mirrors' budget, the 2026-07-25 collision. A kata node without a
-`scratch` disk (wk-metal-02/-03/-04) gets its scratch from another node's, as before.
+on nx-01 no longer draws on the registry mirrors' budget (the 2026-07-25 collision). On
+wk-metal-01 it still does: `mx500` carries both tags, so scratch and replica-2 volumes share that
+disk, and it is the only scratch disk left while nx-01 is down. A kata node without a `scratch`
+disk (wk-metal-02/-03/-04) gets its scratch from another node's, as before.
+
+**Sizing (read live 2026-12-25).** Longhorn schedules up to 200 % of a disk's size less its
+reservation and refuses new replicas under 25 % free:
+
+| disk | size | scheduled now | room to schedule | 20Gi volumes |
+|---|---|---|---|---|
+| nx-01 `intel7600p` | 255 GB | 0 | 510 GB | 23 |
+| wk-metal-01 `mx500` | 497 GB (107 GB reserved) | 442 GB (the `bulk` volumes) | 338 GB | 15 |
+
+So 38 volumes (≈ 760Gi) can be scheduled against 540Gi of grants (240Gi platform + 3 × 100Gi).
+**It does not fit if the volumes fill**: above the 25 % floor nx-01 holds ~178 GiB (8 full
+volumes) and `mx500` ~90 GiB of its present free space, less than the old four-disk shape's
+420 GiB. That is accepted: the volumes are thin, the most `longhorn-scratch` claims alive at once in
+the last 30 days was 3, and the worst ever observed was 9 (2026-07-25). With nx-01 down, `mx500`
+alone takes 15, on a fleet that then fits only a few rides by memory. `LonghornDiskFillingUp`
+watches the physical side.
 
 **Rollout order matters:** `scripts/longhorn-tag-disks.sh` first, then the tofu apply — the class's
 selector is immutable, so tofu replaces it, and with no `scratch` disk every ride PVC faults.
@@ -881,7 +899,7 @@ for this document: keep stating the need and its evidence here, and let the supp
 | requirement | size | why (evidence) | class | pointer |
 |---|---|---|---|---|
 | **pve thin pool honest** — promised ≤ pool, or the pool grows | today **488 GB promised on a 353.84 GB pool** (`lvs`: <353.84g after the 09-03 +1 GB extend) (wk-02 240, ci-runner-01 80, wk-01 80, cp-01 40, wk-03 40, LXC 8 — 408 only while ci-runner-01 was destroyed, 09-03/04); a second NVMe extends the pool (cheapest — see §hypervisor), a 1 TB NVMe replaces the 500 GB, or wk-02's 240 GB disk leaves the pool | four 100 % fills in a month, the fourth took the control plane down 8 min; twice-daily fstrim + the meter are belts, not capacity | need | FU-093, ADR-114 (new box, not more disks in pve) |
-| **bulk scratch for 5 concurrent docker rides per stack** | 100Gi × 4 namespaces (the three stacks + `homelab`, homelab#3563) = 400Gi worst case, replica-1 on the four bulk disks: 714 GiB available, 420 GiB of it above Longhorn's 25 % floor (read 2026-11-20) | 60Gi wedged the fourth dispatch inside an hour (homelab#1321) | need | #1321 (done 2026-09-04) |
+| **scratch for 5 concurrent docker rides per stack** | 100Gi × 3 stacks + 240Gi platform = 540Gi of grants, replica-1 on the two `scratch` disks: 848 GB can be scheduled (38 × 20Gi), ~270 GiB sits above Longhorn's 25 % floor if volumes fill (read 2026-12-25; §Amendment, 2026-12-25 — accepted, 30-day peak 3 claims) | 60Gi wedged the fourth dispatch inside an hour (homelab#1321) | need | #1321 (done 2026-09-04) |
 | **a third PHYSICAL zone for Garage rf=3** — **MET 2026-09-07** (`m70s`; all six Garage volumes on `longhorn-local-xfs` across wk-metal-01 / wk-metal-04 / m70s at the time; since 2026-12-09 wk-metal-04 / m70s / wk-02 on pve — §2026-12-08/09) | residual **want** (met 2026-12-08 — garage-1 on the dedicated `pm961`): a *dedicated* data disk in m70s — garage-1 shares the OEM Micron 2300 with Talos + the image store (kubelet imageGC 60/50 is the belt); supply side = the same NVMe lot as the SA400 demote | ADR-114's redundancy story used to end on a VM that pauses when the pool fills; meta rode rf=1 on wk-02 from 08-25 to 09-07 | need → met | FU-137, ADR-114 |
 | **Longhorn in-volume reclaim** | ~41 GiB one-off on wk-02 (Prometheus 12, loki 10, garage-meta 8), then the volumes' own churn | node fstrim cannot reach blocks inside replica sparse files; measured 2026-09-04 | want → built 2026-10-30 | §Second layer above |
 | **registry mirrors never wipe** | grow the PVC (ghcr 100Gi at ~19 G actual) whenever `RegistryMirrorWipedRepeatedly` fires — never lower the threshold | a wipe costs a day of slow builds (homelab#116) | want | §mirrors above |

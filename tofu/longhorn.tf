@@ -337,12 +337,6 @@ resource "kubernetes_storage_class" "longhorn_bulk" {
   depends_on = [helm_release.longhorn]
 }
 
-# ---- Scratch tier (FU-081, ADR-089 addendum) --------------------------------
-# Throwaway per-ride volumes: the docker-mode agent pods' /var/lib/docker (agent-session.sh
-# mounts one as an ephemeral BLOCK PVC — kata hotplugs it as virtio-blk, the one disk shape
-# where overlay2 works inside the microVM). replica=1 on the bulk disks: scratch data on the
-# roomy pool, and losing a replica just kills a ride that dies with it anyway. No fsType —
-# consumers take volumeMode: Block and mkfs themselves.
 # ---- Single-replica standard tier (homelab#94) ------------------------------
 # For volumes whose durability already lives somewhere else — the coordinator transcript stores
 # are synced to Garage by transcripts-sync, so the second replica buys re-attach convenience, not
@@ -368,7 +362,11 @@ resource "kubernetes_storage_class" "longhorn_single" {
 }
 
 # ---- Scratch (ride scratch) -------------------------------------------------
-# Throwaway replica-1 volumes for rides (the dind /var/lib/docker block PVC, FU-081). Selects the
+# Throwaway per-ride volumes (FU-081, ADR-089 addendum): the docker-mode agent pods'
+# /var/lib/docker (agent-session.sh mounts one as an ephemeral BLOCK PVC — kata hotplugs it as
+# virtio-blk, the one disk shape where overlay2 works inside the microVM). replica=1: losing a
+# replica just kills a ride that dies with it anyway. No fsType — consumers take volumeMode: Block
+# and mkfs themselves. Selects the
 # `scratch` disk tag, its own since 2026-12-25: it selected `bulk` before, which left nx-01 (the
 # biggest ride node, fenced off `bulk`) with no local scratch and charged ride scratch to the
 # registry mirrors' budget. A ride node's disk carries `scratch`; one that also holds replica-2
