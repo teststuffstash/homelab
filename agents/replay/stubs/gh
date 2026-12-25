@@ -33,7 +33,7 @@ if [ -n "$_rp_json" ]; then
   [ -f "$_rp_ff" ] || _rp_die "missing $_rp_ff — regenerate: devbox run gh-json-fields -- --write"
   _rp_allowed="$(awk -F'\t' -v c="$_rp_cmd" '$1 == c { print $2 }' "$_rp_ff")"
   [ -n "$_rp_allowed" ] || _rp_die "\`gh $_rp_cmd --json\` has no field list in gh-json-fields.tsv — add the subcommand to agents/replay/gh-json-fields.sh and regenerate"
-  _rp_bad="$(printf '%s\n' "$_rp_json" | tr ',' '\n' | awk -v ok=",$_rp_allowed," 'NF && index(ok, "," $0 ",") == 0 { print; exit }')"
+  _rp_bad="$(printf '%s\n' "$_rp_json" | tr ',' '\n' | awk -v ok=",$_rp_allowed," '!f && NF && index(ok, "," $0 ",") == 0 { print; f = 1 }')"
   if [ -n "$_rp_bad" ]; then
     printf 'Unknown JSON field: "%s"\nAvailable fields:\n' "$_rp_bad" >&2
     printf '%s\n' "$_rp_allowed" | tr ',' '\n' | sed 's/^/  /' >&2

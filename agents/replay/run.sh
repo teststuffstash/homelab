@@ -98,7 +98,7 @@ parse_fixture() {   # parse_fixture <file> → "S\tkey\tvalue" / "L\tkey\titem" 
     { printf "E\t%d\t%s\n", NR, $0 }
   ' "$1"
 }
-fx_scalar() { printf '%s\n' "$FXY" | awk -F'\t' -v k="$1" '$1=="S" && $2==k { print $3; exit }'; }
+fx_scalar() { printf '%s\n' "$FXY" | awk -F'\t' -v k="$1" '!f && $1=="S" && $2==k { print $3; f=1 }'; }
 fx_list()   { printf '%s\n' "$FXY" | awk -F'\t' -v k="$1" '$1=="L" && $2==k { print $3 }'; }
 
 # ── reporting ───────────────────────────────────────────────────────────────────────────────────

@@ -20,4 +20,14 @@ if chain_old 2>/dev/null; then echo "✗ long-body chain: printf | tr | grep -qx
 else echo "✓ long-body chain: printf | tr | grep -qx reads a present needle as missing (4 MiB, pipefail)"; fi
 if chain_new; then echo "✓ long-body chain: printf | tr | grep -cx >/dev/null finds it (the conversion)"
 else echo "✗ long-body chain: the converted form missed a present needle"; rc=1; fi
+# The awk half (CI run 51828089250): an `exit` in a main rule leaves printf on the closed pipe, a
+# flag does not. Same body, the wanted row first.
+rows="$(set +o pipefail; printf 'homelab 278 4.5\n'; head -c 4194304 /dev/zero | tr '\0' 'x')"
+bad_awk='printf "%s\n" "$rows" | awk "\$1==\"homelab\"{print \$3; exit}"'
+awk_old() ( set -o pipefail; trap '' PIPE; eval "$bad_awk" 2>/dev/null )
+awk_new() ( set -o pipefail; trap '' PIPE; printf '%s\n' "$rows" | awk '!f && $1=="homelab"{print $3; f=1}' 2>/dev/null )
+if got="$(awk_old)"; then echo "✗ long body: printf | awk '…exit' returned 0 — the EPIPE premise did not reproduce"; rc=1
+else echo "✓ long body: printf | awk '…exit' fails with the row found (${got})"; fi
+if got="$(awk_new)" && [ "$got" = 4.5 ]; then echo "✓ long body: the flag form finds the row and returns 0"
+else echo "✗ long body: the flag form answered '${got}'"; rc=1; fi
 exit "$rc"
