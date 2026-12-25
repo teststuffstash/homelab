@@ -80,7 +80,7 @@ _launch_island_ride_shadow_body() {
   repo="${1-}"
   for w in "$@"; do
     if [ "$prev" = --task ]; then task="$w"; fi
-    if [ "$w" = --run ]; then ride=command; fi
+    if [ "$w" = --run ]; then ride="command"; fi
     prev="$w"
   done
   [ -n "$task" ] || task=none
