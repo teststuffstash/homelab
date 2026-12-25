@@ -377,15 +377,16 @@ and `subscription-fallback` (the §M12 degrade). The folded accounting view is i
     lost payload).
 - **The coordinator/reviewer/retro override rules (ADR-094, settled #810):** an explicit CLI
   `--model` is an override (route skipped); a scan-supplied default (`coordinatorModel`) is a
-  constraint with a fail-OPEN fallback; a retro `--cell` model is an explicit override (cells are
-  experiment ARMS — the router may never collapse the A/B axis); `AGENT_MODEL` is the universal
+  constraint with a fail-OPEN fallback; a retro `--cell` names a harness only (a model in it is
+  refused; the gateway serves the model for role `retro`); `AGENT_MODEL` is the universal
   override. ADR-094 holds throughout: routing verbs are labels, never model ids.
   - anchor: `agents/resolve-model.sh`; `agents/coordinator-session.sh`,
-    `agents/reviewer-session.sh`, `agents/retro-session.sh`.
+    `agents/reviewer-session.sh`.
   - evidence: replays `agents/replay/fixtures/resolve-model`,
     `agents/replay/fixtures/reviewer-route-carrier`.
-- **Every role routes.** `goal-decompose`, the dispatch units, the reviewer and the responder/retro
-  launchers all call `/route`; a class that must stay on one rail says so in
+- **Every role routes.** `goal-decompose`, the dispatch units and the reviewer call `/route`; the
+  responder and retro launchers are admitted by the gateway instead. On `/route`, a class that must
+  stay on one rail says so in
   `classes.<cls>.chain_head`/`rails` (`audit`/`research` pin `rails: ["openrouter"]` with a fusion
   head; `review` carries `chain_head: ["claude/sonnet"]`; `coding` carries
   `chain_head: ["deepseek/deepseek-v4-flash", "deepseek/deepseek-v4.1-flash"]` — the platform

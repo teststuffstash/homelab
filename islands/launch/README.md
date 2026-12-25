@@ -63,7 +63,7 @@ notice the switch-over.
 | the worker pod — env per harness, harness command, labels | agent-runtime (finalize), the gateway's env pull, monitoring | [specs/pod.md](specs/pod.md) |
 | the context bundle (`/work/context/*`) and the environment card | the worker (any harness), the recipe author | [specs/context.md](specs/context.md) |
 | the ride outcome — the gateway outcome, the doorbell and `agent_run_phase_seconds` only (the strike comment and the router report are not built) | gateway (strikes), scan (fleet reader, doorbell), monitoring | [specs/outcome.md](specs/outcome.md) |
-| the budget estimate — what the Goal gate reserves for a child (`estimate_budget.py`'s estimate; no key CR) | coordinator brief, retro-session, research-fanout, goal-budget | [specs/budget.md](specs/budget.md) |
+| the budget estimate — what the Goal gate reserves for a child (`estimate_budget.py`'s estimate; no key CR) | coordinator brief, goal-budget | [specs/budget.md](specs/budget.md) |
 
 **Consumes:**
 

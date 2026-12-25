@@ -39,7 +39,7 @@ What this island adds, by rule:
   [§The plan](../../../docs/spikes/context-and-autonomy.md)) and three in-process unittest suites
   (`agents/retro-{activity,pipeline,findings}-test.py`, run by the replay suite fixture
   `retro-activity-window` via `agents/retro-cadence-test.sh`). A requirement whose clause has a
-  table/actions fixture (`retro-quiet-guard`, `retro-gateway-cell`, `retro-key`, `retro-cell-report`,
+  table/actions fixture (`retro-quiet-guard`, `retro-gateway-cell`, `retro-cell-report`,
   `retro-harvest`, `retro-harvest-push`, `retro-push-belt`) carries the evidence shell; its fragment
   does not exist until a pipeline renders the fixture results as Allure stories. Requirements proven
   only by the unittest suites carry no shell: those suites call module functions with fakes, which
@@ -60,8 +60,8 @@ What this island adds, by rule:
   ([pipeline.md#retro-store-read](pipeline.md#retro-store-read)); Argo's `continueOn` failed/error split
   and GitHub's sub-issues API — verify during implementation.
 - **Rule 10 (incompleteness) — the gaps this island carries:** the old-proxy self-routing on the
-  transition path (13 sites, [cell.md](cell.md#self-routing-left-on-the-transition-path)); the key
-  mint that leaves with it ([RETRO-CELL-KEY](cell.md#retro-cell-key)); the queue's label grammar
+  transition path (3 sites left in the workflow, [cell.md](cell.md#self-routing-left-on-the-transition-path)); the
+  cell command's old-proxy path and the key requirement that leave with it ([RETRO-CELL-KEY](cell.md#retro-cell-key)); the queue's label grammar
   ([findings.md](findings.md#grammar-sites-outside-the-shared-parser)); the bucket-A count no code
   computes ([RETRO-KPI-BUCKET-A](findings.md#retro-kpi-bucket-a)); the legacy ranker with no caller
   ([RETRO-RANK-LEGACY](activity.md#retro-rank-legacy)).
@@ -105,7 +105,7 @@ Start here: **[use-cases/uc-1-weekly-series.md](use-cases/uc-1-weekly-series.md)
 | [RETRO-GUARD-EXPR](guard.md#retro-guard-expr) | guard | the PromQL guard of a named series; an absent gauge fails |
 | [RETRO-GUARD-QUIET](guard.md#retro-guard-quiet) | guard | a quiet week: skipped cells, no publication, the `outcome=quiet` push |
 | [RETRO-GUARD-RUN](guard.md#retro-guard-run) | guard | the guard step as one command: the probe, the verdict, the freeze, the quiet week |
-| [RETRO-CELL-PATH](cell.md#retro-cell-path) | cell | the gateway admission for role `retro`, the rc-75 fallback, the off-platform old proxy · `⚑ gap`: 13 self-routing sites |
+| [RETRO-CELL-PATH](cell.md#retro-cell-path) | cell | the gateway admission for role `retro`, the rc-75 fallback, the off-platform old proxy · `⚑ gap`: 3 self-routing sites |
 | [RETRO-CELL-KEY](cell.md#retro-cell-key) | cell | the old-proxy cell's own xs key; no fallback to the fixer's · `⚑ gap`: leaves with the old proxy |
 | [RETRO-CELL-PAYLOAD](cell.md#retro-cell-payload) | cell | the argv ceiling refused before any pod |
 | [RETRO-CELL-RUNID](cell.md#retro-cell-runid) | cell | the frozen run id wins; the task key per series |
