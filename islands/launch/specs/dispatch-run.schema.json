@@ -44,7 +44,7 @@
       }
     },
     "records": {
-      "description": "the --out file: each record is a name, a NUL, a value and a NUL; LINE any number of times, then BIND, SESSION, GATEWAY, HARNESS, RAIL, CREATED and GATES on created or EXIT on refused and deferred (neither on own ride), then OUTCOME last",
+      "description": "the --out file: each record is a name, a NUL, a value and a NUL; LINE any number of times, then BIND, SESSION, GATEWAY, HARNESS, RAIL, CREATED and GATES on created or EXIT on refused and deferred, then OUTCOME last",
       "type": "array",
       "items": {
         "type": "object",
@@ -75,7 +75,6 @@
       "x-outcome": {
         "enum": [
           "created",
-          "own ride",
           "refused",
           "deferred"
         ]
