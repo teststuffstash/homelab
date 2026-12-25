@@ -1,8 +1,9 @@
-OUT rc=4
+OUT rc=1
 OUT GW_SESSION_ID='' GW_RAIL='' GW_HARNESS='' GW_MODEL='' GW_WIRE_MODEL=''
 OUT GW_ENV_KEYS='' GW_PULL_URL='' GW_PULL_PRELUDE set: no
-OUT GW_DEFER_REASON='' GW_RETRY_AFTER=''
+OUT GW_DEFER_REASON='refused-before-request: a missing or malformed request field' GW_RETRY_AFTER='?'
 OUT env file: absent
 OUT gws_ in shell state: 0
-ERR → gateway(sessions): stack 'unresolved' stays on the old proxy — not in the /sessions set (FU-270)
+ERR gw_admit: --stack, --role and --task are required (sessions.schema.json post.input)
+ERR gateway admission refused rc=2 — not admitted [refused-before-request: a missing or malformed request field]
 RC 0

@@ -145,6 +145,7 @@ class RolePolicy:
     harness: str
     score: str | None = None  # GW-SESSIONS-ADMIT §A role's score axis: the axis its lists are derived on; None = the block's
     effort: str | None = None  # GW-SESSIONS-ENV §A role's effort level: its claude sessions' CLAUDE_CODE_EFFORT_LEVEL; None = none
+    harnesses: tuple[str, ...] | None = None  # GW-SESSIONS-ADMIT §A role's harnesses: what its pods run; None = every cell a candidate
 
 
 @dataclass(frozen=True)
@@ -861,7 +862,14 @@ class Policy:
             effort = ro.get("effort")
             if effort is not None and effort not in EFFORT_LEVELS:
                 raise PolicyError(f"policy: roles.{name}.effort must be one of {', '.join(EFFORT_LEVELS)}")
-            roles[name] = RolePolicy(name, rl, tier, harness, score, effort)
+            harnesses = None
+            if "harnesses" in ro:
+                listed = ro["harnesses"]
+                if not isinstance(listed, list) or not listed or any(h not in HARNESSES for h in listed) or harness not in listed:
+                    raise PolicyError(f"policy: roles.{name}.harnesses must be a non-empty list of {', '.join(HARNESSES)} "
+                                      f"that holds the role's harness {harness!r}")
+                harnesses = tuple(listed)
+            roles[name] = RolePolicy(name, rl, tier, harness, score, effort, harnesses)
         # Both control-plane keys are REQUIRED: a policy that says nothing about its callers must
         # not quietly mean "anyone" (or "no one").
         mode = d.get("control_plane_auth")

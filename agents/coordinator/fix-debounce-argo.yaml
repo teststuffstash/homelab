@@ -30,7 +30,7 @@
 # is stripped by hand if the downstream issue turns out to be independent after all.
 #
 # Budget: no ledger of its own — set-pass sessions are bounded by verdicts (≤ RESPONDER_DAILY_MAX
-# rings/day), the FU-088 latch probe pre-session, and the subscription-capacity semaphore held
+# rings/day), the gateway's admission pre-session, and the subscription-capacity semaphore held
 # only across `decide`. Deny gates are fail-closed: anything unclear leaves the issue inert, per
 # the recorded fail-safe ("an un-queued issue waits; three concurrent fixers on one cause do not").
 #
@@ -194,11 +194,8 @@ spec:
           # to depend on from a pod (the same rule the responder's Prometheus query states).
           # Reachability verified from an agent pod on 2026-08-11 (HTTP 200 on /api/v2/status).
           - { name: AM_URL, value: "http://kube-prometheus-stack-alertmanager.monitoring.svc:9093" }
-          # FU-270: the agent-gateway admits the set-pass when the whole set is platform's (the
-          # deep dig's wiring, deep-dig-argo.yaml); the ref rail below is the old-proxy path.
-          - { name: AGENT_GATEWAY, value: "sessions" }
-          - { name: ANTHROPIC_BASE_URL, value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic" }
-          - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:agent-coordinator/coordinator-claude" }
+          # FU-270: the agent-gateway admits the set-pass (the deep dig's wiring, deep-dig-argo.yaml).
+          # The pod carries no LLM address or credential of its own: the dispatch env is the only one.
           - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
           # Cost attribution (2026-08-08 label audit — same contract as every other role).
           - { name: CLAUDE_CODE_ENABLE_TELEMETRY, value: "1" }
@@ -516,22 +513,20 @@ spec:
             # <<<REPLAY:fix-debounce-gates<<<
 
             # ── ≥2 pending: ONE set-pass session — admitted by the agent-gateway (FU-270), else
-            # subscription, latch-gated like every spawn ──
+            # wait ──
             # >>>REPLAY:fix-debounce-setpass-admit>>>
-            # The set spans every claimed repo, and the gateway flip covers the stacks in the /sessions
-            # set (agents/gateway-admit.sh): the session is admitted as the set's non-platform stack
-            # when EVERY issue lives in a repo of a stack in that set (homelab, or a repo the claims
-            # map to one), else as platform; a set touching a stack outside it names that stack and
-            # stays on the old proxy whole (the helper's gate). role coordinator —
-            # dispatch-unit has no gateway role. A gateway DEFER defers exactly as the latch does
-            # below (exit 0: the pending set stays, the backstop / next bell retries). rc 4 = the old
-            # path (knob off, a stack outside the set, or the FU-270 transition fallback, logged by the helper).
-            SP_STACK="platform"; SP_MODEL=""; _gw=0; _np=""; _mixed=0
+            # The set spans every claimed repo. The session is admitted as the set's ONE non-platform
+            # stack when every issue lives in a repo of a stack in the /sessions set
+            # (agents/gateway-admit.sh; homelab, or a repo the claims map to one), else as platform: two
+            # different non-platform stacks, or an issue of a repo no stack claims (a stack outside the
+            # set likewise). role coordinator — dispatch-unit has no gateway role. There is no other
+            # path: not admitted = exit 0, the pending set stays, the backstop / next bell retries.
+            SP_STACK="platform"; _np=""; _mixed=0
             while IFS= read -r _r; do
               [ -n "$_r" ] || continue
               _s="$(awk -F'\t' -v r="${_r##*/}" '$1==r{print $2; exit}' /tmp/stackmap.tsv)"
               [ "${_r##*/}" = homelab ] && _s="platform"
-              gw_stack_in_set "$_s" || { SP_STACK="${_s:-unclaimed:${_r}}"; _mixed=2; break; }
+              gw_stack_in_set "$_s" || { _mixed=1; continue; }
               [ "$_s" = platform ] && continue
               if [ -z "$_np" ]; then _np="$_s"; elif [ "$_np" != "$_s" ]; then _mixed=1; fi
             done < <(jq -r '.repo // ""' /tmp/set.jsonl)
@@ -539,27 +534,13 @@ spec:
             # that stack; TWO different non-platform stacks (no stack owns the session) = admitted as
             # platform, never as whichever the loop met first.
             [ "$_mixed" != 0 ] || SP_STACK="${_np:-platform}"
-            gw_admit_lane /tmp/gw-llm.env --stack "$SP_STACK" --role coordinator --task "fix-debounce-set:$(jq -r '"\(.repo | split("/") | last)#\(.number)"' /tmp/set.jsonl | paste -sd, -)" || _gw=$?
-            case "$_gw" in
-              0) trap gw_release EXIT; rail="gateway:$GW_RAIL"; SP_MODEL="$GW_WIRE_MODEL"
-                 echo "→ set-pass admitted by the gateway (rail $GW_RAIL, model $GW_MODEL)";;
-              1) echo "set-pass DEFERRED — the gateway deferred [$GW_DEFER_REASON]; pending set stays, backstop/next bell retries"
-                 exit 0;;
-            esac
-            # <<<REPLAY:fix-debounce-setpass-admit<<<
-            if [ -z "$SP_MODEL" ]; then
-            # homelab#439: --pick-rail mode — when ANY rail is clear the session proceeds.
-            rail="$(SUBSCRIPTION_TIER=dispatch bash /work/homelab/agents/subscription-latch.sh --pick-rail)" || rail=""
-            if [ -z "$rail" ]; then
-              echo "set-pass DEFERRED — both rails latched (FU-088); pending set stays, backstop/next bell retries"
+            if ! gw_admit_lane /tmp/gw-llm.env --stack "$SP_STACK" --role coordinator --task "fix-debounce-set:$(jq -r '"\(.repo | split("/") | last)#\(.number)"' /tmp/set.jsonl | paste -sd, -)"; then
+              echo "set-pass DEFERRED — the gateway deferred [$GW_DEFER_REASON]; pending set stays, backstop/next bell retries"
               exit 0
             fi
-            # Log which rail we're on (Go rail only when Anthropic is latched)
-            case "$rail" in opencode-go/*) echo "→ Anthropic latched — serving set-pass on the Go rail ($rail)";; esac
-            # The routed answer is rail-prefixed (`claude/sonnet`); the claude CLI takes the BARE alias — parsed through
-            # model_id.py like the responder and coordinator-session.sh (FU-127; PR#1522 — the responder died on this for a week).
-            SP_MODEL="$(case "$rail" in opencode-go/*) echo "$rail";; *) _rm="$(bash /work/homelab/agents/resolve-model.sh --role dispatch-unit --fallback sonnet)"; eval "$(python3 /work/homelab/agents/model_id.py --shell "$_rm")"; echo "${MODEL_MODEL:-$_rm}";; esac)"
-            fi
+            trap gw_release EXIT; SP_MODEL="$GW_WIRE_MODEL"
+            echo "→ set-pass admitted by the gateway (rail $GW_RAIL, model $GW_MODEL)"
+            # <<<REPLAY:fix-debounce-setpass-admit<<<
             jq -c 'del(.body)' /tmp/set.jsonl > /tmp/set-brief.json
             env "${GW_LLM_ENV[@]}" claude -p "You are the FIX-DEBOUNCE SET-PASS (homelab docs/agents/iac-lane.md, section 'one root cause, N alert issues'): several alert-triage issues carry a fix verdict and await dispatch. Your job is to decide queueing for the SET — the trap you exist to prevent is several fixers attacking symptoms of ONE root cause in parallel (e.g. a node-pressure alert and an OOM-kill alert that are the same memory problem).
 

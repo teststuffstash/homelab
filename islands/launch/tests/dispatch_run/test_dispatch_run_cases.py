@@ -198,6 +198,7 @@ def flow(cell: str):
 # `differs` cells, as the page writes them (backticks dropped)
 DIFFERS: dict[str, Callable[[Case], object]] = {
     "—": lambda c: None,
+    "the gateway answers 503 tokenreview-transient, the answer of gw-error": lambda c: None,
     "the argv is homelab --task issue-4300 --run true": lambda c: _argv(c, "homelab --task issue-4300 --run true"),
     "the argv is homelab --task issue-4300": lambda c: _argv(c, "homelab --task issue-4300"),
     "the argv ends with --model x": lambda c: c.argv.extend(["--model", "x"]),

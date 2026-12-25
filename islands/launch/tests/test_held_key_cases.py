@@ -1,4 +1,4 @@
-"""The three LAUNCH-ADMIT-LAUNCHER rows of "A key the gateway holds" (homelab#5212).
+"""The four LAUNCH-ADMIT-LAUNCHER rows of "A key the gateway holds" (homelab#5212).
 
 One case per page row; id = the row's description cell. `world`, `knobs`, `reply`, `calls?`, `rc?` and
 `refusal?` are read from the page at collection. The gateway's answer is the row's status and error code in
@@ -26,6 +26,7 @@ CASE_IDS = [
     "a held key is refused",
     "a wrapper's fallback exit does not take a held key",
     "a 409 with another code is a fail-closed",
+    "a held key under a long message is still held",
 ]
 CASES = {i: ROWS[i] for i in CASE_IDS if i in ROWS}
 
@@ -35,10 +36,11 @@ def _knobs(cell: str) -> dict[str, str]:
 
 
 def _reply(row: Row) -> Reply:
-    m = re.fullmatch(r"(\d+) (\S+)", row["reply"])
+    m = re.fullmatch(r"(\d+) ([a-z-]+)(?:, with a message of (\d+) x)?", row["reply"])
     assert m, row["reply"]
     status, code = int(m[1]), m[2]
-    body = {"error": {"code": code, "message": load_world("gw-error").get("body", "error", "message")}}
+    message = "x" * int(m[3]) if m[3] else load_world("gw-error").get("body", "error", "message")
+    body = {"error": {"code": code, "message": message}}
     schema = supplier_schema()
     jsonschema.validate(body, schema["$defs"]["error_envelope"])
     assert schema["errors"][code]["status"] == status

@@ -57,7 +57,7 @@ spec:
     ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 172800 }
     # The subscription semaphore (FU-088 Argo layer) sits on the `dig` LEAF template — not here, and
     # not on the `dig-retry` wrapper that calls it (FU-198 ruling, 2026-10-14). The retry below
-    # exists to wait out a latched rail, i.e. to wait for CAPACITY, so a workflow-level lock — taken
+    # exists to wait out a gateway that does not admit, i.e. to wait for CAPACITY, so a workflow-level lock — taken
     # before the first pod and held through every retry backoff — would hold the very slot it waits
     # for. Same split responder-argo.yaml lands for `respond`.
     # homelab#103 / #867 soft spread + Longhorn-disk de-preference — the respond template's.
@@ -91,7 +91,7 @@ spec:
             - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 600, path: token }
     templates:
       # ── THE RETRY WRAPPER (FU-198 ruling, operator-approved design-agents sitting 2026-10-14) ──
-      # The retry — the one that waits out the FU-088 latch, i.e. waits for CAPACITY — lives HERE,
+      # The retry — the one that waits out a gateway defer, i.e. waits for CAPACITY — lives HERE,
       # on a steps template that holds NO semaphore, and NOT on the `dig` leaf that does. Whether
       # Argo releases a template-level lock during a retry backoff was asserted, not observed, so
       # the release is made STRUCTURAL: every attempt is a FRESH inner node that acquires and
@@ -101,7 +101,7 @@ spec:
         steps:
           - - name: dig
               template: dig
-        # A latched rail exits 1 (both subscription rails busy) — retry with backoff rather than
+        # A session the gateway does not admit exits 1 — retry with backoff rather than
         # lose the day; a selection or session failure also lands here, bounded by `limit`.
         retryStrategy:
           limit: "3"
@@ -124,12 +124,9 @@ spec:
             - { name: HOME, value: "/home/node" }
             - { name: ORG, value: "teststuffstash" }
             # FU-270: the agent-gateway admits this session (POST /sessions, agents/gateway-admit.sh's
-            # unbound lane shape); the two ANTHROPIC_* below are the old-proxy path, which the
-            # gateway's dispatch env overrides on the claude call and which the transition fallback
-            # still uses. Caller = the projected `gateway-token` (agent-coordinator:agent-coordinator).
-            - { name: AGENT_GATEWAY, value: "sessions" }
-            - { name: ANTHROPIC_BASE_URL, value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic" }
-            - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:agent-coordinator/coordinator-claude" }
+            # unbound lane shape). The pod carries no LLM address or credential of its own: the
+            # dispatch env is the only one. Caller = the projected `gateway-token`
+            # (agent-coordinator:agent-coordinator).
             - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
             # Cost attribution (the responder's contract): role=responder, lane=dig.
             - { name: CLAUDE_CODE_ENABLE_TELEMETRY, value: "1" }
@@ -214,21 +211,16 @@ spec:
                 echo "deep-dig: nothing unexplained is standing or recurring — no session today (digest → $TS_PREFIX)"; exit 0
               fi
 
-              # ── 2. one session: admitted by the agent-gateway (FU-270), else on whichever rail is clear (FU-088)
+              # ── 2. one session: admitted by the agent-gateway (FU-270), else wait ──
               # The dig acts for the platform (its findings land in the homelab bucket for the seat and
               # the island intake), so it admits as stack platform. agents/gateway-admit.sh's UNBOUND
-              # lane shape: the dispatch env rides `env` onto the claude call below. rc 4 = the old path
-              # (knob off, or the FU-270 transition fallback, logged by the helper).
+              # lane shape: the dispatch env rides `env` onto the claude call below. There is no other
+              # path: not admitted = exit 1 for the retry.
               . agents/gateway-admit.sh
-              _gw=0; gw_admit_lane /tmp/gw-llm.env --stack platform --role responder --task "dig-$DAY" || _gw=$?
-              case "$_gw" in
-                0) trap gw_release EXIT; rail="gateway:$GW_RAIL"; TS_MODEL="$GW_WIRE_MODEL";;
-                1) _push 1 "$CAND" "$NGROUPS" "$EXPL" 0 0; echo "deep-dig: the gateway deferred [$GW_DEFER_REASON] — exit 1, Argo retries with backoff"; exit 1;;
-                *)
-              rail="$(SUBSCRIPTION_TIER=dispatch bash agents/subscription-latch.sh --pick-rail)" || rail=""
-              if [ -z "$rail" ]; then _push 1 "$CAND" "$NGROUPS" "$EXPL" 0 0; echo "deep-dig: both rails latched — exit 1, Argo retries with backoff"; exit 1; fi
-              TS_MODEL="$(case "$rail" in opencode-go/*) echo "$rail";; *) _rm="$(bash agents/resolve-model.sh --role responder --fallback sonnet)"; eval "$(python3 agents/model_id.py --shell "$_rm")"; echo "${MODEL_MODEL:-$_rm}";; esac)";;
-              esac
+              if ! gw_admit_lane /tmp/gw-llm.env --stack platform --role responder --task "dig-$DAY"; then
+                _push 1 "$CAND" "$NGROUPS" "$EXPL" 0 0; echo "deep-dig: the gateway deferred [$GW_DEFER_REASON] — exit 1, Argo retries with backoff"; exit 1
+              fi
+              trap gw_release EXIT; rail="gateway:$GW_RAIL"; TS_MODEL="$GW_WIRE_MODEL"
 
               # The brief is composed into a FILE: the digest rides inside it, and an argument of
               # that size is how the retro's cell died (E2BIG at 146 KB) — DIG_MAX_GROUPS bounds it.
