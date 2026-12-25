@@ -239,20 +239,26 @@ if [ -n "${STUB_CLASS_ROWS:-}" ] && [[ "$*" == *"/api/v1/query"* ]]; then
 elif [[ "$*" == *'goal_descendant_info{stack="platform",goal="776"}'* ]]; then
   echo '{"status":"success","data":{"resultType":"vector","result":[]}}'   # a goal with no member series
 elif [[ "$*" == *'goal_descendant_info{stack="platform",goal="777"}'* ]]; then   # one number, a goal in two repositories
-  echo '{"status":"success","data":{"resultType":"vector","result":[{"metric":{"project":"homelab","issue":"777"},"value":[1787054400,"1"]},{"metric":{"project":"agent-runtime","issue":"777"},"value":[1787054400,"1"]}]}}'
+  echo '{"status":"success","data":{"resultType":"vector","result":[{"metric":{"project":"homelab","issue":"777","depth":"0"},"value":[1787054400,"1"]},{"metric":{"project":"agent-runtime","issue":"777","depth":"0"},"value":[1787054400,"1"]}]}}'
+elif [[ "$*" == *'goal_descendant_info{stack="platform",goal="778"}'* ]]; then   # members in two repositories, one of them numbered as the goal is
+  echo '{"status":"success","data":{"resultType":"vector","result":[{"metric":{"project":"agent-runtime","issue":"778","depth":"1"},"value":[1787054400,"1"]},{"metric":{"project":"agent-runtime","issue":"833","depth":"1"},"value":[1787054400,"1"]},{"metric":{"project":"homelab","issue":"778","depth":"0"},"value":[1787054400,"1"]},{"metric":{"project":"homelab","issue":"833","depth":"1"},"value":[1787054400,"1"]}]}}'
+elif [ -n "${STUB_SCOPED_ROWS:-}" ] && [[ "$*" == *'agent_item_class{repo=~"'*'",item=~"issue-('*')"}'* ]]; then
+  cat "$STUB_SCOPED_ROWS"
+elif [[ "$*" == *'since_timestamp_seconds{repo=~"agent-runtime|homelab",item=~"issue-(778|833)"}'* ]]; then
+  echo '{"status":"success","data":{"resultType":"vector","result":[]}}'
 elif [[ "$*" == *"goal_descendant_info"* ]]; then
   # Goal descendant info: return a strict subset of the agent_item_class items
   # (items 833-839 are in scope for goal 775; 889, 840-842, issue-843, aggregate are out)
   cat <<'JSON'
 {"status":"success","data":{"resultType":"vector","result":[
-  {"metric":{"project":"homelab","issue":"775"},"value":[1787054400,"1"]},
-  {"metric":{"project":"homelab","issue":"833"},"value":[1787054400,"1"]},
-  {"metric":{"project":"homelab","issue":"834"},"value":[1787054400,"1"]},
-  {"metric":{"project":"homelab","issue":"835"},"value":[1787054400,"1"]},
-  {"metric":{"project":"homelab","issue":"836"},"value":[1787054400,"1"]},
-  {"metric":{"project":"homelab","issue":"837"},"value":[1787054400,"1"]},
-  {"metric":{"project":"homelab","issue":"838"},"value":[1787054400,"1"]},
-  {"metric":{"project":"homelab","issue":"839"},"value":[1787054400,"1"]}
+  {"metric":{"project":"homelab","issue":"775","depth":"0"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"833","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"834","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"835","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"836","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"837","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"838","depth":"1"},"value":[1787054400,"1"]},
+  {"metric":{"project":"homelab","issue":"839","depth":"1"},"value":[1787054400,"1"]}
 ]}}
 JSON
 elif [[ "$*" == *"agent_item_class_since_timestamp_seconds"* ]]; then
@@ -288,7 +294,6 @@ JSON
   fi
 elif [[ "$*" == *"/api/v1/query"* ]]; then
   if [[ "$*" == *'repo=~"homelab",item=~"issue-(775|833|834|835|836|837|838|839)"'* ]]; then
-    if [ -n "${STUB_SCOPED_ROWS:-}" ]; then cat "$STUB_SCOPED_ROWS"; exit 0; fi
     # Scoped class series — only items in scope (833-839)
     cat <<'JSON'
 {"status":"success","data":{"resultType":"vector","result":[
@@ -494,5 +499,14 @@ board "$TMP/scope-cross.actions" "$TMP/scope-cross.err" "PROMETHEUS_URL=http://s
 present "scope-cross: the member prints" "id=homelab#issue-833" "$BOARD_OUT"
 absent  "scope-cross: the same number of another repository does not" "id=agent-runtime#issue-833" "$BOARD_OUT"
 present "scope-cross: the output says it lists issues only" "# goal scope lists issues only" "$BOARD_OUT"
+# Members in two repositories: the store is the goal's own, and the other repository's member has
+# its qualified key there. The other repository's row comes first in the answer.
+jq '.data.result |= reverse' "$TMP/cross-rows.json" > "$TMP/cross-rev.json"
+board "$TMP/scope-x.actions" "$TMP/scope-x.err" "PROMETHEUS_URL=http://stub BOARD_NOW=$NOW STUB_SCOPED_ROWS=$TMP/cross-rev.json" --machine --scope goal:778 platform 2>/dev/null || true
+line "scope-x: the goal's own member has its ruling" \
+  'who=operator class=cap-held id=homelab#issue-833 since=unknown note="held by PR budget cap" disposition=deferred' "$BOARD_OUT"
+line "scope-x: the other repository's member has its own" \
+  'who=operator class=cap-held id=agent-runtime#issue-833 since=unknown note="held by PR budget cap" disposition=adopted' "$BOARD_OUT"
+present "scope-x: the header names the goal" "board v1 scope=goal:778 " "$BOARD_OUT"
 
 [ "$FAIL" -eq 0 ] || exit 1

@@ -320,9 +320,10 @@ if [ "$machine" = 1 ]; then
       if [ -z "$gmembers" ]; then
         echo "$none"; echo "# goal_descendant_info query FAILED — nothing is known about ${scope}"; exit 0
       fi
-      if [ "$(printf '%s' "$gmembers" | jq --arg g "$gid" '[.[].metric | select(.issue == $g) | .project] | unique | length')" -gt 1 ]; then
+      if [ "$(printf '%s' "$gmembers" | jq --arg g "$gid" '[.[].metric | select(.issue == $g and .depth == "0") | .project] | unique | length')" -gt 1 ]; then
         echo "$none"; echo "# ${scope} is a goal in more than one repository of stack ${stack} — the series cannot tell their members apart"; exit 0
       fi
+      goal_repo="$(printf '%s' "$gmembers" | jq -r --arg g "$gid" 'first(.[].metric | select(.issue == $g and .depth == "0") | .project) // ""')"
       members="$(printf '%s' "$gmembers" | jq -c '[.[].metric | select(.issue and .project) | "\(.project)/issue-\(.issue)"] | unique')"
       if [ "$members" = "[]" ]; then   # never the unscoped board under a goal's name
         echo "$none"; echo "# no goal_descendant_info series for ${scope} on stack ${stack} — not an open goal the exporter knows"; exit 0
@@ -397,24 +398,27 @@ if [ "$machine" = 1 ]; then
   # the container already ruled.
   disp_json=""
   if [ -n "$scope_label" ] && [[ "$scope" == goal:* ]] && command -v python3 >/dev/null 2>&1; then
-    # The repo comes from the series itself — a goal's members live in the goal's repo, and the
-    # scope filter has already narrowed `raw` to them.
-    disp_repo="$(printf '%s' "$raw" | jq -r '[.[] | .metric.repo // ""] | map(select(. != "")) | first // ""' 2>/dev/null || true)"
+    # The store is the goal's own issue, so its repository is the goal's (the depth-0 row), never
+    # a member's: a goal can have members in other repositories.
+    disp_repo="$goal_repo"
     if [ -n "$disp_repo" ]; then
       disp_json="$(python3 "$HERE/epic_dispositions.py" read "$ORG/$disp_repo" "${scope#goal:}" 2>/dev/null || true)"
     fi
   fi
-  disp_token() {   # disp_token <item> → " disposition=<state>" or "" (no store / not goal scope)
+  disp_token() {   # disp_token <item> <repo> → " disposition=<state>" or "" (no store / not goal scope)
     [ -n "$disp_json" ] || return 0
     local n="${1#issue-}"
     case "$n" in ''|*[!0-9]*) return 0 ;; esac   # `aggregate` and `pr-<n>` are no tree members
+    [ "$2" = "$goal_repo" ] || n="$2#$n"   # the store's key for a member of another repository
     printf ' disposition=%s' \
       "$(printf '%s' "$disp_json" | jq -r --arg k "$n" '.[$k].disposition // "undispositioned"' 2>/dev/null || echo undispositioned)"
   }
 
   # Build machine output rows, sorted above by who, class, repo, item
-  printf 'board v1 scope=stack:%s ts=%s sources=labels:live pods:live derived:tick@%s\n' \
-    "$stack" "$hdr" "$DERIVED_TS"
+  hdr_scope="stack:${stack}"
+  if [ -n "$scope_filter" ]; then hdr_scope="$scope"; fi
+  printf 'board v1 scope=%s ts=%s sources=labels:live pods:live derived:tick@%s\n' \
+    "$hdr_scope" "$hdr" "$DERIVED_TS"
 
   if [ -n "$scope_filter" ]; then echo "# goal scope lists issues only — a member's pull requests are on the stack's board"; fi
 
@@ -423,7 +427,7 @@ if [ "$machine" = 1 ]; then
   while IFS=$'\t' read -r who class repo item elapsed; do
     [ -n "$item" ] || continue
     id="${repo}#${item}"
-    dtok="$(disp_token "$item")"
+    dtok="$(disp_token "$item" "$repo")"
     # `who` is the series' own for EVERY class: the scan decides whose move an item is, the board
     # never says it a second time. Only the note is the board's, one per class and `who`; a pair
     # with none prints without a note.
