@@ -22,8 +22,8 @@ the shared helper `agents/gateway-admit.sh`; the brief templates `docs/agents/re
 
 | Requirement | Governs (schema) | Exit | Status |
 |---|---|---|---|
-| [RETRO-CELL-PATH](#retro-cell-path) | `cli.cell`, `$defs.dispatch_line`, `$defs.old_proxy_line` | `2` model on platform / no transition model | 🚧 WIP → #4326 — no evidence pipeline yet (world: none; comparison: the `retro-cell-path` and `retro-gateway-cell` clauses of `agents/retro-session.sh`); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: 13 old self-routing sites remain on the transition path ([§Self-routing](#self-routing-left-on-the-transition-path)) |
-| [RETRO-CELL-KEY](#retro-cell-key) | `$defs.key_cr` | `1` no key, no ride | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `retro-key`); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: old-proxy only — the gateway cell holds no key; deleted with the old proxy |
+| [RETRO-CELL-PATH](#retro-cell-path) | `cli.cell`, `$defs.dispatch_line`, `$defs.old_proxy_line` | `2` model on platform / no transition model | 🚧 WIP → #4326 — no evidence pipeline yet (world: none; comparison: the `retro-cell-path` and `retro-gateway-cell` clauses of `agents/retro-session.sh`, which since #5386 differ from this page: see the note under the table); `⚑ gap (2026-11-07, spike PR #3147 → work #4326)`: 3 old self-routing sites remain on the transition path ([§Self-routing](#self-routing-left-on-the-transition-path)) |
+| [~~RETRO-CELL-KEY~~](#retro-cell-key) | — | — | removed by PR #5412 (#5386) |
 | [RETRO-CELL-PAYLOAD](#retro-cell-payload) | `cli`, `exit` | `1` over the argv ceiling | 🚧 WIP → #4326 — no evidence pipeline yet (fixture: `argv-payload/retro-handoff`, a launch-island family) |
 | [RETRO-CELL-RUNID](#retro-cell-runid) | `$defs.run_id`, `$defs.task_key` | `1` invalid frozen run id | 🚧 WIP → #4326 — no evidence pipeline yet (world: none; comparison: the `retro-window-run-id` lines of `agents/retro-session.sh`) |
 | [RETRO-REPORT-FLOOR](#retro-report-floor) | `$defs.report_floor` | `1` with one reason line | 🚧 WIP → #4326 — no evidence pipeline yet (world: `ride-logs`; comparison: `retro-cell-report`) |
@@ -41,7 +41,7 @@ flowchart LR
   G --> P{"stack = platform?"}
   P -->|yes| GW["POST /sessions role retro\n(via agent-session.sh)"]
   GW -->|rc 75: refused / fail-closed| OP
-  P -->|no| OP["old proxy: transition model\n(a key: pinned, or minted by the old member)"]
+  P -->|no| OP["old proxy: transition model\n(a key: pinned)"]
   GW --> L["ride log"]
   OP --> L
   L --> S{"report floor"}
@@ -49,13 +49,16 @@ flowchart LR
   S --> OK["cell Succeeded"]
   click P href "#retro-cell-path" "RETRO-CELL-PATH" _self
   click GW href "#retro-cell-path" "RETRO-CELL-PATH" _self
-  click OP href "#retro-cell-key" "RETRO-CELL-KEY" _self
+  click OP href "#retro-cell-path" "RETRO-CELL-PATH" _self
   click G href "#retro-cell-payload" "RETRO-CELL-PAYLOAD" _self
   click A href "#retro-cell-runid" "RETRO-CELL-RUNID" _self
   click S href "#retro-report-floor" "RETRO-REPORT-FLOOR" _self
   click F href "#retro-cell-selfcheck" "RETRO-CELL-SELFCHECK" _self
   click RUN href "#retro-cell-run" "RETRO-CELL-RUN" _self
 ```
+
+The branch at `stack = platform?` and the old-proxy path are the cell command's. `retro-session.sh` has
+neither since #5386: every stack goes to `POST /sessions`, and the cell ends with the hand-off's status.
 
 ## RETRO-CELL-PATH
 
@@ -69,6 +72,8 @@ assembled. A defer exits like any failed hand-off (unverified — expected to ho
 request, or a fail-closed admission) is the transition fallback: the cell rides the old proxy on its
 harness's transition model (`claude` → `opus`, `goose` → `deepseek/deepseek-v4-pro`). Off-platform
 stacks ride the old proxy directly — a bare harness on its transition model, `<harness>:<model>` as given. A harness with no transition model and no model is refused with exit 2: off-platform before any hand-off, and ⚖ on the platform stack after the hand-off's exit 75, when the fallback would need the model: the platform stack hands a bare harness to the gateway whatever its name (the option not taken: exit 1, as a failed hand-off exits). The cell command refuses a harness it has no ride command for before this decision ([RETRO-CELL-RUN](#retro-cell-run)). The cross-review leg (`--review`) takes the same path with task `retro-rN-xrev` (unverified off the gateway path — expected to hold).
+
+**The old member differs** since #5386: `agents/retro-session.sh` makes the one gateway admission on every stack, refuses `<harness>:<model>` on every stack and has no transition model or old-proxy hand-off; a hand-off's exit status, 75 included, is the cell's. The rows below are this path decision alone: the cell command applies it after the step 1 refusals of [RETRO-CELL-RUN](#retro-cell-run) and before its pinned-key check, and the command's own outcome and exit code are RETRO-CELL-RUN's. The old member's differences are ruled in [`tests/comparison/rulings.json`](../tests/comparison/rulings.json).
 
 **World:** none — every input is a cell of the row, and `—` in `world` = the row runs in no world. `STACK` is the stack and `CELL` the cell as given (`<harness>` or `<harness>:<model>`). `REVIEW` is the report a cross-review leg reads; `—` = no `--review`. `run_id` is the cell's run id ([RETRO-CELL-RUNID](#retro-cell-runid)). `HANDOFF_RC` is the exit code the gateway hand-off answers; `—` = no gateway hand-off is made. `path?` lists the hand-offs the cell decides, in order: `gateway` = the gateway hand-off with role `retro`, for the row's harness and task; `old-proxy h/m` = the cell rides the old proxy next with `--harness h --model m`; `none` = refused before any hand-off, and `task?` is then `—`; otherwise `task?` is `retro-rN`, rN being `run_id`, with `-xrev` appended under `--review` (no row here names a series; a named one's key is [RETRO-CELL-RUNID](#retro-cell-runid)'s). `rc?` is `2` on a refusal, the gateway hand-off's exit code when that is not 75, and `0` where the row reaches the old proxy: the old-proxy hand-off is not this requirement's, and its exit code has no row here.
 
@@ -94,53 +99,23 @@ stacks ride the old proxy directly — a bare harness on its transition model, `
 ### Self-routing left on the transition path
 
 The redrawn contract is the gateway's: the caller names a role and a harness, the gateway names the
-model, the rail and the credential. What the retro still decides itself, on the old-proxy branch
-(off-platform stacks and the rc-75 fallback), counted on `island/retro` 2026-11-07 — executable lines
-only:
+model, the rail and the credential. `agents/retro-session.sh` decides none of them since #5386. What
+the workflow still holds of the old path:
 
 | site | where | what the caller decides |
 |---|---|---|
-| `<harness>:<model>` cell syntax | `retro-session.sh:74-75` | the model, from the cell string |
-| `retro_fallback_model` | `retro-session.sh:91-97` (2 model literals: `opus`, `deepseek/deepseek-v4-pro`) | the transition model per harness |
-| fallback call sites | `retro-session.sh:99`, `:238` | when the transition model applies |
-| `resolve-model.sh --role retro --class audit` | `retro-session.sh:250` | the old `/route` lookup, short-circuited by `--model` |
-| rail by harness (`claude` = subscription, no key) | `retro-session.sh:265` | the rail |
-| the key mint (`estimate_budget.py --label agent-budget/xs`, `OpenRouterKey` apply + wait) | `retro-session.sh:286-381` | the credential and its cap |
-| `RETRO_OPENROUTER_SECRET` pass-through | `retro-session.sh:269`, `:385` | a pinned credential |
-| `--model` to the launcher | `retro-session.sh:387` | the model |
-| `retroKeySecret` parameter | `retro-argo.yaml:101`, `:367` | a pinned credential |
-| the `subscription-capacity` semaphore | `retro-argo.yaml:313` | capacity — the FU-088 claude slot pool, held by BOTH cells (the gateway already admits on capacity) |
-| the old-proxy `served_model` branch | `retro-argo.yaml` harvest, `served_model()` | reading the model off the old proxy's line |
+| `retroKeySecret` parameter | `retro-argo.yaml:113`, `:386` | a pinned credential; the old launcher ignores it, the cell command reads it |
+| the `subscription-capacity` semaphore | `retro-argo.yaml:329` | capacity — the FU-088 claude slot pool, held by BOTH cells (the gateway already admits on capacity) |
+| the old-proxy `served_model` branch | `retro-argo.yaml` harvest, `served_model()` | reading the model off the old proxy's line; no launcher prints it since #5386 |
 
-Together: 13 sites, 2 model literals. All leave with the old proxy (FU-270's transition table "is
-deleted with the old proxy"). Unverified — expected: zero on the gateway branch, which passes only
-`--harness`, `--task`, `--run`.
+Together: 3 sites. All leave with the old proxy (FU-270's transition table "is deleted with the old
+proxy"). The cell command's own old-proxy path is [RETRO-CELL-PATH](#retro-cell-path)'s.
 
-## RETRO-CELL-KEY
+<a id="retro-cell-key"></a>
 
-On the old-proxy branch a non-subscription cell rides an `OpenRouterKey` it mints for itself — one per
-(run, cell), forced to tier `xs` / `budgetUSD: 0.5` (the lane's measured $0.02–0.08 per cell × the
-estimator's ×2.0 buffer, never the estimator's fixer-shaped band) — deleting any same-named CR first
-(OpenRouter's PATCH cannot extend a key's expiry), reading `secretName` out of the emitted CR, and
-waiting up to 120 s for `.status.openrouter.hash` before the hand-off. ⚖ There is no fallback: a mint
-that fails ends the ride; the stack fixer's standing key is never spent. A `claude` cell mints
-nothing (subscription); `RETRO_OPENROUTER_SECRET` pins a pre-minted key and mints nothing. This is the old member's: the cell command mints no key, and fails where only a minted one would let it ride ([RETRO-CELL-RUN](#retro-cell-run)).
+## ~~RETRO-CELL-KEY~~
 
-**World: [key-world](worlds/README.md)** — `STACK=oracle`, run `r4`, `CELL=goose` unless a row overrides; the stubbed `kubectl` applies the CR and answers `.status.openrouter.hash` on the first read. `—` in `RETRO_OPENROUTER_SECRET` = unset; `—` in `cr_shape` and `budgetUSD?` = no CR is emitted. `cr_shape` is the form of the OpenRouterKey CR the cell's key-mint step emits and then reads back (the stubbed `kubectl apply` input): `inline` = flow-style `metadata` on one line with `name` first, `block` = the same CR with `metadata` rewritten to block style, `labels before name` = flow-style `metadata` on one line with the `labels` key before `name`.
-
-| description | world | CELL | RETRO_OPENROUTER_SECRET | cr_shape | minted? | budgetUSD? | handoff_secret? |
-|---|---|---|---|---|---|---|---|
-| minted | key-world | goose | — | inline | yes | 0.5 | the CR's `secretName` |
-| minted-block-style | key-world | goose | — | block | yes | 0.5 | the CR's `secretName` |
-| minted-labels-first | key-world | goose | — | labels before `name` | yes | 0.5 | the CR's `secretName` |
-| pinned | key-world | goose | a Secret name | — | no | — | that Secret |
-| subscription | key-world | claude | — | — | no | — | none |
-
-<details markdown="1"><summary>Evidence — latest run</summary>
-
---8<-- "RETRO-CELL-KEY.md"
-
-</details>
+Removed by PR #5412 (#5386), which took the key mint out of `agents/retro-session.sh`.
 
 ## RETRO-CELL-PAYLOAD
 
@@ -248,7 +223,7 @@ The run takes these steps in order, and the first that ends it ends it:
 3. **The reviewed report.** For a cross-review the report floor reads `--review` as its kind `report` ([RETRO-REPORT-FLOOR](#retro-report-floor)); no report fails the run. ⚖ A `--review` that names no file is `empty`, as it is for the floor's command (the option not taken: a usage error of its own).
 4. **The brief.** It is a template of `docs/agents/retros` with its placeholders replaced: `CROSS-REVIEW.md` for a cross-review, else `SERIES-BRIEF.md` for a named series, else `BRIEF.md`. The template's header, everything up to and including its first `-->`, and the white space after it are left out; ⚖ of all three templates (the option not taken: the cross-review keeps its header, as the old member does. That header names `{{REPORT}}`, so the report travelled twice). The placeholders are `{{STACK}}`, `{{SERIES}}`, `{{RUN_ID}}`, `{{MAIN_REPO}}` (the stack's main repo: `teststuffstash/homelab`, `teststuffstash/oracle-fleet` or `teststuffstash/sleep-tracking` for `platform`, `oracle` and `sleep`), `{{DEEP_DIVE_K}}`, `{{LEDGER_JSON}}` (the bundle's text without the white space around it), `{{HARNESS_SRC}}` (the excerpts) and `{{REPORT}}` (the reviewed report's text). An excerpt is the line `### <file name> (excerpt)`, a line of three backticks, the file's first 60 lines, a line of three backticks and an empty line; there is one for `agents/coordinator/README.md` and one for `agents/estimate_budget.py`, in this order, and a file that is not there has none. ⚖ The text put in for a placeholder is never read for placeholders (the option not taken: one replacement after the other over the whole text, and a refusal of any brief that still holds two opening braces. A bundle or a report that quotes a template would then be changed, or stop the week). `{{SERIES}}` has a value for a named series only, `{{LEDGER_JSON}}` with a `--bundle` only and `{{REPORT}}` for a cross-review only; the other five always have one. ⚖ A placeholder of the template that is none of the eight, or that has no value in this run, fails the run (the option not taken: it is left in the brief, or becomes empty text, and the model reads a brief with a hole).
 5. **The payload.** The ride command is `printf '%s' '<the brief in base64, on one line>' | base64 -d > /tmp/retro-brief.md; ` and then, for `claude`, `claude -p --dangerously-skip-permissions --max-turns ${CLAUDE_MAX_TURNS:-200} '<message>'`, or, for `goose`, `GOOSE_MAX_TOKENS=16384 goose run --text '<message>'`; the pod's shell reads `CLAUDE_MAX_TURNS`, not the command's. `<message>` is `Read /tmp/retro-brief.md and execute it exactly. Your final message must contain the complete report between the markers it specifies.`, with `review` in place of `report` for a cross-review. A ride command of 131 072 bytes or more fails the run.
-6. **The hand-off.** The path is RETRO-CELL-PATH's, with the task key of RETRO-CELL-RUNID. A hand-off is one start of `agents/agent-session.sh <ride namespace> --harness <h> --task <task key> --run <ride command>`. The gateway hand-off carries `AGENT_GATEWAY=sessions`, `AGENT_GATEWAY_ROLE=retro` and `AGENT_GATEWAY_FALLBACK_EXIT=75`. The old-proxy hand-off carries none of the three, has `--model <m>`, and has `--openrouter-secret <name>` when `RETRO_OPENROUTER_SECRET` holds a name. ⚖ The command mints no key: an old-proxy ride of a harness other than `claude` with no pinned key is not started, and the run fails (the option not taken: the key mint of [RETRO-CELL-KEY](#retro-cell-key), which leaves with the old proxy. The one series off the platform stack rides `claude`, and a platform cell that fails leaves its sibling's report). The rest of the command's environment reaches the hand-off as it is, but for a run whose brief is `SERIES-BRIEF.md`: `AGENT_PR_OPEN=1` is set, since that brief ends in a pull request, and `RETRO_GH_SECRET` is taken out, since that read-only token would replace the one that can open it. ⚖ A named series' cross-review is not such a run (the option not taken: every run of a named series is, as in the old member. `CROSS-REVIEW.md` asks for no pull request).
+6. **The hand-off.** The path is RETRO-CELL-PATH's, with the task key of RETRO-CELL-RUNID. A hand-off is one start of `agents/agent-session.sh <ride namespace> --harness <h> --task <task key> --run <ride command>`. The gateway hand-off carries `AGENT_GATEWAY=sessions`, `AGENT_GATEWAY_ROLE=retro` and `AGENT_GATEWAY_FALLBACK_EXIT=75`. The old-proxy hand-off carries none of the three, has `--model <m>`, and has `--openrouter-secret <name>` when `RETRO_OPENROUTER_SECRET` holds a name. ⚖ The command mints no key: an old-proxy ride of a harness other than `claude` with no pinned key is not started, and the run fails (the option not taken: the key mint of [RETRO-CELL-KEY](#retro-cell-key); that mint and the old-proxy announcement left `retro-session.sh` with #5386. The one series off the platform stack rides `claude`, and a platform cell that fails leaves its sibling's report). The rest of the command's environment reaches the hand-off as it is, but for a run whose brief is `SERIES-BRIEF.md`: `AGENT_PR_OPEN=1` is set, since that brief ends in a pull request, and `RETRO_GH_SECRET` is taken out, since that read-only token would replace the one that can open it. ⚖ A named series' cross-review is not such a run (the option not taken: every run of a named series is, as in the old member. `CROSS-REVIEW.md` asks for no pull request).
 7. **The log and the verdict.** Before each hand-off the command writes one line of its own: `→ <stack> <run id> cell <harness> (role retro — the gateway serves the model) — brief <n> bytes` for the gateway, `→ <stack> <run id> cell <harness>:<model> — brief <n> bytes` for the old proxy, `<n>` the size of the brief. That line, and what the hand-off prints on stdout and stderr, go to `--log` and to the command's stdout as they come. ⚖ A run that makes no hand-off writes no log (the option not taken: a log that holds the reason. The harvest reads a missing log as a cell that never rode). The command then reads the whole log for what the brief asked for. For a cell that is not a cross-review that is a report, and the self-check decides it. ⚖ For a cross-review it is a review: the text between the markers `CROSS-REVIEW.md` names, `BEGIN-RETRO-REVIEW` and `END-RETRO-REVIEW`, the last complete block as the report floor takes its own, with at least one content line (the options not taken: the self-check's report markers, which no cross-review is asked to print; the hand-off's exit code alone, as the old member ends, so that a ride that wrote no review reads as done; the report's floor of 20 content lines, since a review of a short report may be shorter. A block of the outline's headings alone is no review). A last hand-off that exits `0` and a log that holds the report, or the review, end the run with exit `0`; every other end is a failed run. ⚖ A hand-off's own exit code is named in the last line and is not the command's (the option not taken: it is passed on. The launcher's `2` would read as this command's refusal, and the workflow tells no code but `0` apart).
 
 A run that ends with a report prints, as its last stdout line, `cell self-check: <cell> produced a report (<N> bytes)`, `<N>` the report's size; one that ends with a review prints `cell self-check: <cell> produced a review (<N> bytes)`, `<N>` the size of the text between the markers. A failed run exits `1`, and its last stderr line starts `CELL FAILED: `. A refused one exits `2`, and its last stderr line starts `CELL REFUSED: `: step 1's refusals and a usage error. A usage error is found before the file at `--log` is touched. Usage errors are an argument the command does not know, one without its value, a run without `--stack`, `--cell` or `--log`, a run with neither `--bundle` nor `--review`, a named series' cross-review without `--bundle` (its reports are filed in its stack's repo, so a count over this checkout is not its run id), a `--cell` of another form than the two above (`claude:`), a `--series` that holds anything but lower-case letters, digits and `-`, and a `--deep-dive-k` that is no positive whole number (unverified — expected to hold; no row).

@@ -13,7 +13,8 @@ REQ = "RETRO-CELL-PATH"
 
 @pytest.mark.parametrize("world, STACK, CELL, REVIEW, run_id, HANDOFF_RC, expected_path, expected_task, expected_rc", ROWS)
 def test_old_vs_new(request, tmp_path, world, STACK, CELL, REVIEW, run_id, HANDOFF_RC, expected_path, expected_task, expected_rc):
-    old = old_cell_path(tmp_path, STACK, CELL, REVIEW, run_id, HANDOFF_RC)
+    # a row with no hand-off gives the old launcher a served one: since #5386 it hands off on every stack
+    old = old_cell_path(tmp_path, STACK, CELL, REVIEW, run_id, "0" if HANDOFF_RC == "—" else HANDOFF_RC)
     answer = cell_path(STACK, CELL, REVIEW != "—", run_id, lambda harness, task: int(HANDOFF_RC))
     new = ""
     if answer.gateway:
