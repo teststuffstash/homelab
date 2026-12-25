@@ -664,7 +664,7 @@ SHORT = {
 HOLD_MODULES = tuple(f"scan_island.scan.holds.{h}" for h in ("structural", "footprint", "wip", "item_session", "pr_cap"))
 EVERY_STAGE = (*ENTRIES, *HOLD_MODULES, ESCALATE, MIDPOINT, RELABEL, TICK, MARKER)
 DUE = f"report goal-checkpoint-due {REPO}#3118 child-set complete pre-launch; store 6 total / 6 dispositioned"
-ENTRY_CELL = re.compile(r"(cr|um|ci|arb|asm|goal|close|c4|queued) (.*?)(?=; (?:cr|um|ci|arb|asm|goal|close|c4|queued) `|$)")
+ENTRY_CELL = re.compile(r"(cr|um|ci|arb|asm|goal|close|c4|queued) (.*?)(?=; (?:cr|um|ci|arb|asm|goal|close|c4|queued) (?:`|on standard error)|$)")
 
 
 def decode_texts(cell: str) -> list[str]:
