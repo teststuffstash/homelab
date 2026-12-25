@@ -19,7 +19,6 @@ import copy
 import json
 import os
 import re
-import shlex
 import sys
 from typing import Any
 
@@ -45,6 +44,11 @@ OLD_WORDS = "mkdir -p /work/context;"
 NEW_WORDS = "OPENCODE_CONFIG=/tmp/opencode-session.json"
 
 PLACEMENT = ("affinity", "tolerations", "nodeSelector", "runtimeClassName", "hostAliases")
+_OPERATORS = "();<>|&\n"
+# a quoted one of these is another thing to the shell than a bare one
+_SPECIAL = frozenset(_OPERATORS + "*?[]{}~#$`")
+_RESERVED = frozenset("! { } [[ ]] case coproc do done elif else esac fi for function if in select then time until while"
+                      .split())
 _WRITE = re.compile(r"printf '%s' '([A-Za-z0-9+/=]*)' \| base64 -d > ([^\s;&|]+)(?:;[ \t]*)?")
 
 # fact → (the old side, the island's side, whether a ruled difference was taken out)
@@ -161,18 +165,24 @@ def _env(old: dict[str, Any], new: dict[str, Any]) -> Sides:
 
 
 def _mounts(pod: dict[str, Any]) -> dict[str, Any]:
-    """`container path` → what is mounted there: the mount and its volume's source, the volume's name apart."""
+    """`container path` → what is mounted there: the mount, its volume's source and the other `container path`s
+    that mount the same volume. The volume's name is not held."""
     sources = {v["name"]: {k: x for k, x in v.items() if k != "name"} for v in pod["spec"].get("volumes") or []}
     out: dict[str, Any] = {}
+    volumes: dict[str, list[str]] = {}
     for _kind, container in _containers(pod):
         for field, path in (("volumeMounts", "mountPath"), ("volumeDevices", "devicePath")):
             for mount in container.get(field) or []:
                 source = copy.deepcopy(sources.get(mount["name"]))
                 if source and "image" in source:
                     source["image"]["reference"] = _reference(source["image"].get("reference"))
-                out[f"{container.get('name')} {mount[path]}"] = {
-                    "mount": {k: v for k, v in mount.items() if k not in ("name", path)},
-                    "as": field, "source": source}
+                key = f"{container.get('name')} {mount[path]}"
+                volumes.setdefault(mount["name"], []).append(key)
+                out[key] = {"mount": {k: v for k, v in mount.items() if k not in ("name", path)},
+                            "as": field, "source": source}
+    for keys in volumes.values():
+        for key in keys:
+            out[key]["shared with"] = sorted(k for k in keys if k != key)
     return out
 
 
@@ -224,16 +234,112 @@ def _written(old: dict[str, Any], new: dict[str, Any]) -> Sides:
     return a, b, ruled
 
 
-def _words(script: str) -> list[str] | str:
-    """The script as shell words; a text the splitter cannot read stays a text."""
-    lexer = shlex.shlex(script, posix=True, punctuation_chars="();<>|&\n")
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    lexer.commenters = ""
+def _closing(script: str, at: int, end: str) -> int:
+    """The index after the `end` that closes what is open at `at`, nested quotes and substitutions passed over."""
+    while at < len(script):
+        char = script[at]
+        if char == end:
+            return at + 1
+        if char == "\\":
+            at += 2
+        elif end != "`" and script[at:at + 2] in ("$(", "${"):
+            at = _closing(script, at + 2, ")" if script[at + 1] == "(" else "}")
+        elif end != "`" and char == "`":
+            at = _closing(script, at + 1, "`")
+        elif end in ")}" and char == "'":
+            at = script.index("'", at + 1) + 1
+        elif end in ")}" and char == '"':
+            at = _closing(script, at + 1, '"')
+        elif end == ")" and char == "(":
+            at = _closing(script, at + 1, ")")
+        else:
+            at += 1
+    raise ValueError("not closed")
+
+
+def _double_quoted(body: str) -> tuple[str, bool]:
+    """(the text between double quotes, whether the shell expands anything in it)."""
+    text, active, at = "", False, 0
+    while at < len(body):
+        char = body[at]
+        if char == "\\" and body[at + 1:at + 2] and body[at + 1] in '$`"\\\n':
+            text += body[at + 1].replace("\n", "")
+            at += 2
+            continue
+        active = active or char in "$`"
+        text += char
+        at += 1
+    return text, active
+
+
+def _word(script: str, at: int) -> tuple[Any, int]:
+    """The word at `at` and the index after it. A word the shell expands (`$`, a backtick) stays as written; one
+    whose quoting changes what it is says where; any other is its text, however it was quoted."""
+    start, value, marks, quoted, expands, assigns = at, "", [], False, False, False
+    while at < len(script) and script[at] not in " \t\r" + _OPERATORS:
+        char = script[at]
+        if char == "\\":
+            text, at = script[at + 1:at + 2].replace("\n", ""), at + 2
+        elif char == "'":
+            end = script.index("'", at + 1)
+            text, at = script[at + 1:end], end + 1
+        elif char == '"':
+            end = _closing(script, at + 1, '"')
+            text, active = _double_quoted(script[at + 1:end - 1])
+            expands, at = expands or active, end
+        else:
+            expands = expands or char in "$`"
+            if char == "=" and not assigns:
+                assigns = True
+                if quoted and value.isidentifier():  # `'A'=1` is a command, `A=1` sets a variable
+                    marks.append(len(value))
+            value, at = value + char, at + 1
+            continue
+        quoted = True
+        for one in text:
+            if one in _SPECIAL or (one == "=" and not assigns and value.isidentifier()):
+                marks.append(len(value))
+            value += one
+    if expands:
+        return {"as written": script[start:at]}, at
+    descriptor = value.isdigit() and script[at:at + 1] in ("<", ">")  # `'2'>x` is a word, `2>x` a descriptor
+    if marks or (quoted and (value in _RESERVED or descriptor)):
+        return {"quoted": value, "at": marks}, at
+    return value, at
+
+
+def _words(script: str) -> list[Any] | str:
+    """The script as shell words and operators. A text that cannot be split, or one with a here-document, whose
+    quoting means something else, stays a text."""
+    words: list[Any] = []
+    at = 0
     try:
-        return list(lexer)
+        while at < len(script):
+            char = script[at]
+            if char in " \t\r":
+                at += 1
+            elif script[at:at + 2] == "\\\n":
+                at += 2
+            elif char == "#":
+                end = script.find("\n", at)
+                end = len(script) if end < 0 else end
+                words.append({"comment": script[at:end]})
+                at = end
+            elif char in _OPERATORS:
+                end = at
+                while end < len(script) and script[end] in _OPERATORS:
+                    end += 1
+                operator = script[at:end]
+                if "<<" in operator and "<<<" not in operator:
+                    return script
+                words.append(operator)
+                at = end
+            else:
+                word, at = _word(script, at)
+                words.append(word)
     except ValueError:
         return script
+    return words
 
 
 def _command(old: dict[str, Any], new: dict[str, Any], prelude: str) -> Sides:

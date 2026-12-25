@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from ride_support import ARGV, GW, RECIPE, Case, agent, planned, pod, with_command
 
-from launch.launcher_compare import sides
+from launch.launcher_compare import _words, sides
 
 
 def _pair(change_old=None, change_new=None):
@@ -59,6 +60,24 @@ def test_the_order_of_a_list_is_no_difference() -> None:
     old, new = _pair(_env("X", "1"), _env("X", "1"))
     agent(new)["env"].reverse()
     assert _fact("env", old, new) == (False, False)
+
+
+@pytest.mark.parametrize("one, other", [
+    ("x=master", "x='master'"), ("x=goal/1-x", 'x="goal/1-x"'), ("echo ab", "echo a\\b"), ("echo 'a;b'", 'echo "a;b"'),
+    ("echo '$x'", "echo \\$x"), ("a \\\nb", "a b"),
+])
+def test_quoting_that_changes_nothing_is_no_difference(one: str, other: str) -> None:
+    assert _words(one) == _words(other)
+
+
+@pytest.mark.parametrize("one, other", [
+    ("echo $x", "echo '$x'"), ('echo "$x"', "echo '$x'"), ('echo "$x"', "echo $x"), ('echo "`id`"', "echo '`id`'"),
+    ("echo $ab", "echo $a'b'"), ("a ; b", "a ';' b"), ("a && b", 'a "&&" b'), ("ls *", "ls '*'"), ("ls ~", "ls '~'"),
+    ("A=1 x", "'A=1' x"), ("A=1 x", "'A'=1 x"), ("if a", "'if' a"), ("echo 2>f", "echo '2'>f"), ("a # b", "a '#' b"),
+    ('echo "$(echo "a  b")"', 'echo "$(echo "a b")"'), ("cat <<E\n$x\nE", "cat <<'E'\n$x\nE"),
+])
+def test_quoting_that_changes_what_the_shell_does_is_a_difference(one: str, other: str) -> None:
+    assert _words(one) != _words(other)
 
 
 def test_placement_is_counted() -> None:

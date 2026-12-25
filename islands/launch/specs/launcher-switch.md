@@ -84,9 +84,9 @@ The glue writes the caller's `GW_*` outputs and the bind, `<the first argument>/
 - `containers` — the names of the init containers and of the containers, and everything of each container but `agent`, its mounts apart.
 - `image` — the image of `agent`.
 - `env` — the variables of `agent`, by name.
-- `mounts` — for each container each mount path, with what is mounted there. ⚖ A volume's name is not compared, only its source. Not taken: the names, which only the manifest itself reads.
+- `mounts` — for each container each mount path, with what is mounted there and which other mount paths, of any container, mount the same volume. ⚖ A volume's name is not compared: only its source and who shares it. Not taken: the names, which only the manifest itself reads; and the source alone, under which two `emptyDir`s would pass for one.
 - `files` — each file the command of `agent` writes by `printf '%s' '<base64>' | base64 -d > <path>`: its path and its text.
-- `command` — the rest of that command, those writes taken out, as shell words, so quoting alone is no difference.
+- `command` — the rest of that command, those writes taken out, as shell words and operators. ⚖ Quoting that does not change what the shell does is no difference (`master` = `'master'`). A quoted operator, glob, brace, `~`, `#`, `$` or backtick is not the bare one, and a word the shell expands (an unquoted or double-quoted `$` or backtick) is compared as it is written. A command with a here-document is compared as a text. Not taken: the words with their quotes dropped, under which `'$PATH'` would pass for `$PATH`.
 - `other` — any field of the manifest that none of these names.
 
 ⚖ Two image references with a digest are equal when repository and digest are, whatever tag stands between. Not taken: the texts, which differ for one image. A list whose order carries no meaning (variables, mounts, tolerations) is compared without its order.
@@ -135,6 +135,9 @@ Legend: every row is a ride LAUNCH-SWITCH-RIDE-SELECT could select, `homelab --t
 | one-digest-two-references ⚖ | launcher-vars | pod P with a volume `iv-process` at `/mnt/snippets` of the image `r/p@sha256:1` | P with a volume `specs-process` at `/mnt/snippets` of the image `r/p:v1@sha256:1` | `result=match` |
 | another-digest | launcher-vars | pod P with a volume `v` at `/mnt/snippets` of the image `r/p@sha256:1` | P with a volume `v` at `/mnt/snippets` of the image `r/p@sha256:2` | `result=differs facts=mounts` |
 | quotes-are-no-difference | launcher-vars | pod P whose command has `PR_OPEN_BASE=master` | P | `result=match` |
+| a-shared-volume-is-not-two ⚖ | launcher-vars | pod S whose `agent` at `/docker-run` and `dind` at `/run` mount one `emptyDir` | S where they mount two `emptyDir`s | `result=differs facts=mounts` |
+| a-quoted-dollar-is-no-variable ⚖ | launcher-vars | pod P whose command has `PR_OPEN_BASE=$PATH` | P whose command has `PR_OPEN_BASE='$PATH'` | `result=differs facts=command` |
+| a-quoted-operator-is-no-operator ⚖ | launcher-vars | pod P whose command starts with `true ; ` | P whose command starts with `true ';' ` | `result=differs facts=command` |
 | the-old-context-directory ⚖ | launcher-vars | pod P whose command has `mkdir -p /work/context;` before its first file | P | `result=match ruled=command` |
 | another-base | launcher-vars | pod P whose command has `PR_OPEN_BASE='goal/1-x'` | P | `result=differs facts=command` |
 | the-empty-line-after-the-card ⚖ | launcher-vars | pod P | P whose recipe has one more line, which is empty | `result=match ruled=files` |

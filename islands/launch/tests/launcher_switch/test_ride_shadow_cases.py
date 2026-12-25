@@ -63,6 +63,16 @@ def _volume(name: str, image: str):
     return manifest
 
 
+def _docker_run(*volumes: str) -> dict:
+    """`S` with `agent`'s `/docker-run` and `dind`'s `/run` on the named volumes: one name is one volume."""
+    manifest = pod_s()
+    agent_volume, dind_volume = volumes[0], volumes[-1]
+    manifest["spec"]["volumes"] = [{"name": n, "emptyDir": {}} for n in dict.fromkeys(volumes)]
+    agent(manifest)["volumeMounts"] = [{"name": agent_volume, "mountPath": "/docker-run"}]
+    manifest["spec"]["initContainers"][0]["volumeMounts"] = [{"name": dind_volume, "mountPath": "/run"}]
+    return manifest
+
+
 def _script(change) -> dict:
     manifest = pod_s()
     container = manifest["spec"]["initContainers"][0]
@@ -106,6 +116,9 @@ OLD = {
     "pod P with a volume iv-process at /mnt/snippets of the image r/p@sha256:1": lambda: _volume("iv-process", "r/p@sha256:1"),
     "pod P with a volume v at /mnt/snippets of the image r/p@sha256:1": lambda: _volume("v", "r/p@sha256:1"),
     "pod P whose command has PR_OPEN_BASE=master": lambda: with_command(pod(), base="master"),
+    "pod S whose agent at /docker-run and dind at /run mount one emptyDir": lambda: _docker_run("run"),
+    "pod P whose command has PR_OPEN_BASE=$PATH": lambda: with_command(pod(), base="$PATH"),
+    "pod P whose command starts with true ; ": lambda: with_command(pod(), head="true ; "),
     "pod P whose command has mkdir -p /work/context; before its first file":
         lambda: with_command(pod(), before_files="mkdir -p /work/context; "),
     "pod P whose command has PR_OPEN_BASE='goal/1-x'": lambda: with_command(pod(), base="'goal/1-x'"),
@@ -131,6 +144,9 @@ PLAN = {
     "refused 3": lambda: ended("refused", 3),
     "deferred 0": lambda: ended("deferred", 0),
     "nothing": lambda: None,
+    "S where they mount two emptyDirs": lambda: planned(_docker_run("docker-run", "run")),
+    "P whose command has PR_OPEN_BASE='$PATH'": lambda: planned(with_command(pod(), base="'$PATH'")),
+    "P whose command starts with true ';' ": lambda: planned(with_command(pod(), head="true ';' ")),
     "P with the variable AGENT_REPORT_URL": lambda: planned(_variables("AGENT_REPORT_URL")),
     "P with the image r/base:latest": lambda: planned(_set(pod(), "spec.containers.0.image", "r/base:latest")),
     "P with a volume specs-process at /mnt/snippets of the image r/p:v1@sha256:1":

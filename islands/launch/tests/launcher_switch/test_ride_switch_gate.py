@@ -21,7 +21,7 @@ REQUIREMENTS = ("LAUNCH-SWITCH-RIDE-SELECT", "LAUNCH-SWITCH-RIDE-SHADOW", "LAUNC
 
 
 def test_every_page_row_has_a_case() -> None:
-    assert (len(IMPL), len(RUN), len(SHADOW_ROWS), len(REPORT_ROWS)) == (13, 2, 35, 9)
+    assert (len(IMPL), len(RUN), len(SHADOW_ROWS), len(REPORT_ROWS)) == (13, 2, 38, 9)
 
 
 def test_the_three_requirements_are_on_the_page_and_in_the_schema() -> None:
