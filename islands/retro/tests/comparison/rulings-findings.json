@@ -230,5 +230,61 @@
     "new": "—; error accepted new work requires issue repo/title/body",
     "ruling": "old",
     "why": "The page gives the refusal's text as `accepted new work requires issue repo/title/body` (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `plan` adds `: <finding id>` to it (agents/retro_queue.py), so its text is not the key the schema lists."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ new work whose issue is no object is refused",
+    "old": "—; crash AttributeError",
+    "new": "—; error accepted new work requires issue repo/title/body",
+    "ruling": "old",
+    "why": "The page says accepted new work whose `issue` is no object is refused with `accepted new work requires issue repo/title/body` (specs/findings.md RETRO-ACCEPT-QUEUE, ⚖ a wrong shape). The old member's `plan` does not check the type and ends in a traceback (AttributeError, agents/retro_queue.py)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ new work whose repo is no text is refused",
+    "old": "—; crash TypeError",
+    "new": "—; error accepted new work requires issue repo/title/body",
+    "ruling": "old",
+    "why": "The page says accepted new work whose `repo` is no text is refused with `accepted new work requires issue repo/title/body` (specs/findings.md RETRO-ACCEPT-QUEUE, ⚖ a wrong shape). The old member's `plan` does not check the type and ends in a traceback (TypeError, agents/retro_queue.py)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ new work whose body is no text is refused",
+    "old": "—; crash AttributeError",
+    "new": "—; error accepted new work requires issue repo/title/body",
+    "ruling": "old",
+    "why": "The page says accepted new work whose `body` is no text is refused with `accepted new work requires issue repo/title/body` (specs/findings.md RETRO-ACCEPT-QUEUE, ⚖ a wrong shape). The old member's `plan` does not check the type and ends in a traceback (AttributeError, agents/retro_queue.py)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ new work with a label that is no text is refused",
+    "old": "—; crash AttributeError",
+    "new": "—; error new work requires a task/* classification",
+    "ruling": "old",
+    "why": "The page says accepted new work with a label that is no text is refused with `new work requires a task/* classification` (specs/findings.md RETRO-ACCEPT-QUEUE, ⚖ a wrong shape). The old member's `plan` does not check the type and ends in a traceback (AttributeError, agents/retro_queue.py)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ a held receipt whose issue has another parent is queued and not bound",
+    "old": "writes bind, labels; parent batch; error —",
+    "new": "writes labels; parent —; error —",
+    "ruling": "old",
+    "why": "The page says an issue that is a sub-issue of another issue is not bound, and the act goes on as after a bind (specs/findings.md RETRO-ACCEPT-QUEUE, ⚖ an issue that has a parent). The old member's `apply` looks only at the sub-issues of the parent it takes and sends the bind (agents/retro_queue.py)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ an issue found by its marker that has another parent gets its receipt and no bind",
+    "old": "writes receipt, bind, labels; parent batch; error —",
+    "new": "writes receipt, labels; parent —; error —",
+    "ruling": "old",
+    "why": "The page says an issue that is a sub-issue of another issue is not bound, and the act goes on as after a bind (specs/findings.md RETRO-ACCEPT-QUEUE, ⚖ an issue that has a parent). The old member's `apply` looks only at the sub-issues of the parent it takes and sends the bind (agents/retro_queue.py)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ a finished act run again under another batch writes nothing",
+    "old": "writes bind; parent batch; error —",
+    "new": "writes none; parent —; error —",
+    "ruling": "old",
+    "why": "The page says an issue that is a sub-issue of another issue is not bound, and the act goes on as after a bind (specs/findings.md RETRO-ACCEPT-QUEUE, ⚖ an issue that has a parent). The old member's `apply` looks only at the sub-issues of the parent it takes and sends the bind (agents/retro_queue.py)."
   }
 ]
