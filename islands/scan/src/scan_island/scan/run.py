@@ -14,13 +14,18 @@ A second `unit` line of one clause and one item is dropped and printed as `repor
 (`bump-class=<c>`, `assembly=pr-<n>`, `assembly-ci-red=pr-<n>`, `work-branch=<branch>`) is the last token of its `spawn` line. An entry, the escalation or the tick that exits 4
 with every `UNREADABLE:` line naming an item is skipped for that item (`report item-unreadable <owner/repo>#<n>`); any other stage that exits other
 than 0 stops the pass. `ring <owner/repo>` is the last line when the walk printed it or the escalation printed an `-arbitrated` line.
+The stages before the writers share the pass's kept list reads (scan_island.gh), so each list read is sent once; the writers send their own.
 """
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
+import tempfile
+
+from scan_island import gh
 
 UNIT = re.compile(r"unit (([^|\s]+)\|[^|\s]*\|((?:issue|pr)-[0-9]+)(?:\|\S*)?) ?(.*)$")
 TOKEN = re.compile(r"(.*?) ?(bump-class=(?:deps-review|automerge)|assembly(?:-ci-red)?=pr-[0-9]+|work-branch=[A-Za-z0-9._/=-]+)$")
@@ -70,8 +75,12 @@ DUE = "report goal-checkpoint-due "
 ASSEMBLED = ("report goal-assembly-complete ", "report goal-validated ")  # the midpoint stage's feed (a Goal built, a Goal ruled)
 
 
-def stage(module: str, args: list[str], stdin: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, "-m", module, *args], input=stdin, capture_output=True, text=True, check=False)
+def stage(module: str, args: list[str], stdin: str, kept: str | None) -> subprocess.CompletedProcess:
+    """`kept` is the pass's directory of kept list reads; None (a writer) sends every read."""
+    env = {k: v for k, v in os.environ.items() if k != gh.KEPT}
+    if kept:
+        env[gh.KEPT] = kept
+    return subprocess.run([sys.executable, "-m", module, *args], input=stdin, capture_output=True, text=True, check=False, env=env)
 
 
 def unreadable_items(p: subprocess.CompletedProcess) -> list[str] | None:
@@ -91,11 +100,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--default-branch", required=True)
     ap.add_argument("--facts", required=True)
     args = ap.parse_args(argv)
+    with tempfile.TemporaryDirectory(prefix="scan-pass-") as kept:  # its owner's only; removed when the pass returns
+        return one_pass(args, kept)
+
+
+def one_pass(args: argparse.Namespace, kept: str) -> int:
     repo, facts, branch = args.repo, ["--facts", args.facts], ["--default-branch", args.default_branch]
     stderrs: list[str] = []
     skipped: list[str] = []  # entries' items that could not be read
     out: dict[str, str] = {}
-    p = stage("scan_island.scan", [repo, *facts], "")
+    p = stage("scan_island.scan", [repo, *facts], "", kept)
     items = unreadable_items(p)
     if p.returncode != 0 and items is None:
         sys.stderr.write(p.stderr)
@@ -103,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     stderrs.append(p.stderr)
     skipped += items or []
     for module, takes_facts in ENTRY_LIST:
-        p = stage(module, [repo, *facts] if takes_facts else [repo], "")
+        p = stage(module, [repo, *facts] if takes_facts else [repo], "", kept)
         items = unreadable_items(p) if module != CLOSEOUT else None
         if p.returncode != 0 and items is None:
             sys.stderr.write(p.stderr)
@@ -113,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         out[module] = p.stdout
     text = "".join(out.values())
     for module, kind in HOLDS:
-        p = stage(module, [repo, *(facts if kind == "facts" else branch if kind == "branch" else [])], text)
+        p = stage(module, [repo, *(facts if kind == "facts" else branch if kind == "branch" else [])], text, kept)
         if p.returncode != 0:
             sys.stderr.write(p.stderr)
             return p.returncode
@@ -141,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         units[key] = (unit, token)
         walk_in.append(f"{clause} {item} {base}")
-    w = stage("scan_island.scan.walk", [repo, *branch], "".join(f"{x}\n" for x in walk_in))
+    w = stage("scan_island.scan.walk", [repo, *branch], "".join(f"{x}\n" for x in walk_in), kept)
     if w.returncode != 0:
         sys.stderr.write(w.stderr)
         return w.returncode
@@ -163,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     relabel_in += "".join(f"{x}\n" for x in out[CLOSEOUT].splitlines() if x.startswith(DONE) and (m := DONE_ITEM.match(x)) and m[1] not in closing)
     marker_in = due + "".join(f"{x}\n" for x in spawns)
     for module, fed in ((ESCALATE, fed_escalation), (MIDPOINT, assembled), (RELABEL, relabel_in), (TICK, ""), (MARKER, marker_in)):
-        last = stage(module, [repo], fed)
+        last = stage(module, [repo], fed, None)
         items = unreadable_items(last) if module != MARKER else None
         if last.returncode != 0 and items is None:
             sys.stderr.write(last.stderr)
