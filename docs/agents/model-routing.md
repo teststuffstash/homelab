@@ -140,8 +140,8 @@ its anchor and its evidence:
   — a drawn-but-unusable slot answers with its usual typed defer and never slides to the next
   model; the caller walks to `slot=N+1` in the open.
   - anchor: `router.py:draw_slot`; pools in `model-classes.json` → `pools` (`version` + bands).
-  - evidence: `/route` response fields `pool`/`pool_version`; replay
-    `agents/replay/fixtures/research-draw-roster`.
+  - evidence: `/route` response fields `pool`/`pool_version` (no replay row: the research
+    fan-out, its launcher-side caller, is admitted by the gateway since #5386).
 
 ### Cell rules (price + pin)
 
@@ -160,8 +160,7 @@ its anchor and its evidence:
   jitter band** (`selection.jitter_band_pct`) — the exploration budget that keeps cell evidence
   accruing. `jitter: false` zeroes the band and replaces the uniform pick with a stable tie-break.
   - anchor: `router.py:route` (`jitter`, `pick_fn`); `model-classes.json` → `selection`.
-  - evidence: decision row `jitter` + `jitter_pool`; replay
-    `agents/replay/fixtures/research-draw-roster`.
+  - evidence: decision row `jitter` + `jitter_pool`.
 - **The provider pin is injected per `(session, model)`** — cache lives at the provider, so a
   per-request bounce destroys it. `provider.order` matches the endpoint tag's BASE slug (a display
   name silently no-ops) and carries an uptime floor. The cache is swept and hard-capped at
