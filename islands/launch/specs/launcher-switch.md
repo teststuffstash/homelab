@@ -19,8 +19,8 @@ schema: launcher-switch.schema.json
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-SWITCH-RIDE-SELECT](#launch-switch-ride-select) | the flag and the run | 🚧 WIP → #5021 (its rows are cases in `islands/launch/tests/launcher_switch/`, passing locally with a stand-in launch run; nothing published; no live launcher sources the glue) |
-| [LAUNCH-SWITCH-RIDE-SHADOW](#launch-switch-ride-shadow) | the comparison | 🚧 WIP → #5021 (its rows are cases in `islands/launch/tests/launcher_switch/`, passing locally with a stand-in plan run and `kubectl`; nothing published; no live pair of pods is compared) |
+| [LAUNCH-SWITCH-RIDE-SELECT](#launch-switch-ride-select) | the flag and the run | 🚧 WIP → #5021 (its rows are cases in `islands/launch/tests/launcher_switch/`, passing locally with a stand-in launch run; nothing published; `agents/agent-session.sh` sources the glue, with the default on the old launcher) |
+| [LAUNCH-SWITCH-RIDE-SHADOW](#launch-switch-ride-shadow) | the comparison | 🚧 WIP → #5021 (its rows are cases in `islands/launch/tests/launcher_switch/`, passing locally with a stand-in plan run and `kubectl`; nothing published; `agents/agent-session.sh` calls it for its live rides) |
 | [LAUNCH-SWITCH-RIDE-REPORT](#launch-switch-ride-report) | the report | 🚧 WIP → #5021 (its rows are cases in `islands/launch/tests/launcher_switch/`, passing locally; nothing published) |
 
 ### LAUNCH-SWITCH-RIDE-SELECT
