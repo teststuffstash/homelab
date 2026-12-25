@@ -33,7 +33,7 @@ ROWS = [
     ('an accepted canonical issue is queued and not bound', 'accepted canonical', '—', 'none', '0', 'no', 'open, no agent/*', 'yes', 'labels', '—', '—'),
     ('⚖ a marked issue that is closed is bound and not queued', 'accepted new work', 'open', 'none', '1', 'no', 'closed, no agent/*', 'yes', 'receipt, bind', 'batch', '—'),
     ('a held receipt whose issue is closed writes nothing', 'accepted new work', 'open', 'held', '1', 'no', 'closed, no agent/*', 'yes', 'none', '—', '—'),
-    ('a held receipt with no parent is refused', 'accepted new work', '—', 'held', '1', 'no', 'open, no agent/*', 'yes', 'none', '—', 'new findings require a --batch or origin_issue before filing'),
+    ('⚖ a held receipt with no parent is refused', 'accepted new work', '—', 'held', '1', 'no', 'open, no agent/*', 'yes', 'none', '—', 'new findings require a --batch or origin_issue before filing'),
     ('a finding with a held receipt is not looked for', 'accepted new work', 'open', 'held', '2', 'no', 'open, no agent/*', 'yes', 'bind, labels', 'batch', '—'),
     ('an origin issue goes before the batch', 'accepted new work with an origin_issue', 'open', 'none', '0', '—', '—', '—', 'create, receipt, bind, labels', 'origin', '—'),
     ('an accepted canonical issue is not bound under a batch', 'accepted canonical', 'open', 'none', '0', 'no', 'open, no agent/*', 'yes', 'labels', '—', '—'),

@@ -206,7 +206,7 @@ Legend: `none` in `decision`: the seat recorded no decision for the finding, so 
 | an accepted canonical issue is queued and not bound | — | accepted canonical | — | none | 0 | no | open, no `agent/*` | yes | labels | — | — |
 | ⚖ a marked issue that is closed is bound and not queued | — | accepted new work | open | none | 1 | no | closed, no `agent/*` | yes | receipt, bind | batch | — |
 | a held receipt whose issue is closed writes nothing | — | accepted new work | open | held | 1 | no | closed, no `agent/*` | yes | none | — | — |
-| a held receipt with no parent is refused | — | accepted new work | — | held | 1 | no | open, no `agent/*` | yes | none | — | `new findings require a --batch or origin_issue before filing` |
+| ⚖ a held receipt with no parent is refused | — | accepted new work | — | held | 1 | no | open, no `agent/*` | yes | none | — | `new findings require a --batch or origin_issue before filing` |
 | a finding with a held receipt is not looked for | — | accepted new work | open | held | 2 | no | open, no `agent/*` | yes | bind, labels | batch | — |
 | an origin issue goes before the batch | — | accepted new work with an `origin_issue` | open | none | 0 | — | — | — | create, receipt, bind, labels | origin | — |
 | an accepted canonical issue is not bound under a batch | — | accepted canonical | open | none | 0 | no | open, no `agent/*` | yes | labels | — | — |
@@ -274,7 +274,7 @@ One run of `accept` plans every finding of the series and, with `--apply`, runs 
 | the writes sent before a refusal stand | — | a, b | — | a canonical, b canonical | — | b without Touches | yes | a queue, b queue | decisions, a labels | a → `o/r#2`, b → `o/r#4` | `cannot queue issue without Touches` |
 | ⚖ new work is filed and its issue is written into the decisions | — | a, b | — | b new work | open | — | yes | a skip, b create-and-queue | decisions, b create, b receipt, b bind, b labels, decisions, acceptance | b → `o/r#3` | — |
 | a held receipt gives its finding a canonical issue | — | a, b | b new work, receipt b | a canonical | open | — | yes | a queue, b queue | decisions, a labels, b bind, b labels, decisions, acceptance | a → `o/r#2`, b → `o/r#4` | — |
-| a held receipt with no parent stops the run at its act | — | a, b | receipt b | b new work | — | — | yes | a skip, b queue | decisions | b → `o/r#4` | `new findings require a --batch or origin_issue before filing` |
+| ⚖ a held receipt with no parent stops the run at its act | — | a, b | receipt b | b new work | — | — | yes | a skip, b queue | decisions | b → `o/r#4` | `new findings require a --batch or origin_issue before filing` |
 | a stored decision that names no finding is refused | — | a, b | c canonical | a canonical | — | — | yes | — | none | — | `decision IDs must name existing findings` |
 | a decision the reconciliation refuses is refused | — | a, b | — | a canonical, b no URL | — | — | yes | — | none | — | `decision evidence must be URLs` |
 
@@ -293,7 +293,7 @@ Legend: every row of this table is one run of `accept` on one series. `state`: `
 | a decisions file that is not JSON ends the command | — | a, b | not json | `accept --decisions` | answers | — | the failure's text | 1 | none |
 | `accept` without `--decisions` is a usage error | — | a, b | — | `accept` | answers | — | usage | 2 | none |
 | a series that is not lower-case is a usage error | — | a, b | a canonical | `accept --series Platform --decisions` | answers | — | usage | 2 | none |
-| a decisions file that holds no object ends the command | — | a, b | a list | `accept --decisions` | answers | — | the failure's text | 1 | none |
+| ⚖ a decisions file that holds no object ends the command | — | a, b | a list | `accept --decisions` | answers | — | the failure's text | 1 | none |
 | ⚖ a machine block the parser refuses ends the command | — | a, b | b refused block | `accept --decisions` | answers | — | the failure's text | 1 | none |
 
 Legend: every row of this table is one run of the command, `python3 -m retro_island.pipeline` with the arguments `args` names and, after them, `--store <directory>` and `--now 2026-12-22T05:00:00Z`; `--decisions` in `args` = `--decisions <file>`. `state` is what `<directory>/platform/findings.json` holds before the run: `a, b` as in the legend above; `not json` = the text `not json`. The directory holds no other file before the run. `given` is what `<file>` holds: the decisions, written as in the legend above, and `refused block` = the `new work` decision, the `Touches:` line of its machine block standing there twice; `not json` = the text `not json`; `a list` = the text `[]`; `—` = no file is given. `github` says what GitHub answers: `answers` = the canonical issues read as `—` in `issues` says in the legend above, and every write is answered as sent; `labels answer 500` = the same, but the write that adds labels is answered with the status 500. `stdout?` is the plan the command prints, in order: each finding and its action; `—` = it prints nothing to stdout. `stderr?`: a text in backticks = the one line `retro pipeline failed: ` and that text; `the failure's text` = that line, whatever text follows it; `a store failure` = that line followed by a text that is not `decision IDs must name existing findings` (the refusal this run would give if the finding state read as absent); `usage` = the command's usage message, and no such line; `—` = nothing. `exit?` = the exit code. `files?` lists the files of `<directory>/platform/` the run writes: `decisions` = `decisions.json`, `acceptance` = `acceptance.json`; `none` = it writes none.
@@ -302,8 +302,8 @@ Legend: every row of this table is one run of the command, `python3 -m retro_isl
 
 | description | world | accepted | disposition | matched_work | canonical | related | issue | action? | error? |
 |---|---|---|---|---|---|---|---|---|---|
-| a decision that holds only `accepted_by` is not accepted | — | by only | new_work_needed | — | open | — | — | skip | — |
-| a decision that holds only `accepted_at` is not accepted | — | at only | new_work_needed | — | open | — | — | skip | — |
+| ⚖ a decision that holds only `accepted_by` is not accepted | — | by only | new_work_needed | — | open | — | — | skip | — |
+| ⚖ a decision that holds only `accepted_at` is not accepted | — | at only | new_work_needed | — | open | — | — | skip | — |
 | an open matched issue is queued | — | both | covered_by_existing_work | canonical | open | — | — | queue | — |
 | ⚖ an open matched pull request holds the canonical issue back | — | both | covered_by_existing_work | canonical, open pull request | open | — | — | skip | — |
 | a matched issue that is not the canonical one queues nothing | — | both | covered_by_existing_work | another open issue | open | — | — | skip | — |

@@ -153,7 +153,7 @@
   },
   {
     "requirement": "RETRO-ACCEPT-QUEUE",
-    "case": "a held receipt with no parent is refused",
+    "case": "⚖ a held receipt with no parent is refused",
     "old": "writes none; parent —; error new work requires an existing retro-batch or origin issue",
     "new": "writes none; parent —; error new findings require a --batch or origin_issue before filing",
     "ruling": "old",
@@ -161,7 +161,7 @@
   },
   {
     "requirement": "RETRO-ACCEPT-QUEUE",
-    "case": "a decisions file that holds no object ends the command",
+    "case": "⚖ a decisions file that holds no object ends the command",
     "old": "exit 0; stdout '[]\\n'",
     "new": "exit 1; stdout ''",
     "ruling": "old",
@@ -169,7 +169,7 @@
   },
   {
     "requirement": "RETRO-ACCEPT-QUEUE",
-    "case": "a decision that holds only accepted_by is not accepted",
+    "case": "⚖ a decision that holds only accepted_by is not accepted",
     "old": "no entry; error —",
     "new": "skip; error —",
     "ruling": "old",
@@ -177,7 +177,7 @@
   },
   {
     "requirement": "RETRO-ACCEPT-QUEUE",
-    "case": "a decision that holds only accepted_at is not accepted",
+    "case": "⚖ a decision that holds only accepted_at is not accepted",
     "old": "no entry; error —",
     "new": "skip; error —",
     "ruling": "old",

@@ -33,7 +33,7 @@ ROWS = [
     ('the writes sent before a refusal stand', '—', 'a, b', '—', 'a canonical, b canonical', '—', 'b without Touches', 'yes', 'a queue, b queue', 'decisions, a labels', 'a → o/r#2, b → o/r#4', 'cannot queue issue without Touches'),
     ('⚖ new work is filed and its issue is written into the decisions', '—', 'a, b', '—', 'b new work', 'open', '—', 'yes', 'a skip, b create-and-queue', 'decisions, b create, b receipt, b bind, b labels, decisions, acceptance', 'b → o/r#3', '—'),
     ('a held receipt gives its finding a canonical issue', '—', 'a, b', 'b new work, receipt b', 'a canonical', 'open', '—', 'yes', 'a queue, b queue', 'decisions, a labels, b bind, b labels, decisions, acceptance', 'a → o/r#2, b → o/r#4', '—'),
-    ('a held receipt with no parent stops the run at its act', '—', 'a, b', 'receipt b', 'b new work', '—', '—', 'yes', 'a skip, b queue', 'decisions', 'b → o/r#4', 'new findings require a --batch or origin_issue before filing'),
+    ('⚖ a held receipt with no parent stops the run at its act', '—', 'a, b', 'receipt b', 'b new work', '—', '—', 'yes', 'a skip, b queue', 'decisions', 'b → o/r#4', 'new findings require a --batch or origin_issue before filing'),
     ('a stored decision that names no finding is refused', '—', 'a, b', 'c canonical', 'a canonical', '—', '—', 'yes', '—', 'none', '—', 'decision IDs must name existing findings'),
     ('a decision the reconciliation refuses is refused', '—', 'a, b', '—', 'a canonical, b no URL', '—', '—', 'yes', '—', 'none', '—', 'decision evidence must be URLs'),
 ]
