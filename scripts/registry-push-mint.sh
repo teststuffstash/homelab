@@ -31,7 +31,7 @@ WRITER="${REGISTRY_PUSH_MINT_WRITER:-$REPO/scripts/infisical-secret.sh}"
 
 # THE USERS — the names nginx has a file for. key_suffix <user> prints the Infisical key suffix
 # (REGISTRY_PUSH_HTPASSWD<suffix>, REGISTRY_PUSH_TOKEN<suffix>); an unknown name is refused.
-USERS="releaser games kindergarten school cad teststuff-site oracle-fleet idp-system idp-standards"
+USERS="releaser games kindergarten school cad teststuff-site oracle-fleet idp-system idp-standards tara-reference"
 key_suffix() {
   case "$1" in
     releaser) echo "" ;;
@@ -43,6 +43,7 @@ key_suffix() {
     oracle-fleet) echo _ORACLE_FLEET ;;
     idp-system) echo _IDP_SYSTEM ;;
     idp-standards) echo _IDP_STANDARDS ;;
+    tara-reference) echo _TARA_REFERENCE ;;
     *) return 1 ;;
   esac
 }
