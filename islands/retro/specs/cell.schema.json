@@ -28,9 +28,34 @@
       "enum": [0, 1, 2],
       "description": "0 the hand-off's own status 0; 1 refused (argv ceiling, no key, missing/invalid bundle, review under floor) or a failed hand-off; 2 usage (model on platform, no transition model, unknown flag/stack). The hand-off's internal 75 never escapes: it selects the transition fallback.",
       "x-requirements": ["RETRO-CELL-PATH", "RETRO-CELL-KEY", "RETRO-CELL-PAYLOAD", "RETRO-CELL-RUNID"]
+    },
+    "cell_run": {
+      "description": "the arguments of python3 -m retro_island.cell",
+      "type": "object",
+      "required": ["stack", "cell", "log"],
+      "properties": {
+        "stack": { "type": "string" },
+        "series": { "type": "string", "pattern": "^([a-z0-9-]+)?$" },
+        "cell": { "type": "string", "pattern": "^([a-z]+(:[^ ]+)?)?$", "description": "empty = nothing rides" },
+        "bundle": { "type": "string", "description": "file path" },
+        "review": { "type": "string", "description": "file path" },
+        "log": { "type": "string", "description": "file path" },
+        "deep_dive_k": { "type": "integer", "minimum": 1, "default": 8 }
+      },
+      "x-requirements": ["RETRO-CELL-RUN"]
+    },
+    "cell_run_exit": {
+      "enum": [0, 1, 2],
+      "description": "0 a report or a review, or an empty cell; 1 a failed run; 2 a refused one",
+      "x-requirements": ["RETRO-CELL-RUN"]
     }
   },
   "$defs": {
+    "payload": {
+      "type": "object",
+      "properties": { "ceiling_bytes": { "const": 131072 } },
+      "x-requirements": ["RETRO-CELL-PAYLOAD", "RETRO-CELL-RUN"]
+    },
     "run_id": { "type": "string", "pattern": "^r[1-9][0-9]*$", "x-requirements": ["RETRO-CELL-RUNID"] },
     "task_key": { "type": "string", "pattern": "^retro-([a-z0-9-]+-)?r[1-9][0-9]*(-xrev)?$", "x-requirements": ["RETRO-CELL-RUNID"] },
     "dispatch_line": {
@@ -43,7 +68,7 @@
       "description": "retro-session.sh's old-proxy announcement",
       "type": "string",
       "pattern": "^→ [^ ]+ r[0-9]+ cell [a-z0-9]+:[^ ]+ ",
-      "x-requirements": ["RETRO-CELL-PATH"]
+      "x-requirements": ["RETRO-CELL-PATH", "RETRO-CELL-RUN"]
     },
     "gateway_handoff": {
       "description": "the environment the platform cell hands agent-session.sh",
@@ -54,7 +79,7 @@
         "AGENT_GATEWAY_ROLE": { "const": "retro" },
         "AGENT_GATEWAY_FALLBACK_EXIT": { "const": "75" }
       },
-      "x-requirements": ["RETRO-CELL-PATH"]
+      "x-requirements": ["RETRO-CELL-PATH", "RETRO-CELL-RUN"]
     },
     "key_cr": {
       "description": "the OpenRouterKey a non-subscription old-proxy cell applies",
