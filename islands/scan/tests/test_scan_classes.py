@@ -24,7 +24,12 @@ ISSUE_ARGS, ISSUE_ROWS = params(TABLES, "Which class does an open issue get?")
 PR_ARGS, PR_ROWS = params(TABLES, "Which class does an open pull request get?")
 REPO_ARGS, REPO_ROWS = params(TABLES, "What does a repository's classification print?")
 WAIT_ARGS, WAIT_ROWS = params(TABLES, "Who ends a wait on another issue?")
+PR_WAIT_ARGS, PR_WAIT_ROWS = params(TABLES, "Who ends a wait on an issue with a pull request?")
+CHECK_ARGS, CHECK_ROWS = params(TABLES, "Which checks must a pull request show?")
 WORLD, SLUG = "issue-board", "teststuffstash/homelab"
+BOTH, ALSO = "issue-board, pr-board", "pr-board"
+RULES_FILE = f"{ALSO}/api.rules.branches.master.json"
+RULES_CALL = ["api", f"repos/{SLUG}/rules/branches/master"]
 ISSUES, PRS = "issue-list.json", "pr-list.json"
 
 
@@ -32,9 +37,9 @@ def body(*block: str) -> str:
     return "---\n" + "".join(f"{line}\n" for line in block) + "\n---\n## Deliverable\n"
 
 
-def the_board() -> World:
+def the_board(also: str | None = None) -> World:
     """The world with no label on any open issue."""
-    world = World(WORLD)
+    world = World(WORLD, also=also)
     for i in range(len(world.get(ISSUES, ()))):
         world.set(ISSUES, (i, "labels"), [])
     return world
@@ -69,6 +74,13 @@ def classify(tmp_path, world: World, lines: str, live: list[int], sessions: list
 
 def assert_two_lists(run) -> None:
     assert [a[:2] for a in run.argvs] == [["issue", "list"], ["pr", "list"]]
+
+
+def rules_reads(run) -> int:
+    """The calls are the two lists, then nothing but rules reads; how many of those."""
+    assert [a[:2] for a in run.argvs[:2]] == [["issue", "list"], ["pr", "list"]]
+    assert all(a == RULES_CALL for a in run.argvs[2:]), run.argvs
+    return len(run.argvs) - 2
 
 
 @rule("SCAN-SIGNAL-CLASS")
@@ -136,9 +148,11 @@ def test_a_repository_s_classification(world, labelled_issues, fault, expected_r
         board = the_board()
         for number, labels, block in decode_issues(labelled_issues):
             an_issue(board, number, labels, block)
-        if fault != "none":
-            assert fault == "the open issue list read fails"
+        if fault == "the open issue list read fails":
             board.fault(ISSUES, "fail")
+        elif fault != "none":
+            assert fault == "the open pull request #3901 has no `latestReviews`"
+            board.fault(PRS, "absent", field=(at(board, PRS, 3901), "latestReviews"))
     run = classify(tmp_path, board, "", [])
     with allure.step(f"Then rows = {expected_rows}, exit {expected_exit}"):
         want = [] if expected_rows == "none" else ticks(expected_rows)
@@ -186,6 +200,141 @@ def test_who_ends_a_wait_on_another_issue(
         assert [x for x in run.stdout.splitlines() if x.startswith("homelab issue-3887 ")] == [want], run.stderr
         assert run.rc == 0, run.stderr
         assert_two_lists(run)
+
+
+GREEN = ["ci", "approve / approve", "iac-sentinel", "management-sentinel", "opnsense-test-vm"]
+STATUSES = ("iac-sentinel", "management-sentinel", "opnsense-test-vm")
+CONCLUDED = {"ci": "SUCCESS", "approve / approve": "SKIPPED"}
+
+
+def decode_checks(cell: str) -> list[tuple[str, dict]]:
+    """`green`, `none`, ``no `<name>` `` or changes of `green`: (check name, value overrides of the recorded check)."""
+    if cell == "none":
+        return []
+    checks = [(name, {}) for name in GREEN]
+    if cell == "green":
+        return checks
+    if cell.startswith("no "):
+        [gone] = ticks(cell)
+        assert gone in GREEN
+        return [c for c in checks if c[0] != gone]
+    for part in cell.split(", "):
+        name, word = ticks(part)
+        if name in STATUSES:
+            change = {"state": word}
+        elif word in ("QUEUED", "IN_PROGRESS", "WAITING"):
+            change = {"status": word, "conclusion": ""}
+        else:
+            change = {"status": "COMPLETED", "conclusion": word}
+        if part.startswith("a second "):
+            checks.append((name, change))
+        else:
+            checks[GREEN.index(name)] = (name, change)
+    return checks
+
+
+def set_checks(board: World, number: int, cell: str) -> None:
+    """The pull request's checks: copies of the five recorded on #3901, changed as the cell says."""
+    i = at(board, PRS, number)
+    recorded = World(WORLD)
+    green = recorded.get(PRS, (at(recorded, PRS, 3901), "statusCheckRollup"))
+    names = [c.get("name") or c.get("context") for c in green]
+    assert sorted(names) == sorted(GREEN)
+    assert all(c["conclusion"] == CONCLUDED[n] if n in CONCLUDED else c["state"] == "SUCCESS" for n, c in zip(names, green, strict=True))
+    source = recorded.get(PRS, ())
+    source[i]["statusCheckRollup"] = green
+    board.copy_read(PRS, ["unused", "recorded-checks"], "recorded-checks.json", answer=source)
+    board.set(PRS, (i, "statusCheckRollup"), [])
+    for k, (name, change) in enumerate(decode_checks(cell)):
+        board.add(PRS, (i, "statusCheckRollup"), names.index(name), source="recorded-checks.json")
+        for key, value in change.items():
+            board.set(PRS, (i, "statusCheckRollup", k, key), value)
+
+
+def waiting_on_a_pull_request(
+    blocker: str, pull_request: str, author: str, labels: str, decision: str, reviews: str, merge_state: str, checks: str,
+    second: str,
+) -> World:
+    """#3887 waiting on #3448, whose pull request has the cells' state."""
+    board = the_board(also=ALSO)
+    an_issue(board, 3887, ["agent/queued"], body("Base: goal/x"))
+    board.set(ISSUES, (at(board, ISSUES, 3448), "labels"), labelled(board, ticks(blocker)))
+    assert not any(re.search(r"#(3448|3887)(?![0-9])", p["body"] or "") for p in board.get(PRS, ()))
+    [number] = numbers(pull_request)
+    assert number in (3901, 3147)
+    i = at(board, PRS, number)
+    assert (board.get(PRS, (i, "autoMergeRequest")) is None) == (number == 3147)
+    board.set(PRS, (i, "body"), "Implements #3448")
+    login = "app/homelab-agents-1234" if author == "worker" else ticks(author)[0]
+    board.set(PRS, (i, "author", "login"), login)
+    board.set(PRS, (i, "labels"), labelled(board, [] if labels == "none" else ticks(labels)))
+    board.set(PRS, (i, "reviewDecision"), "" if decision == "empty" else ticks(decision)[0])
+    recorded = World(WORLD)
+    review = recorded.get(PRS, (at(recorded, PRS, 3901), "latestReviews", 0))
+    board.set(PRS, (i, "latestReviews"), [] if reviews == "none" else [{**review, "state": s} for s in ticks(reviews)])
+    board.set(PRS, (i, "mergeStateStatus"), ticks(merge_state)[0])
+    set_checks(board, number, checks)
+    if second != "none":
+        assert numbers(second) == [3900]
+        j = at(board, PRS, 3900)
+        assert board.get(PRS, (j, "labels")) == [] and board.get(PRS, (j, "reviewDecision")) == "CHANGES_REQUESTED"
+        board.set(PRS, (j, "body"), "Implements #3448")
+    return board
+
+
+def assert_who(run, expected_who: str) -> None:
+    want = f"homelab issue-3887 parked-blocked {ticks(expected_who)[0]} goal/x"
+    assert [x for x in run.stdout.splitlines() if x.startswith("homelab issue-3887 ")] == [want], run.stderr
+    assert run.rc == 0, run.stderr
+
+
+WAITING_LINE = f"hold transient queued-blocked {SLUG}#3887 waiting=#3448\n"
+
+
+@rule("SCAN-SIGNAL-CLASS")
+@pytest.mark.parametrize(PR_WAIT_ARGS, PR_WAIT_ROWS)
+def test_who_ends_a_wait_on_an_issue_with_a_pull_request(
+    world, blocker, pull_request, author, labels, decision, reviews, merge_state, checks, other_pass_lines, ridden,
+    second_pull_request, expected_who, tmp_path,
+):
+    with allure.step(f"Given {world}: #3448 with {blocker}, {pull_request} by {author}, labels {labels}, {decision}, reviews {reviews}"):
+        assert world == BOTH and ridden in ("worker", "session", "no")
+        board = waiting_on_a_pull_request(
+            blocker, pull_request, author, labels, decision, reviews, merge_state, checks, second_pull_request
+        )
+        lines = WAITING_LINE
+        if other_pass_lines != "none":
+            lines += "".join(f"{line}\n" for line in ticks(other_pass_lines))
+    with allure.step(f"And merge state {merge_state}, checks {checks}, lines {other_pass_lines}, ridden {ridden}"):
+        run = classify(tmp_path, board, lines, [3448] if ridden == "worker" else [], [3448] if ridden == "session" else [])
+    with allure.step(f"Then who = {expected_who}"):
+        assert_who(run, expected_who)
+        assert rules_reads(run) <= 1
+
+
+@rule("SCAN-SIGNAL-CLASS")
+@pytest.mark.parametrize(CHECK_ARGS, CHECK_ROWS)
+def test_which_checks_a_pull_request_must_show(
+    world, required_contexts, checks, reviews, expected_rules_reads, expected_who, tmp_path
+):
+    with allure.step(f"Given {world}: required contexts {required_contexts}, checks {checks}, reviews {reviews}"):
+        assert world == BOTH
+        board = waiting_on_a_pull_request(
+            "`agent/review`", "#3901", "worker", "none", "`REVIEW_REQUIRED`", reviews, "`BLOCKED`", checks, "none"
+        )
+        [rule_at] = [i for i, r in enumerate(board.get(RULES_FILE, ())) if r["type"] == "required_status_checks"]
+        where = (rule_at, "parameters", "required_status_checks")
+        assert sorted(c["context"] for c in board.get(RULES_FILE, where)) == ["ci", *STATUSES]
+        if required_contexts == "none":
+            board.set(RULES_FILE, where, [])
+        elif required_contexts == "the read fails":
+            board.fault(RULES_FILE, "fail")
+        else:
+            assert required_contexts == "as recorded"
+    run = classify(tmp_path, board, WAITING_LINE, [])
+    with allure.step(f"Then rules reads = {expected_rules_reads}, who = {expected_who}"):
+        assert_who(run, expected_who)
+        assert rules_reads(run) == int(expected_rules_reads)
 
 
 @rule("SCAN-SIGNAL-CLASS")
