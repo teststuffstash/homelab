@@ -144,7 +144,7 @@ fi
 DISABLED="$(disabled_repos)"
 
 allowed() {  # allowed <repo> → 0 clear, 1 opted out (reason on stderr)
-  _stack="$(printf '%s\n' "$DISABLED" | awk -v r="$1" '$1 == r { print $2; exit }')"
+  _stack="$(printf '%s\n' "$DISABLED" | awk -v r="$1" '!f && $1 == r { print $2; f = 1 }')"
   [ -n "$_stack" ] || return 0
   say "[$1] skipped — stack '$_stack' set reviewer.enabled=false (AgentStack claim)"
   return 1

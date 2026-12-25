@@ -19,7 +19,8 @@ curl() {
   local _d="" _u="" _prev=""
   for _a in "$@"; do
     case "$_prev" in -d) _d="$_a";; esac
-    case "$_a" in http*) _u="$_a";; esac
+    # `-H @<(gw_auth_header)`: read it, as curl does — unread, its writer races a closed pipe
+    case "$_a" in http*) _u="$_a";; @/dev/fd/*) cat "${_a#@}" >/dev/null;; esac
     _prev="$_a"
   done
   case "$_u" in
