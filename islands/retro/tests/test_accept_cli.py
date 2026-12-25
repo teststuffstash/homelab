@@ -30,6 +30,13 @@ ROWS = [
     ("a series that is not lower-case is a usage error", "—", "a, b", "a canonical", "accept --series Platform --decisions", "answers", "—", "usage", 2, "none"),
     ("⚖ a decisions file that holds no object ends the command", "—", "a, b", "a list", "accept --decisions", "answers", "—", "the failure's text", 1, "none"),
     ("⚖ a machine block the parser refuses ends the command", "—", "a, b", "b refused block", "accept --decisions", "answers", "—", "the failure's text", 1, "none"),
+    ("⚖ a finding state that holds a list ends the command", "—", "a list", "a canonical", "accept --decisions", "answers", "—", "a store failure", 1, "none"),
+    ("⚖ a finding that holds no `related_work` ends the command", "—", "a without related_work, b", "a canonical", "accept --decisions", "answers", "—", "a store failure", 1, "none"),
+    ("⚖ a finding state that holds `null` ends the command", "—", "null", "a canonical", "accept --decisions", "answers", "—", "a store failure", 1, "none"),
+    ("⚖ a `related_work` that is no list ends the command", "—", "a with related_work null, b", "a canonical", "accept --decisions", "answers", "—", "a store failure", 1, "none"),
+    ("⚖ a finding whose `id` is no text ends the command", "—", "a, b with id a list", "a canonical", "accept --decisions", "answers", "—", "a store failure", 1, "none"),
+    ("⚖ stored decisions that are no object end the command", "—", "a, b and decisions 1", "a canonical", "accept --decisions", "answers", "—", "a store failure", 1, "none"),
+    ("⚖ stored receipts that are no object end the command", "—", "a, b and receipts 1", "a canonical", "accept --decisions", "answers", "—", "a store failure", 1, "none"),
 ]
 
 
@@ -50,15 +57,34 @@ def gh(github):
     return get, send
 
 
+def held(state):
+    """{file name: its text} for a `state` cell."""
+    texts = {"not json": "not json", "a list": "[]", "null": "null"}
+    if state in texts:
+        return {"findings.json": texts[state]}
+    a, b = ({"id": IDS[c], "related_work": []} for c in "ab")
+    extra = {}
+    if state == "a without related_work, b":
+        del a["related_work"]
+    elif state == "a with related_work null, b":
+        a["related_work"] = None
+    elif state == "a, b with id a list":
+        b["id"] = [1]
+    elif state == "a, b and decisions 1":
+        extra = {"decisions.json": "1"}
+    elif state == "a, b and receipts 1":
+        extra = {"acceptance-receipts.json": "1"}
+    else:
+        assert state == "a, b", state
+    return {"findings.json": json.dumps({"schema_version": 1, "findings": [a, b]}), **extra}
+
+
 def prepare(tmp_path, state, given, args):
     """The store directory and decisions file of a row, and the argv of its run."""
     platform = tmp_path / "store" / "platform"
     platform.mkdir(parents=True)
-    if state == "a, b":
-        findings = {"schema_version": 1, "findings": [{"id": IDS[c], "related_work": []} for c in "ab"]}
-        (platform / "findings.json").write_text(json.dumps(findings))
-    else:
-        (platform / "findings.json").write_text("not json")
+    for name, text in held(state).items():
+        (platform / name).write_text(text)
     argv = args.split()
     if given != "—":
         file = tmp_path / "decisions.json"
@@ -73,7 +99,8 @@ def run(tmp_path, capsys, state, given, args, github):
     get, send = gh(github)
     code = main(argv, get, send)
     out, err = capsys.readouterr()
-    files = sorted(p.name for p in platform.iterdir() if p.name != "findings.json")
+    before = held(state)
+    files = sorted(p.name for p in platform.iterdir() if p.name not in before or p.read_text() != before[p.name])
     return code, out, err, files
 
 

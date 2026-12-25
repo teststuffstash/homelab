@@ -45,17 +45,17 @@ def plan(finding_id: str, decision: dict | None, reconciliation: dict, block) ->
         m = _ISSUE.fullmatch(canonical)
         return {"id": finding_id, "action": "queue", "repo": m.group(1), "number": int(m.group(2))}
     issue = decision.get("issue") or {}
-    if not issue.get("repo") or not issue.get("title") or not issue.get("body"):
+    if not isinstance(issue, dict) or not all(isinstance(issue.get(k), str) and issue[k] for k in ("repo", "title", "body")):
         raise AcceptRefused("accepted new work requires issue repo/title/body")
     fields = block(issue["body"])
     if not fields.get("Touches") or fields.get("Base") != "master":
         raise AcceptRefused("new ordinary work requires machine-block Touches and Base: master")
-    labels = list(issue.get("labels") or [])
-    if not any(label.startswith("task/") for label in labels):
+    labels = issue.get("labels") or []
+    if not isinstance(labels, list) or not all(isinstance(label, str) for label in labels) or not any(label.startswith("task/") for label in labels):
         raise AcceptRefused("new work requires a task/* classification")
     if any(label.startswith("agent/") or label == "task/goal" for label in labels):
         raise AcceptRefused("acceptance cannot manufacture Goal or lifecycle labels")
-    return {"id": finding_id, "action": "create-and-queue", "repo": issue["repo"], "title": issue["title"], "body": issue["body"], "labels": labels}
+    return {"id": finding_id, "action": "create-and-queue", "repo": issue["repo"], "title": issue["title"], "body": issue["body"], "labels": list(labels)}
 
 
 def filing_parent(decision: dict, batch_url: str | None, batch: dict | None) -> str:

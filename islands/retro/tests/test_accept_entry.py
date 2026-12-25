@@ -134,6 +134,7 @@ class Gh:
     def bind(self, parent, url):
         assert parent == BATCH
         self.log.append(("b" if url == FILED else LETTER_OF_ISSUE[url]) + " bind")
+        return True
 
     def label(self, url, labels):
         assert labels == ["agent-fix", "agent/queued"]
@@ -186,3 +187,12 @@ def run(state, stored, given, batch, issues, apply):
 def test_accept_entry(world, state, stored, given, batch, issues, apply, expected_plan, expected_writes, expected_decisions, expected_error):
     allure.dynamic.parameter("world", world)
     assert run(state, stored, given, batch, issues, apply) == (expected_plan, expected_writes, expected_decisions, expected_error)
+
+
+def test_a_null_decision_for_a_finding_that_holds_a_receipt_writes_nothing():
+    log = []
+    store = Store("a, b", decisions_of("b canonical"), log, {IDS["b"]: CANON["b"]})
+    before = copy.deepcopy(store.held)
+    answer = accept("platform", {IDS["b"]: None}, store, Gh("—", "—", log), block, None, True, NOW)
+    assert answer["error"] == "decision must be an object"
+    assert (log, store.held) == ([], before)
