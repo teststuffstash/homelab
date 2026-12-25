@@ -1,12 +1,10 @@
-# broker-first-sites — no loop-git-token fetch skips the git broker silently (#5040, Acceptance 6).
+# broker-first-sites — every loop-git-token fetch asks the git broker, and nothing else (#5040, #5385).
 #
-# CONDITION UNDER REPLAY. The coordinator's loop fetches (coordinator-session.sh ×2,
-# coordinate-argo.yaml) ask the git broker only (#5325). The other six (reviewer-session.sh,
-# review-argo.yaml, composition.yaml ×4) ask the git broker first and the old proxy second. The
-# fallback hides a wrong or missing broker call from every other gate (the old proxy answers the
-# same token), so this suite reads the COMMITTED text: every old-proxy
-# `/loop-git-token?<query>` must be preceded by the broker's URL with the SAME query, and the two
-# curl commands must carry the same flags and the same bearer.
+# CONDITION UNDER REPLAY. The nine committed fetch sites: coordinator-session.sh ×2,
+# coordinate-argo.yaml, reviewer-session.sh, review-argo.yaml, composition.yaml ×4. Most sit in YAML
+# `args:` where run.sh extracts no block, so this suite reads the COMMITTED text: each site still
+# holds the broker's fetch for its role, with the retry flags and the bearer, and no other server is
+# named for a token — the old proxy would answer the same token and hide a broken broker call.
 name: loop-fetch-guard-broker-first-sites
 mode: suite
 source: agents/coordinator-session.sh

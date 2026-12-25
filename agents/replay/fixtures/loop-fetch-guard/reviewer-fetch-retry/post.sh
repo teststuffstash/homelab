@@ -20,11 +20,18 @@ RC1=$?
 set -e
 echo "EXIT: $RC1"
 
-echo ">>> Case 2: a fetch that fails after retrying still fails closed"
-curl() { return 22; }
+echo ">>> Case 2: the broker fails after retrying while another host would answer — fails closed"
+CALLS="$(mktemp)"; export CALLS
+curl() {
+  case "$*" in
+    *git-broker.agent-egress.svc.cluster.local:8080/loop-git-token*) echo "CALL broker" >> "$CALLS"; return 22 ;;
+    *) echo "CALL other-host" >> "$CALLS"; printf 'other-host-token'; return 0 ;;
+  esac
+}
 export -f curl
 set +e
 bash -c "set -e; ${LOOP_FETCH}echo BLIND_REVIEW_STARTED" 2>&1
 RC2=$?
 set -e
 echo "EXIT: $RC2"
+echo "calls: $(tr '\n' ' ' < "$CALLS")"

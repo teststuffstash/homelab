@@ -1,2 +1,2 @@
-# row unreachable — the gateway is down: fail closed (rc 3) → the old-proxy fallback, the review still runs
+# row unreachable — the gateway is down: fail closed (rc 3): the review waits
 GW_REPLY_HTTP="000"

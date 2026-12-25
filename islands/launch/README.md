@@ -93,7 +93,7 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 **Today:** `bin/member.sh` and the admission under `src/launch/` answer every bound launch, from the
 launcher pod's fresh `master` checkout — a **revert PR** (`LAUNCH_ISLAND_FALLBACK_DEFAULT=1`), in
 force from each pod's next start. `bin/launcher.sh`, the plan run and the comparison run beside every
-gateway ride with a recipe and change nothing of it: `LAUNCH_ISLAND_RIDE_SHADOW=0` in the launcher's
+gateway ride the island's launcher could make, a recipe's or a command's, and change nothing of it: `LAUNCH_ISLAND_RIDE_SHADOW=0` in the launcher's
 environment stops them, a **revert PR** of the hook in `agents/agent-session.sh` removes them. Everything
 else here is read by nothing live.
 
