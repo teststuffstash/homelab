@@ -86,7 +86,10 @@ def _sender(timeout: float) -> Send:
         wire = urllib.request.Request(url, headers=headers, method=method)
         try:
             with opener.open(wire, timeout=timeout) as resp:
-                return resp.status, resp.read(1_000_000), resp.headers.get("Docker-Content-Digest")
+                body = resp.read(1_000_000)
+                if resp.length:  # a bounded read answers a body cut short without raising
+                    raise http.client.IncompleteRead(body, resp.length)
+                return resp.status, body, resp.headers.get("Docker-Content-Digest")
         except urllib.error.HTTPError as err:
             return err.code, b"", err.headers.get("Docker-Content-Digest")
 
