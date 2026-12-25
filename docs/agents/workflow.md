@@ -225,7 +225,7 @@ for the `*/30` per-stack cron: **8m35s**, measured on circles#29. **CLOSED by FU
 built 2026-08-12, the A2 chunk): the receiver resolves.** An edge-woken global scan maps a
 repo-dumb ring to {stack, loop_ns} off `stacks_json()` (the claims merged over the mirror — the
 one stack source it already trusts) and re-rings `/coordinate` with the resolved pair, so the
-per-stack trigger fires (`coordinator-scan.sh` §doorbell-fanout; latch-gated like every ring,
+per-stack trigger fires (`coordinator-scan.sh` §doorbell-fanout;
 cron wakes never fan out, and the re-ring's own `loop_ns` is the loop-break). Emitters stay
 repo-dumb by design — that is the honest payload for anything that edits a repo. The lesson the
 old warning carried stands: a table row naming a mechanism that cannot reach the stack is worse
@@ -272,7 +272,7 @@ Composition's own naming and moves only if the Composition's does.
   scan emits `(clause, repo, item)` units and the session judges ONE unit via
   `coordinator-session.sh --item`. **Since ADR-125 the scan's clause priority walk runs once per
   LANE — a (repo, base) pair — so up to one unit per lane is dispatched per pass** (the fleet
-  ceiling is still the subscription latch, probed before every spawn; per-lane slots were
+  ceiling is the gateway's admission, asked for every session; per-lane slots were
   rejected). Within a lane the priority is a preference rather than an absolute: a `queued-dispatch`
   or `goal-decompose` unit that has lost `SCAN_AGING_N` (3) consecutive lane dispatches escalates
   to the front of that lane's walk, with the loss count DERIVED from GitHub state — the newest
@@ -314,7 +314,7 @@ predicate gains footprint intersection in place of `lane-free`:
   belt matches); hard per-repo max (default 3) and the ≤3-open-PR bound — counted per
   **(repo, base) lane** since homelab#849 (ADR-125 (4): master-based PRs never hold a `goal/**`-based
   issue and vice versa; updater churn is O(open PRs × merges) — oracle TRACKS rule 1) hold regardless of
-  footprints; FU-088 capacity semaphore caps globally.
+  footprints; the gateway's admission caps globally.
 - **The COMPELLED-COUNTERPART classes are EXEMPT from footprint semantics on both sides** —
   `agents/replay/**`, top-level `agents/*-test.sh`/`*-replay.sh` suite pins, and
   `docs/agents/*-fsm.{yaml,md}` (ADR-097 addendum 2, 2026-08-19/homelab#601 widening the
