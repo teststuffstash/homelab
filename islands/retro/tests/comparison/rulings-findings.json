@@ -150,5 +150,85 @@
     "new": "insufficient_evidence no",
     "ruling": "old",
     "why": "The page says an `accepted_at` that is no ISO 8601 date and time or carries no UTC offset holds the decision back when a related PR merged (specs/findings.md RETRO-FINDINGS-RECONCILE, ⚖). The old member (agents/retro_findings.py) compares the texts."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "a held receipt with no parent is refused",
+    "old": "writes none; parent —; error new work requires an existing retro-batch or origin issue",
+    "new": "writes none; parent —; error new findings require a --batch or origin_issue before filing",
+    "ruling": "old",
+    "why": "The page says a held receipt with no `origin_issue` and no `--batch` is refused with `new findings require a --batch or origin_issue before filing` (specs/findings.md RETRO-ACCEPT-QUEUE). The old member's `apply` refuses the same case with a text of its own (agents/retro_queue.py), which is no key of the schema."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "a decisions file that holds no object ends the command",
+    "old": "exit 0; stdout '[]\\n'",
+    "new": "exit 1; stdout ''",
+    "ruling": "old",
+    "why": "The page says a decisions file that does not hold one JSON object ends the command `1` (specs/findings.md RETRO-ACCEPT-QUEUE). The old command (agents/retro_pipeline.py) takes `[]` as no decisions, prints the empty plan of a series whose findings have none and ends `0`."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "a decision that holds only accepted_by is not accepted",
+    "old": "no entry; error —",
+    "new": "skip; error —",
+    "ruling": "old",
+    "why": "The page says a decision that holds only one of `accepted_by` and `accepted_at` is planned `skip` (specs/findings.md RETRO-ACCEPT-QUEUE). The old member's `plan` leaves such a finding out of the plan (agents/retro_queue.py), so the printed plan does not say why nothing was queued for it."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "a decision that holds only accepted_at is not accepted",
+    "old": "no entry; error —",
+    "new": "skip; error —",
+    "ruling": "old",
+    "why": "The page says a decision that holds only one of `accepted_by` and `accepted_at` is planned `skip` (specs/findings.md RETRO-ACCEPT-QUEUE). The old member's `plan` leaves such a finding out of the plan (agents/retro_queue.py), so the printed plan does not say why nothing was queued for it."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ a canonical issue that cannot be read is not queued",
+    "old": "—; error unreadable related work for rf-0000000000000000",
+    "new": "skip; error —",
+    "ruling": "old",
+    "why": "The page says a finding one of whose reads errored is planned `skip` (specs/findings.md RETRO-ACCEPT-QUEUE, ⚖). The old member's `plan` refuses the whole plan with `unreadable related work for <finding>` (agents/retro_queue.py), so one unreadable issue stops the acceptance of every other finding."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ related work that cannot be read holds the finding",
+    "old": "—; error unreadable related work for rf-0000000000000000",
+    "new": "skip; error —",
+    "ruling": "old",
+    "why": "The page says a finding one of whose reads errored is planned `skip` (specs/findings.md RETRO-ACCEPT-QUEUE, ⚖). The old member's `plan` refuses the whole plan with `unreadable related work for <finding>` (agents/retro_queue.py), so one unreadable issue stops the acceptance of every other finding."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "new work without a repo is refused",
+    "old": "—; error accepted new work requires issue repo/title/body: rf-0000000000000000",
+    "new": "—; error accepted new work requires issue repo/title/body",
+    "ruling": "old",
+    "why": "The page gives the refusal's text as `accepted new work requires issue repo/title/body` (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `plan` adds `: <finding id>` to it (agents/retro_queue.py), so its text is not the key the schema lists."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "new work without a title is refused",
+    "old": "—; error accepted new work requires issue repo/title/body: rf-0000000000000000",
+    "new": "—; error accepted new work requires issue repo/title/body",
+    "ruling": "old",
+    "why": "The page gives the refusal's text as `accepted new work requires issue repo/title/body` (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `plan` adds `: <finding id>` to it (agents/retro_queue.py), so its text is not the key the schema lists."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "new work without a body is refused",
+    "old": "—; error accepted new work requires issue repo/title/body: rf-0000000000000000",
+    "new": "—; error accepted new work requires issue repo/title/body",
+    "ruling": "old",
+    "why": "The page gives the refusal's text as `accepted new work requires issue repo/title/body` (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `plan` adds `: <finding id>` to it (agents/retro_queue.py), so its text is not the key the schema lists."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "new work with no issue at all is refused",
+    "old": "—; error accepted new work requires issue repo/title/body: rf-0000000000000000",
+    "new": "—; error accepted new work requires issue repo/title/body",
+    "ruling": "old",
+    "why": "The page gives the refusal's text as `accepted new work requires issue repo/title/body` (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `plan` adds `: <finding id>` to it (agents/retro_queue.py), so its text is not the key the schema lists."
   }
 ]

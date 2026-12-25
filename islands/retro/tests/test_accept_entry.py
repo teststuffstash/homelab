@@ -32,6 +32,10 @@ ROWS = [
     ('⚖ a refused finding stops the run', '—', 'a, b', '—', 'a canonical, b canonical', '—', 'a without Touches', 'yes', 'a queue, b queue', 'decisions', 'a → o/r#2, b → o/r#4', 'cannot queue issue without Touches'),
     ('the writes sent before a refusal stand', '—', 'a, b', '—', 'a canonical, b canonical', '—', 'b without Touches', 'yes', 'a queue, b queue', 'decisions, a labels', 'a → o/r#2, b → o/r#4', 'cannot queue issue without Touches'),
     ('⚖ new work is filed and its issue is written into the decisions', '—', 'a, b', '—', 'b new work', 'open', '—', 'yes', 'a skip, b create-and-queue', 'decisions, b create, b receipt, b bind, b labels, decisions, acceptance', 'b → o/r#3', '—'),
+    ('a held receipt gives its finding a canonical issue', '—', 'a, b', 'b new work, receipt b', 'a canonical', 'open', '—', 'yes', 'a queue, b queue', 'decisions, a labels, b bind, b labels, decisions, acceptance', 'a → o/r#2, b → o/r#4', '—'),
+    ('a held receipt with no parent stops the run at its act', '—', 'a, b', 'receipt b', 'b new work', '—', '—', 'yes', 'a skip, b queue', 'decisions', 'b → o/r#4', 'new findings require a --batch or origin_issue before filing'),
+    ('a stored decision that names no finding is refused', '—', 'a, b', 'c canonical', 'a canonical', '—', '—', 'yes', '—', 'none', '—', 'decision IDs must name existing findings'),
+    ('a decision the reconciliation refuses is refused', '—', 'a, b', '—', 'a canonical, b no URL', '—', '—', 'yes', '—', 'none', '—', 'decision evidence must be URLs'),
 ]
 
 KEYS = ("platform/decisions.json", "platform/acceptance-receipts.json", "platform/acceptance.json")
@@ -42,7 +46,12 @@ def decision(kind, letter):
     if kind == "unaccepted":
         return d
     d.update({"accepted_by": "seat", "accepted_at": NOW})
-    if kind == "canonical":
+    if kind == "no URL":
+        d.update({"canonical_issue": CANON[letter], "evidence": ["not-a-url"]})
+    elif kind == "refused block":
+        body = BODY.replace("Base:", "Touches: islands/retro/README.md\nBase:")
+        d["issue"] = {"repo": "o/r", "title": "a finding", "body": body, "labels": ["task/build"]}
+    elif kind == "canonical":
         d["canonical_issue"] = CANON[letter]
     elif kind == "new work":
         d["issue"] = {"repo": "o/r", "title": "a finding", "body": BODY, "labels": ["task/build"]}
@@ -53,17 +62,20 @@ def decision(kind, letter):
 
 def decisions_of(cell):
     """{finding id: decision} for a `stored` or `given` cell."""
-    if cell == "—":
-        return None
     out = {}
-    for part in cell.split(", "):
+    for part in (p for p in cell.split(", ") if p != "—" and not p.startswith("receipt ")):
         letter, kind = part.split(" ", 1)
         out[IDS[letter]] = decision(kind, letter)
-    return out
+    return out or None
+
+
+def receipts_of(cell):
+    """{finding id: issue URL} for the receipts a `stored` cell names; the one receipt is `b` → `o/r#4`."""
+    return {IDS["b"]: CANON["b"]} if "receipt b" in cell.split(", ") else None
 
 
 class Store:
-    def __init__(self, state, stored, log):
+    def __init__(self, state, stored, log, receipts=None):
         self.held = {}
         if state == "a, b":
             self.held["platform/findings.json"] = {"schema_version": 1, "findings": [{"id": IDS[c], "related_work": []} for c in "ab"]}
@@ -71,6 +83,8 @@ class Store:
             pytest.fail(f"unknown state {state!r}")
         if stored is not None:
             self.held["platform/decisions.json"] = stored
+        if receipts is not None:
+            self.held["platform/acceptance-receipts.json"] = receipts
         self.log = log
 
     def get(self, key, default=None):
@@ -118,8 +132,8 @@ class Gh:
         return FILED
 
     def bind(self, parent, url):
-        assert (parent, url) == (BATCH, FILED)
-        self.log.append("b bind")
+        assert parent == BATCH
+        self.log.append(("b" if url == FILED else LETTER_OF_ISSUE[url]) + " bind")
 
     def label(self, url, labels):
         assert labels == ["agent-fix", "agent/queued"]
@@ -143,7 +157,7 @@ def letters(text):
 
 def run(state, stored, given, batch, issues, apply):
     log = []
-    store = Store(state, decisions_of(stored), log)
+    store = Store(state, decisions_of(stored), log, receipts_of(stored))
     gh = Gh(batch, issues, log)
     answer = accept("platform", decisions_of(given), store, gh, block, None if batch == "—" else BATCH, apply == "yes", NOW)
     assert [letters(w) for w in answer["writes"]] == log

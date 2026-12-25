@@ -1,5 +1,5 @@
 """RETRO-ACCEPT-QUEUE comparison (unlabelled): the old command, `python3 agents/retro_pipeline.py accept --store <directory> …`
-(read-only), and the new one on the five rows of the sixth table whose run reads nothing of GitHub; exit code and stdout.
+(read-only), and the new one on the seven rows of the sixth table whose run reads nothing of GitHub; exit code and stdout.
 A difference needs a rulings.json entry."""
 
 import subprocess
@@ -16,6 +16,8 @@ NO_GITHUB = {
     "a decisions file that is not JSON ends the command",
     "`accept` without `--decisions` is a usage error",
     "a series that is not lower-case is a usage error",
+    "a decisions file that holds no object ends the command",
+    "a machine block the parser refuses ends the command",
 }
 CASES = [r for r in ROWS if r[0].removeprefix("⚖ ") in NO_GITHUB]
 

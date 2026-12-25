@@ -28,6 +28,8 @@ ROWS = [
     ("a decisions file that is not JSON ends the command", "—", "a, b", "not json", "accept --decisions", "answers", "—", "the failure's text", 1, "none"),
     ("`accept` without `--decisions` is a usage error", "—", "a, b", "—", "accept", "answers", "—", "usage", 2, "none"),
     ("a series that is not lower-case is a usage error", "—", "a, b", "a canonical", "accept --series Platform --decisions", "answers", "—", "usage", 2, "none"),
+    ("a decisions file that holds no object ends the command", "—", "a, b", "a list", "accept --decisions", "answers", "—", "the failure's text", 1, "none"),
+    ("⚖ a machine block the parser refuses ends the command", "—", "a, b", "b refused block", "accept --decisions", "answers", "—", "the failure's text", 1, "none"),
 ]
 
 
@@ -60,7 +62,8 @@ def prepare(tmp_path, state, given, args):
     argv = args.split()
     if given != "—":
         file = tmp_path / "decisions.json"
-        file.write_text("not json" if given == "not json" else json.dumps(decisions_of(given)))
+        texts = {"not json": "not json", "a list": "[]"}
+        file.write_text(texts[given] if given in texts else json.dumps(decisions_of(given)))
         argv.insert(argv.index("--decisions") + 1, str(file))
     return argv + ["--store", str(tmp_path / "store"), "--now", NOW], platform
 
