@@ -136,7 +136,7 @@ resources:
 # (after #2687 made every caller send its token and the unauthenticated series stayed flat): a
 # call with no valid caller token is 401; `observe` is the rollback knob. `idp-agents:agentstack-loop` =
 # the idp stack's loop SA: the five roles `worker`, `prober`, `coordinator`, `reviewer`, `researcher`
-# for stack `idp`, bound into `idp-agents` and `idp-system`, granted 2026-12-24 ahead of its launcher.
+# for stack `idp`, bound into `idp-agents`, `idp-system` and `tara-reference`, granted 2026-12-24 ahead of its launcher.
 #
 # A configMapGenerator (flipped 2026-10-17, FU-270): the gateway reads policy.json ONCE at startup
 # (gateway/src/agent_gateway/app.py Policy.load), and the plain ConfigMap this used to be left the
