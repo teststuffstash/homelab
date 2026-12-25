@@ -257,14 +257,19 @@ blocker is open when its `state` is `open`; a closed blocker is a ghost when its
 > `issue_dependencies_summary`. Read 2026-12-22: the issue read of an issue without a parent (#4823, #4643, #4709) has no `parent_issue_url` field at all.
 
 The hold lines are `hold transient queued-blocked <owner/repo>#<n> waiting=#<a>[,#<b>…]`, naming
-every open blocker in number order, and `hold transient queued-held-by-ghost <owner/repo>#<n>
-ghost=#<a>[,#<b>…]`, naming every ghost in number order. `queued-blocked` is `transient`
-([hold](glossary.md#hold): open dependency). ⚖ `queued-held-by-ghost` is `transient` too: it
-clears when the ghost's own blocker closes, and the old member reports both under the same `⏳`
-mark (`coordinator-scan.sh:3061`, `:4209`); the alternative is `structural`, a human re-links the
-edge. A block the parser refuses ([SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block)) — a block that repeats a key among them — holds the issue: `hold fail-closed body-block-malformed
-<owner/repo>#<n>`. In a hold line `<owner/repo>#<n>` is the schema's `hold.item` `issue-<n>`, and
-the fields after it are the line's own, not the schema's (the schema sweep is #3448's).
+every open blocker in number order, one in another repository as `<owner/repo>#<n>` (the repository is
+the end of the blocker's repository_url; a blocker without that field is unreadable, as below), and
+`hold transient queued-held-by-ghost <owner/repo>#<n> ghost=#<a>[,#<b>…]`, naming every ghost in
+number order. `queued-blocked` is `transient` ([hold](glossary.md#hold): open dependency). ⚖
+`queued-held-by-ghost` is `transient` too: it clears when the ghost's own blocker closes, and the
+old member reports both under the same `⏳` mark (`coordinator-scan.sh:3061`, `:4209`); the
+alternative is `structural`, a human re-links the edge. A block the parser refuses
+([SCAN-GH-ONE-BLOCK](github-grammar.md#scan-gh-one-block)) — a block that repeats a key among them —
+holds the issue: `hold fail-closed body-block-malformed <owner/repo>#<n>`. In a hold line
+`<owner/repo>#<n>` is the schema's `hold.item` `issue-<n>`, and the fields after it are the line's
+own, not the schema's (the schema sweep is #3448's).
+
+⚖ An open blocker in another repository is printed with its repository. The alternative, the number alone, reads like an issue of this repository, and the classification ([SCAN-SIGNAL-CLASS](signals.md#scan-signal-class)) would look up the wrong one. The ghost line keeps the number alone: nothing looks its numbers up.
 
 An issue read or a dependency read that fails, or that answers without a field named above other than `parent_issue_url`, prints
 no line for that issue on standard output and one line starting `UNREADABLE: <owner/repo>#<n> ` on
@@ -273,7 +278,7 @@ the exit is 0.
 
 🚧 WIP — no row yet (→ #3448): the order of the lines when two issues are queued, and the other
 issues' lines when one is unreadable (the rows hold one queued issue); two ghosts on one line;
-`Class:` together with a `task/*` label, and two `task/*` labels; a blocker without `state` or without its own summary; that nothing is
+`Class:` together with a `task/*` label, and two `task/*` labels; a blocker without `state`, without `repository_url` or without its own summary; that nothing is
 written. Built, no row: a queued issue whose class is `goal` — the goal lane decides it ([SCAN-CLAUSE-GOAL](#scan-clause-goal)). Also not built, no row: a blocker closed as not planned or as a duplicate (the old
 member reports the first as a stale premise and follows the second to its canonical issue,
 `coordinator-scan.sh:2997-3031`).
@@ -308,7 +313,7 @@ Legend: every row is #3887 as in the table above, with the labels `agent/queued`
 `Class: build`, `Base: goal/x`, and no parent. `total` is
 `issue_dependencies_summary.total_blocked_by` of its issue read. `blockers` are the elements of its
 dependency read, each given as its number, its `state` and its own
-`issue_dependencies_summary.blocked_by`. `not read` in `total` or `blockers` means the clause is left without that answer: by the row's fault, or, in `blockers` where `total` is 0, because the clause does not make the dependency read. `dependency read?` says whether the clause made that read.
+`issue_dependencies_summary.blocked_by`, with the repository before the number when it is not teststuffstash/homelab. `not read` in `total` or `blockers` means the clause is left without that answer: by the row's fault, or, in `blockers` where `total` is 0, because the clause does not make the dependency read. `dependency read?` says whether the clause made that read.
 In `line?`, `the unit` is `unit queued-dispatch|homelab|issue-3887|build goal/x`, and `unreadable`
 means standard output holds no line for #3887 and standard error holds one line starting
 `UNREADABLE: teststuffstash/homelab#3887 `.
@@ -320,6 +325,7 @@ means standard output holds no line for #3887 and standard error holds one line 
 | held | issue-board | 1 | #3886 `open` 0 | none | yes | `hold transient queued-blocked teststuffstash/homelab#3887 waiting=#3886` | 0 |
 | held-one-of-two | issue-board | 2 | #3884 `open` 0; #3886 `closed` 0 | none | yes | `hold transient queued-blocked teststuffstash/homelab#3887 waiting=#3884` | 0 |
 | held-two-open | issue-board | 2 | #3886 `open` 0; #3884 `open` 0 | none | yes | `hold transient queued-blocked teststuffstash/homelab#3887 waiting=#3884,#3886` | 0 |
+| held-by-another-repository ⚖ | issue-board | 2 | #3884 `open` 0; teststuffstash/agent-runtime#3886 `open` 0 | none | yes | `hold transient queued-blocked teststuffstash/homelab#3887 waiting=#3884,teststuffstash/agent-runtime#3886` | 0 |
 | ghost ⚖ | issue-board | 1 | #3886 `closed` 1 | none | yes | `hold transient queued-held-by-ghost teststuffstash/homelab#3887 ghost=#3886` | 0 |
 | open-outranks-ghost | issue-board | 2 | #3884 `open` 0; #3886 `closed` 1 | none | yes | `hold transient queued-blocked teststuffstash/homelab#3887 waiting=#3884` | 0 |
 | dependency-read-fails | issue-board | 1 | not read | the dependency read fails | yes | unreadable | 4 |

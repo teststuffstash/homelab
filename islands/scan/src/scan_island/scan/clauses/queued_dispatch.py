@@ -23,7 +23,7 @@ from ..snapshot import label_names, read_or_exit
 NAME = "queued-dispatch"
 
 ISSUE_SHAPE = {"issue_dependencies_summary": {"blocked_by": int, "total_blocked_by": int}}
-BLOCKER_SHAPE = [{"number": int, "state": str, "issue_dependencies_summary": {"blocked_by": int}}]
+BLOCKER_SHAPE = [{"number": int, "state": str, "repository_url": str, "issue_dependencies_summary": {"blocked_by": int}}]
 
 
 def owns(issue, snapshot, facts) -> bool:
@@ -63,6 +63,12 @@ def _blockers(repo: str, n: int) -> list[dict]:
     return data
 
 
+def _ref(repo: str, blocker: dict) -> str:
+    """`#<n>`, with the repository before it when the blocker is another repository's."""
+    other = "/".join(blocker["repository_url"].rstrip("/").split("/")[-2:])
+    return f"#{blocker['number']}" if other == repo else f"{other}#{blocker['number']}"
+
+
 def decide(repo: str, issue: dict) -> str | None:
     """The one line for a queued issue, or None for a queued issue of class `goal` (the goal lane's entry decides it);
     raises `Unreadable` (or `Refusal` code 4)."""
@@ -81,9 +87,9 @@ def decide(repo: str, issue: dict) -> str | None:
         raise Unreadable(f"the issue read answered {missing}")
     if data["issue_dependencies_summary"]["total_blocked_by"] > 0:
         blockers = _blockers(repo, n)
-        waiting = sorted(b["number"] for b in blockers if b["state"] == "open")
+        waiting = sorted((b for b in blockers if b["state"] == "open"), key=lambda b: b["number"])
         if waiting:
-            return f"hold transient queued-blocked {item} waiting=" + ",".join(f"#{w}" for w in waiting)
+            return f"hold transient queued-blocked {item} waiting=" + ",".join(_ref(repo, b) for b in waiting)
         ghosts = sorted(b["number"] for b in blockers if b["issue_dependencies_summary"]["blocked_by"] > 0)
         if ghosts:
             return f"hold transient queued-held-by-ghost {item} ghost=" + ",".join(f"#{g}" for g in ghosts)
