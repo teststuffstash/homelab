@@ -78,6 +78,11 @@ def check_runs(n: int) -> str:
     return _READS[("api", f"repos/{REPO}/commits/{SNAP[INDEX[n]]['headRefOid']}/check-runs?per_page=100")]
 
 
+def status_read(n: int) -> str:
+    return _READS[("api", f"repos/{REPO}/commits/{SNAP[INDEX[n]]['headRefOid']}/status")]
+
+
+RULES_READ = _READS[("api", f"repos/{REPO}/rules/branches/master")]
 BOT = "homelab-reviewer"
 ARMED = next(e["autoMergeRequest"] for e in SNAP if e["autoMergeRequest"])
 LABEL_ELEMENT = next(label for e in SNAP for label in e["labels"])  # a recorded label element, name overridden
@@ -182,10 +187,10 @@ def merge_commit(at: dt.datetime, headline: str, parents: int) -> C:
 
 
 def open_prs(b: Board, cell: str) -> None:
-    """`#101` → master; `#201` → `goal/x` … each optionally `, created HH:MM`, `, named in `--reviewing``, `, not armed`, `, labelled `agent/blocked``."""
+    """`#101` → master; `#201` → `goal/x` … each optionally `, created HH:MM`, `, named in `--reviewing``, `, not armed`, `, a draft`, `, labelled `agent/blocked``."""
     day = CREATED.replace(minute=0, second=0, microsecond=0)
     for i, part in enumerate(cell.split("; ")):
-        m = re.fullmatch(r"`(#\d+)` → (?:`([\w/.-]+)`|([\w/.-]+))((?:, (?:created \d\d:00|named in `--reviewing`|not armed|labelled `[\w/-]+`))*)", part)
+        m = re.fullmatch(r"`(#\d+)` → (?:`([\w/.-]+)`|([\w/.-]+))((?:, (?:created \d\d:00|named in `--reviewing`|not armed|a draft|labelled `[\w/-]+`))*)", part)
         if not m:
             raise ValueError(f"open-PRs cell {part!r}: no decoder")
         pr = b.add(m[1], armed="not armed" not in m[4])
@@ -195,6 +200,8 @@ def open_prs(b: Board, cell: str) -> None:
                 b.set(pr, "createdAt", _iso(day.replace(hour=int(opt[8:10]))))
             elif opt.startswith("labelled "):
                 b.set(pr, "labels", [{**LABEL_ELEMENT, "name": opt[10:-1]}])
+            elif opt == "a draft":
+                b.w.set(pull(b.n(pr)), ("draft",), True)
             elif opt != "not armed":
                 b.reviewing.append(pr)
 
@@ -202,6 +209,12 @@ def open_prs(b: Board, cell: str) -> None:
 def set_merge_state(b: Board, cell: str) -> None:
     for pr in b.added:
         b.set(pr, "mergeStateStatus", cell)
+
+
+def set_status(b: Board, page_n: str, context: str, state: str) -> None:
+    file = status_read(b.n(page_n))
+    [k] = [i for i, s in enumerate(b.w.get(file, ("statuses",))) if s["context"] == context]
+    b.w.set(file, ("statuses", k, "state"), state)
 
 
 def set_checks(b: Board, cell: str) -> None:
@@ -215,6 +228,10 @@ def set_checks(b: Board, cell: str) -> None:
             b.runs(pr, [_run("ci", "cancelled", T)])
         elif cell == "`ci`: one run CANCELLED, another run of `ci` SUCCESS":
             b.runs(pr, [_run("ci", "cancelled", T), {**ci, "started_at": _iso(T + 2 * HOUR)}])
+        elif m := re.fullmatch(r"`ci`: one run, (FAILURE|NEUTRAL|SKIPPED|in progress)", cell):
+            b.runs(pr, [_run("ci", m[1] if m[1] == "in progress" else m[1].lower(), T)])
+        elif cell == "the commit status `iac-sentinel` is FAILURE":
+            set_status(b, pr, "iac-sentinel", "failure")
         else:
             raise ValueError(f"checks cell {cell!r}: no decoder")
 
@@ -223,6 +240,13 @@ def review_and_commits(b: Board, review_cell: str, commits_cell: str) -> None:
     for pr in b.added:
         if review_cell == "never reviewed":
             assert commits_cell == "—", commits_cell
+            continue
+        if review_cell == "another reviewer's APPROVED, and the review decision is APPROVED":
+            assert commits_cell == "none", commits_cell
+            other = {**REVIEW, "author": {**REVIEW["author"], "login": "another-reviewer"}, "state": "APPROVED"}
+            verdict = {**other, "submittedAt": _iso(T + HOUR), "commit": {"oid": b.oid(pr, 0)}}
+            b.set(pr, "reviewDecision", "APPROVED").w.set(probe(b.n(pr)), ("reviews",), [verdict])
+            b.commits(pr, [content_commit(T)])
             continue
         if review_cell != "the reviewer bot's CHANGES_REQUESTED":
             raise ValueError(f"review cell {review_cell!r}: no decoder")
@@ -280,6 +304,9 @@ def inject_fault(b: Board, cell: str) -> None:
         return
     if cell == "—":
         return
+    if cell == "the read of the default branch's rules exits 1":
+        b.w.fault(RULES_READ, "fail")
+        return
     m = re.fullmatch(r"the open list's entry for `(#\d+)` has no `(\w+)` field", cell)
     if not m:
         raise ValueError(f"fault cell {cell!r}: no decoder")
@@ -317,7 +344,7 @@ def assert_pick(b: Board, run: Run, expected_pick: str) -> None:
         return
     assert run.rc == 0, run.stderr
     wanted = [b.n(p) for p in ticks(expected_pick)] if not expected_pick.startswith("none") else []
-    if expected_pick == "none (warning)":
+    if expected_pick.endswith("(warning)"):
         assert len(run.stderr.strip().splitlines()) == 1, run.stderr
     got = [int(re.fullmatch(rf"pick {re.escape(REPO)} #(\d+) base=\S+", line)[1]) for line in picks]  # type: ignore[index]
     assert got == wanted, run.stdout  # the cell's order is the lane order

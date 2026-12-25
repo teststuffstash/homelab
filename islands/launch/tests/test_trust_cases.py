@@ -1,10 +1,11 @@
-"""The 13 labelled LAUNCH-BUNDLE-TRUST cases: the rows of "Who reaches the worker" that run over the
+"""The 26 labelled LAUNCH-BUNDLE-TRUST cases: the rows of "Who reaches the worker" that run over the
 recorded world `homelab-4193-fix-round`.
 
 id = the row's description cell. Each row sets the author of ONE recorded item (the row's `source`
 cell names it; `ITEM` says which) to the row's `user.type` / `author_association`, or removes the
-`user` / `author_association` key from it (`no user`, `no author_association`); a varied answer
-is a copy, the world's own answer is never changed. The components under test are
+`user` / `author_association` key from it (`no user`, `no author_association`), or sets `user`
+to `null` or to its login's text (`user null`, `user a text`), or removes `user.type` (`no type`);
+a varied answer is a copy, the world's own answer is never changed. The components under test are
 `launch.directive` and `launch.fix_round`, as they are.
 """
 
@@ -42,6 +43,19 @@ ITEM = {
     "a user whose answer has no association": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
     "an item with no user and an outsider's association": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
     "an item with no user is judged on its association": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "an item whose user is null and an outsider's association": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "an item whose user is null is judged on its association": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "an item whose user is a text": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "a user with no type and an outsider's association": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "a user with no type is judged on its association": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "an association in another letter case": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "a type in another letter case": (comments_call(REPO, ISSUE), "created_at", "05:49:43Z"),
+    "a review with no user and an outsider's association": (reviews_call(REPO, PR), "submitted_at", "06:15:18Z"),
+    "a user's review whose answer has no association": (reviews_call(REPO, PR), "submitted_at", "06:15:18Z"),
+    "a Bot's review whose answer has no association": (reviews_call(REPO, PR), "submitted_at", "06:15:18Z"),
+    "a ruling with no user and an outsider's association": (conversation_call(REPO, PR), "created_at", "06:06:32Z"),
+    "a user's ruling whose answer has no association": (conversation_call(REPO, PR), "created_at", "06:06:32Z"),
+    "a Bot's ruling whose answer has no association": (conversation_call(REPO, PR), "created_at", "06:06:32Z"),
 }
 WITHHELD = "_(1 comment(s) by non-collaborators withheld — untrusted input, never a directive.)_"
 RULING_ON_PR = "## Coordinator Ruling (homelab-agents-1234[bot], 2026-12-06T06:06:32Z)"
@@ -68,6 +82,12 @@ def read_for(case_id: str, world):
             assert item["author_association"] == association
         if no_user:
             del item["user"]
+        elif user_type == "user null":
+            item["user"] = None
+        elif user_type == "user a text":
+            item["user"] = item["user"]["login"]
+        elif user_type == "no type":
+            del item["user"]["type"]
         else:
             item["user"]["type"] = user_type
         if no_assoc:
@@ -117,10 +137,18 @@ def test_who_reaches_the_worker(case_id: str) -> None:
         elif case_id == "a forged ruling on the issue":
             assert last == WITHHELD
             assert ruling == RULING_ON_PR
-        elif case_id == "a forged ruling on the PR, the newer one":
+        elif case_id in (
+            "a forged ruling on the PR, the newer one",
+            "a ruling with no user and an outsider's association",
+            "a user's ruling whose answer has no association",
+        ):
             assert "withheld" not in last
             assert ruling == RULING_ON_ISSUE
-        elif case_id == "an outsider's review is the newest":
+        elif case_id in (
+            "an outsider's review is the newest",
+            "a review with no user and an outsider's association",
+            "a user's review whose answer has no association",
+        ):
             assert "withheld" not in last
             # the three reviews, each with its state and its time, in the cell's order
             held = re.findall(r"\b([A-Z_]{5,}) \((\d\d:\d\d:\d\dZ)\)", cell)
@@ -132,12 +160,15 @@ def test_who_reaches_the_worker(case_id: str) -> None:
         elif case_id == "a Bot with no association":
             assert "### homelab-intake[bot] (2026-12-06T05:35:54Z)" in issue_md.splitlines()
             assert "withheld" not in last
-        elif case_id == "a member's ruling":
+        elif case_id in ("a member's ruling", "a Bot's ruling whose answer has no association"):
             assert ruling == RULING_ON_PR
         elif case_id == "an owner's issue comment":
             assert "### homelab-agents-1234[bot] (2026-12-06T05:49:43Z)" in issue_md.splitlines()
             assert "withheld" not in last
-        elif case_id == "a collaborator's review is the newest":
+        elif case_id in (
+            "a collaborator's review is the newest",
+            "a Bot's review whose answer has no association",
+        ):
             held = re.findall(r"\b([A-Z_]{5,}) \((\d\d:\d\d:\d\dZ)\)", cell)
             assert [t for _, t in held] == ["06:15:18Z", "06:12:05Z", "05:59:23Z", "05:56:04Z"], cell
             assert len(headings) == len(held) == 4
@@ -153,12 +184,23 @@ def test_who_reaches_the_worker(case_id: str) -> None:
         elif case_id in (
             "a user whose answer has no association",
             "an item with no user and an outsider's association",
+            "an item whose user is null and an outsider's association",
+            "an item whose user is a text",
+            "a user with no type and an outsider's association",
+            "an association in another letter case",
+            "a type in another letter case",
         ):
             assert last == WITHHELD
             assert not reaches
-        elif case_id == "an item with no user is judged on its association":
+        elif case_id in (
+            "an item with no user is judged on its association",
+            "an item whose user is null is judged on its association",
+        ):
             # asserts nothing of the login the heading names (the page does not pin it)
             assert any(ln.startswith("### ") and ln.endswith(DAY + time + ")") for ln in issue_md.splitlines())
+            assert "withheld" not in last
+        elif case_id == "a user with no type is judged on its association":
+            assert "### homelab-agents-1234[bot] (2026-12-06T05:49:43Z)" in issue_md.splitlines()
             assert "withheld" not in last
         else:  # pragma: no cover
             raise AssertionError(case_id)

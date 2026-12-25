@@ -773,7 +773,7 @@ health signal.
 | `riding` | machine | A worker pod is actively riding this issue |
 | `phantom` | machine or operator | `agent/in-progress` with no live ride (`machine`: the scan sends it again), or `agent/review` with no open pull request (`operator`) |
 | `strike-held` | operator | C4/C5 goal-child held on strike evidence — undecidable state |
-| `parked-blocked` | operator | `agent/blocked` — human-gated |
+| `parked-blocked` | machine or operator | `agent/queued`, held by an open native blocker. `machine`: the scan's reads show that the loop moves every blocker next, its open pull requests included; `operator`: anything else (SCAN-SIGNAL-CLASS, `islands/scan/specs/signals.md`). A stack the old script scans gets `operator` for every wait |
 | `parked-infeasible` | operator | `AGENT_INFEASIBLE` — re-scope needed |
 | `arbitrate-standing` | operator | Escalated to human — `agent/arbitrate` |
 | `queued-held` | machine | Held by in-progress footprint |
