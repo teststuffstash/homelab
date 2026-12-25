@@ -146,9 +146,6 @@ review-phantom-belt-goal-child	review-phantom-belt
 reviewer-currency-behind-skips	reviewer-currency
 reviewer-currency-current-proceeds	reviewer-currency
 reviewer-currency-probe-fail-proceeds	reviewer-currency
-reviewer-go-failover-available	reviewer-go-failover
-reviewer-go-failover-explicit-model	reviewer-go-failover
-reviewer-go-failover-limited	reviewer-go-failover
 reviewer-mcp-prep-absent	reviewer-mcp-prep
 reviewer-mcp-prep-present	reviewer-mcp-prep
 reviewer-optout	reviewer-optout

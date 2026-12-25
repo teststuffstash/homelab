@@ -99,8 +99,9 @@ ADR-078/081).
 
 ### Capacity gates — a tick vs a hot subscription (FU-088, 2026-07-17)
 
-Every subscription spawn is preceded by a deterministic probe (`agents/subscription-latch.sh` →
-the egress proxy's `GET /anthropic-limit`). **Schedules always fire; capacity only turns the
+Every subscription spawn except a reviewer's is preceded by a deterministic probe
+(`agents/subscription-latch.sh` → the egress proxy's `GET /anthropic-limit`); a reviewer spawn waits
+on the agent-gateway's admission answer (`/sessions`) instead. **Schedules always fire; capacity only turns the
 spawn into a report-only line.** Concretely — the coordinator cron fires while the 5h window sits
 at 85%:
 
@@ -116,8 +117,8 @@ at 85%:
    data by construction. The next cron firing re-probes; once the 5h window resets (or usage
    drops back under the threshold) dispatch resumes by itself — level-triggered, no human step.
 4. The review path gates harder: the reflex tick exits at its step 0a *before any GraphQL
-   spend*, and the Sensor (edge-trigger) path defers inside `reviewer-session.sh` via the same
-   probe — a parked review loses nothing, the `*/15` backstop re-lists the PR later.
+   spend*, and on the Sensor (edge-trigger) path `reviewer-session.sh` defers when the
+   agent-gateway does not admit the review (it runs no latch probe of its own) — a parked review loses nothing, the `*/15` backstop re-lists the PR later.
 5. In-flight sessions are never killed by the gates. If one drives the window over the top
    anyway, the proxy's 429 latch (Retry-After or 900s, any 2xx clears early) catches the next
    dispatch — and on this account overage is org-disabled, so a hot window hard-429s rather
@@ -152,7 +153,8 @@ invisible to it, and one reflex tick can hold two reviewer pods on a single slot
 probe script's proxy verdict + pod-label count see all subscription traffic — Argo provides
 queueing semantics, the latch provides ground truth. ConfigMap semaphores are namespace-scoped,
 so per-stack workflows carry the latch only (decided with FU-080: per-stack capacity =
-subscription-latch, no cross-ns semaphore — the Composition's rendered crons rely on the probe).
+subscription-latch, no cross-ns semaphore — the Composition's rendered crons rely on the probe;
+reviewer spawns are the exception, gated by the agent-gateway's admission).
 Never suspend a schedule for capacity — `suspend: true` is state that rots.
 **The [Go rail](chainless-redesign.md) runs the same pattern (ADR-107/FU-170, 2026-08-17).** Go-rail rides
 (`rail=opencode-go` pods) gate on `GET /opencode-limit`: self-metered usage-value windows
@@ -160,7 +162,7 @@ Never suspend a schedule for capacity — `suspend: true` is state that rots.
 tokens, badge-halved) plus the FU-088-pattern **concurrency semaphore** — the proxy counts
 Running `rail=opencode-go` pods cluster-wide, `OPENCODE_MAX_RUNNING` (explicit 5 in the
 deployment, mirroring the anthropic bound), composed into the endpoint's top-level `limited`
-so every consumer (worker gate, reviewer failover) inherits it with zero launcher changes
+so every consumer (the worker gate) inherits it with zero launcher changes
 (PR#484). Fail-open on an unreadable count, like every capacity gate here. Jail Go burn
 self-meters into the same ledger via the shim's token-gated ingest (ADR-108) — ⚠ the metering
 code rides the RUNNING shim process, so a shim started before a metering fix keeps under-counting
