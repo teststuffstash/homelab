@@ -29,8 +29,10 @@
 # there. The reviewer only READS the diff + submits a review — it never executes project code (CI does
 # that), so it needs neither the project's egress/budget sandbox nor merge rights.
 #
-#   bash agents/reviewer-session.sh sleep-tracking 8
+#   AGENT_GATEWAY_CALLER_SA=sleep-agents/agentstack-loop bash agents/reviewer-session.sh sleep-tracking 8 --loop-ns sleep-agents
 #       → clone teststuffstash/sleep-tracking, `gh pr checkout 8`, /code-review, submit verdict, exit.
+# A hand run has no mounted caller token, so without both (the jail canary mint, and a bind namespace
+# that caller is granted) the gateway does not admit it and no pod is created.
 #
 # The project-specific review rubric lives IN THE PROJECT REPO at .agents/review.md (versioned with
 # the code, visible to PR authors) and is appended as Claude's system prompt — the same mechanism the
