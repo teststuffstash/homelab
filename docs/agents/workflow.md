@@ -160,7 +160,7 @@ Never suspend a schedule for capacity — `suspend: true` is state that rots.
 tokens, badge-halved) plus the FU-088-pattern **concurrency semaphore** — the proxy counts
 Running `rail=opencode-go` pods cluster-wide, `OPENCODE_MAX_RUNNING` (explicit 5 in the
 deployment, mirroring the anthropic bound), composed into the endpoint's top-level `limited`
-so every consumer (worker gate, reviewer failover) inherits it with zero launcher changes
+so every consumer (the worker gate) inherits it with zero launcher changes
 (PR#484). Fail-open on an unreadable count, like every capacity gate here. Jail Go burn
 self-meters into the same ledger via the shim's token-gated ingest (ADR-108) — ⚠ the metering
 code rides the RUNNING shim process, so a shim started before a metering fix keeps under-counting

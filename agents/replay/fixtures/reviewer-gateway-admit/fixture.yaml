@@ -1,37 +1,38 @@
-# reviewer-gateway-admit — FU-270, the reviewer flip: reviewer-session.sh admits its review through
-# the agent-gateway's POST /sessions via the ONE shared helper (agents/gateway-admit.sh), as one
-# decision table. The helper's own arms are pinned by gateway-admit; this family pins what is the
-# REVIEWER launcher's: the platform guard, the explicit --model carve-out, the request it sends, what
-# a dispatch sets for the rest of the launcher, and the transition fallback.
+# reviewer-gateway-admit — FU-270, reviewer-session.sh admits its review through the agent-gateway's
+# POST /sessions via the ONE shared helper (agents/gateway-admit.sh), as one decision table. The
+# helper's own arms are pinned by gateway-admit; this family pins what is the REVIEWER launcher's: the
+# stack it names, the two refusals before any request, the request it sends, what a dispatch sets for
+# the rest of the launcher, and that a review not admitted waits.
 #
-# THE CONTRACT. `AGENT_GATEWAY=sessions` (set by the review dispatchers)
-# is honoured for a repo whose claims-mirror stack is in the /sessions set (agents/gateway-admit.sh). Unset → nothing happens: no request,
-# the pod keeps the old-proxy /anthropic ref env. Set on a stack outside the set (or an unresolved repo), or with an explicit --model
-# (a hand-run model pin, which the gateway cannot take — no dispatcher passes one) → one loud line,
-# no request, the old-proxy path. Otherwise ONE request: `{stack: platform, role: reviewer, task: review-<repo>-<pr>,
-# round, attempt (sent only above 1: the strike re-entry's AGENT_GATEWAY_ATTEMPT, reviewer-gateway-outcome),
-# bind: {<loop ns>, <pod SA>, <reviewer pod name>}}` — NO harness: the walk follows the role's rail
-# order and the harness follows the picked cell; the pod runs claude AND codex (`--harnesses
-# claude,codex`), so a codex answer dispatches with REVIEW_HARNESS=codex (the RUNPART's agent-codex
-# arm) and any other harness fails closed. REVIEW_HARNESS is set from a DISPATCH only — a refused
-# codex answer (codex-unusable) falls back with claude. `dispatch` → MODEL = the gateway's wire model (rail prefix stripped), GO_SERVED
-# from the rail, the /route consult and the FU-088/Go ladder skipped (AGENT_ROUTER=off,
-# _router_adopted=gateway), the pod env = the pull URL + key names (no ref, no token), the
-# gateway-token mount + volume and the gateway-session label set, the author's served model logged
-# beside the admitted one, and the session RELEASED on exit. `defer` → the review defers as the
-# FU-088 latch does (one line, exit 0). Refused before any request (no caller token) or fail closed
-# (unreachable, a harness this pod cannot run, a codex answer lacking CODEX_MODEL; NOT a held 409) → `gateway admission refused rc=N — old-proxy
-# fallback`, and everything stays on the old-proxy path (the seat's transition rule, FU-270).
+# THE CONTRACT. The gateway is the review's only path: no knob and no stack set is read. A repo no
+# stack in the claims mirror claims → one stderr line naming it, exit 2. An explicit --model (the
+# gateway serves the model) → one stderr line, exit 2; the repo is checked first. Neither sends a
+# request. Otherwise ONE request: `{stack: <the claiming stack>, role: reviewer, task:
+# review-<repo>-<pr>, round, attempt (sent only above 1: the strike re-entry's AGENT_GATEWAY_ATTEMPT,
+# reviewer-gateway-outcome), bind: {<loop ns>, <pod SA>, <reviewer pod name>}}` — NO harness: the walk
+# follows the role's rail order and the harness follows the picked cell; the pod runs claude AND codex
+# (`--harnesses claude,codex`), so a codex answer dispatches with REVIEW_HARNESS=codex (the RUNPART's
+# agent-codex arm) and any other harness fails closed. `dispatch` → MODEL = the gateway's wire model
+# (rail prefix stripped), GO_SERVED from the rail, the pod env = the pull URL + key names (no ref, no
+# token), the gateway-token mount + volume and the gateway-session label set, the author's served
+# model logged beside the admitted one, and the session RELEASED on exit.
+#
+# NOT ADMITTED = WAIT. `defer`, a refusal before any request (rc 2: no caller token) and fail closed
+# (rc 3: unreachable, a harness this pod cannot run, a codex answer lacking CODEX_MODEL) → one line
+# naming the review and the cause, exit 0, no pod: the level-triggered review path picks it again.
+# The strike re-entry at attempt 2 runs this same block (dispatch-attempt-2 shows it arriving), so a
+# refusal there ends the same way.
 #
 # A HELD KEY (homelab#4643). The gateway refuses a second admission of a live (stack, task, round,
 # attempt, bind) with HTTP 409 `held`, which the helper reports as rc 3 with GW_DEFER_REASON
-# `gateway-http 409: …`: the launcher prints the FU-092 refusal line and exits 3, with no DELETE and
-# no old-proxy pod (row held). No pod or session-list read is sent before the POST; bridge.sh records
-# every `kubectl` and `curl` call, so one left in the block fails a row.
+# `gateway-http 409: …`: the launcher prints the FU-092 refusal line and exits 3, with no DELETE
+# (row held). No pod or session-list read is sent before the POST; bridge.sh records every `kubectl`
+# and `curl` call, so one left in the block fails a row.
 #
 # `curl` is shadowed as the gateway seam (the POST body IS the asserted request; the DELETE is the
-# release). HERE is a temp dir holding the real helper + a fixture claims mirror, so the stack guard
-# reads a recorded mirror, never the live one. Row state lives in rows/<id>/vars.sh.
+# release). HERE is a temp dir holding the real helper + a fixture claims mirror, so the stack read
+# sees a recorded mirror, never the live one. Row state lives in rows/<id>/vars.sh. A row that ends
+# at the block never reaches post.sh: no POD LLM ENV line = no pod.
 name: reviewer-gateway-admit
 mode: table
 source: agents/reviewer-session.sh

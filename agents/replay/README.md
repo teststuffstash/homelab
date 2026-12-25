@@ -597,11 +597,6 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-exit-contract` | table | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-gateway-admit` | table | - | `agents/reviewer-session.sh` | - |
 | `reviewer-gateway-outcome` | table | - | `agents/reviewer-session.sh` | - |
-| `reviewer-go-failover/available` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-go-failover/explicit-model` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-go-failover/limited` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-go-failover/shadow-both-limited` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-go-failover/shadow-go-available` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-mcp-prep/absent` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-mcp-prep/present` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-optout/reviewer-optout` | suite | - | `-` | - |
@@ -629,13 +624,8 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-own-verdict/verdict-before-new-commit-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-own-verdict/verdict-on-older-commit-changed-patch-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-rail-label/gateway-codex` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-rail-label/gateway-fallback` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/gateway-go` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-rail-label/go` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/subscription` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-route-carrier/rail-not-go` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-route-carrier/resolved-absent` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-route-carrier/resolved-adopted` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-sprout-depth` | actions | - | `agents/reviewer-session.sh` | IL-T15 |
 | `reviewer-touches/block-authored` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-touches/block-malformed` | actions | - | `agents/reviewer-session.sh` | - |
