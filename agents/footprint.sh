@@ -416,7 +416,7 @@ EOF_TG_A
     # the group's member lists, and its candidate surfaces (non-exempt, non-empty prefix), deduped
     _tg_lists=""; _tg_cands=""
     for _tg_m in $_tg_grp; do
-      _tg_ml="$(printf '%s' "$_tg_members" | awk -F'|' -v n="$_tg_m" '$1 == n { print $2; exit }')"
+      _tg_ml="$(printf '%s' "$_tg_members" | awk -F'|' -v n="$_tg_m" '!f && $1 == n { print $2; f = 1 }')"
       _tg_lists="${_tg_lists}${_tg_ml}
 "
       for _tg_e in $(printf '%s' "$_tg_ml" | tr ',' ' '); do

@@ -21,17 +21,19 @@ list_repos() { # <file>
   local buf extracted raw n_ex n_raw
   buf="$(cat "$1")"
   extracted="$(printf '%s\n' "$buf" | awk '
+    done { next }
     /^[[:space:]]+repositories:/ { f=1; next }
     f && /^[[:space:]]+-[[:space:]]/ {
       line=$0; sub(/#.*/,"",line); sub(/^[[:space:]]+-[[:space:]]*/,"",line)
       gsub(/[[:space:]]/,"",line); if (line != "") print line; next
     }
-    f { exit }
+    f { done=1 }
   ')"
   raw="$(printf '%s\n' "$buf" | awk '
+    done { next }
     /^[[:space:]]+repositories:/ { f=1; next }
     f && /^[[:space:]]+-[[:space:]]/ { n++; next }
-    f { exit }
+    f { done=1 }
     END { print n+0 }
   ')"
   n_ex="$(printf '%s\n' "$extracted" | grep -c . || true)"

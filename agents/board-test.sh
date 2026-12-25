@@ -47,9 +47,9 @@ absent() { # absent <desc> <needle> <haystack>
 # agent-fix), and a whole-output `absent` would red on that legitimate appearance.
 section() {
   printf '%s\n' "$2" | awk -v h="$1" '
+    done { next }
     $0 == h { insec=1; next }
-    insec && /^§ / { exit }
-    insec && /^totals —/ { exit }
+    insec && (/^§ / || /^totals —/) { done=1; next }
     insec && NF { print }
   '
 }
