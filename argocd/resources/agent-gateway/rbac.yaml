@@ -8,8 +8,8 @@
 # Hand-listed here (not composed into the AgentStack claim) while the gateway is 🟡 BUILDING —
 # folding it into the Composition is the LIVE-flip's job, once the parallel run proves the seam.
 # Two namespaces per stack (2026-10-15 inventory; idp, claimed 2026-12-23, holds the keys Role in its
-# mainRepo namespace `idp-system` only (`tara-reference` has the pods Role alone, like `snore-recorder`) — its policy entry carries `anthropic_ref`, so it never takes
-# the `<loop_ns>/claude-session` fallback):
+# mainRepo namespace `idp-system` only — its policy entry carries `anthropic_ref`, so it never takes
+# the `<loop_ns>/claude-session` fallback; `tara-reference` has the pods Role alone, like `snore-recorder`):
 #   * the loop namespace `<stack>-agents` — the resolver's fallback `<loop_ns>/claude-session`
 #     (GW-CRED-RESOLVE, a policy without `anthropic_ref`); the deployed policy does not lean on it;
 #   * the stack's mainRepo namespace — where every OpenRouter key (`<repo>-openrouter`) lives.
