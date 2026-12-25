@@ -5,6 +5,7 @@ module's parametrize lists: header == argnames, description == id (tests/_rows.p
 
 from __future__ import annotations
 
+import dataclasses
 import re
 
 import pytest
@@ -12,6 +13,7 @@ import pytest
 from ._codex_world import fresh_report
 from ._rows import DASH, POLICY, body_of, enter_world, expect, inputs
 from .conftest import (
+    ISLAND,
     arrange_derivation,
     attach_json,
     check,
@@ -388,6 +390,112 @@ def test_a_roles_score_axis_load(world, role_score, expected_load):
             actual = f"loads; the loaded policy's roles.reviewer.score = {Policy.from_dict(doc).roles['reviewer'].score}"
         except PolicyError as e:
             actual = "PolicyError, naming roles.reviewer.score" if "roles.reviewer.score" in str(e) else f"PolicyError: {e}"
+    expect({"load": actual}, load=expected_load)
+
+
+# -- a role's harnesses (world policy-codex; the row adds `roles.reviewer.harnesses` to its policy) ----
+NO_VERDICT_STRUCK = "no-verdict on claude/haiku"
+HARNESS_STRUCK = "harness-fault on harness claude"
+ROLE_HARNESSES = [
+    pytest.param("policy-codex", "reviewer", DASH, "standard", POLICY, POLICY, DASH, "5/0/0", "dispatch", "opencode", "opencode", "opencode-go/deepseek-v4.1-flash", DASH,
+                 id="no list: the openai Go cell rides the opencode harness, as before"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "standard", POLICY, POLICY, DASH, "5/0/0", "dispatch", "opencode", "claude", "opencode-go/claude-haiku-5-5", DASH,
+                 id="the role's list skips a cell whose harness it does not hold and takes the list's next ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, goose]", "standard", POLICY, POLICY, DASH, "5/0/0", "dispatch", "opencode", "claude", "opencode-go/claude-haiku-5-5", DASH,
+                 id="the list is read against the harness the walk names: goose in the list does not admit the openai cell ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, DASH, "5/0/0", "dispatch", "codex", "codex", "codex/fixture-model", DASH,
+                 id="a rail none of whose tier cells the list admits is passed over ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", POLICY, POLICY, POLICY, DASH, "5/3/0", "dispatch", "codex", "codex", "codex/fixture-model", DASH,
+                 id="the list keeps the walk across the dialect boundary: the reviewer still reaches codex"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, DASH, "5/0/2", "defer", DASH, DASH, DASH, "rail-capacity",
+                 id="the other rails full: the walk defers on them and does not ride the passed-over rail"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, "opencode", DASH, "0/0/0", "defer", DASH, DASH, DASH, "role-rail-denied",
+                 id="a passed-over rail is neither blocked nor exhausted: a walk the list leaves no cell is role-rail-denied ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "standard", "opencode", POLICY, DASH, "5/0/0", "dispatch", "opencode", "opencode", "opencode-go/deepseek-v4.1-flash", DASH,
+                 id="an explicit harness is taken as the body names it, outside the role's list ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, "no-verdict on claude/haiku", "0/0/0", "dispatch", "codex", "codex", "codex/fixture-model", DASH,
+                 id="the report's path: the subscription cell struck, the Go cell passed over by the list, codex taken"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "standard", POLICY, POLICY, "harness-fault on harness claude", "0/0/0", "dispatch", "codex", "codex", "codex/fixture-model", DASH,
+                 id="a harness strike on a harness of the list leaves the walk the list's other harness"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "standard", POLICY, "opencode", "harness-fault on harness claude", "0/0/0", "defer", DASH, DASH, DASH, "cells-exhausted",
+                 id="every cell the list admits is struck and a cell outside it is not: cells-exhausted, the cell outside is not offered ⚖"),
+]
+
+
+def _names(cell: str) -> list[str]:
+    """A `role_harnesses` cell `[a, b]` → the list the policy holds."""
+    return [n for n in cell.strip("[]").split(", ") if n]
+
+
+@pytest.mark.parametrize(("world", "role", "role_harnesses", "tier", "harness", "rail", "strikes", "active",
+                          "expected_decision", "expected_rail", "expected_harness", "expected_model", "expected_reason"), ROLE_HARNESSES)
+async def test_a_roles_harnesses(codex_app, codex_gw, codex_policy, clock, world, role, role_harnesses, tier, harness, rail, strikes,
+                                 active, expected_decision, expected_rail, expected_harness, expected_model, expected_reason):
+    enter_world(world)
+    inputs(role=role, role_harnesses=role_harnesses, tier=tier, harness=harness, rail=rail, strikes=strikes, active=active)
+    if role_harnesses != DASH:
+        codex_policy.roles[role] = dataclasses.replace(codex_policy.roles[role], harnesses=tuple(_names(role_harnesses)))
+    await codex_ready(codex_app, clock)
+    await fill_rails(codex_gw, active, CODEX_RAILS)
+    asked = {"stack": "platform", "task": TASK, **body_of(role=role, tier=tier, harness=harness, rail=rail)}
+    if strikes != DASH:  # the task's attempt 1, on the tier's anthropic cell under `claude`, reports the strike's class
+        klass = {NO_VERDICT_STRUCK: "no-verdict", HARNESS_STRUCK: "harness-fault"}[strikes]
+        with given(f"strikes = {strikes}"), quiet():
+            first = await open_session(codex_gw, stack="platform", task=TASK, role=role, tier=tier, harness="claude", rail="anthropic")
+            o = await codex_gw.post(f"/sessions/{first['session']['id']}/outcome", json={"class": klass})
+            await codex_gw.delete(f"/sessions/{first['session']['id']}")
+        attach_json(f"arranged strike: {klass} on ({first['rail']}, {first['model']})", o.json())
+        assert first["model"] == {"light": "claude/haiku", "standard": "claude/sonnet"}[tier], first
+        asked["attempt"] = 2
+    with when(f"POST /sessions {asked}"):
+        r = await codex_gw.post("/sessions", json=asked)
+    assert r.status_code == 200, r.text
+    expect(r.json(), decision=expected_decision, rail=expected_rail, harness=expected_harness, model=expected_model, reason=expected_reason)
+
+
+ROLE_HARNESSES_LOAD = [
+    pytest.param("policy-codex", "[claude, codex]", "loads; the loaded policy's roles.reviewer.harnesses = [claude, codex]",
+                 id="a role's list loads"),
+    pytest.param("policy-codex", "[claude, cursor]", "PolicyError, naming roles.reviewer.harnesses",
+                 id="a name that is no harness refuses the load ⚖"),
+    pytest.param("policy-codex", "[]", "PolicyError, naming roles.reviewer.harnesses",
+                 id="an empty list refuses the load ⚖"),
+    pytest.param("policy-codex", "[codex]", "PolicyError, naming roles.reviewer.harnesses",
+                 id="a list without the role's own harness refuses the load ⚖"),
+    pytest.param("policy-codex", "argocd/resources/agent-gateway/policy.json", "loads; roles.reviewer.harnesses = [claude, codex], roles.coordinator.harnesses = [claude, codex], no other role holds a list",
+                 id="the deployed policy: the reviewer and the coordinator run claude and codex ⚖"),
+]
+
+
+@pytest.mark.parametrize(("world", "role_harnesses", "expected_load"), ROLE_HARNESSES_LOAD)
+def test_a_roles_harnesses_load(world, role_harnesses, expected_load):
+    import json
+
+    from agent_gateway.config import Policy, PolicyError
+
+    from ._codex_world import CODEX_POLICY
+
+    enter_world(world)
+    inputs(role_harnesses=role_harnesses)
+    deployed = role_harnesses == DEPLOYED_POLICY_PATH
+    path = ISLAND.parent / DEPLOYED_POLICY_PATH if deployed else CODEX_POLICY
+    if deployed and not path.exists():
+        pytest.skip("service-only checkout: the deployed policy is not here")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if not deployed:
+        doc["roles"]["reviewer"]["harnesses"] = _names(role_harnesses)
+    with when(f"Policy.from_dict loads the policy, role_harnesses = {role_harnesses}"):
+        try:
+            roles = Policy.from_dict(doc).roles
+            held = {n: f"[{', '.join(r.harnesses)}]" for n, r in roles.items() if r.harnesses is not None}
+            if not deployed:
+                actual = f"loads; the loaded policy's roles.reviewer.harnesses = {held.get('reviewer')}"
+            else:
+                others = sorted(set(held) - {"reviewer", "coordinator"})
+                actual = (f"loads; roles.reviewer.harnesses = {held.get('reviewer')}, roles.coordinator.harnesses = "
+                          f"{held.get('coordinator')}, " + (f"also held by {others}" if others else "no other role holds a list"))
+        except PolicyError as e:
+            actual = "PolicyError, naming roles.reviewer.harnesses" if "roles.reviewer.harnesses" in str(e) else f"PolicyError: {e}"
     expect({"load": actual}, load=expected_load)
 
 
