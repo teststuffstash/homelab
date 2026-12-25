@@ -177,7 +177,7 @@
     "system:serviceaccount:agent-coordinator:agent-coordinator": {
       "stacks": ["platform", "oracle", "circles", "sleep", "idp"],
       "roles": ["coordinator", "responder", "retro"],
-      "bind_namespaces": ["openrouter-operator"]
+      "bind_namespaces": ["openrouter-operator", "oracle-fleet", "sleep-tracking"]
     },
     "system:serviceaccount:agent-coordinator:responder": {
       "stacks": ["platform", "oracle", "circles", "sleep", "idp"],
