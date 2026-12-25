@@ -6,7 +6,8 @@ launcher it replaces — the way [`gateway/`](../../gateway/README.md) replaced 
 against the pages in [specs/](specs/README.md). The location is **provisional** (the final home is
 the operator's call). The files under [What this replaces](#what-this-replaces--still-live) are
 the running launcher and stay authoritative, member by member, until the change that switches each
-over. **One thing here runs in production:** on every bound call `gw_admit` in `agents/gateway-admit.sh`
+over. **Two things here run in production:** the launcher of every worker ride it can take ([`bin/launcher.sh`](bin/launcher.sh),
+[specs/launcher-switch.md](specs/launcher-switch.md)), and the admission of the other launches: on every bound call `gw_admit` in `agents/gateway-admit.sh`
 sources [`bin/member.sh`](bin/member.sh), and this island's admission answers it; the old one is the
 fallback, one line away ([specs/switch-over.md](specs/switch-over.md), #5021). Carved from the spike PR #3147
 (`agents/islands/launch/`, 2026-11-07/08); index: [islands/README.md](../README.md).
@@ -90,9 +91,10 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 
 ## Revert class
 
-**Today:** `bin/member.sh` and the admission under `src/launch/` answer every bound launch, from the
-launcher pod's fresh `master` checkout — a **revert PR** (`LAUNCH_ISLAND_FALLBACK_DEFAULT=1`), in
-force from each pod's next start. `bin/launcher.sh` gives every
+**Today:** `bin/member.sh` and the admission under `src/launch/` answer every bound launch that does not go
+to the island's launcher, from the launcher pod's fresh `master` checkout — a **revert PR**
+(`LAUNCH_ISLAND_FALLBACK_DEFAULT=1`), in force from each pod's next start. That flag does not reach a ride
+the island's launcher takes, and `LaunchIslandMemberErred` does not see its admission. `bin/launcher.sh` gives every
 gateway ride the island's launcher can make, a recipe's or a command's, to the launch run: a **revert PR**
 (`LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`), in force from each launcher's next start, gives them back to the
 old launcher, with the plan run and the comparison beside it. A ride under way keeps the launcher it has. Everything
