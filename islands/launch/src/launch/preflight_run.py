@@ -119,6 +119,11 @@ def _write(method: str, path: str, body: str) -> None:
                    timeout=TIMEOUT)
 
 
+def _no_comments(goal: str) -> list[tuple[int, str]]:
+    """The comment list of a run that keeps no comment: not read, and so nothing is written (`keep_refusal`)."""
+    raise ReadFailed(f"the comments of {goal} are not read")
+
+
 def _create(goal: str, body: str) -> None:
     _write("POST", _comments_path(goal), body)
 
@@ -129,9 +134,10 @@ def _patch(goal: str, comment_id: int, body: str) -> None:
 
 
 def run_preflight(argv: list[str], parser: str, env: Mapping[str, str], gh: Get = gh_get,
-                  gh_linked: GetLinked = gh_get_linked) -> PreflightAnswer:
+                  gh_linked: GetLinked = gh_get_linked, keeps_comment: bool = True) -> PreflightAnswer:
     """One dispatch's pre-flight; `gh` and `gh_linked` send its GitHub reads (a caller that reads on after it
-    passes its own, so that no call is made twice)."""
+    passes its own, so that no call is made twice). With `keeps_comment` off the goal's refusal comment is neither
+    read for nor written; the refusal stands."""
     now = datetime.now(UTC)
     launch = parse_launch(argv)
     if isinstance(launch, ArgvRefusal):
@@ -142,7 +148,8 @@ def run_preflight(argv: list[str], parser: str, env: Mapping[str, str], gh: Get 
         now,
         Env(namespace, env.get("AGENT_WIP_LIMIT"), env.get("AGENT_PREFLIGHT") != "0"),
         _reader(namespace, gh),
-        Reads(parent_read(gh), _sub_issues(gh_linked), read_ledger, lambda goal: _list_comments(goal, gh)),
+        Reads(parent_read(gh), _sub_issues(gh_linked), read_ledger,
+              (lambda goal: _list_comments(goal, gh)) if keeps_comment else _no_comments),
         Writes(_create, _patch),
         parser,
     )
