@@ -332,7 +332,7 @@ Legend: the rows hold `SCAN_PHASE_NS=platform-agents` and `SCAN_PHASE_POD=coordi
 | reads-ok-no-gateway | push-scan | none | `--reads-ok` | `AGENT_PUSHGATEWAY_URL` set and empty | none | no PUT | 0 | 0 |
 | reads-ok-no-pod-identity | push-scan | none | `--reads-ok` | answers; `SCAN_PHASE_POD` and `HOSTNAME` empty | none | no PUT | 0 | 0 |
 
-**The classification.** `python -m scan_island.scan.classes <owner/repo> --default-branch <name> --facts <file>` reads what a pass printed ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)) on standard input, the pass's facts file, and the open issue list and the open pull request list, by the same two calls the pass's entries make. It writes nothing and prints one class row, `<repo> <item> <class> <who> <base>`, for each item that has a class: the issues in number order, then the pull requests in number order, then the backlog row. `<repo>` is the name without the owner. `<item>` is `issue-<number>` for an issue, `pr-<number>` for a pull request and `aggregate` for the backlog row. `<base>` of an issue is its block's `Base:` up to the first blank, and the default branch when it declares none or its block does not parse; of a pull request, its base branch; of the backlog row, the default branch.
+**The classification.** `python -m scan_island.scan.classes <owner/repo> --default-branch <name> --facts <file>` reads what a pass printed ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)) on standard input, the pass's facts file, and the open issue list and the open pull request list, by the same two calls the pass's entries make. For a wait it may read the default branch's rules too (**Who ends a wait** below); that read stops nothing when it fails. It writes nothing and prints one class row, `<repo> <item> <class> <who> <base>`, for each item that has a class: the issues in number order, then the pull requests in number order, then the backlog row. `<repo>` is the name without the owner. `<item>` is `issue-<number>` for an issue, `pr-<number>` for a pull request and `aggregate` for the backlog row. `<base>` of an issue is its block's `Base:` up to the first blank, and the default branch when it declares none or its block does not parse; of a pull request, its base branch; of the backlog row, the default branch.
 
 An open issue gets the first that applies:
 
@@ -350,12 +350,27 @@ An open pull request gets `riding machine` when a `spawn` line names it, else `a
 
 **Who ends a wait.** The `who` of a `parked-blocked` row is `machine` when the loop moves every issue the line's `waiting=` names, else `operator`. What the pass cannot read, does not know, or finds waiting on itself is `operator`.
 
-The loop moves an issue when it is in the open issue list of the pass's own repository, carries none of `agent/blocked`, `agent/error`, `direction-change` and `task/goal`, is strongly linked by no open pull request, and one of these holds:
+The loop moves an issue when it is in the open issue list of the pass's own repository, carries none of `agent/blocked`, `agent/error`, `direction-change` and `task/goal`, is strongly linked by no open pull request that the loop does not move, and one of these holds:
 
 - it carries `agent/queued`, and a `spawn queued-dispatch` line names it, or a `hold transient wip-ceiling` or `hold transient item-session-in-flight` line does, or a `hold transient queued-blocked` line does and the loop moves every issue that line waits on. An issue that already stands on the path from the waiting issue, that issue itself among them, is not moved;
-- it carries `agent/in-progress` or `agent/review`, and its number is in `live_workers` or `session_pods` of the facts file, or a `spawn` line names it.
+- it carries `agent/in-progress` or `agent/review`, and its number is in `live_workers` or `session_pods` of the facts file, or a `spawn` line names it, or an open pull request strongly links it.
 
-Unverified, no row: a wait through more than one further issue; two issues that both wait on a third.
+The loop moves a pull request when its author is the worker App (`WORKER_AUTHOR`, `app/homelab-agents-1234` without it), it carries none of `agent/blocked`, `agent/error` and `agent/arbitrate`, and one of these holds:
+
+- **a session has it**: a `spawn` line names it, or the blocker it links is in `live_workers` or `session_pods`, or a `report` line names it whose word after `report` ends in `-worker-live` or `-session-in-flight`;
+- **a step without a session comes next**, which takes all of these:
+  - it is armed and carries no label;
+  - no `report` line names it, except `changes-requested-rereview-pending`;
+  - its merge state is `BEHIND`, `BLOCKED` or `CLEAN`;
+  - it has a check, and every check of it is *clean* or *running*. Clean is a check run concluded `SUCCESS`, `NEUTRAL` or `SKIPPED`, and a commit status in the state `SUCCESS`. Running is a check run with an empty conclusion and the status `QUEUED` or `IN_PROGRESS`, and a commit status in the state `PENDING`. A check run concluded `CANCELLED` is left out when another check run of its name was not cancelled;
+  - every context that the default branch's rules require is among its checks;
+  - its review decision is `REVIEW_REQUIRED` and its latest reviews are none, or all `DISMISSED`; or it is `CHANGES_REQUESTED` and the `changes-requested-rereview-pending` line names it; or it is `APPROVED`, and the merge state is not `BLOCKED` or a check is running.
+
+The required contexts are read where the reviewer reads them, in the default branch's rules, as [SCAN-REFLEX-PICK](review-reflex.md#scan-reflex-pick) states: no list of them stands here or in the code. The read is one `gh api repos/<owner/repo>/rules/branches/<default branch>`, made at most once a run, and only for a pull request that every other condition lets through.
+
+A state that this list does not name is not moved: the wait is the operator's.
+
+Unverified, no row: a wait through more than one further issue; two issues that both wait on a third; a merge state, a conclusion or a check status that no row names; a pull request whose `author` is `null`; `WORKER_AUTHOR` set to another login; a rules read whose answer has another shape than the reviewer accepts, which counts as one that fails.
 
 ⚖ An `agent/review` issue with no pull request is the operator's (7), and the island never puts `agent/queued` back on it. The old script still does so when it runs, 900 s after the issue's last change, when no merged pull request mentions it. For a stack whose scan the island runs, that is the old script's daily run and any scan under `SCAN_ISLAND_FALLBACK` ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)); the row can then end before its 4 h. `AgentAttentionStanding` reads `phantom` rows whose `who` is `operator` and pages when one has stood for 4 h; a merge that is still closing its issue is gone long before that. The alternative, the old script's move back to `agent/queued`, pays for merged work again when it is wrong. In the 7 days to 2026-12-24 the old script made that move on no issue and refused it 39 times, because a merged pull request mentioned the issue.
 
@@ -369,7 +384,39 @@ Unverified, no row: a wait through more than one further issue; two issues that 
 
 ⚖ A wait is the machine's only on evidence that the loop moves the blocker next. The alternative, `operator` for every wait, pages for work under way: in the 7 days to 2026-12-25 `AgentAttentionStanding` fired for 11 waiting issues, most of them behind a blocker that was being worked on. The other alternative, `machine` unless a sign says a person is needed, turns every sign the pass does not read into a wait that nobody is told of.
 
-⚖ A blocker with an open pull request is the operator's, also while a session works on it. A pull request can wait for a person in ways this entry does not tell from the ones the loop moves. The alternative, reading the pull request's state here, is a rule of its own (homelab#5436). The cost is that a wait on a long review still pages.
+⚖ A re-review line alone does not make a pull request the machine's. `changes-requested-rereview-pending` is printed before the checks, the arming and the merge state are read ([SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr)), and the reviewer takes no pull request that is un-armed, `DIRTY`, a draft or not green ([SCAN-REFLEX-PICK](review-reflex.md#scan-reflex-pick)). The alternative, the line alone, hides a red or un-armed pull request that no lane takes.
+
+⚖ A draft is the operator's because it is not armed: GitHub disarms a pull request that is converted to a draft (reason "Pull request was converted to draft", read on #5207 and #5209, 2026-12-25). The two list calls do not read `isDraft`. The alternative, one more field in the call, changes a read that every entry of the pass shares. A draft that is armed is not told apart (unverified, no row).
+
+⚖ A commit status has a `state` and no conclusion. `FAILURE` and `ERROR` are the operator's when no line names the pull request. `PENDING` is a check that runs. `EXPECTED` is the operator's: nothing has reported yet, and nothing says that something will. A check run counts as running only in `QUEUED` and `IN_PROGRESS`; `WAITING` is a run held at a gate. The alternative, every state but a failure is running, is silent about a check that never reports.
+
+⚖ A pull request without one of the required contexts is the operator's, and so is one with no check at all. The reviewer takes neither, so nothing the pass sees moves it. The alternative, "no check failed", calls a pull request whose CI never started, or on which a sentinel never reported, the machine's. The cost: in the minutes between a push and the first report the wait reads `operator`.
+
+⚖ The required contexts come from the rules read, one call. The alternative, their names on this page, is a second list that is wrong as soon as the ruleset changes. ⚖ When that read fails the wait is the operator's. The alternative is the reviewer's own choice, that nothing is required; there a wrong answer costs one early review, here it hides a wait. ⚖ A repository whose rules require nothing needs only clean or running checks, as for the reviewer. The alternative, `ci` by name, asks for a check that nothing there says must exist.
+
+⚖ A cancelled check run beside another run of its name is left out, as the updater and the reviewer leave it out. The alternative reads it as a failure, and about a third of the worker's pull requests carry one.
+
+⚖ An approval beside `REVIEW_REQUIRED` is the operator's. Such a pull request waits for a code owner or for the second reviewer, and the two lists do not tell the two apart. The alternative, the machine's, leaves a code owner's wait to `BlockingCodeownerParkWaiting` alone, and the board would say that nobody has to act. An approval that a push dismissed does not count: the reviewer comes again. A review that only comments is the operator's, since no rule here says what follows it.
+
+⚖ An approved pull request that is `BLOCKED` with no check running is the operator's: something other than a review or a run holds it, and the lists do not say what. The alternative, the machine's because GitHub merges next, is silent when GitHub never does.
+
+⚖ `agent/blocked`, `agent/error` and `agent/arbitrate` on the pull request make the wait the operator's, also while a session has it. They mean that a person or a ruling comes next, whatever the session does. The alternative, the session first, reads `machine` until that session ends. ⚖ Any other label makes it the operator's unless a session has it. A worker's pull request in ordinary review carries none, and a label says that something other than the next review moves it. The alternative, a list of the harmful ones, misses the next one that is added.
+
+⚖ A red check that the fleet shares (`ci-red-held`) is the operator's here, although the pull request's own row is `machine`: the red on the default branch needs a fix that no line of this pass shows. The alternative, `machine` as for the pull request, is silent while nobody mends the default branch.
+
+⚖ A merge state GitHub has not computed (`UNKNOWN`) is the operator's for that pass. The next pass reads it again; the cost is that the wait's clock restarts. The alternative, the machine's, says that a pull request flows when GitHub has not said so.
+
+⚖ A queued issue with an open pull request is moved by its own line only, as without one. The alternative, moved by its pull request, passes over an issue that the pass holds.
+
+⚖ Only the worker App's pull requests are moved, also while a session works on the blocker. The scan sends no fix round to another author's. The alternative, any author, calls a pull request that a person is writing the machine's. ⚖ An empty review decision is the operator's: no rule of the repository asks for a review, and the updater asks for an approval of its own that these lists do not settle. The alternative reads it as approved.
+
+⚖ While a session has the blocker, every pull request of the worker App that links it counts as moved. The facts file names the issue a session works on, not the pull request. The alternative, only a pull request that a line names, calls most rides the operator's; the cost ends with the pod.
+
+⚖ A `blocked-on:` marker counts when a line of the pass reports it. The marker holds the units of the entries that read it, so on a pull request in ordinary review, where no entry reads it, the reviewer still moves next. The alternative reads the comments of every blocker's pull request, a call per wait.
+
+⚖ A session that hangs and a reviewer that never comes are not told apart from ones that work. `WorkerPrNoActorStalled` covers a part of that: it fires when nothing has touched a pull request for 3 h, but only for one that is not a draft and whose head is named `fix/issue-<n>-…`, and not while the pull request waits for a code owner or it or its issue is parked. A worker's pull request with another head name is covered by nothing here. The alternative, a clock in this entry, needs a read of what happened last.
+
+⚖ One re-review never comes: GitHub shows the CHANGES_REQUESTED on the newest content commit, the re-review line is printed by the commit's time, and the reviewer holds the pull request ([SCAN-REFLEX-PICK](review-reflex.md#scan-reflex-pick), `cr-moved-held`). The wait reads `machine` here (unverified, no row). The alternative reads the commits and reviews of each such pull request, two calls a wait, for a state that page counts in none of 62.
 
 ⚖ Issues that wait on each other are the operator's, since no scan ends such a ring. ⚖ A blocker in another repository is the operator's, since the pass reads one repository. ⚖ A queued blocker with no line is the operator's: it lost its lane or the pass did not decide it, and the lines do not say which. The alternative, `machine` for each, is silent when the wait never ends.
 
@@ -377,9 +424,9 @@ Unverified, no row: a wait through more than one further issue; two issues that 
 
 ⚖ Four classes the old script pushed have no row here: `blockpark` (the pass has no such cap), `queued-held` (it told a queued issue with closed dependencies from one with none), `orphan-unarmed`, and `parked-infeasible` on a pull request in conflict, which is `riding` while its session runs. The alternative keeps names that no alert or panel would tell apart from the ones above. `AgentAttentionStanding` keeps its terms for `blockpark` and `parked-infeasible`; they match nothing.
 
-A list, or a facts file, that cannot be read stops the entry before any row: nothing on standard output, one line starting `UNREADABLE: ` on standard error (that line: unverified, no row), exit 4 (of these only the open issue list has a row). Otherwise it exits 0.
+A list, or a facts file, that cannot be read stops the entry before any row, and so does an open pull request without its `author` or its `latestReviews`: nothing on standard output, one line starting `UNREADABLE: ` on standard error (that line: unverified, no row), exit 4 (of these the open issue list and the missing `latestReviews` have a row). Otherwise it exits 0.
 
-**World (the four tables below):** `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)): a row's state is the recorded answer with the row's cells and the table's legend applied as value overrides; the pass's lines and the facts file are inputs of the row, not something the world holds.
+**World (the six tables below; the last two also `pr-board`, for the rules read):** `issue-board` ([worlds/README.md](worlds/README.md#recorded-worlds-worldsname--here)): a row's state is the recorded answer with the row's cells and the table's legend applied as value overrides; the pass's lines and the facts file are inputs of the row, not something the world holds.
 
 #### Which class does an open issue get?
 
@@ -431,10 +478,11 @@ Legend: every row runs the entry for `teststuffstash/homelab` with `--default-br
 | issues-in-order-then-the-backlog | issue-board | #3887: `agent-fix`, `agent/queued`, Base `goal/x`; #3448: `agent-fix`, `agent/review`, no Base; #3886: `agent-fix`, no Base | none | `homelab issue-3448 phantom operator master`; `homelab issue-3887 queued-ready machine goal/x`; `homelab aggregate backlog-aggregate operator master` | 0 |
 | nothing-to-classify | issue-board | none | none | none | 0 |
 | unreadable-list-prints-nothing | issue-board | #3887: `agent/queued`, Base `goal/x` | the open issue list read fails | none | 4 |
+| pull-request-without-its-reviews | issue-board | #3887: `agent/queued`, Base `goal/x` | the open pull request #3901 has no `latestReviews` | none | 4 |
 
 #### Who ends a wait on another issue?
 
-Legend: every row runs the entry as `#### Which class does an open issue get?` states, with #3887 carrying `agent/queued` and the block `Base: goal/x`. `waiting` is what the pass's line `hold transient queued-blocked teststuffstash/homelab#3887 waiting=<waiting>` names, and `other pass line` is the one line that follows it on standard input, `none` when there is none. `blockers` are the only other open issues that carry a label, each with all its labels; `none` means there is none. #3448 and #3886 are in the recorded open list, and #4242 is not. `live workers` are the numbers in the facts file's `live_workers`, `live sessions` those in its `session_pods`; `none` is an empty list. `pull request` is `none` when no open pull request names one of these issues; `links #<n>` is the recorded pull request #3901 with `Implements #<n>` as its body. No open pull request carries a label. `who?` is the fourth field of the one line of standard output that starts `homelab issue-3887 parked-blocked `; its last field is `goal/x`. Lines for other issues are not part of the row. Every row exits 0.
+Legend: every row runs the entry as `#### Which class does an open issue get?` states, with #3887 carrying `agent/queued` and the block `Base: goal/x`. `waiting` is what the pass's line `hold transient queued-blocked teststuffstash/homelab#3887 waiting=<waiting>` names, and `other pass line` is the one line that follows it on standard input, `none` when there is none. `blockers` are the only other open issues that carry a label, each with all its labels; `none` means there is none. #3448 and #3886 are in the recorded open list, and #4242 is not. `live workers` are the numbers in the facts file's `live_workers`, `live sessions` those in its `session_pods`; `none` is an empty list. `pull request` is `none` when no open pull request names one of these issues; `links #<n>` is the recorded pull request #3901 with `Implements #<n>` as its body; the rest of it is as recorded: written by the worker App, armed, `BLOCKED`, `REVIEW_REQUIRED` beside one review, an approval, and every check clean, one of them `ci`. No open pull request carries a label. `who?` is the fourth field of the one line of standard output that starts `homelab issue-3887 parked-blocked `; its last field is `goal/x`. Lines for other issues are not part of the row. Every row exits 0.
 
 | description | world | waiting | blockers | other pass line | live workers | live sessions | pull request | who? |
 |---|---|---|---|---|---|---|---|---|
@@ -450,9 +498,9 @@ Legend: every row runs the entry as `#### Which class does an open issue get?` s
 | one-of-two-parked | issue-board | `#3448,#3886` | #3448: `agent/in-progress`; #3886: `agent/blocked` | none | #3448 | none | none | `operator` |
 | blocker-waits-on-a-parked-issue ⚖ | issue-board | `#3448` | #3448: `agent/queued`; #3886: `agent/blocked` | `hold transient queued-blocked teststuffstash/homelab#3448 waiting=#3886` | none | none | none | `operator` |
 | two-issues-wait-on-each-other ⚖ | issue-board | `#3448` | #3448: `agent/queued` | `hold transient queued-blocked teststuffstash/homelab#3448 waiting=#3887` | none | none | none | `operator` |
-| blocker-ridden-with-a-pull-request ⚖ | issue-board | `#3448` | #3448: `agent/in-progress` | none | #3448 | none | links #3448 | `operator` |
+| blocker-ridden-with-a-pull-request ⚖ | issue-board | `#3448` | #3448: `agent/in-progress` | none | #3448 | none | links #3448 | `machine` |
 | blocker-in-review ⚖ | issue-board | `#3448` | #3448: `agent/review` | none | none | none | links #3448 | `operator` |
-| blocker-waits-on-an-issue-with-a-pull-request ⚖ | issue-board | `#3448` | #3448: `agent/queued`; #3886: `agent/in-progress` | `hold transient queued-blocked teststuffstash/homelab#3448 waiting=#3886` | #3886 | none | links #3886 | `operator` |
+| blocker-waits-on-an-issue-with-a-pull-request ⚖ | issue-board | `#3448` | #3448: `agent/queued`; #3886: `agent/in-progress` | `hold transient queued-blocked teststuffstash/homelab#3448 waiting=#3886` | #3886 | none | links #3886 | `machine` |
 | blocker-in-another-repository ⚖ | issue-board | `teststuffstash/agent-runtime#3448` | #3448: `agent/in-progress` | none | #3448 | none | none | `operator` |
 | blocker-parked-while-ridden ⚖ | issue-board | `#3448` | #3448: `agent/in-progress`, `agent/blocked` | none | #3448 | none | none | `operator` |
 | blocker-errored-while-ridden ⚖ | issue-board | `#3448` | #3448: `agent/in-progress`, `agent/error` | none | #3448 | none | none | `operator` |
@@ -467,6 +515,84 @@ Legend: every row runs the entry as `#### Which class does an open issue get?` s
 | blocker-in-review-with-no-pull-request ⚖ | issue-board | `#3448` | #3448: `agent/review` | none | none | none | none | `operator` |
 | blocker-not-admitted ⚖ | issue-board | `#3448` | #3448: `agent-fix` | none | none | none | none | `operator` |
 | blocker-not-in-the-list ⚖ | issue-board | `#4242` | none | none | none | none | none | `operator` |
+
+#### Who ends a wait on an issue with a pull request?
+
+Legend: every row runs the entry as `#### Who ends a wait on another issue?` states, with `waiting` `#3448`. `blocker` is all the labels of #3448, and no other open issue but #3887 carries one. `pull request` is the open pull request whose body is `Implements #3448`: #3901, which is armed as recorded, or #3147, which is not. `author` is its author: `worker` is `app/homelab-agents-1234`. `labels` are all its labels. `decision` is its `reviewDecision`, `empty` the empty text. `reviews` are the states of its `latestReviews`, in order, `none` an empty list. `merge state` is its `mergeStateStatus`. `checks` are its checks. `green` is five: the check runs `ci`, concluded `SUCCESS`, and `approve / approve`, concluded `SKIPPED`, and the commit statuses `iac-sentinel`, `management-sentinel` and `opnsense-test-vm`, each in the state `SUCCESS`. `none` is an empty list. Any other cell is `green` with the named check changed: for a commit status the word is its `state`; for a check run `QUEUED`, `IN_PROGRESS` and `WAITING` are its `status`, with an empty conclusion, and any other word is its conclusion; `a second` adds one more check run of that name. `other pass lines` are the lines that follow the `queued-blocked` line on standard input, separated by `;`. `ridden` is `worker` when #3448 is in `live_workers`, `session` when it is in `session_pods`, `no` when it is in neither. `second pull request` is `none`, or #3900 with the body `Implements #3448` too; the rest of #3900 is as recorded: written by the worker App, armed, no label, `CHANGES_REQUESTED` by one of its two latest reviews, `BLOCKED`, its checks `green`. No other open pull request names #3448. The rules read answers as `pr-board` records it: `ci`, `iac-sentinel`, `management-sentinel` and `opnsense-test-vm` are required. `who?` is read as in the table above. Every row exits 0.
+
+| description | world | blocker | pull request | author | labels | decision | reviews | merge state | checks | other pass lines | ridden | second pull request | who? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ordinary-review ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | no | none | `machine` |
+| review-waits-for-checks ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `ci` `IN_PROGRESS` | none | no | none | `machine` |
+| check-queued | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `ci` `QUEUED` | none | no | none | `machine` |
+| status-pending ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `iac-sentinel` `PENDING` | none | no | none | `machine` |
+| check-neutral | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `approve / approve` `NEUTRAL` | none | no | none | `machine` |
+| cancelled-beside-a-green-run ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `ci` `CANCELLED`, a second `ci` `SUCCESS` | none | no | none | `machine` |
+| old-approval-dismissed ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | `DISMISSED` | `BLOCKED` | green | none | no | none | `machine` |
+| review-while-behind | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BEHIND` | green | none | no | none | `machine` |
+| approved-and-behind ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `APPROVED` | `APPROVED` | `BEHIND` | green | none | no | none | `machine` |
+| approved-and-clean | issue-board, pr-board | `agent/review` | #3901 | worker | none | `APPROVED` | `APPROVED` | `CLEAN` | green | none | no | none | `machine` |
+| approved-and-checks-run ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `APPROVED` | `APPROVED` | `BLOCKED` | `ci` `IN_PROGRESS` | none | no | none | `machine` |
+| changes-requested-and-sent ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | green | `spawn changes-requested\|homelab\|pr-3901 goal/3878-scan-review-reflex` | no | none | `machine` |
+| changes-requested-and-ridden ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | green | none | worker | none | `machine` |
+| changes-requested-in-its-session ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | green | none | session | none | `machine` |
+| worker-live-line-alone | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | green | `report changes-requested-worker-live teststuffstash/homelab#3901 source=#3448` | no | none | `machine` |
+| session-line-alone | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | green | `report changes-requested-session-in-flight teststuffstash/homelab#3901 item=pr-3901` | no | none | `machine` |
+| conflict-worker-live-line | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `DIRTY` | green | `report merge-conflict-worker-live teststuffstash/homelab#3901 source=#3448` | no | none | `machine` |
+| red-session-line | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `ci` `FAILURE` | `report ci-red-session-in-flight teststuffstash/homelab#3901 item=pr-3901` | no | none | `machine` |
+| round-pushed-re-review-next ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | green | `report changes-requested-rereview-pending teststuffstash/homelab#3901` | no | none | `machine` |
+| round-pushed-checks-run ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | `ci` `IN_PROGRESS` | `report changes-requested-rereview-pending teststuffstash/homelab#3901` | no | none | `machine` |
+| red-and-sent | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `ci` `FAILURE` | `spawn ci-red\|homelab\|pr-3901 goal/3878-scan-review-reflex` | no | none | `machine` |
+| conflict-and-sent | issue-board, pr-board | `agent/review` | #3901 | worker | `merge-conflict` | `REVIEW_REQUIRED` | none | `DIRTY` | green | `spawn merge-conflict\|homelab\|pr-3901 goal/3878-scan-review-reflex` | no | none | `machine` |
+| in-progress-with-its-pull-request ⚖ | issue-board, pr-board | `agent/in-progress` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | no | none | `machine` |
+| both-pull-requests-moved | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | green | `spawn changes-requested\|homelab\|pr-3900 goal/3874-scan-switch-over` | no | #3900 | `machine` |
+| two-pull-requests-while-ridden ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | worker | #3900 | `machine` |
+| one-of-two-pull-requests-waits | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | green | `spawn changes-requested\|homelab\|pr-3901 goal/3878-scan-review-reflex` | no | #3900 | `operator` |
+| queued-with-a-pull-request ⚖ | issue-board, pr-board | `agent/queued` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | no | none | `operator` |
+| blocker-parked-in-review | issue-board, pr-board | `agent/review`, `agent/blocked` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | no | none | `operator` |
+| waits-for-a-codeowner ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | `APPROVED` | `BLOCKED` | green | none | no | none | `operator` |
+| one-approval-renewed ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | `DISMISSED`, `APPROVED` | `BLOCKED` | green | none | no | none | `operator` |
+| a-review-that-only-comments ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | `COMMENTED` | `BLOCKED` | green | none | no | none | `operator` |
+| parked-while-ridden ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | `agent/blocked` | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | worker | none | `operator` |
+| errored-while-ridden ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | `agent/error` | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | worker | none | `operator` |
+| waits-for-a-ruling-while-ridden ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | `agent/arbitrate` | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | worker | none | `operator` |
+| another-label ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | `merge-conflict` | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | no | none | `operator` |
+| changes-requested-with-no-line ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | green | none | no | none | `operator` |
+| re-review-line-of-another-pull-request | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | green | `report changes-requested-rereview-pending teststuffstash/homelab#3900` | no | none | `operator` |
+| re-review-not-armed ⚖ | issue-board, pr-board | `agent/review` | #3147 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | green | `report changes-requested-rereview-pending teststuffstash/homelab#3147` | no | none | `operator` |
+| re-review-and-red ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | `ci` `FAILURE` | `report changes-requested-rereview-pending teststuffstash/homelab#3901` | no | none | `operator` |
+| re-review-and-in-conflict ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `DIRTY` | green | `report changes-requested-rereview-pending teststuffstash/homelab#3901` | no | none | `operator` |
+| re-review-and-a-marker-line ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `CHANGES_REQUESTED` | `CHANGES_REQUESTED` | `BLOCKED` | `ci` `IN_PROGRESS` | `report changes-requested-rereview-pending teststuffstash/homelab#3901`; `report ci-red-blocked-on teststuffstash/homelab#3901 human` | no | none | `operator` |
+| red-with-no-line | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `ci` `FAILURE` | none | no | none | `operator` |
+| red-with-the-fleet ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `ci` `FAILURE` | `report ci-red-held teststuffstash/homelab#3901 master-red ci/test` | no | none | `operator` |
+| status-failed ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `iac-sentinel` `FAILURE` | none | no | none | `operator` |
+| status-errored ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `iac-sentinel` `ERROR` | none | no | none | `operator` |
+| status-expected ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `iac-sentinel` `EXPECTED` | none | no | none | `operator` |
+| check-cancelled-alone | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `ci` `CANCELLED` | none | no | none | `operator` |
+| check-waits-for-a-person ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | `ci` `WAITING` | none | no | none | `operator` |
+| no-check-at-all ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | none | none | no | none | `operator` |
+| in-conflict-with-no-line | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `DIRTY` | green | none | no | none | `operator` |
+| merge-state-not-computed ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `REVIEW_REQUIRED` | none | `UNKNOWN` | green | none | no | none | `operator` |
+| approved-and-blocked-with-nothing-running ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | `APPROVED` | `APPROVED` | `BLOCKED` | green | none | no | none | `operator` |
+| decision-empty ⚖ | issue-board, pr-board | `agent/review` | #3901 | worker | none | empty | none | `BLOCKED` | green | none | no | none | `operator` |
+| not-armed ⚖ | issue-board, pr-board | `agent/review` | #3147 | worker | none | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | no | none | `operator` |
+| seat-authored ⚖ | issue-board, pr-board | `agent/review` | #3901 | `RasmusSoot` | none | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | no | none | `operator` |
+| seat-authored-while-ridden ⚖ | issue-board, pr-board | `agent/review` | #3901 | `RasmusSoot` | none | `REVIEW_REQUIRED` | none | `BLOCKED` | green | none | worker | none | `operator` |
+
+#### Which checks must a pull request show?
+
+Legend: every row is the row `ordinary-review` of the table above with its cells changed; `checks` and `reviews` are read as there, and `` no `<name>` `` is `green` without that check. `required contexts` is what the rules read answers: `as recorded` names `ci`, `iac-sentinel`, `management-sentinel` and `opnsense-test-vm`; `none` is the recorded answer with an empty list of required checks; `the read fails` is a call that exits 1. `rules reads?` is how many times the run makes that read. `who?` is read as above. Every row exits 0.
+
+| description | world | required contexts | checks | reviews | rules reads? | who? |
+|---|---|---|---|---|---|---|
+| all-required-present | issue-board, pr-board | as recorded | green | none | 1 | `machine` |
+| ci-absent ⚖ | issue-board, pr-board | as recorded | no `ci` | none | 1 | `operator` |
+| iac-sentinel-absent ⚖ | issue-board, pr-board | as recorded | no `iac-sentinel` | none | 1 | `operator` |
+| management-sentinel-absent ⚖ | issue-board, pr-board | as recorded | no `management-sentinel` | none | 1 | `operator` |
+| opnsense-test-vm-absent ⚖ | issue-board, pr-board | as recorded | no `opnsense-test-vm` | none | 1 | `operator` |
+| nothing-required ⚖ | issue-board, pr-board | none | no `ci` | none | 1 | `machine` |
+| rules-unreadable ⚖ | issue-board, pr-board | the read fails | green | none | 1 | `operator` |
+| no-read-when-a-person-is-next | issue-board, pr-board | as recorded | green | `APPROVED` | 0 | `operator` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
