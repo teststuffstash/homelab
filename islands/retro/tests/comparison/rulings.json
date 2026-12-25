@@ -342,5 +342,45 @@
     "new": "2026-12-21-platform-r17-opus.md=<checkout>/docs/agents/retros/2026-12-21-platform-r17-opus.md",
     "ruling": "spec",
     "why": "The page says the command gives each report by its full path (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives a path relative to the checkout it stands in."
+  },
+  {
+    "requirement": "RETRO-CELL-RUN",
+    "case": "platform claude: task keys",
+    "old": "retro-r10",
+    "new": "retro-r1",
+    "ruling": "spec",
+    "why": "The page says the task key carries the cell's run id, so the frozen run id wins (specs/cell.md RETRO-CELL-RUN step 6, RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before it reads the frozen one (agents/retro-session.sh)."
+  },
+  {
+    "requirement": "RETRO-CELL-RUN",
+    "case": "platform goose: task keys",
+    "old": "retro-r10",
+    "new": "retro-r1",
+    "ruling": "spec",
+    "why": "The page says the task key carries the cell's run id, so the frozen run id wins (specs/cell.md RETRO-CELL-RUN step 6, RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before it reads the frozen one (agents/retro-session.sh)."
+  },
+  {
+    "requirement": "RETRO-CELL-RUN",
+    "case": "platform claude refused: task keys",
+    "old": "retro-r10, retro-r10",
+    "new": "retro-r1, retro-r1",
+    "ruling": "spec",
+    "why": "The page says the task key carries the cell's run id, so the frozen run id wins (specs/cell.md RETRO-CELL-RUN step 6, RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before it reads the frozen one (agents/retro-session.sh)."
+  },
+  {
+    "requirement": "RETRO-CELL-RUN",
+    "case": "oracle feedback-triage: task keys",
+    "old": "retro-feedback-triage-r4",
+    "new": "retro-feedback-triage-r9",
+    "ruling": "spec",
+    "why": "The page says the task key carries the cell's run id, so the frozen run id wins (specs/cell.md RETRO-CELL-RUN step 6, RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before it reads the frozen one (agents/retro-session.sh)."
+  },
+  {
+    "requirement": "RETRO-CELL-RUN",
+    "case": "platform cross-review: brief",
+    "old": "header kept, report 2 time(s)",
+    "new": "header left out, report 1 time(s)",
+    "ruling": "spec",
+    "why": "The page says the header of all three templates is left out (specs/cell.md RETRO-CELL-RUN step 4). The old launcher keeps CROSS-REVIEW.md's header, which names {{REPORT}}, so the report travels twice."
   }
 ]
