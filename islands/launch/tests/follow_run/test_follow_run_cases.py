@@ -79,6 +79,7 @@ def test_what_a_follow_does(row, tmp_path: Path) -> None:
                 wanted = {"OUTCOME": row["outcome?"], "CLASS": row["class?"], "AGAIN": row["again?"]}
                 assert answer == {k: v for k, v in wanted.items() if v != "—"}
         with allure.step("then the caller token is on no argv, record or stream"):
+            assert len(at.minted()) == sum(part == "mint" for part in expected)
             at.assert_no_token(first + out + err)
     if row.id == "a counted strike asks for another attempt":
         with allure.step("then the outcome's body is the class alone, and no other request reaches the gateway"):
@@ -162,3 +163,18 @@ def test_when_a_follow_ends(row, tmp_path: Path, monkeypatch, capfd) -> None:
         with allure.step(f"then the run waited {row['waited?']} s"):
             assert sum(waits) == int(row["waited?"])
         at.assert_no_token(out + err)
+
+
+def test_a_mint_that_fails_sends_the_gateway_nothing_and_still_rings(tmp_path: Path) -> None:
+    """The page lists a mint that fails as having a case and no row."""
+    pod = "agent-homelab-issue-42-r1"
+    with bench(tmp_path, "stack-platform · gw-outcome-clean", pod, [stream([stats('{"exit_status":"clean"}')])],
+               [pod_answer("Succeeded")], mint_fails=True) as at:
+        env = {**at.env(os.environ["PATH"]), "AGENT_GATEWAY_CALLER_SA": "platform-agents/agentstack-loop"}
+        argv = ["--task", "issue-42", "--recipe", ".agents/fix.yaml"]
+        done = subprocess.run([sys.executable, "-m", "launch.follow_run", *at.args(pod, argv)], env=env,
+                              cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
+                              check=False)
+        assert at.calls() == ["wait", "push", "logs", "pod", "mint", "phase", "mint", "ring"], done.stderr
+        assert at.answer() == {"CLASS": "none", "OUTCOME": "ended"}
+        at.assert_no_token(done.stdout + done.stderr)

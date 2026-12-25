@@ -43,7 +43,7 @@
       }
     },
     "ride": {
-      "description": "launch_island_ride <launcher argv…>: takes the calling shell's place with `python3 -m launch.launch_run --checkout <checkout> -- <launcher argv…>`, in the caller's exported environment; does not return",
+      "description": "launch_island_ride <launcher argv…>: takes the calling shell's place with `python3 -m launch.launch_run --checkout <checkout> -- <launcher argv…>`, in the caller's exported environment, but for KUBECONFIG and PATH (launcher-switch.md); does not return",
       "type": "object",
       "properties": {
         "arguments": {"const": ["<launcher argv…>"]},

@@ -9,7 +9,7 @@ import test_follow_run_cases as mod
 
 @pytest.mark.parametrize(
     ("test", "rows", "count"),
-    [(mod.test_what_a_follow_does, mod.DOES, 7), (mod.test_when_a_follow_ends, mod.ENDS, 12)],
+    [(mod.test_what_a_follow_does, mod.DOES, 8), (mod.test_when_a_follow_ends, mod.ENDS, 12)],
 )
 def test_every_row_has_a_case_and_every_case_a_row(test, rows, count) -> None:
     assert len(rows) == count == len({r.id for r in rows})

@@ -100,6 +100,10 @@
           "type": "string",
           "description": "set = the ride is an entry canary (outcome.md)"
         },
+        "AGENT_GATEWAY_CALLER_SA": {
+          "type": "string",
+          "description": "<namespace>/<serviceaccount>: each request's caller token is minted for it, and the token file is not read"
+        },
         "AGENT_GATEWAY_CALLER_TOKEN_FILE": {
           "type": "string",
           "description": "the file the caller token is read from (admission.md)"
