@@ -9,7 +9,7 @@ import sys
 
 from ride_support import ISLAND, PAGE
 from test_ride_report_cases import ROWS as REPORT_ROWS
-from test_ride_select_cases import IMPL, RUN
+from test_ride_select_cases import CLUSTER, IMPL, RUN
 from test_ride_shadow_cases import ROWS as SHADOW_ROWS
 
 from conftest import rule_pages
@@ -21,7 +21,7 @@ REQUIREMENTS = ("LAUNCH-SWITCH-RIDE-SELECT", "LAUNCH-SWITCH-RIDE-SHADOW", "LAUNC
 
 
 def test_every_page_row_has_a_case() -> None:
-    assert (len(IMPL), len(RUN), len(SHADOW_ROWS), len(REPORT_ROWS)) == (17, 2, 46, 9)
+    assert (len(IMPL), len(RUN), len(CLUSTER), len(SHADOW_ROWS), len(REPORT_ROWS)) == (17, 2, 4, 46, 9)
 
 
 def test_the_three_requirements_are_on_the_page_and_in_the_schema() -> None:

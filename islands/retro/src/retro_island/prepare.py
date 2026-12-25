@@ -4,6 +4,7 @@
 `window.py`, returns the bundle the store already holds for it, or freezes a new one under
 `<series>/runs/<until digits>/bundle.json`. `min_tasks` is the floor on the window's ledger tasks, applied before the
 write to a new ledger-guarded bundle only: a window below it raises `QuietWindow`, one with no task at all `EmptyLedger`.
+A new bundle, `no_ledger` or not, is cut to `BUDGET` bytes; one still over it raises `OverBudget` and is not written.
 It reads the store and the callables it is given and nothing else: no bucket, no `git`, no file of the repo.
 """
 
@@ -33,6 +34,10 @@ class QuietWindow(ValueError):
 
 class EmptyLedger(ValueError):
     """The window holds no ledger task under a floor: a ledger source that is dead, never a quiet week."""
+
+
+class OverBudget(ValueError):
+    """The bundle is over the byte budget with its three lists empty: nothing is left to cut."""
 
 
 def _floor(tasks: int, min_tasks: int, win: dict) -> None:
@@ -101,12 +106,13 @@ def prepare(series, now, store, *, sample, ledger, reports, revision, no_ledger=
         "storage_key": storage_key,
     })
     bundle.pop("bundle_id", None)
-    if not no_ledger:
-        while _size(bundle) > BUDGET and bundle["previous_findings"]:
-            bundle["previous_findings"].pop(0)
-        while _size(bundle) > BUDGET and (bundle["tasks"] or bundle["ledger"]["rows"]):
-            longer = bundle["tasks"] if len(bundle["tasks"]) >= len(bundle["ledger"]["rows"]) else bundle["ledger"]["rows"]
-            longer.pop()
+    while _size(bundle) > BUDGET and bundle["previous_findings"]:
+        bundle["previous_findings"].pop(0)
+    while _size(bundle) > BUDGET and (bundle["tasks"] or bundle["ledger"]["rows"]):
+        longer = bundle["tasks"] if len(bundle["tasks"]) >= len(bundle["ledger"]["rows"]) else bundle["ledger"]["rows"]
+        longer.pop()
+    if _size(bundle) > BUDGET:
+        raise OverBudget(f"the bundle is {_size(bundle)} bytes with nothing left to cut, over the budget of {BUDGET}")
     bundle["selected_task_count"] = len(bundle["tasks"])
     bundle["bundle_id"] = hashlib.sha256(json.dumps(bundle, sort_keys=True).encode()).hexdigest()
     store.put(f"{storage_key}/bundle.json", bundle)

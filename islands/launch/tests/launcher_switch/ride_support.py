@@ -58,10 +58,12 @@ printf 'rc\0%s\0reached\0yes\0same\0%s\0' "$rc" "$same" >> "$RESULT"
 PYTHON_STUB = r'''#!/bin/sh
 if [ "$1" = -m ] && [ "$2" = launch.launch_run ]; then
   printf '%s\n' "$@" > "$STUB_DIR/launch.args"
+  printf '%s\n' "${KUBECONFIG-unset}" "$PATH" > "$STUB_DIR/launch.cluster"
   exit "${STUB_EXIT:-0}"
 fi
 if [ "$1" = -m ] && [ "$2" = launch.plan_run ]; then
   printf '%s\n' "$@" > "$STUB_DIR/plan.args"
+  printf '%s\n' "${KUBECONFIG-unset}" "$PATH" > "$STUB_DIR/plan.cluster"
   prev=""
   for a in "$@"; do
     case "$prev" in
@@ -82,6 +84,8 @@ import json, os, sys
 args = sys.argv[1:]
 with open(os.path.join(os.environ["STUB_DIR"], "kubectl.log"), "a") as log:
     log.write(json.dumps(args) + "\n")
+with open(os.path.join(os.environ["STUB_DIR"], "kubectl.cluster"), "a") as log:
+    log.write(os.environ.get("KUBECONFIG", "unset") + "\n" + os.environ["PATH"] + "\n")
 namespace = args[args.index("-n") + 1] if "-n" in args else "default"
 rest = args[2:] if args[:1] == ["-n"] else args
 if rest != ["create", "--dry-run=client", "-o", "json", "-f", "-"] or os.environ.get("STUB_KUBECTL_EXIT") == "1":
@@ -119,6 +123,10 @@ class Run:
     admission: dict[str, str] | None = None
     admission_mode: str = ""
     left: list[str] = field(default_factory=list)
+    # [KUBECONFIG, PATH] as each was started with them; [] = it was not started
+    launch_cluster: list[str] = field(default_factory=list)
+    plan_cluster: list[str] = field(default_factory=list)
+    kubectl_cluster: list[str] = field(default_factory=list)
 
 
 class Case:
@@ -130,6 +138,8 @@ class Case:
         self.preset: dict[str, str] = {}
         self.plan_records: bytes | None = None
         self.exit = 0
+        self.path: str | None = None  # the caller's whole PATH; None = the stand-ins before this process's own
+        self.kubectl_on_path = True
 
     def root(self) -> Path:
         """A copy of the island's bin/ under a throwaway root, its default line set to the row's."""
@@ -148,7 +158,9 @@ class Case:
 
     def run(self, fn: str, args: list[str], push: Server | None = None) -> Run:
         stubs, scratch = self.tmp / "stubs", self.tmp / "scratch"
-        kubectl_stub(stubs)
+        if self.kubectl_on_path:
+            kubectl_stub(stubs)
+        stubs.mkdir(exist_ok=True)
         scratch.mkdir(exist_ok=True)
         (stubs / "python3").write_text(PYTHON_STUB)
         (stubs / "python3").chmod(0o755)
@@ -159,7 +171,7 @@ class Case:
         result.write_bytes(b"")
         driver.write_text(DRIVER)
         root = self.root()
-        env = {**self.env, "PATH": f"{stubs}:{self.env.get('PATH', '')}", "REAL_PYTHON": sys.executable,
+        env = {**self.env, "PATH": self.path or f"{stubs}:{self.env.get('PATH', '')}", "REAL_PYTHON": sys.executable,
                "ROOT": str(root), "STUB_DIR": str(stubs), "STUB_EXIT": str(self.exit), "TMPDIR": str(scratch),
                "PRESET": str(preset), "RESULT": str(result), "AGENT_PUSHGATEWAY_URL": push.url if push else ""}
         proc = subprocess.run([BASH, str(driver), fn, *args], env=env, capture_output=True, text=True,
@@ -183,8 +195,22 @@ class Case:
             held = read("admission").split("\0")[:-1]
             run.admission = dict(zip(held[0::2], held[1::2], strict=True))
             run.admission_mode = read("admission.mode").strip()
+        run.launch_cluster = read("launch.cluster").splitlines()
+        run.plan_cluster = read("plan.cluster").splitlines()
+        run.kubectl_cluster = read("kubectl.cluster").splitlines()
         run.left = sorted(p.name for p in scratch.iterdir())
         return run
+
+
+def tools(directory: Path) -> Path:
+    """A directory with what the glue, the driver and the stand-ins call, and no `kubectl`: for a case that
+    states the caller's whole PATH."""
+    directory.mkdir()
+    for name in ("awk", "cat", "cp", "date", "dirname", "env", "grep", "mktemp", "rm", "sort", "stat", "timeout"):
+        found = shutil.which(name)
+        assert found, name
+        (directory / name).symlink_to(found)
+    return directory
 
 
 def group(run: Run, member: str) -> dict[str, tuple[str, str]] | None:

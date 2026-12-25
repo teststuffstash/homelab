@@ -1,16 +1,17 @@
-"""LAUNCH-SWITCH-RIDE-SELECT: the rows of "Whose launcher does a ride get?" and "What does the launch run get?" —
-one case per row."""
+"""LAUNCH-SWITCH-RIDE-SELECT: the rows of "Whose launcher does a ride get?" and "What does the launch run get?" and
+"Which cluster does the launch run talk to?" — one case per row."""
 
 from __future__ import annotations
 
 import allure
 import pytest
-from ride_support import ARGV, Case, rows
+from ride_support import ARGV, Case, rows, tools
 
 from conftest import rule
 
 IMPL = {r.id: r for r in rows("Whose launcher does a ride get?")}
 RUN = {r.id: r for r in rows("What does the launch run get?")}
+CLUSTER = {r.id: r for r in rows("Which cluster does the launch run talk to?")}
 
 
 def _no_recipe(argv: list[str]) -> list[str]:
@@ -83,3 +84,27 @@ def test_what_the_launch_run_gets(case_id: str, tmp_path) -> None:
     with allure.step(f"then the shell ends with {row['rc?']} and writes `after`: {row['after?']}"):
         assert run.rc == int(row["rc?"])
         assert ("after" in run.stdout) == (row["after?"] == "yes")
+
+
+@pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-SWITCH-RIDE-SELECT"), id=i) for i in CLUSTER])
+def test_which_cluster(case_id: str, tmp_path) -> None:
+    row = CLUSTER[case_id]
+    case = Case(tmp_path)
+    # the row's `/usr/bin:/bin` is the stand-ins' directory and one of tools, its `/c` the throwaway checkout
+    stubs, bin_dir, checkout = tmp_path / "stubs", tools(tmp_path / "tools"), tmp_path / "root"
+    case.path = f"{stubs}:{bin_dir}"
+    case.kubectl_on_path = {"yes": True, "no": False}[row["kubectl"]]
+    if {"yes": True, "no": False}[row["file"]]:
+        (checkout / "tofu").mkdir(parents=True)
+        (checkout / "tofu" / "kubeconfig").write_text("")
+    case.env.pop("KUBECONFIG", None)
+    if row["KUBECONFIG"] != "unset":
+        case.env["KUBECONFIG"] = row["KUBECONFIG"]
+
+    def here(cell: str) -> str:
+        return cell.replace("/usr/bin:/bin", case.path).replace("/c/", f"{checkout}/")
+
+    with allure.step("when launch_island_ride"):
+        run = case.run("launch_island_ride", ARGV)
+    with allure.step(f"then the launch run has KUBECONFIG {row['KUBECONFIG?']} and PATH {row['PATH?']}"):
+        assert run.launch_cluster == [here(row["KUBECONFIG?"]), here(row["PATH?"])], run.stderr
