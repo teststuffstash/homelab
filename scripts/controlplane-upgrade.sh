@@ -95,7 +95,7 @@ assert_etcd_status() {
   [ "$rows" -eq "$expected" ] || die "etcd status returned $rows of $expected members"
   # With an empty ERRORS column the current table has 14 whitespace fields. Any member error is
   # appended after STORAGE; fail closed rather than beginning a CP window with an etcd alarm.
-  printf '%s\n' "$status" | awk 'NR>1 && NF>14 {exit 1}' \
+  printf '%s\n' "$status" | awk 'NR>1 && NF>14 {bad=1} END {exit bad}' \
     || die "etcd reports a member error"
 }
 

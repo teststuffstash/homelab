@@ -14,9 +14,9 @@ else
   echo "→ prelude no-labels arm verified: no **Labels:** line present"
 fi
 
-# Assert blank line between ## <title> and body: anchor on the first ## heading and exit
-# immediately, so ## Comments cannot rescue a collapsed gap (fail-closed per round 2 review).
-if printf '%s' "$PF_ISSUE_MD" | awk '/^## /{getline line; ok=(length(line)==0); exit !ok} END{exit !ok}'; then
+# Assert blank line between ## <title> and body: anchor on the first ## heading alone,
+# so ## Comments cannot rescue a collapsed gap (fail-closed per round 2 review).
+if awk '!f && /^## /{f=1; getline line; ok=(length(line)==0)} END{exit !ok}' <<< "$PF_ISSUE_MD"; then
   echo "→ prelude blank-line verified: blank line present between title and body"
 else
   echo "→ prelude blank-line MISSING: no blank line between title and body"
