@@ -41,6 +41,9 @@ LEDGER_ROWS = {k: json.loads(v) for k, v in {
     'later': '{"ts": "2026-09-22T10:00:00Z", "key": "homelab#2011", "terminal_label": "agent/done", "total_cost_usd": 0, "rounds": [{"model": "sonnet", "exit_status": "clean", "ci": true}]}',
     'full': '{"ts": "2026-09-25T14:00:00Z", "key": "homelab#2012", "stack": "platform", "project": "homelab", "issue": 2012, "terminal_label": "agent/done", "issue_state": "closed", "snapshot": false, "budget_tier": "medium", "budget_cap_usd": 5, "total_cost_usd": 0, "wall_time_s": 60, "pr_url": "https://github.com/o/r/pull/1", "reviewer_rounds": 0, "rounds": [{"model": "sonnet", "exit_status": "clean", "ci": true}]}',
     'unpriced': '{"ts": "2026-09-22T11:00:00Z", "key": "homelab#2013", "terminal_label": "agent/done", "rounds": [{"model": "sonnet", "exit_status": "clean", "ci": true}]}',
+    'counted': '{"ts": "2026-09-25T15:00:00Z", "key": "homelab#2014", "terminal_label": "agent/done", "rounds": 3}',
+    'nullrounds': '{"ts": "2026-09-25T16:00:00Z", "key": "homelab#2015", "terminal_label": "agent/done", "rounds": null}',
+    'noroundsfield': '{"ts": "2026-09-25T17:00:00Z", "key": "homelab#2016", "terminal_label": "agent/done"}',
 }.items()}
 # `n1` … `n26`: one finished task per minute, as the section's list spells them out
 LEDGER_ROWS |= {f"n{i}": {"ts": f"2026-09-26T00:{i:02d}:00Z", "key": f"homelab#{3000 + i}", "terminal_label": "agent/done",
@@ -66,6 +69,9 @@ ROWS = [
     pytest.param('—', 'later, free', '2', '2', '0', '{"agent/done": 2}', '2', '{"clean": 2}', '{}', '{"sonnet": {"tasks": 2, "non_clean": 0}}', 'homelab#2010, homelab#2011', '[["sonnet", "clean", null, true]]', id='⚖ a tie puts the earlier row first, a missing cost being 0'),
     pytest.param('—', 'unpriced, later', '2', '2', '0', '{"agent/done": 2}', '2', '{"clean": 2}', '{}', '{"sonnet": {"tasks": 2, "non_clean": 0}}', 'homelab#2011, homelab#2013', '[["sonnet", "clean", null, true]]', id='⚖ a missing cost does not sort above a cost of 0'),
     pytest.param('—', 'n26, n25, n24, n23, n22, n21, n20, n19, n18, n17, n16, n15, n14, n13, n12, n11, n10, n9, n8, n7, n6, n5, n4, n3, n2, n1', '26', '26', '0', '{"agent/done": 26}', '26', '{"clean": 26}', '{}', '{"m": {"tasks": 26, "non_clean": 0}}', 'homelab#3001, homelab#3002, homelab#3003, homelab#3004, homelab#3005, homelab#3006, homelab#3007, homelab#3008, homelab#3009, homelab#3010, homelab#3011, homelab#3012, homelab#3013, homelab#3014, homelab#3015, homelab#3016, homelab#3017, homelab#3018, homelab#3019, homelab#3020, homelab#3021, homelab#3022, homelab#3023, homelab#3024, homelab#3025', '[["m", "clean", null, null]]', id='no more than 25 tasks are sampled, and all are counted'),
+    pytest.param('—', 'counted', '1', '1', '0', '{"agent/done": 1}', '0', '{}', '{}', '{}', 'homelab#2014', '[]', id='⚖ a row whose rounds are a number counts in no round counter'),
+    pytest.param('—', 'nullrounds', '1', '1', '0', '{"agent/done": 1}', '0', '{}', '{}', '{}', 'homelab#2015', '[]', id='⚖ a row whose rounds are null counts in no round counter'),
+    pytest.param('—', 'noroundsfield', '1', '1', '0', '{"agent/done": 1}', '0', '{}', '{}', '{}', 'homelab#2016', '[]', id='⚖ a row that holds no rounds counts in no round counter'),
 ]
 
 
