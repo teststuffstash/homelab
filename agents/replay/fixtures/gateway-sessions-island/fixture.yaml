@@ -3,14 +3,14 @@
 # LAUNCH-SWITCH-RIDE-SELECT and LAUNCH-SWITCH-RIDE-SHADOW). What the glue itself does with either is
 # islands/launch/tests/launcher_switch's.
 #
-#   · the default: the old launcher admits; the comparison gets `pod` and the manifest BEFORE the create;
+#   · LAUNCH_ISLAND_RIDE_FALLBACK=1: the old launcher admits; the comparison gets `pod` and the manifest BEFORE the create;
 #   · an end with a session and no create: the session is released FIRST, then the comparison gets the
 #     exit code — also through the context-prefetch trap, whose own commands run in between;
 #   · an end by a real signal or by a failed command, through either trap: released, not compared;
 #   · the manifest file is removed on every way out;
 #   · the `dispatch-gates` phase closes after the comparison, so `pod-spinup` starts at the create;
 #   · a failed comparison, or a refused create, changes nothing of what the launcher does;
-#   · LAUNCH_ISLAND_RIDE_FALLBACK=0: the island's launcher has the ride, and the gateway is not asked;
+#   · the shipped default: the island's launcher has the ride, and the gateway is not asked;
 #   · no islands/launch/bin/launcher.sh beside agents/: the old launcher alone, silently.
 #
 # Seams: `curl` is the gateway; `kubectl` records the create and the first line of its manifest. The

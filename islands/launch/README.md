@@ -92,12 +92,13 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 
 **Today:** `bin/member.sh` and the admission under `src/launch/` answer every bound launch, from the
 launcher pod's fresh `master` checkout — a **revert PR** (`LAUNCH_ISLAND_FALLBACK_DEFAULT=1`), in
-force from each pod's next start. `bin/launcher.sh`, the plan run and the comparison run beside every
-gateway ride the island's launcher could make, a recipe's or a command's, and change nothing of it: `LAUNCH_ISLAND_RIDE_SHADOW=0` in the launcher's
-environment stops them, a **revert PR** of the hook in `agents/agent-session.sh` removes them. Everything
+force from each pod's next start. `bin/launcher.sh` gives every
+gateway ride the island's launcher can make, a recipe's or a command's, to the launch run: a **revert PR**
+(`LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`), in force from each launcher's next start, gives them back to the
+old launcher, with the plan run and the comparison beside it. A ride under way keeps the launcher it has. Everything
 else here is read by nothing live.
 
-**The launcher:** [`bin/launcher.sh`](bin/launcher.sh) (whose launcher a ride gets, the comparison of the two pods, the report — [specs/launcher-switch.md](specs/launcher-switch.md)). `agents/agent-session.sh` sources it: every ride it could take is compared, and the old launcher still makes the pod.
+**The launcher:** [`bin/launcher.sh`](bin/launcher.sh) (whose launcher a ride gets, the comparison of the two pods, the report — [specs/launcher-switch.md](specs/launcher-switch.md)). `agents/agent-session.sh` sources it and hands it every ride it can take; the old launcher makes the others, and is the fallback, one line away (#5021).
 
 **The card:** [`bin/card.sh`](bin/card.sh) (whose environment card a ride gets, the shadow comparison, the report — [specs/card-switch.md](specs/card-switch.md)) and the card run `python3 -m launch.card_run` ([specs/card-run.md](specs/card-run.md)) exist. Nothing live sources them: the old launcher's `render_env_card` card stands until the seat's hook in `agents/agent-session.sh` and the flip of `LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT` ([#5117](https://github.com/teststuffstash/homelab/issues/5117)).
 The old launcher runs from the coordinator pod's fresh `master` checkout (`gateway-admit.sh` is

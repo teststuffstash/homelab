@@ -25,7 +25,7 @@ schema: launcher-switch.schema.json
 
 ### LAUNCH-SWITCH-RIDE-SELECT
 
-`launch_island_ride_impl` prints whose launcher the ride gets. `LAUNCH_ISLAND_RIDE_FALLBACK` set to `0` selects the island's; unset or empty takes the default, the line `LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1` of `islands/launch/bin/launcher.sh`, which selects the old one. ⚖ Any other value selects the old one, as the admission's flag reads it ([LAUNCH-SWITCH-SELECT](switch-over.md#launch-switch-select)). Not taken: one flag for all members — they flip on different days.
+`launch_island_ride_impl` prints whose launcher the ride gets. `LAUNCH_ISLAND_RIDE_FALLBACK` set to `0` selects the island's; unset or empty takes the default, the line `LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=0` of `islands/launch/bin/launcher.sh`, which selects the island's. ⚖ Any other value selects the old one, as the admission's flag reads it ([LAUNCH-SWITCH-SELECT](switch-over.md#launch-switch-select)). Not taken: one flag for all members — they flip on different days.
 
 ⚖ **Only a launch the island's launcher can make is ever selected**: `AGENT_GATEWAY` is `sessions`, `AGENT_GATEWAY_FALLBACK_EXIT` is not set to a text, and the argv has `--recipe` or makes a [command ride](glossary.md#command-ride) that the dispatch run takes. It takes one whose `--run` text is not empty or blank, whose `--task`, when passed, is `canary-…`, `retro-…` or `capture-codex-…` or starts with `adhoc`, and for which neither `RETRO_GH_SECRET` nor `RETRO_PG_SECRET` is set to a text; an entry canary (`AGENT_GATEWAY_CANARY`) is selected like any other, and so is a launch whose caller token is minted (`AGENT_GATEWAY_CALLER_SA`). Every other launch gets the old one, whatever the flag says. A wrapper that sets a fallback exit waits for a code the launch run never gives; and any other `--run` is one the dispatch run refuses ([LAUNCH-DISPATCH-RUN](dispatch-run.md#launch-dispatch-run)) and the old launcher makes. Not taken: selecting what the dispatch run refuses, which stops the platform's retro on the day of the flip; and keeping the command rides out until a live pair of one was compared — the shadow compares what can be selected, so it would never make that pair. Whoever flips waits for it (#5021). What a claim declares is not looked at here: a repo whose claim has an image volume is selected, and its ride is asked of its registry as [LAUNCH-CARD-FACTS](context.md#launch-card-facts) says (the list at the end of the next section). The caller asks only for a ride whose stack is in the `/sessions` set, a check it has made before.
 
@@ -43,7 +43,8 @@ Legend: every row has `AGENT_GATEWAY=sessions` and the argv `homelab --task issu
 
 | description | world | default line | flag | other flags | ride | impl? |
 |---|---|---|---|---|---|---|
-| shipped-default-old | launcher-vars | 1 | unset | unset | — | old |
+| reverted-default-old | launcher-vars | 1 | unset | unset | — | old |
+| shipped-default-new | launcher-vars | 0 | unset | unset | — | new |
 | empty-is-default | launcher-vars | 0 | empty | unset | — | new |
 | zero-new | launcher-vars | 1 | `0` | unset | — | new |
 | one-old | launcher-vars | 0 | `1` | unset | — | old |

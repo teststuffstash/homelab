@@ -43,8 +43,10 @@ def test_the_facts_and_the_ruled_names_are_the_schema_s() -> None:
     assert [x.split(" ")[0] for x in ruled["env"]][:3] == list(OLD_VARIABLES)
 
 
-def test_the_shipped_default_is_the_old_launcher() -> None:
-    assert re.findall(r"(?m)^LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=(.*)$", GLUE.read_text(encoding="utf-8")) == ["1"]
+def test_the_default_is_one_line_that_can_be_reverted() -> None:
+    """`0` is what ships; `1` is the one-line revert, and it must not turn `ci` red."""
+    text = GLUE.read_text(encoding="utf-8")
+    assert re.findall(r"(?m)^LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=(.*)$", text) in (["0"], ["1"])
 
 
 def test_the_glue_never_ends_or_re_options_its_caller() -> None:
