@@ -701,7 +701,7 @@ fi
 # >>>REPLAY:coordinator-rail-label>>>
 # A coordinator served from the Go rail draws the OPENCODE windows, not the Anthropic
 # subscription — so it must NOT carry the FU-088 semaphore's label (that selector counts
-# Anthropic slots, agents/subscription-latch.sh) and MUST carry the rail label the Go
+# Anthropic slots) and MUST carry the rail label the Go
 # semaphore counts (OPENCODE_MAX_RUNNING, openrouter-proxy.py GO_SESSION_SELECTOR). Same
 # inversion the reviewer's pod template shipped until 2026-09-17 (reviewer-rail-label): the
 # failover fires precisely BECAUSE the Anthropic window is latched, so a mislabelled ride

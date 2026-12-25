@@ -58,12 +58,12 @@ ISSUE_LIST_LIMIT="${ISSUE_LIST_LIMIT:-200}"
 # responder-argo.yaml and fix-debounce-argo.yaml have all used `--pick-rail` since #439, so on
 # 2026-09-18 — Anthropic 7d at 0.95, Go 7d at 0.03 — every other role failed over to the Go rail
 # while the coordinator alone deferred, and a coordinator that never spawns stops dispatch for the
-# WHOLE loop (PR#1755 sat CHANGES_REQUESTED with CI green and no fix round). Same ladder, and the
-# Go model id keeps its ONE home in agents/subscription-latch.sh — no model literal enters here.
+# WHOLE loop (PR#1755 sat CHANGES_REQUESTED with CI green and no fix round). Same call today, but
+# agents/subscription-latch.sh only answers clear: capacity is the gateway's admission (#5485).
 # In THIS block, not beside the dispatch sites, for the reason stated above: run.sh prepends it to
 # every composition, so the extracted clauses get the helpers without a per-fixture copy.
 #
-# coordinator_rail: echoes "anthropic" or an `opencode-go/<model>` id; exit 1 = BOTH rails latched.
+# coordinator_rail: prints `anthropic` and exits 0.
 coordinator_rail() {
   SUBSCRIPTION_TIER=dispatch bash "${HERE}/subscription-latch.sh" --pick-rail
 }
