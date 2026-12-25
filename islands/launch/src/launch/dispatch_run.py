@@ -9,6 +9,9 @@ The answer is the `--out` file: records `NAME NUL VALUE NUL`, `OUTCOME` last, pu
 nothing. A run that is told to stop (SIGTERM, SIGINT) or ends on a fault gives back what it took, writes its lines to
 stderr and leaves no file. A token is on no argv and in no line or record written here.
 
+The plan run (`plan_run.py`) is this run with its writes and its admission replaced: the order of the steps is here
+only, and what a step writes is a method of `DispatchRun` (`make_bundle`, `send`) or a flag of it (`keeps_comment`).
+
 Standard library only; it parses at Python 3.11's grammar (the launcher pods' `python3`).
 """
 
@@ -22,7 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -173,6 +176,9 @@ class Given:
 
 
 class DispatchRun:
+    done = "created"  # the `OUTCOME` of a run that no step ended
+    keeps_comment = True  # whether the goal's refusal comment is kept
+
     def __init__(self, checkout: str, argv: list[str], env: Mapping[str, str], stop: Stop) -> None:
         self.checkout, self.argv, self.env, self.stop = checkout, argv, env, stop
         self.start = time.time()
@@ -222,7 +228,7 @@ class DispatchRun:
 
     def preflight(self) -> PreflightAnswer:
         answer = run_preflight(self.argv, _checkout(self.checkout, "issue_body.py"), self.env,
-                               self.gh.get, self.gh.get_linked)
+                               self.gh.get, self.gh.get_linked, keeps_comment=self.keeps_comment)
         if answer.outcome not in ("continues", "own ride"):
             raise End(answer.outcome, answer.rc, *answer.lines)
         self.lines += answer.lines
@@ -337,6 +343,32 @@ class DispatchRun:
             raise CallerTokenError("no caller token")
         return token.strip()
 
+    # ── the writes of steps 8 and 9 ───────────────────────────────────────────────────────────────
+
+    def make_bundle(self, namespace: str, pod: str, bundle: Bundle) -> Created:
+        return self.bundles.create(namespace, pod, bundle)
+
+    def send(self, g: Given, asked: Asked, manifest: str) -> list[tuple[str, str]]:
+        """Step 9: the phase, the create gate and the bundle's owner; answers what the follow run is given."""
+        gw = asked.admission.outputs
+        namespace, _serviceaccount, pod = asked.admitted.bind.split("/")
+        phases = RunPhase(now=time.time, send=post_push, say=self.lines.append, repo=g.launch.repo, task=g.task,
+                          round=g.launch.params.round, pushgateway=self.env.get("AGENT_PUSHGATEWAY_URL"),
+                          start=self.start)
+        phases.close("dispatch-gates")
+        gate = PodGate(self._create_call).create(namespace, pod, g.task, manifest)
+        self.lines += gate.lines
+        if gate.rc != 0:
+            self.gate_bundle = gate.bundle
+            raise End("refused", gate.rc)
+        if self.bundle is not None:
+            self.lines += self.bundles.settle(namespace, pod, self.bundle, "created")
+        return [
+            ("BIND", asked.admitted.bind), ("SESSION", gw["GW_SESSION_ID"]), ("GATEWAY", self.base_url),
+            ("HARNESS", gw["GW_HARNESS"]), ("RAIL", gw["GW_RAIL"]), ("CREATED", str(int(self.pod_sent or 0))),
+            ("GATES", str(phases.closed[0][1])),
+        ]
+
     # ── steps 7 to 9 ──────────────────────────────────────────────────────────────────────────────
 
     def _create_call(self, argv: Sequence[str], stdin: str | None) -> Kubectl:
@@ -369,7 +401,7 @@ class DispatchRun:
         self.lines += place.lines
         if bundle is not None:
             with self.stop.held():  # a ConfigMap that is made is noted before a stop is obeyed
-                self.bundle = self.bundles.create(namespace, pod, bundle)
+                self.bundle = self.make_bundle(namespace, pod, bundle)
             self.lines += self.bundle.lines
 
         egress = (fixer or {}).get("egress")
@@ -404,24 +436,10 @@ class DispatchRun:
         if manifest.rc != 0:
             raise End("refused", manifest.rc)
 
-        phases = RunPhase(now=time.time, send=post_push, say=self.lines.append, repo=repo, task=g.task,
-                          round=p.round, pushgateway=self.env.get("AGENT_PUSHGATEWAY_URL"), start=self.start)
-        phases.close("dispatch-gates")
-        gate = PodGate(self._create_call).create(namespace, pod, g.task, manifest.text)
-        self.lines += gate.lines
-        if gate.rc != 0:
-            self.gate_bundle = gate.bundle
-            raise End("refused", gate.rc)
-        if self.bundle is not None:
-            self.lines += self.bundles.settle(namespace, pod, self.bundle, "created")
-        return [
-            ("BIND", asked.admitted.bind), ("SESSION", gw["GW_SESSION_ID"]), ("GATEWAY", self.base_url),
-            ("HARNESS", gw["GW_HARNESS"]), ("RAIL", gw["GW_RAIL"]), ("CREATED", str(int(self.pod_sent or 0))),
-            ("GATES", str(phases.closed[0][1])),
-        ]
+        return self.send(g, asked, manifest.text)
 
     def run(self) -> list[tuple[str, str]]:
-        """The steps in the page's order; answers the records of a created pod, and raises `End` otherwise."""
+        """The steps in the page's order; answers the records of the last step, and raises `End` otherwise."""
         g = self.given()
         preflight = self.preflight()
         if preflight.outcome == "own ride":  # the gateway says whether the ride is held
@@ -467,15 +485,14 @@ def records(pairs: Sequence[tuple[str, str]]) -> bytes:
                     for name, value in pairs)
 
 
-def dispatch(checkout: str, argv: list[str], env: Mapping[str, str], stop: Stop) -> bytes | None:
+def answer_of(run: DispatchRun, stop: Stop) -> bytes | None:
     """The answer file's bytes, or `None` for a run that was told to stop. A fault is raised, after the give-back."""
-    run = DispatchRun(checkout, argv, env, stop)
     answer: list[tuple[str, str]] | None = None
-    created = False
+    done = False
     try:
         try:
             made = run.run()
-            answer, created = [*made, ("OUTCOME", "created")], True
+            answer, done = [*made, ("OUTCOME", run.done)], True
         except End as end:
             run.lines += end.lines
             answer = [("EXIT", str(end.rc)), ("OUTCOME", end.outcome)]
@@ -484,7 +501,7 @@ def dispatch(checkout: str, argv: list[str], env: Mapping[str, str], stop: Stop)
     finally:
         stop.quiet()
         try:
-            if not created or stop.told:
+            if not done or stop.told:
                 run.give_back()
         finally:
             if answer is None or stop.told:  # a stop or a fault: the lines go to stderr, and there is no file
@@ -494,22 +511,27 @@ def dispatch(checkout: str, argv: list[str], env: Mapping[str, str], stop: Stop)
     return records([*(("LINE", line) for line in run.lines), *answer])
 
 
+def command(out: str, make: Callable[[Stop], DispatchRun]) -> int:
+    """One run as a process: its stop signals, and its answer put in place in `out`."""
+    stop = Stop()
+    for name in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(name, stop.signal)
+    try:
+        answer = answer_of(make(stop), stop)
+    except Stopped:
+        return 0
+    if answer is not None:
+        put_in_place(out, answer)
+    return 0
+
+
 def main(args: list[str]) -> int:
     given = split_args(args, OPTIONS)
     if given is None:
         sys.stderr.write("usage: dispatch_run --out F --checkout D -- ARGV\n")
         return 2
     opts, argv = given
-    stop = Stop()
-    for name in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(name, stop.signal)
-    try:
-        answer = dispatch(opts["--checkout"], argv, os.environ, stop)
-    except Stopped:
-        return 0
-    if answer is not None:
-        put_in_place(opts["--out"], answer)
-    return 0
+    return command(opts["--out"], lambda stop: DispatchRun(opts["--checkout"], argv, os.environ, stop))
 
 
 if __name__ == "__main__":
