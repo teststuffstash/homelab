@@ -132,7 +132,7 @@ pod of the ride's own name; they refuse nothing for it and leave the answer to t
 
 ## shadow run
 
-The island's component run beside the old one on the same live call, changing nothing the ride can see. The admission's is given the old one's answer and sends nothing; its result is a match, a difference or unreadable ([LAUNCH-SWITCH-SHADOW](switch-over.md#launch-switch-shadow)). The environment card's makes its own reads, and its result can also be `no-card` ([LAUNCH-CARD-SWITCH-SHADOW](card-switch.md#launch-card-switch-shadow)).
+The island's component run beside the old one on the same live call, changing nothing the ride can see. The admission's is given the old one's answer and sends nothing; its result is a match, a difference or unreadable ([LAUNCH-SWITCH-SHADOW](switch-over.md#launch-switch-shadow)). The environment card's makes its own reads, and its result can also be `no-card` ([LAUNCH-CARD-SWITCH-SHADOW](card-switch.md#launch-card-switch-shadow)). The whole launch's plans the pod the island would have made and compares it with the old launcher's; its result can also be `no-plan` ([LAUNCH-SWITCH-RIDE-SHADOW](launcher-switch.md#launch-switch-ride-shadow)).
 
 ## erred
 
