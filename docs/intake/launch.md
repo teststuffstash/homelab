@@ -1,9 +1,8 @@
 # Island facts — the launch island (fresh build)
 
 > The §Island facts block for the **launch** island — a component to be BUILT FRESH under
-> [`islands/launch/`](../../islands/launch/README.md) beside the old code it replaces; the one
-> part live launchers read is `bin/member.sh` with the admission behind it, on every bound call
-> ([switch-over.md](../../islands/launch/specs/switch-over.md)). The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
+> [`islands/launch/`](../../islands/launch/README.md) beside the old code it replaces. The part that runs live is named under
+> **Live on merge** below. The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
 > file holds only the island's facts, under `## Sources` the island's own rows of its §What you read
 > table, and under `## What a ride can do` the recipe, write tier, gates and reach. Island index:
 > [`islands/README.md`](../../islands/README.md).
@@ -13,7 +12,7 @@ Body shape: spec
 - **Repo** `teststuffstash/homelab`; island root `islands/launch/` (provisional location — the
   operator picks the final home); specs `islands/launch/specs/` (`LAUNCH-` ids, contract pages +
   sibling `*.schema.json`, worlds under `specs/worlds/`, the spine use case under
-  `specs/use-cases/`). A tests root (`tests/`), its suite (`scripts/ci.sh`) and a first library file (`lib/`) exist; no deploy surface exists — what is there today is the third row of `## Sources` below.
+  `specs/use-cases/`). A tests root (`tests/`), its suite (`scripts/ci.sh`) and a first library file (`lib/`) exist; what is there today is the third row of `## Sources` below.
 - **Membership** — every `Touches` entry under `islands/launch/`, or a title starting
   `launch island:`. An item on the OLD launcher (`agent-session.sh`) — its `Touches` under
   `agents/` — is the agent-loop island's ([agent-loop.md](agent-loop.md)), not this one. One that can
@@ -38,12 +37,9 @@ Body shape: spec
   and the new component, and every difference gets a ruling (`spec` / `old` / `new`); equality is not
   required and is not the acceptance. A build item never edits a fixture (an existing
   assertion changed is a red flag, `agents/jail-subagent-card.md`). The supplier contract is the gateway's ([`gateway/specs/endpoints/sessions.md`](../../gateway/specs/endpoints/sessions.md)) — consumed, never re-declared; `agents/ground-rules.md` and the `.agents/` recipes are read in place.
-- **Evidence first**: no requirement is proven. Of the 31 in the spec index
-  ([`islands/launch/specs/README.md`](../../islands/launch/specs/README.md)), 29 carry `🚧 WIP` on
-  their page's Status cell — 26 as `no evidence pipeline yet`, 3 as `→ #3390` / `→ #3408` with rows
-  that pass locally and nothing published — and 2 (`LAUNCH-ADMIT-NO-MODEL`, `LAUNCH-BUDGET-CR`)
-  carry `⚑ gap` alone (counted 2026-11-20). The tests
-  root `islands/launch/tests/` exists: its `rule("LAUNCH-…")`-labelled tests (`LAUNCH-ADMIT-BOUND`, `LAUNCH-ADMIT-HELPER`, under #3390; read 2026-11-23)
+- **Evidence first**: a requirement's mark is its Status cell in the spec index
+  ([`islands/launch/specs/README.md`](../../islands/launch/specs/README.md)), read there and counted nowhere else. The tests
+  under `islands/launch/tests/` are `rule("LAUNCH-…")`-labelled and
   take their cases from the page's rows over recorded worlds, run by `scripts/ci.sh` at `pr-open` and in required `ci` (#3391); nothing is published; a component row is queue-ready only once the evidence it would turn green
   can exist. Rows are COPIED from the page into the issue (`## Spec changes`), never re-authored.
 - **Gate / deploy**: CI + the code reviewer, then the specs reviewer: homelab's claim lists
@@ -52,7 +48,16 @@ Body shape: spec
   `islands/launch/tests/` exist, undeclared) and no evidence is published, so the review sees
   neither: an unproven row needs its `🚧 WIP → #<issue>` or `⚑ gap` mark. `gateway/scripts/spec_gate.py`
   reads `gateway/specs` only (no spec gate or join ratchet here). A worker whose `Touches:`
-  reaches this root gets the pinned spec process mounted, versioned by `islands/launch/specs/README.md`. **Nothing deploys**: no pod, manifest or image reads `islands/`.
+  reaches this root gets the pinned spec process mounted, versioned by `islands/launch/specs/README.md`. No image or manifest carries `islands/launch/`.
+- **Live on merge**: the launcher pods and the seat run a fresh or shared `master` checkout, so a merge under
+  `islands/launch/src/` or `islands/launch/bin/` is in the next launch, through two callers.
+  `agents/gateway-admit.sh` asks `bin/member.sh` first on every bound admission
+  ([switch-over.md](../../islands/launch/specs/switch-over.md)). `agents/agent-session.sh` sources `bin/launcher.sh`, which
+  compares the island's pod with the old one on every launch it could take
+  ([launcher-switch.md](../../islands/launch/specs/launcher-switch.md)). Which side serves is the default at the top of each
+  script (`LAUNCH_ISLAND_FALLBACK_DEFAULT`, `LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT`; `0` = the island). The card
+  (`bin/card.sh`) has no live caller. A body whose `Touches` reaches `src/` or `bin/` says what the change does to a live
+  launch, and waits while [#5021](https://github.com/teststuffstash/homelab/issues/5021) holds a comparison window.
 - **Switch-over is `seat`**, never `queue`/`goal`: making any live caller (a scan, a workflow, a
   launcher, a Sensor) read or call the new component — or retiring an old member — is a separate
   change the seat designs against the old component's slice.
@@ -68,7 +73,7 @@ Body shape: spec
 | Which worlds are recorded | `ls islands/launch/specs/worlds/` and [`worlds/README.md`](../../islands/launch/specs/worlds/README.md) | a row names its world; a world nobody recorded is recorder work, never a hand-written one. A ride records a GitHub world with `islands/launch/scripts/record_gh_world.py`: the worker's egress baseline allows `api.github.com` (`argocd/resources/agentstack/composition.yaml`) |
 | What exists of the island's code and tests | `ls islands/launch/ islands/launch/tests/` and [`islands/launch/README.md`](../../islands/launch/README.md) §Open; the suite is `islands/launch/scripts/ci.sh` | a component row is queue-ready only once the evidence it would turn green can exist |
 | What the old member does on the same case | the replay family the requirement's index row names: `bash agents/replay/run.sh agents/replay/fixtures/<family>` (families: [`agents/replay/families.tsv`](../../agents/replay/families.tsv)) | read-only; the old member is `agents/agent-session.sh` and the members the README lists |
-| The island's limits, their live values, its alert rules, a capacity or grants ledger | none of its own — nothing under `islands/launch/` is deployed, read or scheduled. The old member's are the agent loop's: [agent-loop.md §Sources](agent-loop.md#sources) | an item that turns on a live value is about the old member, and is the agent-loop island's |
+| The island's limits, their live values, its alert rules, a capacity or grants ledger | its own series are `launch_island_*` on the pushgateway, its alert rules in [`argocd/resources/pushgateway/prometheusrule.yaml`](../../argocd/resources/pushgateway/prometheusrule.yaml). Limits and grants are the agent loop's: [agent-loop.md §Sources](agent-loop.md#sources) | an item that turns on a limit or a grant is the agent-loop island's |
 
 No row here is a series an experiment may read: a body on this island carries `Experiment: none` ([intake rules](../../islands/intake/rules/intake.md) §Experiment).
 
