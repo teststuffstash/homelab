@@ -43,6 +43,11 @@ MARKER = "{{PLATFORM_ENV_CARD}}"
 ANSWERS = table_under("What a run answers", page=PAGE)
 CALLS = table_under("Which calls a dispatch makes", page=PAGE)
 REACHES = table_under("What reaches the pod", page=PAGE)
+VOLUMES = table_under("A claim's image volumes", page=PAGE)
+ENTRY = {"name": "corpus", "mountPath": "/corpus",
+         "reference": "registry.teststuff.net/oracle-fleet/ert-corpus@sha256:"
+                      "d0e86892e2ded179be6588904a20ed0131ce89669e536f4fddcd6fe990bea3f0"}
+MANIFEST_CALL = "HEAD /v2/oracle-fleet/ert-corpus/manifests/" + ENTRY["reference"].partition("@")[2]
 
 STAND_IN = """#!{python}
 import json, os, sys, time
@@ -147,6 +152,7 @@ class Case:
     missing: str | None = None  # a file the checkout lacks
     lint: str | None = None  # the parse check's stand-in
     stop_at: str | None = None  # the call during which the run is told to stop
+    manifest: int | None = None  # the status of the LAN registry's manifest answer; None = it is to be asked nothing
 
 
 def _argv(case: Case, argv: str) -> None:
@@ -290,8 +296,11 @@ def _server(case: Case, log: Path) -> ThreadingHTTPServer:
                 status = 200
             elif self.command == "POST" and self.path.startswith("/metrics/job/agent_run_phase/"):
                 status, what = 200, "push"
+            stated = status != 404
+            if what == MANIFEST_CALL and case.manifest is not None:  # the LAN registry is this server too
+                status, stated = case.manifest, True
             with log.open("a") as handle:
-                handle.write(json.dumps({"key": what, "argv": [], "stdin": None, "stated": status != 404}) + "\n")
+                handle.write(json.dumps({"key": what, "argv": [], "stdin": None, "stated": stated}) + "\n")
             raw = json.dumps(body).encode()
             self.send_response(status)
             self.send_header("Content-Length", str(len(raw)))
@@ -346,6 +355,7 @@ def run(case: Case) -> Result:
             "AGENT_GATEWAY_URL": url,
             "AGENT_PUSHGATEWAY_URL": url,
             "LAUNCH_ISLAND_REGISTRY_URL": url,
+            "LAUNCH_ISLAND_LAN_REGISTRY_URL": url,
             "GH_TOKEN": GH_SECRET,
             "GITHUB_TOKEN": GH_SECRET,
             **case.env,
@@ -495,6 +505,45 @@ def test_what_reaches_the_pod(row) -> None:
     with allure.step(f"then the WARN lines are {row['warns?']}"):
         warns = [line for line in result.all("LINE") if line.startswith("WARN:")]
         assert warns == ([] if row["warns?"] == "—" else [row["warns?"]])
+
+
+@pytest.mark.parametrize("row", cases(VOLUMES))
+def test_a_claims_image_volumes(row) -> None:
+    allure.dynamic.title(row.id)
+    allure.dynamic.parameter("world", row["world"])
+    assert row["differs"] == "the claim's fixer is {imageVolumes: [E]}"
+    case = Case(manifest=int(row["manifest"]))
+    case.gateway = gateway_reply("gw-dispatch-bound")
+    case.standins["kubectl claims"] = claims({"imageVolumes": [ENTRY]})
+    with allure.step(f"when the dispatch goes through and the LAN registry answers {row['manifest']}"):
+        result = run(case)
+    assert result.one("OUTCOME") == "created", (result.records, result.stderr)
+    (pod,) = result.sent("create pod")
+    agent = pod["spec"]["containers"][0]
+    with allure.step(f"then the volume is {row['volume?']}"):
+        volumes = [v for v in pod["spec"]["volumes"] if v["name"] == "iv-corpus"]
+        mounts = [m for m in agent["volumeMounts"] if m["name"] == "iv-corpus"]
+        if row["volume?"] == "none":
+            assert volumes == [] and mounts == []
+        else:
+            assert row["volume?"] == "iv-corpus, mounted read-only at /corpus"
+            assert [v["image"]["reference"] for v in volumes] == [ENTRY["reference"]]
+            assert mounts == [{"name": "iv-corpus", "mountPath": "/corpus", "readOnly": True}]
+    with allure.step(f"then the card in the recipe has the {row['card_line?']}"):
+        written = re.search(r"printf '%s' '([A-Za-z0-9+/=]+)' \| base64 -d > /tmp/fix-recipe.yaml; ", agent["args"][2])
+        text = base64.b64decode(written[1]).decode()
+        schema = json.loads((ISLAND / "specs" / "context.schema.json").read_text(encoding="utf-8"))
+        line = schema["properties"]["card"]["properties"]["facts"]["properties"]["image_volumes"][row["card_line?"]]
+        for name, value in ENTRY.items():
+            line = line.replace(f"<{name}>", value)
+        assert line in [x.strip() for x in text.splitlines()]
+    with allure.step("then the one line about the entry is the row's"):
+        about = [x for x in result.all("LINE") if "image volume" in x]
+        assert about == [row["line?"].replace(" R ", f" {ENTRY['reference']} ")]
+    with allure.step(f"then the registry is asked {row['asked?']}"):
+        assert row["asked?"] == "once, before POST /sessions"
+        assert result.calls.count(MANIFEST_CALL) == 1
+        assert result.calls.index(MANIFEST_CALL) < result.calls.index("POST /sessions")
 
 
 # Below: cases of no row of the page — what a run does where its rows state nothing.

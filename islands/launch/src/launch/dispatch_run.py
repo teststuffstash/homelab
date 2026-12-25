@@ -37,13 +37,13 @@ from launch.argv import Refusal as ArgvRefusal
 from launch.bundle import Bundle, read_bundle
 from launch.bundle_run import BundleRun, Created
 from launch.card_reads import REGISTRY, registry_manifest
-from launch.card_run import REGISTRY_ENV, card_of, put_in_place, volume_refusal
+from launch.card_run import REGISTRY_ENV, card_of, put_in_place, registry_question
 from launch.claim_read import Claim, claim_items, ride_claim
 from launch.directive import Deferral, _deferral, issue_call
 from launch.exit_release import ExitRelease
 from launch.gateway_admit import CallerTokenError
 from launch.gh_read import GhOnce, ReadFailed, json_reader
-from launch.image_volumes import image_volume_outcomes
+from launch.image_volumes import image_volume_log, image_volume_outcomes
 from launch.launcher_admission import (
     DEFAULT_GATEWAY_URL,
     DEFAULT_TOKEN_FILE,
@@ -187,6 +187,8 @@ class DispatchRun:
         self.transport = http_transport(self.base_url)
         self.bundles = BundleRun(_kubectl, time.time)
         self.lines: list[str] = []
+        self.image_served = registry_question(env)  # one for the claim's step and the card: each reference once
+        self.images: list[tuple[str, str, str, str]] = []  # the claim's image volumes, by step 4
         # what the run has taken, and what `give_back` needs to know about it
         self.asked: Asked | None = None
         self.bundle: Created | None = None
@@ -279,9 +281,9 @@ class DispatchRun:
             self.lines.append("WARN: AgentStack claims unreadable — riding as a repo whose claim declares nothing")
             return None
         claim = ride_claim(items, repo)
-        refused = volume_refusal(claim)
-        if refused is not None:
-            _refused(1, refused)
+        entries = image_volume_outcomes(None if claim is None else claim.fixer, self.image_served)
+        self.lines += image_volume_log(entries)
+        self.images = entries or []
         return claim
 
     def read_bundle(self, g: Given, pr: int | None) -> Bundle | None:
@@ -390,7 +392,7 @@ class DispatchRun:
 
         carded = card_of(g.launch, claim, gw["GW_HARNESS"], gw["GW_MODEL"],
                          _checkout(self.checkout, "issue_body.py"), _checkout(self.checkout, "footprint.sh"),
-                         self.env, self.gh.get)
+                         self.env, self.gh.get, self.image_served)
         if carded.card is None:
             _refused(1, carded.lines[0])
         self.lines += carded.lines
@@ -411,7 +413,7 @@ class DispatchRun:
                 repo=repo, stack=g.stack["name"], namespace=namespace, pod=pod, base=base, rail=gw["GW_RAIL"],
                 harness=gw["GW_HARNESS"], model=gw["GW_MODEL"], flags=self.argv[1:], knobs=self.env,
                 no_arm=preflight.no_arm == "1", egress_profile=profile if isinstance(profile, str) else None,
-                images=image_volume_outcomes(fixer, lambda _ref: False) or [], process_image=carded.process_image,
+                images=self.images, process_image=carded.process_image,
                 bundle="none" if self.bundle is None else self.bundle.mode),
             lambda ns: _kubectl(["kubectl", "-n", ns, "get", "pvc", "agent-uv-cache"]).rc == 0,
             registry_manifest(self.env.get(REGISTRY_ENV) or REGISTRY),
