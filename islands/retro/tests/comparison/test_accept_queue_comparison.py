@@ -8,7 +8,10 @@ import sys
 import pytest
 from conftest import REPO
 from rulings import check
-from test_accept_queue import CANONICAL, FID, ROWS, act, build
+from test_accept_queue import CANONICAL, FID, NOW, PLAN_ROWS, ROWS, act, build, build_plan, parser
+
+from retro_island.accept_queue import AcceptRefused, plan
+from retro_island.findings_reconcile import reconcile
 
 REQ = "RETRO-ACCEPT-QUEUE"
 
@@ -74,3 +77,24 @@ def test_accept_queue(row):
         sys.path.remove(str(REPO / "agents"))
     action, labels, error = act(decision, batch, issue_state, touches, apply, issue_body.parse_block)
     check(REQ, description, old, f"{action}; labels {labels}; error {error}")
+
+
+def _old_plan(d, related_work, fetch):
+    state = {"findings": [{"id": FID, "related_work": related_work}]}
+    try:
+        entries = _old().plan(state, {FID: d}, fetch)
+    except ValueError as e:
+        return f"—; error {e}"
+    return f"{entries[0]['action'] if entries else 'no entry'}; error —"
+
+
+@pytest.mark.parametrize("row", PLAN_ROWS, ids=[r["id"] for r in PLAN_ROWS])
+def test_accept_plan(row):
+    cells = [row[k] for k in ("accepted", "disposition", "matched_work", "canonical", "related", "issue")]
+    old = _old_plan(*build_plan(*cells))
+    d, related_work, fetch = build_plan(*cells)
+    try:
+        new = f"{plan(FID, d, reconcile(related_work, d, fetch, NOW), parser())['action']}; error —"
+    except AcceptRefused as e:
+        new = f"—; error {e}"
+    check(REQ, row["id"], old, new)
