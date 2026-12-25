@@ -1,1 +1,2 @@
-# row island-takes-the-ride: the shipped default line
+# row island-takes-the-ride
+LAUNCH_ISLAND_RIDE_FALLBACK=0

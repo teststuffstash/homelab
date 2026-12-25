@@ -53,8 +53,8 @@ Body shape: spec
   `islands/launch/src/` or `islands/launch/bin/` is in the next launch, through two callers.
   `agents/gateway-admit.sh` asks `bin/member.sh` first on every bound admission
   ([switch-over.md](../../islands/launch/specs/switch-over.md)). `agents/agent-session.sh` sources `bin/launcher.sh`, which
-  compares the island's pod with the old one on every launch it could take
-  ([launcher-switch.md](../../islands/launch/specs/launcher-switch.md)). Which side serves is the default at the top of each
+  gives every ride the island can make to the launch run, from the pre-flight to the ride's end; under the fallback it
+  compares the two pods instead ([launcher-switch.md](../../islands/launch/specs/launcher-switch.md)). Which side serves is the default at the top of each
   script (`LAUNCH_ISLAND_FALLBACK_DEFAULT`, `LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT`; `0` = the island). The card
   (`bin/card.sh`) has no live caller. A body whose `Touches` reaches `src/` or `bin/` says what the change does to a live
   launch, and waits while [#5021](https://github.com/teststuffstash/homelab/issues/5021) holds a comparison window.
