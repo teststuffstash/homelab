@@ -52,7 +52,7 @@ ALIAS_VENDOR = "anthropic"  # the AA vendor those aliases join under
 # it replaced ruling 3's score-ascending proxy). codex joined 2026-10-22 (FU-270): the ChatGPT subscription.
 SUBSCRIPTION_RAILS = ("anthropic", "codex")
 _VERSION_PAIR = re.compile(r"-(\d+)-(\d+)(?=-|$)")  # the Go spelling `-5-5` → the AA spelling `-5.5`
-_VARIANT = re.compile(r":[a-z0-9-]+$")  # `:free` / `:exacto` — a variant of its family (model-classes.json)
+_VARIANT = re.compile(r":[a-z0-9-]+$")  # `:free` / `:exacto` — a variant of its family
 _VERSION = re.compile(r"\d+(?:\.\d+)*")
 SCORES = ("intelligence", "coding", "agentic")  # the capability row's three indices, in its column order
 MANUAL_ROW_KEYS = ("id", *SCORES, "source_url", "read_at", "note")
