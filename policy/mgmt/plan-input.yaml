@@ -228,7 +228,7 @@ apply_helm:                 # helm_release addresses the box may APPLY unattende
     # The fresh restore point (Backups + pg-backup now) runs BEFORE the lease is armed — not in the cap.
     - address: helm_release.longhorn
       cap_min: 240
-      engine_order: [fast, none, bulk, slow-bulk, std]
+      engine_order: [scratch, none, bulk, slow-bulk, std]
 apply_ansible:              # ansible play GROUPS the box may apply unattended (ADR-152 program step 2, operator 2026-10-26)
   # mgmt/scripts/mgmt-ansible.sh (docs/management-box.md §"Ansible applies — Matchbox first"). A master
   # span whose files (every commit's, `git log --name-only`) match a row's `paths` runs the row's bracket
