@@ -109,6 +109,9 @@ ANSWERS = {
     "a reply of two lines is one line": (
         "502 with the body a, a line break, b", (502, "a\nb"),
         "GW_DEFER_REASON=gateway-http 502: a b", {"GW_DEFER_REASON": "gateway-http 502: a b"}),
+    "a control character in a reply is a space": (
+        "502 with the body a, a NUL, b", (502, "a\0b"),
+        "GW_DEFER_REASON=gateway-http 502: a b", {"GW_DEFER_REASON": "gateway-http 502: a b"}),
     "a reply with no body is its status alone": (
         "502 with no body", (502, ""),
         "GW_DEFER_REASON=gateway-http 502", {"GW_DEFER_REASON": "gateway-http 502"}),

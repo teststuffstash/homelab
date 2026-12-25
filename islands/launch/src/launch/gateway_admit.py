@@ -31,6 +31,7 @@ _SHELL_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _BIND = re.compile(r"^([^/]+)/([^/]+)/([^/]+)$")
 _CANARY = re.compile(r"^([^@]+)@([^@]+)$")
 _LINE_BREAK = re.compile(r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # a NUL would break the NUL framing of the outputs
 _SHOWN = 200  # how much of a value of a reply a line or GW_DEFER_REASON holds
 
 # the in-pod pull (LAUNCH-POD-ENV-PULL): first in the pod command, exits 97 before the harness
@@ -162,7 +163,7 @@ def _request_body(a: dict[str, Any]) -> dict[str, Any]:
 def _shown(value: Any) -> str:
     """A value of a reply as a line quotes it: a text as it is, anything else compact; one line, cut."""
     text = value if isinstance(value, str) else json.dumps(value, separators=(",", ":"))
-    return _LINE_BREAK.sub(" ", text)[:_SHOWN]
+    return _CONTROL.sub(" ", _LINE_BREAK.sub(" ", text))[:_SHOWN]
 
 
 def _error_code(body: Any) -> str:

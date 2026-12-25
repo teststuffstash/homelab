@@ -26,7 +26,7 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 
 def test_every_page_row_has_a_case_and_every_case_a_row() -> None:
     rows = {r.id for r in HELPER_ROWS} | {r.id for r in OPTION_ROWS} | {r.id for r in LINE_ROWS} | {r.id for r in BOUND_ROWS}
-    assert len(HELPER_ROWS) == 14 and len(OPTION_ROWS) == 8 and len(LINE_ROWS) == 11 and len(BOUND_VIA_GW_ADMIT) == 3
+    assert len(HELPER_ROWS) == 15 and len(OPTION_ROWS) == 8 and len(LINE_ROWS) == 11 and len(BOUND_VIA_GW_ADMIT) == 3
     ids = [r.id for r in HELPER_ROWS + OPTION_ROWS + LINE_ROWS + BOUND_ROWS]
     assert len(ids) == len(set(ids))  # one case per id: a repeated description would hide a row
     assert rows - set(CASES) == set(LAUNCHER_BOUND_CASES)  # the rows through the launcher: test_launcher_ask_cases
