@@ -29,6 +29,13 @@ defaultRules:
     # narrowed to Jobs no CronJob owns, where a persisting failure IS the open item. Same
     # disable-and-re-add shape as NodeSystemSaturation above (homelab#477).
     KubeJobFailed: true
+    # etcdDatabaseHighFragmentationRatio fires on in-use / allocated < 0.5 (over a 100 MiB floor),
+    # which is a healthy etcd's normal state here: a compact database regrows to twice its live data
+    # within about eight days, with live data flat (measured 2026-12-10 → 12-18), so a
+    # defragmentation does not hold, and the largest file was 14 % of the quota. Replaced by
+    # EtcdDatabaseFragmentedNearQuota (group etcd-db-size, argocd/resources/talos-substrate/),
+    # which also requires the file to be over half the quota.
+    etcdDatabaseHighFragmentationRatio: true
 additionalPrometheusRulesMap:
   cilium:
     groups:
