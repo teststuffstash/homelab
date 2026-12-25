@@ -72,11 +72,12 @@
       "type": "object",
       "properties": {
         "rc": {
-          "enum": [0, 1, 4],
-          "x-meaning": { "0": "dispatch — GW_LLM_ENV set, file removed", "1": "defer", "4": "take the old proxy (knob off, stack not platform, or the FU-270 transition fallback)" },
+          "enum": [0, 1],
+          "x-meaning": { "0": "dispatch — GW_LLM_ENV set, file removed", "1": "not admitted — the gateway's defer, a fail-closed answer or a refusal before any request; GW_DEFER_REASON names it" },
           "x-requirements": ["LAUNCH-ADMIT-HELPER"]
         },
-        "GW_LLM_ENV": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*=" } }
+        "GW_LLM_ENV": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*=" } },
+        "GW_DEFER_REASON": { "type": "string", "description": "non-empty at rc 1" }
       }
     },
     "launcher": {
