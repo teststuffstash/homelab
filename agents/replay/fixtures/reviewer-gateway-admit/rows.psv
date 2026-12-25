@@ -1,20 +1,19 @@
 # reviewer-gateway-admit — the decision table (family contract in fixture.yaml). Row state (the
 # stack, argv flags, the gateway's reply) lives in rows/<id>/vars.sh.
 # id                     | world | patch | env                                   | expect                 | params
-off                      |       |       |                                       | off                    |
-other-stack              |       |       | AGENT_GATEWAY=sessions                | other-stack            |
-explicit-model           |       |       | AGENT_GATEWAY=sessions                | explicit-model         |
-dispatch-subscription    |       |       | AGENT_GATEWAY=sessions                | dispatch-subscription  |
-dispatch-go              |       |       | AGENT_GATEWAY=sessions                | dispatch-go            |
-dispatch-attempt-2       |       |       | AGENT_GATEWAY=sessions                | dispatch-attempt-2     |
-defer                    |       |       | AGENT_GATEWAY=sessions                | defer                  |
-unreachable              |       |       | AGENT_GATEWAY=sessions                | unreachable            |
-no-caller-token          |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_CALLER_TOKEN_FILE=/nonexistent/agent-gateway/token | no-caller-token |
-harness-unrunnable       |       |       | AGENT_GATEWAY=sessions                | harness-unrunnable     |
-dispatch-codex           |       |       | AGENT_GATEWAY=sessions                | dispatch-codex         |
-codex-unusable           |       |       | AGENT_GATEWAY=sessions                | codex-unusable         |
-dispatch-oracle          |       |       | AGENT_GATEWAY=sessions | dispatch-oracle |
-dispatch-circles        |       |       | AGENT_GATEWAY=sessions | dispatch-circles |
-dispatch-sleep          |       |       | AGENT_GATEWAY=sessions | dispatch-sleep |
-dispatch-idp              |       |       | AGENT_GATEWAY=sessions | dispatch-idp |
-held                     |       |       | AGENT_GATEWAY=sessions                | held                   |
+other-stack              |       |       |                                       | other-stack            |
+explicit-model           |       |       |                                       | explicit-model         |
+dispatch-subscription    |       |       |                                       | dispatch-subscription  |
+dispatch-go              |       |       |                                       | dispatch-go            |
+dispatch-attempt-2       |       |       |                                       | dispatch-attempt-2     |
+defer                    |       |       |                                       | defer                  |
+unreachable              |       |       |                                       | unreachable            |
+no-caller-token          |       |       | AGENT_GATEWAY_CALLER_TOKEN_FILE=/nonexistent/agent-gateway/token | no-caller-token |
+harness-unrunnable       |       |       |                                       | harness-unrunnable     |
+dispatch-codex           |       |       |                                       | dispatch-codex         |
+codex-unusable           |       |       |                                       | codex-unusable         |
+dispatch-oracle          |       |       |        | dispatch-oracle |
+dispatch-circles        |       |       |        | dispatch-circles |
+dispatch-sleep          |       |       |        | dispatch-sleep |
+dispatch-idp              |       |       |        | dispatch-idp |
+held                     |       |       |                                       | held                   |

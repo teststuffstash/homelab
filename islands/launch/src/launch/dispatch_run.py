@@ -9,6 +9,9 @@ The answer is the `--out` file: records `NAME NUL VALUE NUL`, `OUTCOME` last, pu
 nothing. A run that is told to stop (SIGTERM, SIGINT) or ends on a fault gives back what it took, writes its lines to
 stderr and leaves no file. A token is on no argv and in no line or record written here.
 
+The plan run (`plan_run.py`) is this run with its writes and its admission replaced: the order of the steps is here
+only, and what a step writes is a method of `DispatchRun` (`make_bundle`, `send`) or a flag of it (`keeps_comment`).
+
 Standard library only; it parses at Python 3.11's grammar (the launcher pods' `python3`).
 """
 
@@ -22,25 +25,26 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn
 
-from launch.argv import Launch, parse_launch
+from launch.argv import Launch, parse_launch, task
 from launch.argv import Refusal as ArgvRefusal
 from launch.bundle import Bundle, read_bundle
 from launch.bundle_run import BundleRun, Created
 from launch.card_reads import REGISTRY, registry_manifest
-from launch.card_run import REGISTRY_ENV, card_of, put_in_place, volume_refusal
+from launch.card_run import REGISTRY_ENV, card_of, put_in_place, registry_question
 from launch.claim_read import Claim, claim_items, ride_claim
 from launch.directive import Deferral, _deferral, issue_call
+from launch.docker_daemon import docker_daemon
 from launch.exit_release import ExitRelease
 from launch.gateway_admit import CallerTokenError
 from launch.gh_read import GhOnce, ReadFailed, json_reader
-from launch.image_volumes import image_volume_outcomes
+from launch.image_volumes import image_volume_log, image_volume_outcomes
 from launch.launcher_admission import (
     DEFAULT_GATEWAY_URL,
     DEFAULT_TOKEN_FILE,
@@ -72,6 +76,8 @@ TIMEOUT = 10  # of each `kubectl` call and of the parse check
 CREATE_TIMEOUT = 60  # of the pod's create
 
 _TASK = re.compile(r"(?:issue-([0-9]+)|research-([0-9]+)-[a-z0-9-]+)")
+_NOT_FOR_A_COMMAND = re.compile(r"(?:issue|pr)-[0-9]+|research-[0-9]+-[a-z0-9-]+")  # a command rides none of these
+_RETRO_SECRETS = ("RETRO_GH_SECRET", "RETRO_PG_SECRET")  # the order of the refusal
 
 
 def _rel(name: str) -> str:
@@ -166,13 +172,25 @@ class Given:
     """What step 1 leaves: the parsed argv and what it names."""
 
     launch: Launch
-    task: str
-    issue: int
+    task: str  # the passed one; of a command ride with none, the run's own `adhoc-<stamp>`
+    issue: int | None  # None = a command ride
     research: bool
     stack: Mapping[str, Any]
 
 
+@dataclass(frozen=True)
+class Ridden:
+    """What step 7 leaves for the pod's parts."""
+
+    recipe: str | None  # the recipe's text as the pod writes it; None = a command ride
+    docker: bool
+    process_image: str | None
+
+
 class DispatchRun:
+    done = "created"  # the `OUTCOME` of a run that no step ended
+    keeps_comment = True  # whether the goal's refusal comment is kept
+
     def __init__(self, checkout: str, argv: list[str], env: Mapping[str, str], stop: Stop) -> None:
         self.checkout, self.argv, self.env, self.stop = checkout, argv, env, stop
         self.start = time.time()
@@ -181,6 +199,8 @@ class DispatchRun:
         self.transport = http_transport(self.base_url)
         self.bundles = BundleRun(_kubectl, time.time)
         self.lines: list[str] = []
+        self.image_served = registry_question(env)  # one for the claim's step and the card: each reference once
+        self.images: list[tuple[str, str, str, str]] = []  # the claim's image volumes, by step 4
         # what the run has taken, and what `give_back` needs to know about it
         self.asked: Asked | None = None
         self.bundle: Created | None = None
@@ -195,18 +215,26 @@ class DispatchRun:
         if isinstance(launch, ArgvRefusal):
             _refused(launch.rc, launch.stderr)
         p = launch.params
-        if p.run is not None:
-            _refused(2, "PREFLIGHT REFUSED: --run is not built in the dispatch run — pass --recipe")
-        if p.recipe is None:
+        if p.recipe is None and not (p.run or "").strip():  # an empty or blank `--run` is none
             _refused(2, "PREFLIGHT REFUSED: an interactive ride needs --run or --recipe under AGENT_GATEWAY=sessions")
         if p.model is not None:
             _refused(2, f"PREFLIGHT REFUSED: --model {p.model} under AGENT_GATEWAY=sessions — "
                         "the gateway owns the model; drop --model")
-        found = _TASK.fullmatch(p.task or "")
-        if found is None:
-            _refused(2, f"FATAL: --recipe needs --task issue-<N> or research-<N>-<slug> (got '{p.task or ''}')")
-        if not os.path.isfile(p.recipe):
-            _refused(2, f"FATAL: --recipe {p.recipe} not found (pass the dispatcher-side clone's path)")
+        issue, research = None, False
+        if p.run is None:
+            found = _TASK.fullmatch(p.task or "")
+            if found is None:
+                _refused(2, f"FATAL: --recipe needs --task issue-<N> or research-<N>-<slug> (got '{p.task or ''}')")
+            if not os.path.isfile(p.recipe):
+                _refused(2, f"FATAL: --recipe {p.recipe} not found (pass the dispatcher-side clone's path)")
+            issue, research = int(found[1] or found[2]), found[1] is None
+        else:
+            if _NOT_FOR_A_COMMAND.fullmatch(p.task or ""):
+                _refused(2, f"PREFLIGHT REFUSED: --run rides no issue or pull request — pass --recipe for {p.task}")
+            for name in _RETRO_SECRETS:
+                if self.env.get(name):
+                    _refused(2, f"PREFLIGHT REFUSED: {name} is not built in the dispatch run — "
+                                "the pod would ride without that Secret")
         for name in CHECKOUT_FILES:
             if not os.path.isfile(_checkout(self.checkout, name)):
                 _refused(2, f"PREFLIGHT REFUSED: the checkout has no {_rel(name)}")
@@ -214,15 +242,17 @@ class DispatchRun:
         if stack is None:
             _refused(2, f"PREFLIGHT REFUSED: no stack of {_rel('stacks.json')} lists {launch.repo}")
         pr_open = Path(_checkout(self.checkout, "pr-open.sh"))
-        if not pr_open.is_file() or pr_open.stat().st_size == 0:
+        installs = p.run is None or bool(self.env.get("AGENT_PR_OPEN"))
+        if installs and (not pr_open.is_file() or pr_open.stat().st_size == 0):
             _refused(3, NO_PR_OPEN)
-        return Given(launch, p.task, int(found[1] or found[2]), found[1] is None, stack)
+        # the time is taken once: the admission's request and the pod's `AGENT_TASK` name one task
+        return Given(launch, task(p, datetime.now(UTC)), issue, research, stack)
 
     # ── steps 2 to 5 ──────────────────────────────────────────────────────────────────────────────
 
     def preflight(self) -> PreflightAnswer:
         answer = run_preflight(self.argv, _checkout(self.checkout, "issue_body.py"), self.env,
-                               self.gh.get, self.gh.get_linked)
+                               self.gh.get, self.gh.get_linked, keeps_comment=self.keeps_comment)
         if answer.outcome not in ("continues", "own ride"):
             raise End(answer.outcome, answer.rc, *answer.lines)
         self.lines += answer.lines
@@ -243,6 +273,7 @@ class DispatchRun:
         return lint
 
     def recipe(self, g: Given) -> Recipe:
+        assert g.issue is not None, "a command ride has no recipe"
         call = issue_call(f"{OWNER}/{g.launch.repo}", g.issue)
         try:
             issue = json_reader(self.gh.get)(call)
@@ -273,13 +304,13 @@ class DispatchRun:
             self.lines.append("WARN: AgentStack claims unreadable — riding as a repo whose claim declares nothing")
             return None
         claim = ride_claim(items, repo)
-        refused = volume_refusal(claim)
-        if refused is not None:
-            _refused(1, refused)
+        entries = image_volume_outcomes(None if claim is None else claim.fixer, self.image_served)
+        self.lines += image_volume_log(entries)
+        self.images = entries or []
         return claim
 
     def read_bundle(self, g: Given, pr: int | None) -> Bundle | None:
-        if g.research or self.env.get("AGENT_PREFLIGHT") == "0":
+        if g.issue is None or g.research or self.env.get("AGENT_PREFLIGHT") == "0":
             return None
 
         def text(call: str) -> str:
@@ -305,7 +336,8 @@ class DispatchRun:
         p = g.launch.params
         with self.stop.held():  # a session that is given is noted before a stop is obeyed
             asked = LauncherAdmission(self.transport, _read_token_file, _mint).ask(
-                knobs, g.stack, g.launch.repo, g.task, round=p.round, recipe=p.recipe, harness=p.harness)
+                knobs, g.stack, g.launch.repo, g.task, round=p.round, run=p.run, recipe=p.recipe,
+                harness=p.harness)
             if isinstance(asked, AdmissionRefusal):
                 _refused(asked.rc, asked.stderr)
             self._release_lines(asked)
@@ -337,77 +369,20 @@ class DispatchRun:
             raise CallerTokenError("no caller token")
         return token.strip()
 
-    # ── steps 7 to 9 ──────────────────────────────────────────────────────────────────────────────
+    # ── the writes of steps 8 and 9 ───────────────────────────────────────────────────────────────
 
-    def _create_call(self, argv: Sequence[str], stdin: str | None) -> Kubectl:
-        """The create gate's `kubectl`: the pod's create is noted as sent before it is, and has longer."""
-        if list(argv[3:]) == ["create", "-f", "-"]:
-            self.pod_sent = time.time()
-            done = _kubectl(argv, stdin, CREATE_TIMEOUT)
-            self.pod_made = done.rc == 0
-            return done
-        return _kubectl(argv, stdin)
+    def make_bundle(self, namespace: str, pod: str, bundle: Bundle) -> Created:
+        return self.bundles.create(namespace, pod, bundle)
 
-    def pod(self, g: Given, preflight: PreflightAnswer, picked: Recipe, claim: Claim | None,
-            bundle: Bundle | None, asked: Asked) -> list[tuple[str, str]]:
+    def send(self, g: Given, asked: Asked, manifest: str) -> list[tuple[str, str]]:
+        """Step 9: the phase, the create gate and the bundle's owner; answers what the follow run is given."""
         gw = asked.admission.outputs
-        p, repo = g.launch.params, g.launch.repo
         namespace, _serviceaccount, pod = asked.admitted.bind.split("/")
-        fixer = None if claim is None else claim.fixer
-        base = preflight.base or ""
-
-        carded = card_of(g.launch, claim, gw["GW_HARNESS"], gw["GW_MODEL"],
-                         _checkout(self.checkout, "issue_body.py"), _checkout(self.checkout, "footprint.sh"),
-                         self.env, self.gh.get)
-        if carded.card is None:
-            _refused(1, carded.lines[0])
-        self.lines += carded.lines
-        recipe = splice_recipe(picked, carded.card.card, self._lint(picked.path))
-        self.lines += recipe.lines
-
-        place = pod_place(p.size, fixer, gw["GW_HARNESS"], carded.card.ride["docker"] == "yes", self.env)
-        self.lines += place.lines
-        if bundle is not None:
-            with self.stop.held():  # a ConfigMap that is made is noted before a stop is obeyed
-                self.bundle = self.bundles.create(namespace, pod, bundle)
-            self.lines += self.bundle.lines
-
-        egress = (fixer or {}).get("egress")
-        profile = egress.get("profile") if isinstance(egress, Mapping) else None
-        setup = pod_setup(
-            SetupInputs(
-                repo=repo, stack=g.stack["name"], namespace=namespace, pod=pod, base=base, rail=gw["GW_RAIL"],
-                harness=gw["GW_HARNESS"], model=gw["GW_MODEL"], flags=self.argv[1:], knobs=self.env,
-                no_arm=preflight.no_arm == "1", egress_profile=profile if isinstance(profile, str) else None,
-                images=image_volume_outcomes(fixer, lambda _ref: False) or [], process_image=carded.process_image,
-                bundle="none" if self.bundle is None else self.bundle.mode),
-            lambda ns: _kubectl(["kubectl", "-n", ns, "get", "pvc", "agent-uv-cache"]).rc == 0,
-            registry_manifest(self.env.get(REGISTRY_ENV) or REGISTRY),
-            lambda: datetime.now(UTC),
-        )
-        self.lines += setup.lines
-
-        mcp = None if claim is None else claim.mcp_endpoint
-        window = gw.get("GW_CONTEXT_TOKENS", "")
-        command = pod_command(
-            Dispatch(gw["GW_HARNESS"], gw["GW_WIRE_MODEL"], int(window) if window.isdigit() else None),
-            recipe.text, str(g.issue), base, mcp if isinstance(mcp, str) else None, "",
-            p.claude_max_turns or self.env.get("CLAUDE_MAX_TURNS"),
-            Path(_checkout(self.checkout, "pr-open.sh")))
-        if isinstance(command, CommandRefusal):
-            _refused(command.rc, command.stderr)
-        manifest = pod_manifest(
-            lambda size: pod_identity(asked.admitted, gw["GW_SESSION_ID"], size, self.env.get("AGENT_POD_DEADLINE_S")),
-            pod_env(asked.admitted, gw["GW_PULL_URL"], gw["GW_ENV_KEYS"].split(","), self.env),
-            command, place, setup, self.bundle, self.env)
-        self.lines += manifest.lines
-        if manifest.rc != 0:
-            raise End("refused", manifest.rc)
-
-        phases = RunPhase(now=time.time, send=post_push, say=self.lines.append, repo=repo, task=g.task,
-                          round=p.round, pushgateway=self.env.get("AGENT_PUSHGATEWAY_URL"), start=self.start)
+        phases = RunPhase(now=time.time, send=post_push, say=self.lines.append, repo=g.launch.repo, task=g.task,
+                          round=g.launch.params.round, pushgateway=self.env.get("AGENT_PUSHGATEWAY_URL"),
+                          start=self.start)
         phases.close("dispatch-gates")
-        gate = PodGate(self._create_call).create(namespace, pod, g.task, manifest.text)
+        gate = PodGate(self._create_call).create(namespace, pod, g.task, manifest)
         self.lines += gate.lines
         if gate.rc != 0:
             self.gate_bundle = gate.bundle
@@ -420,13 +395,92 @@ class DispatchRun:
             ("GATES", str(phases.closed[0][1])),
         ]
 
+    # ── steps 7 to 9 ──────────────────────────────────────────────────────────────────────────────
+
+    def _create_call(self, argv: Sequence[str], stdin: str | None) -> Kubectl:
+        """The create gate's `kubectl`: the pod's create is noted as sent before it is, and has longer."""
+        if list(argv[3:]) == ["create", "-f", "-"]:
+            self.pod_sent = time.time()
+            done = _kubectl(argv, stdin, CREATE_TIMEOUT)
+            self.pod_made = done.rc == 0
+            return done
+        return _kubectl(argv, stdin)
+
+    def card(self, g: Given, claim: Claim | None, picked: Recipe, gw: Mapping[str, str]) -> Ridden:
+        """Step 7 and the splice of step 8, of a recipe ride."""
+        carded = card_of(g.launch, claim, gw["GW_HARNESS"], gw["GW_MODEL"],
+                         _checkout(self.checkout, "issue_body.py"), _checkout(self.checkout, "footprint.sh"),
+                         self.env, self.gh.get, self.image_served)
+        if carded.card is None:
+            _refused(1, carded.lines[0])
+        self.lines += carded.lines
+        recipe = splice_recipe(picked, carded.card.card, self._lint(picked.path))
+        self.lines += recipe.lines
+        return Ridden(recipe.text, carded.card.ride["docker"] == "yes", carded.process_image)
+
+    def uncarded(self, g: Given, claim: Claim | None) -> Ridden:
+        """A command ride: no card, no recipe, no spec process; the Docker rule is asked with its own task."""
+        docker = docker_daemon(g.launch.params.docker, None if claim is None else claim.fixer, g.task,
+                               self.env.get("AGENT_PREFLIGHT") != "0", None, lambda _touches, _paths: False)
+        return Ridden(None, docker.daemon, None)
+
+    def pod(self, g: Given, preflight: PreflightAnswer, picked: Recipe | None, claim: Claim | None,
+            bundle: Bundle | None, asked: Asked) -> list[tuple[str, str]]:
+        gw = asked.admission.outputs
+        p, repo = g.launch.params, g.launch.repo
+        namespace, _serviceaccount, pod = asked.admitted.bind.split("/")
+        fixer = None if claim is None else claim.fixer
+        base = preflight.base or ""
+        ride = self.uncarded(g, claim) if picked is None else self.card(g, claim, picked, gw)
+
+        place = pod_place(p.size, fixer, gw["GW_HARNESS"], ride.docker, self.env)
+        self.lines += place.lines
+        if bundle is not None:
+            with self.stop.held():  # a ConfigMap that is made is noted before a stop is obeyed
+                self.bundle = self.make_bundle(namespace, pod, bundle)
+            self.lines += self.bundle.lines
+
+        egress = (fixer or {}).get("egress")
+        profile = egress.get("profile") if isinstance(egress, Mapping) else None
+        setup = pod_setup(
+            SetupInputs(
+                repo=repo, stack=g.stack["name"], namespace=namespace, pod=pod, base=base, rail=gw["GW_RAIL"],
+                harness=gw["GW_HARNESS"], model=gw["GW_MODEL"], flags=self.argv[1:], knobs=self.env,
+                no_arm=preflight.no_arm == "1", egress_profile=profile if isinstance(profile, str) else None,
+                images=self.images, process_image=ride.process_image,
+                bundle="none" if self.bundle is None else self.bundle.mode, task=g.task),
+            lambda ns: _kubectl(["kubectl", "-n", ns, "get", "pvc", "agent-uv-cache"]).rc == 0,
+            registry_manifest(self.env.get(REGISTRY_ENV) or REGISTRY),
+            lambda: datetime.now(UTC),
+        )
+        self.lines += setup.lines
+
+        mcp = None if claim is None else claim.mcp_endpoint
+        window = gw.get("GW_CONTEXT_TOKENS", "")
+        command = pod_command(
+            Dispatch(gw["GW_HARNESS"], gw["GW_WIRE_MODEL"], int(window) if window.isdigit() else None),
+            ride.recipe, None if g.issue is None else str(g.issue), base, mcp if isinstance(mcp, str) else None, "",
+            p.claude_max_turns or self.env.get("CLAUDE_MAX_TURNS"),
+            Path(_checkout(self.checkout, "pr-open.sh")), run=p.run, agent_pr_open=self.env.get("AGENT_PR_OPEN"))
+        if isinstance(command, CommandRefusal):
+            _refused(command.rc, command.stderr)
+        manifest = pod_manifest(
+            lambda size: pod_identity(asked.admitted, gw["GW_SESSION_ID"], size, self.env.get("AGENT_POD_DEADLINE_S")),
+            pod_env(asked.admitted, gw["GW_PULL_URL"], gw["GW_ENV_KEYS"].split(","), self.env),
+            command, place, setup, self.bundle, self.env)
+        self.lines += manifest.lines
+        if manifest.rc != 0:
+            raise End("refused", manifest.rc)
+
+        return self.send(g, asked, manifest.text)
+
     def run(self) -> list[tuple[str, str]]:
-        """The steps in the page's order; answers the records of a created pod, and raises `End` otherwise."""
+        """The steps in the page's order; answers the records of the last step, and raises `End` otherwise."""
         g = self.given()
         preflight = self.preflight()
         if preflight.outcome == "own ride":  # the gateway says whether the ride is held
             self.held_ride(self.admit(g))
-        picked = self.recipe(g)
+        picked = None if g.launch.params.run is not None else self.recipe(g)
         claim = self.claim(g.launch.repo)
         bundle = self.read_bundle(g, preflight.pr)
         asked = self.admit(g)
@@ -467,15 +521,14 @@ def records(pairs: Sequence[tuple[str, str]]) -> bytes:
                     for name, value in pairs)
 
 
-def dispatch(checkout: str, argv: list[str], env: Mapping[str, str], stop: Stop) -> bytes | None:
+def answer_of(run: DispatchRun, stop: Stop) -> bytes | None:
     """The answer file's bytes, or `None` for a run that was told to stop. A fault is raised, after the give-back."""
-    run = DispatchRun(checkout, argv, env, stop)
     answer: list[tuple[str, str]] | None = None
-    created = False
+    done = False
     try:
         try:
             made = run.run()
-            answer, created = [*made, ("OUTCOME", "created")], True
+            answer, done = [*made, ("OUTCOME", run.done)], True
         except End as end:
             run.lines += end.lines
             answer = [("EXIT", str(end.rc)), ("OUTCOME", end.outcome)]
@@ -484,7 +537,7 @@ def dispatch(checkout: str, argv: list[str], env: Mapping[str, str], stop: Stop)
     finally:
         stop.quiet()
         try:
-            if not created or stop.told:
+            if not done or stop.told:
                 run.give_back()
         finally:
             if answer is None or stop.told:  # a stop or a fault: the lines go to stderr, and there is no file
@@ -494,22 +547,27 @@ def dispatch(checkout: str, argv: list[str], env: Mapping[str, str], stop: Stop)
     return records([*(("LINE", line) for line in run.lines), *answer])
 
 
+def command(out: str, make: Callable[[Stop], DispatchRun]) -> int:
+    """One run as a process: its stop signals, and its answer put in place in `out`."""
+    stop = Stop()
+    for name in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(name, stop.signal)
+    try:
+        answer = answer_of(make(stop), stop)
+    except Stopped:
+        return 0
+    if answer is not None:
+        put_in_place(out, answer)
+    return 0
+
+
 def main(args: list[str]) -> int:
     given = split_args(args, OPTIONS)
     if given is None:
         sys.stderr.write("usage: dispatch_run --out F --checkout D -- ARGV\n")
         return 2
     opts, argv = given
-    stop = Stop()
-    for name in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(name, stop.signal)
-    try:
-        answer = dispatch(opts["--checkout"], argv, os.environ, stop)
-    except Stopped:
-        return 0
-    if answer is not None:
-        put_in_place(opts["--out"], answer)
-    return 0
+    return command(opts["--out"], lambda stop: DispatchRun(opts["--checkout"], argv, os.environ, stop))
 
 
 if __name__ == "__main__":

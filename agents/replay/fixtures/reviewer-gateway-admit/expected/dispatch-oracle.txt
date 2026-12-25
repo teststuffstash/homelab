@@ -3,7 +3,7 @@ CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessio
 OUT → gateway(sessions): dispatch claude/sonnet [rail=anthropic,harness=claude,session=0123abcd,context_tokens=null] (task=review-oracle-fleet-42, round=1) — bound to oracle-agents/agentstack-loop pod reviewer-oracle-fleet-42-0a1b2c3d; the pod pulls env ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_MODEL; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
 OUT → gateway(sessions): reviewer served claude/sonnet; author's served model opencode-go/mimo-v2.6-pro (evidence only — no family exclusion at the gateway; FU-188)
 OUT GW_SESSIONS='1' MODEL='sonnet' MODEL_RAIL='anthropic' GO_SERVED=0 REVIEW_HARNESS='claude'
-OUT AGENT_ROUTER='off' _router_adopted='gateway' GW_PULL_PRELUDE set: yes
+OUT GW_PULL_PRELUDE set: yes
 OUT LABEL:, "homelab.teststuff.net/gateway-session": "0123abcd"
 OUT POD LLM ENV:
 OUT         - name: AGENT_GATEWAY_PULL_URL

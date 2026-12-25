@@ -1,11 +1,2 @@
-OUT GW_SESSIONS='' MODEL='sonnet' MODEL_RAIL='' GO_SERVED=0 REVIEW_HARNESS='claude'
-OUT AGENT_ROUTER='' _router_adopted='' GW_PULL_PRELUDE set: no
-OUT LABEL:
-OUT POD LLM ENV:
-OUT         - name: ANTHROPIC_BASE_URL
-OUT           value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic"
-OUT         - name: ANTHROPIC_AUTH_TOKEN
-OUT           value: "ref:agent-coordinator/coordinator-claude"
-OUT MOUNT:none VOLUME:none
-ERR WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack 'unresolved' — not in the /sessions set (FU-270); this review takes the old-proxy path
-RC 0
+ERR REVIEW REFUSED: no stack in agents/stacks.json claims the repo 'somewhere-else' — the gateway admits a review for its stack.
+RC 2

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import base64
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -21,7 +23,7 @@ def _answer(**kw):
 
 
 def test_every_row_has_a_case_and_every_case_a_row() -> None:
-    assert len(cases.ROWS) == 9
+    assert len(cases.ROWS) == 14
     params = cases.test_the_two_reads.pytestmark[0].args[1]
     assert [p.id for p in params] == [r.id for r in cases.ROWS]
     assert all(r["world"] == "homelab-snippets-pin" for r in cases.ROWS)
@@ -56,6 +58,39 @@ def test_a_failing_get_of_any_kind_is_an_oserror() -> None:
 def test_an_unreachable_registry_is_not_published() -> None:
     # port 9 on loopback refuses; no live address is reached
     assert card_reads.registry_manifest("http://127.0.0.1:9", timeout=1)("ghcr.io/a/b:v1") is None
+
+
+def test_a_token_body_cut_partway_is_sent_again() -> None:
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            seen.append("token")
+            body = b'{"token": "stand-in-token"}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            # the first sending is closed after 12 of its bytes (HTTP/1.0: the connection ends here)
+            self.wfile.write(body[:12] if len(seen) == 1 else body)
+
+        def do_HEAD(self) -> None:
+            seen.append("manifest")
+            self.send_response(200)
+            self.send_header("Docker-Content-Digest", "sha256:" + "a" * 64)
+            self.end_headers()
+
+    srv = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        manifest = card_reads.registry_manifest("http://127.0.0.1:" + str(srv.server_port))
+        assert manifest("ghcr.io/a/b:v1") == "sha256:" + "a" * 64
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert seen == ["token", "token", "manifest"]
 
 
 def test_the_module_holds_stdlib_and_island_imports_only_and_parses_at_3_11() -> None:

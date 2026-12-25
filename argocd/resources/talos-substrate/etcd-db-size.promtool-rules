@@ -1,0 +1,20 @@
+# HAND COPY of the etcd-db-size group in prometheusrule.yaml (this dir) — the drift pin in
+# scripts/prometheus-rules-lint.sh asserts expr+for equality per alert name against the CR.
+# Re-render with:  devbox run -- yq '.spec.groups[] | select(.name == "etcd-db-size")' prometheusrule.yaml
+# (annotations dropped). Loaded by etcd-db-size.promtool-test.
+groups:
+  - name: etcd-db-size
+    rules:
+      - alert: EtcdDatabaseFragmentedNearQuota
+        expr: |
+          (
+            etcd_mvcc_db_total_size_in_use_in_bytes{job="kube-etcd"}
+              / etcd_mvcc_db_total_size_in_bytes{job="kube-etcd"}
+          ) < 0.5
+            and on (instance)
+          (
+            etcd_mvcc_db_total_size_in_bytes{job="kube-etcd"}
+              > 0.5 * etcd_server_quota_backend_bytes{job="kube-etcd"}
+          )
+        for: 1h
+        labels: { severity: warning, triage: dig }

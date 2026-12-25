@@ -86,13 +86,13 @@ three-zone layout replaced the bulk volume). Read from `garage bucket info` (or
 | ert-snapshots | **120Gi** *(oracle-iac#800)* | 84.7 GiB | oracle-iac |
 | ert-whatif-control / ert-whatif-candidate | **18Gi + 18Gi** | 1.1 / 7.9 GiB | oracle-iac (`oracle-fleet/infra/whatif-garage-workspace.yaml`, #1075/#1081) |
 | ert-whatif | 4Gi | 2 MB | oracle-iac (same Workspace; `runs/` only, 7-day prune) |
-| agent-transcripts | 20Gi | 9.5 GiB | homelab (FU-228) |
+| agent-transcripts | **40Gi** *(2026-12-25)* | 18.2 GiB (2026-12-25) | homelab (FU-228) |
 | jail-transcripts | 20Gi | 1.4 GiB | homelab |
 | allure-reports | 20Gi | 2.5 GiB | oracle-iac |
 | loki | 16Gi | 4.9 GiB | homelab |
 | argo-artifacts (+ `-oracle-fleet`) | 10Gi + 2Gi | ~3 MB | homelab |
 | the rest (specs ×4, sleep-*, tofu-state, probe, opnsense backup) | ≈22Gi | ~0.8 GiB | mixed |
-| **sum promised** | **≈270 GiB logical** | **112.6 GiB logical** (20 buckets) | |
+| **sum promised** | **≈290 GiB logical** | **112.6 GiB logical** (20 buckets) | |
 | **the layout** | **130.4 GiB per zone, rf=3 → usable = one zone** | **≈70 GiB physical per zone** (150Gi data volumes, 80 GiB free on each) | homelab |
 
 Two numbers make the table honest. **Logical vs physical:** the store holds 112.6 GiB of objects in
@@ -115,6 +115,12 @@ every run empties both arms at its start. So the pool honours the 40Gi beside `e
 The margin in the joint worst case is the over-commit posture above, not slack. Growing
 `ert-snapshots` or the what-if buckets again first needs the data volumes grown, which is
 the ceilings question below.
+
+**`agent-transcripts` to 40Gi (2026-12-25).** It stood at 91 % of 20Gi and grew 1–1.5 GB a day, about two
+days from refused uploads. Each data volume had 82 GB (76 GiB) free that day. The joint worst case above
+(≈61–75 GiB) plus 20 GiB more of transcripts, how well they compress not measured, no longer fits in
+that; the steady state does. So the raise buys about two weeks for the 30-day retention of FU-228, and is
+not a new standing size.
 
 **Ceilings — the data volume, not the disk** (Longhorn node + volume CRs, 2026-10-29; volumes are
 thin, so `actual` includes freed but untrimmed blocks) — **superseded 2026-12-09**: each Garage data

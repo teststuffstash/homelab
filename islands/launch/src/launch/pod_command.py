@@ -1,6 +1,6 @@
 """The worker pod's command per harness — LAUNCH-POD-HARNESS-CMD (specs/pod.md, "Command").
 
-`pod_command(dispatch, recipe, issue, base, mcp, caller_text, max_turns)` answers a `PodCommand` (the
+`pod_command(dispatch, recipe, issue, base, mcp, caller_text, max_turns, run=None, agent_pr_open=None)` answers a `PodCommand` (the
 one `bash -c` string and its parts, in the page's order) or a `Refusal` (exit code 3, one line: no checkout
 `pr-open.sh`). It ends no process and prints nothing.
 
@@ -10,6 +10,10 @@ in as it is — it brings its own separator) and `CLAUDE_MAX_TURNS` (`None` = no
 `--harness` are not inputs: the harness is the dispatch's. `pr-open` is read in place from
 the checkout's `pr-open.sh` script (or the path handed in), never copied here. The pull is the admission's
 (`gateway_admit.PULL_PRELUDE`), built there and put first here.
+
+A command ride passes `run`, the text of `--run`, and no recipe (`recipe` = `None`; `issue` and `max_turns` are not
+read): the text stands as it is, in braces with standard input closed. It gets `pr-open` only when `agent_pr_open`
+(`AGENT_PR_OPEN`) is a text that is not empty.
 """
 
 from __future__ import annotations
@@ -61,7 +65,8 @@ class Refusal:
 
 @dataclass(frozen=True)
 class PodCommand:
-    """The command and its parts. `command` is the whole string; the parts are its pieces in order."""
+    """The command and its parts. `command` is the whole string; the parts are its pieces in order. A command ride
+    has no `recipe_write`, its `harness_cmd` is the caller's command, and its `pr_open` is "" unless asked for."""
 
     pull: str
     pr_open: str  # the install, ending in the export of PR_OPEN_BASE
@@ -137,27 +142,42 @@ def _harness_cmd(d: Dispatch, issue: str, mcp: str | None, max_turns: str | None
     return f"{env}agent-codex -c allow_login_shell=false --dangerously-bypass-approvals-and-sandbox {prompt} </dev/null"
 
 
-def pod_command(dispatch: Dispatch, recipe: str, issue: str, base: str, mcp: str | None, caller_text: str,
-                max_turns: str | None, pr_open: Path = PR_OPEN) -> PodCommand | Refusal:
+def pod_command(dispatch: Dispatch, recipe: str | None, issue: str | None, base: str, mcp: str | None,
+                caller_text: str, max_turns: str | None, pr_open: Path = PR_OPEN, run: str | None = None,
+                agent_pr_open: str | None = None) -> PodCommand | Refusal:
     if dispatch.harness not in HARNESSES:
         raise ValueError(f"no such harness: {dispatch.harness!r}")
-    if not _ISSUE.fullmatch(issue):
-        raise ValueError(f"the issue number is digits: {issue!r}")
-    if not pr_open.is_file() or pr_open.stat().st_size == 0:
-        return Refusal(3, REFUSAL)
-    install = (
-        "mkdir -p /work/bin; "
-        + file_write(pr_open.read_bytes(), "/work/bin/pr-open")
-        + f"chmod +x /work/bin/pr-open; export PATH=/work/bin:$PATH PR_OPEN_BASE={quote(base)}; "
-    )
-    config = _config(dispatch.harness, mcp or None)
+    if run is None:
+        if recipe is None or issue is None or not _ISSUE.fullmatch(issue):
+            raise ValueError(f"a recipe ride has a recipe and an issue number of digits: {issue!r}")
+    elif recipe is not None:
+        raise ValueError("a command ride has no recipe")
+    install = ""
+    if run is None or agent_pr_open:
+        if not pr_open.is_file() or pr_open.stat().st_size == 0:
+            return Refusal(3, REFUSAL)
+        install = (
+            "mkdir -p /work/bin; "
+            + file_write(pr_open.read_bytes(), "/work/bin/pr-open")
+            + f"chmod +x /work/bin/pr-open; export PATH=/work/bin:$PATH PR_OPEN_BASE={quote(base)}; "
+        )
+    # a command ride's text names no config file but opencode's, which it finds by the exported variable
+    config = _config(dispatch.harness, mcp or None) if run is None or dispatch.harness == "opencode" else None
+    config_write = file_write(config[1], config[0]) if config else ""
+    if run is not None and config:
+        config_write += f"export OPENCODE_CONFIG={config[0]}; "
+    if run is None:
+        recipe_write = file_write(recipe, RECIPE_PATH)
+        harness_cmd = _harness_cmd(dispatch, issue, mcp or None, max_turns)
+    else:
+        recipe_write, harness_cmd = "", f"{{ {run} ; }} </dev/null"
     return PodCommand(
         pull=PULL_PRELUDE,
         pr_open=install,
         caller=caller_text,
         config_path=config[0] if config else None,
         config=config[1] if config else None,
-        config_write=file_write(config[1], config[0]) if config else "",
-        recipe_write=file_write(recipe, RECIPE_PATH),
-        harness_cmd=_harness_cmd(dispatch, issue, mcp or None, max_turns),
+        config_write=config_write,
+        recipe_write=recipe_write,
+        harness_cmd=harness_cmd,
     )
