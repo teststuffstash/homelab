@@ -73,17 +73,17 @@ locals {
       apiServer = {
         # FU-304: a soft heap ceiling for the apiserver's Go runtime. 2026-10-05 04:28Z Talos's
         # OOMController killed kube-apiserver on wk-metal-02 (the X250, 7.45 GiB) after the 04:24Z
-        # argo-workflows chart sync (CRD re-apply) added 1.8 GiB in six minutes. At steady state
-        # every member's apiserver carries a 3.5–3.9 GiB working set, and cp-01's runtime read
-        # heap_inuse 2.88 GiB / heap_idle 1.81 (1.16 released) / next_gc 3.33 / sys 5.04 — about
-        # a gigabyte of GC headroom above the live heap. GOMEMLIMIT makes the GC reclaim that
-        # headroom and turns an allocation burst into extra GC work instead of growth. SOFT: Go
-        # never fails an allocation over it, so a genuinely larger live heap still grows (and the
-        # OOMController is still the backstop). Same value on all three — the laptop's fresh heap
-        # (1.7 GiB) converges to the same ~2.9 GiB live heap as the VMs. Applied in-place; a
-        # static-pod env change restarts the apiserver on EVERY member together (~2 min of API
-        # unreachability — docs/controlplane-ha.md §CP4), so it lands inside a window.
-        env = { GOMEMLIMIT = "3200MiB" }
+        # argo-workflows chart sync (CRD re-apply) added 1.8 GiB in six minutes. GOMEMLIMIT makes
+        # the GC reclaim idle heap and turns an allocation burst into extra GC work instead of
+        # growth. SOFT: Go never fails an allocation over it, so a genuinely larger live heap still
+        # grows (and the OOMController is still the backstop).
+        # The other edge: once the LIVE heap nears the limit, the GC runs back to back (cp-01 on
+        # 2026-10-20 at 3200MiB; cp-03 on 2026-12-25, #5513). 5000MiB is one value for VM and metal
+        # control planes, each of which has 11.7-12 GiB. It is NOT sized for a smaller member such
+        # as the X250, which left the seat on 2026-12-09 (FU-315): size a new control plane
+        # against this value. A change restarts the apiserver on every member whose value changes,
+        # so it lands inside a window (docs/controlplane-ha.md §CP4).
+        env = { GOMEMLIMIT = "5000MiB" }
         admissionControl = [{
           name = "PodSecurity"
           configuration = {
@@ -103,17 +103,6 @@ locals {
   # inline in the VM config only, and the metal CP ran without it). The VIP patch stays out: it
   # has a per-platform variant (cp_vip_patch vs cp_vip_patch_dhcp).
   cp_common_patches = [local.sa_issuer_patch, local.cp_cluster_patch]
-
-  # The VM control planes (cp-01, cp-02: 11.7 GiB each) outgrew the shared 3200MiB GOMEMLIMIT: on
-  # 2026-10-20 ~14Z cp-01's live heap reached ~2.7 GiB against it and its apiserver pinned 3.5 of 4
-  # cores in back-to-back GC (~1 cycle/s vs ~0.06 on the other members) for two days, latency
-  # unaffected — the soft limit turning into a CPU tax once the LIVE heap nears it. 5000MiB gives
-  # the VMs ~2.3 GiB of GC headroom above today's heap and still leaves >4 GiB MemAvailable. Laid
-  # over cp_cluster_patch (Talos merges the env map; the later patch's key wins). An env change
-  # restarts the apiserver on the members whose value changes — the two VMs — in a window.
-  cp_vm_apiserver_patch = yamlencode({
-    cluster = { apiServer = { env = { GOMEMLIMIT = "5000MiB" } } }
-  })
 
   # ADR-133's control-plane endpoint VIP (local.cp_vip, ruled in docs/ip-plan.md). Carried by
   # EVERY control plane — VM (below) and metal (metal.tf) alike — because a Talos shared VIP is
@@ -356,10 +345,7 @@ data "talos_machine_configuration" "node" {
     # The endpoint VIP — control planes only (see local.cp_vip_patch).
     each.value.role == "controlplane" ? [local.cp_vip_patch] : [],
     # The patches EVERY control plane carries, VM and metal alike (local.cp_common_patches).
-    each.value.role == "controlplane" ? local.cp_common_patches : [],
-    # The VM control planes' larger GOMEMLIMIT — AFTER the common patch, so its env key wins the
-    # merge (see local.cp_vm_apiserver_patch). Metal (the 7.45 GiB X250) keeps the common 3200MiB.
-    each.value.role == "controlplane" ? [local.cp_vm_apiserver_patch] : []
+    each.value.role == "controlplane" ? local.cp_common_patches : []
   )
 }
 
