@@ -22,12 +22,11 @@ below carries `source: operator` and this ruling — a sitting does not re-ask i
   [`switch-over.md`](../../../islands/scan/specs/switch-over.md)): the updater, the major handoff, the review reflex, the
   signals, the item gate and create, and since #4997 (2026-12-23T07:32Z) **the scan decision** for
   [the platform stack](../../../docs/glossary.md); `SCAN_ISLAND_STACKS` in `islands/scan/bin/member.sh` lists the
-  stacks it runs for. The old script ends each full run in report mode; a stack not on the list and the janitor
-  still run it.
+  stacks it runs for. A stack not on the list and the daily janitor run still use the old script; a listed stack's
+  scan starts no process of it.
 - **The watch** of that flip closes 2026-12-24T07:33Z (meta-state PICKUP has the reads and the revert).
-- **After it**: the old script's report run at the end of each full run still writes. The table of those writes is on
-  [#3448](https://github.com/teststuffstash/homelab/issues/3448) (2026-12-23); the island builds them one requirement
-  at a time (#5013 first), and the report run stays until the ones dispatch or merge depends on are built.
+- **What only the old script writes** is written once a day, by the janitor run: scan-decision.md, **The old script and
+  this stack**.
 - Caps: read them at the drive's start, never from here.
 
 ## The push — the scan decision to production in days (operator, 2026-12-22)

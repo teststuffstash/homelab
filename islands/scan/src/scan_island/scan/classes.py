@@ -62,6 +62,7 @@ ENDS_ITSELF = ("wip-ceiling", "item-session-in-flight")
 STRUCK = ("c4c5-undecidable", "c4c5-block-malformed")
 # What makes a pull request one that the loop moves next (**Who ends a wait**).
 PR_PARKED = {"agent/blocked", "agent/error", "agent/arbitrate"}
+NO_WORKERS = "context-only"  # the pass's report of an issue whose repository runs no workers
 SESSION_LINES = ("-worker-live", "-session-in-flight")
 REREVIEW = "changes-requested-rereview-pending"
 MOVABLE_STATES = ("BEHIND", "BLOCKED", "CLEAN")
@@ -264,6 +265,8 @@ def of_issue(
         return lines.held[n]
     if n in lines.struck:
         return STRIKE_HELD
+    if NO_WORKERS in lines.reports.get(n, ()):
+        return None
     if names & {"agent/error", "agent/blocked"}:
         return None
     linked = any(strongly_links(pr, n) for pr in prs)

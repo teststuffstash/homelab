@@ -1,6 +1,6 @@
 """One scan pass (SCAN-LANE-WALK, specs/scan-decision.md).
 
-    python -m scan_island.scan.run <owner/repo> --default-branch <name> --facts <file>
+    python -m scan_island.scan.run <owner/repo> --default-branch <name> --facts <file> [--context-only]
 
 Runs, each as its own process: the ownership entry, then the clause entries in the walk's clause order (`c4c5-redispatch`, `arbitrate`,
 `changes-requested`, `merge-conflict`, `unarmed-major`, `ci-red`, `merged-closeout`, the assembly entry, the goal entry, the queued clause;
@@ -10,6 +10,8 @@ hold, the WIP ceiling, the item-session hold and the per-base PR cap (each fed t
 `report goal-assembly-complete` and `report goal-validated` lines, in their order), the relabel stage (fed the `c4c5-redispatch` entry's `report c4c5-infeasible` and `report c4c5-in-review` lines,
 then the `merged-closeout` entry's `report merged-closeout-done` lines, bar those of an issue the pass spawns a `merged-closeout` session for), the Renovate rebase tick and the marker stage (fed the goal entry's `report goal-checkpoint-due` lines, then
 the `spawn` lines).
+With `--context-only` (a repository that runs no workers) an entry's `unit` line of a clause that starts one (`CONTEXT_ONLY`) goes to no hold and is
+printed as `report context-only <owner/repo>#<n> <clause>`.
 A second `unit` line of one clause and one item is dropped and printed as `report <clause>-doubled`. One last token of a unit
 (`bump-class=<c>`, `assembly=pr-<n>`, `assembly-ci-red=pr-<n>`, `work-branch=<branch>`) is the last token of its `spawn` line. An entry, the escalation or the tick that exits 4
 with every `UNREADABLE:` line naming an item is skipped for that item (`report item-unreadable <owner/repo>#<n>`); any other stage that exits other
@@ -72,6 +74,7 @@ HOLDS = (
     ("scan_island.scan.holds.pr_cap", "branch"),
 )
 DUE = "report goal-checkpoint-due "
+CONTEXT_ONLY = ("c4c5-redispatch", "goal-decompose", "queued-dispatch")  # the clauses whose session starts a worker on an issue
 ASSEMBLED = ("report goal-assembly-complete ", "report goal-validated ")  # the midpoint stage's feed (a Goal built, a Goal ruled)
 
 
@@ -94,11 +97,20 @@ def unreadable_items(p: subprocess.CompletedProcess) -> list[str] | None:
     return list(dict.fromkeys(m[1] for m in found if m))
 
 
+def context_only(repo: str, line: str) -> str:
+    """The line itself, or the report line in place of a `unit` line of a clause that starts a worker."""
+    m = UNIT.fullmatch(line)
+    if m and m[2] in CONTEXT_ONLY:
+        return f"report context-only {repo}#{m[3].split('-', 1)[1]} {m[2]}"
+    return line
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m scan_island.scan.run")
     ap.add_argument("repo")
     ap.add_argument("--default-branch", required=True)
     ap.add_argument("--facts", required=True)
+    ap.add_argument("--context-only", action="store_true")
     args = ap.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="scan-pass-") as kept:  # its owner's only; removed when the pass returns
         return one_pass(args, kept)
@@ -126,6 +138,8 @@ def one_pass(args: argparse.Namespace, kept: str) -> int:
         skipped += items or []
         out[module] = p.stdout
     text = "".join(out.values())
+    if args.context_only:
+        text = "".join(f"{context_only(repo, x)}\n" for x in text.splitlines())
     for module, kind in HOLDS:
         p = stage(module, [repo, *(facts if kind == "facts" else branch if kind == "branch" else [])], text, kept)
         if p.returncode != 0:

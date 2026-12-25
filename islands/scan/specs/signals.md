@@ -380,6 +380,8 @@ Unverified, no row: a wait through more than one further issue; two issues that 
 
 ⚖ An item held by the ceiling or by its own running session is `deferred-capacity machine`; the old script gave it no row. The alternative leaves a queued item off the board while it waits for room.
 
+⚖ A queued issue that the pass reports `context-only` (its repository runs no workers, [SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)) gets no row, as with the old script. The alternative, `queued-ready`, waits on a machine that never comes.
+
 ⚖ An issue that carries `agent/blocked` or `agent/error` gets no row, as with the old script (5); this includes one the pass has just parked. The alternative pages the operator for every wait that intake already owns.
 
 ⚖ A wait is the machine's only on evidence that the loop moves the blocker next. The alternative, `operator` for every wait, pages for work under way: in the 7 days to 2026-12-25 `AgentAttentionStanding` fired for 11 waiting issues, most of them behind a blocker that was being worked on. The other alternative, `machine` unless a sign says a person is needed, turns every sign the pass does not read into a wait that nobody is told of.
@@ -444,6 +446,7 @@ Legend: every row runs the entry for `teststuffstash/homelab` with `--default-br
 | queued-behind-its-session ⚖ | issue-board | `agent/queued` | `Base: goal/x` | `hold transient item-session-in-flight teststuffstash/homelab#3887` | no | no | `deferred-capacity machine goal/x` |
 | queued-on-a-guarded-path | issue-board | `agent/queued` | `Base: goal/x` | `hold structural pin-only-guarded teststuffstash/homelab#3887 guarded=policy/x` | no | no | `guarded-path operator goal/x` |
 | queued-with-a-broken-block | issue-board | `agent/queued` | refused | `hold fail-closed body-block-malformed teststuffstash/homelab#3887` | no | no | `queued-held-malformed-block operator master` |
+| queued-where-no-worker-runs ⚖ | issue-board | `agent/queued` | `Base: goal/x` | `report context-only teststuffstash/homelab#3887 queued-dispatch` | no | no | no row |
 | in-progress-with-a-worker | issue-board | `agent/in-progress` | `Base: goal/x` | none | yes | no | `riding machine goal/x` |
 | in-progress-with-a-pull-request | issue-board | `agent/in-progress` | `Base: goal/x` | none | no | yes | `riding machine goal/x` |
 | in-progress-backed-by-nothing ⚖ | issue-board | `agent/in-progress` | `Base: goal/x` | none | no | no | `phantom machine goal/x` |

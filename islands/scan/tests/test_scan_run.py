@@ -143,10 +143,10 @@ def files(tmp_path, guarded: str = FOUR, governance: str = THREE) -> dict[str, s
     return out
 
 
-def run(w: World, tmp_path, facts: dict, guarded: str = FOUR):
+def run(w: World, tmp_path, facts: dict, guarded: str = FOUR, extra: tuple[str, ...] = ()):
     f = tmp_path / "facts.json"
     f.write_text(json.dumps(facts))
-    argv = [sys.executable, "-m", "scan_island.scan.run", REPO, "--default-branch", "master", "--facts", str(f)]
+    argv = [sys.executable, "-m", "scan_island.scan.run", REPO, "--default-branch", "master", "--facts", str(f), *extra]
     return w.run(argv, env={**files(tmp_path, guarded), "PYTHONPATH": pass_standin.path_of()}, scrub=ENV_OFF)
 
 
@@ -169,6 +169,31 @@ def test_one_pass_prints(
         assert any(x.startswith("UNREADABLE: ") for x in r.stderr.splitlines()), r.stderr
         return
     assert r.stdout.splitlines() == expect(expected_lines, LINES, {"#3887's issue read fails": QUEUED, "#3448's issue read fails": HOLDER}.get(fault))
+
+
+CO_NAMES, CO_CASES = params(TABLES, "What does one pass print for a repository that runs no workers?")
+CO_LINES = {
+    "context-only-queued": f"report context-only {REPO}#{QUEUED} queued-dispatch",
+    "context-only-redispatch": f"report context-only {REPO}#{HOLDER} c4c5-redispatch",
+    "waits": f"hold transient queued-blocked {REPO}#{QUEUED} waiting=#{HOLDER}",
+}
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(",".join(CO_NAMES), [c.values for c in CO_CASES], ids=[c.id for c in CO_CASES])
+def test_one_pass_prints_for_a_repository_without_workers(
+    tmp_path, world, flag, pr3448_touches, live_workers, live_worker_pods, pr3887_waits, expected_lines, expected_exit,
+):
+    assert world == f"{WORLD}, {ALSO}" and flag in ("yes", "no") and pr3887_waits in ("yes", "no")
+    w = board(tick(pr3448_touches), 2000, 0)
+    if pr3887_waits == "yes":
+        deps = f"api.issues.{QUEUED}.dependencies.blocked_by@per_page=100.json"
+        w.set(ISSUE_READ, ("issue_dependencies_summary", "total_blocked_by"), 1)
+        w.set(deps, (0, "number"), HOLDER).set(deps, (0, "state"), "open").set(deps, (0, "issue_dependencies_summary", "blocked_by"), 0)
+    facts = {"live_workers": numbers(live_workers), "session_pods": [], "live_worker_pods": int(live_worker_pods), "pr_session_pods": []}
+    r = run(w, tmp_path, facts, extra=("--context-only",) if flag == "yes" else ())
+    assert r.rc == int(expected_exit), r.stderr
+    assert r.stdout.splitlines() == expect(expected_lines, {**LINES, **CO_LINES})
 
 
 def pr_board(w: World, author: str, labels: str, edited: str, fault: str) -> World:
