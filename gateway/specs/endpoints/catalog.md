@@ -39,12 +39,12 @@ answer 200 (no snapshot = empty rows, never an error) and carry no credential, l
 
 | Requirement | Governs (schema) | Error codes | Status |
 |---|---|---|---|
-| [GW-CATALOG-GO](#gw-catalog-go) | `$defs.config_snapshot`, `$defs.docs_snapshot`, `output.sources`; metrics `families.gateway_go_catalog_*` | — | v0 — the read leg; admission reads it ([GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit) §Capacity owns those rows); since 2026-10-20 the `config` source is models.dev's catalog under the console's overlay (the console answer became override-only that day); `⚑ gap (2026-10-20, PR #2766 → work #3293)`: listed is not a liveness signal; `⚑ gap (2026-11-06, PR #3187 → work #3118)`: a vendor reset time is unread (the "⚑ gap" rows below) |
+| [GW-CATALOG-GO](#gw-catalog-go) | `$defs.config_snapshot`, `$defs.docs_snapshot`, `output.sources`; metrics `families.gateway_go_catalog_*` | — | v0 — the read leg; admission reads it ([GW-SESSIONS-ADMIT](sessions.md#gw-sessions-admit) §Capacity owns those rows); since 2026-10-20 the `config` source is models.dev's catalog under the console's overlay (the console answer became override-only that day); `⚑ gap (2026-10-20, PR #2766 → work #3293)`: listed is not a liveness signal (the "⚑ gap" row below) |
 | [GW-CATALOG-GO-PARSE](#gw-catalog-go-parse) | `output` (the view, its model rows), `$defs.config_snapshot.models[].dialect`, `$defs.docs_snapshot` (`plans`, `plan_fees`, `peak_*`, `window_shares`); the policy's `rails.opencode.plan` and the vendor facts a policy may no longer hold | — (the loader refuses a policy without a plan, or carrying a vendor fact) | v0 — split from GW-CATALOG-GO 2026-11-06 ⚖: what the two reads SAY (the dialect, the limits, the fees, the cost rows, the view's shape) and the policy's plan declaration |
-| [GW-CATALOG-OR](#gw-catalog-or) | `openrouter_output`, `$defs.openrouter_snapshot`, `$defs.catalog_block`; metrics `families.gateway_openrouter_catalog_*` | — | v0 — the registry (ranking ∩ benched → endpoints per candidate, the persisted snapshot, the view with its `pinnable` / `floor` verdict per harness — homelab#2791, the families, the stale alert) |
+| [GW-CATALOG-OR](#gw-catalog-or) | `openrouter_output`, `$defs.openrouter_snapshot`, `$defs.catalog_block`; metrics `families.gateway_openrouter_catalog_*` | — | v0 — the registry (ranking ∩ benched → endpoints per candidate, the persisted snapshot, the view with its `pinnable` / `floor` verdict per harness — homelab#2791, the families, the stale alert); `⚑ gap (2026-12-25, PR #5421 → work #5423)`: a `:variant` row in the benched answer is kept under its own key, not its family's, and no world input carries one |
 | [GW-CATALOG-OR-CANARY](#gw-catalog-or-canary) | `$defs.canary_block`, `$defs.cell_state`, `openrouter_output.canary`, `openrouter_output.models[].endpoints[].state`; sessions.schema.json `post.input.canary` + the defer reasons `canary-budget`, `canary-not-due`; metrics `families.gateway_openrouter_cells`, `gateway_canary_*` | — (`not-in-catalog` / `canary-not-due` / `canary-budget` are defers, never HTTP errors) | v0 — split from GW-CATALOG-OR 2026-11-06 ⚖: the entry canary and its cap; the canary RIDE's launcher is the jail's `gateway/scripts/canary-entrants.sh` (`⚑ gap` rows below: no in-cluster trigger, the Go rail's canary); a 429'd canary is NO verdict — the cell backs off exponentially, the admission is not consumed, the walk moves on (operator ruling 2026-10-22, homelab#2775 closed) |
-| [GW-MODEL-TIERS](#gw-model-tiers) | `tiers_output` (`GET /catalog/tiers`, the runtime derivation — [§The derivation at a refresh](#the-derivation-at-a-refresh)), `$defs.derived_tier`, `$defs.candidate_row` (the evidence the derivation assembles from the store), `$defs.tiers_block` (the policy's `tiers`, incl. `cost` — the only numbers git keeps), `$defs.manual_benchmarks` (the optional `GATEWAY_BENCHMARKS_MANUAL` file), `$defs.price_basis`, `$defs.rides`; `output.pricing` (the Go price on `GET /catalog/opencode`); metrics `families.gateway_tier_evidence_age_seconds` | — (the loader refuses a malformed `tiers` block; the derivation refuses a malformed manual benchmark file whole and runs without it) | v0 — the derivation by COST PER CLEAN RIDE, run by the gateway at each good catalog refresh over its own store and shown on `GET /catalog/tiers` (homelab#3307), the lists the admission walks (homelab#3308) (the openrouter model's selected endpoint, the Go plan's discounted price, the cell's clean-ride rate), the evidence age and its staleness alert, undecided tiers keeping their last derived list; no committed snapshot (homelab#3309); `⚑ gap (2026-10-18, PR #2716 → work #2977)`: a list dollar is not a window dollar on the subscription rails, the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743)`: the strike overhead unmeasured (the "⚑ gap" rows below) |
-| [GW-RAIL-CHOICE](#gw-rail-choice) | sessions.schema.json `$defs.rail_choice` (the dispatch answer's `rail_choice`); metrics `families.gateway_rail_choice_total`; `$defs.rides` (the cell's clean-ride evidence the choice reads) | — | v0 — split from GW-MODEL-TIERS 2026-11-06 ⚖: the admission's rail choice between a model's twin cells on two rails (homelab#2743); `⚑ gap (2026-10-20, homelab#2743)`: the Go rail's quantization undeclared, the Go cell's clean-rate prior (the "⚑ gap" row below) |
+| [GW-MODEL-TIERS](#gw-model-tiers) | `tiers_output` (`GET /catalog/tiers`, the runtime derivation — [§The derivation at a refresh](#the-derivation-at-a-refresh)), `$defs.derived_tier`, `$defs.candidate_row` (the evidence the derivation assembles from the store), `$defs.tiers_block` (the policy's `tiers`, incl. `cost` — the only numbers git keeps), `$defs.manual_benchmarks` (the optional `GATEWAY_BENCHMARKS_MANUAL` file), `$defs.price_basis`, `$defs.rides`; `output.pricing` (the Go price on `GET /catalog/opencode`); metrics `families.gateway_tier_evidence_age_seconds` | — (the loader refuses a malformed `tiers` block; the derivation refuses a malformed manual benchmark file whole and runs without it) | v0 — the derivation by COST PER CLEAN RIDE, run by the gateway at each good catalog refresh over its own store and shown on `GET /catalog/tiers` (homelab#3307), the lists the admission walks (homelab#3308) (the openrouter model's selected endpoint, the Go plan's discounted price, the cell's clean-ride rate), the evidence age and its staleness alert, undecided tiers keeping their last derived list; no committed snapshot (homelab#3309); `⚑ gap (2026-10-18, PR #2716 → work #2977)`: a list dollar is not a window dollar on the subscription rails, the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743 → work #5416)`: the strike overhead unmeasured (the "⚑ gap" rows below) |
+| [GW-RAIL-CHOICE](#gw-rail-choice) | sessions.schema.json `$defs.rail_choice` (the dispatch answer's `rail_choice`); metrics `families.gateway_rail_choice_total`; `$defs.rides` (the cell's clean-ride evidence the choice reads) | — | v0 — split from GW-MODEL-TIERS 2026-11-06 ⚖: the admission's rail choice between a model's twin cells on two rails (homelab#2743); `⚑ gap (2026-10-20, homelab#2743 → work #5416)`: the Go rail's quantization undeclared, the Go cell's clean-rate prior (the "⚑ gap" row below) |
 
 ## Flow overview
 
@@ -94,12 +94,12 @@ Every requirement of this page, in reading order; the section flowcharts below l
 
 | Requirement | Section | Status |
 |---|---|---|
-| [GW-CATALOG-GO](#gw-catalog-go) | the Go catalog | `⚑ gap (2026-10-20, PR #2766 → work #3293)`: listed is not a liveness signal — no vendor source the leg reads is one; the shadow cells and the 4xx/5xx belts are; `⚑ gap (2026-11-06, PR #3187 → work #3118)`: a vendor reset time — this leg reads no Go usage, the headroom Goal reads the account's windows |
+| [GW-CATALOG-GO](#gw-catalog-go) | the Go catalog | `⚑ gap (2026-10-20, PR #2766 → work #3293)`: listed is not a liveness signal — no vendor source the leg reads is one; the shadow cells and the 4xx/5xx belts are |
 | [GW-CATALOG-GO-PARSE](#gw-catalog-go-parse) | the Go catalog | |
-| [GW-CATALOG-OR](#gw-catalog-or) | the OpenRouter catalog | — |
+| [GW-CATALOG-OR](#gw-catalog-or) | the OpenRouter catalog | `⚑ gap (2026-12-25, PR #5421 → work #5423)`: a `:variant` row in the benched answer is kept under its own key, not its family's, and no world input carries one |
 | [GW-CATALOG-OR-CANARY](#gw-catalog-or-canary) | the OpenRouter catalog | `⚑ gap` rows below: no in-cluster canary trigger, the Go rail's canary |
-| [GW-MODEL-TIERS](#gw-model-tiers) | the tier evidence | `⚑ gap (2026-10-18, PR #2716 → work #2977)`: a list dollar is not a window dollar on the subscription rails, the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743)`: the strike overhead unmeasured |
-| [GW-RAIL-CHOICE](#gw-rail-choice) | the tier evidence | `⚑ gap (2026-10-20, homelab#2743)`: the Go rail's quantization undeclared, the Go cell's clean-rate prior |
+| [GW-MODEL-TIERS](#gw-model-tiers) | the tier evidence | `⚑ gap (2026-10-18, PR #2716 → work #2977)`: a list dollar is not a window dollar on the subscription rails, the coding/agentic axes unused, Go-only id spellings unbenched; `⚑ gap (2026-10-20, homelab#2743 → work #5416)`: the strike overhead unmeasured |
+| [GW-RAIL-CHOICE](#gw-rail-choice) | the tier evidence | `⚑ gap (2026-10-20, homelab#2743 → work #5416)`: the Go rail's quantization undeclared, the Go cell's clean-rate prior |
 
 ## The Go catalog — the opencode rail's vendor facts (`GW-CATALOG-GO`, `GW-CATALOG-GO-PARSE`)
 
@@ -173,7 +173,9 @@ each with its own snapshot:
 
 The parse is **strict**: a shape the parser does not know is a parse failure, never a guess —
 whatever the parser raises on it is counted `parse-failed`, and one source's failure never skips
-the other source's refresh (unverified — expected, no row). ⚖ **One listed-model exception
+the other source's refresh (unverified — expected, no row). An answer of either `config` read — the
+catalog's or the console's — without its `opencode-go` provider object is such a shape: a parse
+failure whole, never zero models under the half rule and never an empty overlay. ⚖ **One listed-model exception
 (drop-and-count, #2933, ruling 2026-10-26)**: a row whose DIALECT the parser does not know *(config
 source)* is dropped from that refresh — counted and logged, the rest of the source lands; the
 dialect is still never guessed, and a model the gateway cannot speak cannot be admitted, so dropping
@@ -429,10 +431,11 @@ plausibility floor holds it). For a `docs` row the `behaviour` cell names the li
 
 #### Named gaps — the Go catalog
 
+⚖ This leg reads no Go usage and carries no reset time. The account's windows and their `resetsAt` are read by the Go usage poll of [GW-SESSIONS-CAPACITY §Go account headroom](sessions.md#go-account-headroom), which owns those rows; the alternative, a second row here for the same reading, was not taken (one home per fact).
+
 | description | input | v0 answer | the gap |
 |---|---|---|---|
 | ⚑ gap: listed is not alive | a listed id that answers 400 `Model is unavailable` | listed | the spike's §F3 / gap 4: no vendor source is a liveness signal; the shadow cells and the 4xx/5xx belts are ([#3293](https://github.com/teststuffstash/homelab/issues/3293)); the rail's own `/models` answer is never a listing source |
-| ⚑ gap: a vendor reset time | a Go 429 | — (this leg reads no usage) | the spike's gap 6: no real Go 429 has been observed; the account's windows and their reset are the headroom Goal's read ([#3118](https://github.com/teststuffstash/homelab/issues/3118)) |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -630,7 +633,7 @@ good snapshot kept on any failure and persisted in the store, shown on `/metrics
   the stamp stripped (the old proxy's `_CAP_ID_RE`), so two stamps of one model are one candidate
   (⚖ their tokens summed — both are the model's traffic).
 - **The benched set** — the MCP `list-benchmarks`, source `artificial-analysis`, keyed the same
-  way; ⚖ a `:variant` id joins its family's row, as [GW-MODEL-TIERS](#gw-model-tiers)'s join does.
+  way; ⚖ a `:variant` id joins its family's row, as [GW-MODEL-TIERS](#gw-model-tiers)'s join does (`⚑ gap (2026-12-25, PR #5421 → work #5423)`: a `:variant` row in the benched answer is kept under its own key, not its family's, and no world input carries one).
   Both MCP calls ride the openrouter ACCOUNT key (`Authorization: Bearer <key>`) (`catalog.account_ref`, a labelled Secret — the
   old proxy's `ROUTER_ACCOUNT_REF`; the gateway's own namespace gains the one get-secrets Role,
   `argocd/resources/agent-gateway/rbac.yaml`) over the MCP's JSON-RPC (the rankings calls first, one per slice in the order `ranking_slices` lists them, then `list-benchmarks`; `initialize` before each `tools/call`, each answer parsed as it arrives — the first call that fails or cannot be read ends the refresh, no later call is sent; a real User-Agent, `agent-gateway/<version> (openrouter-catalog)` — Cloudflare 403s a bare client).
@@ -691,9 +694,10 @@ the fixture Secret `agent-egress/router-account-key`. Legend, every table below:
 fake MCP answers (`ok`, `503`, `down` = a connect failure, `malformed` = a tool result that is not
 JSON, `rankings-undated`, `benchmarks-empty`, `benchmarks-no-family`, `ranking-without-one` = the
 ranking served without one benched id, `benchmarks-malformed` = a benchmarks answer whose `data` is not a list, `benchmarks-no-agent-keys` = the benchmarks answer with `coding_agent_index` and `coding_agent_name` removed from every row, the answer's shape of 2026-10-19, `benchmarks-no-agent-name` = the benchmarks answer with `coding_agent_name` removed from every row and `coding_agent_index` left as it is, `benchmarks-agent-keys-mistyped` = the benchmarks answer whose `xiaomi/mimo-v2.5` row carries `coding_agent_index` as the string `"37"` and `coding_agent_name` as the number 37); `endpoints` = the endpoints route's behaviour per
-model (`ok`; `endpoints-503 for G`; `endpoints-null-uptime for G` = G's first endpoint's
+model (`ok`; `endpoints-503 for G` / `endpoints-503 for M and G`; `endpoints-null-uptime for G` = G's first endpoint's
 `uptime_last_1d` null; `endpoints-null-uptime@<provider>/<quantization> for M` = M's endpoint on
 that provider at that quantization, `uptime_last_1d` null); `last_good` = the models in the snapshot before the refresh (`none`, `2 (M, G)`);
+`outcome?` = the refresh's outcome (`ok` = the snapshot landed; `fetch-failed`, `parse-failed`, `implausible` as the prose above says them);
 `models?` = the snapshot's models after it; `cells?` = its candidate cells.
 
 #### A refresh builds the snapshot
@@ -748,14 +752,14 @@ Legend: **the `other` row** is the rankings' `other` permaslug in both slices' l
 Legend: `candidates?` = as in §A; `benchmarks?` = the view's `benchmarks` object. The unranked id is
 `xiaomi/mimo-v2.5` (its fixture row: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` 37, `coding_agent_name` `Fixture Agent`), which `ranking-without-one` leaves out of both slices (it has no endpoint
 fixture, so no model row changes). The null row is a recorded one: `deepseek/deepseek-v4.1-flash`
-carries `intelligence` 24.7 and `coding` and `agentic` as null in the fixture; its `coding_agent` and `coding_agent_name` are null too, and those two are the world's synthetic values, not recorded ones. Under `benchmarks-no-agent-keys` no row of the answer has the two coding-agent keys, and under `benchmarks-no-agent-name` no row of the answer has `coding_agent_name`.
+carries `intelligence` 24.7 and `coding` and `agentic` as null in the fixture; its `coding_agent` and `coding_agent_name` are null too, and those two are the world's synthetic values, not recorded ones. Under `benchmarks-no-agent-keys` no row of the answer has the two coding-agent keys, and under `benchmarks-no-agent-name` no row of the answer has `coding_agent_name`. The `ok` answer's ids are all dated, e.g. `xiaomi/mimo-v2.5-20260422`, served under the key `xiaomi/mimo-v2.5`; the answer holds no `:variant` row.
 
 | description | mcp_answer | candidates? | benchmarks? |
 |---|---|---|---|
-| every benched row is kept, ranked or not ⚖ | ok, the ranking served without one benched id | 7 (12 ranked, 8 benched) | 8 ids, the unranked one among them |
-| a benched row outside the ranking is served with its indices and its harness name ⚖ | ok, the ranking served without one benched id | 7 (12 ranked, 8 benched) | `xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` 37, `coding_agent_name` `Fixture Agent` |
+| every benched row is kept, ranked or not ⚖ | ranking-without-one | 7 (12 ranked, 8 benched) | 8 ids, the unranked one among them |
+| a benched row outside the ranking is served with its indices and its harness name ⚖ | ranking-without-one | 7 (12 ranked, 8 benched) | `xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` 37, `coding_agent_name` `Fixture Agent` |
 | an index or a name the feed does not give stays null, never 0 ⚖ | ok | 8 (13 ranked, 8 benched) | `deepseek/deepseek-v4.1-flash`: `intelligence` 24.7, `coding` null, `agentic` null, `coding_agent` null, `coding_agent_name` null |
-| a row is keyed as the candidates are — the stamp stripped, a `:variant` under its family ⚖ | ok | 8 (13 ranked, 8 benched) | no dated permaslug and no `:variant` among the keys |
+| a row is keyed as the candidates are — the stamp stripped ⚖ | ok | 8 (13 ranked, 8 benched) | no dated permaslug among the keys |
 | a feed row without the coding-agent keys is kept with both null ⚖ | benchmarks-no-agent-keys | 8 (13 ranked, 8 benched) | `xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` null, `coding_agent_name` null |
 | a feed row with the index and without the name keeps the index, the name null ⚖ | benchmarks-no-agent-name | 8 (13 ranked, 8 benched) | `xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` 37, `coding_agent_name` null |
 | a coding-agent key of the wrong type is kept as null and the refresh lands ⚖ | benchmarks-agent-keys-mistyped | 8 (13 ranked, 8 benched) | `xiaomi/mimo-v2.5`: `intelligence` 21.8, `coding` 56.8, `agentic` 15.8, `coding_agent` null, `coding_agent_name` null |
@@ -874,7 +878,9 @@ Legend: `canaried` = the cells a clean canary made `eligible`; `selected?` / `or
 
 #### Named gaps — the registry
 
-None.
+| description | input | v0 answer | the gap |
+|---|---|---|---|
+| ⚑ gap: a `:variant` benched row | a `:variant` row in the `list-benchmarks` answer | kept under its own key | a `:variant` row in the benched answer is kept under its own key, not its family's, and no world input carries one ([#5423](https://github.com/teststuffstash/homelab/issues/5423)) |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -1070,7 +1076,7 @@ Legend: `gateway_openrouter_cells{state}` = the snapshot's cells in that state (
 
 `scripts/canary-entrants.sh --dry-run < /dev/null`, a fake HTTP server handing it the view (the
 script needs only `bash`, `curl`, `jq` and a gateway URL; `--dry-run` rides nothing). Legend:
-`view` = the view it is handed; `g_cells` = G's endpoints in it; `floors` = the view's pinning floors (`the same` = as the row above); `walk?` = the `== canary n/N: <cell>` lines in order (cheapest first
+`view` = the view it is handed; `g_cells` = G's endpoints in it; `floors` = the view's pinning floors; `the same` at the start of a cell = that cell of the row above (`the same` alone = the whole cell, as in `g_cells` and `floors`; `the same six` in `skipped?` = its six skipped cells, each with its floor; `the same view after …` in `view` = its view after the event the cell names); `walk?` = the `== canary n/N: <cell>` lines in order (cheapest first
 by output price, then input price, then model id; `$/M out` in parentheses here only); `skipped?` =
 the `== skipped` banner section, each cell with its floor (the view's floors here: quantization `fp8`, `uptime_1d` 95; an unknown quantization clears none); `throttled?` = the `== throttled` section; the first row's view, a cell at a time — the view's 15 candidate cells (out · in $/M, the floor if any): M@open-inference 0.08·0.028 fp4; M@deepinfra 0.42·0.14; M@atlas-cloud 0.54·0.135; M@morph 0.60·0.035; M@alibaba 0.66·0.165 quantization unknown; M@inference-net 0.715·0.103; M@baidu 1.20·0.30; M@parasail 1.20·0.30 uptime 77.4359; G@open-inference 0.16·0.048 fp4; G@reka 1.6·0.06 quantization unknown; G@near-ai 0.50·0.08; G@inceptron 0.69·0.10; G@atlas-cloud 0.50·0.15 uptime 77.8199; G@z-ai 0.50·0.15; G@morph 0.65·0.161; 9 of the 15 pinnable for opencode.
 
@@ -1593,7 +1599,7 @@ Legend (the [tier derivation's world](../worlds/README.md#the-tier-derivation-wo
 (40, $0.2), `GLM` = `z-ai/glm-5.3-flash` (30, $0.1), each one selected endpoint, uptime 100; the
 anthropic aliases `FXA` … `FXD` = `claude/fxa` … `claude/fxd` (20, 40, 60, 80). The policy's lists
 (they order nothing since the cut-over; the table's legend only): `openrouter` heavy `V41`, standard `V41, V4`, light `V4, V41`; with four aliases
-declared (`store_before`) `anthropic` light `FXA, FXB`, standard `FXC`, heavy `FXD`. `refresh` = the
+declared (`store_before`) `anthropic` light `FXA, FXB`, standard `FXC`, heavy `FXD`. `store_before` = the store before the refresh: `catalogs and benched rows at T0, no derivation` = the world's catalogs and benched set in the store at T0, nothing derived yet; `catalogs at T0` = the same; `a derivation at T0` = that store after one good refresh at T0 derived (the lists it derived follow a `:` where a row needs them); `policy rails.anthropic.models naming four aliases` = the first of these, with the policy's `rails.anthropic.models` declaring the four aliases in the `anthropic` lists above; `refresh` = the
 leg's good refresh at T0 + 21600 s over the store after the change it names (`ok` = no change;
 `GLM intelligence 30 → 48`; `every openrouter price null`; `GLM intelligence null` = its row keeps
 coding 70); `rail` = the rail the expected cells read; `lists?` = the rail's derived list per tier;
@@ -1632,6 +1638,8 @@ Legend (the tier derivation world, as in §The derivation at a refresh): `store_
 |---|---|---|
 | after the cut-over every tier equals what the admission walks ⚖ | a derivation at T0 | true on every tier |
 
+Legend: `store_state` = the store when `GET /catalog/tiers` is read (`a derivation at T0` as in §The derivation at a refresh); `equals_walked?` = the view's `equals_walked` per tier of every derived rail.
+
 #### The derivation as series
 
 Legend (the tier derivation's world, as in §The derivation at a refresh): `store_before` = the store before the refresh (`catalogs and benched rows at T0, no derivation` = the world's catalogs and benched set in the store at T0, nothing derived yet; `empty store` = no OpenRouter snapshot); `refresh` = the OpenRouter leg's refresh at T0 + 21600 s (`ok`; `GLM intelligence null` as in §The derivation at a refresh; `openrouter leg fetch-failed` = the MCP answers 503); `series` = the sample lines read from the leader's `GET /metrics` after the refresh — a cell naming a subset of the family's labels reads every line that carries those labels; `gateway_tier_cell{rail,tier,model,position}` = `1` for each model of the rail's derived list for that tier, `position` from 1 in list order — a model in no list, and a rail with no derivation, has no line; `value?` = the line's value, `absent` = no such line.
@@ -1665,7 +1673,7 @@ rail, the `anthropic` and `openrouter` rails present); `derived_at?` = the view'
 Legend: As §The derivation at a refresh; `file` = the file `GATEWAY_BENCHMARKS_MANUAL` names (`none` = unset); `manual_row` = its one
 row — `FXE = 90` is `{id: anthropic/claude-fxe-1.0, intelligence: 90, source_url: https://bench.example/fx,
 read_at: 2027-01-10, note: fx}`, `FXD = 95` the same for `anthropic/claude-fxd-1.0` (a row the feed
-carries), `no source` a row without its `source_url`; the policy declares the alias `claude/fxe`
+carries), `no source` a row without its `source_url`, `—` = no file, so no row; the policy declares the alias `claude/fxe`
 beside `FXA` … `FXD`, and the feed has no row for it; `anthropic_heavy?` = the anthropic rail's
 derived heavy list with the score behind each id; `manual?` = the view's `manual` (`used` · `retired`
 · `refused`, `none` = empty).
@@ -1674,7 +1682,7 @@ derived heavy list with the score behind each id; `manual?` = the view's `manual
 |---|---|---|---|---|
 | the derivation scores a manual row for an alias the feed lacks ⚖ | a file | FXE = 90 | claude/fxe 90 | used anthropic/claude-fxe-1.0 · retired none · refused none |
 | a row the feed carries is reported retired and does not score ⚖ | a file | FXD = 95 | claude/fxd 80 | used none · retired anthropic/claude-fxd-1.0 · refused none |
-| no file, no manual rows | none | FXE = 90 | claude/fxd 80 | used none · retired none · refused none |
+| no file, no manual rows | none | — | claude/fxd 80 | used none · retired none · refused none |
 | a malformed file is refused whole and the derivation runs without it ⚖ | a file | no source | claude/fxd 80 | used none · retired none · refused naming source_url |
 
 #### The view's shape (tiers)
