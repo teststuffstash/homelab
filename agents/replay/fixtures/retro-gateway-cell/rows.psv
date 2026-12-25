@@ -1,10 +1,11 @@
 # retro-gateway-cell — the decision table (family contract in fixture.yaml).
 # id                       | world | patch | env                                        | expect                | params
-gateway-claude             |       |       |                                            | gateway-dispatched    | s=platform h=claude task=retro-r10 rc=0
-gateway-goose-review       |       |       | CELL=goose REVIEW=docs/agents/retros/x.md  | gateway-dispatched    | s=platform h=goose task=retro-r10-xrev rc=0
-gateway-defer              |       |       | HANDOFF_RC=1                               | gateway-dispatched    | s=platform h=claude task=retro-r10 rc=1
-gateway-fallback-claude    |       |       | HANDOFF_RC=75                              | gateway-dispatched    | s=platform h=claude task=retro-r10 rc=75
-gateway-fallback-goose     |       |       | CELL=goose HANDOFF_RC=75                   | gateway-dispatched    | s=platform h=goose task=retro-r10 rc=75
+gateway-claude             |       |       |                                            | gateway-dispatched    | s=platform h=claude task=retro-r10 rc=0 sa=agent-coordinator/agent-coordinator
+gateway-goose-review       |       |       | CELL=goose REVIEW=docs/agents/retros/x.md  | gateway-dispatched    | s=platform h=goose task=retro-r10-xrev rc=0 sa=agent-coordinator/agent-coordinator
+gateway-defer              |       |       | HANDOFF_RC=1                               | gateway-dispatched    | s=platform h=claude task=retro-r10 rc=1 sa=agent-coordinator/agent-coordinator
+gateway-fallback-claude    |       |       | HANDOFF_RC=75                              | gateway-dispatched    | s=platform h=claude task=retro-r10 rc=75 sa=agent-coordinator/agent-coordinator
+gateway-fallback-goose     |       |       | CELL=goose HANDOFF_RC=75                   | gateway-dispatched    | s=platform h=goose task=retro-r10 rc=75 sa=agent-coordinator/agent-coordinator
+gateway-pod-token          |       |       | TOKEN=present                              | gateway-dispatched    | s=platform h=claude task=retro-r10 rc=0 sa=
 platform-model-refused     |       |       | CELL=claude:opus                           | model-refused         | c=claude:opus h=claude
-oracle-bare-harness        |       |       | STACK=oracle CELL=goose                    | gateway-dispatched    | s=oracle h=goose task=retro-r10 rc=0
+oracle-bare-harness        |       |       | STACK=oracle CELL=goose                    | gateway-dispatched    | s=oracle h=goose task=retro-r10 rc=0 sa=agent-coordinator/agent-coordinator
 oracle-pinned              |       |       | STACK=oracle CELL=claude:sonnet            | model-refused         | c=claude:sonnet h=claude

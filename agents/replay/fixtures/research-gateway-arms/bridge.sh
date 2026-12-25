@@ -6,7 +6,7 @@ STACK="${STACK?fixture must pin STACK}"; DRY="${DRY:?fixture must pin DRY}"
 ARM_RC_1=0; ARM_RC_2=0; ARM_OUT_1=""; ARM_OUT_2=""
 [ -f "$REPLAY_WORLD/vars.sh" ] && . "$REPLAY_WORLD/vars.sh"
 mktemp() { mkdir -p "$REPLAY_FIXTURE/armlogs"; printf '%s\n' "$REPLAY_FIXTURE/armlogs"; }
-sleep() { wait; }
+sleep() { wait "$!" || true; }   # waits on the arm by pid: a bare `wait` would drop its status
 bash() {
   printf 'CALL bash %s [AGENT_GATEWAY=%s ROLE=%s FALLBACK_EXIT=%s CALLER_SA=%s WIP=%s]\n' \
     "${*#"$REPLAY_ROOT"/}" "${AGENT_GATEWAY:-}" "${AGENT_GATEWAY_ROLE:-}" "${AGENT_GATEWAY_FALLBACK_EXIT:-}" \

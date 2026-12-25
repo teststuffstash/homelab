@@ -10,11 +10,13 @@
 # table names each arm's SERVED model from its own log (the helper's `→ gateway(sessions): dispatch
 # <model> [` line) — two arms served one model are both shown, never forced apart. A refused or
 # deferred admission is the arm's end: `no ride (<cause>)`, no second hand-off. --dry-run dispatches
-# nothing. A project no stack claims is refused before any arm (exit 2).
+# nothing. A project no stack claims is refused before any arm (exit 2). An arm that exited non-zero never
+# reads as a plain `served <model>` (a PREFLIGHT REFUSED line = `no ride`, else the status beside the
+# model), and the block exits 3 when no arm exited 0.
 #
 # Seams: `bash` (the hand-off, recorded with the gateway env it carries; it answers the row's
 # recorded arm output + exit from rows/<id>/vars.sh), `sleep` (= wait for the previous arm, so the
-# concurrent arms record in slot order), `mktemp` (a fixed arm-log dir under the row).
+# concurrent arms record in slot order; by pid, so the block's own wait still reads the status), `mktemp` (a fixed arm-log dir under the row).
 name: research-gateway-arms
 mode: table
 source: agents/research-fanout.sh

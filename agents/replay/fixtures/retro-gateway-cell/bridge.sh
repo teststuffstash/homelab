@@ -9,10 +9,16 @@ SERIES="$STACK"; TASK_KEY="retro-${RUN_ID}"
 BRIEF="$REPLAY_ROOT/agents/replay/fixtures/retro-gateway-cell/brief.md"
 RUN="claude -p 'Read /tmp/retro-brief.md'"
 date() { echo 2026-11-02; }
+# The caller identity: pinned here so a token mounted where the suite runs never decides a row.
+unset AGENT_GATEWAY_CALLER_SA
+case "${TOKEN:-absent}" in
+  present) export AGENT_GATEWAY_CALLER_TOKEN_FILE="$BRIEF";;                  # any readable file
+  *)       export AGENT_GATEWAY_CALLER_TOKEN_FILE="/fixture-no-gateway-token";;
+esac
 # The hand-off seam: the agent-session.sh call, recorded with the gateway env it was given; it exits
 # the row's HANDOFF_RC.
 bash() {
-  printf 'CALL bash %s [AGENT_GATEWAY=%s AGENT_GATEWAY_ROLE=%s AGENT_GATEWAY_FALLBACK_EXIT=%s]\n' \
-    "${*#"$REPLAY_ROOT"/}" "${AGENT_GATEWAY:-}" "${AGENT_GATEWAY_ROLE:-}" "${AGENT_GATEWAY_FALLBACK_EXIT:-}" >> "$REPLAY_ACTIONS"
+  printf 'CALL bash %s [AGENT_GATEWAY=%s AGENT_GATEWAY_ROLE=%s AGENT_GATEWAY_FALLBACK_EXIT=%s CALLER_SA=%s]\n' \
+    "${*#"$REPLAY_ROOT"/}" "${AGENT_GATEWAY:-}" "${AGENT_GATEWAY_ROLE:-}" "${AGENT_GATEWAY_FALLBACK_EXIT:-}" "${AGENT_GATEWAY_CALLER_SA:-}" >> "$REPLAY_ACTIONS"
   return "$HANDOFF_RC"
 }

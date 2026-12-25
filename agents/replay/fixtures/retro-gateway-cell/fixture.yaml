@@ -6,6 +6,8 @@
 # and NO `--model` — the admission itself is agent-session.sh's gateway-sessions block over
 # agents/gateway-admit.sh (pinned by gateway-sessions / gateway-admit; never re-copied here). The
 # cell ends with the hand-off's exit status, whatever it is (75 included), and nothing runs after it.
+# The caller is the pod's projected token when one is readable (AGENT_GATEWAY_CALLER_SA unset);
+# otherwise the launcher names agent-coordinator/agent-coordinator for the hand-off to mint.
 # A cell that names a model is refused before anything runs (exit 2), on every stack.
 #
 # The bridge shadows `bash` (the hand-off) and records it with the gateway env it carries; the

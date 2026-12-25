@@ -16,7 +16,8 @@
 #
 # Over-provision instead of retrying (ADR-104 (3)): ask for 7 arms when 5 are needed. An arm whose
 # admission is refused or deferred is that arm's end: the table says `no ride (<cause>)` and nothing
-# is substituted.
+# is substituted. An arm that ended non-zero shows its status in the table, and the script exits 3
+# when no arm exited 0.
 #
 # Arm tasks are `research-<issue>-arm<slot>` (no model is known before admission), so N parallel
 # rides never collide on the (task, round) idempotency key. research-* tasks are ADHOC to the
@@ -75,15 +76,18 @@ rf_gateway_arm() {   # rf_gateway_arm <slot> <arm-count> <log> — one admission
     2>&1 | tee "$3" || _rc="${PIPESTATUS[0]}"
   return "$_rc"
 }
-rf_arm_served() {   # rf_arm_served <log> → the arm table cell: the served model, or why there is none
-  local _m
+rf_arm_served() {   # rf_arm_served <log> <arm-status> → the table cell: the served model, or why there is none
+  local _m _refused
+  _refused="$(sed -n -E '/^PREFLIGHT REFUSED: /{s/^PREFLIGHT REFUSED: //p;q}' "$1" 2>/dev/null)" || _refused=""
+  # A refusal can follow the dispatch line (a later launcher check): that arm never rode.
+  if [ "$2" -ne 0 ] && [ -n "$_refused" ]; then printf 'no ride (%s)\n' "$_refused"; return 0; fi
   _m="$(sed -n -E '/^→ gateway\(sessions\): dispatch [^ ]+ \[/{s/^→ gateway\(sessions\): dispatch ([^ ]+) \[.*/\1/p;q}' "$1" 2>/dev/null)" || _m=""
-  if [ -n "$_m" ]; then printf 'served %s\n' "$_m"; return 0; fi
-  _m="$(sed -n -E '/^→ gateway\(sessions\): defer — \[/{s/^→ gateway\(sessions\): defer — \[([^]]*)\].*/\1/p;q}' "$1" 2>/dev/null)" || _m=""
-  if [ -z "$_m" ]; then
-    _m="$(sed -n -E '/^PREFLIGHT REFUSED: /{s/^PREFLIGHT REFUSED: //p;q}' "$1" 2>/dev/null)" || _m=""
+  if [ -n "$_m" ]; then
+    if [ "$2" -eq 0 ]; then printf 'served %s\n' "$_m"; else printf 'served %s — exit %s\n' "$_m" "$2"; fi
+    return 0
   fi
-  printf 'no ride (%s)\n' "${_m:-see the arm log}"
+  _m="$(sed -n -E '/^→ gateway\(sessions\): defer — \[/{s/^→ gateway\(sessions\): defer — \[([^]]*)\].*/\1/p;q}' "$1" 2>/dev/null)" || _m=""
+  printf 'no ride (%s)\n' "${_m:-${_refused:-see the arm log}}"
 }
 if [ -z "$STACK" ]; then
   echo "FATAL: no stack claims project '${PROJECT}' (agents/stacks.json) — no arm started" >&2
@@ -95,19 +99,29 @@ if [ "$DRY" = 1 ]; then
   exit 0
 fi
 ARMLOGS="$(mktemp -d)"
+_pids=(); _rode=0
 _slot="$START_SLOT"; _last=$(( START_SLOT + ARMS - 1 ))
 while [ "$_slot" -le "$_last" ]; do
   echo "── arm ${_slot}: task research-${ISSUE}-arm${_slot} (log ${ARMLOGS}/arm-${_slot}.log) ──"
   rf_gateway_arm "$_slot" "$ARMS" "${ARMLOGS}/arm-${_slot}.log" &
+  _pids[_slot]=$!
   sleep 5   # stagger pod creates (image-pull thundering herd on one node; distinct ad-hoc pod names)
   _slot=$(( _slot + 1 ))
 done
-wait || true
+_rcs=()
+_slot="$START_SLOT"
+while [ "$_slot" -le "$_last" ]; do
+  _rc=0; wait "${_pids[_slot]}" || _rc=$?
+  _rcs[_slot]="$_rc"
+  [ "$_rc" -ne 0 ] || _rode=1
+  _slot=$(( _slot + 1 ))
+done
 echo "→ arm table (the model each admission SERVED):"
 _slot="$START_SLOT"
 while [ "$_slot" -le "$_last" ]; do
-  echo "  arm ${_slot}: $(rf_arm_served "${ARMLOGS}/arm-${_slot}.log")"
+  echo "  arm ${_slot}: $(rf_arm_served "${ARMLOGS}/arm-${_slot}.log" "${_rcs[_slot]}")"
   _slot=$(( _slot + 1 ))
 done
 echo "→ branches arrive as research/issue-${ISSUE}-<model-slug> (two arms served one model share a slug — the recipe's branch rule); arm logs in ${ARMLOGS}"
+[ "$_rode" = 1 ] || exit 3
 # <<<REPLAY:research-gateway-arms<<<

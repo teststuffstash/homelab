@@ -7,3 +7,5 @@ defer         |       |       |              | defer         |
 dry-run       |       |       | DRY=1        | dry-run       |
 other-stack   |       |       | STACK=oracle | other-stack   |
 unclaimed     |       |       | STACK=       | unclaimed     |
+none-rode     |       |       |              | none-rode     |
+ride-failed   |       |       |              | ride-failed   |

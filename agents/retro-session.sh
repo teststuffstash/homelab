@@ -17,6 +17,10 @@
 # comparison is given up (operator ruling 2026-11-01). `<harness>:<model>` is refused: the gateway
 # owns the model. A cell the gateway does not admit does not run: it ends with the hand-off's status.
 #
+# The caller is this pod's projected gateway token. Where none is readable (a jail run) the launcher
+# mints `agent-coordinator:agent-coordinator` (AGENT_GATEWAY_CALLER_SA overrides it), and
+# AGENT_GATEWAY_URL must point at a port-forward to svc/agent-gateway in ns agent-egress.
+#
 # Templates: docs/agents/retros/BRIEF.md + CROSS-REVIEW.md (committed, versioned — the brief
 # IS the retro's spec; edit it there, never inline). This script only substitutes
 # placeholders and delegates the pod to agents/agent-session.sh (--harness/--model do the
@@ -197,12 +201,15 @@ fi
 # --harness explicit (the --run above is harness-literal, so the walk is narrowed to its dialect),
 # no key (the gateway holds the credentials). The ride log's `→ gateway(sessions): dispatch <model>`
 # line is the served-model record the harvest names the report after. The caller is THIS pod's
-# projected ServiceAccount token (retro-argo.yaml's gateway-token volume; agent-coordinator).
+# projected ServiceAccount token (retro-argo.yaml's gateway-token volume; agent-coordinator); with no
+# readable token file (a jail run) that same account is named for agent-session.sh to mint.
 # The cell ends with the hand-off's exit status, whatever it is: a defer or a refusal fails the cell
 # (its sibling + harvest still run) and nothing runs after it.
 # >>>REPLAY:retro-gateway-cell>>>
 echo "→ ${STACK} ${RUN_ID} cell ${HARNESS} (role retro — the gateway serves the model) — brief $BRIEF ($(wc -c <"$BRIEF") bytes)"
 echo "→ harvest: report goes to $(date +%F)-${SERIES}-${RUN_ID}-<served model>.md via PR (retro-argo.yaml reportRepo/reportDir)"
+[ -r "${AGENT_GATEWAY_CALLER_TOKEN_FILE:-/var/run/secrets/agent-gateway/token}" ] \
+  || export AGENT_GATEWAY_CALLER_SA="${AGENT_GATEWAY_CALLER_SA:-agent-coordinator/agent-coordinator}"
 _gw_rc=0
 AGENT_GATEWAY=sessions AGENT_GATEWAY_ROLE=retro \
   bash "$HERE/agent-session.sh" "$PROJECT" \

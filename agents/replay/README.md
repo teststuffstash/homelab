@@ -809,7 +809,8 @@ keeps is DOCTRINE — the reusable seam shapes and the rule each one encodes.
 
 > The `scout-*` fixtures cited in S4–S6 below left with `agents/model-scout.sh` when the model
 > scout retired (2026-11-01, superseded by the agent-gateway's entry canary — `GW-CATALOG-OR`);
-> the patterns stand, and the fixtures are in git history.
+> the patterns stand, and the fixtures are in git history. So is `retro-key/*` (S4), which left with
+> the retro's own key mint (homelab#5386).
 
 - **S4 — Shadow the TRANSPORT under the seam you are asserting.** `retro-key/*` (homelab#270)
   shadows `python3` itself so `estimate_budget.py`'s real pricing, tier choice and `emit_cr`
