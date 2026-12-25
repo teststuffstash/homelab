@@ -1,12 +1,13 @@
-"""The 7 labelled LAUNCH-DISPATCH-EXIT cases: 7 of the 8 rows of "Which code a verdict carries".
+"""The 8 labelled LAUNCH-DISPATCH-EXIT cases, one for each row of "Which code a verdict carries".
 
 id = the row's description cell; each case runs the island component that meets the row's verdict and
-asserts the exit code it answers equals the row's `rc?`. The row "the ride ran" has no case (the pod's
-create is the gate of LAUNCH-POD-IDENTITY, and no follow of a pod is built in the island).
+asserts the exit code it answers equals the row's `rc?`. "the ride ran" runs the launch run, with stand-ins
+for its two runs.
 """
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 import allure
@@ -23,6 +24,7 @@ from launch.duplicate import Refusal as DuplicateRefusal
 from launch.duplicate import check_duplicate
 from launch.gateway_admit import Reply
 from launch.launcher_admission import Asked, LauncherAdmission
+from launch_run.launch_run_support import created, followed, run_standins
 from page import table_under
 from test_admit_cases import Gateway
 from test_base_read_cases import BODIES, PARSER
@@ -33,6 +35,7 @@ from worlds import load_stack_world, load_world
 DISPATCH = Path(__file__).resolve().parent.parent / "specs" / "dispatch.md"
 ROWS = table_under("Which code a verdict carries", page=DISPATCH)
 CASE_IDS = [
+    "the ride ran",
     "the (task, round) is already riding",
     "an unreadable directive defers",
     "a gateway defer",
@@ -119,7 +122,15 @@ def _second_open_pr() -> int:
     return got.rc
 
 
+def _ride_ran() -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        result = run_standins(Path(tmp), [created()], [followed()])
+        assert len(result.of("follow")) == 1, result.stderr
+        return result.rc
+
+
 RUN = {
+    "the ride ran": _ride_ran,
     "the (task, round) is already riding": _riding,
     "an unreadable directive defers": _unreadable,
     "a gateway defer": _gateway_defer,

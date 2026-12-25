@@ -162,6 +162,11 @@ def _held(case: Case) -> None:
     case.gateway = (409, {"error": {**envelope["error"], "code": "held"}})
 
 
+def _live(case: Case) -> None:
+    pod = {"metadata": {"name": "agent-homelab-issue-4300-r1"}, "status": {"phase": "Running"}}
+    case.standins["kubectl pods"] = kube(json.dumps({"items": [pod]}))
+
+
 def _lint_fails(case: Case) -> None:
     case.lint = '#!/usr/bin/env bash\necho "recipe-lint: FAIL x" >&2\nexit 1\n'
 
@@ -201,8 +206,10 @@ DIFFERS: dict[str, Callable[[Case], object]] = {
     "the checkout has no agents/issue_body.py": lambda c: setattr(c, "missing", "issue_body.py"),
     "the first argument is nowhere": lambda c: c.argv.__setitem__(0, "nowhere"),
     "the checkout has no agents/pr-open.sh": lambda c: setattr(c, "missing", "pr-open.sh"),
-    "the pod list holds agent-homelab-issue-4300-r1, Running": lambda c: c.standins.update({"kubectl pods": kube(
-        json.dumps({"items": [{"metadata": {"name": "agent-homelab-issue-4300-r1"}, "status": {"phase": "Running"}}]}))}),
+    "the pod list holds agent-homelab-issue-4300-r1, Running; the gateway answers 409 with the error code held, in "
+    "that world's envelope": lambda c: (_live(c), _held(c)),
+    "the pod list holds agent-homelab-issue-4300-r1, Running, and the read of the phase answers Running": lambda c: (
+        _live(c), c.standins.update({"kubectl phase": kube("Running")})),
     "the parse check exits 1 on .agents/fix.yaml with the first stderr line recipe-lint: FAIL x": _lint_fails,
     "the read of the comments answers 502": lambda c: c.standins.update(
         {R + "/issues/4300/comments?per_page=100": gh(502, {})}),
@@ -423,6 +430,9 @@ def test_what_a_run_answers(row) -> None:
         seen = tuple(result.calls.count(k) for k in ("create configmap", "delete configmap", "patch configmap"))
         assert {"none": (0, 0, 0), "removed": (1, 1, 0), "stays": (1, 0, 0), "the pod's": (1, 0, 1)}[
             row["configmap?"]] == seen
+    if row["differs"].startswith("the pod list holds"):
+        with allure.step("then the only gh call is the read of the issue"):
+            assert [e["key"] for e in result.entries if e["argv"][:1] == ["gh"]] == [R + "/issues/4300"]
     if row["outcome?"] == "created":
         with allure.step("then the follow run is given what it needs"):
             assert result.one("BIND") == "homelab/agentstack-worker/agent-homelab-issue-4300-r1"
@@ -520,6 +530,24 @@ def test_a_stop_after_the_create_still_gives_the_pod_the_bundle() -> None:
     assert result.calls.count("patch configmap") == 1, result.calls
     assert result.calls.count("delete configmap") == 0, result.calls
     assert result.calls.count("DELETE /sessions/s-coord-1") == 0, result.calls
+
+
+@pytest.mark.parametrize(("phase", "world", "outcome", "rc", "last"), [
+    (kube(), "gw-dispatch-bound", "refused", "1", "was live and could not be found so again"),
+    (kube("Succeeded"), "gw-dispatch-bound", "refused", "1", "was live and could not be found so again"),
+    (kube(exit_=1), "gw-dispatch-bound", "refused", "1", "was live and could not be found so again"),
+    (kube(), "gw-defer", "deferred", "1", "→ gateway(sessions): defer"),
+], ids=["gone", "finished", "unreadable", "the gateway defers"])
+def test_an_own_ride_that_is_not_refused_as_live(phase, world, outcome, rc, last) -> None:
+    case = Case()
+    case.gateway = gateway_reply(world)
+    _live(case)
+    case.standins["kubectl phase"] = phase
+    result = run(case)
+    assert (result.one("OUTCOME"), result.one("EXIT")) == (outcome, rc), (result.records, result.stderr)
+    assert last in result.all("LINE")[-1]
+    assert result.calls.count("create pod") == 0 and result.calls.count("create configmap") == 0
+    assert result.calls.count("DELETE /sessions/s-coord-1") == (1 if outcome == "refused" else 0)
 
 
 @pytest.mark.parametrize(("argv", "why"), [

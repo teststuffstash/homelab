@@ -52,6 +52,7 @@ from launch.pod_command import REFUSAL as NO_PR_OPEN
 from launch.pod_command import Dispatch, pod_command
 from launch.pod_command import Refusal as CommandRefusal
 from launch.pod_env import pod_env
+from launch.pod_gate import _FINISHED as FINISHED_PHASES
 from launch.pod_gate import Kubectl, PodGate
 from launch.pod_identity import pod_identity
 from launch.pod_manifest import pod_manifest
@@ -110,7 +111,7 @@ class Stop:
 
 
 class End(Exception):
-    """The run ends without a pod: `refused`, `deferred` or `own ride`."""
+    """The run ends without a pod: `refused` or `deferred`."""
 
     def __init__(self, outcome: str, rc: int = 0, *lines: str) -> None:
         super().__init__(outcome)
@@ -222,7 +223,7 @@ class DispatchRun:
     def preflight(self) -> PreflightAnswer:
         answer = run_preflight(self.argv, _checkout(self.checkout, "issue_body.py"), self.env,
                                self.gh.get, self.gh.get_linked)
-        if answer.outcome != "continues":
+        if answer.outcome not in ("continues", "own ride"):
             raise End(answer.outcome, answer.rc, *answer.lines)
         self.lines += answer.lines
         return answer
@@ -314,6 +315,18 @@ class DispatchRun:
                 raise End("deferred" if asked.admission.rc == 1 else "refused", asked.exit)
             self.asked = asked
         return asked
+
+    def held_ride(self, asked: Asked) -> NoReturn:
+        """An own ride the gateway admitted all the same: a live pod refuses it, as the create gate would."""
+        namespace, _serviceaccount, pod = asked.admitted.bind.split("/")
+        try:
+            phase = read_pod_phase(_kubectl, namespace, pod)
+        except PodReadError:
+            phase = None
+        if phase is not None and phase not in FINISHED_PHASES:
+            _refused(3, f"PREFLIGHT REFUSED: pod {namespace}/{pod} is {phase} — this (task, round) is already riding")
+        _refused(1, f"PREFLIGHT REFUSED: pod {namespace}/{pod} was live and could not be found so again — "
+                    "the next pass may start the round")
 
     def _caller_token(self) -> str:
         sa = self.env.get("AGENT_GATEWAY_CALLER_SA")
@@ -411,6 +424,8 @@ class DispatchRun:
         """The steps in the page's order; answers the records of a created pod, and raises `End` otherwise."""
         g = self.given()
         preflight = self.preflight()
+        if preflight.outcome == "own ride":  # the gateway says whether the ride is held
+            self.held_ride(self.admit(g))
         picked = self.recipe(g)
         claim = self.claim(g.launch.repo)
         bundle = self.read_bundle(g, preflight.pr)
@@ -463,8 +478,7 @@ def dispatch(checkout: str, argv: list[str], env: Mapping[str, str], stop: Stop)
             answer, created = [*made, ("OUTCOME", "created")], True
         except End as end:
             run.lines += end.lines
-            exit_ = [("EXIT", str(end.rc))] if end.outcome in ("refused", "deferred") else []
-            answer = [*exit_, ("OUTCOME", end.outcome)]
+            answer = [("EXIT", str(end.rc)), ("OUTCOME", end.outcome)]
         except Stopped:
             pass
     finally:
