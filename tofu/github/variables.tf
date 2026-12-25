@@ -133,6 +133,8 @@ variable "protected_repos" {
     # posts blocks every PR).
     idp-iac    = { required_checks = ["ci", "iac-sentinel"], require_approval = false, restrict_workflow_pushes = true }
     idp-system = { required_checks = ["ci"], require_code_owner_review = true }
+    # tara-reference: `ci` only until its first push has posted the login test on a PR; `e2e` joins then (idp-bootstrap BUILD.md, WP4b).
+    tara-reference = { required_checks = ["ci"], require_code_owner_review = true }
     # `e2e` required since 2026-09-16 (oracle-fleet#369, open since 09-02 as agent/blocked because
     # a ruleset write is outside worker scope). A red e2e did NOT block merge before: only `ci` was
     # required, and `ci` is the gate job that runs local tests with no e2e dependency — so #363's

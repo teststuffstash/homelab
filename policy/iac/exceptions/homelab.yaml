@@ -45,6 +45,7 @@ spec:
           'sleep-iac',
           'sleep-tracking',
           'snore-recorder',
+          'tara-reference', // the idp stack's second worker repo (fixer ns == repo); the reference itself runs in idp-reference
         ])
         || (object.kind == 'ClusterRole' && object.metadata.name in [
           'agent-coordinator',
