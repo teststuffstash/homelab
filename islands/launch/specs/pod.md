@@ -102,7 +102,11 @@ Legend: every row launches into namespace `homelab`. `pod` = the ride's pod name
 
 A ride's pod carries **no LLM credential, literal or by reference**. The whole of its LLM env is two plain values: `AGENT_GATEWAY_PULL_URL`, the dispatch's `pull_url`, and `AGENT_GATEWAY_ENV_KEYS`, the dispatch's `env_keys` joined by commas in the order given. The pod proves who it is with a projected ServiceAccount token: volume `gateway-token`, audience `agent-gateway`, `expirationSeconds` 600 (the shortest the API allows), file `token`, mounted read-only at `/var/run/secrets/agent-gateway`.
 
-The pull runs first in the pod's command, before the harness and outside its log. It is the admission's `GW_PULL_PRELUDE` ([LAUNCH-ADMIT-HELPER](admission.md#launch-admit-helper)), used as it is: it reads the token, sends `POST <pull_url>` (30 s, three retries), and exports the listed keys from the answer's `env`. A pull that fails, an answer that lacks a listed key, and a listed key whose value is not a string each end the pod with exit **97** before the harness starts. A key of the answer that is not listed is not exported. The gateway serves a session's env once ([GW-SESSIONS-PULL](../../../gateway/specs/endpoints/sessions.md#gw-sessions-pull)), and the pod never restarts, so it never asks twice.
+The pull runs first in the pod's command, before the harness and outside its log. It is the admission's `GW_PULL_PRELUDE` ([LAUNCH-ADMIT-HELPER](admission.md#launch-admit-helper)), used as it is: it reads the token, sends `POST <pull_url>` (30 s, three retries), and exports the listed keys from the answer's `env`. A pull that fails, an answer that lacks a listed key, and a listed key whose value is not a string each end the pod with exit **97** before the harness starts. ⚖ The pull says what it did on the pod's stderr, before the harness and outside its log; it writes nothing to the pod's stdout, which stays the harness's. A pull that succeeded prints `gateway(sessions): env pulled (<AGENT_GATEWAY_ENV_KEYS>)`: the names of the keys, never a value. A pull that failed — no answer, or an answer whose status curl counts as an error — lets curl print its own error, one line for each attempt, each beginning `curl: (` and, for an answer that was refused, naming its status; then the pull prints `gateway(sessions): env pull FAILED at <pull_url> - the harness does not start`. The listed keys are read from the answer in their order, and the pull ends at the first one the answer does not hold as a string, with one line that names that key and no later one: `gateway(sessions): the env pull answer lacks <key> as a string - the harness does not start`. No line holds a part of the answer or of the token. Not taken: a silent pull, as today, after which a pod that ended with 97 does not say whether the gateway refused it, was not there, or answered something else. What curl words after `curl: (` was read with curl 8.23.0 (a 409: one line, `curl: (22) The requested URL returned error: 409`; no answer: one line for each of four attempts); for another version, verify during implementation.
+
+⚖ **An answer that is not JSON lacks its first listed key.** A 200 whose body is not a JSON object with an `env` object holds no listed key as a string, so the pull ends at the first listed key, with that key's line. Before it the tool that reads the answer prints one line of its own, which begins `jq: ` and holds nothing of the answer (read with jq 1.8.2: 74 bytes for an answer of 1 000 000 characters; for another version, verify during implementation); for an answer that is JSON it prints none. Not taken: counting such an answer as a pull that failed, which would say the gateway did not answer when it did.
+
+A key of the answer that is not listed is not exported. The gateway serves a session's env once ([GW-SESSIONS-PULL](../../../gateway/specs/endpoints/sessions.md#gw-sessions-pull)), and the pod never restarts, so it never asks twice.
 
 **World:** `launcher-vars` — the row's cells are its whole condition.
 
@@ -117,15 +121,17 @@ Legend: `pull_url` = the dispatch's, in which `<gw>` stands for `http://agent-ga
 
 #### What the pull does before the harness
 
-Legend: every row's `AGENT_GATEWAY_ENV_KEYS` is `A,B`. `answer` = what the pull gets: the JSON body of a 200, or `fails` (no usable answer after the retries). `exported?` = the variables of `A`, `B` and `C` the harness sees, with their values (`—` = the harness does not start). `exit?` = the exit code the pull ends the pod with (`—` = it does not end it, and the harness starts).
+Legend: every row's `AGENT_GATEWAY_ENV_KEYS` is `A,B`. The gateway is a stand-in, an HTTP server at a local address; the pull is made by `curl` itself; and `<url>` is the row's `AGENT_GATEWAY_PULL_URL`, `http://<that address>/sessions/s-1/env`. `answer` = what the pull gets: the JSON body of a 200; `fails` = nothing listens at the address, and curl ends with an error after its retries; `refused, 409` = the gateway answers status 409 with a body; `200, not JSON` = a 200 whose body is 1 000 000 `x`. `exported?` = the variables of `A`, `B` and `C` the harness sees, with their values (`—` = the harness does not start). `exit?` = the exit code the pull ends the pod with (`—` = it does not end it, and the harness starts). `says?` = every line of the pod's stderr before the harness, in order, joined by ` then `, and the pod's stdout holds none before the harness: a line in backticks is that line whole; `curl's errors` = one line or more, each beginning `curl: (`; `curl's error, which names 409` = one line that begins `curl: (` and holds `409`; `jq's error` = one line that begins `jq: ` and is under 200 characters.
 
-| description | world | answer | exported? | exit? |
-|---|---|---|---|---|
-| a whole answer starts the harness | launcher-vars | `{"env": {"A": "x", "B": "y"}}` | `A=x`, `B=y` | — |
-| a key nobody listed is not exported | launcher-vars | `{"env": {"A": "x", "B": "y", "C": "z"}}` | `A=x`, `B=y` | — |
-| a pull that fails | launcher-vars | fails | — | 97 |
-| an answer that lacks a listed key | launcher-vars | `{"env": {"A": "x"}}` | — | 97 |
-| a listed key whose value is not a string | launcher-vars | `{"env": {"A": "x", "B": 42}}` | — | 97 |
+| description | world | answer | exported? | exit? | says? |
+|---|---|---|---|---|---|
+| a whole answer starts the harness ⚖ | launcher-vars | `{"env": {"A": "x", "B": "y"}}` | `A=x`, `B=y` | — | `gateway(sessions): env pulled (A,B)` |
+| a key nobody listed is not exported | launcher-vars | `{"env": {"A": "x", "B": "y", "C": "z"}}` | `A=x`, `B=y` | — | `gateway(sessions): env pulled (A,B)` |
+| a pull that fails ⚖ | launcher-vars | fails | — | 97 | curl's errors then `gateway(sessions): env pull FAILED at <url> - the harness does not start` |
+| a pull the gateway refuses names its status ⚖ | launcher-vars | refused, 409 | — | 97 | curl's error, which names 409, then `gateway(sessions): env pull FAILED at <url> - the harness does not start` |
+| an answer that lacks a listed key ⚖ | launcher-vars | `{"env": {"A": "x"}}` | — | 97 | `gateway(sessions): the env pull answer lacks B as a string - the harness does not start` |
+| a listed key whose value is not a string | launcher-vars | `{"env": {"A": "x", "B": 42}}` | — | 97 | `gateway(sessions): the env pull answer lacks B as a string - the harness does not start` |
+| an answer that is not JSON lacks its first key and floods nothing ⚖ | launcher-vars | 200, not JSON | — | 97 | jq's error then `gateway(sessions): the env pull answer lacks A as a string - the harness does not start` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 

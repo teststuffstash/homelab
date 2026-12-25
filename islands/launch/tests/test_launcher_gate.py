@@ -23,7 +23,7 @@ def test_every_held_key_row_has_a_case_and_every_case_a_row() -> None:
     from test_held_key_cases import CASE_IDS, CASES
     from test_held_key_cases import ROWS as HELD_ROWS
 
-    assert len(HELD_ROWS) == 3 and len(CASE_IDS) == 3
+    assert len(HELD_ROWS) == 4 and len(CASE_IDS) == 4
     assert set(CASE_IDS) == set(HELD_ROWS) and set(CASES) == set(HELD_ROWS)
 
 

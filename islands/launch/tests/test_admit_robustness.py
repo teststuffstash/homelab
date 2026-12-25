@@ -76,6 +76,50 @@ def test_pull_url_with_whitespace_or_metacharacters_fails_closed(url) -> None:
     assert len(gw.deletes()) == 1
 
 
+HUGE = "x" * 1_000_000
+WORKER = ["--stack", "platform", "--role", "worker", "--task", "issue-42", "--round", "1", "--bind", "a/b/c"]
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (502, HUGE),
+        (503, {"error": {"code": "c", "message": HUGE}}),
+        (200, {"decision": "defer", "reason": HUGE, "retry_after_s": 120}),
+        (200, {"decision": "defer", "reason": "r", "retry_after_s": HUGE}),
+        (200, {"decision": HUGE}),
+        (200, "model-and-rail"),
+    ],
+    ids=["non-json", "json", "reason", "retry", "decision", "model-and-rail"],
+)
+def test_no_reply_lengthens_a_line(status, body) -> None:
+    world = load_world("gw-dispatch-bound")
+    if body == "model-and-rail":
+        body = {**world.get("body"), "model": HUGE, "rail": HUGE}
+    result = GatewayAdmit(Gateway(world, body, status), lambda: "placeholder-caller-token").admit(WORKER)
+    assert len(result.stderr) == 1 and len(result.stderr[0]) < 600
+    assert len(result.outputs.get("GW_DEFER_REASON", "")) < 400
+    assert "placeholder-caller-token" not in result.stderr[0] + "".join(result.outputs.values())
+
+
+def test_no_line_of_an_unbound_dispatch_holds_a_token(tmp_path) -> None:
+    gw, body = _admit_unbound(tmp_path)
+    said = "".join(gw.stderr) + "".join(gw.outputs.values())
+    assert gw.rc == 0 and body["session"]["id"] in said
+    assert body["session"]["token"] not in said and "placeholder-caller-token" not in said
+
+
+def _admit_unbound(tmp_path):
+    result, _ = _admit("gw-dispatch-unbound", _unbound(tmp_path / "env"))
+    return result, load_world("gw-dispatch-unbound").get("body")
+
+
+def test_an_env_answer_that_is_json_prints_no_line_of_jqs(tmp_path) -> None:
+    proc, _ = _run_prelude(tmp_path, 0, '{"env":"placeholder-value"}')
+    assert proc.returncode == 97 and "jq:" not in proc.stderr and "placeholder-value" not in proc.stderr
+    assert "lacks A" in proc.stderr
+
+
 # --- the in-pod prelude, run for real against a fake curl -------------------------------------
 
 

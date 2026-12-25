@@ -28,7 +28,7 @@ def test_every_row_has_a_case_and_every_case_a_row() -> None:
     import test_pod_env_pull_cases as pull
     import test_pod_env_slot_cases as slot
 
-    assert (len(SLOT_ROWS), len(PULL_ROWS), len(CRED_ROWS)) == (2, 5, 6)
+    assert (len(SLOT_ROWS), len(PULL_ROWS), len(CRED_ROWS)) == (2, 7, 6)
     assert_row_per_case(SLOT_ROWS, _case_ids(slot.test_the_llm_env_slot))
     assert_row_per_case(PULL_ROWS, _case_ids(pull.test_the_pull_before_the_harness))
     assert_row_per_case(CRED_ROWS, _case_ids(cred.test_what_the_pod_holds_for_git_and_the_model))
