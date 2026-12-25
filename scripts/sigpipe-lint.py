@@ -15,6 +15,11 @@ runner does this; so does agents/replay/run.sh since PR #2367) the builtin print
 fires is a race on pipe-buffer timing, so it surfaces as CI FLAKES (agents/board-test.sh's
 2026-09-05 PR#1436 flake; master run 37668796169, 2026-10-07).
 
+An awk program that calls `exit` outside its END block, and a sed script with a `q`, read no
+further either (2026-12-25: `goal-budget.sh`'s ledger lookup ended a fixture with rc 1). Keep a
+flag instead: `awk '!f && $1==k {print $2; f=1}'`; the result is the same and the input is read
+to its end. A quoted script is judged; an unquoted one (`sed 5q`) is not.
+
 THE RULE (agents/board-test.sh documented it once; this makes it mechanical): read the haystack
 from a HERE-STRING — `grep -q -- "$needle" <<< "$hay"` — or, for the first line, a parameter
 expansion (`${x%%$'\\n'*}`, `${x:0:N}`). Bash writes a here-string in full before the reader
@@ -80,6 +85,44 @@ def logical_lines(text):
     return out
 
 
+def stage_text(rest):
+    """`rest` up to the end of its pipeline stage: the first unquoted | ; & or )."""
+    quote, i = "", 0
+    while i < len(rest):
+        c = rest[i]
+        if c == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote:
+            quote = "" if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c in "|;&)":
+            break
+        i += 1
+    return rest[:i]
+
+
+def script_quits(tool, stage):
+    """True when an awk or sed stage can stop before the end of its input: an awk `exit` outside
+    an END block, or a sed `q`/`Q` command."""
+    progs = [a or b for a, b in re.findall(r"'([^']*)'|\"((?:[^\"\\]|\\.)*)\"", stage)]
+    if tool == "sed":
+        return any(re.search(r"(^|[;{}]|[0-9$/])\s*[qQ]\s*[0-9]*\s*($|[;}])", p) for p in progs)
+    for prog in progs:
+        end = re.search(r"\bEND\s*\{", prog)
+        while end:
+            depth, j = 1, end.end()
+            while j < len(prog) and depth:
+                depth += {"{": 1, "}": -1}.get(prog[j], 0)
+                j += 1
+            prog = prog[:end.start()] + prog[j:]
+            end = re.search(r"\bEND\s*\{", prog)
+        if re.search(r"\bexit\b", prog):
+            return True
+    return False
+
+
 def early_exit_reader(rest):
     """True when the pipeline stage `rest` (text after the `|`) is an early-exit reader."""
     toks = rest.split()
@@ -89,6 +132,8 @@ def early_exit_reader(rest):
         return False
     if toks[0] == "head":
         return True
+    if toks[0] in ("awk", "gawk", "mawk", "sed"):
+        return script_quits("sed" if toks[0] == "sed" else "awk", stage_text(rest))
     if toks[0] not in ("grep", "egrep", "fgrep"):
         return False
     skip = False
@@ -248,6 +293,16 @@ FIXTURES = [
     ("printf 'LOG %s\\n' \"$(printf '%s' \"$T\" | head -1)\"", True),
     ("if printf '%s\\n' \"$c\" \\\n   | grep -qE '^a'; then", True),
     ("x=1\nprintf '%s\\n' \"$c\"\n  | head -2", True),
+    # an awk `exit` in a main rule, a sed `q`: the same early exit (2026-12-25, CI run 51828089250)
+    ("v=\"$(printf '%s\\n' \"$led\" | awk -v p=\"$a\" '$1==p{print $3; exit}')\"", True),
+    ("printf '%s\\n' \"$s\" | awk 'NR>1 && NF>14 {exit 1}' || die x", True),
+    ("printf '%s' \"$m\" | awk '/^## /{exit !ok} END{exit !ok}'", True),
+    ("printf '%s' \"$m\" | sed -n '/^a/{p;q}'", True),
+    ("echo \"$m\" | tr , ' ' | sed 5q", False),   # an unquoted script is not read
+    ("v=\"$(printf '%s\\n' \"$led\" | awk '!f && $1==p{print $3; f=1}')\"", False),
+    ("printf '%s' \"$m\" | awk '{if ($1) f=1} END {exit !f}'", False),
+    ("printf '%s' \"$m\" | sed -n 's/^q: //p' | awk '{print}'; exit 1", False),
+    ("printf '%s' \"$m\" | sed 's/a/q/'", False),
     # downstream of a printf/echo head: the intermediate stage is the writer that takes the EPIPE
     ("printf '%s\\n' \"$labels\" | tr ',' '\\n' | grep -qx -- \"$L\"", True),
     ("n=$(printf '%s' \"$out\" | grep -oE 'fail: [0-9]+' | grep -oE '[0-9]+' | head -1)", True),
@@ -301,9 +356,9 @@ def main(argv):
             print(f"sigpipe-lint: STALE exemption — {f} is clean now; delete its PENDING entry")
     if total:
         print(f"sigpipe-lint: FAIL — {total} printf/echo pipe(s) into an early-exit reader "
-              "(grep -q/-m, head). Read the haystack from a here-string: "
+              "(grep -q/-m, head, awk exit, sed q). Read the haystack from a here-string: "
               "`grep -q -- \"$needle\" <<< \"$hay\"` (POSIX sh: case / heredoc); in a CHAIN end with a full reader "
-              "(sed -n 1p, grep -c … >/dev/null). Why: scripts/sigpipe-lint.py docstring.",
+              "(sed -n 1p, grep -c … >/dev/null); awk: a flag, never `exit`. Why: scripts/sigpipe-lint.py docstring.",
               file=sys.stderr)
         return 1
     print(f"sigpipe-lint: ok ({len(files)} shell files, 0 early-exit pipes"
