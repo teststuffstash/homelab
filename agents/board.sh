@@ -295,9 +295,10 @@ if [ "$machine" = 1 ]; then
   DERIVED_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
   # Query Prometheus for the current agent_item_class series
+  # Prints the result array; prints nothing when the query failed, an error reply included.
   prom_query() {
     curl -sS --max-time 10 "${PROMETHEUS_URL}/api/v1/query" \
-      --data-urlencode "query=$1" 2>/dev/null | jq -r '.data.result? // []' 2>/dev/null || true
+      --data-urlencode "query=$1" 2>/dev/null | jq -c 'select(.status == "success") | .data.result // []' 2>/dev/null || true
   }
 
   # Build the scope filter
@@ -313,8 +314,22 @@ if [ "$machine" = 1 ]; then
     if [ -n "$scope_label" ] && [[ "$scope" == goal:* ]]; then
       # Resolve goal descendants from the exporter's series
       gid="${scope#goal:}"
-      gmembers="$(prom_query "goal_descendant_info{goal=\"${gid}\"}" | jq -r '.[] | .metric.item // ""' 2>/dev/null || true)"
-      [ -n "$gmembers" ] && scope_filter="item=~\"$(printf '%s' "$gmembers" | tr '\n' '|' | sed 's/|$//')\""
+      # The exporter walks one repository's tree at a time: `project` on every member is the goal's
+      # own repository, and a member in another repository has no series.
+      gmembers="$(prom_query "goal_descendant_info{stack=\"${stack}\",goal=\"${gid}\"}")"
+      none="board v1 scope=${scope} ts=${DERIVED_TS} sources=derived:tick@none"
+      if [ -z "$gmembers" ]; then
+        echo "$none"; echo "# goal_descendant_info query FAILED — nothing is known about ${scope}"; exit 0
+      fi
+      goal_repo="$(printf '%s' "$gmembers" | jq -r '[.[].metric.project | select(.)] | unique | join(" ")')"
+      case "$goal_repo" in
+        "")    # never the unscoped board under a goal's name
+          echo "$none"; echo "# no goal_descendant_info series for ${scope} on stack ${stack} — the exporter walks no open goal of that number"; exit 0 ;;
+        *" "*)
+          echo "$none"; echo "# ${scope} is a goal in more than one repository of stack ${stack}: ${goal_repo}"; exit 0 ;;
+      esac
+      scope_filter="$(printf '%s' "$gmembers" | jq -r --arg r "$goal_repo" '"repo=\"\($r)\",item=~\"issue-(\([.[].metric.issue | select(.)] | unique | join("|")))\""')"
+      scope_note="# goal scope lists the issues of ${goal_repo} only — pull requests, and members in other repositories, are on the stack's board"
     fi
   fi
 
@@ -327,8 +342,24 @@ if [ "$machine" = 1 ]; then
   query_ts="agent_item_class_since_timestamp_seconds${scope_filter:+{$scope_filter}}"
   [ -z "$scope_filter" ] && query_ts="agent_item_class_since_timestamp_seconds"
   raw_ts="$(prom_query "$query_ts" 2>/dev/null || true)"
+  [ -n "$raw_ts" ] || raw_ts="[]"   # no ages: the rows still print, each with since=unknown
+
+  if [ -n "$scope_filter" ]; then
+    if [ -z "$raw" ]; then
+      echo "$none"; echo "# agent_item_class query FAILED — nothing is known about the members of ${scope}"; exit 0
+    fi
+    if [ "$raw" = "[]" ] && [[ "$(prom_query agent_item_class)" != "[{"* ]]; then
+      echo "$none"; echo "# no agent_item_class series found — the scan has not pushed a tick yet, or Prometheus is unreachable"; exit 0
+    fi
+  fi
 
   if [ -z "$raw" ] || [ "$raw" = "[]" ]; then
+    if [ -n "$scope_filter" ]; then
+      echo "board v1 scope=${scope} ts=${DERIVED_TS} sources=derived:tick@${DERIVED_TS}"
+      echo "# no classified issue among the members of ${scope}"
+      echo "$scope_note"
+      exit 0
+    fi
     # No data from Prometheus — emit empty machine board
     echo "board v1 scope=stack:${stack} ts=${DERIVED_TS} sources=derived:tick@none"
     echo "# no agent_item_class series found — the scan has not pushed a tick yet, or Prometheus is unreachable"
@@ -336,15 +367,15 @@ if [ "$machine" = 1 ]; then
   fi
 
   # Parse both series and compute elapsed times
-  rows="$(printf '%s' "$raw" | jq -r --arg now "$NOW" --argjson ts_series "$(printf '%s' "$raw_ts" | jq -c 'reduce .[] as $r ({}; .[$r.metric.item] = ($r.value[1] | tonumber))')" '
-    .[] |
+  rows="$(printf '%s' "$raw" | jq -r --arg now "$NOW" --argjson ts_series "$(printf '%s' "$raw_ts" | jq -c 'reduce .[] as $r ({}; .["\($r.metric.repo)/\($r.metric.item)/\($r.metric.class)"] = ($r.value[1] | tonumber))')" '
+    [.[] |
     {
       repo: .metric.repo,
       item: .metric.item,
       class: .metric.class,
       who: .metric.who,
-      since_seconds: (($ts_series[.metric.item // ""]) as $t | if $t == null then null else (($now | tonumber) - $t) end)
-    } |
+      since_seconds: (($ts_series["\(.metric.repo)/\(.metric.item)/\(.metric.class)"]) as $t | if $t == null then null else (($now | tonumber) - $t) end)
+    }] | sort_by(.who, .class, .repo, .item) | .[] |
     def format_elapsed:
       if . == null then "unknown" else
         (. | floor) as $secs |
@@ -368,24 +399,24 @@ if [ "$machine" = 1 ]; then
   # the container already ruled.
   disp_json=""
   if [ -n "$scope_label" ] && [[ "$scope" == goal:* ]] && command -v python3 >/dev/null 2>&1; then
-    # The repo comes from the series itself — a goal's members live in the goal's repo, and the
-    # scope filter has already narrowed `raw` to them.
-    disp_repo="$(printf '%s' "$raw" | jq -r '[.[] | .metric.repo // ""] | map(select(. != "")) | first // ""' 2>/dev/null || true)"
-    if [ -n "$disp_repo" ]; then
-      disp_json="$(python3 "$HERE/epic_dispositions.py" read "$ORG/$disp_repo" "${scope#goal:}" 2>/dev/null || true)"
-    fi
+    disp_json="$(python3 "$HERE/epic_dispositions.py" read "$ORG/$goal_repo" "${scope#goal:}" 2>/dev/null || true)"
   fi
   disp_token() {   # disp_token <item> → " disposition=<state>" or "" (no store / not goal scope)
     [ -n "$disp_json" ] || return 0
-    case "$1" in ''|*[!0-9]*) return 0 ;; esac   # `aggregate` is not a tree member
+    local n="${1#issue-}"
+    case "$n" in ''|*[!0-9]*) return 0 ;; esac   # `aggregate` and `pr-<n>` are no tree members
+    [ "$n" != "$gid" ] || return 0   # the goal's own row: the store rules its members, never itself
     printf ' disposition=%s' \
-      "$(printf '%s' "$disp_json" | jq -r --arg k "$1" '.[$k].disposition // "undispositioned"' 2>/dev/null || echo undispositioned)"
+      "$(printf '%s' "$disp_json" | jq -r --arg k "$n" '.[$k].disposition // "undispositioned"' 2>/dev/null || echo undispositioned)"
   }
 
-  # Build machine output rows
-  # Stable sort: who, class, repo, item
-  printf 'board v1 scope=stack:%s ts=%s sources=labels:live pods:live derived:tick@%s\n' \
-    "$stack" "$hdr" "$DERIVED_TS"
+  # Build machine output rows, sorted above by who, class, repo, item
+  hdr_scope="stack:${stack}"
+  if [ -n "$scope_filter" ]; then hdr_scope="$scope"; fi
+  printf 'board v1 scope=%s ts=%s sources=labels:live pods:live derived:tick@%s\n' \
+    "$hdr_scope" "$hdr" "$DERIVED_TS"
+
+  if [ -n "$scope_filter" ]; then echo "$scope_note"; fi
 
   # Build per-item rows from the parsed data
   had_rows=0
@@ -393,39 +424,50 @@ if [ "$machine" = 1 ]; then
     [ -n "$item" ] || continue
     id="${repo}#${item}"
     dtok="$(disp_token "$item")"
-    # Map to board display format
-    case "$class" in
-      riding)                  echo "who=machine  class=riding id=${id} age=${elapsed}${dtok}" ;;
-      phantom)   # two kinds share the class; the series' `who` tells them apart (homelab#5315)
-        case "$who" in
-          operator)            echo "who=operator class=phantom id=${id} since=${elapsed} note=\"agent/review with no open pull request — check for a merged one, then close or re-queue\"${dtok}" ;;
-          machine)             echo "who=machine  class=phantom id=${id} since=${elapsed} note=\"agent/in-progress with no live ride — the scan sends it again\"${dtok}" ;;
-          *)                   echo "who=${who} class=${class} id=${id} since=${elapsed}${dtok}" ;;
-        esac ;;
-      strike-held)             echo "who=operator class=strike-held id=${id} pod=none since=${elapsed} next=\"verify goal branch, then close or re-queue\"${dtok}" ;;
-      footprint-held)          echo "who=operator class=footprint-held id=${id} since=${elapsed} note=\"held by in-progress issue's Touches\"${dtok}" ;;
-      cap-held)                echo "who=operator class=cap-held id=${id} since=${elapsed} note=\"held by PR budget cap\"${dtok}" ;;
-      blockpark)               echo "who=operator class=blockpark id=${id} since=${elapsed} note=\"held by codeowner-parked PR budget\"${dtok}" ;;
-      parked-blocked)          echo "who=operator class=parked-blocked id=${id} since=${elapsed} note=\"human-gated — agent/blocked\"${dtok}" ;;
-      parked-infeasible)       echo "who=operator class=parked-infeasible id=${id} since=${elapsed} note=\"AGENT_INFEASIBLE — re-scope needed\"${dtok}" ;;
-      arbitrate-standing)      echo "who=operator class=arbitrate-standing id=${id} since=${elapsed} note=\"escalated to human — agent/arbitrate\"${dtok}" ;;
-      queued-held)             echo "who=machine  class=queued-held id=${id} since=${elapsed} note=\"held by in-progress footprint\"${dtok}" ;;
-      queued-held-by-ghost)    echo "who=operator class=queued-held-by-ghost id=${id} since=${elapsed} note=\"held by phantom/infeasible blocker\"${dtok}" ;;
-      queued-ready)            echo "who=machine  class=queued-ready id=${id} since=${elapsed} note=\"dispatchable — next tick\"${dtok}" ;;
-      deferred-capacity)       echo "who=machine  class=deferred-capacity id=${id} since=${elapsed} note=\"held by WIP ceiling\"${dtok}" ;;
-      guarded-path)            echo "who=operator class=guarded-path id=${id} since=${elapsed} note=\"pin-only guarded path — operator push needed\"${dtok}" ;;
-      orphan-unarmed)          echo "who=operator class=orphan-unarmed id=${id} since=${elapsed} note=\"open PR not on merge path — arm or park\"${dtok}" ;;
-      container)               echo "who=none     class=container id=${id} note=\"post-launch bucket, container\"${dtok}" ;;
-      backlog-aggregate)       echo "who=operator class=backlog-aggregate id=${repo}/aggregate note=\"suitable-unqueued backlog\"" ;;
-      *)                       echo "who=${who} class=${class} id=${id} since=${elapsed}${dtok}" ;;
+    # `who` is the series' own for EVERY class: the scan decides whose move an item is, the board
+    # never says it a second time. Only the note is the board's, one per class and `who`; a pair
+    # with none prints without a note.
+    note=""
+    case "$class/$who" in
+      phantom/operator)            note="agent/review with no open pull request — check for a merged one, then close or re-queue" ;;
+      phantom/machine)             note="agent/in-progress with no live ride — the scan sends it again" ;;
+      strike-held/machine)         note="the issue's machine block does not parse — held until the body is repaired" ;;
+      footprint-held/*)            note="held by in-progress issue's Touches" ;;
+      cap-held/*)                  note="held by PR budget cap" ;;
+      blockpark/*)                 note="held by codeowner-parked PR budget" ;;
+      parked-blocked/operator)     note="agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker" ;;
+      parked-blocked/machine)      note="agent/queued, waits on an open blocker the loop is moving — nothing to do" ;;
+      parked-infeasible/operator)  note="AGENT_INFEASIBLE — re-scope needed" ;;
+      parked-infeasible/machine)   note="pull request with a merge conflict — the scan queued a session" ;;
+      arbitrate-standing/*)        note="escalated to human — agent/arbitrate" ;;
+      queued-held/*)               note="held by in-progress footprint" ;;
+      queued-held-by-ghost/*)      note="held by phantom/infeasible blocker" ;;
+      queued-held-malformed-block/*) note="the issue's machine block does not parse — repair the body" ;;
+      queued-ready/*)              note="dispatchable — next tick" ;;
+      deferred-capacity/*)         note="held by WIP ceiling" ;;
+      ci-red-held/*)               note="red that is not this PR's own — held until it clears" ;;
+      guarded-path/*)              note="pin-only guarded path — operator push needed" ;;
+      orphan-unarmed/operator)     note="open PR not on merge path — arm or park" ;;
+      orphan-unarmed/machine)      note="open PR that does not move by itself — the scan queued a session" ;;
+      container/*)                 note="goal container — its decomposition or a checkpoint is due" ;;
+      backlog-aggregate/*)         note="suitable-unqueued backlog" ;;
     esac
+    tail="since=${elapsed}${note:+ note=\"${note}\"}"
+    case "$class" in
+      riding)                      tail="age=${elapsed}" ;;
+      container)                   tail="note=\"${note}\"" ;;
+      backlog-aggregate)           tail="note=\"${note}\""; id="${repo}/${item}" ;;
+      strike-held)
+        if [ "$who" = operator ]; then tail="pod=none since=${elapsed} next=\"verify goal branch, then close or re-queue\""; fi ;;
+    esac
+    printf '%-12s class=%s id=%s %s%s\n' "who=${who}" "$class" "$id" "$tail" "$dtok"
     had_rows=1
   done <<< "$rows"
 
   [ "$had_rows" = 0 ] && echo "# no classified items from current tick"
 
   # Emit platform-request rows (ADR-119)
-  if [ -n "$demand_rows" ]; then
+  if [ -n "$demand_rows" ] && [ -z "$scope_filter" ]; then   # the stack's demand, no goal's
     printf '%s\n' "$demand_rows"
   fi
 
