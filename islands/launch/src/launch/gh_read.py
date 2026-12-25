@@ -60,13 +60,37 @@ def gh_get_linked(call: str, timeout: float = TIMEOUT) -> tuple[int, str, str | 
     return (*split_answer(text), link_header(text))
 
 
+class GhOnce:
+    """The reads of one run: a call is sent once, and every later asker is given what it answered — a call that got
+    no answer too. `get` and `get_linked` answer as `gh_get` and `gh_get_linked` do."""
+
+    def __init__(self) -> None:
+        self._seen: dict[str, tuple[int, str, str | None] | ReadFailed] = {}
+
+    def get_linked(self, call: str) -> tuple[int, str, str | None]:
+        if call not in self._seen:
+            try:
+                self._seen[call] = gh_get_linked(call)
+            except ReadFailed as exc:
+                self._seen[call] = exc
+        answer = self._seen[call]
+        if isinstance(answer, ReadFailed):
+            raise answer
+        return answer
+
+    def get(self, call: str) -> tuple[int, str]:
+        status, body, _link = self.get_linked(call)
+        return status, body
+
+
 def _printed(call: str, timeout: float) -> str:
     verb, _, path = call.partition(" ")
     if verb != "GET" or not path.startswith("/"):
         raise ReadFailed("not a GET call: " + call)
     try:
-        done = subprocess.run(["gh", "api", "--include", path], capture_output=True, text=True,
-                              check=False, timeout=timeout, stdin=subprocess.DEVNULL)
+        # a job log may hold any bytes; one that is not UTF-8 is replaced, not a read that failed
+        done = subprocess.run(["gh", "api", "--include", path], capture_output=True, encoding="utf-8",
+                              errors="replace", check=False, timeout=timeout, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         raise ReadFailed("gh did not answer: " + call) from exc
     return done.stdout

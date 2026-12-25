@@ -95,7 +95,7 @@ Legend: …
 
 Start here: **[use-cases/uc-1-platform-fix-round.md](use-cases/uc-1-platform-fix-round.md)** (the
 spine) → [dispatch.md](dispatch.md) (what the scan calls) · [preflight.md](preflight.md) (the guards in a row) · [preflight-run.md](preflight-run.md) (the process that runs them) · [ledger.md](ledger.md) (what a goal's rides have cost) → [admission.md](admission.md) (what the
-launcher asks the gateway) → [pod.md](pod.md) (what it writes) → [pod-place.md](pod-place.md) (where it runs) → [pod-setup.md](pod-setup.md) (what it is given) → [bundle-run.md](bundle-run.md) (its bundle's calls) → [pod-manifest.md](pod-manifest.md) (the whole manifest) → [context.md](context.md) (what
+launcher asks the gateway) → [pod.md](pod.md) (what it writes) → [pod-place.md](pod-place.md) (where it runs) → [pod-setup.md](pod-setup.md) (what it is given) → [bundle-run.md](bundle-run.md) (its bundle's calls) → [pod-manifest.md](pod-manifest.md) (the whole manifest) → [dispatch-run.md](dispatch-run.md) (the process that goes through all of it) → [context.md](context.md) (what
 the worker reads) → [outcome.md](outcome.md) (what it reports) · [follow-run.md](follow-run.md) (the process that stays with the ride) · [budget.md](budget.md) · [switch-over.md](switch-over.md) (which admission a launcher runs) · [card-run.md](card-run.md) (who writes the card) · [card-switch.md](card-switch.md) (whose card a ride gets) ·
 [glossary.md](glossary.md) · [worlds/](worlds/README.md).
 
@@ -129,6 +129,7 @@ the worker reads) → [outcome.md](outcome.md) (what it reports) · [follow-run.
 | [LAUNCH-SETUP-REPORT](pod-setup.md#launch-setup-report) | pod setup | what the ride reports about itself, and where |
 | [LAUNCH-SETUP-DISK](pod-setup.md#launch-setup-disk) | pod setup | the caches, image volumes, the bundle's volume and the clones |
 | [LAUNCH-MANIFEST-WHOLE](pod-manifest.md#launch-manifest-whole) | pod manifest | every part joined into one manifest; a command too long to start is refused |
+| [LAUNCH-DISPATCH-RUN](dispatch-run.md#launch-dispatch-run) | dispatch run | one process takes a dispatch from the argv to a created pod, each read made once, and gives back session and ConfigMap when it ends without one |
 | [LAUNCH-BUNDLE-DIRECTIVE](context.md#launch-bundle-directive) | context | the issue and its comments are required; unreadable defers |
 | [LAUNCH-BUNDLE-TRUST](context.md#launch-bundle-trust) | context | only loop identities and collaborators reach the worker; the rest is withheld and counted |
 | [LAUNCH-BUNDLE-FIX-ROUND](context.md#launch-bundle-fix-round) | context | a fix round adds the PR, its reviews and the ARBITRATE ruling |

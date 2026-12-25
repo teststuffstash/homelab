@@ -1,6 +1,7 @@
 # A specs review larger than one reviewer's read
 
-Status 2026-12-23: requirement noted, one manual trial run, nothing built. Tracked by FU-334. The
+Status 2026-12-24: the first step is built (the pack lists unchanged rules and changed worlds,
+homelab#5329); the split over several sessions is not built. One manual trial run. Tracked by FU-334. The
 reviewer itself: [`../agents/specs-reviewer.md`](../agents/specs-reviewer.md) §The partial read.
 
 ## The requirement (operator, 2026-12-23)

@@ -29,7 +29,7 @@ from launch.arm import ride_arming
 from launch.base_read import BaseRead, read_base
 from launch.base_read import Refusal as BaseRefusal
 from launch.directive import Deferral, _deferral, issue_call
-from launch.duplicate import Clear, Refusal, check_duplicate
+from launch.duplicate import Clear, Refusal, check_duplicate, read_open_prs, strongly_links
 from launch.goal_step import Reads, Writes, goal_step
 from launch.wip_cap import pods_call, read_wip_cap
 
@@ -50,6 +50,7 @@ class PreflightAnswer:
     lines: tuple[str, ...]
     base: str | None  # the ride's base; None where the pre-flight did not continue
     no_arm: str | None
+    pr: int | None = None  # the open PR the duplicate guard let the dispatch go on with
 
     @property
     def exit(self) -> str:
@@ -104,6 +105,7 @@ def preflight(
     research = name.startswith("research-")
     read = _once(read)
     lines: list[str] = []
+    resumed: int | None = None
 
     def stop(outcome: str, rc: int, extra: str | None) -> PreflightAnswer:
         return PreflightAnswer(outcome, rc, tuple([*lines, *([extra] if extra else [])]), None, None)
@@ -143,6 +145,9 @@ def preflight(
             assert isinstance(dup, Clear)
             if dup.line:
                 lines.append(dup.line)
+                # the list the guard has just read: `_once` answers it again
+                resumed = next(pr["number"] for pr in read_open_prs(repo, read)[0]
+                               if strongly_links(pr.get("body"), issue))
             cap = read_wip_cap(env.namespace, env.wip_limit, read, now)
             if isinstance(cap, Refusal):
                 return stop("refused", cap.rc, cap.stderr)
@@ -162,4 +167,4 @@ def preflight(
             return stop("deferred", step.rc, None)
         if step.rc == 1:
             return stop("refused", 1, None)
-    return PreflightAnswer("continues", 0, tuple(lines), base, no_arm)
+    return PreflightAnswer("continues", 0, tuple(lines), base, no_arm, resumed)
