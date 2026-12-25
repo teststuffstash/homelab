@@ -80,7 +80,7 @@ class PlanRun(DispatchRun):
         found = _CLOCK.search(self.answer["BIND"])
         admitted = LauncherAdmission(
             self.transport, lambda _path: _UNUSED, lambda _sa: _UNUSED, lambda: found[0] if found else "",
-        ).admit(knobs, g.stack, g.launch.repo, g.task, round=p.round, recipe=p.recipe, harness=p.harness)
+        ).admit(knobs, g.stack, g.launch.repo, g.task, round=p.round, run=p.run, recipe=p.recipe, harness=p.harness)
         if isinstance(admitted, AdmissionRefusal):
             raise End("refused", admitted.rc, admitted.stderr)
         return Asked(0, Admission(0, dict(self.answer)), admitted)

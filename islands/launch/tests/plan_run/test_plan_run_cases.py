@@ -109,6 +109,9 @@ DIFFERS = {
     "the admission file has no GW_SESSION_ID": lambda p: p.admission.pop("GW_SESSION_ID"),
     "AGENT_BASE_IMAGE=r/base:0": lambda p: p.case.env.update({"AGENT_BASE_IMAGE": "r/base:0"}),
     "GROUND_RULES_FILE names a file that is the line other rules": _other_rules,
+    "the task is issue-4191 with --work-branch fix/issue-4191-extra-specs; the issue has no parent; the open-PR list "
+    "holds #4193 alone, with that head branch, no label and the text Fixes #4191; the head's check runs are an empty "
+    "list": lambda p: dispatch._fix_round(p.case),
 }
 
 
@@ -332,6 +335,46 @@ def test_the_planned_pod_is_the_one_the_dispatch_run_creates(row, monkeypatch) -
     assert _without_epoch(planned.one("MANIFEST")) == _without_epoch(sent)
     maps = created.sent("create configmap")
     assert planned.one("BUNDLE") == (",".join(sorted(maps[0]["data"])) if maps else "")
+
+
+@pytest.mark.parametrize("row", [pytest.param(r, id=r.id) for r in dispatch.COMMANDS])
+def test_the_planned_pod_of_a_command_is_the_one_the_dispatch_run_creates(row, monkeypatch) -> None:
+    """The dispatch run's table "A command of the caller's own", both runs: one launch, one admission."""
+    case = dispatch.command_case(row)
+    status, body = case.gateway
+    setup = dispatch._setup
+
+    def supplied(one: dispatch.Case, root: Path) -> None:
+        setup(one, root)
+        (root / "ground-rules.md").write_text(f"- {CHECKOUT_RULES}\n", encoding="utf-8")
+
+    monkeypatch.setattr(dispatch, "_setup", supplied)
+    case.env["AGENT_BASE_IMAGE"] = "r/base:1"
+    created = dispatch.run(case)
+    monkeypatch.setattr(dispatch, "_setup", setup)
+    assert created.one("OUTCOME") == "created", (created.records, created.stderr)
+    (sent,) = created.sent("create pod")
+    admission = GatewayAdmit(lambda _request: Reply(status, body), lambda: "t").admit(
+        ["--stack", "platform", "--role", "worker", "--task", "t", "--round", "1",
+         "--bind", created.one("BIND"), "--harnesses", body["harness"]])
+    assert admission.rc == 0, admission.stderr
+
+    for key in WRITES:
+        case.standins.pop(key)
+    del case.env["AGENT_BASE_IMAGE"]
+    planned = run(Plan(case, {**admission.outputs, "BIND": created.one("BIND")[:-6] + "000000"}))
+    assert planned.one("OUTCOME") == "planned", (planned.records, planned.stderr)
+
+    def compared(manifest: str | dict) -> dict:
+        pod = _without_epoch(manifest)
+        pod["metadata"].pop("name")
+        if "--task" not in case.argv:
+            for container in pod["spec"]["containers"]:
+                container["env"] = [e for e in container["env"] if e["name"] != "AGENT_TASK"]
+        return pod
+
+    assert compared(planned.one("MANIFEST")) == compared(sent)
+    assert planned.one("BUNDLE") == ""
 
 
 def test_the_names_that_must_be_there_are_the_schema_s() -> None:
