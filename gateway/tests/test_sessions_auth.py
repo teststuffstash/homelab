@@ -447,7 +447,7 @@ DEPLOYED_CALLERS = {
     SLEEP_LOOP: {"stacks": ["sleep"], "roles": ["coordinator", "prober", "researcher", "reviewer", "worker"],
                  "bind_namespaces": ["sleep-agents", "sleep-iac", "sleep-tracking", "snore-recorder"], "outcome": "own"},
     IDP_LOOP: {"stacks": ["idp"], "roles": ["coordinator", "prober", "researcher", "reviewer", "worker"],
-               "bind_namespaces": ["idp-agents", "idp-system"], "outcome": "own"},
+               "bind_namespaces": ["idp-agents", "idp-system", "tara-reference"], "outcome": "own"},
     ORACLE_WORKBENCH: {"stacks": ["oracle"], "roles": ["prober"], "bind_namespaces": [], "outcome": "own"},
     DEPLOYED_SPECS: {"stacks": ["circles", "idp", "oracle", "platform", "sleep"], "roles": ["reviewer", "worker"], "bind_namespaces": [], "outcome": "own"},
     COORDINATOR_NS: {"stacks": ["circles", "idp", "oracle", "platform", "sleep"], "roles": ["coordinator", "responder", "retro"], "bind_namespaces": ["openrouter-operator", "oracle-fleet", "sleep-tracking"], "outcome": "own"},
