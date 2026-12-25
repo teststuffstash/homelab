@@ -11,8 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 @dataclass
 class VolumeRegistry:
-    token: int = 200  # the status of the token answer
-    manifest: int = 200  # the status of the manifest answer
+    token: int | list[int] = 200  # the status of the token answer; a list: of each sending in turn
+    manifest: int | list[int] = 200  # the status of the manifest answer, likewise
     digest: str | None = None  # the `Docker-Content-Digest` of a 200
     url: str = ""
     seen: list[tuple[str, str | None, str | None]] = field(default_factory=list)  # request, bearer, Accept
@@ -20,6 +20,11 @@ class VolumeRegistry:
     @property
     def requests(self) -> list[str]:
         return [request for request, _, _ in self.seen]
+
+
+def _nth(statuses: int | list[int], sending: int) -> int:
+    """The status of the `sending`-th request of a kind; the last one repeats."""
+    return statuses if isinstance(statuses, int) else statuses[min(sending, len(statuses)) - 1]
 
 
 def serve(reg: VolumeRegistry) -> ThreadingHTTPServer:
@@ -32,11 +37,13 @@ def serve(reg: VolumeRegistry) -> ThreadingHTTPServer:
                              self.headers.get("Accept")))
             headers: dict[str, str] = {}
             body = b""
-            if self.path.startswith("/token"):
-                status = reg.token
+            is_token = self.path.startswith("/token")
+            sending = sum(request.split(" ", 1)[1].startswith("/token") == is_token for request in reg.requests)
+            if is_token:
+                status = _nth(reg.token, sending)
                 body = json.dumps({"token": "stand-in"} if status == 200 else {}).encode()
             else:
-                status = reg.manifest
+                status = _nth(reg.manifest, sending)
                 if status == 200 and reg.digest:
                     headers["Docker-Content-Digest"] = reg.digest
                 if status == 301:
