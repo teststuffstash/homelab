@@ -485,7 +485,6 @@ is stale, so it cannot drift the way the prose register did.
 | `renovate-rebase-tick-already-ticked` | actions | - | `agents/coordinator-scan.sh` | - |
 | `renovate-rebase-tick-no-checkbox` | actions | - | `agents/coordinator-scan.sh` | - |
 | `renovate-rebase-tick-unticked` | actions | - | `agents/coordinator-scan.sh` | - |
-| `research-draw-roster/research-draw-roster` | actions | - | `agents/research-fanout.sh` | - |
 | `research-gateway-arms` | table | - | `agents/research-fanout.sh` | - |
 | `resolve-model` | table | - | `agents/resolve-model.sh` | - |
 | `responder-behaviour/responder-behaviour` | suite | - | `agents/coordinator/responder-argo.yaml` | - |
@@ -550,11 +549,6 @@ is stale, so it cannot drift the way the prose register did.
 | `retro-harvest-publish` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-harvest-push` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-harvest` | table | - | `agents/coordinator/retro-argo.yaml` | - |
-| `retro-key/minted-block-style` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/minted-labels-first` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/minted` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/pinned` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/subscription` | actions | - | `agents/retro-session.sh` | - |
 | `retro-pg-env` | table | - | `agents/agent-session.sh` | - |
 | `retro-push-belt` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-quiet-guard` | table | - | `agents/coordinator/retro-argo.yaml` | - |
@@ -806,7 +800,8 @@ keeps is DOCTRINE — the reusable seam shapes and the rule each one encodes.
 
 > The `scout-*` fixtures cited in S4–S6 below left with `agents/model-scout.sh` when the model
 > scout retired (2026-11-01, superseded by the agent-gateway's entry canary — `GW-CATALOG-OR`);
-> the patterns stand, and the fixtures are in git history.
+> the patterns stand, and the fixtures are in git history. So is `retro-key/*` (S4), which left with
+> the retro's own key mint (homelab#5386).
 
 - **S4 — Shadow the TRANSPORT under the seam you are asserting.** `retro-key/*` (homelab#270)
   shadows `python3` itself so `estimate_budget.py`'s real pricing, tier choice and `emit_cr`

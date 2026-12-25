@@ -8,7 +8,7 @@ schema: budget.schema.json
 The gateway holds the credential of every rail, so the launcher mints no key. It reserves an amount
 for a child of a funded Goal ([LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget)),
 and this page sizes that amount. [`agents/estimate_budget.py`](../../../agents/estimate_budget.py) stays
-the tool of the lanes that still mint a key (`retro-session.sh`, `research-fanout.sh`, the coordinator brief).
+the tool of the lane that still mints a key (the coordinator brief).
 
 ## What bounds a gateway ride
 
