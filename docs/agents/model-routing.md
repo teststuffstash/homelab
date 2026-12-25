@@ -140,8 +140,8 @@ its anchor and its evidence:
   — a drawn-but-unusable slot answers with its usual typed defer and never slides to the next
   model; the caller walks to `slot=N+1` in the open.
   - anchor: `router.py:draw_slot`; pools in `model-classes.json` → `pools` (`version` + bands).
-  - evidence: `/route` response fields `pool`/`pool_version`; replay
-    `agents/replay/fixtures/research-draw-roster`.
+  - evidence: `/route` response fields `pool`/`pool_version` (no replay row: the research
+    fan-out, its launcher-side caller, is admitted by the gateway since #5386).
 
 ### Cell rules (price + pin)
 
@@ -160,8 +160,7 @@ its anchor and its evidence:
   jitter band** (`selection.jitter_band_pct`) — the exploration budget that keeps cell evidence
   accruing. `jitter: false` zeroes the band and replaces the uniform pick with a stable tie-break.
   - anchor: `router.py:route` (`jitter`, `pick_fn`); `model-classes.json` → `selection`.
-  - evidence: decision row `jitter` + `jitter_pool`; replay
-    `agents/replay/fixtures/research-draw-roster`.
+  - evidence: decision row `jitter` + `jitter_pool`.
 - **The provider pin is injected per `(session, model)`** — cache lives at the provider, so a
   per-request bounce destroys it. `provider.order` matches the endpoint tag's BASE slug (a display
   name silently no-ops) and carries an uptime floor. The cache is swept and hard-capped at
@@ -378,18 +377,19 @@ and `subscription-fallback` (the §M12 degrade). The folded accounting view is i
     lost payload).
 - **The coordinator/retro override rules (ADR-094, settled #810):** an explicit CLI
   `--model` is an override (route skipped); a scan-supplied default (`coordinatorModel`) is a
-  constraint with a fail-OPEN fallback; a retro `--cell` model is an explicit override (cells are
-  experiment ARMS — the router may never collapse the A/B axis); `AGENT_MODEL` is the universal
+  constraint with a fail-OPEN fallback; a retro `--cell` names a harness only (a model in it is
+  refused; the gateway serves the model for role `retro`); `AGENT_MODEL` is the universal
   override. The reviewer has no override and consults no route: it refuses an explicit `--model`
   (exit 2 — the gateway serves the model). ADR-094 holds throughout: routing verbs are labels,
   never model ids.
-  - anchor: `agents/resolve-model.sh`; `agents/coordinator-session.sh`,
-    `agents/retro-session.sh`; the refusal: `agents/reviewer-session.sh`.
+  - anchor: `agents/resolve-model.sh`; `agents/coordinator-session.sh`; the refusals:
+    `agents/retro-session.sh`, `agents/reviewer-session.sh`.
   - evidence: replays `agents/replay/fixtures/resolve-model`,
+    `agents/replay/fixtures/retro-gateway-cell`,
     `agents/replay/fixtures/reviewer-gateway-admit`.
-- **Every role routes.** `goal-decompose`, the dispatch units and the responder/retro
-  launchers all call `/route` (the reviewer is admitted by the agent-gateway's `/sessions` instead);
-  a class that must stay on one rail says so in
+- **Every role routes.** `goal-decompose` and the dispatch units call `/route`; the responder,
+  retro and reviewer launchers are admitted by the agent-gateway's `/sessions` instead. On
+  `/route`, a class that must stay on one rail says so in
   `classes.<cls>.chain_head`/`rails` (`audit`/`research` pin `rails: ["openrouter"]` with a fusion
   head; `review` carries `chain_head: ["claude/sonnet"]`; `coding` carries
   `chain_head: ["deepseek/deepseek-v4-flash", "deepseek/deepseek-v4.1-flash"]` — the platform

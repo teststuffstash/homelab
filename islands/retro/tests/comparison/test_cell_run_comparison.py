@@ -62,7 +62,7 @@ def hand_offs(tmp: Path, root: Path, side: str, case: str) -> list:
         given += [] if run_id is None else ["--ledger", str(bundle)]
         command = ["bash", str(root / "agents" / "retro-session.sh"), stack, "--cell", harness, *given]
         done = subprocess.run(command, env=env, capture_output=True, text=True, check=False, timeout=90)
-        assert done.returncode == 0, done.stderr
+        assert done.returncode == first_exit, done.stderr  # the old launcher ends with its one hand-off's status
     else:
         given += [] if run_id is None else ["--bundle", str(bundle)]
         cell.main(["--stack", stack, "--cell", harness, "--log", str(tmp / "ride.log"), *given], root=root, env=env)
@@ -97,10 +97,13 @@ def shape(brief: str) -> str:
 def test_old_vs_new(tmp_path, case):
     root = scratch(tmp_path)
     old, new = (facts(hand_offs(tmp_path, root, side, case)) for side in ("old", "new"))
-    assert int(old["starts"]) == (2 if CASES[case][4] == 75 else 1)
+    assert int(old["starts"]) == 1
     for item in ITEMS:
         a, b = old[item], new[item]
-        if item == "brief" and a != b:
+        if item == "brief" and a != b and new["starts"] != old["starts"]:
+            assert set(b.split("\x00")) == {a}  # the second start carries the same brief
+            a, b = f"{old['starts']} brief", f"{new['starts']} briefs, the same"
+        elif item == "brief" and a != b:
             assert a.split("-->", 1)[1].lstrip() == b  # the header is the whole difference
             a, b = shape(a), shape(b)
         check(REQ, f"{case}: {item}", a, b)
