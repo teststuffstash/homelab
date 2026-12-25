@@ -9,6 +9,7 @@ is the one the row's `parser` cell states.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -93,6 +94,24 @@ ANSWER_BODIES = {k.replace('`', ''): v for k, v in {
     "a legacy `BUDGET:` declares nothing": legacy("BUDGET: 30"),
     "an indented legacy `Budget:` line declares nothing": legacy("  Budget: 30"),
     "the first of two legacy `Budget:` lines, metered once": legacy("Budget: 30", "Budget: 40"),
+    "a legacy `Budget:` value loses what stands before its first digit": legacy("Budget: $30"),
+    "a legacy `Budget:` value with a decimal part is kept": legacy("Budget: 30.5"),
+    "a legacy `Budget:` value with text after its number declares nothing": legacy("Budget: 30 USD"),
+    "a legacy `Budget:` value with no digit declares nothing": legacy("Budget: thirty"),
+    "a first legacy `Budget:` line that is no number is not passed over for a later one": legacy(
+        "Budget: thirty", "Budget: 40"
+    ),
+    "a legacy `Touches:` line after a tab declares the key": legacy("\tTouches: a/b"),
+    "three legacy `Touches:` lines are one value, metered once": legacy("Touches: a/b", "Touches: c/d", "Touches: e/f"),
+    "white space at the end of a legacy `Touches:` line is no part of its value": legacy("Touches: a/b  "),
+    "white space at the end of a legacy `Budget:` line is no part of its value": legacy("Budget: 30  "),
+    "white space at the end of a legacy `Base:` line is removed with the rest": legacy("Base: goal/12-slug  "),
+    "a block line with no space after its colon declares the key": block("Base:goal/12-slug"),
+    "two spaces after a block line's colon are no part of the value": block("Base:  goal/12-slug"),
+    "a legacy `Touches:` line with no space after its colon declares the key": legacy("Touches:a/b"),
+    "two spaces after a legacy `Touches:` line's colon are no part of the value": legacy("Touches:  a/b"),
+    "a legacy `Budget:` line with no space after its colon declares the key": legacy("Budget:30"),
+    "a legacy `Base:` line with no space after its colon declares the key": legacy("Base:goal/12-slug"),
 }.items()}
 UNUSABLE_BODIES = {k.replace('`', ''): v for k, v in {
     "an unreachable parser degrades loudly": block("Base: goal/12-slug"),
@@ -103,6 +122,7 @@ UNUSABLE_BODIES = {k.replace('`', ''): v for k, v in {
     "the degrade of a `Budget:` read": block("Budget: 30"),
     "a `Touches:` read of a parser that ends with another code refuses": block("Touches: a/b"),
     "a `Budget:` read of a parser that ends with another code refuses": block("Budget: 30"),
+    "a value printed before another exit code is not taken": block("Base: goal/12-slug"),
 }.items()}
 
 
@@ -153,9 +173,11 @@ def test_parser_the_read_cannot_use(case_id: str, tmp_path: Path) -> None:
         parser = row["parser"].removeprefix("no file at ")
         assert not Path(parser).exists()
     else:
-        assert row["parser"] in ("ends with exit 1", "cannot be started")
+        printed = re.fullmatch(r"prints (\S+), then ends with exit 1", row["parser"])
+        assert printed or row["parser"] in ("ends with exit 1", "cannot be started")
         script = tmp_path / "issue_body.py"
-        script.write_text("import sys\nsys.exit(1)\n", encoding="utf-8")
+        say = f"print({printed[1]!r})\n" if printed else ""
+        script.write_text(f"import sys\n{say}sys.exit(1)\n", encoding="utf-8")
         parser = str(script)
         if row["parser"] == "cannot be started":
             start = cannot_start  # the failing start is the starter's, whatever the file holds
