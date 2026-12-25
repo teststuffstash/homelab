@@ -4,7 +4,55 @@
   "$comment": "MACHINE half of the harvest step (retro-argo.yaml templates[harvest]) and the overdue belt; the HUMAN half is harvest.md.",
   "x-interface": "harvest",
   "x-use-cases": ["UC-1"],
+  "type": "object",
+  "properties": {
+    "cli": {
+      "type": "object",
+      "description": "the arguments of python3 -m retro_island.harvest",
+      "properties": {
+        "stack": { "type": "string" },
+        "series": { "type": "string", "pattern": "^([a-z0-9-]+)?$", "description": "empty or absent = the stack's own series" },
+        "harness_a": { "type": "string" },
+        "harness_b": { "type": "string", "description": "empty or absent = one harness" },
+        "bundle": { "type": "string", "description": "path" },
+        "log_a": { "type": "string", "description": "path" },
+        "log_b": { "type": "string", "description": "path" },
+        "checkout": { "type": "string", "description": "path" },
+        "report_repo": { "type": "string", "pattern": "^[^/ ]+/[^/ ]+$", "default": "teststuffstash/homelab" },
+        "report_dir": { "type": "string", "default": "docs/agents/retros" }
+      },
+      "x-requirements": ["RETRO-HARVEST-RUN"]
+    },
+    "exit": {
+      "enum": [0, 1, 2],
+      "description": "0 the reports landed and the run is published; 1 failed (HARVEST FAILED: … last on stderr); 2 usage",
+      "x-requirements": ["RETRO-HARVEST-RUN"]
+    }
+  },
   "$defs": {
+    "pulls_read": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "pattern": "^/repos/[^/ ]+/[^/ ]+/pulls$" },
+        "query": {
+          "type": "object",
+          "properties": {
+            "head": { "type": "string", "pattern": "^[^/ :]+:retro/\\d{4}-\\d{2}-\\d{2}-[a-z0-9-]+-r[1-9][0-9]*$" },
+            "state": { "enum": ["open", "closed"] },
+            "per_page": { "const": "100" }
+          }
+        }
+      },
+      "x-requirements": ["RETRO-HARVEST-RUN"]
+    },
+    "commit": {
+      "type": "object",
+      "properties": {
+        "message": { "type": "string", "pattern": "^retros: [a-z0-9-]+ r[1-9][0-9]* — [0-9]+ report\\(s\\) from the scheduled retro \\(FU-058\\)$" },
+        "author": { "const": "retro-session <noreply@teststuff.net>" }
+      },
+      "x-requirements": ["RETRO-HARVEST-RUN"]
+    },
     "served": {
       "type": "string",
       "pattern": "^[a-z0-9]+:([^ ]+|unserved)$",

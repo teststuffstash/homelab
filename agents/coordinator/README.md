@@ -1333,7 +1333,9 @@ DIRTY? a human may have resolved it — exit clean). Then rule exactly one of:
 - **Resume on the branch — the default.** Dispatch a fix round with `--work-branch` on the PR's
   branch whose directive is exactly this and nothing more: merge `origin/master` into the branch,
   resolve the conflict keeping BOTH this PR's intent and master's change, run the replay
-  families and lints that cover the conflicting files, push the merge commit; change nothing
+  families and lints that cover the conflicting files, commit the merge with git's default title
+  (`git commit --no-edit`, never `-m`: the review gates know a merge commit by that title, and any
+  other title leaves the PR without a review), push the merge commit; change nothing
   else. Choose this when the conflict is confined to files the PR already touches, or to
   append-only surfaces (fixture rows, generated indexes, doc lists). **Codeowner cost, say it in
   the ruling:** the push dismisses every approval on the PR (ruleset
