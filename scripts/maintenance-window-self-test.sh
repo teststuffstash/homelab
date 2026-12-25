@@ -808,11 +808,11 @@ out="$(FAKE_ALERTS="Watchdog Foo" mw9 watch --id w1 --tick 0 --ticks 1 --replace
 wait "$spid" 2>/dev/null
 # The watch ends when the window does: a background watch sees `close` remove the slot and exits.
 FAKE_ALERTS="Watchdog Foo" mw9 watch --id w1 --tick 1 > "$S9/watch.out" 2>&1 & wpid=$!
-sleep 1; FAKE_ALERTS="Watchdog Foo" mw9 close --id w1 >/dev/null
+sleep 1; closed="$(FAKE_ALERTS="Watchdog Foo" mw9 close --id w1)"; crc=$?
 i=0; while kill -0 "$wpid" 2>/dev/null && [ $i -lt 60 ]; do sleep 0.1; i=$((i+1)); done
 if ! kill -0 "$wpid" 2>/dev/null; then wait "$wpid"; rc=$?; grep -q "window w1 closed — exiting" "$S9/watch.out" && [ "$rc" -eq 0 ] \
   && ok "watch exits (rc 0) when close removes the window's slot" || bad "watch exit rc=$rc: $(cat "$S9/watch.out")"
-else kill "$wpid" 2>/dev/null; bad "watch kept running 6s after close: $(cat "$S9/watch.out")"; fi
+else kill "$wpid" 2>/dev/null; bad "watch kept running 6s after close (rc=$crc, slot $([ -d "$S9/state/w1" ] && echo still there || echo gone)): $(cat "$S9/watch.out") — close said: $closed"; fi
 
 # 9b. EXPECTED (node consequence): a window `--node n1`; a consequence-class name whose EVERY firing
 # instance is pinned to n1 passes and is named; one instance elsewhere, a non-DaemonSet pod, another
@@ -991,6 +991,15 @@ out="$(nm9 m1)"; rc=$?
   && ok "metal keeps WoL (magic packet for its MAC, no qm start)" || bad "up m1 rc=$rc: $out / $(cat "$S9/nm-m1/ssh.log" 2>/dev/null)"
 out="$(nm9 x1)"; rc=$?
 [ "$rc" -ne 0 ] && grep -q "no VM declaration" <<<"$out" && [ ! -e "$S9/nm-x1/ssh.log" ] && ok "a node with neither MAC nor VM declaration waits as before (nothing sent, times out)" || bad "up x1 rc=$rc: $out"
+
+# A delete that loses to the watch's own write (rm: Directory not empty) must not keep the slot: the
+# fake rm deletes nothing under the state dir, and the slot's path is gone all the same.
+printf '#!/usr/bin/env bash\ncase "$*" in *"$MAINT_STATE_DIR"*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v rm)" > "$S9/bin/rm"; chmod +x "$S9/bin/rm"
+FAKE_ALERTS="Watchdog Foo" mw9 open --reason "rm loses" >/dev/null; slot="$(ls -t "$S9/state" | sed -n 1p)"
+out="$(FAKE_ALERTS="Watchdog Foo" mw9 close --id "$slot")"; rc=$?; rm -f "$S9/bin/rm"
+[ -n "$slot" ] && [ "$rc" -eq 0 ] && [ ! -d "$S9/state/$slot" ] && grep -q "was not deleted — the window IS closed" <<<"$out" \
+  && ok "a delete that fails still closes the slot, and says so" || bad "slot '$slot' rc=$rc after a failed delete: $out"
+rm -rf "${S9:?}/state"/.closed-*
 
 echo
 [ "$fails" -eq 0 ] && { echo "self-test: PASS"; exit 0; }
