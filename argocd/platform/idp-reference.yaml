@@ -98,3 +98,22 @@ spec:
   ingress:
     - from:
         - podSelector: {}
+---
+# The one door: Prometheus reads the result of the scripted login (tara-reference, chart/files/prober.py) from the
+# `client` container. Only that pod and that port; the test PKI is another pod and stays closed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-to-login-prober
+  namespace: idp-reference
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: tara-reference }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: prometheus }
+      ports: [{ protocol: TCP, port: 9102 }]
