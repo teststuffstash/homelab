@@ -1,0 +1,25 @@
+# gateway-sessions-island — the launch island's seam in the launcher: whose launcher a ride gets, and
+# what the island is handed to compare when the old one kept it (islands/launch/specs/launcher-switch.md,
+# LAUNCH-SWITCH-RIDE-SELECT and LAUNCH-SWITCH-RIDE-SHADOW). What the glue itself does with either is
+# islands/launch/tests/launcher_switch's.
+#
+#   · the default: the old launcher admits; the comparison gets `pod` and the manifest BEFORE the create;
+#   · an end with a session and no create: the session is released FIRST, then the comparison gets the
+#     exit code — also through the context-prefetch trap, whose own commands run in between;
+#   · an end by a signal: released, not compared;
+#   · a failed comparison, or a refused create, changes nothing of what the launcher does;
+#   · LAUNCH_ISLAND_RIDE_FALLBACK=0: the island's launcher has the ride, and the gateway is not asked;
+#   · no islands/launch/bin/launcher.sh beside agents/: the old launcher alone, silently.
+#
+# Seams: `curl` is the gateway; `kubectl` records the create and the first line of its manifest. The
+# selection is the glue's own; its two other functions are replaced by ones that record their call.
+name: gateway-sessions-island
+mode: table
+source: agents/agent-session.sh
+parts:
+  - file:bridge.sh
+  - block:gateway-sessions
+  - file:between.sh
+  - block:pod-create
+  - file:post.sh
+rows: rows.psv

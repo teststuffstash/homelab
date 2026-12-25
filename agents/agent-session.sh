@@ -277,6 +277,15 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 # A replay composition has no $HERE — $REPLAY_ROOT/agents covers it (coordinator-scan.sh's idiom).
 . "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
 GW_SESSIONS=""; GW_CLAUDE_MODEL=""; GW_POD=""; GW_TRAP_HOOK=""; GW_POD_SENT=""
+# The launch island's switch-over seam (islands/launch/specs/launcher-switch.md). Sourced on first use;
+# a checkout without the glue, or with one that does not parse, launches as if the seam were not here.
+_gw_ride_member() {
+  declare -F launch_island_ride_shadow >/dev/null && return 0
+  local _m="${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/../islands/launch/bin/launcher.sh"
+  # shellcheck source=/dev/null
+  { [ -r "$_m" ] && . "$_m"; } || return 1
+  declare -F launch_island_ride_shadow >/dev/null
+}
 if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
   _gw_stack="$(printf '%s' "$_srow" | jq -r '.name // ""' 2>/dev/null)" || _gw_stack=""
   if gw_stack_in_set "$_gw_stack"; then
@@ -286,6 +295,11 @@ if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
   fi
 fi
 if [ -n "${GW_SESSIONS:-}" ]; then
+  # Does the island's launcher take this ride? Asked before anything is asked of the gateway; it does
+  # not return when it does.
+  if _gw_ride_member && [ "$(launch_island_ride_impl "${ORIG_ARGS[@]}")" = "new" ]; then
+    launch_island_ride "${ORIG_ARGS[@]}"
+  fi
   # The gateway owns the model (GW-SESSIONS-ADMIT: no caller names one) — an explicit --model is a
   # contradiction, not an override, so it refuses instead of being silently dropped.
   if [ -n "${MODEL_SET:-}" ]; then
@@ -343,9 +357,18 @@ if [ -n "${GW_SESSIONS:-}" ]; then
   # that another launch's pod refused, the pod read is that launch's.
   # The context-prefetch trap below chains this hook, because a later `trap … EXIT` replaces an
   # earlier one.
+  # A launch that ends before its create hands the island its exit code to compare, after the release:
+  # the comparison may take a minute and must not hold the rail slot. One ended by a signal does not.
   gw_release_on_exit() {
-    [ -n "${GW_SESSION_ID:-}" ] || return 0
-    if [ -z "${GW_POD_SENT:-}" ]; then gw_release; return 0; fi
+    local _rc="${GW_EXIT_RC:-$?}" _sid="${GW_SESSION_ID:-}"
+    [ -n "$_sid" ] || return 0
+    if [ -z "${GW_POD_SENT:-}" ]; then
+      gw_release
+      if [ "$_rc" -lt 128 ] && _gw_ride_member; then
+        GW_SESSION_ID="$_sid"; launch_island_ride_shadow "$_rc" "" "${ORIG_ARGS[@]}"; GW_SESSION_ID=""
+      fi
+      return 0
+    fi
     local _ph
     # shellcheck disable=SC2086  # $KUBE is deliberately unquoted: empty must expand to no argument (kube.sh)
     _ph="$("$KUBECTL" $KUBE -n "$PROJECT" get pod "$GW_POD" --ignore-not-found -o jsonpath='{.status.phase}' 2>/dev/null)" || _ph="unreadable"
@@ -2239,7 +2262,7 @@ $(printf '%s' "$PF_CI_FAILURE_MD" | sed 's/^/    /')"
         # deleting a bundle a live pod has mounted is the failure mode this must not have.
         # FU-270: `${GW_TRAP_HOOK:-}` chains the gateway session's exit hook (gw_release_on_exit) (set only after a /sessions
         # dispatch) — this trap REPLACES the one the gateway-sessions block installed. Empty = no-op.
-        trap '[ -n "${PF_CM_CREATED:-}" ] && [ -z "${PF_POD_CREATED:-}" ] && "$KUBECTL" $KUBE -n "$NS" delete configmap "${PF_CM_NAME}" --ignore-not-found >/dev/null 2>&1 || true; ${GW_TRAP_HOOK:-}' EXIT
+        trap 'GW_EXIT_RC=$?; [ -n "${PF_CM_CREATED:-}" ] && [ -z "${PF_POD_CREATED:-}" ] && "$KUBECTL" $KUBE -n "$NS" delete configmap "${PF_CM_NAME}" --ignore-not-found >/dev/null 2>&1 || true; ${GW_TRAP_HOOK:-}' EXIT
         # Record the ConfigMap mount for the pod manifest
         PF_CM_MOUNT=$'\n        - { name: context-bundle, mountPath: /work/context }'
         PF_CM_VOLUME=$'\n    - name: context-bundle\n      configMap: { name: '"${PF_CM_NAME}"$' }'
@@ -3273,12 +3296,8 @@ fi
 # <<<REPLAY:gateway-env-pull<<<
 # because past this point a pod exists and the cost stops being ours.
 run_phase dispatch-gates
-GW_POD_SENT="1"   # homelab#3895: from here an exit reads the pod before it releases the session (gw_release_on_exit)
-cat <<EOF | "$KUBECTL" $KUBE -n "$NS" create -f - \
-  || { PF_POD_RACE="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.metadata.uid}' 2>/dev/null || echo UNREADABLE)"; \
-       [ -z "$PF_POD_RACE" ] || PF_POD_CREATED="1"; \
-       echo "PREFLIGHT REFUSED (atomic): create of ${POD} failed — a racing dispatcher won the (task, round) key, or the manifest is invalid (see kubectl error above)." >&2; \
-       exit 3; } # Empty ⇒ no pod exists ⇒ the bundle is ours and the trap cleans it up. A uid **or an unreadable probe** ⇒ set the flag and leak one ConfigMap. That asymmetry is the point and is not a bug to tidy: an unreadable read must never authorise a destructive write (ground rule #6).
+POD_MANIFEST="$(mktemp)"
+cat > "$POD_MANIFEST" <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -3516,7 +3535,21 @@ ${CLAUDE_ENV}
   volumes:${UV_VOLUME}${DOCKER_VOLUMES}${SC_VOLUME}${IV_VOLUME}${PF_CM_VOLUME}${RETRO_GH_VOLUME}${GW_TOKEN_VOLUME}
 EOF
 
+# >>>REPLAY:pod-create>>>
+# The island's planned pod beside this one, before the create: its plan reads the pod list, and would
+# find this ride there. Never fails a launch; the report and the bound on its time are the glue's.
+if [ -n "${GW_SESSIONS:-}" ] && _gw_ride_member; then
+  launch_island_ride_shadow pod "$POD_MANIFEST" "${ORIG_ARGS[@]}"
+fi
+GW_POD_SENT="1"   # homelab#3895: from here an exit reads the pod before it releases the session (gw_release_on_exit)
+"$KUBECTL" $KUBE -n "$NS" create -f - < "$POD_MANIFEST" \
+  || { PF_POD_RACE="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.metadata.uid}' 2>/dev/null || echo UNREADABLE)"; \
+       [ -z "$PF_POD_RACE" ] || PF_POD_CREATED="1"; \
+       echo "PREFLIGHT REFUSED (atomic): create of ${POD} failed — a racing dispatcher won the (task, round) key, or the manifest is invalid (see kubectl error above)." >&2; \
+       exit 3; } # Empty ⇒ no pod exists ⇒ the bundle is ours and the trap cleans it up. A uid **or an unreadable probe** ⇒ set the flag and leak one ConfigMap. That asymmetry is the point and is not a bug to tidy: an unreadable read must never authorise a destructive write (ground rule #6).
+rm -f "$POD_MANIFEST"
 PF_POD_CREATED="1"
+# <<<REPLAY:pod-create<<<
 if [ -n "${PF_CM_CREATED:-}" ]; then
   PF_POD_UID="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.metadata.uid}' 2>/dev/null || true)"
   if [ -n "$PF_POD_UID" ]; then
