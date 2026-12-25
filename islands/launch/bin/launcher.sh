@@ -26,7 +26,6 @@ fi
 _launch_island_ride_selectable() {
   [ "${AGENT_GATEWAY-}" = sessions ] || return 1
   [ -z "${AGENT_GATEWAY_FALLBACK_EXIT:-}" ] || return 1
-  [ -z "${AGENT_GATEWAY_CALLER_SA:-}" ] || return 1
   local w prev="" recipe="" run="" text="" task="" task_set=""
   for w in "$@"; do
     case "$prev" in
@@ -63,9 +62,22 @@ launch_island_ride_last_run_timestamp_seconds{impl=\"$1\"} $(date +%s)
   return 0
 }
 
+# The cluster the island's runs talk to is the old launcher's (agents/kube.sh): its checkout's
+# tofu/kubeconfig when that is there, and its devbox's kubectl when PATH has none. Sets them in the
+# current shell, so it is called only where the caller's shell is not kept.
+_launch_island_ride_cluster() {
+  if [ -f "$_LAUNCH_ISLAND_RIDE_ROOT/tofu/kubeconfig" ]; then
+    export KUBECONFIG="$_LAUNCH_ISLAND_RIDE_ROOT/tofu/kubeconfig"
+  fi
+  if ! type -P kubectl >/dev/null 2>&1; then
+    export PATH="$PATH:$_LAUNCH_ISLAND_RIDE_ROOT/.devbox/nix/profile/default/bin"
+  fi
+}
+
 # The island's launcher in the caller's place: its signals and its exit code are the ride's.
 launch_island_ride() {
   _launch_island_ride_report new "${1-}"
+  _launch_island_ride_cluster
   exec env PYTHONPATH="$_LAUNCH_ISLAND_RIDE_ROOT/islands/launch/src${PYTHONPATH:+:$PYTHONPATH}" \
     python3 -m launch.launch_run --checkout "$_LAUNCH_ISLAND_RIDE_ROOT" -- "$@"
 }
@@ -87,6 +99,7 @@ _launch_island_ride_shadow_body() {
   _launch_island_ride_report old "$repo"
   [ "${LAUNCH_ISLAND_RIDE_SHADOW:-}" != 0 ] || return 0
 
+  _launch_island_ride_cluster   # this body is a subshell: the caller keeps its own values
   local -a lines=() plan_timer=() timer=()
   if command -v timeout >/dev/null 2>&1; then plan_timer=(timeout -s KILL 60); timer=(timeout -s KILL 10); fi
   umask 077

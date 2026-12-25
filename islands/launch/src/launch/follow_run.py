@@ -8,7 +8,8 @@ ring for it (`doorbell.py`). This module only makes the calls and writes the ans
 
 The answer is the `--out` file: records `NAME NUL VALUE NUL` — `CLASS`, `AGAIN`, then `OUTCOME` last — put in
 place whole. The exit code says nothing. A run that is told to stop (SIGTERM, SIGINT) leaves no file. The caller
-token is read from its file per request by `switch.caller_token`; it is on no argv and in no line written here.
+token is read from its file per request by `switch.caller_token`, or with `AGENT_GATEWAY_CALLER_SA` minted per
+request; it is on no argv and in no line written here.
 
 Standard library only; it parses at Python 3.11's grammar (the launcher pods' `python3`).
 """
@@ -30,7 +31,7 @@ from launch.argv import Refusal, parse_launch, task
 from launch.card_run import put_in_place
 from launch.doorbell import Ring, StackRow, ring
 from launch.exit_release import ExitRelease
-from launch.gateway_admit import Admission
+from launch.gateway_admit import Admission, CallerToken, CallerTokenError
 from launch.outcome_class import Pod, classify, last_stats
 from launch.outcome_report import OutcomeReport, Ride
 from launch.pod_gate import Kubectl
@@ -60,6 +61,24 @@ def _kubectl(argv: Sequence[str], stdin: str | None = None) -> Kubectl:
     except (OSError, subprocess.SubprocessError):
         return Kubectl(1)
     return Kubectl(done.returncode, done.stdout, done.stderr)
+
+
+def _caller_token_of(env: Mapping[str, str]) -> CallerToken:
+    """Where each request's caller token comes from: minted for `AGENT_GATEWAY_CALLER_SA` when that is set, as
+    the dispatch run mints it, else read from the token file."""
+    serviceaccount = env.get("AGENT_GATEWAY_CALLER_SA")
+    if not serviceaccount:
+        return caller_token
+    namespace, _, name = serviceaccount.partition("/")
+
+    def mint() -> str:
+        done = _kubectl(["kubectl", "-n", namespace, "create", "token", name, "--audience", "agent-gateway",
+                         "--duration", "10m"])
+        if done.rc != 0 or not done.stdout.strip():
+            raise CallerTokenError(f"kubectl create token exited {done.rc}")
+        return done.stdout.strip()
+
+    return mint
 
 
 def _say(line: str) -> None:
@@ -238,13 +257,14 @@ def run_follow(opts: Mapping[str, str], argv: list[str], env: Mapping[str, str],
     namespace, _serviceaccount, pod = bind.split("/")
     admission = Admission(0, {"GW_SESSION_ID": opts["--session"], "GW_RAIL": opts["--rail"]})
     transport = http_transport(base)
+    token = _caller_token_of(env)
 
     def flush() -> None:  # the lines of a release that failed
         while admission.stderr:
             _say(admission.stderr.pop(0))
 
     def leave() -> None:
-        decision = ExitRelease(transport, _kubectl).on_exit(admission, caller_token, base, bind, True)
+        decision = ExitRelease(transport, _kubectl).on_exit(admission, token, base, bind, True)
         if decision.stderr:
             _say(decision.stderr)
         flush()
@@ -264,7 +284,7 @@ def run_follow(opts: Mapping[str, str], argv: list[str], env: Mapping[str, str],
             return
         log, read = ended
         outcome = classify(log, opts["--harness"], read)
-        report = OutcomeReport(transport, caller_token, _kubectl).report(outcome, ride, admission, base, bind)
+        report = OutcomeReport(transport, token, _kubectl).report(outcome, ride, admission, base, bind)
         for line in report.lines:
             _say(line)
         flush()

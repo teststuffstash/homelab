@@ -42,6 +42,9 @@ elif args == read + ["json"]:
     key = "pod" if world["pods"] else None
 elif args == read + ["jsonpath={{.status.phase}}"]:
     key = "phase"
+elif args == ["-n", "platform-agents", "create", "token", "agentstack-loop", "--audience", "agent-gateway",
+              "--duration", "10m"]:
+    key = "mint"
 with open(os.environ["STANDIN_LOG"], "a") as handle:
     handle.write(json.dumps({{"key": key or "unstated", "argv": ["kubectl", *args], "body": None}}) + "\\n")
 
@@ -53,7 +56,13 @@ def save():
 
 if key is None:
     sys.exit(99)
-if key == "logs":
+if key == "mint":
+    if world["mint_fails"]:
+        sys.exit(1)
+    world["minted"].append("standin-minted-token-%d" % (len(world["minted"]) + 1))
+    save()
+    print(world["minted"][-1])
+elif key == "logs":
     stream = world["streams"].pop(0)
     save()
     sys.stdout.write(stream["text"])
@@ -61,7 +70,7 @@ if key == "logs":
     if stream["open"]:
         time.sleep(60)
     sys.exit(stream["exit"])
-if key == "more":
+elif key == "more":
     sys.stdout.write(world["more"])
 elif key == "pod":
     answer = world["pods"].pop(0)
@@ -138,15 +147,19 @@ class Bench:
         assert records[-1][0] == "OUTCOME" and len(dict(records)) == len(records), records
         return dict(records)
 
+    def minted(self) -> list[str]:
+        return json.loads((self.root / "world.json").read_text())["minted"]
+
     def assert_no_token(self, streams: str) -> None:
-        assert TOKEN not in streams
-        assert all(TOKEN not in word for e in self.entries() for word in e["argv"])
-        assert not self.out.exists() or TOKEN.encode() not in self.out.read_bytes()
+        for token in (TOKEN, *self.minted()):
+            assert token not in streams
+            assert all(token not in word for e in self.entries() for word in e["argv"])
+            assert not self.out.exists() or token.encode() not in self.out.read_bytes()
 
 
 @contextmanager
 def bench(root: Path, world_cell: str, pod: str, streams: list[dict], pods: list[dict],
-          more: str | None = None) -> Iterator[Bench]:
+          more: str | None = None, mint_fails: bool = False) -> Iterator[Bench]:
     stack, _, gateway = (part.strip() for part in world_cell.partition("·"))
     assert stack == "stack-platform", world_cell
     reply = load_world(gateway) if gateway else None
@@ -167,7 +180,10 @@ def bench(root: Path, world_cell: str, pod: str, streams: list[dict], pods: list
                 key, status, payload = "POST", reply.get("status"), reply.get("body")
             elif self.command == "DELETE" and self.path == f"/sessions/{SESSION}":
                 key, status = "DELETE", 200
-            if key in ("POST", "DELETE") and self.headers.get("Authorization") != f"Bearer {TOKEN}":
+            # the token of a request: the one minted just before it, or the file's where nothing was minted
+            minted = json.loads((root / "world.json").read_text())["minted"]
+            token = minted[-1] if minted else TOKEN
+            if key in ("POST", "DELETE") and self.headers.get("Authorization") != f"Bearer {token}":
                 key = "unstated"
             with log.open("a") as handle:
                 handle.write(json.dumps({"key": key, "argv": [self.path], "body": body}) + "\n")
@@ -185,7 +201,8 @@ def bench(root: Path, world_cell: str, pod: str, streams: list[dict], pods: list
     (root / "token").write_text(TOKEN + "\n")
     (root / "stacks.json").write_text(json.dumps({"stacks": [load_stack_world(stack).get("row")]}))
     (root / "world.json").write_text(json.dumps(
-        {"pod": pod, "streams": streams, "pods": pods, "more": more, "last": None}))
+        {"pod": pod, "streams": streams, "pods": pods, "more": more, "last": None,
+         "minted": [], "mint_fails": mint_fails}))
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:

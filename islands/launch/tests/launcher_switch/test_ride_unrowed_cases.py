@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from ride_support import ARGV, GW, RECIPE, Case, agent, planned, pod, with_command
+from ride_support import ARGV, GW, RECIPE, Case, agent, kubectl_stub, planned, pod, tools, with_command
 
 from launch.launcher_compare import _words, sides
 
@@ -95,3 +95,25 @@ def test_another_switch_value_leaves_the_shadow_on_and_a_dispatch_may_have_no_ta
     argv = [word for word in ARGV if word not in ("--task", "issue-42")]
     run = case.run("launch_island_ride_shadow", ["pod", str(tmp_path / "old.yaml"), *argv])
     assert run.stderr == "launch-shadow: ride repo=homelab task=none result=match\n"
+
+
+def test_the_shadow_s_runs_talk_to_the_old_launcher_s_cluster_and_the_caller_keeps_its_own(tmp_path) -> None:
+    case = Case(tmp_path)
+    case.preset = dict(GW)
+    case.plan_records = planned(pod())
+    (tmp_path / "old.yaml").write_text(json.dumps(pod()), encoding="utf-8")
+    stubs, bin_dir, checkout = tmp_path / "stubs", tools(tmp_path / "tools"), tmp_path / "root"
+    case.path = f"{stubs}:{bin_dir}"
+    case.kubectl_on_path = False
+    case.env.pop("KUBECONFIG", None)
+    profile = checkout / ".devbox" / "nix" / "profile" / "default" / "bin"
+    profile.mkdir(parents=True)
+    kubectl_stub(profile)
+    (checkout / "tofu").mkdir()
+    (checkout / "tofu" / "kubeconfig").write_text("")
+    run = case.run("launch_island_ride_shadow", ["pod", str(tmp_path / "old.yaml"), *ARGV])
+    wanted = [str(checkout / "tofu" / "kubeconfig"), f"{case.path}:{profile}"]
+    assert run.stderr == "launch-shadow: ride repo=homelab task=issue-42 result=match\n"
+    assert run.plan_cluster == wanted
+    assert run.kubectl_cluster == wanted
+    assert run.same, "the caller's KUBECONFIG and PATH, with the rest of its shell"
