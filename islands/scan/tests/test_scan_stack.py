@@ -44,7 +44,8 @@ def go(who, args):
     mine = spec.get(key, {})
     with open(os.environ["STANDIN_LOG"], "a", encoding="utf-8") as f:
         f.write(json.dumps({"key": key, "args": args, "stdin": stdin,
-                            "pushgateway": os.environ.get("AGENT_PUSHGATEWAY_URL")}) + "\\n")
+                            "pushgateway": os.environ.get("AGENT_PUSHGATEWAY_URL"),
+                            "rings": os.environ.get("SCAN_RINGS_ABSORBED")}) + "\\n")
     sys.stdout.write(mine.get("stdout", ""))
     return mine.get("rc", 0)
 '''
@@ -86,6 +87,8 @@ def claim_doc(state: str) -> str:
 def decode_faults(cell: str) -> dict[str, dict]:
     if cell == "none":
         return {}
+    if cell == "collapse prints two deleted lines":
+        return {"collapse": {"stdout": "".join(f"report doorbell-collapse-deleted platform-agents coordinate-perstack-{x}\n" for x in ("nk26h", "pm9cg"))}}
     if m := re.fullmatch(r"(\w+)(?:\(([\w-]+)\))? exits (\d+)", cell):
         return {f"{m[1]}:{m[2]}" if m[2] else m[1]: {"rc": int(m[3])}}
     if cell.startswith("fast prints a `spawn` line"):
@@ -118,7 +121,7 @@ def decode_starts(cell: str) -> list[str]:
 
 @rule("SCAN-LANE-WALK")
 @pytest.mark.parametrize(ARGS, ROWS)
-def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, expected_lines, expected_warnings, expected_exit, tmp_path):
+def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, expected_rings_given_to_the_launch, expected_lines, expected_warnings, expected_exit, tmp_path):
     with allure.step(f"Given {world}: unit {scan_unit}, claim {claim}, fault {fault}"):
         assert world == "none"
         [unit] = ticks(scan_unit)
@@ -142,7 +145,8 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
             f.chmod(0o755)
         env = {**os.environ, "PYTHONPATH": str(root / "islands" / "scan" / "src"), "PATH": f"{bindir}:{os.environ['PATH']}", "KUBECTL": str(kube),
                "SCAN_STACK": "platform", "LOOP_NS": "platform-agents", "SCAN_UNIT": unit, "HOSTNAME": "coordinate-perstack-x1",
-               "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log), "SCAN_ISLAND_STACKS_FILE": str(mirror), "AGENT_PUSHGATEWAY_URL": GATEWAY}
+               "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log), "SCAN_ISLAND_STACKS_FILE": str(mirror), "AGENT_PUSHGATEWAY_URL": GATEWAY,
+               "SCAN_RINGS_ABSORBED": "9"}  # an inherited value: every launch gets the run's own
         env.pop("KUBE", None)
         env.pop("SCAN_ISLAND_SIGNALS", None)
     with allure.step("When the stack's run runs"):
@@ -153,13 +157,21 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
     with allure.step(f"Then it starts {expected_starts}, prints {expected_lines}, warns {expected_warnings}, exits {expected_exit}"):
         assert [c["key"] for c in calls] == decode_starts(expected_starts), run.stderr
         assert "old" not in [c["key"] for c in calls], run.stderr
-        printed = [x for x in run.stdout.splitlines() if x not in {s.get("stdout", "").strip() for s in decode_faults(fault).values()}]
+        stood = [x for s in decode_faults(fault).values() for x in s.get("stdout", "").splitlines()]
+        for line in decode_faults(fault).get("collapse", {}).get("stdout", "").splitlines():
+            assert run.stdout.splitlines().count(line) == 1, run.stdout
+        printed = [x for x in run.stdout.splitlines() if x not in stood]
         assert printed == ([] if expected_lines == "none" else ticks(expected_lines))
         assert run.returncode == int(expected_exit), run.stderr
         prefix = "scan-island: stack: "
         warnings = [x.removeprefix(prefix) for x in run.stderr.splitlines() if x.startswith(prefix)]
         assert warnings == ([] if expected_warnings == "none" else ticks(expected_warnings)), run.stderr
     with allure.step("And each process is given what the page says"):
+        given = [c["rings"] for c in calls if c["key"].startswith("launch:")]
+        if expected_rings_given_to_the_launch == "—":
+            assert given == []
+        else:
+            assert given and set(given) == set(ticks(expected_rings_given_to_the_launch)), given
         for c in calls:
             if c["key"] == "collapse":
                 want = ["platform-agents", "--self", "coordinate-perstack-x1", *([] if unit == "-" else ["--unit", unit])]
