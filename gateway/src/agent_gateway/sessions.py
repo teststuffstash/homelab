@@ -422,6 +422,16 @@ class SessionService:
             # harness named = every allowed rail is walked, and the dispatch's harness is the
             # picked CELL's (`_for_cell`).
             candidates = list(adm.role.rails)
+        # GW-SESSIONS-ADMIT §A role's harnesses: a rail none of whose tier cells the role's list admits is
+        # passed over BEFORE any rail-level check, so it is never the blocked rail a defer names.
+        # (a rail with no derivation stays a candidate: the walk holds it `tiers-underived`.)
+        if not adm.harness_explicit and adm.role.harnesses is not None:
+            candidates = [r for r in candidates
+                          if (cells := self.tier_models(r, adm.tier, self._axis(adm))) is None
+                          or any(self._role_runs(adm, r, m) for m in cells)]
+            if not candidates:
+                return self._defer(adm, "role-rail-denied",
+                                   f"no rail of role {adm.role.name} has a tier {adm.tier} cell on harness {', '.join(adm.role.harnesses)}")
         # ⚖ The same (stack, task, round, attempt) from the same caller, for the same pod (or both
         # unbound), while the earlier session is still active = a re-admission. The earlier session's
         # pod decides (operator ruling, homelab#4622): a bound session's pulled pod that runs — or that
@@ -468,7 +478,7 @@ class SessionService:
                      adm.stack.name, adm.task, adm.tier)
         choice = None if strongest else self.rail_choice(
             adm, [r for r in candidates
-                  if any(self._for_cell(adm, r, m).harness not in struck_harnesses
+                  if any(self._role_runs(adm, r, m) and self._for_cell(adm, r, m).harness not in struck_harnesses
                          for m in (self.tier_models(r, adm.tier, self._axis(adm)) or ()))],
             struck_models, struck_cells, now)
         promoted: dict[str, str] = {}
@@ -526,6 +536,11 @@ class SessionService:
             held: list[tuple[float, str, str, str]] = []  # (free_at, reason, model, detail)
             for m in models:
                 cell_harness = self._for_cell(adm, rail, m).harness
+                if not self._role_runs(adm, rail, m):
+                    # §A role's harnesses: no candidate, so neither exhausted nor held — asked before the strikes.
+                    log.info("session: rail %s cell %s skipped — role %s runs no harness %s",
+                             rail, m, adm.role.name, cell_harness)
+                    continue
                 if cell_harness in struck_harnesses:
                     # §Harness-scoped strikes (operator 2026-10-24), read at the CELL: the harness this
                     # cell would ride is struck for the task, so the cell is excluded — the strike still
@@ -644,6 +659,13 @@ class SessionService:
         h = harness_for_cell(self._cell_dialects(rail, model), adm.harness)
         return adm if h == adm.harness else replace(adm, harness=h)
 
+    def _role_runs(self, adm: Admission, rail: str, model: str) -> bool:
+        """GW-SESSIONS-ADMIT §A role's harnesses: may the walk take this cell? Read against the ONE harness
+        the walk names for it; an explicit `harness`, or a role with no list, admits every cell."""
+        if adm.harness_explicit or adm.role.harnesses is None:
+            return True
+        return self._for_cell(adm, rail, model).harness in adm.role.harnesses
+
     def rail_choice(self, adm: Admission, candidates: list[str], struck_models: set[str],
                     struck_cells: set[tuple[str, str, str]], now: float) -> dict | None:
         """GW-MODEL-TIERS §The rail choice. The first twin pair in the role's rail order — one model
@@ -662,7 +684,7 @@ class SessionService:
             for b in candidates[i + 1:]:
                 for ma in self.tier_models(a, adm.tier, self._axis(adm)) or ():
                     for mb in self.tier_models(b, adm.tier, self._axis(adm)) or ():
-                        if same_model(ma, mb):
+                        if same_model(ma, mb) and self._role_runs(adm, a, ma) and self._role_runs(adm, b, mb):
                             pair = (a, ma, b, mb)
                             break
                     if pair:
