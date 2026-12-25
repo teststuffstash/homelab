@@ -18,6 +18,7 @@ else
     printf 'CALL compare old=%s manifest=%s session=%s argv=%s\n' "$1" "$([ -z "$2" ] || head -1 "$2")" "$GW_SESSION_ID" "${*:3}" >> "$REPLAY_ACTIONS"
   }
 fi
+run_phase() { printf 'CALL run_phase %s\n' "$*" >> "$REPLAY_ACTIONS"; }
 rm() {
   case "$*" in "-f ${POD_MANIFEST:-none}") echo "CALL rm the manifest file" >> "$REPLAY_ACTIONS";; esac
   command rm "$@"

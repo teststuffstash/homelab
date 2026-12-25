@@ -3274,7 +3274,7 @@ case "$TASK" in issue-[0-9]*|pr-[0-9]*)
 ;; esac
 # FU-160 phase 1 of 2. Everything above this line is the launcher's DETERMINISTIC dispatch cost —
 # the router consult, the rail probe, the card + recipe build, the pre-flight guards, the
-# subscription latch, the credit gate, the stack-cache probe, the argv ceiling. It closes here
+# subscription latch, the credit gate, the stack-cache probe, the argv ceiling. It closes below
 # ── FU-270: the pod's LLM env — today's two goose lines, or the gateway's PULL wiring ──────────────
 # GW-SESSIONS-PULL (operator ruling 2026-10-17): the launcher holds no LLM credential and writes no
 # Secret. The pod gets (1) the pull URL and the env key NAMES as plain values, (2) a projected
@@ -3296,8 +3296,7 @@ if [ -n "${GW_SESSIONS:-}" ]; then
   SUB_LABEL="${SUB_LABEL}, \"homelab.teststuff.net/gateway-session\": \"${GW_SESSION_ID}\""
 fi
 # <<<REPLAY:gateway-env-pull<<<
-# because past this point a pod exists and the cost stops being ours.
-run_phase dispatch-gates
+# (just before the create), because past that point a pod exists and the cost stops being ours.
 POD_MANIFEST="$(mktemp)"
 cat > "$POD_MANIFEST" <<EOF
 apiVersion: v1
@@ -3543,6 +3542,7 @@ EOF
 if [ -n "${GW_SESSIONS:-}" ] && _gw_ride_member; then
   launch_island_ride_shadow pod "$POD_MANIFEST" "${ORIG_ARGS[@]}"
 fi
+run_phase dispatch-gates   # after the comparison: its time is the launcher's, not the pod's start-up
 GW_POD_SENT="1"   # homelab#3895: from here an exit reads the pod before it releases the session (gw_release_on_exit)
 "$KUBECTL" $KUBE -n "$NS" create -f - < "$POD_MANIFEST" \
   || { rm -f "$POD_MANIFEST"; POD_MANIFEST=""; PF_POD_RACE="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.metadata.uid}' 2>/dev/null || echo UNREADABLE)"; \
