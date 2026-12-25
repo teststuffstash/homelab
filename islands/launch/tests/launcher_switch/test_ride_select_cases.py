@@ -36,6 +36,7 @@ RIDES = {
     "AGENT_GATEWAY_CALLER_SA=platform-agents/agentstack-loop": (
         ARGV, {"AGENT_GATEWAY_CALLER_SA": "platform-agents/agentstack-loop"}),
     f"--run x {IN_PLACE}": (_command("--run", "x"), {}),
+    f"--task drill-x --run x {IN_PLACE}": (_command("--task", "drill-x", "--run", "x"), {}),
     f"--run ' ' {IN_PLACE}": (_command("--run", " "), {}),
     f"--task retro-r12 --run x {IN_PLACE}, and RETRO_GH_SECRET=retro-git": (
         _command("--task", "retro-r12", "--run", "x"), {"RETRO_GH_SECRET": "retro-git"}),

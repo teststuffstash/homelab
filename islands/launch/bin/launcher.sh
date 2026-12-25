@@ -27,11 +27,11 @@ _launch_island_ride_selectable() {
   [ "${AGENT_GATEWAY-}" = sessions ] || return 1
   [ -z "${AGENT_GATEWAY_FALLBACK_EXIT:-}" ] || return 1
   [ -z "${AGENT_GATEWAY_CALLER_SA:-}" ] || return 1
-  local w prev="" recipe="" run="" text="" task=""
+  local w prev="" recipe="" run="" text="" task="" task_set=""
   for w in "$@"; do
     case "$prev" in
       --run) text="$w" ;;
-      --task) task="$w" ;;
+      --task) task="$w"; task_set=1 ;;
     esac
     case "$w" in
       --recipe) recipe=1 ;;
@@ -42,7 +42,7 @@ _launch_island_ride_selectable() {
   [ -z "$recipe" ] || return 0
   [ -n "$run" ] || return 1
   [[ "$text" =~ [^[:space:]] ]] || return 1
-  if [[ "$task" =~ ^((issue|pr)-[0-9]+|research-[0-9]+-[a-z0-9-]+)$ ]]; then return 1; fi
+  if [ -n "$task_set" ] && [[ ! "$task" =~ ^((canary|retro|capture-codex)-.+|adhoc.*)$ ]]; then return 1; fi
   [ -z "${RETRO_GH_SECRET:-}" ] && [ -z "${RETRO_PG_SECRET:-}" ]
 }
 
