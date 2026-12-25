@@ -691,6 +691,17 @@ def test_an_own_ride_that_is_not_refused_as_live(phase, world, outcome, rc, last
     assert result.calls.count("DELETE /sessions/s-coord-1") == (1 if outcome == "refused" else 0)
 
 
+@pytest.mark.parametrize("text", ["", "  \n "], ids=["empty", "blank"])
+def test_a_command_with_no_text_is_refused_before_any_read(text: str) -> None:
+    case = Case()
+    case.argv = ["homelab", "--task", "retro-r12", "--run", text]
+    result = run(case)
+    assert (result.one("OUTCOME"), result.one("EXIT")) == ("refused", "2"), (result.records, result.stderr)
+    assert result.all("LINE") == [
+        "PREFLIGHT REFUSED: an interactive ride needs --run or --recipe under AGENT_GATEWAY=sessions"]
+    assert result.calls == []
+
+
 @pytest.mark.parametrize(("argv", "why"), [
     (["sleep", "5"], "kubectl: TimeoutExpired"),
     (["/nonexistent/kubectl"], "kubectl: FileNotFoundError"),

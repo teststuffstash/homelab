@@ -215,7 +215,7 @@ class DispatchRun:
         if isinstance(launch, ArgvRefusal):
             _refused(launch.rc, launch.stderr)
         p = launch.params
-        if p.recipe is None and p.run is None:
+        if p.recipe is None and not (p.run or "").strip():  # an empty or blank `--run` is none
             _refused(2, "PREFLIGHT REFUSED: an interactive ride needs --run or --recipe under AGENT_GATEWAY=sessions")
         if p.model is not None:
             _refused(2, f"PREFLIGHT REFUSED: --model {p.model} under AGENT_GATEWAY=sessions — "
