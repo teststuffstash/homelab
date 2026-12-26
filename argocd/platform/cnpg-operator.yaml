@@ -2,8 +2,9 @@
 # on it yet, but the Postgres Cluster (wave 1) needs its CRDs Established first.
 # Two replicas, one per node (ADR-140 shape): every replica serves the cnpg.io admission webhooks
 # (failurePolicy Fail) and the --leader-elect leader reconciles, so a lone pod restarting rejects
-# every Cluster/Backup/Pooler write. The chart has no PDB value — the budget is the second source
-# (argocd/resources/cnpg-operator/).
+# every Cluster/Backup/Pooler write. The budget is the second source (argocd/resources/cnpg-operator/);
+# the chart's own `podDisruptionBudget` value stays at its default, disabled — enabling it would
+# render the same object.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -16,7 +17,7 @@ spec:
   sources:
     - repoURL: https://cloudnative-pg.github.io/charts
       chart: cloudnative-pg
-      targetRevision: 0.29.2
+      targetRevision: 0.30.0
       helm:
         valuesObject:
           crds:
