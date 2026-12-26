@@ -52,6 +52,18 @@ yq -r 'select(.kind == "WorkflowTemplate") | .spec.templates[] | select(.name ==
 sed "s#/work/homelab#$TMP/homelab#g" "$TMP/respond.raw.sh" > "$TMP/respond.sh"   # the one seam
 bash -n "$TMP/respond.sh" || { echo "responder-behaviour-test: extracted script is not valid shell"; exit 1; }
 
+# ── one day for the whole run ──
+# The harness writes today's date into its fixtures and the script reads the clock again, so a run
+# that crossed 00:00Z compared two days (27 false reds in `ci`, 2026-12-26). `date` with the day
+# format alone answers the day the harness started; every other call is the real clock's.
+DAY="${RESPONDER_TEST_DAY:-$(date -u +%F)}"
+cat > "$BIN/date" <<EOF
+#!/bin/bash
+case "\$*" in "-u +%F"|"-u +%Y-%m-%d") echo "$DAY"; exit 0 ;; esac
+exec "$(command -v date)" "\$@"
+EOF
+chmod +x "$BIN/date"
+
 # ── stubs ───────────────────────────────────────────────────────────────────────────────────────
 cat > "$BIN/kubectl" <<'EOF'
 #!/bin/bash
@@ -397,7 +409,7 @@ n="$(grep -c '^claude -p' "$H/calls.log" 2>/dev/null || true)"
 want      "the first pod alert LEADS its group" "(g1): leads group 2026-10-20T01:00:00Z|cluster — 2 sibling(s)"
 want      "…a sibling is recorded against the leader, no session" "(g2): same onset+host group (2026-10-20T01:00:00Z|cluster) as g1"
 want      "…and the other sibling too" "(g3): same onset+host group (2026-10-20T01:00:00Z|cluster) as g1"
-wantcall  "…marked TRIAGED (a repeat notification skips it), pointing at its leader" '"fp-g2":"'"$(date -u +%F)"'|grouped:g1"'
+wantcall  "…marked TRIAGED (a repeat notification skips it), pointing at its leader" '"fp-g2":"'"$DAY"'|grouped:g1"'
 wantbrief "the leader's brief says it carries the group" "THIS ALERT LEADS A GROUP"
 wantbrief "…and names each sibling" "KubePodNotReady (workload:kube-system/cilium) fp g3"
 wantnot   "the node alert on another host is NOT folded into the pod group" "(g0): same onset+host group"
@@ -410,7 +422,7 @@ n="$(grep -c '^claude -p' "$H/calls.log" 2>/dev/null || true)"
 # ── FU-149 budget: counted from WRITE-ONCE spawn- keys (2026-10-20) ──────────────────────────────
 # The count used to read the fp- VALUES, which later runs re-mark (subjdup-/window-/…): 15 sessions
 # against a cap of 12 on 2026-10-20, gauge reading 12/12 remaining. These pin the new count.
-TD="$(date -u +%F)"
+TD="$DAY"
 scenario budget-spawn-keys-bind
 jq -n --arg d "$TD" '{data: ([range(12)] | map({key: "spawn-\($d)-x\(.)", value: "\($d)|KubePodNotReady/x"}) | from_entries)
   + ([range(12)] | map({key: "fp-x\(.)", value: "subjdup-\($d)"}) | from_entries)}' > "$H/ledger.json"
