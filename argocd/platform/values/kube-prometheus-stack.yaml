@@ -36,7 +36,29 @@ defaultRules:
     # EtcdDatabaseFragmentedNearQuota (group etcd-db-size, argocd/resources/talos-substrate/),
     # which also requires the file to be over half the quota.
     etcdDatabaseHighFragmentationRatio: true
+    # TargetDown reads every scrape job, and the operator's laptop (job jail-host-node) is down by
+    # design whenever it sleeps or roams. Replaced, not routed to null: the deep dig also reads
+    # Alertmanager and Prometheus' ALERTS history, so only not firing keeps it away from the dig.
+    # Re-added below (group scrape-targets); the laptop has its own slow alert,
+    # JailHostNotScraped (argocd/resources/jail-host-metrics/).
+    TargetDown: true
 additionalPrometheusRulesMap:
+  scrape-targets:
+    groups:
+      - name: scrape-targets
+        rules:
+          # The stock TargetDown (disabled above) with the laptop's job excluded.
+          - alert: TargetDown
+            annotations:
+              description: '{{ printf "%.4g" $value }}% of the {{ $labels.job }}/{{ $labels.service }} targets in {{ $labels.namespace }} namespace are down.'
+              runbook_url: https://runbooks.prometheus-operator.dev/runbooks/general/targetdown
+              summary: One or more targets are unreachable.
+            expr: 100 * (count(up{job!="jail-host-node"} == 0) BY (cluster, job, namespace, service) / count(up{job!="jail-host-node"}) BY (cluster, job, namespace, service)) > 10
+            for: 10m
+            labels:
+              severity: warning
+              # triage: scrape breakage is diagnosable in-cluster
+              triage: dig
   cilium:
     groups:
       - name: cilium

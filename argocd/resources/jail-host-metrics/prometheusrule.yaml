@@ -1,0 +1,25 @@
+# The one alert on the laptop's up-ness (scrapeconfig.yaml): the generic TargetDown excludes this job.
+# `warning`, not `info`: InfoInhibitor suppresses info from every receiver. `triage: none`: nothing
+# in-cluster can wake or reconnect a laptop, so it reaches Home Assistant and starts no session.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: jail-host-metrics
+  labels:
+    app: jail-host-metrics
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: jail-host
+      rules:
+        - alert: JailHostNotScraped
+          expr: up{job="jail-host-node"} == 0
+          for: 24h
+          labels:
+            severity: warning
+            triage: none
+          annotations:
+            summary: "The jail host (pop-os) has not been scraped for 24 h"
+            description: >-
+              Prometheus has had no answer from {{ $labels.instance }} for a day. It scrapes the laptop's
+              Wi-Fi address, so check that Wi-Fi is up, then `tools/jail-metrics.sh check` on the host.
