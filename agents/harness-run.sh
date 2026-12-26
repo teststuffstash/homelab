@@ -30,8 +30,8 @@
 #                      HRUN_SYS_HEADER (default per caller) and a `---` separator.
 #   HRUN_SYS_HEADER    header line for codex's prepended system block.
 #   HRUN_CLAUDE_FLAGS  extra claude flags as one space-split string (coordinator passes
-#                      $CS_REST_FLAGS). Default: $RUBRIC_FLAG (or --append-system-prompt-file
-#                      $HRUN_SYSFILE) + $MCP_FLAG + --permission-mode $PERM_MODE.
+#                      $CS_REST_FLAGS). Default: --append-system-prompt-file $HRUN_SYSFILE when
+#                      that is set, else $RUBRIC_FLAG (or $SYSFILE) + $MCP_FLAG + --permission-mode $PERM_MODE.
 #   HRUN_MAX_TURNS     optional turn bound (or `--max-turns N` to harness_run / the CLI). Passed
 #                      to claude as `--max-turns N`; codex has no turn bound, says so on stderr
 #                      and relies on the caller's wall-clock bound.
@@ -111,7 +111,7 @@ harness_run_claude() (
     read -r -a flags <<< "$HRUN_CLAUDE_FLAGS"
   else
     flags=()
-    if [ -n "${RUBRIC_FLAG:-}" ]; then
+    if [ -z "${HRUN_SYSFILE+x}" ] && [ -n "${RUBRIC_FLAG:-}" ]; then
       read -r -a _rf <<< "$RUBRIC_FLAG"; flags+=("${_rf[@]}")
     elif [ -n "$sysfile" ] && [ -s "$sysfile" ]; then
       flags+=(--append-system-prompt-file "$sysfile")
@@ -147,18 +147,25 @@ harness_run_claude() (
   fi
   "${env_cmd[@]}" claude -p --model "$model" "${flags[@]}" "${turn_flags[@]}" --output-format json "$p_arg" </dev/null > "$rf"
   rc=$?
-  if [ -s "$rf" ]; then
-    # Keep claude's fields verbatim (cost included — a subscription cost claude computed stays),
-    # add harness/model, and default only what a sparse object might omit (cost null, never 0).
-    if jq -c --arg harness claude --arg model "$model" '
-      . + {harness: $harness, model: (if $model != "" then $model else (.model // "") end)}
-      | .is_error = (.is_error // false) | .result = (.result // "") | .num_turns = (.num_turns // 0)
-      | .total_cost_usd = (.total_cost_usd // null) | .usage = (.usage // {})' \
-      "$rf" > "${rf}.hrun" 2>/dev/null; then
-      mv "${rf}.hrun" "$rf"
-    else
-      rm -f "${rf}.hrun"
-    fi
+  # Keep claude's fields verbatim (cost included — a subscription cost claude computed stays), add
+  # harness/model, default only what a sparse object might omit (cost null, never 0), and mark a
+  # nonzero rc as an error. Noise ahead of the object is skipped, as the launcher's `^{` parse does.
+  # No object at all (claude killed, silent, or non-JSON output) → the error object, so the result
+  # file never stays empty or raw; the raw text rides `result` and the pod log.
+  local norm='if length == 1 and (.[0] | type) == "object" then .[0] else error("no result object") end
+    | . + {harness: "claude", model: (if $model != "" then $model else (.model // "") end)}
+    | .is_error = ((.is_error // false) or $rc != 0) | .result = (.result // "") | .num_turns = (.num_turns // 0)
+    | .total_cost_usd = (.total_cost_usd // null) | .usage = (.usage // {})'
+  if jq -cs --arg model "$model" --argjson rc "$rc" "$norm" "$rf" > "${rf}.hrun" 2>/dev/null \
+     || sed -n '/^{/,$p' "$rf" | jq -cs --arg model "$model" --argjson rc "$rc" "$norm" > "${rf}.hrun" 2>/dev/null; then
+    mv "${rf}.hrun" "$rf"
+  else
+    echo "harness-run: claude left no result object (rc ${rc})" >&2
+    head -c 4000 "$rf" | sed 's/^/claude raw output: /' >&2
+    jq -cn --arg model "$model" --argjson rc "$rc" --rawfile raw "$rf" '{type: "result", subtype: "error_during_execution",
+       is_error: true, harness: "claude", model: $model,
+       result: (if $raw != "" then $raw[0:4000] else "claude produced no output (rc \($rc))" end),
+       num_turns: 0, total_cost_usd: null, usage: {}}' > "${rf}.hrun" && mv "${rf}.hrun" "$rf"
   fi
   return "$rc"
 )
@@ -209,10 +216,11 @@ harness_run_codex() (
     header="$HRUN_SYS_HEADER"
   fi
 
+  if [ -n "${HRUN_PROMPT_FILE:-}" ]; then p="$(cat "$HRUN_PROMPT_FILE")"
+  elif [ -n "$_hr_prompt_env" ]; then p="$_prompt_val"
+  else p="$_prompt_var"; fi
+  # /code-review is rewritten for the reviewer only.
   if [ "$caller" != "coordinator" ]; then
-    if [ -n "${HRUN_PROMPT_FILE:-}" ]; then p="$(cat "$HRUN_PROMPT_FILE")"
-    elif [ -n "$_hr_prompt_env" ]; then p="$_prompt_val"
-    else p="$_prompt_var"; fi
     pat='run /code-review to find correctness bugs and post them as inline PR comments'
     rep="read the whole diff (gh pr diff ${PR_NUMBER:-}) and the code around each change to find correctness bugs, and post each one as an inline PR comment (gh api repos/${REPO_SLUG:-}/pulls/${PR_NUMBER:-}/comments -f commit_id=\"\$(cat /tmp/reviewed-head)\" -f path=<file> -F line=<line> -f side=RIGHT -f body=<finding>)"
     case "$p" in *"$pat"*) p="${p//"$pat"/"$rep"}";; *) echo "WARN: codex arm — the /code-review instruction was not found in the prompt; it rides unrewritten" >&2;; esac
@@ -222,6 +230,8 @@ harness_run_codex() (
     # Coordinator always hands codex a prompt FILE (the live brief is >128 KiB) and keeps its
     # exact byte layout: header + brief verbatim + separator + the run prompt verbatim.
     _pf="${TMPDIR:-/tmp}/coord-codex-prompt.md"
+    _wd="$PWD"
+    _log="${TMPDIR:-/tmp}/codex-run.jsonl"
     { if [ -n "$sysfile" ] && [ -s "$sysfile" ]; then
         printf '%s\n\n' "$header"
         cat "$sysfile"
@@ -230,22 +240,23 @@ harness_run_codex() (
       cat "$HRUN_PROMPT_FILE"
     } > "$_pf"
     p_arg="Read ${_pf} in full and follow it exactly: it holds your system instructions (the coordinator brief), then your task."
-    _wd="$PWD"
-    _log="${TMPDIR:-/tmp}/codex-run.jsonl"
   else
     if [ -n "$sysfile" ] && [ -s "$sysfile" ]; then
       p="${header}"$'\n\n'"$(cat "$sysfile")"$'\n\n---\n\n'"${p}"
     fi
     plen="$(LC_ALL=C; printf '%s' "${#p}")"
+    if [ "$caller" = "coordinator" ]; then
+      _wd="$PWD"; _log="${TMPDIR:-/tmp}/codex-run.jsonl"; _pf="${TMPDIR:-/tmp}/coord-codex-prompt.md"
+    else
+      _wd="$(git rev-parse --show-toplevel 2>/dev/null || echo /work/repo)"
+      _log="/tmp/codex-run.jsonl"; _pf="${TMPDIR:-/tmp}/review-codex-prompt.md"
+    fi
     if [ "$plen" -gt "${HRUN_MAX_ARGV_BYTES:-120000}" ]; then
-      _pf="${TMPDIR:-/tmp}/review-codex-prompt.md"
       printf '%s' "$p" > "$_pf"
       p_arg="Read ${_pf} in full and follow it exactly."
     else
       p_arg="$p"
     fi
-    _wd="$(git rev-parse --show-toplevel 2>/dev/null || echo /work/repo)"
-    _log="/tmp/codex-run.jsonl"
     if [ -n "${MCP_FLAG:-}" ]; then
       mcp="$(jq -r '.mcpServers["stack-mcp"].url // empty' /tmp/mcp-config.json 2>/dev/null)"
     fi
@@ -297,8 +308,10 @@ harness_run() {
 
 if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" && "${BASH_SOURCE[0]:-}" == *harness-run.sh ]]; then
   _hrun_rc=0
-  harness_run "$@" || _hrun_rc=$?
   _hrun_rf="${HRUN_RESULT_FILE-/tmp/result.json}"
+  # A previous run's result must never print as this one's (an unknown harness writes none).
+  [ -z "$_hrun_rf" ] || rm -f "$_hrun_rf"
+  harness_run "$@" || _hrun_rc=$?
   if [ -n "$_hrun_rf" ] && [ -s "$_hrun_rf" ]; then
     cat "$_hrun_rf"
   fi

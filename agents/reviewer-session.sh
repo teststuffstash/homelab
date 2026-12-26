@@ -1220,7 +1220,13 @@ fi
 # checkout ref carrying it): claude writes its own result object; the codex arm keeps codex's JSONL
 # event stream OFF the pod log (a `{` line there would end the launcher's preamble) and synthesizes
 # a claude-shaped result object from it, so every reader below and in the launcher stays harness-blind.
-RUNPART="$(cat "$HERE/harness-run.sh")
+# Checked on its own: inside the RUNPART assignment a failed `cat` is masked by the heredoc's status.
+_hrun_file="$HERE/harness-run.sh"
+if [ ! -r "$_hrun_file" ]; then
+  echo "FATAL: agents/harness-run.sh not readable at ${_hrun_file}" >&2
+  exit 1
+fi
+RUNPART="$(cat "$_hrun_file")
 $(cat <<'SNIP'
 set +e
 # Go-served review: capture the input state snapshot BEFORE the review runs (homelab#424).

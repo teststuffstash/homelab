@@ -109,8 +109,9 @@ check_stdin_devnull() {
 }
 
 # ── 1. one function per harness; launchers hold no gateway-session invocation ──────────────────
-n_rev_grep="$(grep -cE 'agent-codex |claude -p ' "$ROOT/agents/reviewer-session.sh" || true)"
-coord_hits="$(grep -nE 'agent-codex |claude -p ' "$ROOT/agents/coordinator-session.sh" || true)"
+# Comment lines are dropped first: prose naming a harness is not a call.
+n_rev_grep="$(grep -v '^[[:space:]]*#' "$ROOT/agents/reviewer-session.sh" | grep -cE 'agent-codex |claude -p ' || true)"
+coord_hits="$(grep -v '^[[:space:]]*#' "$ROOT/agents/coordinator-session.sh" | grep -E 'agent-codex |claude -p ' || true)"
 n_coord_hits=0
 non_gw_only=1
 while IFS= read -r line; do
@@ -340,6 +341,73 @@ if [ "$rc" -eq 0 ] && [ -s "$D_TURN/cli-codex.json" ] \
   ok "deliverable: CLI (bash agents/harness-run.sh codex) leaves result file and prints it last"
 else
   bad "CLI codex" "rc=$rc last=$cli_last_line"
+fi
+
+# ── review round 1 (PR #5562) ──────────────────────────────────────────────────────────────────
+# the reviewer launcher aborts when harness-run.sh cannot be read
+guard="$(sed -n '/^_hrun_file="\$HERE/,/^fi$/p' "$ROOT/agents/reviewer-session.sh")"
+rc=0
+HERE="$T/nowhere" bash -c "set -euo pipefail"$'\n'"$guard"$'\n'"echo reached" > "$T/guard.out" 2>&1 || rc=$?
+if [ -n "$guard" ] && [ "$rc" -eq 1 ] && grep -q '^FATAL: agents/harness-run.sh not readable' "$T/guard.out" && ! grep -q reached "$T/guard.out"; then
+  ok "reviewer launcher exits FATAL on an unreadable harness-run.sh"
+else
+  bad "reviewer readability guard" "rc=$rc $(cat "$T/guard.out")"
+fi
+
+# coordinator codex with the prompt in the environment (no prompt file) still gets its task
+for v in HRUN_PROMPT PROMPT; do
+  D="$T/coord-env-$v"; mkdir -p "$D"
+  env STUB_DIR="$D" PATH="$STUB_ALL:$PATH" TMPDIR="$D" HRUN_CALLER=coordinator HRUN_RESULT_FILE="" "$v=coord env task" \
+    bash "$HERE/harness-run.sh" codex > "$D/out" 2>&1
+  mapfile -d '' -t ce_av < "$D/codex.argv0"
+  if [ "${ce_av[${#ce_av[@]}-1]}" = "coord env task" ] && grep -q "^RUN_LOG=$D/codex-run.jsonl$" "$D/codex.meta"; then
+    ok "codex coordinator: a prompt given as $v reaches codex, on the coordinator's run log"
+  else
+    bad "codex coordinator $v" "last argv=${ce_av[${#ce_av[@]}-1]} $(cat "$D/codex.meta")"
+  fi
+done
+
+# claude: no usable object, or a nonzero rc, is an error result; the exit code stays claude's
+BADBIN="$T/badbin"; mkdir -p "$BADBIN"
+cat > "$BADBIN/claude" <<'STUB'
+#!/usr/bin/env bash
+printf '%s' "${STUB_OUT-}"
+exit "${STUB_RC:-0}"
+STUB
+chmod +x "$BADBIN/claude"
+claude_case() { # <name> <stdout> <rc> <jq assertion>
+  local rc=0
+  STUB_OUT="$2" STUB_RC="$3" PATH="$BADBIN:$PATH" HRUN_PROMPT=p HRUN_MODEL=opus HRUN_RESULT_FILE="$T/bad.json" \
+    harness_run claude > "$T/bad.out" 2>&1 || rc=$?
+  if [ "$rc" = "$3" ] && [ "$(grep -c '^{' "$T/bad.json")" = 1 ] && jq -e "$4" "$T/bad.json" >/dev/null 2>&1; then
+    ok "claude result: $1"
+  else
+    bad "claude result: $1" "rc=$rc $(cat "$T/bad.json" 2>/dev/null)"
+  fi
+}
+claude_case "empty output → error object" "" 137 '.is_error and .total_cost_usd == null and .harness == "claude"'
+claude_case "non-JSON output → error object keeping the text" "boom: no auth" 1 '.is_error and (.result | contains("boom: no auth"))'
+claude_case "nonzero rc without is_error → is_error true" '{"type":"result","result":"partial"}' 3 '.is_error and .result == "partial"'
+claude_case "noise before the object is skipped" $'warn: x\n{"type":"result","result":"fine"}' 0 '(.is_error | not) and .result == "fine"'
+
+# CLI: an earlier run's result file is never printed as this run's
+printf '%s\n' '{"result":"stale success","is_error":false}' > "$T/stale.json"
+rc=0
+HRUN_RESULT_FILE="$T/stale.json" bash "$HERE/harness-run.sh" opencode > "$T/stale.out" 2>&1 || rc=$?
+if [ "$rc" -eq 2 ] && ! grep -q 'stale success' "$T/stale.out"; then
+  ok "CLI: unknown harness prints no previous result (rc 2)"
+else
+  bad "CLI stale result" "rc=$rc $(cat "$T/stale.out")"
+fi
+
+# an explicit HRUN_SYSFILE wins over the launcher's RUBRIC_FLAG
+D="$T/sysprec"; mkdir -p "$D"; printf 'x\n' > "$D/mine.md"
+STUB_DIR="$D" PATH="$STUB_ALL:$PATH" HRUN_PROMPT=p HRUN_SYSFILE="$D/mine.md" HRUN_RESULT_FILE="$D/r.json" \
+  RUBRIC_FLAG="--append-system-prompt-file /other.md" harness_run claude > "$D/out" 2>&1
+if argv_has "$D/claude.argv0" "$D/mine.md" && ! argv_has "$D/claude.argv0" /other.md; then
+  ok "claude: HRUN_SYSFILE overrides RUBRIC_FLAG"
+else
+  bad "sysfile precedence" "$(tr '\0' ' ' < "$D/claude.argv0")"
 fi
 
 printf '\nharness-run-test: %d passed, %d failed\n' "$PASS" "$FAIL"
