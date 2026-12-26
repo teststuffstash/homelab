@@ -14,8 +14,8 @@
 # (`--harnesses claude,codex`), so a codex answer dispatches with REVIEW_HARNESS=codex (the RUNPART's
 # agent-codex arm) and any other harness fails closed. `dispatch` → MODEL = the gateway's wire model
 # (rail prefix stripped), GO_SERVED from the rail, the pod env = the pull URL + key names (no ref, no
-# token), the gateway-token mount + volume and the gateway-session label set, the author's served
-# model logged beside the admitted one, and the session RELEASED on exit.
+# token), the gateway-token mount + volume and the gateway-session label set, and the session
+# RELEASED on exit.
 #
 # NOT ADMITTED = WAIT. `defer`, a refusal before any request (rc 2: no caller token) and fail closed
 # (rc 3: unreachable, a harness this pod cannot run, a codex answer lacking CODEX_MODEL) → one line

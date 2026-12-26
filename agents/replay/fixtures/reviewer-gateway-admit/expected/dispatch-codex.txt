@@ -1,7 +1,7 @@
 CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"reviewer","task":"review-homelab-42","round":1,"bind":{"namespace":"platform-agents","serviceaccount":"agentstack-loop","pod":"reviewer-homelab-42-0a1b2c3d"}}
 CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/c0dex123 [auth: Bearer fake-caller-token-projected]
 OUT → gateway(sessions): dispatch codex/gpt-6.1-sol [rail=codex,harness=codex,session=c0dex123,context_tokens=null] (task=review-homelab-42, round=1) — bound to platform-agents/agentstack-loop pod reviewer-homelab-42-0a1b2c3d; the pod pulls env OPENAI_BASE_URL,OPENAI_API_KEY,CODEX_MODEL; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
-OUT → gateway(sessions): reviewer served codex/gpt-6.1-sol; author's served model opencode-go/mimo-v2.6-pro (evidence only — no family exclusion at the gateway; FU-188)
+OUT → gateway(sessions): reviewer served codex/gpt-6.1-sol
 OUT GW_SESSIONS='1' MODEL='gpt-6.1-sol' MODEL_RAIL='codex' GO_SERVED=0 REVIEW_HARNESS='codex'
 OUT GW_PULL_PRELUDE set: yes
 OUT LABEL:, "homelab.teststuff.net/gateway-session": "c0dex123"

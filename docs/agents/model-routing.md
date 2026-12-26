@@ -134,8 +134,8 @@ its anchor and its evidence:
   same-family pick.
   - anchor: `router.py:route` + `router.py:vendor_family`.
   - evidence: decision row `skipped[{reason: "decorrelate:<family>"}]`; `devbox run
-    router-self-test` (the decorrelate rows); replay
-    `agents/replay/fixtures/decorrelate-resolution` (the caller side that supplies it).
+    router-self-test` (the decorrelate rows). No caller
+    supplies `decorrelate_from` since homelab#5540.
 - **A slot draw is a pure pool lookup that then rides the ORDINARY filters as a one-entry chain**
   — a drawn-but-unusable slot answers with its usual typed defer and never slides to the next
   model; the caller walks to `slot=N+1` in the open.
