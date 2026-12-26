@@ -101,7 +101,7 @@ decision logic. Never `docs/agents/` wholesale.
 
 ## Revert class
 
-**The members [specs/switch-over.md](specs/switch-over.md) names run from this directory** in every pod that clones master (that page names each member's caller), with the image's own `python3` and no install. A bad change to them is reverted by a revert pull request, or at once by `SCAN_ISLAND_FALLBACK`: the default line in `bin/member.sh` for every member, or the variable where a member's caller sets it (that page names each). The detector is `ScanIslandMemberErred`. **Everything else here** deploys nothing and is read by nothing live; its detector and drill are unbuilt (⚑ [SCAN-SIGNAL-REVERT](specs/signals.md#scan-signal-revert)).
+**The members [specs/switch-over.md](specs/switch-over.md) names with a caller run from this directory** in every pod that clones master (that page names each member's caller), with the image's own `python3` and no install. A bad change to them is reverted by a revert pull request, or at once by `SCAN_ISLAND_FALLBACK`: the default line in `bin/member.sh` for every member, or the variable where a member's caller sets it (that page names each). The detector is `ScanIslandMemberErred`. **Everything else here** deploys nothing and is read by nothing live; its detector and drill are unbuilt (⚑ [SCAN-SIGNAL-REVERT](specs/signals.md#scan-signal-revert)).
 
 ## Open
 

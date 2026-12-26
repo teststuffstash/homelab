@@ -31,7 +31,7 @@ BIN = ISLAND / "bin"
 BASH = shutil.which("bash") or "/bin/bash"
 LIVE = "prometheus-pushgateway.monitoring.svc"
 TABLES = tables(SPECS / "switch-over.md")
-ERRED_ENV = ("SCAN_ISLAND_FALLBACK", "AGENT_PUSHGATEWAY_URL", "PYTHONPATH", "SCAN_STACK", "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")
+ERRED_ENV = ("SCAN_ISLAND_FALLBACK", "AGENT_PUSHGATEWAY_URL", "PYTHONPATH", "SCAN_STACK", "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "SCAN_REPO", "SCAN_UNIT", "SCAN_RING_NS", "SCAN_SOURCE", "SCAN_RAIL")
 
 # every request any stand-in gateway of this module received, and every stand-in member's record
 ALL_REQUESTS: list[str] = []
@@ -101,7 +101,8 @@ class Case:
         log = self.tmp / "member.log"
         for name in ("python3", "bash"):
             f = d / name
-            f.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\necho "PYTHONPATH=$PYTHONPATH" >> "{log}"\nexit {1 if code.strip("`") == "not started" else int(code)}\n')
+            record = f'line={name}\nfor a; do [ -n "$a" ] || a=\'""\'; line="$line $a"; done\necho "$line" >> "{log}"'
+            f.write_text(f'#!/bin/sh\n{record}\necho "PYTHONPATH=$PYTHONPATH" >> "{log}"\nexit {1 if code.strip("`") == "not started" else int(code)}\n')
             f.chmod(0o755)
         self.env["PATH"] = f"{d}:{self.env.get('PATH', '')}"
         return log
@@ -116,7 +117,7 @@ class Case:
             args = ""
             self.env["SCAN_STACK"] = "platform"
         else:
-            args, *assigned = ticks(args_cell)  # further ticks are `NAME=value` environment settings (the scan.sh rows' legend)
+            args, *assigned = ticks(args_cell)  # further ticks are `NAME=value` environment settings (the scan.sh and switchboard.sh rows' legends)
             if entry == "scan.sh":
                 self.env["SCAN_STACK"] = "platform"
             self.env.update(a.split("=", 1) for a in assigned)

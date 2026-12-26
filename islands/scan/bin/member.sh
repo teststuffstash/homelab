@@ -30,6 +30,7 @@ scan_island_run() {
     major-handoff) module=scan_island.major_handoff; script=major-handoff.sh ;;
     review-reflex) module=scan_island.review_tick;   script=review-reflex.sh ;;
     scan)          module=scan_island.scan.stack;    script=coordinator-scan.sh ;;
+    switchboard)   module=scan_island.scan.wake.switchboard; script=coordinator-scan.sh ;;
     *) echo "scan-island: unknown member $member" >&2; return 2 ;;
   esac
 
@@ -43,6 +44,10 @@ scan_island_run() {
   echo "scan-island: member=$member impl=$impl" >&2
 
   if [ "$impl" = new ]; then
+    # The switchboard's member takes the ring as arguments, not the old script's: its five variables, unset = empty (SCAN-SWITCH-SELECT).
+    if [ "$member" = switchboard ]; then
+      set -- --repo "${SCAN_REPO:-}" --unit "${SCAN_UNIT:-}" --loop-ns "${SCAN_RING_NS:-}" --source "${SCAN_SOURCE:-}" --rail "${SCAN_RAIL:-}"
+    fi
     PYTHONPATH="$SCAN_ISLAND_ROOT/islands/scan/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m "$module" "$@"
   elif [ -n "$script" ]; then
     bash "$SCAN_ISLAND_ROOT/agents/$script" "$@"
