@@ -480,7 +480,6 @@ is stale, so it cannot drift the way the prose register did.
 | `renovate-rebase-tick-no-checkbox` | actions | - | `agents/coordinator-scan.sh` | - |
 | `renovate-rebase-tick-unticked` | actions | - | `agents/coordinator-scan.sh` | - |
 | `research-gateway-arms` | table | - | `agents/research-fanout.sh` | - |
-| `resolve-model` | table | - | `agents/resolve-model.sh` | - |
 | `responder-behaviour/responder-behaviour` | suite | - | `agents/coordinator/responder-argo.yaml` | - |
 | `responder-capture/no-key` | actions | - | `agents/coordinator/responder-argo.yaml` | IL-T03 |
 | `responder-capture/remediation-would` | actions | - | `agents/coordinator/responder-argo.yaml` | - |
@@ -626,6 +625,9 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-touches/undeclared` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-verdict-pin` | table | - | `agents/reviewer-session.sh` | MP-T03 |
 | `ride-size` | actions | - | `agents/agent-session.sh` | - |
+| `ring-stack/coordinator` | table | stacks | `agents/coordinator-session.sh` | - |
+| `ring-stack/debouncer` | table | claims | `agents/coordinator/fix-debounce-argo.yaml` | - |
+| `ring-stack/reviewer` | table | stacks | `agents/reviewer-session.sh` | - |
 | `route-request/labels` | actions | - | `agents/agent-session.sh` | - |
 | `route-request/workbranch-tight` | actions | - | `agents/agent-session.sh` | - |
 | `router-report-adhoc` | actions | - | `agents/agent-session.sh` | - |

@@ -217,6 +217,38 @@ check ready-analysis-stub k -n oracle-kargo rollout status deploy/analysis-stub 
 k apply -f "$FX/analysisrun.yaml" >>"$EVID/run.log" 2>&1
 wait_for analysisrun-direct-successful 180 sh -c "kubectl --context $CTX -n oracle-kargo get analysisrun direct-smoke -o jsonpath='{.status.phase}' | grep -x Successful >/dev/null"
 
+# Oracle prod/shadow use single-element vectors. Exercise each condition independently
+# so one expected failure cannot mask a false pass in another metric.
+check ready-analysis-prometheus k -n oracle-kargo rollout status deploy/analysis-prometheus --timeout=180s
+prom_case() {
+  local name=prom-$1 condition=$2 value=$3 expected=$4
+  check "create-$name" k -n oracle-kargo create -f - <<YAML
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisRun
+metadata: { name: $name }
+spec:
+  metrics:
+    - name: $name
+      count: 1
+      failureLimit: 0
+      successCondition: 'result[0] $condition'
+      provider:
+        prometheus:
+          address: http://analysis-prometheus:9090
+          query: 'min(vector($value)) or vector(0)'
+YAML
+  check "$name-$expected" k -n oracle-kargo wait "analysisrun/$name" --for="jsonpath={.status.phase}=$expected" --timeout=90s
+  k -n oracle-kargo get analysisrun "$name" -o json > "$EVID/$name.json"
+  check "$name-sample" jq -e --arg sample "[$value]" --arg phase "$expected" \
+    '.status.metricResults[0].measurements[0] | .value == $sample and .phase == $phase' "$EVID/$name.json"
+}
+prom_case up-pass     '== 1' 1 Successful
+prom_case up-fail     '== 1' 0 Failed
+prom_case 5xx-pass    '== 0' 0 Successful
+prom_case 5xx-fail    '== 0' 1 Failed
+prom_case errors-pass '<= 0' 0 Successful
+prom_case errors-fail '<= 0' 1 Failed
+
 # ── Applications + Kargo flow (policy in its committed [Warn, Audit] mode) ────────────────────
 k apply -f "$FX/apps.yaml" >>"$EVID/run.log" 2>&1 && pass apps-applied || fail apps-applied
 k apply -f "$FX/kargo-flow.yaml" >>"$EVID/run.log" 2>&1 && pass kargo-flow-applied || fail kargo-flow-applied
