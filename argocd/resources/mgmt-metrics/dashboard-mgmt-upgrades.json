@@ -597,12 +597,12 @@
             "index": 41
            },
            "132": {
-            "text": "minors behind upstream — the bump is due (MgmtSubstrateBehind after 7 d)",
+            "text": "minors behind upstream — MgmtSubstrateBehind once the next minor is 14 d old (7 d release-age cooldown + 7 d)",
             "color": "orange",
             "index": 42
            },
            "133": {
-            "text": "UNSUPPORTED upstream — MgmtSubstrateUnsupported",
+            "text": "UNSUPPORTED upstream — a gauge, no alert of its own (MgmtSubstrateBehind runs on the next minor's age)",
             "color": "red",
             "index": 43
            }
