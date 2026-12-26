@@ -3,7 +3,7 @@
 # LAUNCH-SWITCH-RIDE-SELECT and LAUNCH-SWITCH-RIDE-SHADOW). What the glue itself does with either is
 # islands/launch/tests/launcher_switch's.
 #
-#   · the default: the old launcher admits; the comparison gets `pod` and the manifest BEFORE the create;
+#   · LAUNCH_ISLAND_RIDE_FALLBACK=1: the old launcher admits; the comparison gets `pod` and the manifest BEFORE the create;
 #   · an end with a session and no create: the session is released FIRST, then the comparison gets the
 #     exit code — also through the context-prefetch trap, whose own commands run in between;
 #   · an end by a real signal or by a failed command, through either trap: released, not compared;

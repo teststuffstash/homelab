@@ -2,7 +2,8 @@
 
     python -m scan_island.scan.facts <owner/repo>
 
-Makes the page's two kube reads — the repo's worker pods, then the coordinator's session pods — and prints
+Makes the page's two kube reads — the repo's worker pods, then the coordinator's session pods, in the namespace
+`LOOP_NS` names (unset or empty: `platform-agents`) — and prints
 one line, the JSON object `{"live_workers": [...], "session_pods": [...], "live_worker_pods": <k>, "pr_session_pods": [...]}`.
 A read that fails, or whose answer is not a JSON object with an `items` list: nothing on standard output,
 `UNREADABLE: ` on standard error, exit 4.
@@ -11,6 +12,7 @@ A read that fails, or whose answer is not a JSON object with an `items` list: no
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -47,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     repo = args[0].split("/", 1)[1]
     workers = read(["kubectl", "-n", repo, "get", "pods", "-l", f"app=agent-session,project={repo}", SELECT, "-o", "json"])
-    sessions = read(["kubectl", "-n", "platform-agents", "get", "pods", "-l", "app=agent-coordinator", SELECT, "-o", "json"])
+    sessions = read(["kubectl", "-n", os.environ.get("LOOP_NS") or "platform-agents", "get", "pods", "-l", "app=agent-coordinator", SELECT, "-o", "json"])
     alive = [p for p in workers if live(p)]
     worker_name = re.compile(rf"agent-{re.escape(repo)}-issue-([0-9]+)-r[0-9]+")
     session_name = re.compile(rf"coordinator-{re.escape(repo)}-issue-([0-9]+)")

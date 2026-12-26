@@ -85,7 +85,7 @@ if [ -z "${REPOS// /}" ]; then
   exit 0
 fi
 # <<<REPLAY:slo-teeth-filter<<<
-# The egress proxy — same value subscription-latch.sh/agent-session.sh use for POST /route,
+# The egress proxy — same value agent-session.sh uses for POST /route,
 # GET /report/latest (the #803 decorrelate-from lookup at L319), /report, etc.
 PROXY_URL="${AGENT_EGRESS_PROXY:-${AGENT_OPENROUTER_PROXY:-http://openrouter-proxy.agent-egress.svc.cluster.local:8080}}"
 K="${REVIEW_CONCURRENCY:-2}"
@@ -101,11 +101,9 @@ ROUNDS_MAX="${REVIEW_ROUNDS_MAX:-12}"                  # circuit breaker: max bo
 KUBECTL="$(command -v kubectl || echo kubectl)"
 
 # >>>REPLAY:reflex-tick-gate>>>
-# 0a. FU-088(a) reactive latch: the first 429 anywhere on the subscription latches the egress
-#     proxy — skip the whole tick while latched (this reflex only ever spawns subscription
-#     reviewers; level-triggered, so the next tick simply re-checks).
-#     homelab#439: --pick-rail mode — when ANY rail is clear the tick proceeds; each
-#     reviewer-session it dispatches runs its own #424 ladder downstream.
+# 0a. subscription-latch.sh answers clear (#5485): it asks nothing, so the tick always proceeds.
+#     Whether a reviewer session may run is the agent-gateway's admission answer, asked by each
+#     reviewer-session this tick dispatches.
 rail="$(SUBSCRIPTION_TIER=dispatch bash "$HERE/subscription-latch.sh" --pick-rail)" || rail=""
 if [ -z "$rail" ]; then
   log "tick skipped — both rails latched (FU-088 latch)"

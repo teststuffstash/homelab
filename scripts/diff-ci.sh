@@ -69,10 +69,10 @@ PROM_PATHS='^(argocd/|tofu/|scripts/prometheus-rules-lint\.sh|devbox\.(json|lock
 # The var-run-argo suite (homelab#4204) scans every Argo manifest: the two outside agents/ and the lint ride too.
 CLAUSE_PATHS='^(agents/|argocd/components/agent-images/|argocd/resources/(agentstack/composition|version-sets/probe-argo)\.yaml$|scripts/var-run-argo-lint\.py$|devbox\.(json|lock)$)'
 # The agent-gateway island's suite + everything it feeds (gateway-ci, gateway-evidence and its
-# bucket publish): gateway/ plus the two JSON files outside it the tests read, and the shared
-# `uv sync` retry helper its ci.sh calls. ONE copy — the
+# bucket publish): gateway/, the shared `uv sync` retry helper its ci.sh calls, and the
+# deployed policy the suite loads. ONE copy — the
 # PR-close purge (gateway-specs-pr-purge.yaml) deliberately has no paths filter so it cannot drift.
-GATEWAY_PATHS='^(gateway/|scripts/uv-sync-retry\.sh$|argocd/resources/agent-gateway/policy\.json$|argocd/resources/openrouter-proxy/model-classes\.json$)'
+GATEWAY_PATHS='^(gateway/|scripts/uv-sync-retry\.sh$|argocd/resources/agent-gateway/policy\.json$)'
 # #1315: the Composition, the two cluster pins it renders with (functions + provider version),
 # the gate's own script/fixtures, and the devbox closure that ships the nix provider.
 PUBLICROUTE_PATHS='^(argocd/resources/publicroute/|argocd/resources/crossplane/(providerconfig|functions)\.yaml$|argocd/platform/crossplane\.yaml$|scripts/publicroute-tf-validate\.sh$|scripts/xr-render-lib\.sh$|scripts/fixtures/publicroute/|devbox\.(json|lock)$)'
@@ -123,8 +123,7 @@ MAP=(
   # The gateway island's ONE gate (gateway/scripts/ci.sh via its own devbox: uv sync, ruff, pytest
   # + evidence, spec gate) — ADR-139 / context-and-autonomy.md P2. Scoped to the island dir plus
   # the deployed policy the suite loads (test_model_resolve / test_codex_oauth read
-  # argocd/resources/agent-gateway/policy.json, and test_model_resolve checks every id against
-  # openrouter-proxy/model-classes.json — an edit to either must run the rows that check it).
+  # argocd/resources/agent-gateway/policy.json — an edit to it must run the rows that check it).
   "gateway-ci:$GATEWAY_PATHS"
   # The island's specs-site publish (gateway/scripts/specs-publish.sh — mkdocs build + mirror to the
   # gateway-specs bucket; soft-skips without GATEWAY_SPECS_S3_* creds, so locally it is the dogfood

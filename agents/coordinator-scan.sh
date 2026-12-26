@@ -58,12 +58,12 @@ ISSUE_LIST_LIMIT="${ISSUE_LIST_LIMIT:-200}"
 # responder-argo.yaml and fix-debounce-argo.yaml have all used `--pick-rail` since #439, so on
 # 2026-09-18 — Anthropic 7d at 0.95, Go 7d at 0.03 — every other role failed over to the Go rail
 # while the coordinator alone deferred, and a coordinator that never spawns stops dispatch for the
-# WHOLE loop (PR#1755 sat CHANGES_REQUESTED with CI green and no fix round). Same ladder, and the
-# Go model id keeps its ONE home in agents/subscription-latch.sh — no model literal enters here.
+# WHOLE loop (PR#1755 sat CHANGES_REQUESTED with CI green and no fix round). Same call today, but
+# agents/subscription-latch.sh only answers clear: capacity is the gateway's admission (#5485).
 # In THIS block, not beside the dispatch sites, for the reason stated above: run.sh prepends it to
 # every composition, so the extracted clauses get the helpers without a per-fixture copy.
 #
-# coordinator_rail: echoes "anthropic" or an `opencode-go/<model>` id; exit 1 = BOTH rails latched.
+# coordinator_rail: prints `anthropic` and exits 0.
 coordinator_rail() {
   SUBSCRIPTION_TIER=dispatch bash "${HERE}/subscription-latch.sh" --pick-rail
 }
@@ -1489,8 +1489,10 @@ stacks_json() {
   local file cluster
   file="$(cat "$STACKS_FILE")"
   if cluster="$($KUBECTL $KUBE get agentstacks.platform.teststuff.net -o json 2>/dev/null)"; then
-    STACKS_CACHE="$(jq -n --argjson c "$cluster" --argjson f "$file" '
-      (($c.items // []) | map({
+    # Both documents go in on stdin, never as an argument: the kernel caps ONE argument at 128 KiB
+    # and the claims of five stacks are over it (2026-12-25: every scan read an empty stack list).
+    STACKS_CACHE="$(printf '%s\n%s\n' "$cluster" "$file" | jq -n '
+      input as $c | input as $f | (($c.items // []) | map({
         name: .metadata.name,
         repos: [.spec.repos[].name],
         mainRepo: (.spec.mainRepo // "homelab"),
@@ -1528,6 +1530,11 @@ stacks_json() {
 # Populate the cache HERE, in the main shell — every later call sites inside $(…) subshells, where
 # an assignment would not survive. One cluster read per scan, not one per jq lookup.
 STACKS_CACHE="$(stacks_json)"
+# An empty list is a failed read, never a quiet board: said and exited non-zero, so the run is red.
+if ! jq -e '(.stacks | length) > 0' >/dev/null 2>&1 <<<"$STACKS_CACHE"; then
+  echo "FATAL coordinator-scan: the stack list is empty (claims merge failed) — nothing scanned" >&2
+  exit 1
+fi
 
 # ── FU-144 RECEIVER-SIDE FAN-OUT (ruled 2026-08-12; builds with the collapse per ADR-106 (5)) ───
 # An emitter that edits a repo must not need to know stack mechanics — `{repo}` is the honest

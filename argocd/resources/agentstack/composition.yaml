@@ -615,7 +615,7 @@ spec:
                         - name: crashnet
                           # The coordinator image (bash + jq + s5cmd), same pin as the loop
                           # CronWorkflows above — the deploy-pin sweep bumps them together.
-                          image: registry.teststuff.net/agent-coordinator:2026.12.24-g32a74e77f0b7
+                          image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                           command: ["bash", "-lc"]
                           args:
                             - |
@@ -898,7 +898,7 @@ spec:
                 # Serialize the */10 cron tick against the doorbell edge's inline Workflow (both
                 # take this namespaced mutex) so a graduated stack can't double-scan itself. A
                 # no-op for a non-graduated stack (the cron is the sole contender). Per-stack
-                # capacity stays subscription-latch only (FU-080 (5): ConfigMap semaphores can't cross ns).
+                # capacity is the agent-gateway's admission only (FU-080 (5): ConfigMap semaphores can't cross ns).
                 synchronization:
                   mutexes:
                     - name: coordinator-scan
@@ -908,7 +908,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.24-g32a74e77f0b7
+                      image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -926,19 +926,13 @@ spec:
                           _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
                           _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; } || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
                           export SCAN_STACK={{ $stack }} LOOP_NS={{ $loopns }}
-                          {{- if eq $stack "platform" }}
                           exec bash /work/homelab/islands/scan/bin/scan.sh --spawn
-                          {{- else }}
-                          exec bash /work/homelab/agents/coordinator-scan.sh --spawn
-                          {{- end }}
                       env:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
-                        {{- if eq $stack "platform" }}
                         # The scan island's switch in this pod (islands/scan/specs/switch-over.md): "" takes the
-                        # default line of islands/scan/bin/member.sh; "1" runs the old scripts.
+                        # default line and the stack list of islands/scan/bin/member.sh; "1" runs the old scripts.
                         - { name: SCAN_ISLAND_FALLBACK, value: "" }
-                        {{- end }}
                       volumeMounts:
                         - { name: work, mountPath: /work }
                       resources:
@@ -1005,7 +999,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.24-g32a74e77f0b7
+                      image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -1093,7 +1087,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.24-g32a74e77f0b7
+                      image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -1353,7 +1347,7 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-base:2026.12.24-g8a76e2524a00.157
+                      image: registry.teststuff.net/agent-base:2026.12.25-g56646d873b02
                       command: ["bash", "-lc"]
                       args:
                         - |
