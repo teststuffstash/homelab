@@ -5,12 +5,14 @@
 #
 # THE CONTRACT (the block's header in agents/coordinator-session.sh is the one home):
 #   1. The gate: a STACK in the /sessions set (agents/gateway-admit.sh) AND a headless claude session (RUN_CMD set) AND not a --launch pod.
-#      A stack outside the set, an interactive pod or a launch pod renders no gateway function and keeps
-#      today's runner verbatim (the unresolved-stack / launch / interactive rows); the request carries the stack's own name (oracle, circles, sleep and idp rows).
+#      The launcher refuses a stack outside the set and an interactive session before this block
+#      (coordinator-route-skip), so the unresolved-stack and interactive rows pin the block's own gate
+#      in isolation; like the launch row they render no gateway function. The request carries the
+#      stack's own name (oracle, circles, sleep and idp rows).
 #   2. In the pod, unbound: POST /sessions as role coordinator, NO harness (the walk follows the
 #      role's rails; this pod runs claude or codex), task = the pod name, tier heavy for a
 #      goal-decompose item (else the role's). dispatch on a claude cell → claude runs with the
-#      dispatch env (it overrides the manifest's old-proxy ANTHROPIC_*), --model = the wire model,
+#      dispatch env (it overrides an ambient ANTHROPIC_*), --model = the wire model,
 #      CLAUDE_CODE_MAX_CONTEXT_TOKENS = context_tokens; on a codex cell → agent-codex runs with the
 #      dispatch env, `-c allow_login_shell=false -c model_reasoning_effort=medium`, approvals and
 #      sandbox bypassed, the brief prepended to the run in a prompt FILE that argv points at (the
