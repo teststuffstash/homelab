@@ -17,6 +17,13 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ IN FLIGHT (2026-12-27 night — S9 class-6 automation, FU-319 / #1988; operator: "start overnight unattended").** Rulings in
+  memory `substrate-upgrade-cadence`. Order: (1) Talos v1.14.8 box-run rollout = **#5571** (un-armed until the sentinel plan is read;
+  1.14.9 is under the 7-day floor); (2) Renovate substrate lane (subagent, `.github/` — arm only after (1) ends clean); (3) box Helm row
+  for Cilium patches (subagent PR, seat reads before arming; first live run = 1.20.6, attended, later); (4) Kubernetes: recipe PR,
+  1.36.8 DRAFT, #3056 rebuilt to 1.37.4 DRAFT + `major/awaiting-human` (subagent) — **never arm a Kubernetes bump** (a merge outside a
+  window restarts all apiservers). Alert rework = **#5569** (armed). Owed after (1): `tofu -chdir=tofu/provisioning apply`, FU-319 text
+  (drops "wait for Cilium 1.21" and the deleted `MgmtSubstrateUnsupported`), TICK-LOG entry.
 - **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
   same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):
   `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
