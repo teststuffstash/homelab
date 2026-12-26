@@ -1,0 +1,2 @@
+OUT review: {{repo}} belongs to a stack — deferring to its per-stack review cron
+RC 0

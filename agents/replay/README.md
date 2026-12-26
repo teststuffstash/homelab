@@ -568,6 +568,8 @@ is stale, so it cannot drift the way the prose register did.
 | `review-pick/same-lane-oldest` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/superseded-cancel-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/two-lanes-two-picks` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `review-stack-scope/reflex` | table | stacks | `agents/review-reflex.sh` | - |
+| `review-stack-scope/workflow` | table | stacks | `agents/coordinator/review-argo.yaml` | - |
 | `reviewer-codex-invoke/codex-missing` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-codex-invoke/flags-mcp-rubric` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-codex-invoke/no-mcp-warn` | actions | - | `agents/reviewer-session.sh` | - |

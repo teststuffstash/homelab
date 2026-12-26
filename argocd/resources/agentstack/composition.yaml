@@ -938,13 +938,13 @@ spec:
                       resources:
                         requests: { cpu: "100m", memory: "256Mi" }
                         limits: { memory: "512Mi" }
-            {{- if get $loop "graduated" }}
+            {{- if get (default (dict) (get $xr.spec "coordinator")) "enabled" }}
             ---
             # FU-080 per-stack REVIEW backstop: the stack's OWN review reflex — SCAN_STACK-scoped, dispatching
             # reviewer pods INTO {{ $loopns }} as agentstack-loop (reviewer-session.sh --loop-ns; the
             # review-bot token fetched per-run from the broker role=reviewer). Mirrors the global review
-            # cron but per-stack; the polling token is broker role=coordinator (read). The GLOBAL review
-            # reflex SKIPS graduated stacks (review-reflex.sh) so exactly one reflex reviews this stack.
+            # cron but per-stack; the polling token is broker role=coordinator (read). The GLOBAL review reflex and `review`
+            # workflow leave every stack of the stacks file to this cron, rendered with the loop when the coordinator is on.
             apiVersion: argoproj.io/v1alpha1
             kind: CronWorkflow
             metadata:

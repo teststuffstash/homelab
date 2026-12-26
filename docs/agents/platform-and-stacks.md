@@ -323,7 +323,7 @@ openrouterkeys (drive the session-key mint→observe→delete its loop needs) �
 `loop.perStack`/`loop.graduated`) — the per-stack loops run there as that SA holding only `ref:`
 creds + broker-fetched stack-scoped git tokens, so the namespace-admin workbench controls the
 loop by construction, zero cluster-scoped grant, zero cross-namespace reach. Oracle graduated
-2026-07-18; sleep + platform 2026-07-26; the global belts skip graduated stacks; the per-stack
+2026-07-18; sleep + platform 2026-07-26; the global scan skips graduated stacks, and the global review leaves every stack to its own review cron; the per-stack
 review edge (FU-100) closed the last latency gap 2026-07-27.
 
 **The workbench's reach into the loop home** is the Composition's `agentstack-workbench` Role in
