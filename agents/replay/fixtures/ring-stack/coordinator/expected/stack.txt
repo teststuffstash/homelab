@@ -1,0 +1,3 @@
+OUT launch {"stack":"{{stack}}","loop_ns":"{{stack}}-agents","unit":"-"}
+OUT exit {"stack":"{{stack}}","loop_ns":"{{stack}}-agents","unit":"-"}
+RC 0

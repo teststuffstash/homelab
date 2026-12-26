@@ -83,13 +83,13 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **⚑ OPERATOR-DIRECT: `ci.yaml` steps** for chart-revert-self-test, `uv-sync-retry-test.sh`, `meta-rotate-test.sh`,
   `garage-meta-seed-test.sh`, node-recreate-self-test, `registry-auth-test` (FU-330) — each runs in diff-ci/pre-push
   only (0 matches in `ci.yaml` on master; `github-mirror-test` is the positive control).
-- **⚑ PICKUP (2026-12-21 — router MASTER legs; FU-297/FU-298; operator: NO other router edits until done).** #4790 +
-  #4792 merged 12-21; both MASTER legs `shadow` on master. Firmware MASTER shadow pass clean 12-22 04:44Z ("would
-  update nx02 26.7.5 → 26.7.11p3"); converge MASTER shadow NOT yet seen (no router-path span since #4792;
-  `ansible-confirmed-opnsense-master` absent) — re-read or hand `converge nx02`, seed the marker if it says live-drift.
-  Then (2) operator flips firmware `master: on` → nx02 update ATTENDED (first unattended swap of `.1`); (3) converge
-  `master: on`, first pass attended; (4) FU-298 (a) pin `oxlorg.opnsense` 26.7.11 + drop the `raw` neighbours;
-  (5) a few days of `state-mismatch` reads on the new pf (GitFetchStalls 0 in 24 h) → then router fix (a) `no-sync`.
+- **⚑ PICKUP (2026-12-26 — router MASTER legs; FU-297/FU-298; operator: NO other router edits until done).** Firmware is
+  DONE: leg `on` (#5552), nx02 26.7.5 → 26.7.11p3 attended 19:22–19:33Z, both nodes on 26.7.11p3, daily timer running.
+  Left, in order: (1) read the 12-27 04:42Z pass (expect `current` on both nodes); (2) converge `master: on`
+  (`apply_ansible.opnsense.master`, still `shadow`), the operator's flip, first pass attended; (3) FU-298 (a) pin
+  `oxlorg.opnsense` 26.7.11 + drop the `raw` neighbours; (4) a few days of `state-mismatch` reads on the new pf
+  (GitFetchStalls 0 in 24 h) → then router fix (a) `no-sync`. Before (2): `ans_master_step` treats an uncertain toggle
+  (`ans_carp_maint` rc 2) like a plain failure (#5550 review); the firmware leg STOPs on it.
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
   on the drill VM (report-only) when offered.

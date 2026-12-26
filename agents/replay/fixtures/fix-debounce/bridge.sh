@@ -10,7 +10,7 @@
 ORG="teststuffstash"
 DRY_RUN="0"
 printf 'homelab\n' > /tmp/repos.txt
-printf 'homelab\tplatform\t\n' > /tmp/stackmap.tsv   # platform is not graduated → empty loop_ns
+printf 'homelab\tplatform\tplatform-agents\n' > /tmp/stackmap.tsv
 
 # The /coordinate doorbell is the queue path's only non-`gh` I/O. Shadowing the binary with a shell
 # function — the seam pattern this harness already uses for `mc_now`, `gb_ledger` and the

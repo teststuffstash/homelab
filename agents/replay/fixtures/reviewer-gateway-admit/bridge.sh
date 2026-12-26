@@ -6,7 +6,6 @@ HERE="$(mktemp -d)"; ln -s "$REPLAY_ROOT/agents/gateway-admit.sh" "$HERE/gateway
 printf '%s' '{"stacks":[{"name":"platform","repos":["homelab",{"name":"agent-runtime"}]},{"name":"oracle","repos":["oracle-fleet"]},{"name":"circles","repos":["circles"]},{"name":"sleep","repos":["sleep-tracking"]},{"name":"idp","repos":["idp-system","idp-iac"]}]}' > "$HERE/stacks.json"
 PROJECT="homelab"; PR="42"; ROUND="1"; MODEL=""; MODEL_RAIL=""; GO_SERVED=0
 NS="platform-agents"; POD_SA="agentstack-loop"; POD="reviewer-homelab-42-0a1b2c3d"
-DECORRELATE_FROM="opencode-go/mimo-v2.6-pro"
 GW_REPLY_HTTP="200"; GW_REPLY_BODY=""
 # `kubectl` and `curl` only RECORD (a `get pod` or `GET /sessions?task=` left before the POST
 # fails a row); `date` is left real.

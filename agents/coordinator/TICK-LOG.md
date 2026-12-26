@@ -16910,3 +16910,13 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   Cause: all claims as ONE `jq` argument, 131,114 bytes over the 131,072 cap after #5494. Fix 3b78052e8 (stdin; an empty stack list exits 1).
 - #5516: `responder-behaviour-test` crossed 00:00Z and reddened CI. #5497 + #5500 approved on the operator's word, merged 06:20Z / 06:32Z.
 - Operator: the global loop and its graduated split go (#3448; #5534 is the first step). Drive stopped at 96 % weekly usage.
+
+## 2026-12-26 ~17:50–19:40Z — first box-run router MASTER firmware update (attended; codex session, then the seat)
+
+- #5550 (guards, shadow) merged 19:04Z → box checkout pulled by hand (`systemctl start mgmt-pull`) → #5552 (`master.mode: on`).
+- Window seat-1798312902-2551 with `--admit-apply` (without it the leg reads the seat's window and holds). Grant + start 19:22Z.
+- nx02 26.7.5 → 26.7.11p3: maintenance 19:24:06Z → canary ok 19:25:40Z → snapshot → update 19:26:31Z → leave 19:31:45Z →
+  CONFIRMED 19:32:55Z. Demotion went straight to 0, so the new pfsync wait was not exercised.
+- Jail WAN probe: one failed read at the swap to pve, one at 19:25:06Z with pve serving (cause not found; the next 24
+  requests and 20 pings were clean), none seen at the swap back.
+- After: both nodes `check` rc 0, BGP 11/11, 251 targets, no new alerts. Timer restarted, next 12-27 04:42Z.
