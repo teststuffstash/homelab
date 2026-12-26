@@ -131,7 +131,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > A round that fails because the worker lacked a platform fact is a triage bug: fix the issue, not
 > the recipe.
 
-## Per-issue runbook (what the interactive coordinator does)
+## Per-issue runbook (what the coordinator does)
 
 > **You are running IN the pod, not the jail.** Tools are on `$PATH` and called **directly** — there
 > is **no `devbox`** here, and **no `tofu/kubeconfig`** (it's gitignored, absent from the clone).

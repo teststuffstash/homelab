@@ -4,6 +4,7 @@
 # the gateway's /sessions set (gw_stack_in_set, agents/gateway-admit.sh — the REAL helper, sourced)
 # and a headless mode (--item or --janitor, whichever order the flags came; --run/--run-tick). With
 # no --model, MODEL stays opus, or ${GOAL_MODEL:-opus} for a goal-decompose/goal-checkpoint item.
+# With --model on an admitted session, MODEL is that id normalised by model_id.py (claude/fable → fable).
 # Any other session is refused before a pod exists: one PREFLIGHT REFUSED line by reason (no --stack,
 # then a stack outside the set, then an interactive mode), exit 2. --model is no way past it.
 #

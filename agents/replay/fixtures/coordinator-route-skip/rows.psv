@@ -10,3 +10,4 @@ scan-item-outside       |       |       |     | refused-outside |
 model-outside           |       |       |     | refused-outside |
 no-stack-run-tick       |       |       |     | refused-no-stack |
 tick-platform           |       |       |     | refused-interactive |
+model-admitted          |       |       |     | adopted-fable   |
