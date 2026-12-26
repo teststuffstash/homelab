@@ -94,9 +94,9 @@ router_firmware:            # router FIRMWARE along the rolling path (ADR-152 pr
     # window + ⚓ lease, CARP maintenance (the peer serves; the canary = its check + live reads as MASTER, ADR-152 (3)),
     # snapshot, firmware/update, confirm in maintenance, leave, confirm as MASTER, or roll back and STOP.
     #   mode      off | shadow (the would-be update in the journal, preflight reads only) | on. The OPERATOR flips it.
-    #   cap_min   the lease: maintenance + canary + the BACKUP leg's worst case + leave (≈120, the leg header)
+    #   cap_min   the lease: maintenance + canary + the BACKUP leg's worst case + leave (≈120) + two pfsync waits ≤12 min each (the leg header)
     #   pool_max  no snapshot when the MASTER's hypervisor VM storage is at or above this used %
-    mode: shadow
+    mode: on                # operator 2026-12-26 (FU-297); the first update needs the attended grant (§MB3)
     cap_min: 150
     pool_max: 80
 foreign_roots:              # planned elsewhere (host / jail) — a PR touching only these gets "no box-held surface"
