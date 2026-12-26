@@ -37,6 +37,24 @@ Body shape: edit
   `agent-session.sh`, `review-reflex.sh`, …) names the fixture in `Touches` and an acceptance line
   for it. Body grammar: [`agents/coordinator/README.md`](../../agents/coordinator/README.md)
   §Authoring an issue body.
+  A `fixture.yaml` under `agents/replay/fixtures/` lists in `pins:` the IDs of the FSM transitions
+  its fixture proves. A family with its own `fixture.yaml` (such as `fix-debounce/fixture.yaml`)
+  has one list; a family that is a directory of fixtures has no root `fixture.yaml`, and each
+  fixture one level down has its own list (such as `arbitrate/first-tick/fixture.yaml`). The IDs
+  name transitions in [`docs/agents/issue-lifecycle-fsm.yaml`](../agents/issue-lifecycle-fsm.yaml)
+  (`IL-T…`), [`docs/agents/merge-path-fsm.yaml`](../agents/merge-path-fsm.yaml) (`MP-T…`), or
+  [`docs/agents/iac-lane-fsm.yaml`](../agents/iac-lane-fsm.yaml) (`IAC-T…`).
+  A queue-ready body changing what a fixture expects reads every transition in its `pins:`; a change
+  to what a whole family expects (a file its fixtures share) reads the pins of every fixture in the
+  family. For each transition, read its `name:`, `when:`, and each guard's and belt's `desc:`, and
+  carry the new text of every line the change makes false as acceptance lines. List the model YAML
+  and its generated `.md` in `Touches`, and add an acceptance line running
+  `devbox run merge-path-lint -- --write`.
+  Among its checks, `merge-path-lint` checks that guard and belt anchor patterns still match the
+  code, the generated `.md` matches the YAML, and `pins:` agrees with each transition's `replay:`
+  list. It does not check whether a `name:`, `when:`, or `desc:` sentence remains true, so green
+  `ci` does not reveal stale text. A fixture with no `pins:` list or an empty one asks for none of
+  this; for a directory of fixtures, check each fixture's list, never a missing root `fixture.yaml`.
 - **The old launcher is closed to work that can wait** ([ADR-178](../adr.md)). Its files are the member
   table of [`islands/launch/README.md`](../../islands/launch/README.md) §What this replaces. An item
   that would change one is queue-ready only when it is an outage, the old proxy's retirement, a
