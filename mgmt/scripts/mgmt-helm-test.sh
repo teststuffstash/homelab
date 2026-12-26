@@ -455,5 +455,160 @@ eq hold-noconsumer-no-action 0 "$(grep -c 'cordon m70s\|delete pod\|patch volume
 # the hold bound is a contract value (stated in mgmt-helm.sh)
 eq hold-timeout-default 300 "$HELM_HOLD_TIMEOUT"
 
+# ── The Cilium row (operator 2026-12-27): the preflight's two Cilium reads + the row's `require_ok` ──
+# cilium_unsettled — the agent DaemonSet at rest means: observedGeneration == generation and
+# desired == updated == ready (> 0). The live shape read 2026-12-27: generation 15, 14/14/14.
+cds() { jq -n --argjson g "$1" --argjson o "$2" --argjson d "$3" --argjson u "$4" --argjson r "$5" \
+  '{metadata:{name:"cilium", generation:$g}, status:{observedGeneration:$o, desiredNumberScheduled:$d, updatedNumberScheduled:$u, numberReady:$r}}'; }
+cds 15 15 14 14 14 >"$T/cds-rest.json";  eq cilium-at-rest "" "$(cilium_unsettled "$T/cds-rest.json")"
+# a roll in flight: 13 of 14 updated, 12 Ready
+cds 15 15 14 13 12 >"$T/cds-roll.json";  eq cilium-rolling "cilium-unsettled	ds/cilium ready 12 updated 13 of 14" "$(cilium_unsettled "$T/cds-roll.json")"
+# one agent not Ready, all updated
+cds 15 15 14 14 13 >"$T/cds-nr.json";    eq cilium-agent-not-ready "cilium-unsettled	ds/cilium ready 13 updated 14 of 14" "$(cilium_unsettled "$T/cds-nr.json")"
+# the controller has not seen generation 16 yet (a spec change seconds old)
+cds 16 15 14 14 14 >"$T/cds-gen.json";   eq cilium-generation-unseen "cilium-unsettled	ds/cilium generation 16 not yet observed (15)" "$(cilium_unsettled "$T/cds-gen.json")"
+cds 15 15 0 0 0 >"$T/cds-zero.json";     eq cilium-schedules-none "cilium-unsettled	ds/cilium schedules no pod" "$(cilium_unsettled "$T/cds-zero.json")"
+echo 'not json' >"$T/cds-bad.json";      eq cilium-ds-unreadable "cilium-unsettled	agent DaemonSet unreadable" "$(cilium_unsettled "$T/cds-bad.json")"
+
+# cilium_preflight_whole — upstream's pre-flight is whole when its DaemonSet schedules as many pods as
+# there are agents (14) with all Ready, and its Deployment has its replica Ready
+pfl() { jq -n --argjson d "$1" --argjson r "$2" --argjson dr "$3" '{items:[
+  {kind:"ServiceAccount", metadata:{name:"cilium-pre-flight"}},
+  {kind:"DaemonSet", metadata:{name:"cilium-pre-flight-check"}, status:{desiredNumberScheduled:$d, numberReady:$r}},
+  {kind:"Deployment", metadata:{name:"cilium-pre-flight-check"}, spec:{replicas:1}, status:{readyReplicas:$dr}}]}'; }
+pfl 14 14 1 >"$T/pf-whole.json"; eq pf-whole "" "$(cilium_preflight_whole "$T/pf-whole.json" 14)"
+pfl 14 12 1 >"$T/pf-pull.json";  eq pf-two-nodes-pulling "ds/cilium-pre-flight-check ready 12 of 14 (agents: 14)" "$(cilium_preflight_whole "$T/pf-pull.json" 14)"
+# all of ITS pods Ready, but it schedules one node fewer than the agents do → a node nobody tested
+pfl 13 13 1 >"$T/pf-short.json"; eq pf-skips-a-node "ds/cilium-pre-flight-check ready 13 of 13 (agents: 14)" "$(cilium_preflight_whole "$T/pf-short.json" 14)"
+pfl 14 14 0 >"$T/pf-val.json";   eq pf-validator-not-ready "deploy/cilium-pre-flight-check ready 0 of 1" "$(cilium_preflight_whole "$T/pf-val.json" 14)"
+echo '{"items":[{"kind":"ServiceAccount","metadata":{"name":"x"}}]}' >"$T/pf-nods.json"
+eq pf-no-daemonset "no DaemonSet in the pre-flight manifest" "$(cilium_preflight_whole "$T/pf-nods.json" 14)"
+
+# helm_preflight for the Cilium release, the seams stubbed. State: cilium applied at revision 15, chart
+# cilium 1.20.4 from https://helm.cilium.io, values {k8sServiceHost: localhost, k8sServicePort: 7445}.
+# Live: the same (no drift). Knobs: CB/BG = the box verdict's cilium-backend / bgp status, VRC its rc,
+# CDS = the agent DaemonSet file, HAVE = what `get -f --ignore-not-found -o name` prints (objects that
+# already exist), CREATE_RC, PFSEQ = one pre-flight read per poll (a file name; the last repeats).
+jq -n '{resources:[{type:"helm_release", name:"cilium", instances:[{attributes:{repository:"https://helm.cilium.io", namespace:"kube-system",
+  metadata:{revision:15, chart:"cilium", version:"1.20.4", values:({k8sServiceHost:"localhost", k8sServicePort:7445, ipam:{mode:"kubernetes"}} | tojson)}}}]}]}' >"$T/cstate.json"
+_hstate() { printf '%s' "$T/cstate.json"; }
+_hhelm() { echo "helm $*" >>"$T/calls"
+  case "$1" in
+    history) echo '[{"revision":15,"status":"deployed","chart":"cilium-1.20.4"}]' ;;
+    get) echo '{"k8sServiceHost":"localhost","k8sServicePort":7445,"ipam":{"mode":"kubernetes"}}' ;;
+    template) echo 'kind: DaemonSet' ;;
+  esac; }
+_hk() { echo "k $*" >>"$T/calls"
+  case "$*" in
+    *"get ds cilium -o json"*) cat "$CDS" ;;
+    "get -f "*"--ignore-not-found -o name"*) printf '%s' "$HAVE" ;;
+    "create -f "*) return "$CREATE_RC" ;;
+    "get -f "*"-o json"*) local f; f="$(head -1 "$T/pfseq")"; [ "$(grep -c . "$T/pfseq")" -gt 1 ] && sed -i 1d "$T/pfseq"; cat "$T/$f" ;;
+    "delete -f "*) return 0 ;;
+    *"get settings.longhorn.io"*|*"get volumes.longhorn.io"*) echo '{"items":[]}' ;;
+  esac; }
+mgmt_verdict() { echo "verdict" >>"$T/calls"
+  jq -cn --arg cb "$CB" --arg bg "$BG" '{checks:[{check:"cilium-backend", status:$cb, detail:"13/14 agents hold 10.96.0.1:443"}, {check:"bgp", status:$bg, detail:"27/28 established"}, {check:"prometheus", status:"degraded", detail:"not ready"}]}'
+  return "$VRC"; }
+echo 0 >"$T/pclock"; _hnow() { cat "$T/pclock"; }; _hsleep() { echo $(( $(cat "$T/pclock") + $1 )) >"$T/pclock"; }
+cpre() {  # <name> [VAR=val …] → runs the preflight for 1.20.6 with require_ok cilium-backend,bgp; sets $out / $prc
+  CB=ok; BG=ok; VRC=0; CDS="$T/cds-rest.json"; HAVE=""; CREATE_RC=0; RO=0; echo pf-whole.json >"$T/pfseq"; echo 0 >"$T/pclock"
+  local n="$1"; shift; local kv; for kv in "$@"; do eval "$kv"; done
+  : >"$T/calls"
+  out="$(HELM_PREFLIGHT_READONLY=$RO helm_preflight cilium cilium kube-system "$T/cpre-$n" 1.20.6 cilium-backend,bgp 2>"$T/cpre-$n.err")"; prc=$?
+}
+# (a) everything clean → may apply; the pre-flight was rendered for the NEW version against the STATE's
+#     repository and KubePrism endpoint, created once, deleted once
+cpre clean; eq cpre-clean-rc 0 "$prc"; eq cpre-clean-no-lines "" "$out"
+eq cpre-clean-render 1 "$(grep -c '^helm template cilium-preflight cilium --repo https://helm.cilium.io --version 1.20.6 -n kube-system --set preflight.enabled=true --set agent=false --set operator.enabled=false --set k8sServiceHost=localhost --set k8sServicePort=7445$' "$T/calls")"
+eq cpre-clean-created-once 1 "$(grep -c '^k create -f ' "$T/calls")"
+eq cpre-clean-deleted-once 1 "$(grep -c '^k delete -f .* --ignore-not-found --wait=false$' "$T/calls")"
+# a degraded verdict whose REQUIRED checks are ok (Prometheus not ready — rc 2) is no refusal
+cpre degraded-elsewhere VRC=2; eq cpre-degraded-elsewhere-rc 0 "$prc"
+# (b) FU-258's gate: an agent without the apiserver backend → refused, and NOTHING created
+cpre backend CB=degraded VRC=2; eq cpre-backend-rc 2 "$prc"
+eq cpre-backend-line "verdict-not-ok	cilium-backend degraded: 13/14 agents hold 10.96.0.1:443" "$out"
+eq cpre-backend-nothing-created 0 "$(grep -c '^k create\|^helm template\|^k delete' "$T/calls")"
+# a BGP session down → refused the same way; both down → two lines, the row's order
+cpre bgp BG=degraded VRC=2; eq cpre-bgp-line "verdict-not-ok	bgp degraded: 27/28 established" "$out"
+cpre both CB=unreadable BG=down VRC=3; eq cpre-both-lines 2 "$(grep -c '^verdict-not-ok	' <<<"$out")"
+# the verdict could not run (rc 1) → a READ failure (rc 1: retried next tick), never a pass, nothing created
+cpre verdict-unrunnable VRC=1; eq cpre-verdict-unrunnable-rc 1 "$prc"
+eq cpre-verdict-unrunnable-nothing-created 0 "$(grep -c '^k create' "$T/calls")"
+# (c) the agent DaemonSet mid-roll → refused, nothing created
+cpre unsettled 'CDS="$T/cds-roll.json"'; eq cpre-unsettled-rc 2 "$prc"
+eq cpre-unsettled-line "cilium-unsettled	ds/cilium ready 12 updated 13 of 14" "$out"
+eq cpre-unsettled-nothing-created 0 "$(grep -c '^k create' "$T/calls")"
+# (d) the pre-flight never whole (two nodes cannot pull): polled every 15 s to the 600 s bound, then
+#     refused naming the DaemonSet — and DELETED again all the same
+cpre pull 'echo pf-pull.json >"$T/pfseq"'; eq cpre-pull-rc 2 "$prc"
+eq cpre-pull-line "cilium-preflight	1.20.6 not whole within 600s — ds/cilium-pre-flight-check ready 12 of 14 (agents: 14)" "$out"
+eq cpre-pull-waited-the-bound 600 "$(cat "$T/pclock")"
+eq cpre-pull-still-deleted 1 "$(grep -c '^k delete -f ' "$T/calls")"
+# whole on the third read (30 s) → passes without waiting the bound
+cpre slow 'printf "pf-pull.json\npf-pull.json\npf-whole.json\n" >"$T/pfseq"'; eq cpre-slow-rc 0 "$prc"; eq cpre-slow-waited 30 "$(cat "$T/pclock")"
+# (e) an object of the manifest already exists → refused with NOTHING created and NOTHING deleted (a
+#     `delete -f` would take an object this run did not create)
+cpre exists 'HAVE="daemonset.apps/cilium-pre-flight-check"'; eq cpre-exists-rc 2 "$prc"
+eq cpre-exists-rule "cilium-preflight" "$(cut -f1 <<<"$out")"
+eq cpre-exists-no-create-no-delete 0 "$(grep -c '^k create\|^k delete' "$T/calls")"
+# (f) the create fails half-way → refused; what it did create is deleted (nothing existed before it)
+cpre createfail CREATE_RC=1; eq cpre-createfail-rc 2 "$prc"; eq cpre-createfail-deleted 1 "$(grep -c '^k delete -f ' "$T/calls")"
+# (g) a row in SHADOW (HELM_PREFLIGHT_READONLY=1): every READ runs (verdict, DaemonSet), nothing is
+#     rendered, created or deleted, and a clean cluster reads rc 0 with no line on stdout
+cpre shadow RO=1; eq cpre-shadow-rc 0 "$prc"; eq cpre-shadow-stdout-clean "" "$out"
+eq cpre-shadow-reads-ran 2 "$(grep -c '^verdict$\|^k -n kube-system get ds cilium -o json$' "$T/calls")"
+eq cpre-shadow-writes-nothing 0 "$(grep -c '^helm template\|^k create\|^k delete' "$T/calls")"
+eq cpre-shadow-says-so 1 "$(grep -c 'upstream pre-flight .* is not run in shadow' "$T/cpre-shadow.err")"
+# … and shadow still REFUSES on a bad read (the shadow read is the real gate, minus the writes)
+cpre shadow-backend RO=1 CB=degraded VRC=2; eq cpre-shadow-still-refuses 2 "$prc"
+# a release WITHOUT require_ok and not cilium is untouched by all of this: no verdict read, no DaemonSet read
+: >"$T/calls"; jq '.resources[0].name = "argocd_apps"' "$T/cstate.json" >"$T/cstate2.json"; _hstate() { printf '%s' "$T/cstate2.json"; }
+_hhelm() { case "$1" in history) echo '[{"revision":15,"status":"deployed","chart":"cilium-1.20.4"}]' ;; get) echo '{"k8sServiceHost":"localhost","k8sServicePort":7445,"ipam":{"mode":"kubernetes"}}' ;; esac; }
+helm_preflight argocd_apps argocd-apps argocd "$T/cpre-other" >/dev/null 2>&1; eq cpre-other-release-rc 0 "$?"
+eq cpre-other-release-no-cilium-reads 0 "$(grep -c 'verdict\|get ds cilium' "$T/calls")"
+# longhorn in shadow: its restore point (a write) is not taken; without shadow it is
+lh_fresh_backup() { echo backup >>"$T/calls"; }
+jq '.resources[0].name = "longhorn"' "$T/cstate.json" >"$T/cstate3.json"; _hstate() { printf '%s' "$T/cstate3.json"; }
+: >"$T/calls"; HELM_PREFLIGHT_READONLY=1 helm_preflight longhorn longhorn longhorn-system "$T/cpre-lh-ro" >/dev/null 2>&1
+eq cpre-longhorn-shadow-no-backup 0 "$(grep -c '^backup$' "$T/calls")"
+: >"$T/calls"; helm_preflight longhorn longhorn longhorn-system "$T/cpre-lh" >/dev/null 2>&1
+eq cpre-longhorn-on-takes-backup 1 "$(grep -c '^backup$' "$T/calls")"
+
+# The END of the bracket with `require_ok`: helm_begin keeps the row's list in the record, and the verdict
+# polls with it — a required check that is not ok at the end is a STOP even when the verdict's RANK is no
+# worse than its baseline (degraded before for Prometheus, degraded after with a BGP session down).
+_hk() { echo "k $*" >>"$T/calls"; case "$*" in *"get cm upgrade-lease-"*) echo "Error from server (NotFound): configmaps not found"; return 1 ;; esac; return 0; }
+CB=ok; BG=ok; VRC=2; : >"$T/calls"
+helm_begin "$T/rec-cil-begin" cilium cilium kube-system abc 1.20.4 1.20.6 60 apply 0 cilium-backend,bgp >/dev/null 2>&1; eq begin-cilium-rc 0 "$?"
+kill "$(cat "$T/rec-cil-begin/watch.pid" 2>/dev/null)" 2>/dev/null
+eq begin-keeps-require-ok "cilium-backend,bgp" "$(cat "$T/rec-cil-begin/require-ok")"
+helm_begin "$T/rec-plain-begin" argocd_apps argocd-apps argocd abc 2.0.5 2.0.6 60 >/dev/null 2>&1
+kill "$(cat "$T/rec-plain-begin/watch.pid" 2>/dev/null)" 2>/dev/null
+eq begin-no-require-ok-is-empty "" "$(cat "$T/rec-plain-begin/require-ok")"
+cend() {  # <name> → a begun Cilium record: baseline verdict degraded (rc 2), require-ok as the row has it
+  local d="$T/rec-cend-$1"; mkdir -p "$d"
+  printf 'cilium\tcilium\tkube-system\tabc123\t1.20.4\t1.20.6\tapply\n' >"$d/meta.tsv"
+  printf 'seat-1-9' >"$d/window-id"; printf 'upgrade-lease-tofu-helm-cilium' >"$d/lease-name"; printf 2 >"$d/box-verdict-before.rc"
+  printf 'cilium-backend,bgp' >"$d/require-ok"; printf '%s' "$d"
+}
+VERDICT_RC=0
+: >"$T/calls"; rm -f "$ADIR/helm-stopped"; d="$(cend ok)"; CB=ok; BG=ok; VRC=2
+helm_end "$d" 0 "" >/dev/null 2>&1; eq end-cilium-required-ok-confirms 0 "$?"
+eq end-cilium-lease-deleted 1 "$(grep -c '^k -n agent-coordinator delete cm upgrade-lease-tofu-helm-cilium' "$T/calls")"
+: >"$T/calls"; rm -f "$ADIR/helm-stopped"; d="$(cend bgp)"; CB=ok; BG=degraded; VRC=2
+helm_end "$d" 0 "" >/dev/null 2>&1; eq end-cilium-bgp-not-ok-stops 2 "$?"
+eq end-cilium-bgp-finding "box: box verdict: a required read is not ok — bgp degraded: 27/28 established" "$(cat "$d/verdict.txt")"
+eq end-cilium-stop-keeps-lease 0 "$(grep -c 'delete cm' "$T/calls")"
+eq end-cilium-stop-marker "helm_release.cilium|1.20.4→1.20.6" "$(cut -f2,3 "$ADIR/helm-stopped" | tr '\t' '|')"
+# nothing that could be a remediation: no rollout restart, no rollback, no patch (FU-258's recovery is a human's)
+eq end-cilium-stop-no-remediation 0 "$(grep -ciE 'rollout|rollback|revert|patch|apply' "$T/calls")"
+: >"$T/calls"; rm -f "$ADIR/helm-stopped"; d="$(cend backend)"; CB=degraded; BG=ok; VRC=2
+helm_end "$d" 0 "" >/dev/null 2>&1; eq end-cilium-backend-missing-stops 2 "$?"
+# the SAME after-reading without the row's list (any other release) is no worse than its baseline → CONFIRM
+: >"$T/calls"; rm -f "$ADIR/helm-stopped"; d="$(cend norequire)"; : >"$d/require-ok"; CB=ok; BG=degraded; VRC=2
+helm_end "$d" 0 "" >/dev/null 2>&1; eq end-without-require-rank-only 0 "$?"
+rm -f "$ADIR/helm-stopped"
+
 echo "mgmt-helm-test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

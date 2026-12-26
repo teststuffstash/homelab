@@ -9,6 +9,10 @@
 #   2026-10-10  ("for now") the box MAY APPLY a reviewed helm bump: forward only, evidence-bracketed,
 #               STOP + ALERT on a bad verdict, never revert / retry / remediate. Cilium stays class 6
 #               (attended) — it is simply not in the policy's `apply_helm` list.
+#   2026-12-27  Cilium PATCH upgrades are the box's too, through this same bracket; a Cilium minor or
+#               major stays an attended, human-merged act. The row carries what makes that true — `bump:
+#               patch` (mgmt_helm_gate's helm-bump refuses everything else), `require_ok` (below) and
+#               `mode` (shadow first) — and the preflight below carries the two Cilium reads.
 #
 # One apply, in order (mgmt-apply.sh drives it; every step is a function below):
 #   1 preflight   refusals BEFORE anything changes — the apply never starts on a cluster that already
@@ -18,6 +22,15 @@
 #                   lh-settings-drift   longhorn: a declared `defaultSettings` value ≠ the live Setting
 #                   lh-volume-unhealthy longhorn: a volume faulted/degraded, or attached and not healthy
 #                   lh-backup           longhorn: the fresh restore point failed (below)
+#                   verdict-not-ok      a row with `require_ok`: a box-verdict check it names does not read
+#                                       `ok` (cilium: `cilium-backend` — every agent holds the 10.96.0.1:443
+#                                       apiserver backend, FU-258's gate — and `bgp`, every session up)
+#                   cilium-unsettled    cilium: the agent DaemonSet is not at rest (a roll in flight, an
+#                                       agent not Ready) — the roll's own outcome could not be told apart
+#                   cilium-preflight    cilium: upstream's pre-flight check for the NEW version (the
+#                                       `preflight.enabled` render of the chart: a DaemonSet that pulls the
+#                                       new images on every node + the validator Deployment) did not come
+#                                       up whole — created, waited, deleted again, whatever it read
 #                 longhorn's fresh restore point: Longhorn refuses downgrades, so restore IS its rollback
 #                 (docs/longhorn-backup.md) — an on-demand Backup of every daily-class volume to the
 #                 backup Garage, plus `scripts/pg-backup.sh now` (every CNPG cluster rides Longhorn)
@@ -76,6 +89,9 @@ HELM_CONSUMER_SOAK="${MGMT_HELM_CONSUMER_SOAK:-120}"
 # StatefulSet/operator restart like any other.
 HELM_HOLD_TIMEOUT="${MGMT_HELM_HOLD_TIMEOUT:-300}"
 HELM_BACKUP_TIMEOUT="${MGMT_HELM_BACKUP_TIMEOUT:-1800}"  # the Longhorn on-demand backups, all together
+# Cilium's upstream pre-flight: how long its DaemonSet may take to read Ready on every node (it pulls the
+# new agent image there — the point of it: a roll must not find a node that cannot pull). Reads only.
+HELM_CILIUM_PREFLIGHT_TIMEOUT="${MGMT_HELM_CILIUM_PREFLIGHT_TIMEOUT:-600}"
 # The names a helm roll of these releases structurally produces (the window graces them, silences nothing).
 HELM_DECLARED_ALERTS="${MGMT_HELM_DECLARED_ALERTS:-KubePodNotReady,KubeDeploymentReplicasMismatch,KubeDeploymentRolloutStuck,KubeDaemonSetRolloutStuck,KubeStatefulSetReplicasMismatch,KubeStatefulSetUpdateNotRolledOut,ArgoCDAppDegraded,ArgoCDAppOutOfSync,LonghornVolumeDegraded,TargetDown}"
 
@@ -252,27 +268,125 @@ lh_engine_image() {
          | [range(0; length) | select($c[.] == "--engine-image") | $c[. + 1]][0] // empty' "$1"
 }
 
+# cilium_unsettled <daemonset.json> → "cilium-unsettled<TAB>…" unless the agent DaemonSet is at rest: its
+# controller has seen the current spec (observedGeneration == generation) and every scheduled pod is
+# updated AND Ready (desired == updated == ready, desired > 0). The roll the box is about to start is
+# judged by the same numbers afterwards (the evidence verdict's `rolled`), so they must be clean before.
+cilium_unsettled() {
+  jq -r '(.status // {}) as $s | (.metadata.generation // -1) as $g
+    | if ($s.observedGeneration // -2) != $g then "cilium-unsettled\tds/\(.metadata.name) generation \($g) not yet observed (\($s.observedGeneration // "?"))"
+      elif ($s.desiredNumberScheduled // 0) < 1 then "cilium-unsettled\tds/\(.metadata.name) schedules no pod"
+      elif ($s.updatedNumberScheduled // 0) != $s.desiredNumberScheduled or ($s.numberReady // 0) != $s.desiredNumberScheduled
+        then "cilium-unsettled\tds/\(.metadata.name) ready \($s.numberReady // 0) updated \($s.updatedNumberScheduled // 0) of \($s.desiredNumberScheduled)"
+      else empty end' "$1" 2>/dev/null || printf 'cilium-unsettled\tagent DaemonSet unreadable\n'
+}
+# cilium_preflight_whole <get -f list.json> <agents> → nothing when upstream's pre-flight objects are whole:
+# every DaemonSet of the manifest schedules <agents> pods (the agent DaemonSet's own count — a node the
+# pre-flight skips is a node whose pull nobody tested) with all of them Ready, and every Deployment has
+# its replicas Ready. Else one line saying what is not there yet. No DaemonSet in the list is not whole.
+cilium_preflight_whole() {
+  jq -r --argjson n "$2" '[.items[]?] as $i
+    | [ ($i[] | select(.kind == "DaemonSet") | (.status // {}) as $s
+          | select(($s.desiredNumberScheduled // 0) != $n or ($s.numberReady // 0) != $n)
+          | "ds/\(.metadata.name) ready \($s.numberReady // 0) of \($s.desiredNumberScheduled // 0) (agents: \($n))"),
+        ($i[] | select(.kind == "Deployment")
+          | select((.status.readyReplicas // 0) < (.spec.replicas // 1))
+          | "deploy/\(.metadata.name) ready \(.status.readyReplicas // 0) of \(.spec.replicas // 1)"),
+        (if ([$i[] | select(.kind == "DaemonSet")] | length) == 0 then "no DaemonSet in the pre-flight manifest" else empty end)
+      ] | join("; ")' "$1" 2>/dev/null || echo "pre-flight objects unreadable"
+}
+
 # ── 1 preflight ──────────────────────────────────────────────────────────────────────────────────
-# helm_preflight <tf-name> <release> <ns> <workdir> → refusal lines on stdout ("rule<TAB>detail"),
-# rc 0 = it may apply, rc 2 = refused (lines say why), rc 1 = a read failed (the caller refuses too —
-# "we could not look" is never a pass).
+# helm_preflight <tf-name> <release> <ns> <workdir> [<to-version> <require_ok csv>] → refusal lines on
+# stdout ("rule<TAB>detail"), rc 0 = it may apply, rc 2 = refused (lines say why), rc 1 = a read failed
+# (the caller refuses too — "we could not look" is never a pass).
+# HELM_PREFLIGHT_READONLY=1 (a row in `mode: shadow`): the steps that WRITE — longhorn's fresh restore
+# point, cilium's upstream pre-flight — are skipped and said so in the journal (on stderr: stdout is the
+# refusal lines); every read still runs.
 helm_preflight() {
-  local name="$1" rel="$2" ns="$3" w="$4" out=""
+  local name="$1" rel="$2" ns="$3" w="$4" to="${5:-}" req="${6:-}" out="" vrc
   mkdir -p "$w"
   _hhelm history "$rel" -n "$ns" --max 1 -o json >"$w/live-history.json" 2>"$w/err" || { echo "live helm history unreadable: $(tail -c 200 "$w/err")"; return 1; }
   _hhelm get values "$rel" -n "$ns" -o json >"$w/live-values.json" 2>"$w/err" || { echo "live helm values unreadable: $(tail -c 200 "$w/err")"; return 1; }
   out="$(helm_drift "$name" "$(_hstate)" "$w/live-history.json" "$w/live-values.json")" || { echo "helm_release.$name absent from the box's state"; return 1; }
+  # the row's `require_ok`: the box verdict's own checks, read once here — a named check that is not `ok`
+  # is a refusal to a human (like an unhealthy Longhorn volume: the cluster is not at rest, and a human
+  # looks before this release moves); a verdict that could not run is a read failure, retried next tick
+  if [ -n "$req" ]; then
+    vrc=0; mgmt_verdict >"$w/box-verdict.json" 2>"$w/err" || vrc=$?
+    [ "$(mgmt_verdict_rank "$vrc")" -lt 3 ] || { echo "box verdict could not run (rc $vrc) — the row's require_ok ($req) is unread"; return 1; }
+    out="$(printf '%s\n%s' "$out" "$(mgmt_verdict_not_ok "$w/box-verdict.json" "$req" | sed 's/^/verdict-not-ok\t/')" | grep . || true)"
+  fi
+  if [ "$rel" = cilium ]; then
+    _hk -n "$ns" get ds cilium -o json >"$w/cilium-ds.json" 2>"$w/err" || { echo "cilium agent DaemonSet unreadable"; return 1; }
+    out="$(printf '%s\n%s' "$out" "$(cilium_unsettled "$w/cilium-ds.json")" | grep . || true)"
+    # upstream's pre-flight only when everything else passed — it creates objects, and a cluster the
+    # box will not touch is not one to schedule a DaemonSet on
+    [ -z "$out" ] && out="$(cilium_upstream_preflight "$name" "$ns" "$to" "$w")"
+  fi
   if [ "$rel" = longhorn ]; then
     _hk -n "$ns" get settings.longhorn.io -o json >"$w/settings.json" 2>"$w/err" || { echo "longhorn settings unreadable"; return 1; }
     _hk -n "$ns" get volumes.longhorn.io -o json >"$w/volumes.json" 2>"$w/err" || { echo "longhorn volumes unreadable"; return 1; }
     out="$(printf '%s\n%s\n%s' "$out" "$(lh_settings_drift "$name" "$(_hstate)" "$w/settings.json")" "$(lh_unhealthy "$w/volumes.json")" | grep . || true)"
     # the restore point only when everything else passed — a backup of a cluster the box will not
     # touch is a wasted half hour, and a failed backup refuses the apply on its own
-    [ -z "$out" ] && out="$(lh_fresh_backup "$ns" "$w")"
+    if [ -z "$out" ]; then
+      if [ "${HELM_PREFLIGHT_READONLY:-0}" = 1 ]; then log "helm: [row shadow] longhorn's fresh restore point is not taken in shadow" >&2
+      else out="$(lh_fresh_backup "$ns" "$w")"; fi
+    fi
   fi
   out="$(printf '%s\n' "$out" | grep . || true)"
   [ -z "$out" ] && return 0
   printf '%s\n' "$out"; return 2
+}
+# cilium_upstream_preflight <tf-name> <ns> <to-version> <workdir> → "" when upstream's pre-flight check
+# for <to-version> came up whole; else "cilium-preflight<TAB>…" lines. The recipe is the Cilium upgrade
+# guide's (and docs/runbook.md §"Class-6 bump: Cilium" step 2): render the chart at the NEW version with
+# `preflight.enabled=true, agent=false, operator.enabled=false` — a DaemonSet that pulls the new images on
+# every node and a Deployment that validates the live CiliumNetworkPolicies against the new schema —
+# create it, wait for it whole (cilium_preflight_whole, ≤ HELM_CILIUM_PREFLIGHT_TIMEOUT), delete it.
+# The chart repository and the API endpoint the pods use (`k8sServiceHost`/`Port` — KubePrism here) come
+# from the STATE FILE's own release, never from a constant in this file.
+# What it may touch is bounded by one read: if ANY object of the rendered manifest already exists, nothing
+# is created and nothing is deleted (a left-over pre-flight, or a chart that started rendering shared
+# objects — `delete -f` of that would take them). So the delete below removes only what this run created.
+cilium_upstream_preflight() {
+  local name="$1" ns="$2" to="$3" w="$4" st repo host port agents have t0 miss=""
+  if [ "${HELM_PREFLIGHT_READONLY:-0}" = 1 ]; then log "helm: [row shadow] cilium's upstream pre-flight (it creates a DaemonSet) is not run in shadow" >&2; return 0; fi
+  [ -n "$to" ] || { printf 'cilium-preflight\tno target version to render the pre-flight for\n'; return 0; }
+  st="$(_hstate)"
+  repo="$(jq -r --arg n "$name" '.resources[]? | select(.type == "helm_release" and .name == $n) | .instances[0].attributes.repository // empty' "$st" 2>/dev/null)"
+  IFS=$'\t' read -r host port < <(jq -r --arg n "$name" '.resources[]? | select(.type == "helm_release" and .name == $n) | .instances[0].attributes.metadata.values // "{}"
+      | fromjson | "\(.k8sServiceHost // "")\t\(.k8sServicePort // "")"' "$st" 2>/dev/null)
+  [ -n "$repo" ] && [ -n "$host" ] && [ -n "$port" ] \
+    || { printf 'cilium-preflight\tthe state does not name the chart repository or k8sServiceHost/Port — the pre-flight cannot be rendered\n'; return 0; }
+  agents="$(jq -r '.status.desiredNumberScheduled // 0' "$w/cilium-ds.json" 2>/dev/null)"
+  _hhelm template cilium-preflight cilium --repo "$repo" --version "$to" -n "$ns" \
+      --set preflight.enabled=true --set agent=false --set operator.enabled=false \
+      --set "k8sServiceHost=$host" --set "k8sServicePort=$port" >"$w/cilium-preflight.yaml" 2>"$w/err" \
+    || { printf 'cilium-preflight\tthe pre-flight manifest of %s did not render: %s\n' "$to" "$(tail -c 200 "$w/err" | tr '\n\t' '  ')"; return 0; }
+  [ -s "$w/cilium-preflight.yaml" ] || { printf 'cilium-preflight\tthe pre-flight manifest of %s rendered empty\n' "$to"; return 0; }
+  have="$(_hk get -f "$w/cilium-preflight.yaml" --ignore-not-found -o name 2>"$w/err")" \
+    || { printf 'cilium-preflight\tcould not read whether the pre-flight objects exist — nothing created\n'; return 0; }
+  [ -z "$have" ] || { printf 'cilium-preflight\t%s object(s) of the pre-flight manifest already exist (%s) — nothing created, nothing deleted; a human reads them\n' "$(grep -c . <<<"$have")" "$(tr '\n' ' ' <<<"$have" | sed 's/ $//')"; return 0; }
+  if _hk create -f "$w/cilium-preflight.yaml" >"$w/cilium-preflight-create.log" 2>&1; then
+    t0="$(_hnow)"
+    while :; do
+      miss="pre-flight objects unreadable"
+      _hk get -f "$w/cilium-preflight.yaml" -o json >"$w/cilium-preflight-live.json" 2>/dev/null && miss="$(cilium_preflight_whole "$w/cilium-preflight-live.json" "$agents")"
+      [ -z "$miss" ] && break
+      [ $(( $(_hnow) - t0 )) -lt "$HELM_CILIUM_PREFLIGHT_TIMEOUT" ] || break
+      _hsleep 15
+    done
+    [ -z "$miss" ] || miss="not whole within ${HELM_CILIUM_PREFLIGHT_TIMEOUT}s — $miss"
+  else
+    miss="create failed: $(tail -c 200 "$w/cilium-preflight-create.log" | tr '\n\t' '  ')"
+  fi
+  # on every path after the create: what this run created goes away again (nothing existed before it)
+  _hk delete -f "$w/cilium-preflight.yaml" --ignore-not-found --wait=false >"$w/cilium-preflight-delete.log" 2>&1 \
+    || miss="${miss:+$miss; }the pre-flight objects could not be deleted — a human removes them (kubectl delete -f, the manifest is in the record)"
+  [ -z "$miss" ] || printf 'cilium-preflight\t%s %s\n' "$to" "$miss"
+  return 0
 }
 # lh_fresh_backup <ns> <workdir> → "" when every daily-class volume has a NEW completed Backup and every
 # CNPG cluster a new base backup; else one "lh-backup<TAB>…" line per failure. The drill recipe of
@@ -320,16 +434,18 @@ lh_fresh_backup() {
 }
 
 # ── 2 begin ──────────────────────────────────────────────────────────────────────────────────────
-# helm_begin <dir> <tf-name> <release> <ns> <sha> <from> <to> <cap-min> [<mode> <moves>] → the window,
+# helm_begin <dir> <tf-name> <release> <ns> <sha> <from> <to> <cap-min> [<mode> <moves> <require_ok csv>] → the window,
 # the lease, the baseline, `before` and the timeline. rc≠0 = not begun (the caller does NOT apply; what
 # was opened is closed again here). Writes $dir/{window-id,lease-name,watch.pid,meta.tsv}.
 # mode `apply` (default): the chart bracket in the mgmt-apply tick — lease expected-end = max-end = start
 #   + cap_min. mode `engines`: the longhorn engine moves in their own unit (mgmt-helm-engines.sh) — the
 #   lease RENEWS ON PROGRESS (§The lease, below): expected-end = start + one move budget + the tail;
 #   max-end = start + <moves> × the move budget + the tail, fixed up front; the window likewise renews.
+# <require_ok csv> (the row's field) is kept in $dir/require-ok for the verdict at the end.
 helm_begin() {
-  local d="$1" name="$2" rel="$3" ns="$4" sha="$5" from="$6" to="$7" cap="$8" mode="${9:-apply}" moves="${10:-0}" wid lease now_ end maxend wmin by
+  local d="$1" name="$2" rel="$3" ns="$4" sha="$5" from="$6" to="$7" cap="$8" mode="${9:-apply}" moves="${10:-0}" req="${11:-}" wid lease now_ end maxend wmin by
   mkdir -p "$d"
+  printf '%s' "$req" >"$d/require-ok"
   if [ "$mode" = engines ]; then
     end="$(_hdate "+$(helm_move_budget) seconds")"; maxend="$(_hdate "+$(( moves * HELM_ENGINE_TIMEOUT + HELM_TAIL )) seconds")"
     wmin="$(( $(helm_move_budget) / 60 + 30 ))"; by=mgmt-helm-engines
@@ -632,13 +748,15 @@ helm_lh_engines_run() {
 # nodes, ArgoCD, Prometheus/Alertmanager readiness) polled until it ranks no worse than its baseline
 # from helm_begin. The box verdict REPLACED the maintenance-window compare (the declared FU-302 swap,
 # 2026-10-10): no Prometheus alert names any more — drill 1 stopped a clean roll on GitHub's API quota.
+# A row's `require_ok` ($d/require-ok, from helm_begin) rides the same poll: those checks must read `ok`
+# at the end whatever the baseline's rank was (mgmt_verdict_poll).
 helm_cluster_verdict() {
   local d="$1" rel="$2" rc=0 vbase line
   : >"$d/verdict.txt"
   _hev verdict "$d/before.json" "$d/after.json" "$rel" >"$d/verdict.json" 2>>"$d/verdict.txt" || rc=2
   jq -r '.findings[]?' "$d/verdict.json" 2>/dev/null | sed 's/^/evidence: /' >>"$d/verdict.txt"
   vbase="$(cat "$d/box-verdict-before.rc" 2>/dev/null)"; vbase="${vbase:-1}"
-  if ! line="$(mgmt_verdict_poll "$vbase" "$d/box-verdict-after.json")"; then
+  if ! line="$(mgmt_verdict_poll "$vbase" "$d/box-verdict-after.json" "$(cat "$d/require-ok" 2>/dev/null)")"; then
     rc=2; echo "box: ${line:-box verdict poll failed without a finding}" >>"$d/verdict.txt"
   fi
   [ "$rc" = 0 ] && [ ! -s "$d/verdict.txt" ] && return 0

@@ -325,7 +325,7 @@ overrides:
   argo-events:
     proposer: {status: gap, text: "HELD — `allowedVersions <2.4.29` (renovate-global.json, #4687): Renovate proposes no argo-events chart while argoproj/argo-events#4313 is open (the TLS-status race, fix PR argoproj/argo-events#4314, and the consumer stores that fail to load after the v1.9.12 store-key change); remove this override with the rule, when a chart ships the fix or the upgrade is taken as an attended window"}
   Cilium:
-    deploy_edge: {status: human, text: "NOT box-applied — a merge is not the deploy edge for Cilium: the seat runs the bump in a declared window through `helm-evidence` (docs/runbook.md §\"Class-6 bump: Cilium\", FU-319); last done 2026-10-31 (#3061 1.19.10, then #3054 1.20.4)"}
+    deploy_edge: {status: human, text: "a MINOR or MAJOR is NOT box-applied — the box refuses it (`helm-bump`) and the seat runs the bump in a declared window through `helm-evidence` (docs/runbook.md §\"Class-6 bump: Cilium\", FU-319); last done 2026-10-31 (#3061 1.19.10, then #3054 1.20.4). A PATCH upgrade is the box's `apply_helm` row (`bump: patch`, operator 2026-12-27 — docs/management-box.md §The Cilium row), in `mode: shadow` until its first clean read: until the flip a merged patch is read and refused, and run attended like a minor"}
   cchv-server:
     proposer: {status: gap, text: "a hand pin — the viewer image is built from the upstream cchv tag by hand (agents/coordinator/transcripts-viewer.yaml header); no deploy-pin job, no Renovate manager for a first-party tag"}
   NixOS/nix:

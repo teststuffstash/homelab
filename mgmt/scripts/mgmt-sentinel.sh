@@ -468,7 +468,11 @@ while IFS=$'\t' read -r pr sha bref; do
             rnames="$(cut -f2 <<<"$ract" | tr '\n' ' ' | sed 's/ $//; s/ /, /g')"
           fi
         fi
-        if [ -z "$outside" ]; then echo "apply: all addresses inside the apply allowlist — the box applies after merge."
+        # a helm release inside the allowlist that the helm gate or its row's mode still keeps from the box
+        # (a `bump: patch` row meeting a minor, a row in shadow) — said here, never "the box applies"
+        hnote=""; [ -n "$outside" ] || hnote="$(printf '%s\n' "$changes" | mgmt_helm_apply_note "$POL" "$root" "$out")" || hnote="helm precondition unreadable"
+        if [ -z "$outside" ] && [ -n "$hnote" ]; then echo "apply: inside the apply allowlist, but the box will NOT apply it after merge — $hnote — human apply in a window."
+        elif [ -z "$outside" ]; then echo "apply: all addresses inside the apply allowlist — the box applies after merge."
         elif [ -n "$rnames" ]; then echo "apply: VM recreate by the box after merge, one VM per tick through runner-maintenance: $rnames — the rest inside the apply allowlist."
         else n=$(wc -l <<<"$outside"); echo "apply: $n address(es) OUTSIDE the apply allowlist — human apply: $(tr '\n' ' ' <<<"$outside" | sed 's/ $//' | sed 's/ /, /g')"; fi
       fi

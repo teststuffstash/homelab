@@ -35,6 +35,9 @@
 #               → verdict. Good = lease deleted, status success. Bad = STOP: lease + window kept,
 #               $ADIR/helm-stopped (→ MgmtHelmApplyStopped) refuses every later helm apply until a human
 #               removes it. Never a revert. The record goes to s3://helm-evidence on the backup Garage.
+#               Row fields: `bump: patch` (the gate's helm-bump: only an X.Y.Z → X.Y.Z' upgrade with the
+#               values untouched), `require_ok` (box-verdict checks that must read ok before and after),
+#               `mode: shadow` (gate + preflight reads in the journal, then refused to a human — helm-shadow)
 #   split      `roots.<root>.apply_split: on` — a plan whose ONLY gate hit is `helm-not-alone` is applied in
 #               STEPS, one per tick (mgmt_split_step): first everything except the helm releases, then each
 #               release alone. A step is a re-plan with `-exclude` (plan-<root>-step.bin) whose changed set
@@ -487,20 +490,29 @@ for root in "${apply_roots[@]}"; do
   # re-run a backup every tick); an unreadable read is a PROBE-FAIL the next tick retries.
   hdir=""; horder=""
   if [ "$helm_n" -gt 0 ]; then
-    IFS=$'\t' read -r haddr _ hrel hns hfrom hto <"$out.helm"; hname="${haddr#helm_release.}"
+    IFS=$'\t' read -r haddr _ hrel hns hfrom hto _ <"$out.helm"; hname="${haddr#helm_release.}"
     hrow="$(mgmt_helm_row "$POL" "$root" "$haddr")" && [ -n "$hrow" ] || { refuse "$sha" "$root: apply_helm row for $haddr unreadable — human apply"; exit 0; }
     hcap="$(jq -r '.cap_min // 120' <<<"$hrow")"; horder="$(jq -r '(.engine_order // []) | join(",")' <<<"$hrow")"
+    # the row's `require_ok` (box-verdict checks that must read ok before AND after) and its `mode`:
+    # shadow = the gate and every preflight READ run, then the release is refused to a human as it was
+    # before it had a row — nothing written to the cluster, no window, no lease, no apply
+    hreq="$(jq -r '(.require_ok // []) | join(",")' <<<"$hrow")"
+    hmode="$(mgmt_helm_row_mode "$hrow")" || { refuse "$sha" "$root: apply_helm row for $haddr has an unknown mode — human apply"; exit 0; }
+    hro=0; [ "$hmode" = shadow ] && hro=1
     hdir="$HELM_EVIDENCE_ROOT/$(date -u +%Y%m%dT%H%M%SZ)-box-$hrel-$hto"
     # The long half (a longhorn restore point can take an hour) runs WITHOUT the loops' shared lock, so
     # the sentinel and the lease loop keep their cadence; the saved plan is the guard — tofu refuses
     # it if the state serial moved meanwhile. The unit itself is a oneshot: no second apply tick.
     flock -u 9
-    pre="$(helm_preflight "$hname" "$hrel" "$hns" "$hdir/preflight")"; prc=$?
+    pre="$(HELM_PREFLIGHT_READONLY=$hro helm_preflight "$hname" "$hrel" "$hns" "$hdir/preflight" "$hto" "$hreq")"; prc=$?
     flock -w 600 9 || { log "PROBE-FAIL: lock busy for 10 min after the helm preflight"; exit 1; }
     if [ "$prc" = 1 ]; then log "PROBE-FAIL: helm preflight could not read: $pre — not applying, not stamping; next run retries"; exit 1; fi
     if [ "$prc" = 2 ]; then refuse "$sha" "$root: helm preflight refused $haddr: $(head -1 <<<"$pre" | cut -f1) — human" "$pre"; exit 0; fi
     log "$root: helm preflight clean for $haddr ($hfrom → $hto)"
-    helm_begin "$hdir" "$hname" "$hrel" "$hns" "$sha" "$hfrom" "$hto" "$hcap" \
+    if [ "$hmode" = shadow ]; then
+      refuse "$sha" "$root: helm-shadow — $haddr $hfrom → $hto passed the gate and the preflight reads; its apply_helm row is mode: shadow, so the box does not apply it — human apply, or flip the row"; exit 0
+    fi
+    helm_begin "$hdir" "$hname" "$hrel" "$hns" "$sha" "$hfrom" "$hto" "$hcap" apply 0 "$hreq" \
       || { log "PROBE-FAIL: helm bracket could not begin — not applying, not stamping; next run retries"; exit 1; }
   fi
   # ⚠ a saved plan does NOT carry the -state= override (found on the box, 2026-09-13: apply read

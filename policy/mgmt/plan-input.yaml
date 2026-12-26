@@ -211,8 +211,18 @@ apply_helm:                 # helm_release addresses the box may APPLY unattende
   #                 apply + settle (10 m) + the polled compare (≤15 m); a healthy roll that outlives it
   #                 reads `forward_only` and STOPS — the fix is the number here, never a smarter box
   # Order: argocd-apps (the app-of-apps root — least valuable) was drilled first, then argo-cd; longhorn
-  # (engine_order, the fresh restore point) is its own row. Cilium is class 6, attended by ruling
-  # (operator 2026-10-10) — never a row here.
+  # (engine_order, the fresh restore point) is its own row. Cilium was attended only (operator
+  # 2026-10-10) until its PATCH upgrades became the box's (operator 2026-12-27): its row carries
+  # `bump: patch`, so a Cilium minor or major is still refused to a human in a window (helm-bump).
+  #   mode          absent = on. shadow = the gate and every preflight READ run and are journalled, then the
+  #                 release is refused to a human (helm-shadow) exactly as before it had a row: no window,
+  #                 no lease, no apply, nothing created in the cluster. The OPERATOR flips it.
+  #   bump          absent = any in-place version or values change (the rows above). patch = ONLY a chart
+  #                 version X.Y.Z → X.Y.Z' with Z' > Z and the release's values untouched; a minor, a
+  #                 major, a downgrade, a pre-release or a values change is refused (helm-bump) — attended
+  #   require_ok    box-verdict checks (mgmt/scripts/mgmt-verdict.sh's names) that must read `ok` in the
+  #                 preflight (else refused: verdict-not-ok) AND at the end (else STOP), whatever the
+  #                 verdict's overall rank — the rank alone passes degraded → degraded
   #   engine_order  longhorn only: `concurrent-automatic-engine-upgrade-per-node-limit` is 0, so the box
   #                 moves every v1 volume to the new engine itself, ONE AT A TIME, in this disk-class
   #                 order (a volume's diskSelector tag; `none` = no selector; an unnamed class goes
@@ -229,6 +239,16 @@ apply_helm:                 # helm_release addresses the box may APPLY unattende
     - address: helm_release.longhorn
       cap_min: 240
       engine_order: [scratch, none, bulk, slow-bulk, std]
+    # Cilium, PATCH upgrades only. cilium-backend = every agent holds the 10.96.0.1:443 apiserver backend
+    # (FU-258's gate, maintenance-window probe 3); bgp = every agent's sessions established. The
+    # preflight also wants the agent DaemonSet at rest and runs upstream's pre-flight check for the new
+    # version (mgmt-helm.sh). 60: apply (helm waits the roll, ≤5 m) + settle (10 m) + the polled verdict (≤15 m).
+    # SHADOW until the first shadow read of a real patch bump is clean; the first `on` run is attended.
+    - address: helm_release.cilium
+      cap_min: 60
+      mode: shadow
+      bump: patch
+      require_ok: [cilium-backend, bgp]
 apply_ansible:              # ansible play GROUPS the box may apply unattended (ADR-152 program step 2, operator 2026-10-26)
   # mgmt/scripts/mgmt-ansible.sh (docs/management-box.md §"Ansible applies — Matchbox first"). A master
   # span whose files (every commit's, `git log --name-only`) match a row's `paths` runs the row's bracket
