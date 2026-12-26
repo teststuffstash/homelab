@@ -52,3 +52,39 @@ spec:
                     command: [sh, -c, "wget -qO- http://analysis-stub.oracle-kargo.svc.cluster.local:5678/ | grep -q '\"ok\":true'"]
                     resources: { requests: { cpu: 5m, memory: 8Mi }, limits: { memory: 32Mi } }
                     securityContext: { allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 65534, capabilities: { drop: [ALL] }, seccompProfile: { type: RuntimeDefault } }
+---
+# Real query API for the DEP-VERIFY threshold checks. No scrape targets or live data.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: analysis-prometheus, namespace: oracle-kargo }
+data:
+  prometheus.yml: "{}"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: analysis-prometheus, namespace: oracle-kargo }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: analysis-prometheus } }
+  template:
+    metadata: { labels: { app: analysis-prometheus } }
+    spec:
+      containers:
+        - name: prometheus
+          image: quay.io/prometheus/prometheus:v3.17.0-distroless
+          args: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/tmp/data"]
+          volumeMounts: [{ name: config, mountPath: /etc/prometheus }]
+          readinessProbe:
+            httpGet: { path: /-/ready, port: 9090 }
+          resources: { requests: { cpu: 10m, memory: 64Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 65534, capabilities: { drop: [ALL] }, seccompProfile: { type: RuntimeDefault } }
+      volumes:
+        - name: config
+          configMap: { name: analysis-prometheus }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: analysis-prometheus, namespace: oracle-kargo }
+spec:
+  selector: { app: analysis-prometheus }
+  ports: [{ port: 9090 }]
