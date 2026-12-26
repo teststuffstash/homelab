@@ -1,0 +1,9 @@
+# id | world | patch | env | expect | params
+graduated-false | | | PROJECT=alpha-iac _verdict=APPROVED | stack | repo=alpha-iac stack=alpha
+graduated-false-changes | | | PROJECT=alpha-iac _verdict=CHANGES_REQUESTED | stack-changes | repo=alpha-iac stack=alpha
+no-key | | | PROJECT=beta-app _verdict=APPROVED | stack | repo=beta-app stack=beta
+no-key-changes | | | PROJECT=beta-app _verdict=CHANGES_REQUESTED | stack-changes | repo=beta-app stack=beta
+graduated-true | | | PROJECT=gamma-app _verdict=APPROVED | stack | repo=gamma-app stack=gamma
+graduated-true-changes | | | PROJECT=gamma-app _verdict=CHANGES_REQUESTED | stack-changes | repo=gamma-app stack=gamma
+unlisted | | | PROJECT=other _verdict=APPROVED | unlisted |
+unlisted-changes | | | PROJECT=other _verdict=CHANGES_REQUESTED | unlisted-changes |

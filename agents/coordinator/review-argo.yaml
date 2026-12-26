@@ -245,7 +245,7 @@ spec:
       eventSourceName: agent-loop
       eventName: review
     # FU-100 per-stack review edge routing: the SAME review event, matched only when the exporter
-    # carried a non-empty loop_ns (a GRADUATED repo — github-exporter.py graduated_loop_ns, from
+    # carried a non-empty loop_ns (a repo of any stack — github-exporter.py stack_loop_ns, from
     # agents/stacks.json). Mirrors coordinate-perstack (coordinate-argo.yaml): the ".+" regex
     # data-filter fails on a missing/empty loop_ns, so plain {repo,number} POSTs take the global
     # trigger ALONE. A graduated POST satisfies BOTH deps: the global review workflow defers it

@@ -1,0 +1,5 @@
+{"stacks": [
+  {"name": "off", "graduated": false, "repos": ["off-repo"]},
+  {"name": "bare", "repos": ["bare-repo"]},
+  {"name": "on", "graduated": true, "repos": ["on-repo"]}
+]}

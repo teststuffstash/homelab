@@ -145,6 +145,8 @@ reviewer-touches-escapes-computed	reviewer-touches
 reviewer-touches-escapes-none	reviewer-touches
 reviewer-touches-unavailable	reviewer-touches
 reviewer-touches-undeclared	reviewer-touches
+ring-stack/coordinator	ring-stack
+ring-stack/reviewer	ring-stack
 route-request-labels	route-request
 route-request-workbranch-tight	route-request
 run-phase-metric	run-phase-metric

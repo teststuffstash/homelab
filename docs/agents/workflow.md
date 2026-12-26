@@ -232,7 +232,9 @@ old warning carried stands: a table row naming a mechanism that cannot reach the
 than an empty row, because it stops anyone looking.
 
 **Emitter inventory (2026-08-18, checked against `master`).** Everything that rings `/coordinate`
-from this repo's own code now carries `{stack, loop_ns}` for a graduated repo:
+from this repo's own code now carries `{stack, loop_ns}` for a repository of any stack (one emitter,
+`agents/agent-session.sh`, still tests the `graduated` key, until
+[#5536](https://github.com/teststuffstash/homelab/issues/5536)):
 [`agents/agent-session.sh`](../../agents/agent-session.sh),
 [`agents/reviewer-session.sh`](../../agents/reviewer-session.sh),
 [`scripts/coordinate-ring.sh`](../../scripts/coordinate-ring.sh) (`devbox run ring <stack>`),

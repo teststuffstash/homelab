@@ -226,15 +226,17 @@ fi
 # latch-guarded in-pod exactly like the launcher-side block. ITEM MODE ONLY, unchanged: a janitor
 # is report-only and must not chain; `unit: "-"` = "something moved, re-scan" (the scan owns
 # scheduling, ADR-094).
+# >>>REPLAY:coordinator-ring-door-launch>>>
 DOOR_JSON=""
 if [ -n "$DETACH" ] && [ -n "$ITEM" ]; then
-  _dgrad="$(jq -r --arg s "$STACK" '.stacks[]|select(.name==$s)|select((.graduated // false)==true)|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
-  if [ -n "$_dgrad" ] && [ "$_dgrad" != "null" ]; then
-    DOOR_JSON="{\"stack\":\"${_dgrad}\",\"loop_ns\":\"${_dgrad}-agents\",\"unit\":\"-\"}"
+  _dstack="$(jq -r --arg s "$STACK" '.stacks[]|select(.name==$s)|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
+  if [ -n "$_dstack" ] && [ "$_dstack" != "null" ]; then
+    DOOR_JSON="{\"stack\":\"${_dstack}\",\"loop_ns\":\"${_dstack}-agents\",\"unit\":\"-\"}"
   else
     DOOR_JSON="{\"repo\":\"${MAIN_REPO}\",\"unit\":\"-\"}"
   fi
 fi
+# <<<REPLAY:coordinator-ring-door-launch<<<
 
 NS="${LOOP_NS_ARG:-agent-coordinator}"
 POD_SA="agent-coordinator"
@@ -922,12 +924,14 @@ if [ -n "$RUN_CMD" ]; then
   # anomaly-breaker's job, not this doorbell's. Fail-open: a doorbell that cannot be rung must never
   # fail the pass that already succeeded.
   if [ -n "${ITEM:-}" ]; then
-    _cgrad="$(jq -r --arg s "$STACK" '.stacks[]|select(.name==$s)|select((.graduated // false)==true)|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
-    if [ -n "$_cgrad" ] && [ "$_cgrad" != "null" ]; then
-      _cdoor="{\"stack\":\"${_cgrad}\",\"loop_ns\":\"${_cgrad}-agents\",\"unit\":\"-\"}"
+    # >>>REPLAY:coordinator-ring-door-exit>>>
+    _cstack="$(jq -r --arg s "$STACK" '.stacks[]|select(.name==$s)|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
+    if [ -n "$_cstack" ] && [ "$_cstack" != "null" ]; then
+      _cdoor="{\"stack\":\"${_cstack}\",\"loop_ns\":\"${_cstack}-agents\",\"unit\":\"-\"}"
     else
       _cdoor="{\"repo\":\"${MAIN_REPO}\",\"unit\":\"-\"}"
     fi
+    # <<<REPLAY:coordinator-ring-door-exit<<<
     # ⚠ DO NOT ring while the subscription is latched — the doorbell feeds the constraint it is
     # waiting on (2026-08-06, circles#31). Observed spin, three cycles in eight minutes:
     #   scan → item session → FU-088 defers the dispatch → session ends → RINGS → scan → …

@@ -234,12 +234,12 @@ spec:
 
             # ── the pending set, LIVE (repo list = the AgentStack claims' repos + homelab) ────
             # The claims also feed a repo→stack→loop-ns map: after queueing, the debouncer rings
-            # /coordinate so dispatch is edge-driven, not cron-bound — and a GRADUATED stack needs
-            # the {stack, loop_ns} payload (FU-144: a bare {repo} POST fires only the global
-            # trigger, whose scan SKIPS graduated stacks; this lane must not re-trip that).
+            # /coordinate so dispatch is edge-driven, not cron-bound — and a repo of any claimed
+            # stack gets the {stack, loop_ns} payload (FU-144: a bare {repo} POST fires only the
+            # global trigger, whose scan SKIPS graduated stacks; this lane must not re-trip that).
             CLAIMS="$(kubectl get agentstacks.platform.teststuff.net -o json 2>/dev/null)" \
-              || CLAIMS="$(jq '{items: [.stacks[] | {metadata: {name: .name}, spec: {loop: {graduated: (.graduated // false)}, repos: [.repos[] | {name: .}]}}]}' /work/homelab/agents/stacks.json)"
-            printf '%s' "$CLAIMS" | jq -r '.items[] | .metadata.name as $s | ((.spec.loop.graduated // false) | if . then $s + "-agents" else "" end) as $ns | .spec.repos[].name | [., $s, $ns] | @tsv' > /tmp/stackmap.tsv
+              || CLAIMS="$(jq '{items: [.stacks[] | {metadata: {name: .name}, spec: {repos: [.repos[] | {name: .}]}}]}' /work/homelab/agents/stacks.json)"
+            printf '%s' "$CLAIMS" | jq -r '.items[] | .metadata.name as $s | .spec.repos[].name | [., $s, $s + "-agents"] | @tsv' > /tmp/stackmap.tsv
             { cut -f1 /tmp/stackmap.tsv; echo homelab; } | sort -u | grep -v '^$' > /tmp/repos.txt
             # ── the ONE parser (ADR-122 (3), homelab#1430/#1431) ─────────────────────────────
             # Every body-grammar read below goes through agents/issue_body.py: the machine block
