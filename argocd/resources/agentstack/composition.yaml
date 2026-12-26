@@ -898,7 +898,7 @@ spec:
                 # Serialize the */10 cron tick against the doorbell edge's inline Workflow (both
                 # take this namespaced mutex) so a graduated stack can't double-scan itself. A
                 # no-op for a non-graduated stack (the cron is the sole contender). Per-stack
-                # capacity stays subscription-latch only (FU-080 (5): ConfigMap semaphores can't cross ns).
+                # capacity is the agent-gateway's admission only (FU-080 (5): ConfigMap semaphores can't cross ns).
                 synchronization:
                   mutexes:
                     - name: coordinator-scan
