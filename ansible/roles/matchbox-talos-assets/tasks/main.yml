@@ -38,8 +38,19 @@
       {{ (talos_assets_stat.results | rejectattr('stat.exists') | list | length) > 0
          or (talos_assets_marker.stdout | default('') | trim) != talos_schematic_id }}
 
+# In --check the version dir above is not created, so a get_url into it fails ("Destination …
+# does not exist") and the box's applier refused every Talos version bump (2026-12-26, v1.14.8).
+# Check mode therefore skips the three writes and reports the pending fetch as ONE changed task:
+# on a schematic-only change the dir already exists, and without this the recap would read
+# changed=0 — a false "nothing to do".
+- name: Report the pending fetch (--check only)
+  when: talos_assets_fetch and ansible_check_mode
+  ansible.builtin.debug:
+    msg: "would fetch the Talos {{ talos_version }} kernel + initramfs for schematic {{ talos_schematic_id }}"
+  changed_when: true
+
 - name: Download Talos kernel
-  when: talos_assets_fetch
+  when: talos_assets_fetch and not ansible_check_mode
   ansible.builtin.get_url:
     url: "{{ talos_factory_base }}/{{ talos_schematic_id }}/{{ talos_version }}/kernel-{{ talos_arch }}"
     dest: "{{ matchbox_assets }}/talos/{{ talos_version }}/vmlinuz-{{ talos_arch }}"
@@ -49,7 +60,7 @@
     mode: "0644"
 
 - name: Download Talos initramfs
-  when: talos_assets_fetch
+  when: talos_assets_fetch and not ansible_check_mode
   ansible.builtin.get_url:
     url: "{{ talos_factory_base }}/{{ talos_schematic_id }}/{{ talos_version }}/initramfs-{{ talos_arch }}.xz"
     dest: "{{ matchbox_assets }}/talos/{{ talos_version }}/initramfs-{{ talos_arch }}.xz"
@@ -59,6 +70,7 @@
     mode: "0644"
 
 - name: Record the schematic the assets were fetched for
+  when: not (talos_assets_fetch and ansible_check_mode)
   ansible.builtin.copy:
     dest: "{{ matchbox_assets }}/talos/{{ talos_version }}/.schematic"
     content: "{{ talos_schematic_id }}\n"
