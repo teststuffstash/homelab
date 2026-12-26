@@ -31,6 +31,7 @@ from .rules import ISLAND, SPECS, rule
 
 TABLES = tables(SPECS / "scan-decision.md")
 ARGS, ROWS = params(TABLES, "What does one run of a stack start?")
+CO_ARGS, CO_ROWS = params(TABLES, "Which passes of a stack's run are told that the repository runs no workers?")
 STAND = '''"""A stand-in process of the stack's run (tests/test_scan_stack.py): NOT a component."""
 import json
 import os
@@ -78,8 +79,8 @@ def copy() -> Path:
     return root
 
 
-def claim_doc(state: str) -> str:
-    repos = [{"name": "homelab"}, {"name": "agent-runtime"}]
+def claim_doc(state: str, workers: tuple[str, ...] = REPOS) -> str:
+    repos = [{"name": n, "fixer": {"docker": False}} if n in workers else {"name": n} for n in REPOS]
     return json.dumps({"items": [{"metadata": {"name": "oracle"}, "spec": {"repos": [{"name": "x"}], "coordinator": {"enabled": True}}},
                                  {"metadata": {"name": "platform"}, "spec": {"repos": repos, "mainRepo": "homelab", "coordinator": {"enabled": state == "enabled"}}}]})
 
@@ -197,6 +198,40 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
                 assert c["args"][:4] == [f"teststuffstash/{name}", "--default-branch", "master", "--facts"]
             if c["key"].startswith("dead:"):
                 assert c["args"] == [c["key"].split(":")[1]]
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(CO_ARGS, CO_ROWS)
+def test_which_passes_are_told_context_only(world, claim, fixer_block, expected_context_only_passes, tmp_path):
+    with allure.step(f"Given {world}: claim {claim}, a fixer block on {fixer_block}"):
+        assert world == "none" and claim in ("enabled", "unreadable; mirror enabled")
+        workers = () if fixer_block == "none" else tuple(fixer_block.split(", "))
+        root = copy()
+        spec, log, bindir = tmp_path / "spec.json", tmp_path / "log", tmp_path / "bin"
+        spec.write_text(json.dumps(printing()), "utf-8")
+        bindir.mkdir()
+        kube, gh = bindir / "kubectl", bindir / "gh"
+        kube.write_text("#!/bin/sh\n" + (f"cat <<'EOF'\n{claim_doc('enabled', workers)}\nEOF\n" if claim == "enabled" else "exit 1\n"), "utf-8")
+        gh.write_text("#!/bin/sh\necho master\n", "utf-8")
+        for f in (kube, gh):
+            f.chmod(0o755)
+        mirror = tmp_path / "stacks.json"
+        mirror.write_text(json.dumps({"stacks": [{"name": "platform", "repos": list(REPOS), "mainRepo": "homelab", "coordinatorEnabled": True}]}), "utf-8")
+        env = {**os.environ, "PYTHONPATH": str(root / "islands" / "scan" / "src"), "PATH": f"{bindir}:{os.environ['PATH']}", "KUBECTL": str(kube),
+               "SCAN_STACK": "platform", "LOOP_NS": "platform-agents", "SCAN_UNIT": "-", "HOSTNAME": "coordinate-perstack-x1",
+               "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log), "SCAN_ISLAND_STACKS_FILE": str(mirror), "AGENT_PUSHGATEWAY_URL": GATEWAY}
+        env.pop("KUBE", None)
+        env.pop("SCAN_ISLAND_SIGNALS", None)
+    with allure.step("When the stack's run runs"):
+        run = subprocess.run([sys.executable, "-m", "scan_island.scan.stack", "--spawn"], env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, cwd=tmp_path, check=False)
+    with allure.step(f"Then the passes told so are: {expected_context_only_passes}"):
+        assert run.returncode == 0, run.stderr
+        passes = {c["key"].split(":")[1]: c["args"][5:] for c in map(json.loads, log.read_text("utf-8").splitlines()) if c["key"].startswith("pass:")}
+        assert list(passes) == list(REPOS)
+        told = [n for n, rest in passes.items() if rest == ["--context-only"]]
+        assert told == ([] if expected_context_only_passes == "none" else expected_context_only_passes.split(", "))
+        assert all(rest in ([], ["--context-only"]) for rest in passes.values())
 
 
 def test_the_stack_is_named_by_the_environment(tmp_path):
