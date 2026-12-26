@@ -24,7 +24,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Jan 3, 4 PM PT, plus a limit reset to use by Dec 25, 9:59 AM GMT+2. Usage limits and terms apply." / "Your usage goes
   twice as far until Jan 3. What you've used so far stays on the bar, and it fills half as fast from here." EFFECT on the
   gateway's numbers: the anthropic rail's utilization meter fills at ~half rate per token until 2027-01-03 ~00:00Z (+ a
-  one-off reset by 12-25 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the 0.95 latch (0.99 from 12-23 09:02Z to 16:43Z), and any
+  one-off reset by 12-25 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the latch (0.99 since 12-25 #5498, standing; the operator wants no revert), and any
   tokens→% fit read in this window are NOT baseline. The reset was USED 12-23 ~16:15Z (0.98 → 0;
   #5005 merged). The #2977 ~12-28 read (Fable multiplier refit from scope readings
   vs `claude_code_token_usage_tokens_total`) and the "week of baseline numbers" for the effort/levelling sittings must
@@ -93,42 +93,35 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
   on the drill VM (report-only) when offered.
-- **⚑ PICKUP (2026-12-23 22:10Z — FOUR island drives, scan + gateway + launch + retro; for a fresh `/island-drive scan`, same night).**
-  Logs `.claude/skills/island-drive/logs/{scan,gateway,launch,retro}-2026-12-23.jsonl`. The gateway's pipeline read needs
-  `--title-re '^(post-launch: )?(Goal: )?gateway' --prefix gateway/ --ns homelab`. Re-ruling waits: scan yes, gateway after a clash check,
-  launch + retro (not live) yes; search the record before asking the operator (SKILL.md).
-  - **Operator, 12-23 evening:** launch goes to the front; the old launcher takes only changes that cannot wait, and each updates the launch
-    page; "put them in and monitor what happens" (no approval asked for either half). = ADR-178.
-  - **ADR-178, FINISH IT:** (1) PR #5152 (script, pre-push leg, intake rule, ADR) is armed; an independent review was running at the handover:
-    read or repeat it over #5152 AND the second half BEFORE step 2, and fix what it finds. (2) After #5152 merges, push the second half direct to
-    master: the one commit on branch `direct/old-launcher-ci` (`ci.yaml` step, `.agents/review.md` rule); cherry-pick it alone, delete the branch.
-    (3) Watch: the first PRs that touch a member file, and any false red. #5105 and #5147 carry their lines already.
-  - **Launch, four Goals on their own bases:** #5113 pod (#5114 riding → #5115 #5116), #5117 card (#5119 #5120 riding → #5121), #5118 pre-flight
-    (#5096 merged, #5123 riding → #5122; its `dispatch.md` re-read is done, clean), #5124 outcome + budget (#5125 → #5126 #5127 #5128; #5129).
-    Add to #5021's list the seven parts of the old manifest no page covers (scratch report, in the 22:10Z launch log record).
-  - **Launch admission shadow** (LIVE 12-23T18:53Z): no miss so far. Flip PR (`LAUNCH_ISLAND_FALLBACK_DEFAULT=0`) no earlier than
-    12-24T18:53Z, with ≥40 runs, ≥10 workers', no `launch_island_shadow_last_miss_*`; `admission.md`'s same-key rule (#3713) is stale since #5099.
-  - **One worker per pass:** every launch of a scan pass gets the same `--wip` (live + 1), so most are refused and requeued. Fix #5142 (Goal
-    #5141) queued; read its PR yourself: the repair pass's holds had no second review. Merge convoy: #5101 (PR #5143, CHANGES_REQUESTED) and
-    #5100 (PR #5148). #5088 waits on #5101; #3448's next leg waits for Goal #5133 on master, not for #5088's close.
-  - **Scan flip watch until 12-24T07:33Z**: `scan_island_member_erred{member="scan"}` 0 all evening. **Revert**: `SCAN_ISLAND_FALLBACK` to `"1"` in
-    `agents/coordinator/coordinate-argo.yaml` and the platform branch of the AgentStack Composition. Closes clean → a log record, then a sitting
-    re-reads #3891 and #4920 (no `arbitrate` dispatch since the flip).
-  - **Retro: hold Goal #5134's assembly off master until 12-24T08:00Z** (disarm its PR when it opens): #5080 edits `pipeline.py`, which the first
-    island `reconcile` at 07:30Z runs. Children left: PRs #5145 (CHANGES_REQUESTED), #5149. Judge that run by
-    `retro_island_member_last_run_timestamp_seconds{member="reconcile",impl="new"}` AFTER 07:30Z, `erred` 0, `findings.json` `checked_at` of that run,
-    ≥ 67 findings. **Revert**: `RETRO_ISLAND_FALLBACK_DEFAULT=1` in `islands/retro/bin/member.sh`.
-  - **Gateway:** #5105 (circles + sleep onto the gateway) needs the bots again, then THE OPERATOR's approval: the seat merged master into it at 21:42Z,
-    and its paths are in no codeowner-read family. After it merges: the first `gateway_sessions_total{stack=~"circles|sleep"}` above 0. #5147 (#5040, git
-    broker callers; `agents/agent-session.sh` among others) is a codeowner read. #5146 = assembly of Goal #5046, CHANGES_REQUESTED. #5110 (#5054): body
-    edited 21:42Z for a re-review. Then #5050; #4822 after #5105.
-  - **For the operator:** Talos 1.14 is out of upstream support since 12-23 (FU-319: Kubernetes first, or Talos first?); no per-ride money cap on the
-    paid rail (#5129, written as the drive's ⚖). `agent-transcripts` is at 81 % of 20Gi, ~10 days left (FU-228).
-  - Seat's: #5051 (the rows lens is skipped or unmasked on some bodies). `/work/repo` in the container is a leftover test clone.
+- **⚑ PICKUP (2026-12-26 ~08:45Z — island drive STOPPED on the operator's word at 96 % weekly usage; reset 22:00Z).** The loop runs on alone,
+  nothing of the drive's is in flight. Logs `.claude/skills/island-drive/logs/*-2026-12-25.jsonl`. The gateway board read needs
+  `--title-re '^(post-launch: )?(Goal: )?gateway' --prefix gateway/ --ns homelab`. Launch comes first; retro gets no new work (operator 12-25).
+  - **Scan: all five stacks are on the new scan** (#5502 #5517 #5518 #5519), clean 05:00Z → 08:26Z. Watch to 12-27 05:00Z:
+    `scan_island_member_erred{member="scan",impl="new"}` 0. **Revert** = the stack's name out of `SCAN_ISLAND_STACKS`, `islands/scan/bin/member.sh`.
+  - **The old scan goes completely (operator 12-26, #3448):** #5534 (router without the `graduated` test) was riding at 08:26Z. Then the drive's
+    switch: point the Sensor's [switchboard](../glossary.md) at the island's, not started for rings that carry `loop_ns`; then drop `graduated` from the claims,
+    Composition, `stacks.json`, readers. One scan Goal with the missing daily janitor run; add to it: `major-handoff.sh` called with no
+    repository pushes a group `global` that no later run clears (log, 12-26 08:3xZ).
+  - **Launcher: the island's launches every worker ride since 12-25 22:34Z** (#5495); watch to 2027-01-01. Seen whole: #5513, a repair round (#5522).
+    Unseen: a real docker task, a task of another stack, a failed task. **Revert** = `LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`, `islands/launch/bin/launcher.sh`.
+  - **After 22:00Z, ONE launch Goal sitting:** lift the holds on #4024 and #3861 (comments of 12-25); first child = an ALERT on worker rides (none
+    covers the new launcher). Then their other cases; #5486 (unblocked); the two faults on #5021 (same-second pod name holds a slot 4 h; the refusal
+    prints the wrong line); and four launcher faults: a red check on page 2 of check runs is missed, two failed jobs share one 200-line cut, a
+    skipped run listed first defers every pass, a failed page 2 of PR comments keeps page 1's ruling.
+  - **Old proxy:** the last removal PR needs 7 quiet days (health checks and `POST /report` aside), no caller by grep; TELL the operator before
+    opening it; keep the data volume; drop `router-self-test` + `proxy-self-test` from `ci.yaml` and `devbox.json`.
+  - **Retro switch-overs (#5020), one at a time:** `publish`: watch Monday 12-28 05:00Z (`retro_island_member_erred{member="publish",impl="new"}` 0), then
+    `collect`, `prepare`; 12-30 05:00Z `feedback-triage`. #3145 waits for the codex canary, 12-29 09:17Z.
+  - **#5439 (cloudnative-pg 0.30.0) stays a draft**: land it attended only (`devbox run pg-backup-now`, check restore points, arm, watch five clusters).
+  - **Operator's:** `tara-reference` has no Forgejo mirror repo (`tofu/forgejo`, alert since 12-26 00:18Z); each island's CI suite as its own parallel
+    job (recommended); #3166; the weekly report pod's two Secrets (recommended); #5400 + #5407 as one intake rule; #4827 re-queue (#5403 waits);
+    #5437 (codeowner paths); FU-228 30-day cleanup (`agent-transcripts` at 81 % on 12-23); FU-328 nx-02 pool 78 % holds the runner image on wk-04;
+    FU-319 Kubernetes or Talos first; `openrouter-operator#110`, `oracle-fleet#1098` (arbitrate).
+  - Test flake seen once: `test_comparison[arbitrate/goal-child]`, master run 51895795491; a second sighting makes the fix.
 - **Worker egress alert (12-23):** three causes, three merged fixes: plugin auto-update (#5017), the image mirrors' :443 (#5019, #3712 closed
   with proof), the chart-host probe (#5037). NEXT: five homelab rides started after 13:07Z with no drops to `api.anthropic.com` or the chart
   hosts → close #4167 (`hubble_drop_total{source="homelab"}`; #5047's ride is older and still drops).
-- **Seat handoffs waiting** in `/workspace/.handoff/seat/`: four files of 12-22/12-23 (`/handoff`).
+- **Seat handoffs waiting** in `/workspace/.handoff/seat/`: seven files of 12-22/12-23 (`/handoff`); `20261223-0905-anthropic-limit-99.md` is superseded by #5498.
 - **CI runners share one volume (12-23, no home yet; second sighting makes the fix):** 07:47Z the share-manager of the RWX
   `arc-uv-cache` stopped answering, Longhorn's `auto-delete-pod-when-volume-detached-unexpectedly` deleted all six runner
   pods and three CI jobs died (master's too); reruns cured it. Earlier: `EIO` on the same volume

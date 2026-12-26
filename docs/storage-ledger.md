@@ -385,7 +385,7 @@ PVC); operator call, since the 09-05 pin was operator-approved. Requirement-regi
 
 ## The scratch class rides `bulk`, and that is now the wrong shape (2026-09-24)
 
-**Tracked by:** FU-234 (same concern, other hardware) — status lives there.
+**Settled 2026-12-25** (FU-234): scratch has its own tag, §Amendment, 2026-12-25.
 
 `longhorn-scratch` is replica-1 with **`diskSelector: bulk`** and `dataLocality: best-effort`
 ([ADR-089](adr.md) addendum, FU-081). That was right when `bulk` was the only tier with room. Two
@@ -471,7 +471,7 @@ is the operator's call (FU-280). ⚠ After any `bulk` eviction, re-read
 
 ### The selector-less audit, run 2026-09-24 — done, and it is NOT a gate
 
-**Tracked by:** FU-234 (which named it a blocker). All eight Longhorn StorageClasses read live.
+FU-234 named it a blocker. All eight Longhorn StorageClasses read live.
 Six are fenced — `longhorn` / `longhorn-single` / `longhorn-local-std` → `std`, `longhorn-bulk` /
 `longhorn-scratch` → `bulk`, `longhorn-fast` → `fast`. **Two are not:**
 
@@ -674,7 +674,7 @@ volumes carry `diskSelector: [garage]`; the class-level selector is still open (
 
 ### ⚠ Amendment, 2026-12-25 (operator) — scratch gets its own tag, `fast` is retired
 
-**Tracked by:** FU-234.
+**Applied 2026-12-25 19:56Z** (FU-234, closed).
 
 Three months on, the 2026-09-24 resolution had not worked: `longhorn-fast` never had a claim, the
 launcher still asked for `longhorn-scratch` (selector `bulk`), and nx-01 has no `bulk` disk. Read

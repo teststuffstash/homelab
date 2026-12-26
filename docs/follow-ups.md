@@ -7,7 +7,7 @@ tracker.
 **Conventions (the contract):**
 
 - Every item has a stable id **`FU-NNN`** (3 digits, sequential, **never reused**).
-  Next free id: **FU-335**. The counter line carries the number and nothing else: why an id was
+  Next free id: **FU-336**. The counter line carries the number and nothing else: why an id was
   minted is the item's own text and `git log`. Ids never issued or retracted the day they were
   filed: **FU-122 burned**, **FU-141 burned**, **FU-175 burned**, **FU-226 burned**.
 - **An archive entry may stamp the date after the id or at the end of the entry** — both
@@ -534,7 +534,7 @@ the block needs pruning, not more headings.
       **Review-and-repair LIVE 11-15** (#3378/#3381, spike §Run 4), `gap` + `escape` sources, scan/launch/retro intake islands (`docs/intake/`);
       **learning loop 11-19** (ADR-164); **own island 11-20** (#3570, Goal #3574 → #3598, [`CONTRACT.md`](../islands/intake/CONTRACT.md));
       **own App 11-22** (`homelab-intake`, #3676/#3677/#3682). Ordered not-started list: [`spikes/island-ladder/README.md`](spikes/island-ladder/README.md) §Direction since the spike.
-      **Next:** spend — price one whole delivery before any intake limit (meta-state pickup 12-21; five proposed rulings in TICK-LOG 12-21 second-jail entry); post-#4793 read DONE 12-22 (ADR-176): 33 bodies #4795–#4872 carry 0 code blocks (#4789 had ~58 python blocks), 26 PRs merged, 5 got CHANGES_REQUESTED (1 round each; row-level spec findings + one real worker bug #4818, none from a missing requirement) — residual: spec bodies still 10–25 KB of verbatim page prose; the replay runner + the edit-PR leg (unbuilt).
+      **Next:** spend — price one whole delivery before any intake limit (meta-state pickup 12-21; five proposed rulings in TICK-LOG 12-21 second-jail entry); post-#4793 read DONE 12-22 (ADR-176): 33 bodies #4795–#4872 carry 0 code blocks (#4789 had ~58 python blocks), 26 PRs merged, 5 got CHANGES_REQUESTED (1 round each; row-level spec findings + one real worker bug #4818, none from a missing requirement) — residual: spec bodies still 10–25 KB of verbatim page prose; the replay runner + the edit-PR leg (unbuilt). **Design owed (operator 2026-12-25):** intake always queues — it never holds small related items to build one Goal, and nothing in the loop suggests it (24 h: coordinators $156 for $42 of worker rides, 49 master merges).
       oracle-fleet as second island RULED (facts in the stack repo, ADR-160, #3209). Settle: bot-filing → `agent/queued`
       ≈ 0 days, two weeks, rides ≤ 2 rounds. Relates FU-270, FU-249, ADR-139, ADR-155/156, ADR-122.
 - [ ] **FU-220** — **Locked python rides no longer use the PyPI cache; recovering it needs a
@@ -667,7 +667,8 @@ the block needs pruning, not more headings.
       EtcdBackendCommitSlow, >1 % of a member's ops over 128 ms in 30 m, floor 100, `for: 30m`, dig; replay silent,
       positive control at 0.1 %/10 returns cp-01/cp-02; cp-01 runs 16–57 ms 1-hour p99, cp-02 tracks wk-04 disk load on
       nx-02). **Next:** the Talos ingress firewall for `:2381` (`cp_cluster_patch` in `tofu/talos.tf`; a Talos apply per
-      CP, inside a window).
+      CP, inside a window). In the same window `talosctl etcd defrag`, one CP at a time, leader last:
+      `etcdDatabaseHighFragmentationRatio` repeats since 2026-12-24 (~140 of 285 MB in use, quota 2 GB: no pressure).
 
 - [ ] **FU-228** — **`agent-transcripts` has no retention — 5Gi → 20Gi bought time, not a policy.**
       The bucket sat at 98 % (5.3 GB, 26.7k objects, ~1 GB/week of ride exhaust) the hour
@@ -677,7 +678,7 @@ the block needs pruning, not more headings.
       to 20Gi (#1579) ≈ 4 months at today's rate. **Next:** decide what to keep (per-issue tail? the
       retro's window? everything, and a bigger claim?) and implement it as an S3 lifecycle rule or a
       sync-job sweep — the design question belongs to `docs/agents/observability-and-retro.md`.
-      Read 2026-11-23: 12.62 GB / 20 GiB (59 %), ~0.64 GB/wk → runway to ~early March (operator 11-21: keep 30 d, grow storage). Sibling `allure-reports` (now 20Gi, 12 %) is oracle-iac's.
+      Read 2026-11-23: 12.62 GB / 20 GiB (59 %), ~0.64 GB/wk → runway to ~early March (operator 11-21: keep 30 d, grow storage). 2026-12-25: 91 %, 1–1.5 GB/day → 40Gi (#5422), ~2 weeks; the 30-day retention is the next action. Sibling `allure-reports` (now 20Gi, 12 %) is oracle-iac's.
 - [ ] **FU-187** — **Quiet-stall detection: a Running agent pod with a silent rail is invisible
       to every belt** (issue-272-r1, 2026-08-26: opencode slept ~3h on a black-holed proxy IP,
       0-byte run.log, until the 4h activeDeadline reap — which ALSO skips finalize: no strike,
@@ -854,7 +855,7 @@ the block needs pruning, not more headings.
       #3056 waits for Cilium 1.21 GA (pre.4 11-02); Talos 1.15 (beta.0 11-10) before 1.14's EOL. Relates FU-258, #1988.
 
 - [ ] **FU-334** — **The specs reviewer cannot review a pull request larger than one session's read.** It posts
-      `PARTIAL READ` and holds the pull request (first: #4987, 21 rules). Operator 2026-12-23: a requirement, for a
+      `PARTIAL READ` and holds the pull request (first: #4987, 21 rules; second: #5319, 57 lines, 14 rules → pack trim filed as #5329). Operator 2026-12-23: a requirement, for a
       later session. Trial by hand worked: [`spikes/specs-review-split.md`](spikes/specs-review-split.md). **Next:** trim
       the pack (changed worlds listed, not printed; unchanged rules named only), re-read #4987 in one session on the
       live model, then build the split in `agents/specs-reviewer-session.sh` if that is not enough.
@@ -869,7 +870,14 @@ the block needs pruning, not more headings.
       closed) — re-read 12-22: nvme1 ~131 GB/day (was ~273), wk-04 sda ~78 (was ~227). Operator 12-14: NO disk change before the writers are cut. Then: oracle-fleet
       scratch (stack issue); placement off wk-04 only if still needed; image-GC leg (~7–25 GB/day, `imageMinimumGCAge`
       is 2m live); one pin file DONE (#4298/#4299); `ImagePinDrift` fires since 12-13 on arc-runner 2026.10.7 in oracle-iac `infra/workflow-*.yaml` (outbound notice); replacement ≥ ~1 TB / ≥ ~1.3 PB
-      rated — hardware repo R2 (operator's buy).
+      rated — hardware repo R2 (operator's buy). Not nx-01's 7600p: it stays there as the scratch disk (12-25).
+- [ ] **FU-335** — **nx-01's system disk (BC711 256 GB) wears out in ~160 days at the current write rate.**
+      2.1 TB in the 24 h to 2026-12-25 20:00Z (0.1–0.4 TB/day before ~12-21); `live/disks.md` puts it at 100 % in
+      163 d, under the 180 d target. Per day: arc-runners ~1,010 GB, ride `agent` containers ~420 GB, ~1,700 GB
+      attributed to no container (image unpack and kata overhead are guesses). Deferred: moving work dirs onto
+      scratch volumes spreads the wear and does not lower it. **Next:** attribute the unattributed writes on
+      `nvme1n1`; then pick memory-backed runner work dirs, a scratch-class volume, or a bigger drive. Latency
+      half: [`ephemeral-trim-cadence`](spikes/ephemeral-trim-cadence.md) + FU-093; nx-02's twin is FU-328.
 - [ ] **FU-329** — **longhorn-csi-plugin on wk-04 throttles on `coordinator-transcripts` mount churn.**
       `CPUThrottlingHigh` (limit 300m) daily ~06Z: 159 NodeStageVolume in 3 h for ONE RWX PVC that every
       per-namespace coordinator/janitor/crashnet pod mounts. Deferred: a design pick. **Next:** cheap leg = the
@@ -945,16 +953,6 @@ the block needs pruning, not more headings.
       memcg OOM-killer `Call Trace:` dumps, not oopses — RESOLVED 2026-10-10 (#2428: the marker is now
       `RIP: 0010:`, kmsg fixture in `prometheus-rules-lint`; OOMs stay `PodSigkilled`'s). **Next (install-time, the console half):** nx-01's BMC SOL is `ttyS1`, the metal image
       ships `console=tty0` only — add `console=ttyS1,115200` to the image-factory `extraKernelArgs`. Relates FU-155.
-- [ ] **FU-234** — **Ride scratch and the `fast` tier: HOMED 2026-09-24, one loose end left.**
-      `fast` had no backing disk from 2026-09-12 (the Optane pair left with `thinkcentre`) until
-      nx-01's freed Intel 7600p took the tag — chosen over `bulk` because `bulk` is also read by
-      `longhorn-bulk` (replica-2) and that would have made the RIDE/ARC box a service replica host
-      (operator, 2026-09-24). **Open:** `longhorn-scratch` (best-effort/`bulk`) and `longhorn-fast`
-      (strict-local/`fast`) are **one replica-1 class too many**; retiring one needs a consumer
-      migration, not a tag. **Dropped 2026-09-24 (operator): the Optane pair is NOT fitted.** Each
-      M10 is 16 GB (~13 G after the 25 % floor), a ride's docker-lib claim is a fixed 20Gi that cannot
-      span disks, `longhorn-fast` has no claims, and `fast` has a 238 G home. They'd cost wk-metal-04's
-      two free root ports for nothing. Detail: [`docs/storage-ledger.md`](storage-ledger.md) §the scratch class rides `bulk`.
 - [ ] **FU-235** — **Declared node state vs live: detected on every axis but one.** The box belt's
       `mgmt_node_drift{node,axis}` (#1828/#1831/#1859/#1861) covers reachable/version/schematic/
       registered/labels/taints/ephemeral_disk, alerting via `MgmtNodeMissing`/`LiveStateDrift`/
