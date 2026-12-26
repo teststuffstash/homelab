@@ -174,12 +174,13 @@ tests:
               description: 'docs/dependency-upgrades.md §The dependency inventory marks class 6 (Talos / Kubernetes) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml. A class whose proof is a capability-ledger row (ledger_row in docs/dependency-classes.yaml — class 6) moves only when that row''s date in docs/management-box.md §The capability ledger moves: the next rollout of that surface, not a regeneration.'
 
   # Shape 4 — the second pod reports a proof inside the 90 days (t=0): the pending alert ends.
+  # The pods overlap (pod a reports its stale proof until 40h), so "newest proof wins" is compared.
   - interval: 5m
     input_series:
       - series: 'github_dependency_coverage_complete{class="6",class_name="Talos / Kubernetes",pod="github-exporter-a",instance="10.0.0.1:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
-        values: "1+0x239 stale"
+        values: "1+0x480 stale"
       - series: 'github_dependency_coverage_last_proven_timestamp{class="6",class_name="Talos / Kubernetes",pod="github-exporter-a",instance="10.0.0.1:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
-        values: "-7740000+0x239 stale"
+        values: "-7740000+0x480 stale"
       - series: 'github_dependency_coverage_complete{class="6",class_name="Talos / Kubernetes",pod="github-exporter-b",instance="10.0.0.2:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
         values: "_x243 1+0x357"
       - series: 'github_dependency_coverage_last_proven_timestamp{class="6",class_name="Talos / Kubernetes",pod="github-exporter-b",instance="10.0.0.2:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
