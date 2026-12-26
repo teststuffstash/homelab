@@ -252,9 +252,9 @@ def new_decision(case: str, tmp: Path) -> str:
         f.write_text(json.dumps({"stacks": STACKS["switchboard"]}))
         os.environ["SCAN_ISLAND_STACKS_FILE"] = str(f)
         try:
-            from scan_island.scan.wake.switchboard import graduated, load_stacks
+            from scan_island.scan.wake.switchboard import load_stacks
 
-            return literal([[f"{s['name']} {'graduated' if graduated(s) else 'ungraduated'}" for s in load_stacks()]], [])
+            return literal([[s["name"] for s in load_stacks()]], [])  # by name: the component reads no more of an entry
         finally:
             del os.environ["SCAN_ISLAND_STACKS_FILE"]
     else:
