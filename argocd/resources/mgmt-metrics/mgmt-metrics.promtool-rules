@@ -144,8 +144,8 @@ groups:
       - alert: MgmtSubstrateBehind
         expr: |
           mgmt_substrate_minors_behind >= 1
-            and on (component)
-          (time() - mgmt_substrate_newer_minor_released_timestamp_seconds) > 7 * 86400
+            unless on (component)
+          (time() - mgmt_substrate_newer_minor_released_timestamp_seconds) <= 7 * 86400
         for: 7d
         labels:
           severity: warning

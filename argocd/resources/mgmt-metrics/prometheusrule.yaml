@@ -400,13 +400,16 @@ spec:
     # and mgmt_substrate_newer_minor_released_timestamp_seconds{component} is when the OLDEST of
     # those newer minors first shipped — written by mgmt/scripts/mgmt-probe.sh check_substrate on
     # the belt (every 15 min, docs/management-box.md §MB2). A component whose upstream answer could
-    # not be fetched publishes NO series rather than a false "current", and a newer minor whose
-    # release time is unknown publishes no time, so absence here is silence, not a green — a belt
-    # that cannot read upstream is MgmtBeltCheckFailing's and the fetch-age series' to show.
-    # THE CLOCK is ours, not upstream's: 7 days = Renovate's global release-age cooldown
-    # (`minimumReleaseAge` in .github/renovate-global.json — younger than that no update is
-    # proposed, so we would not take it), then `for: 7d` of nobody taking it: it fires 14 days
-    # after the upstream release.
+    # not be fetched publishes NO series rather than a false "current" — that component is
+    # silent here.
+    # THE CLOCK is ours, not upstream's: 7 days = the floor ADR-166 (as amended) sets for cluster
+    # substrate, class 6 — a newer minor younger than that is one we would not take yet — then
+    # `for: 7d` of nobody taking it: it fires 14 days after the upstream release.
+    # UNKNOWN RELEASE TIME FAILS TOWARD ALERTING: the expr is `unless <known to be young>`, not
+    # `and <known to be old>`. A component that is behind while the probe could not date the newer
+    # minor (no time series) is treated as old and fires after the 7-day `for:`; only a newer
+    # minor KNOWN to be under 7 days old holds the alert back. `unless` keeps the left side's
+    # sample, so the alert's value and labels are mgmt_substrate_minors_behind's.
     # mgmt_substrate_supported{component} (upstream's own support window) stays a dashboard gauge
     # and alerts nothing: a project that ends support for the previous minor on the day the next
     # one ships would page for a release still under the floor.
@@ -415,18 +418,19 @@ spec:
         - alert: MgmtSubstrateBehind
           expr: |
             mgmt_substrate_minors_behind >= 1
-              and on (component)
-            (time() - mgmt_substrate_newer_minor_released_timestamp_seconds) > 7 * 86400
+              unless on (component)
+            (time() - mgmt_substrate_newer_minor_released_timestamp_seconds) <= 7 * 86400
           for: 7d
           # triage none: audit 2026-10-03: a roadmap version bump, not an in-cluster fault
           labels: { severity: warning, triage: none }
           annotations:
-            summary: "{{ $labels.component }} is {{ $value }} upstream minor(s) behind — the next one has been adoptable for a week"
+            summary: "{{ $labels.component }} is {{ $value }} upstream minor(s) behind — a newer minor is past its 7-day floor and has not been taken"
             description: >-
               What `tofu/variables.tf` declares for {{ $labels.component }} is {{ $value }} minor
-              release(s) behind upstream, and the next minor passed the 7-day release-age cooldown
-              (Renovate's `minimumReleaseAge`, docs/dependency-upgrades.md) a week ago — old
-              enough that we could and should have taken it. Next step:
+              release(s) behind upstream, and for a week no newer minor has been known to be
+              under the 7-day floor for cluster substrate (ADR-166) — old enough that we could and
+              should have taken it. A newer minor whose release time the probe could not read
+              counts as old. Next step:
               a class-6 bump PR, a maintenance-window act and never an auto-deploy
               (docs/dependency-upgrades.md). Where bumps of this class are proposed
               automatically, this alert means the proposed bump did not merge — find that PR and

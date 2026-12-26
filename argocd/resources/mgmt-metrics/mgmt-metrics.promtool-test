@@ -679,7 +679,7 @@ tests:
         exp_alerts:
           - exp_labels: { job: mgmt-node, instance: "192.168.2.53:9100", severity: warning , triage: none}
 
-  # The substrate cases (MgmtSubstrateBehind, FU-254 — eval clock out to 15d) live in
+  # The substrate cases (MgmtSubstrateBehind, FU-254 — eval clock out to 18d) live in
   # mgmt-metrics-substrate.promtool-test against a one-rule copy: run here they evaluated this
   # file's every rule (recording rules included) for ~22,000 steps (CI wall time, 2026-10-09).
 

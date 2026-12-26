@@ -597,7 +597,7 @@
             "index": 41
            },
            "132": {
-            "text": "minors behind upstream — MgmtSubstrateBehind once the next minor is 14 d old (7 d release-age cooldown + 7 d)",
+            "text": "minors behind upstream — MgmtSubstrateBehind once the next minor is 14 d old (7 d floor + 7 d)",
             "color": "orange",
             "index": 42
            },

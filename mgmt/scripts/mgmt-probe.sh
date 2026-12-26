@@ -602,8 +602,9 @@ check_seeds() {
 #
 # WHEN the next minor shipped is published beside the count
 # (mgmt_substrate_newer_minor_released_timestamp_seconds): the alert's clock is that minor's age
-# against Renovate's release-age cooldown, not upstream's end-of-support date — a minor we would not
-# take yet is not a reason to page.
+# against our own floor for cluster substrate (ADR-166), not upstream's end-of-support date — a
+# minor we would not take yet is not a reason to page. A component that is behind with NO time
+# published is treated as old by the rule (unknown fails toward alerting).
 #
 # ⚠ It REPORTS, it never FAILS the probe — the check_nodes rule. "A minor behind" is the normal
 # state of a fleet between windows, and a belt that reds the box for it teaches everyone to ignore
