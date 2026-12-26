@@ -296,7 +296,7 @@ like after any other refusal. A `--launch` pod ([SCAN-DISPATCH-RERUN](#scan-disp
 makes no admission: it runs no LLM.
 
 ⚑ gaps (the redrawn contract is not reached):
-- every other stack's coordinator resolves its model via `resolve-model.sh --role coordinator` →
+- the coordinator of a stack that `GW_SESSIONS_STACKS` (`agents/gateway-admit.sh`) does not list — none of the five today — resolves its model via `resolve-model.sh --role coordinator` →
   the old proxy's `/route` (`coordinator-session.sh:91-140`);
 - the old script's scan itself probes `subscription-latch.sh --pick-rail` before each spawn (`coordinator_rail`),
   ends the pass when both rails are latched, and **defers a `goal-decompose`/`goal-checkpoint` unit

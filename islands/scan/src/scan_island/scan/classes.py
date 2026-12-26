@@ -255,6 +255,8 @@ def of_issue(
     issue: dict, lines: Named, issues: dict[int, dict], prs: list[dict], facts: dict, rules: Rules
 ) -> tuple[str, str] | None:
     n, names = issue["number"], label_names(issue)
+    if NO_WORKERS in lines.reports.get(n, ()):
+        return None
     if "task/goal" in names:
         return CONTAINER if "agent/queued" in names else None
     if ("issue", n) in lines.spawned:
@@ -265,8 +267,6 @@ def of_issue(
         return lines.held[n]
     if n in lines.struck:
         return STRIKE_HELD
-    if NO_WORKERS in lines.reports.get(n, ()):
-        return None
     if names & {"agent/error", "agent/blocked"}:
         return None
     linked = any(strongly_links(pr, n) for pr in prs)

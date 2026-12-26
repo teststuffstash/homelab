@@ -11,7 +11,7 @@ hold, the WIP ceiling, the item-session hold and the per-base PR cap (each fed t
 then the `merged-closeout` entry's `report merged-closeout-done` lines, bar those of an issue the pass spawns a `merged-closeout` session for), the Renovate rebase tick and the marker stage (fed the goal entry's `report goal-checkpoint-due` lines, then
 the `spawn` lines).
 With `--context-only` (a repository that runs no workers) an entry's `unit` line of a clause that starts one (`CONTEXT_ONLY`) goes to no hold and is
-printed as `report context-only <owner/repo>#<n> <clause>`.
+printed, after the holds' lines, as `report context-only <owner/repo>#<n> <clause>`.
 A second `unit` line of one clause and one item is dropped and printed as `report <clause>-doubled`. One last token of a unit
 (`bump-class=<c>`, `assembly=pr-<n>`, `assembly-ci-red=pr-<n>`, `work-branch=<branch>`) is the last token of its `spawn` line. An entry, the escalation or the tick that exits 4
 with every `UNREADABLE:` line naming an item is skipped for that item (`report item-unreadable <owner/repo>#<n>`); any other stage that exits other
@@ -97,12 +97,15 @@ def unreadable_items(p: subprocess.CompletedProcess) -> list[str] | None:
     return list(dict.fromkeys(m[1] for m in found if m))
 
 
-def context_only(repo: str, line: str) -> str:
-    """The line itself, or the report line in place of a `unit` line of a clause that starts a worker."""
-    m = UNIT.fullmatch(line)
-    if m and m[2] in CONTEXT_ONLY:
-        return f"report context-only {repo}#{m[3].split('-', 1)[1]} {m[2]}"
-    return line
+def without_worker_units(repo: str, text: str) -> tuple[str, list[str]]:
+    """The entries' lines without the `unit` lines of a clause that starts a worker, and one report line for each of those, in their order."""
+    rest, reports = [], []
+    for line in text.splitlines():
+        if (m := UNIT.fullmatch(line)) and m[2] in CONTEXT_ONLY:
+            reports.append(f"report context-only {repo}#{m[3].split('-', 1)[1]} {m[2]}")
+        else:
+            rest.append(line)
+    return "".join(f"{x}\n" for x in rest), reports
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -138,8 +141,9 @@ def one_pass(args: argparse.Namespace, kept: str) -> int:
         skipped += items or []
         out[module] = p.stdout
     text = "".join(out.values())
+    no_workers: list[str] = []
     if args.context_only:
-        text = "".join(f"{context_only(repo, x)}\n" for x in text.splitlines())
+        text, no_workers = without_worker_units(repo, text)
     for module, kind in HOLDS:
         p = stage(module, [repo, *(facts if kind == "facts" else branch if kind == "branch" else [])], text, kept)
         if p.returncode != 0:
@@ -182,7 +186,7 @@ def one_pass(args: argparse.Namespace, kept: str) -> int:
         elif (m := SPAWN.fullmatch(line)) and (m[1], m[2]) in units:
             unit, token = units[(m[1], m[2])]
             spawns.append(f"spawn {unit} {m[3]}{token}")
-    printed += doubled + [f"report item-unreadable {x}" for x in dict.fromkeys(skipped)]
+    printed += no_workers + doubled + [f"report item-unreadable {x}" for x in dict.fromkeys(skipped)]
     due = "".join(f"{x}\n" for x in out[GOAL].splitlines() if x.startswith(DUE))
     assembled = "".join(f"{x}\n" for x in out[GOAL].splitlines() if x.startswith(ASSEMBLED))
     fed_escalation = "".join(out[m] for m in ESCALATED)

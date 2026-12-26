@@ -8,6 +8,12 @@ This file defines only what the scan coins or narrows. None of these names platf
 a `docs/glossary.md` row already covers (checked 2026-11-07: no row for unit, clause, hold,
 doorbell, phantom, armed track, state fingerprint, aging, item class).
 
+## context-only
+
+A repository of the stack's claim that runs no workers: its claim entry has no `fixer` key. Its pull requests are
+scanned like any other's; a unit that would start a worker on one of its issues is reported, not dispatched
+([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk), **A repository that runs no workers**).
+
 ## unit
 
 One dispatchable decision: a line `clause|repo|item[|class[|parent]]` the scan's clauses emit

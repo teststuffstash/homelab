@@ -240,7 +240,7 @@ stack's rows: the pushgateway replaces per metric name within a group (unverifie
 
 The component's entry is `python -m scan_island.signals board`. It reads the pass's class rows on
 standard input, one per line: `<repo> <item> <class> <who> <base>`, single spaces between the five fields.
-The five fields are pushed as given; what produces them for the platform stack is the classification below. An empty
+The five fields are pushed as given; what produces them for a stack on `SCAN_ISLAND_STACKS` ([switch-over.md](switch-over.md#scan-switch-select)) is the classification below. An empty
 line is no row. A line with fewer than five fields is skipped without a line on standard error, and the
 other rows are pushed (the old member skips a row that lacks a field, `coordinator-scan.sh:525`). With no row left and no argument `--reads-ok`, nothing is requested, no line is printed on standard error and the exit is 0; the stored group then keeps the last pass's rows (unverified, no row: the recorded world's gateway does not apply a push; the old member returns before any request, `coordinator-scan.sh:504`).
 
@@ -336,15 +336,16 @@ Legend: the rows hold `SCAN_PHASE_NS=platform-agents` and `SCAN_PHASE_POD=coordi
 
 An open issue gets the first that applies:
 
-1. It carries `task/goal`: `container machine` when it carries `agent/queued` too, else no row.
-2. A `spawn` line of the pass names it: `phantom machine` for the clause `c4c5-redispatch`, `queued-ready machine` for `queued-dispatch`, `riding machine` for any other clause.
-3. A `hold` line names it: `queued-held-malformed-block operator` for `body-block-malformed`, `parked-blocked` for `queued-blocked`, with the `who` that **Who ends a wait** below gives, `queued-held-by-ghost operator` for `queued-held-by-ghost`, `footprint-held operator` for `footprint`, `cap-held operator` for `pr-cap-per-base`, `deferred-capacity machine` for `wip-ceiling` and `item-session-in-flight`, and `guarded-path operator` for every `hold structural` line.
-4. A `report c4c5-undecidable` line names it: `strike-held operator`; a `report c4c5-block-malformed` line: `strike-held operator` too.
-5. It carries `agent/error` or `agent/blocked`: no row.
-6. It carries `agent/in-progress`: `riding machine` when its number is in `live_workers` or `session_pods` of the facts file or an open pull request strongly links it (as [SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom) defines the link), else `phantom machine` (`session_pods`: unverified, no row).
-7. It carries `agent/review`: `phantom operator` when no open pull request strongly links it, else no row.
-8. It carries `agent/queued`: `queued-ready machine`.
-9. No row.
+1. A `report context-only` line names it, whatever the clause it ends in: no row.
+2. It carries `task/goal`: `container machine` when it carries `agent/queued` too, else no row.
+3. A `spawn` line of the pass names it: `phantom machine` for the clause `c4c5-redispatch`, `queued-ready machine` for `queued-dispatch`, `riding machine` for any other clause.
+4. A `hold` line names it: `queued-held-malformed-block operator` for `body-block-malformed`, `parked-blocked` for `queued-blocked`, with the `who` that **Who ends a wait** below gives, `queued-held-by-ghost operator` for `queued-held-by-ghost`, `footprint-held operator` for `footprint`, `cap-held operator` for `pr-cap-per-base`, `deferred-capacity machine` for `wip-ceiling` and `item-session-in-flight`, and `guarded-path operator` for every `hold structural` line.
+5. A `report c4c5-undecidable` line names it: `strike-held operator`; a `report c4c5-block-malformed` line: `strike-held operator` too.
+6. It carries `agent/error` or `agent/blocked`: no row.
+7. It carries `agent/in-progress`: `riding machine` when its number is in `live_workers` or `session_pods` of the facts file or an open pull request strongly links it (as [SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom) defines the link), else `phantom machine` (`session_pods`: unverified, no row).
+8. It carries `agent/review`: `phantom operator` when no open pull request strongly links it, else no row.
+9. It carries `agent/queued`: `queued-ready machine`.
+10. No row.
 
 An open pull request gets `riding machine` when a `spawn` line names it, else `arbitrate-standing operator` when it carries `agent/arbitrate`, else `ci-red-held machine` when a `report ci-red-held` line names it, else no row (which of two wins, and pull requests after issues in the output: unverified, no row). When at least one open issue carries `agent-fix` and no label that starts with `agent/`, the backlog row is `<repo> aggregate backlog-aggregate operator <default branch>`.
 
@@ -380,9 +381,9 @@ Unverified, no row: a wait through more than one further issue; two issues that 
 
 ⚖ An item held by the ceiling or by its own running session is `deferred-capacity machine`; the old script gave it no row. The alternative leaves a queued item off the board while it waits for room.
 
-⚖ A queued issue that the pass reports `context-only` (its repository runs no workers, [SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)) gets no row, as with the old script. The alternative, `queued-ready`, waits on a machine that never comes.
+⚖ An issue that the pass reports `context-only` (its repository runs no workers, [SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)) gets no row, as with the old script: a queued one, a queued Goal and an abandoned `agent/in-progress` one alike. The alternative, the row its labels give (`queued-ready`, `container`, `phantom`), waits on a machine that never comes.
 
-⚖ An issue that carries `agent/blocked` or `agent/error` gets no row, as with the old script (5); this includes one the pass has just parked. The alternative pages the operator for every wait that intake already owns.
+⚖ An issue that carries `agent/blocked` or `agent/error` gets no row, as with the old script (6); this includes one the pass has just parked. The alternative pages the operator for every wait that intake already owns.
 
 ⚖ A wait is the machine's only on evidence that the loop moves the blocker next. The alternative, `operator` for every wait, pages for work under way: in the 7 days to 2026-12-25 `AgentAttentionStanding` fired for 11 waiting issues, most of them behind a blocker that was being worked on. The other alternative, `machine` unless a sign says a person is needed, turns every sign the pass does not read into a wait that nobody is told of.
 
@@ -447,6 +448,8 @@ Legend: every row runs the entry for `teststuffstash/homelab` with `--default-br
 | queued-on-a-guarded-path | issue-board | `agent/queued` | `Base: goal/x` | `hold structural pin-only-guarded teststuffstash/homelab#3887 guarded=policy/x` | no | no | `guarded-path operator goal/x` |
 | queued-with-a-broken-block | issue-board | `agent/queued` | refused | `hold fail-closed body-block-malformed teststuffstash/homelab#3887` | no | no | `queued-held-malformed-block operator master` |
 | queued-where-no-worker-runs ⚖ | issue-board | `agent/queued` | `Base: goal/x` | `report context-only teststuffstash/homelab#3887 queued-dispatch` | no | no | no row |
+| queued-goal-where-no-worker-runs ⚖ | issue-board | `task/goal`, `agent/queued` | `Base: goal/x` | `report context-only teststuffstash/homelab#3887 goal-decompose` | no | no | no row |
+| abandoned-where-no-worker-runs ⚖ | issue-board | `agent/in-progress` | `Base: goal/x` | `report context-only teststuffstash/homelab#3887 c4c5-redispatch` | no | no | no row |
 | in-progress-with-a-worker | issue-board | `agent/in-progress` | `Base: goal/x` | none | yes | no | `riding machine goal/x` |
 | in-progress-with-a-pull-request | issue-board | `agent/in-progress` | `Base: goal/x` | none | no | yes | `riding machine goal/x` |
 | in-progress-backed-by-nothing ⚖ | issue-board | `agent/in-progress` | `Base: goal/x` | none | no | no | `phantom machine goal/x` |

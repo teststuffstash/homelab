@@ -72,7 +72,7 @@ def from_claim(name: str) -> Stack | None:
                 spec = item["spec"]
                 return Stack(name, [r["name"] for r in spec["repos"]], spec.get("mainRepo") or "homelab",
                              ((spec.get("coordinator") or {}).get("enabled")) is True,
-                             frozenset(r["name"] for r in spec["repos"] if not r.get("fixer")))
+                             frozenset(r["name"] for r in spec["repos"] if "fixer" not in r))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     return None
