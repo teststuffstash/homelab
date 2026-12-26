@@ -177,9 +177,9 @@ Columns P/G/D/Det/R/C are the class's proposer / merge gate / deploy edge / dete
 | 5 | `siderolabs/talos` | 0.12.0 (`~> 0.12`) | `tofu/versions.tf`, `tofu/.terraform.lock.hcl` | ✅ | ✅ | ✅ | ✅ | ✅ | 👤 | 2026-09-28 ([#2096](https://github.com/teststuffstash/homelab/pull/2096)) |
 | 5 | `svalabs/forgejo` | 1.7.0 (`1.7.0`) | `tofu/forgejo/versions.tf`, `tofu/forgejo/.terraform.lock.hcl` | ✅ | ✅ | ✅ | ✅ | ✅ | 👤 | — never |
 | 6 | `Cilium` | 1.20.4 | `tofu/variables.tf` | 👤 | 👤 | 👤 NOT box-applied — a merge is not the deploy edge for Cilium: the seat runs the bump in a declared window through `helm-evidence` (docs/runbook.md §"Class-6 bump: Cilium", FU-319); last done 2026-10-31 (#3061 1.19.10, then #3054 1.20.4) | ✅ | 👤 | ✅ | 2026-09-22 (capability ledger — Talos install rollout, workers + CPs (`mgmt-reconcile`): #1879: 13/13 v1.14.1 09:43→13:17Z, canary per type, CPs last) |
-| 6 | `Kubernetes` | v1.36.1 | `tofu/variables.tf` | 👤 | 👤 | ✅ | ✅ | 👤 | ✅ | 2026-09-22 (capability ledger — Talos install rollout, workers + CPs (`mgmt-reconcile`): #1879: 13/13 v1.14.1 09:43→13:17Z, canary per type, CPs last) |
-| 6 | `Talos (control planes)` | v1.14.1 | `tofu/variables.tf` | 👤 | 👤 | ✅ | ✅ | 👤 | ✅ | 2026-09-22 (capability ledger — Talos install rollout, workers + CPs (`mgmt-reconcile`): #1879: 13/13 v1.14.1 09:43→13:17Z, canary per type, CPs last) |
-| 6 | `Talos (workers)` | v1.14.1 | `tofu/variables.tf` | 👤 | 👤 | ✅ | ✅ | 👤 | ✅ | 2026-09-22 (capability ledger — Talos install rollout, workers + CPs (`mgmt-reconcile`): #1879: 13/13 v1.14.1 09:43→13:17Z, canary per type, CPs last) |
+| 6 | `Kubernetes` | v1.37.4 | `tofu/variables.tf` | 👤 | 👤 | ✅ | ✅ | 👤 | ✅ | 2026-09-22 (capability ledger — Talos install rollout, workers + CPs (`mgmt-reconcile`): #1879: 13/13 v1.14.1 09:43→13:17Z, canary per type, CPs last) |
+| 6 | `Talos (control planes)` | v1.14.8 | `tofu/variables.tf` | 👤 | 👤 | ✅ | ✅ | 👤 | ✅ | 2026-09-22 (capability ledger — Talos install rollout, workers + CPs (`mgmt-reconcile`): #1879: 13/13 v1.14.1 09:43→13:17Z, canary per type, CPs last) |
+| 6 | `Talos (workers)` | v1.14.8 | `tofu/variables.tf` | 👤 | 👤 | ✅ | ✅ | 👤 | ✅ | 2026-09-22 (capability ledger — Talos install rollout, workers + CPs (`mgmt-reconcile`): #1879: 13/13 v1.14.1 09:43→13:17Z, canary per type, CPs last) |
 | 7 | `age` | 1.4.0 | `devbox.lock` | ✅ | ✅ | ✅ | ✅ | ✅ | 👤 | 2026-12-21 ([#4740](https://github.com/teststuffstash/homelab/pull/4740)) |
 | 7 | `ansible` | 2.22.1 | `devbox.lock` | ✅ | ✅ | ✅ | ✅ | ✅ | 👤 | — never |
 | 7 | `argo-workflows` | 4.1.6 | `devbox.lock` | ✅ | ✅ | ✅ | ✅ | ✅ | 👤 | 2026-12-21 ([#4740](https://github.com/teststuffstash/homelab/pull/4740)) |
@@ -241,7 +241,7 @@ Columns P/G/D/Det/R/C are the class's proposer / merge gate / deploy edge / dete
 | 14 | `OPNsense NANO_VERSION (birth image)` | ${OPN_TEST_NANO_VERSION:-26.7}, 26.7 | `scripts/opnsense-test-vm-bootstrap.sh`, `tofu/opnsense-test.tf` | 👤 An operator proposes the test VM image for the new series. | 👤 | 👤 | ✅ | ⚠ | 👤 | — never |
 | 14 | `OPNsense SERIES (series head)` | ${OPN_TEST_SERIES:-26.7} | `scripts/opnsense-test-vm-bootstrap.sh` | 👤 An operator proposes the series pin after the report-only major trial. | 👤 | 👤 | ✅ | ⚠ | 👤 | — never |
 | 15 | `poseidon/matchbox` | v0.11.0 | `ansible/group_vars/matchbox.yml` | 👤 | 👤 | ✅ | ✅ | 👤 | 👤 | — never |
-| 15 | `siderolabs/talos (PXE assets)` | v1.14.1 | `ansible/group_vars/matchbox.yml` | 👤 | 👤 | ✅ | ✅ | 👤 | 👤 | — never |
+| 15 | `siderolabs/talos (PXE assets)` | v1.14.8 | `ansible/group_vars/matchbox.yml` | 👤 | 👤 | ✅ | ✅ | 👤 | 👤 | — never |
 | 17 | `helm/helm` | 4.3.3 | `scripts/upstream-alerts-refresh.sh` | ✅ | ✅ | ✅ | ✅ | ✅ | 👤 | 2026-12-14 ([#4534](https://github.com/teststuffstash/homelab/pull/4534)) |
 | 18 | `kyverno-policies` | 3.10.0 | `scripts/component-check.sh` | ✅ | ✅ | ✅ | ✅ | ✅ | 👤 | 2026-11-19 ([#3537](https://github.com/teststuffstash/homelab/pull/3537)) |
 | 18 | `kyverno/policies` | release-1.20 @ 3a7e5e95cb2e | `scripts/vendor-kyverno-policies.sh` | ✅ | ✅ | ✅ | ✅ | ✅ | 👤 | 2026-11-16 ([#3476](https://github.com/teststuffstash/homelab/pull/3476)) |
