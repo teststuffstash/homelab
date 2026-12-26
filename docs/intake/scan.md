@@ -1,7 +1,7 @@
 # Island facts — the scan island (fresh build)
 
 > The §Island facts block for the **scan** island — a component to be BUILT FRESH under
-> [`islands/scan/`](../../islands/scan/README.md) beside the old code it replaces; the members its [`specs/switch-over.md`](../../islands/scan/specs/switch-over.md) names run in production. The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
+> [`islands/scan/`](../../islands/scan/README.md) beside the old code it replaces; the members its [`specs/switch-over.md`](../../islands/scan/specs/switch-over.md) names with a caller run in production. The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
 > file holds only the island's facts, under `## Sources` the island's own rows of its §What you read
 > table, and under `## What a ride can do` the recipe, write tier, gates and reach. Island index:
 > [`islands/README.md`](../../islands/README.md).
@@ -11,7 +11,7 @@ Body shape: spec
 - **Repo** `teststuffstash/homelab`; island root `islands/scan/` (provisional location — the
   operator picks the final home); specs `islands/scan/specs/` (`SCAN-` ids, contract pages +
   sibling `*.schema.json`, worlds under `specs/worlds/`, the spine use case under
-  `specs/use-cases/`). Code (`src/scan_island/`), a tests root (`tests/`), the recorder (`scripts/record_world.py`) and the recorded worlds (§Sources has the read that lists them) exist. The members [`specs/switch-over.md`](../../islands/scan/specs/switch-over.md) names run in production from `islands/scan/bin/`, behind `SCAN_ISLAND_FALLBACK` — that page is the one list of them and of each member's caller; a member it does not name is not deployed. Since 2026-12-23 the scan decision itself is one of them, for the stacks on `SCAN_ISLAND_STACKS` (`islands/scan/bin/member.sh`): a change to `src/scan_island/scan/` is live at the next scan of each of them after its merge, and a body on it says how a wrong change would show on every listed stack.
+  `specs/use-cases/`). Code (`src/scan_island/`), a tests root (`tests/`), the recorder (`scripts/record_world.py`) and the recorded worlds (§Sources has the read that lists them) exist. The members [`specs/switch-over.md`](../../islands/scan/specs/switch-over.md) names with a caller run in production from `islands/scan/bin/`, behind `SCAN_ISLAND_FALLBACK` — that page is the one list of them and of each member's caller; a member it does not name, or names with no caller, is not deployed. Since 2026-12-23 the scan decision itself is one of them, for the stacks on `SCAN_ISLAND_STACKS` (`islands/scan/bin/member.sh`): a change to `src/scan_island/scan/` is live at the next scan of each of them after its merge, and a body on it says how a wrong change would show on every listed stack.
 - **Membership** — every `Touches` entry under `islands/scan/`, or a title starting
   `scan island:`. An item on the OLD scan (`coordinator-scan.sh`) — its `Touches` under
   `agents/` — is the agent-loop island's ([agent-loop.md](agent-loop.md)), not this one.
@@ -51,7 +51,7 @@ Body shape: spec
   `islands/scan/tests/` exist, undeclared) and the specs site's evidence is for browsing only, so the
   review sees neither: an unproven row needs its `🚧 WIP → #<issue>` or `⚑ gap` mark. `gateway/scripts/spec_gate.py`
   reads `gateway/specs` only (no spec gate or join ratchet here). A worker whose `Touches:`
-  reaches this root gets the pinned spec process mounted, versioned by `islands/scan/specs/README.md`. **The members [`specs/switch-over.md`](../../islands/scan/specs/switch-over.md) names are live**: each caller that page names runs its member's entry point under `islands/scan/bin/` from the pod's clone of master, with the image's `python3` (3.11) and no install; `SCAN_ISLAND_FALLBACK` selects the old code. Nothing else under `islands/` is read live.
+  reaches this root gets the pinned spec process mounted, versioned by `islands/scan/specs/README.md`. **The members [`specs/switch-over.md`](../../islands/scan/specs/switch-over.md) names with a caller are live**: each caller that page names runs its member's entry point under `islands/scan/bin/` from the pod's clone of master, with the image's `python3` (3.11) and no install; `SCAN_ISLAND_FALLBACK` selects the old code. Nothing else under `islands/` is read live.
 - **Switch-over is a `goal` on its own base**, one member at a time, once that member's replay
   comparison has every difference ruled: an entry point under `islands/scan/bin/` takes the old
   script's argv and exit codes, the live caller calls it, and ONE flag selects the old script
