@@ -37,14 +37,14 @@ expect() { # <what> <line> <OLD|NEW> [env…]
 
 bell="$(grep -oE "$LINE" "$BELL")"
 expect "doorbell, platform" "$bell" NEW SCAN_STACK=platform SCAN_ISLAND_FALLBACK=
-expect "doorbell, another stack" "$bell" OLD SCAN_STACK=oracle SCAN_ISLAND_FALLBACK=
+expect "doorbell, another stack" "$bell" OLD SCAN_STACK=newborn SCAN_ISLAND_FALLBACK=
 expect "doorbell, a stack on the list" "$bell" NEW SCAN_STACK=circles SCAN_ISLAND_FALLBACK=
 expect "doorbell, a janitor call" "$bell" OLD SCAN_STACK=platform SCAN_JANITOR=1 SCAN_ISLAND_FALLBACK=
 expect "doorbell, switched back" "$bell" OLD SCAN_STACK=platform SCAN_ISLAND_FALLBACK=1
 
 expect "cron, platform" "$(comp platform | sed -n 1p)" NEW SCAN_STACK=platform SCAN_ISLAND_FALLBACK=
 expect "cron, platform switched back" "$(comp platform | sed -n 1p)" OLD SCAN_STACK=platform SCAN_ISLAND_FALLBACK=1
-expect "cron, another stack" "$(comp other | sed -n 1p)" OLD SCAN_STACK=oracle SCAN_ISLAND_FALLBACK=
+expect "cron, another stack" "$(comp other | sed -n 1p)" OLD SCAN_STACK=newborn SCAN_ISLAND_FALLBACK=
 expect "cron, a stack on the list" "$(comp other | sed -n 1p)" NEW SCAN_STACK=circles SCAN_ISLAND_FALLBACK=
 expect "janitor cron, platform" "$(comp platform | sed -n 2p)" OLD SCAN_STACK=platform SCAN_JANITOR=1
 exit "$FAIL"
