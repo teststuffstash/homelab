@@ -1489,8 +1489,10 @@ stacks_json() {
   local file cluster
   file="$(cat "$STACKS_FILE")"
   if cluster="$($KUBECTL $KUBE get agentstacks.platform.teststuff.net -o json 2>/dev/null)"; then
-    STACKS_CACHE="$(jq -n --argjson c "$cluster" --argjson f "$file" '
-      (($c.items // []) | map({
+    # Both documents go in on stdin, never as an argument: the kernel caps ONE argument at 128 KiB
+    # and the claims of five stacks are over it (2026-12-25: every scan read an empty stack list).
+    STACKS_CACHE="$(printf '%s\n%s\n' "$cluster" "$file" | jq -n '
+      input as $c | input as $f | (($c.items // []) | map({
         name: .metadata.name,
         repos: [.spec.repos[].name],
         mainRepo: (.spec.mainRepo // "homelab"),
@@ -1528,6 +1530,11 @@ stacks_json() {
 # Populate the cache HERE, in the main shell — every later call sites inside $(…) subshells, where
 # an assignment would not survive. One cluster read per scan, not one per jq lookup.
 STACKS_CACHE="$(stacks_json)"
+# An empty list is a failed read, never a quiet board: said and exited non-zero, so the run is red.
+if ! jq -e '(.stacks | length) > 0' >/dev/null 2>&1 <<<"$STACKS_CACHE"; then
+  echo "FATAL coordinator-scan: the stack list is empty (claims merge failed) — nothing scanned" >&2
+  exit 1
+fi
 
 # ── FU-144 RECEIVER-SIDE FAN-OUT (ruled 2026-08-12; builds with the collapse per ADR-106 (5)) ───
 # An emitter that edits a repo must not need to know stack mechanics — `{repo}` is the honest
