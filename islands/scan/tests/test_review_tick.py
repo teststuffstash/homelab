@@ -120,7 +120,7 @@ def test_which_repos_does_a_run_gate_and_what_does_it_start(
     expected_slo_teeth_argv, expected_kube_calls, expected_launches, expected_exit,
 ) -> None:
     with allure.step(f"given {world} with stack {scan_stack}, stacks file {stacks_file}, kept {kept}, live pods {live_reviewer_pods}, open PRs {open_prs}; fault {fault}"):
-        assert world == "`pr-board`; `kube-reviewers`"
+        assert world == "`pr-board`; `kube-reviewers`; `stand-in`"
         b = Board()
         open_cell(b, open_prs)
         kube = KubeWorld(KUBE)
