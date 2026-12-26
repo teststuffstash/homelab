@@ -120,6 +120,7 @@ prometheus:
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorNotReady', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorReconcileErrors', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorRejectedResources', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
+      - {source_labels: [triage, alertname], regex: ';PrometheusOperatorResourceError', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorStatusUpdateErrors', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorSyncFailed', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorWatchErrors', target_label: triage, replacement: dig}  # transient API watch errors; standing = dig
