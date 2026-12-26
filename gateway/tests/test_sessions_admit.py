@@ -486,10 +486,17 @@ async def test_a_passed_over_rail_is_named(codex_app, codex_gw, codex_policy, cl
     await codex_ready(codex_app, clock)
     await fill_rails(codex_gw, active, CODEX_RAILS)
     asked = {"stack": "platform", "task": TASK, **body_of(role=role, tier=tier, harness=harness, rail=rail)}
+    reads_after_loss = []
     if walk_store != ANSWERS:
         st = codex_app.state.sessions.store
+        version = st.snapshot_version
+
+        def read_after_loss(*args, **kwargs):
+            reads_after_loss.append(args)
+            return version(*args, **kwargs)
 
         def gone(*args, **kwargs):  # the walk's first store read finds the database gone
+            monkeypatch.setattr(st, "snapshot_version", read_after_loss)
             raise st.unavailable[0]("the store is gone")
 
         monkeypatch.setattr(st, "active_duplicates", gone)
@@ -501,6 +508,7 @@ async def test_a_passed_over_rail_is_named(codex_app, codex_gw, codex_policy, cl
     lines = [m for rec in caplog.records if (m := rec.getMessage()).startswith("session: defer ")]
     attach_json("the defer log lines", lines)
     assert len(lines) == 1, lines
+    assert not reads_after_loss, f"a snapshot was read after the store was lost: {reads_after_loss}"
     named = lines[0].partition("passed over for want of a harness: ")[2]
     expect({**r.json(), "passed_over": named}, decision=expected_decision, reason=expected_reason,
            retry_after_s=expected_retry_after_s, passed_over=expected_passed_over)

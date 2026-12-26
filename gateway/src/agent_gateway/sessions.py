@@ -403,6 +403,14 @@ class SessionService:
         if adm.canary is not None:
             return await self._admit_canary(adm)
         adm = replace(adm, passed_over=self._passed_over(adm))
+        try:
+            return await self._walk(adm)
+        except self.store.unavailable as e:  # the walk raised: its defer names the passed-over rails too
+            self.ride.lost(e, "an admission")
+            return self._defer(adm, "store-unavailable", "the store does not answer")
+
+    async def _walk(self, adm: Admission) -> JSONResponse:
+        """The walk of `admit`, after the passed-over rails are read."""
         if adm.rail_override:
             log.info("session: explicit rail override %s for %s/%s (operator)", adm.rail_override, adm.stack.name, adm.task)
             if adm.rail_override not in adm.role.rails:
@@ -1154,8 +1162,6 @@ async def post_sessions(request: Request) -> JSONResponse:
         return await svc.admit(replace(adm, caller=caller.identity, caller_pod=caller.pod, caller_pod_uid=caller.pod_uid))
     except svc.store.unavailable as e:
         svc.ride.lost(e, "an admission")
-        if adm.canary is None:  # the walk raised: its defer names the passed-over rails too
-            adm = replace(adm, passed_over=svc._passed_over(adm))
         return svc._defer(adm, "store-unavailable", "the store does not answer")
 
 
