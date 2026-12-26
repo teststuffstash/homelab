@@ -527,8 +527,7 @@ oauth never crosses to Go — self-tested + live-proven) · `scripts/claude-go.s
 pattern; slot map from gitignored `.opencode-go.env` — the file is the current map; the
 operator's 2026-08-17 set was haiku→deepseek-v4-flash, sonnet→kimi-k3, opus→qwen3.8-max, subagent
 default deepseek-v4-flash, and the sonnet/opus slots have moved since; main model — fable — stays subscription; `CLAUDE_GO_ALL=1` for pure-Go.
-Takes effect at the next `claude-go` launch, which also picks up the chunk-G gometer —
-jail Go burn self-meters from there) · claude-jail alias `homelab-go` (upload port 8012). The shim is
+Takes effect at the next `claude-go` launch) · claude-jail alias `homelab-go` (upload port 8012). The shim is
 deliberately the M11 rail-split shape so lessons transfer to the proxy.
 
 ## Preconditions before the fleet flip (acceptance criteria)
