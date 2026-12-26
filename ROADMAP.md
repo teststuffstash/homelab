@@ -332,7 +332,7 @@ Order, lowest blast first; each step is a lease-wrapped box run and a capability
    `shadow`, **`on` since 2026-12-04** (#4086) — docs/management-box.md §MB3 "Router firmware — the test-VM leg"). The
    BACKUP leg is built (`router_firmware.backup`, `on` since 2026-12-13 after two clean shadow passes —
    docs/management-box.md §MB3 "Router firmware — the BACKUP leg"); attended 12-13, unattended 12-19. The MASTER leg is built
-   (`router_firmware.master`, `shadow` until attended activation: maintenance → canary on the peer → snapshot → update → confirm → leave —
+   (`router_firmware.master`, `on` since 2026-12-26, the first update held for an attended grant: maintenance → canary on the peer → snapshot → update → confirm → leave —
    docs/management-box.md §MB3 "Router firmware — the MASTER leg"); first run attended. Every router fetches from the LAN mirror on the box,
    set by the leg (FU-297 (1), docs/management-box.md §The router package mirror).
 
