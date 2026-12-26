@@ -14,7 +14,7 @@
  },
  "teststuffstash/allure-behavior-snippets": {
   "mcr.microsoft.com/playwright/python": [
-   "v1.66.0-noble"
+   "v1.66.1-noble"
   ],
   "nginx": [
    "1.31-alpine"
@@ -43,7 +43,7 @@
    "2026.12.2"
   ],
   "code.forgejo.org/forgejo-helm/forgejo": [
-   "17.3.4"
+   "17.3.5"
   ],
   "code.forgejo.org/forgejo/runner": [
    "13.3.0"
@@ -113,17 +113,6 @@
   ],
   "quay.io/prometheus/blackbox-exporter": [
    "v0.30.0"
-  ]
- },
- "teststuffstash/idp-system": {
-  "docker.io/library/python": [
-   "3.13-slim-trixie"
-  ],
-  "docker.io/oryd/hydra": [
-   "v2.1.2"
-  ],
-  "ghcr.io/test-government/charts/ee-eid-test-pki": [
-   "0.1.0-dev.20261218110329.g53a402e"
   ]
  },
  "teststuffstash/openrouter-operator": {
