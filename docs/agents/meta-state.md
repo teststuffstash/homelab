@@ -99,7 +99,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   - **Scan: all five stacks are on the new scan** (#5502 #5517 #5518 #5519), clean 05:00Z → 08:26Z. Watch to 12-27 05:00Z:
     `scan_island_member_erred{member="scan",impl="new"}` 0. **Revert** = the stack's name out of `SCAN_ISLAND_STACKS`, `islands/scan/bin/member.sh`.
   - **The old scan goes completely (operator 12-26, #3448):** #5534 (router without the `graduated` test) was riding at 08:26Z. Then the drive's
-    switch: point the Sensor's switchboard at the island's, not started for rings that carry `loop_ns`; then drop `graduated` from the claims,
+    switch: point the Sensor's [switchboard](../glossary.md) at the island's, not started for rings that carry `loop_ns`; then drop `graduated` from the claims,
     Composition, `stacks.json`, readers. One scan Goal with the missing daily janitor run; add to it: `major-handoff.sh` called with no
     repository pushes a group `global` that no later run clears (log, 12-26 08:3xZ).
   - **Launcher: the island's launches every worker ride since 12-25 22:34Z** (#5495); watch to 2027-01-01. Seen whole: #5513, a repair round (#5522).
