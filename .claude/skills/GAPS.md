@@ -199,6 +199,10 @@ bounded build); handoff-G4 waits on claude-jail#11.
       (f) G21(f) re-sighted: 520k tokens, most of it one reply per event and full subagent reports.
       (g) Disarming a PR is no hold: the review reflex re-arms every open non-draft one (#5173, 13 min). Hold = `gh pr ready --undo`.
       (h) `pr-wait … | tail` in the background exits 0 on its timeout: a wait is a merge only when `gh pr view` says MERGED (#5152).
+- [ ] island-drive-G23 — 2026-12-26 (log `scan-2026-12-25.jsonl`): (a) a flip PR needs ONE repo-wide sweep for "platform only" / "not live"
+  before the first push — #5502 took five review rounds, four of them stale copies; (b) a spec page that repeats a switch's value makes every later flip a
+  spec review: name the line, not its value; (c) before a stack flips, search the old member for behaviour that depends on the stack (repositories
+  without a `fixer` were missed); (d) read the OLD member's own log at each flip: four stacks had scanned nothing for 4.5 h with exit 0.
 
 ## onboard-metal-node
 

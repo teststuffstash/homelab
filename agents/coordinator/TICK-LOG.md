@@ -16901,3 +16901,12 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   apply sat at the y/N prompt until its timeout (a seat needs `MGMT_YES=1`). Test pod: replica on nx-01 `intel7600p`. No alerts.
 - Not checked: a real docker ride's `docker-lib` replica; `live/storage.md` (not in this checkout).
 - Read live: nx-01 BC711 at 2.1 TB/day → FU-335. FU-328: the 7600p stays in nx-01.
+
+## 2026-12-25 ~22:30Z → 12-26 08:45Z — the island's launcher and scan take over; the old scan was blind for 4.5 h
+
+- Launcher: #5495 live 22:34Z, first real tasks #5513 and #5523 (a repair round) clean. Limit 0.99 (#5498).
+- Scan: #5502 circles 02:03Z → #5517 idp 03:17Z → #5518 sleep 03:50Z → #5519 oracle 04:33Z, each after a clean cron of the one before.
+- Condition: circles/idp/oracle/sleep, the global scan and the switchboard said "no stack has actionable work", exit 0, 21:39Z → 02:21Z.
+  Cause: all claims as ONE `jq` argument, 131,114 bytes over the 131,072 cap after #5494. Fix 3b78052e8 (stdin; an empty stack list exits 1).
+- #5516: `responder-behaviour-test` crossed 00:00Z and reddened CI. #5497 + #5500 approved on the operator's word, merged 06:20Z / 06:32Z.
+- Operator: the global loop and its graduated split go (#3448; #5534 is the first step). Drive stopped at 96 % weekly usage.
