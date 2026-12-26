@@ -377,7 +377,7 @@ Unverified, no row: a wait through more than one further issue; two issues that 
 
 ⚖ An abandoned issue is `phantom machine` (3 and 7): the pass sends its ride again by itself, on every pass until one runs, so nobody has to act. The alternative, `operator` for every `phantom` row, pages a person for what the next scan does. ⚖ One whose block the parser refuses is `strike-held operator` (5), as a queued issue with such a block is the operator's (4): the pass sends no ride until somebody repairs the block. The alternative, the old script's `machine`, tells nobody.
 
-⚖ The classes come from the pass's lines first and the labels second. The alternative, a class on every line the pass prints, changes the output that every table of SCAN-LANE-WALK states. A unit that lost its lane gets no line from the pass, so 6 and 8 decide it from its labels.
+⚖ The classes come from the pass's lines first and the labels second. The alternative, a class on every line the pass prints, changes the output that every table of SCAN-LANE-WALK states. A unit that lost its lane gets no line from the pass, so 7 and 9 decide it from its labels.
 
 ⚖ An item held by the ceiling or by its own running session is `deferred-capacity machine`; the old script gave it no row. The alternative leaves a queued item off the board while it waits for room.
 
