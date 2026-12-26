@@ -1,4 +1,4 @@
-# reviewer-codex-result/turn-completed — the codex arm's result synthesis (reviewer-session.sh RUNPART,
+# reviewer-codex-result/turn-completed — the codex arm's result synthesis (agents/harness-run.sh,
 # codex_result_json): a clean codex turn → subtype success, the LAST agent_message as the result, usage summed off turn.completed with codex's cached share split out the way claude reports cache reads.
 #
 # THE CONTRACT. Every reader of the reviewer's result — the pod's final `cat /tmp/result.json`, the
@@ -9,7 +9,7 @@
 # codex-rs exec/src/exec_events.rs at rust-v0.175.0 (the codex the reviewer image pins).
 name: reviewer-codex-result-turn-completed
 mode: actions
-source: agents/reviewer-session.sh
+source: agents/harness-run.sh
 parts:
   - file:bridge.sh
   - block:reviewer-codex-result

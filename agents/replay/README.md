@@ -394,6 +394,7 @@ is stale, so it cannot drift the way the prose register did.
 | `harness-enforce-default/flip` | actions | - | `agents/agent-session.sh` | - |
 | `harness-enforce-default/gateway` | actions | - | `agents/agent-session.sh` | - |
 | `harness-enforce-default/monitor-untouched` | actions | - | `agents/agent-session.sh` | - |
+| `harness-run-arms` | suite | - | `agents/harness-run.sh` | - |
 | `harness-run-cmd/claude-gateway` | actions | - | `agents/agent-session.sh` | - |
 | `harness-run-cmd/claude-mcp` | actions | - | `agents/agent-session.sh` | - |
 | `harness-run-cmd/claude` | actions | - | `agents/agent-session.sh` | - |
@@ -568,12 +569,12 @@ is stale, so it cannot drift the way the prose register did.
 | `review-pick/same-lane-oldest` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/superseded-cancel-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/two-lanes-two-picks` | actions | - | `agents/review-reflex.sh` | MP-T03 |
-| `reviewer-codex-invoke/codex-missing` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-codex-invoke/flags-mcp-rubric` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-codex-invoke/no-mcp-warn` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-codex-result/log-missing` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-codex-result/turn-completed` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-codex-result/turn-failed` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-codex-invoke/codex-missing` | actions | - | `agents/harness-run.sh` | - |
+| `reviewer-codex-invoke/flags-mcp-rubric` | actions | - | `agents/harness-run.sh` | - |
+| `reviewer-codex-invoke/no-mcp-warn` | actions | - | `agents/harness-run.sh` | - |
+| `reviewer-codex-result/log-missing` | actions | - | `agents/harness-run.sh` | - |
+| `reviewer-codex-result/turn-completed` | actions | - | `agents/harness-run.sh` | - |
+| `reviewer-codex-result/turn-failed` | actions | - | `agents/harness-run.sh` | - |
 | `reviewer-create-refusal/already-exists` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-create-refusal/forbidden` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-currency/behind-proceeds` | actions | - | `agents/reviewer-session.sh` | MP-T03 |

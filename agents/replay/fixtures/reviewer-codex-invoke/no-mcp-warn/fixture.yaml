@@ -1,6 +1,6 @@
 # reviewer-codex-invoke/no-mcp-warn — no MCP url → CODEX_MCP_URL unset; no rubric → prompt not prefixed; a prompt without the /code-review sentence rides unrewritten with a WARN; codex rc 3 propagates.
 #
-# THE CONTRACT. review_codex (reviewer-session.sh RUNPART) is the codex arm's invocation: agent-codex
+# THE CONTRACT. harness_run_codex (agents/harness-run.sh, bound as review_codex by bridge.sh) is the codex arm's invocation: agent-codex
 # gets `-c allow_login_shell=false` (a login shell re-orders PATH and drops the /tmp/verdict-pin shim,
 # homelab#3444) and `-c model_reasoning_effort=medium` (operator 2026-12-17) BEFORE
 # --dangerously-bypass-approvals-and-sandbox, then the prompt as one argv; WORKDIR + RUN_LOG are
@@ -11,7 +11,7 @@
 # arm's dependency; here it only shows the run log reached it.
 name: reviewer-codex-invoke-no-mcp-warn
 mode: actions
-source: agents/reviewer-session.sh
+source: agents/harness-run.sh
 parts:
   - file:../stub.sh
   - file:bridge.sh
