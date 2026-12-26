@@ -7,7 +7,6 @@
     "/properties/tick": ["SCAN-REFLEX-GATE"],
     "/properties/pick": ["SCAN-REFLEX-PICK", "SCAN-REFLEX-BREAKER"],
     "/properties/dispatch": ["SCAN-REFLEX-PICK"],
-    "/properties/dispatch/properties/decorrelate_from": ["SCAN-REFLEX-DECORRELATE"],
     "/properties/breaker": ["SCAN-REFLEX-BREAKER"],
     "/properties/rearm": ["SCAN-REFLEX-REARM"],
     "/properties/reads": ["SCAN-REFLEX-PICK"],
@@ -52,7 +51,6 @@
         "repo": {"type": "string"},
         "pr": {"type": "integer"},
         "rubric": {"const": ".agents/review-goal.md", "description": "assembly PRs (head goal/**) only"},
-        "decorrelate_from": {"type": "string", "description": "⚑ gap — the served model of the issue's last ride, read from the old proxy's /report/latest"},
         "loop_ns": {"type": "string"},
         "model": {"not": {}, "description": "never sent — reviews take the gateway's pick"}
       }
