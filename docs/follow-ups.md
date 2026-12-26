@@ -144,7 +144,7 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       [`management-box.md`](management-box.md) §The router package mirror); BACKUP firmware leg `on` since 12-13 (#4458;
       first live update opnsense-pve 26.7.5 → 26.7.11p1 confirmed). Drill builds at prod's MASTER release since 12-13 (#4497).
       BACKUP leg's first UNATTENDED update 12-19 05:13Z (opnsense-pve 26.7.11p1 → 26.7.11p3); drill read 12-21: realism 1, `version_match` 1.
-      **Next:** (1) the MASTER leg (building 12-21, lands `shadow`; nx02 on 26.7.5, `MgmtRouterFirmwareBehind` firing); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
+      **Next:** (1) attend the first MASTER update (#5550, nx02 26.7.5 → 26.7.11p3); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM

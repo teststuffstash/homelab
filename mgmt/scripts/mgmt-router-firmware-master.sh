@@ -18,7 +18,7 @@
 #             router-firmware/master, `cap_min`). Worst case: maintenance enter + swap ≤6 + canary (settle
 #             1.5 + check ≤5) ≈7 + the BACKUP leg's own worst case ≈95 (snapshot ~15 + update ≤25 +
 #             version ≤16 + carp/check ~11 + rollback ≤27) + leave (toggle ≤1 + swap back ≤5 + check ≤5) ≈11
-#             ≈ 120 min, so the policy holds 150 and the fixture refuses below it
+#             ≈ 120 min + two pfsync waits of up to 12 min each, so the policy holds 150 and the fixture refuses below it
 #   enter     CARP maintenance ON the MASTER over ssh (ans_maint_toggle: read the demotion AND the config
 #             flag first, toggle only when they agree and differ from the goal — the php verb is a TOGGLE,
 #             the 2026-10-08 incident) → the map reads SWAPPED (peer MASTER, target BACKUP)
@@ -68,6 +68,29 @@ mgmt_fwm_action() {
   [ -n "$base" ] && [ "$to" = "$base" ] && [ "$bv" = "$base" ] || { echo wait; return; }
   [ "$mode" = on ] && echo run || echo shadow
 }
+# pfsync added 240 for 691 s after reboot (docs/incidents/2026-11-20-nx-02-boot-disk.md).
+fwm_leave() { fwm_maint "$1" leave 720; }
+fwm_maint() {
+  local rc=0
+  ans_carp_maint "$@" || rc=$?
+  if [ "$rc" = 2 ]; then
+    # The remote PHP process may outlive ssh. A swapped map is insufficient
+    # evidence for rollback while that toggle could still take effect.
+    stop stopped '%s: uncertain toggle: %s. No further action. Window %s and lease %s kept' "$1" "$ANS_MAINT_WHY" "$wid" "$lease"
+    exit 1
+  fi
+  return "$rc"
+}
+
+# First run only: a timer in active/waiting state must never start it.
+# A reboot reactivates the timer but cannot create the confirmation record.
+fwm_attended() {
+  [ -s "$1/master-last-update" ] && return 0
+  local state
+  state="$(timeout 5 /run/current-system/sw/bin/systemctl show mgmt-router-firmware.timer -p ActiveState --value)" || return 1
+  [ "$state" = inactive ] && rmdir "$2" 2>/dev/null
+}
+
 # The CARP maintenance helpers (ans_carp_maint / ans_maint_toggle / ans_carp_swap / ans_skew /
 # ans_skew_preferred) and the live reads (ans_live / ans_live_judge / ans_bgp) live in mgmt-ansible.sh — one home with the router-config MASTER step.
 MGMT_FWM_OUTCOMES='off current major unknown wait shadow held refused maint-failed snapshot-failed canary-failed updated reverted stopped error'
@@ -191,6 +214,10 @@ if [ "$act" = shadow ]; then
   exit 0
 fi
 
+if ! fwm_attended "$FDIR" /run/mgmt-router-firmware-attended; then
+  outcome=held; log "first MASTER update requires the operator to stop mgmt-router-firmware.timer and authorize one service start (docs/management-box.md)"; exit 0
+fi
+
 # ── begin: window + lease ────────────────────────────────────────────────────────────────────────
 fwr_begin "$lease" router-firmware/master \
   "box router firmware, MASTER leg: $node $from → $to through CARP maintenance — mgmt/scripts/mgmt-router-firmware-master.sh (ADR-152 step 4)" \
@@ -203,20 +230,20 @@ finish() { fwr_finish "$lease" "$1"; }
 # original → STOP marker + finish <outcome>; a map that does not come back → `stopped` (re-entered).
 back_out() {
   local why="$1" o="$2" c
-  ans_carp_maint "$ip" leave || log "$ANS_MAINT_WHY"
+  fwm_leave "$ip" || log "$ANS_MAINT_WHY"
   c="$(wait_carp "$carp0" 300)"
   if [ "$c" = "$carp0" ]; then
     stop "$o" '%s %s → %s %s: %s; out of maintenance, MASTER again on %s — read the journal (journalctl -u mgmt-router-firmware), then rm this file' \
       "$node" "$from" "$to" "$o" "$why" "$from"
     finish "$o"; return
   fi
-  ans_carp_maint "$ip" enter || log "$ANS_MAINT_WHY"
+  fwm_maint "$ip" enter || log "$ANS_MAINT_WHY"
   stop stopped '%s %s: %s, and leaving maintenance did not restore the map (%s) — re-entered maintenance; window %s, lease %s kept; a human now' \
     "$node" "$from" "$why" "$(cut -f1,3 <<<"$c" | tr '\t\n' '= ')" "$wid" "$lease"
 }
 
 # ── enter maintenance → canary on the peer ───────────────────────────────────────────────────────
-if ! ans_carp_maint "$ip" enter; then log "$ANS_MAINT_WHY"; back_out "no update run — maintenance enter failed ($ANS_MAINT_WHY)" maint-failed; exit 1; fi
+if ! fwm_maint "$ip" enter; then log "$ANS_MAINT_WHY"; back_out "no update run — maintenance enter failed ($ANS_MAINT_WHY)" maint-failed; exit 1; fi
 c="$(wait_carp "$carp1" 300)"
 [ "$c" = "$carp1" ] || { back_out "no update run — the pair did not swap in maintenance (read $(cut -f1,3 <<<"$c" | tr '\t\n' '= '))" maint-failed; exit 1; }
 log "$node in maintenance, $bnode MASTER — canary settle ${SETTLE}s"
@@ -238,13 +265,13 @@ if ! so="$(rnode vm-snapshot "$vnode" "$SNAPN" 2>&1)"; then
   sed 's/^/    /' <<<"$so"
   v="$(wait_version "$ip" "$from" 600)"; c="$(wait_carp "$carp1" 300)"
   if [ "$v" = "$from" ] && [ "$c" = "$carp1" ]; then
-    ans_carp_maint "$ip" leave || log "$ANS_MAINT_WHY"
+    fwm_leave "$ip" || log "$ANS_MAINT_WHY"
     c="$(wait_carp "$carp0" 300)"
     if [ "$c" = "$carp0" ]; then
       stop snapshot-failed '%s: snapshot %s failed; MASTER again on %s, nothing changed — a qm/storage fault would repeat the failover daily: read the journal, then rm this file' "$node" "$SNAPN" "$from"
       finish snapshot-failed; exit 1
     fi
-    ans_carp_maint "$ip" enter || log "$ANS_MAINT_WHY"
+    fwm_maint "$ip" enter || log "$ANS_MAINT_WHY"
   fi
   stop stopped '%s: snapshot failed and the pair did not come back as before (version %s, carp %s) — no update run; window %s, lease %s kept' \
     "$node" "${v:-unread}" "$(cut -f1,3 <<<"$c" | tr '\t\n' '= ')" "$wid" "$lease"
@@ -270,7 +297,7 @@ chk="$(_ans_node_check "$vnode" 2>&1)"; crc=$?
 why="$(mgmt_fwr_confirm "$to" "$v" "$crc" "$carp1" "$c")"   # by OUTCOME only — never the job's status
 if [ "$why" = ok ]; then
   log "confirmed in maintenance: $node runs $to, check ok, still BACKUP — leaving maintenance"
-  if ans_carp_maint "$ip" leave; then
+  if fwm_leave "$ip"; then
     c="$(wait_carp "$carp0" 300)"
     sleep 60
     chk="$(_ans_node_check "$vnode" 2>&1)"; crc=$?
@@ -292,7 +319,7 @@ log "confirm FAILED on $node: $why"; sed 's/^/    /' <<<"$chk"
 # the demotion, a leave that toggled but did not settle) — anything but the swapped map hands over first
 c="$(ans_carp_map "$VIP" 2>/dev/null)"
 if [ "$c" != "$carp1" ]; then
-  ans_carp_maint "$ip" enter || log "$ANS_MAINT_WHY"
+  fwm_maint "$ip" enter || log "$ANS_MAINT_WHY"
   c="$(wait_carp "$carp1" 300)"
   if [ "$c" != "$carp1" ]; then
     stop stopped '%s %s → %s failed as MASTER (%s), and re-entering maintenance did not hand .1 over (carp %s) — NO rollback of the serving node; window %s, lease %s kept; a human now' \
@@ -314,7 +341,7 @@ if [ "$rwhy" = ok ]; then
   [ "$outcome" = reverted ] && log "REVERTED: $node back on $from, MASTER again; STOP marker written"
   exit 1
 fi
-ans_carp_maint "$ip" enter || log "$ANS_MAINT_WHY"   # a rollback that did not confirm may have booted out of maintenance
+fwm_maint "$ip" enter || log "$ANS_MAINT_WHY"   # a rollback that did not confirm may have booted out of maintenance
 stop stopped '%s %s → %s failed (%s) AND the rollback to %s did not confirm (%s) — left in maintenance, %s serves; window %s, lease %s kept; a human now' \
   "$node" "$from" "$to" "$why" "$SNAPN" "$rwhy" "$bnode" "$wid" "$lease"
 sed 's/^/    /' <<<"$chk"
