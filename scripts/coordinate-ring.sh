@@ -6,9 +6,8 @@
 # Usage: devbox run ring <stack> [<stack>...]        e.g. devbox run ring oracle platform
 #
 # Mirrors coordinator-session.sh's ring (the reference implementation):
-#  - SKIPS while the subscription is latched — a woken scan could only dispatch work that
-#    defers for the same reason, and the ring would feed the constraint it waits on
-#    (the circles#31 spin, 2026-08-06). Fail-open: an unreadable latch rings anyway.
+#  - Asks agents/subscription-latch.sh, which answers clear (#5485), so the ring is always sent;
+#    capacity is the agent-gateway's admission answer, given to the session the scan starts.
 #  - Reaches the in-cluster EventSource via a short-lived port-forward (jail-side; in-cluster
 #    callers hit the Service directly and don't need this script).
 set -eu

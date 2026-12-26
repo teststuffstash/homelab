@@ -107,9 +107,9 @@ spec:
       # namespace: the launcher renders secretKeyRefs the pod resolves in-ns (the RETRO_GH_SECRET
       # shape, agent-session.sh).
       - { name: cellPgSecret, value: "" }
-      # A PRE-MINTED OpenRouterKey Secret, exported to the cell as RETRO_OPENROUTER_SECRET. The old
-      # launcher (agents/retro-session.sh) ignores it: its cell holds no key, the gateway holds the
-      # credentials. The retro island's cell (islands/retro/src/retro_island/cell.py) reads it.
+      # NO EFFECT: a non-empty value is exported to the cell step as RETRO_OPENROUTER_SECRET (empty, the default, sets no variable), but neither
+      # launcher reads it (agents/retro-session.sh, the retro island's cell command): both take model and credential from the gateway's admission.
+      # A site of the old path, leaves with the old proxy: islands/retro/specs/cell.md §Self-routing left on the transition path.
       - { name: retroKeySecret, value: "" }
       # Level-trigger per WINDOW (was a ledger-growth count since the newest report FILE): the
       # guard refuses a window whose ledger holds fewer tasks than this; refused windows are not
@@ -380,8 +380,8 @@ spec:
             # An absent mirror degrades pod-side (optional secretKeyRef → the env var is simply
             # unset, and the brief tells the model to name unreachable repos rather than guess).
             export RETRO_GH_SECRET=retro-git
-            # Only the OVERRIDE is passed through, for the retro island's cell; the old launcher
-            # ignores the variable.
+            # Only a non-empty OVERRIDE is passed through, and nothing reads it: neither agents/retro-session.sh
+            # nor the retro island's cell command (see the retroKeySecret parameter above).
             if [ -n "{{workflow.parameters.retroKeySecret}}" ]; then
               export RETRO_OPENROUTER_SECRET="{{workflow.parameters.retroKeySecret}}"
             fi
