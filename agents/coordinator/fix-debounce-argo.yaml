@@ -237,9 +237,11 @@ spec:
             # /coordinate so dispatch is edge-driven, not cron-bound — and a repo of any claimed
             # stack gets the {stack, loop_ns} payload (FU-144: a bare {repo} POST fires only the
             # global trigger, whose scan SKIPS graduated stacks; this lane must not re-trip that).
+            # >>>REPLAY:fix-debounce-stackmap>>>
             CLAIMS="$(kubectl get agentstacks.platform.teststuff.net -o json 2>/dev/null)" \
               || CLAIMS="$(jq '{items: [.stacks[] | {metadata: {name: .name}, spec: {repos: [.repos[] | {name: .}]}}]}' /work/homelab/agents/stacks.json)"
             printf '%s' "$CLAIMS" | jq -r '.items[] | .metadata.name as $s | .spec.repos[].name | [., $s, $s + "-agents"] | @tsv' > /tmp/stackmap.tsv
+            # <<<REPLAY:fix-debounce-stackmap<<<
             { cut -f1 /tmp/stackmap.tsv; echo homelab; } | sort -u | grep -v '^$' > /tmp/repos.txt
             # ── the ONE parser (ADR-122 (3), homelab#1430/#1431) ─────────────────────────────
             # Every body-grammar read below goes through agents/issue_body.py: the machine block
