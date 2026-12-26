@@ -5,7 +5,7 @@
 # The revert is the next line: set it to 1 and each pod's next clone of master runs the old scripts.
 SCAN_ISLAND_FALLBACK_DEFAULT=0
 # The stacks whose scan is the island's. Taking a name out is that stack's revert, from its next scan.
-SCAN_ISLAND_STACKS="platform circles idp"
+SCAN_ISLAND_STACKS="platform circles idp sleep"
 
 SCAN_ISLAND_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCAN_ISLAND_ROOT="$(cd "$SCAN_ISLAND_BIN/../../.." && pwd)"
