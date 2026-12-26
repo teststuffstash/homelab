@@ -10,7 +10,7 @@ GW_REPLY_HTTP="200"; GW_REPLY_BODY='""'
 SET_REPOS="teststuffstash/homelab teststuffstash/agent-runtime"
 . "$REPLAY_WORLD/vars.sh"   # may override any of the four above (no-token-wait: the token file)
 . "$REPLAY_ROOT/agents/gateway-admit.sh"
-printf 'agent-runtime\tplatform\t\nhomelab\tplatform\t\noracle-fleet\toracle\toracle-agents\ncircles-app\tcircles\t\nsleep-tracking\tsleep\tsleep-agents\nidp-system\tidp\tidp-agents\n' > /tmp/stackmap.tsv
+printf 'agent-runtime\tplatform\tplatform-agents\nhomelab\tplatform\tplatform-agents\noracle-fleet\toracle\toracle-agents\ncircles-app\tcircles\tcircles-agents\nsleep-tracking\tsleep\tsleep-agents\nidp-system\tidp\tidp-agents\n' > /tmp/stackmap.tsv
 : > /tmp/set.jsonl; _n=10; for _r in $SET_REPOS; do _n=$((_n+1)); printf '{"repo":"%s","number":%s,"title":"t"}\n' "$_r" "$_n" >> /tmp/set.jsonl; done
 curl() {
   local _o="" _d="" _m="POST" _u="" _prev="" _auth="" _a

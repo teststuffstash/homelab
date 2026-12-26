@@ -44,8 +44,8 @@ spec:
       eventSourceName: agent-loop
       eventName: coordinate
     # FU-080 per-stack routing: the SAME coordinate event, matched only when the emitter carried a
-    # non-empty loop_ns (a GRADUATED stack — agent-session.sh / reviewer-session.sh add {stack,
-    # loop_ns}). Missing/empty loop_ns is filtered out here, so plain {repo} POSTs and legacy
+    # non-empty loop_ns (any stack of agents/stacks.json — reviewer-session.sh and the other emitters
+    # add {stack, loop_ns}; agent-session.sh still only for a graduated one, until #5536). Missing/empty loop_ns is filtered out here, so plain {repo} POSTs and legacy
     # emitters fire the global trigger ALONE. A graduated POST satisfies BOTH deps: the global scan
     # runs but SKIPS the graduated stack (coordinator-scan.sh), and this trigger scans it in its ns.
     - name: coordinate-perstack

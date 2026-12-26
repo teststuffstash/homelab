@@ -1,0 +1,6 @@
+CALL kubectl get agentstacks.platform.teststuff.net -o json
+OUT alpha-app	alpha	alpha-agents
+OUT alpha-iac	alpha	alpha-agents
+OUT beta-app	beta	beta-agents
+OUT gamma-app	gamma	gamma-agents
+RC 0

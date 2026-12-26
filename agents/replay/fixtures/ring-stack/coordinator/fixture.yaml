@@ -1,0 +1,17 @@
+# ring-stack/coordinator — the two bodies of the coordinator launcher's ring after an item pass
+# (#5543): the one baked into the pod at launch (CS_DOORBELL_JSON, detach) and the one the launcher
+# sends itself.
+#
+# THE CONTRACT: a stack stacks.json holds rings {stack, loop_ns, unit} whether it holds
+# `graduated: false` or no such key (and `true`); a stack the file does not hold rings
+# {repo: <main repo>, unit}.
+name: ring-stack/coordinator
+mode: table
+source: agents/coordinator-session.sh
+world: stacks
+parts:
+  - file:bridge.sh
+  - block:coordinator-ring-door-launch
+  - block:coordinator-ring-door-exit
+  - file:post.sh
+rows: rows.psv

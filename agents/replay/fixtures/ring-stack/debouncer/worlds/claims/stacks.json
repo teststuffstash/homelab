@@ -1,0 +1,5 @@
+{"stacks": [
+  {"name": "alpha", "graduated": false, "repos": ["alpha-app", "alpha-iac"]},
+  {"name": "beta", "repos": ["beta-app"]},
+  {"name": "gamma", "graduated": true, "repos": ["gamma-app"]}
+]}

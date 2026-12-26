@@ -221,7 +221,7 @@ transitions:
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "classify_touches" }
       - desc: "an UNDECLARED footprint is exclusive and waits for a human — never queued wide on a guess"
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "undeclared = exclusive" }
-      - desc: "the doorbell carries {stack, loop_ns} for a GRADUATED stack — a bare {repo} POST fires only the global trigger, whose scan skips graduated stacks (FU-144)"
+      - desc: "the doorbell carries {stack, loop_ns} for a repository of any claimed stack; a bare {repo} POST fires only the global trigger, whose scan skips stacks whose key is `true` (FU-144)"
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "FU-144" }
       - desc: "fail-closed on the write: a refused label leaves the issue inert for the backstop, never a queued-but-unrung half state"
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "stays inert, backstop retries" }

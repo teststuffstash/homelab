@@ -1,0 +1,5 @@
+{"items": [
+  {"metadata": {"name": "alpha"}, "spec": {"loop": {"graduated": false}, "repos": [{"name": "alpha-app"}, {"name": "alpha-iac"}]}},
+  {"metadata": {"name": "beta"}, "spec": {"repos": [{"name": "beta-app"}]}},
+  {"metadata": {"name": "gamma"}, "spec": {"loop": {"graduated": true}, "repos": [{"name": "gamma-app"}]}}
+]}

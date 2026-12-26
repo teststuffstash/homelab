@@ -1,0 +1,14 @@
+# ring-stack/debouncer — the repo→stack→loop-ns map the fix debouncer's ring reads (#5543), from the
+# cluster's claims and from stacks.json when that read fails.
+#
+# THE CONTRACT: every repo of every claim gets <stack>-agents in column 3, whether the stack holds
+# `graduated: false` or no such key (and `true`).
+name: ring-stack/debouncer
+mode: table
+source: agents/coordinator/fix-debounce-argo.yaml
+world: claims
+parts:
+  - file:bridge.sh
+  - block:fix-debounce-stackmap
+  - file:post.sh
+rows: rows.psv
