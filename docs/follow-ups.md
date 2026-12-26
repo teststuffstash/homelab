@@ -132,19 +132,19 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       (1) `acme_account` `register()` POSTs `acmeclient/accounts/register` without the uuid → 404 (the controller
       wants `register/<uuid>`; unchanged in 26.7.11); prod hides it, the test-VM harness pre-registers (#2105).
       (2) os-frr 2.0 dropped the neighbour `multiprotocol` field, so 26.1.11's `frr_bgp_neighbor` fails — the bgp
-      role writes neighbours via `raw` since 10-26 (prod: pve on os-frr 2.1_1 since 12-19, nx02 1.55). Upstream
+      role writes neighbours via `raw` since 10-26. Upstream
       #487 MERGED 12-15, released in 26.7.11 (12-16: 26.7-only, modules not backward-compatible, needs `httpx[http2]`).
-      **Next:** (a) once nx02 leaves os-frr 1.55 (the firmware MASTER leg), bump the pin to 26.7.11 through the
+      **Next:** (a) READY (both nodes on os-frr 2.1_1 since 12-26): bump the pin to 26.7.11 through the
       test-VM harness and drop the `raw` neighbour tasks; (b) the operator files (1) upstream (operator 12-21: next week, ~12-28) — unreported there,
       jail tokens cannot reach O-X-L; draft issue in TICK-LOG 2026-12-21.
 - [ ] **FU-297** — **OPNsense test VM + rebuild drill + the CARP pair: POINTER.** Router-config PRs validated on
       VM 9110, box-posted on every head (ADR-152 step 1); a weekly from-nothing drill scores prod's click-ops residue —
       [`opnsense-test-vm.md`](opnsense-test-vm.md) (§The realism score, §The major trial); pair history: [`router-move.md`](router-move.md) §Status.
       Routers fetch from the box's LAN mirror since 12-04 (#4096,
-      [`management-box.md`](management-box.md) §The router package mirror); BACKUP firmware leg `on` since 12-13 (#4458;
-      first live update opnsense-pve 26.7.5 → 26.7.11p1 confirmed). Drill builds at prod's MASTER release since 12-13 (#4497).
-      BACKUP leg's first UNATTENDED update 12-19 05:13Z (opnsense-pve 26.7.11p1 → 26.7.11p3); drill read 12-21: realism 1, `version_match` 1.
-      **Next:** (1) read the first UNATTENDED MASTER pass (leg `on` since #5552; attended 2026-12-26, nx02 26.7.5 → 26.7.11p3); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
+      [`management-box.md`](management-box.md) §The router package mirror); firmware legs `on`: BACKUP 12-13 (#4458),
+      MASTER 12-26 (#5552; attended, both nodes on 26.7.11p3). Drill read 12-21: realism 1, `version_match` 1.
+      **Next:** (1) read the first UNATTENDED MASTER pass; (2) the converge MASTER step's uncertain-toggle STOP, then its flip
+      (ROADMAP §Deploy paths step 3), and the WAN `no-sync` read (router-move.md, "The NAT states"); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM

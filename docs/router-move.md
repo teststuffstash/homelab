@@ -241,6 +241,10 @@ rule — `pass out quick on lan proto tcp to 192.168.32.0/19 nopfsync`, after th
 pass-out rule — and the same 2×16 pull then ran with `stale`/`state-mismatch` flat on both nodes and
 zero `BAD state` lines (28 before). Every HAProxy connection is now unsynced on both legs; the
 forwarded and NAT states still sync.
+**The NAT states are the remaining leg (read 2026-12-21, not fixed):** the MASTER, then on 26.7.5, dropped pod → GitHub
+flows as BAD state in the :00/:30 clone bursts (`state-mismatch` +1,815 in 20 s; `GitFetchStalls` is the detector).
+The operator's ruling: detector first, then `no-sync` on the outbound NAT for WAN TCP 443, as code, in a window. Both nodes run
+26.7.11p3 since 2026-12-26, so read `state-mismatch` for a few days on that pf before building it (FU-297).
 
 **WAN follows the master** (2026-09-30). The ISP gives ONE lease to ONE MAC and both nodes wear
 Big Data's `em0` MAC, so only the CARP MASTER may be on the WAN — two holders flap the MAC on the
