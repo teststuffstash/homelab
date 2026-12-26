@@ -104,7 +104,7 @@ classes:
     proof_paths: []
     ledger_row: "Talos install rollout"
     proposer: {status: human, text: "a human bump PR of the variable default — Renovate stays off class 6 until a few ATTENDED bumps through the box path have passed (operator 2026-09-21, ROADMAP G-D; the attended bumps are FU-319, the Renovate proposer after them is homelab#1988); the substrate belt says when we are behind or EOL (FU-254, docs/management-box.md §MB2)"}
-    merge_gate: {status: human, text: "PR + plan-on-PR + the install-impact line (§MB3) + the codeowner read; Kubernetes minors need a recreate-from-git drill first (design sitting 2026-09-25)"}
+    merge_gate: {status: human, text: "PR + plan-on-PR + the install-impact line (§MB3) + the codeowner read; Kubernetes minors need a recreate-from-git drill first (design sitting 2026-09-25); a substrate minor is a `major` PR — a migration-lens read in the body, merged by the operator in an attended window (operator 2026-12-27)"}
     deploy_edge: {status: ok, text: "the box-run rollout: `mgmt-reconcile` rolls `reconcile: auto` nodes — 13/13 incl. 3 CPs on 2026-09-22 (#1879, ADR-132; VMs in place since ADR-014's 2026-09-18 amendment)"}
     detector: {status: ok, text: "`MgmtNode*Drift` declared-vs-live per node (FU-235) + the substrate currency belt (FU-254) + the rollout's workload-health hold (FU-278)"}
     revert: {status: human, text: "forward by default (rollout ruling 2026-09-22): a revert is a human commit + the same rollout; the post-apply health gate parks, never reverts"}
