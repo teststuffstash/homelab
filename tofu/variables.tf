@@ -88,13 +88,13 @@ variable "cluster_name" {
 variable "talos_version_controlplane" {
   description = "Talos Linux version for control-plane nodes (CP machine configs, the plain nocloud image). NOT the secrets bundle — that is frozen at the version it was generated with, FU-263 (a)."
   type        = string
-  default     = "v1.14.1"
+  default     = "v1.14.8"
 }
 
 variable "talos_version_worker" {
   description = "Talos Linux version for worker nodes (worker machine configs, metal installer images, the longhorn nocloud image)."
   type        = string
-  default     = "v1.14.1"
+  default     = "v1.14.8"
 }
 
 variable "kubernetes_version" {
