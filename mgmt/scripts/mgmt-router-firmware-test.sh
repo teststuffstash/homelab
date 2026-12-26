@@ -161,7 +161,7 @@ bc="$(mgmt_policy_get "$POL" '.router_firmware.backup.cap_min // ""')"; bp="$(mg
   done
   scenario=lost; demotion=240; : >"$d/toggle"
   stop() { echo "$1" >"$d/result"; }
-  wid=fixture; lease=fixture
+  export wid=fixture lease=fixture
   ( fwm_leave fixture; echo continued >"$d/result" ) >/dev/null
   [ "$(cat "$d/result")" = stopped ] && [ "$(cat "$d/toggle")" = 240 ]
 ) && ok "MASTER waits for pfsync before handback" || no "MASTER pfsync" "unexpected handback"
