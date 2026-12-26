@@ -18,7 +18,7 @@
 #             router-firmware/master, `cap_min`). Worst case: maintenance enter + swap ≤6 + canary (settle
 #             1.5 + check ≤5) ≈7 + the BACKUP leg's own worst case ≈95 (snapshot ~15 + update ≤25 +
 #             version ≤16 + carp/check ~11 + rollback ≤27) + leave (toggle ≤1 + swap back ≤5 + check ≤5) ≈11
-#             ≈ 120 min, so the policy holds 150 and the fixture refuses below it
+#             ≈ 120 min + two pfsync waits of up to 12 min each, so the policy holds 150 and the fixture refuses below it
 #   enter     CARP maintenance ON the MASTER over ssh (ans_maint_toggle: read the demotion AND the config
 #             flag first, toggle only when they agree and differ from the goal — the php verb is a TOGGLE,
 #             the 2026-10-08 incident) → the map reads SWAPPED (peer MASTER, target BACKUP)
@@ -68,6 +68,26 @@ mgmt_fwm_action() {
   [ -n "$base" ] && [ "$to" = "$base" ] && [ "$bv" = "$base" ] || { echo wait; return; }
   [ "$mode" = on ] && echo run || echo shadow
 }
+# After reboot pfsync can add 240 to maintenance's 240 for ~11.5 min
+# (docs/incidents/2026-11-20-nx-02-boot-disk.md, Dec 23). Keep the peer serving
+# until that clears. The shared toggle still re-reads both demotion and config.
+fwm_leave() {
+  local dem deadline=$((SECONDS + 720))
+  while :; do
+    dem="$(_ans_node "$1" 'sysctl -n net.inet.carp.demotion' 2>/dev/null)" || dem=""
+    case "$dem" in
+      0|240) ans_carp_maint "$1" leave; return $? ;;
+      480) ;;
+      *) ANS_MAINT_WHY="unexpected demotion on $1: ${dem:-unread}"; return 1 ;;
+    esac
+    if (( SECONDS + 25 > deadline )); then
+      ANS_MAINT_WHY="demotion on $1 still $dem after waiting for pfsync"; return 1
+    fi
+    log "$1: demotion $dem, waiting for pfsync before leaving maintenance"
+    _ans_sleep 15
+  done
+}
+
 # The CARP maintenance helpers (ans_carp_maint / ans_maint_toggle / ans_carp_swap / ans_skew /
 # ans_skew_preferred) and the live reads (ans_live / ans_live_judge / ans_bgp) live in mgmt-ansible.sh — one home with the router-config MASTER step.
 MGMT_FWM_OUTCOMES='off current major unknown wait shadow held refused maint-failed snapshot-failed canary-failed updated reverted stopped error'
@@ -203,7 +223,7 @@ finish() { fwr_finish "$lease" "$1"; }
 # original → STOP marker + finish <outcome>; a map that does not come back → `stopped` (re-entered).
 back_out() {
   local why="$1" o="$2" c
-  ans_carp_maint "$ip" leave || log "$ANS_MAINT_WHY"
+  fwm_leave "$ip" || log "$ANS_MAINT_WHY"
   c="$(wait_carp "$carp0" 300)"
   if [ "$c" = "$carp0" ]; then
     stop "$o" '%s %s → %s %s: %s; out of maintenance, MASTER again on %s — read the journal (journalctl -u mgmt-router-firmware), then rm this file' \
@@ -238,7 +258,7 @@ if ! so="$(rnode vm-snapshot "$vnode" "$SNAPN" 2>&1)"; then
   sed 's/^/    /' <<<"$so"
   v="$(wait_version "$ip" "$from" 600)"; c="$(wait_carp "$carp1" 300)"
   if [ "$v" = "$from" ] && [ "$c" = "$carp1" ]; then
-    ans_carp_maint "$ip" leave || log "$ANS_MAINT_WHY"
+    fwm_leave "$ip" || log "$ANS_MAINT_WHY"
     c="$(wait_carp "$carp0" 300)"
     if [ "$c" = "$carp0" ]; then
       stop snapshot-failed '%s: snapshot %s failed; MASTER again on %s, nothing changed — a qm/storage fault would repeat the failover daily: read the journal, then rm this file' "$node" "$SNAPN" "$from"
@@ -270,7 +290,7 @@ chk="$(_ans_node_check "$vnode" 2>&1)"; crc=$?
 why="$(mgmt_fwr_confirm "$to" "$v" "$crc" "$carp1" "$c")"   # by OUTCOME only — never the job's status
 if [ "$why" = ok ]; then
   log "confirmed in maintenance: $node runs $to, check ok, still BACKUP — leaving maintenance"
-  if ans_carp_maint "$ip" leave; then
+  if fwm_leave "$ip"; then
     c="$(wait_carp "$carp0" 300)"
     sleep 60
     chk="$(_ans_node_check "$vnode" 2>&1)"; crc=$?

@@ -96,7 +96,7 @@ router_firmware:            # router FIRMWARE along the rolling path (ADR-152 pr
     #   mode      off | shadow (the would-be update in the journal, preflight reads only) | on. The OPERATOR flips it.
     #   cap_min   the lease: maintenance + canary + the BACKUP leg's worst case + leave (≈120, the leg header)
     #   pool_max  no snapshot when the MASTER's hypervisor VM storage is at or above this used %
-    mode: shadow
+    mode: on                # operator 2026-12-26, first MASTER update attended
     cap_min: 150
     pool_max: 80
 foreign_roots:              # planned elsewhere (host / jail) — a PR touching only these gets "no box-held surface"

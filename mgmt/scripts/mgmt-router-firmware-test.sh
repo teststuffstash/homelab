@@ -118,6 +118,21 @@ bc="$(mgmt_policy_get "$POL" '.router_firmware.backup.cap_min // ""')"; bp="$(mg
 # ── the MASTER leg (mgmt-router-firmware-master.sh): only after the BACKUP runs the judged version ──
 # shellcheck source=mgmt-router-firmware-master.sh
 . "$HERE/mgmt-router-firmware-master.sh"
+# Simulate a reboot with an extra pfsync demotion. Never touch a real node.
+(
+  _ans_node() { echo "$demotion"; }
+  ans_carp_maint() { toggled=$2; }
+  _ans_sleep() { SECONDS=$((SECONDS + $1)); [ "$scenario" != settle ] || demotion=240; }
+  for scenario in settle stuck unread; do
+    demotion=480; toggled=""
+    [ "$scenario" != unread ] || demotion=""
+    if fwm_leave fixture >/dev/null; then
+      [ "$scenario:$demotion:$toggled" = settle:240:leave ] || exit 1
+    else
+      [ "$scenario" != settle ] && [ -z "$toggled" ] || exit 1
+    fi
+  done
+) && ok "MASTER waits for pfsync before handback" || no "MASTER pfsync" "unexpected handback"
 mact() { local got; got="$(mgmt_fwm_action "$1" "$2" "$3" "$4" "$5")"; [ "$got" = "$6" ] && ok "master action $1/$2/${3:--}/bk=${4:--}/${5:--} → $6" || no "master action $1/$2/${3:--}/bk=${4:--}/${5:--}" "want $6, got $got"; }
 B=26.7.11p3
 mact off    update  $B        $B        $B        off
