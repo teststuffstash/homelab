@@ -62,11 +62,11 @@ World: none recorded.
 | reflex-default-new | stand-in | `review-reflex.sh` | none | unset | 0 | `python3 -m scan_island.review_tick` | `scan-island: member=review-reflex impl=new` | 0 |
 | reflex-fallback-old | stand-in | `review-reflex.sh` | none | `1` | 0 | `bash agents/review-reflex.sh` | `scan-island: member=review-reflex impl=old` | 0 |
 | reflex-exit-kept | stand-in | `review-reflex.sh` | none | unset | 4 | `python3 -m scan_island.review_tick` | `scan-island: member=review-reflex impl=new` | 4 |
-| scan-default-new | stand-in | `scan.sh` | `--spawn`, `SCAN_STACK=platform` | unset | 0 | `python3 -m scan_island.scan.stack --spawn` | `scan-island: member=scan impl=new` | 0 |
-| scan-listed-stack-new ⚖ | stand-in | `scan.sh` | `--spawn`, `SCAN_STACK=circles` | unset | 0 | `python3 -m scan_island.scan.stack --spawn` | `scan-island: member=scan impl=new` | 0 |
-| scan-fallback-old | stand-in | `scan.sh` | `--spawn`, `SCAN_STACK=platform` | `1` | 0 | `bash agents/coordinator-scan.sh --spawn` | `scan-island: member=scan impl=old` | 0 |
+| scan-default-new | stand-in | `scan.sh` | `--spawn`, `SCAN_STACK=platform`, on the list | unset | 0 | `python3 -m scan_island.scan.stack --spawn` | `scan-island: member=scan impl=new` | 0 |
+| scan-listed-stack-new ⚖ | stand-in | `scan.sh` | `--spawn`, `SCAN_STACK=circles`, on the list | unset | 0 | `python3 -m scan_island.scan.stack --spawn` | `scan-island: member=scan impl=new` | 0 |
+| scan-fallback-old | stand-in | `scan.sh` | `--spawn`, `SCAN_STACK=platform`, on the list | `1` | 0 | `bash agents/coordinator-scan.sh --spawn` | `scan-island: member=scan impl=old` | 0 |
 | scan-other-stack-old ⚖ | stand-in | `scan.sh` | `--spawn`, `SCAN_STACK=newborn`, not on the list | unset | 0 | `bash agents/coordinator-scan.sh --spawn` | `scan-island: member=scan impl=old` | 0 |
-| scan-exit-kept | stand-in | `scan.sh` | `--spawn`, `SCAN_STACK=platform` | unset | 4 | `python3 -m scan_island.scan.stack --spawn` | `scan-island: member=scan impl=new` | 4 |
+| scan-exit-kept | stand-in | `scan.sh` | `--spawn`, `SCAN_STACK=platform`, on the list | unset | 4 | `python3 -m scan_island.scan.stack --spawn` | `scan-island: member=scan impl=new` | 4 |
 
 #### Does the island's member start from the entry point?
 
