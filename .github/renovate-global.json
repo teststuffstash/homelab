@@ -134,10 +134,10 @@
       "automerge": true
     },
     {
-      "description": "Regex-managed pins (the customManagers below: devbox/nix in the arc-runner image, s5cmd in the coordinator image) patch/minor — a pinned download the image build exercises in `ci` (push: false), so CI is the gate → mechanical automerge; the cluster image pin is the revert. Until 2026-09-27 these bumps had NO lane (an un-armed `dependencies` PR nobody owned — the #1988 unlabelled class). Majors → the catch-all (human lane). The VERSION-SET partner (the crossplane engine digest) is excluded so its grouped PR rides the argocd lane's labels (cloudflared in tofu/cloudflare was the second until 2026-10-26: the ha retrofit moved that connector into the PublicRoute composition, and the root carries no pin). Operator ruling the same day: pin only what Renovate updates — a pin Renovate cannot bump is worse than a weekly float. Two later members: (1) the helm the G12 refresh script installs at runtime (`HELM_VERSION` in `scripts/upstream-alerts-refresh.sh`, helm/helm, one customManager below — class 17): no CI exercises it and the next kube-prometheus-stack branch's postUpgradeTasks run is its proof; `scripts/` carries no codeowner row, so THIS lane is its gate (2026-10-22 — until then the pin lived in this file under the `/.github/` row and #2804 parked on a patch); (2) `matchDatasources: !helm` keeps the class-4 tofu charts (the `# renovate:` annotation manager below) OUT of this lane — they ride the `deps-review` rule after the next one.",
+      "description": "Regex-managed pins (the customManagers below: devbox/nix in the arc-runner image, s5cmd in the coordinator image) patch/minor — a pinned download the image build exercises in `ci` (push: false), so CI is the gate → mechanical automerge; the cluster image pin is the revert. Until 2026-09-27 these bumps had NO lane (an un-armed `dependencies` PR nobody owned — the #1988 unlabelled class). Majors → the catch-all (human lane). The VERSION-SET partner (the crossplane engine digest) is excluded so its grouped PR rides the argocd lane's labels (cloudflared in tofu/cloudflare was the second until 2026-10-26: the ha retrofit moved that connector into the PublicRoute composition, and the root carries no pin). Operator ruling the same day: pin only what Renovate updates — a pin Renovate cannot bump is worse than a weekly float. Two later members: (1) the helm the G12 refresh script installs at runtime (`HELM_VERSION` in `scripts/upstream-alerts-refresh.sh`, helm/helm, one customManager below — class 17): no CI exercises it and the next kube-prometheus-stack branch's postUpgradeTasks run is its proof; `scripts/` carries no codeowner row, so THIS lane is its gate (2026-10-22 — until then the pin lived in this file under the `/.github/` row and #2804 parked on a patch); (2) `matchDatasources: !helm` keeps the class-4 tofu charts (the `# renovate:` annotation manager below) OUT of this lane — they ride the `deps-review` rule after the next one. The class-6 substrate (Talos, Kubernetes, Cilium — the three customManagers at the end) is excluded by name: its lanes are the four `Class 6` rules at the end of packageRules, and a substrate pin must never wear the mechanical marker.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["!helm"],
-      "matchPackageNames": ["!crossplane/crossplane", "!deuxfleurs/garage"],
+      "matchPackageNames": ["!crossplane/crossplane", "!deuxfleurs/garage", "!siderolabs/talos", "!kubernetes/kubernetes", "!cilium/cilium"],
       "matchUpdateTypes": ["patch", "minor", "digest", "pin"],
       "addLabels": ["automerge"],
       "automerge": true
@@ -165,7 +165,7 @@
       "automerge": true
     },
     {
-      "description": "Class 4 — Helm charts, TOFU-managed (docs/dependency-upgrades.md §The dependency inventory; S9 #1988, 2026-10-10): the `helm_release` charts whose version is a `var.*` default (argo-cd, argocd-apps, longhorn — the `# renovate:` annotation manager below; Cilium is class 6 and carries no annotation, human-proposed by ruling). patch/minor → `deps-review`, armed: the merge-path reviewer + migration lens read the changelog and the management sentinel's plan-on-PR posts the changed addresses — and since FU-301 (2026-10-10) a MERGE IS THE DEPLOY for the policy/mgmt/plan-input.yaml apply_helm rows: the management box applies them under its evidence bracket (docs/management-box.md §Helm release applies — forward only, STOP + MgmtHelmApplyStopped on a bad verdict), `MgmtApplyResidueStanding` if a merge sits unapplied 24 h. Majors: argo-cd + argocd-apps ARMED behind the lens (the rule after the chart-major rules below, 2026-10-11); longhorn → the un-armed catch-all (human lane, no downgrade).",
+      "description": "Class 4 — Helm charts, TOFU-managed (docs/dependency-upgrades.md §The dependency inventory; S9 #1988, 2026-10-10): the `helm_release` charts whose version is a `var.*` default (argo-cd, argocd-apps, longhorn — the `# renovate:` annotation manager below; Cilium is class 6 and carries no annotation — its own customManager and the `Class 6` rules at the end propose it, never armed). patch/minor → `deps-review`, armed: the merge-path reviewer + migration lens read the changelog and the management sentinel's plan-on-PR posts the changed addresses — and since FU-301 (2026-10-10) a MERGE IS THE DEPLOY for the policy/mgmt/plan-input.yaml apply_helm rows: the management box applies them under its evidence bracket (docs/management-box.md §Helm release applies — forward only, STOP + MgmtHelmApplyStopped on a bad verdict), `MgmtApplyResidueStanding` if a merge sits unapplied 24 h. Majors: argo-cd + argocd-apps ARMED behind the lens (the rule after the chart-major rules below, 2026-10-11); longhorn → the un-armed catch-all (human lane, no downgrade).",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["helm"],
       "matchPackageNames": ["!kyverno-policies"],
@@ -374,6 +374,42 @@
       "matchDatasources": ["helm"],
       "matchPackageNames": ["argo-events"],
       "allowedVersions": "<2.4.29"
+    },
+    {
+      "description": "Class 6 — cluster substrate (Talos, Kubernetes, Cilium: the three customManagers at the end; docs/dependency-upgrades.md §The dependency inventory; operator rulings 2026-12-27, FU-319, homelab#1988). This rule is the SLOT and the CLOCK for all three, every update type; the three rules after it are the lanes. SLOT: branches are created only on the first and third Saturday of the month, UTC — cron, and Renovate ANDs day-of-month with day-of-week (croner `domAndDow`, lib/workers/repository/update/branch/schedule.ts), so `1-7` + `6` is the first Saturday and `15-21` + `6` the third; the 6-hourly run (00/06/12/18 UTC) gives four creation chances per slot day. An open branch is still rebased outside the slot (`updateNotScheduled`, default true). CLOCK: the org 7 days at EVERY update type — this rule is later than the ADR-166 homelab 14-day minor/major rule at the top and wins; that offset exists so a stack's test pin runs a platform component first, and no stack tests the substrate. ONE MINOR PER PR (`separateMultipleMinor`): none of the three supports skipping a minor (Kubernetes forbids it outright), and without this Renovate proposes the newest one — v1.36 → v1.38 in the first dry run.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["siderolabs/talos", "kubernetes/kubernetes", "cilium/cilium"],
+      "minimumReleaseAge": "7 days",
+      "separateMultipleMinor": true,
+      "schedule": ["* * 1-7 * 6", "* * 15-21 * 6"]
+    },
+    {
+      "description": "Class 6 lane 1 of 3 — Talos PATCH → `deps-review`, ARMED: the one substrate update with a box path. The merge is the deploy: the management box applies the machine configs and `mgmt-reconcile` rolls the install version, a canary per node type first and control planes last (docs/management-box.md §MB4 'The rollout as built'). `deps-review`, never the mechanical lane: the reviewer reads the release notes of every patch crossed. ONE PR: every Talos pin is the same depName on one branch — both role variables in tofu/variables.tf, the three PXE/USB pins `machines-lint` holds to `var.talos_version_worker`, and the generated version line. `automergeSchedule` repeats the slot for Renovate's OWN merge attempt only: with `platformAutomerge` GitHub's auto-merge is enabled at PR creation and merges whenever ci + the approval land, which Renovate neither delays nor cancels (lib/workers/repository/update/pr/index.ts `getPlatformPrOptions` reads no schedule) — so the slot bounds when the PR is BORN, and a review round that runs past the weekend merges when it ends.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["siderolabs/talos"],
+      "matchUpdateTypes": ["patch"],
+      "addLabels": ["deps-review"],
+      "automerge": true,
+      "automergeSchedule": ["* * 1-7 * 6", "* * 15-21 * 6"],
+      "prBodyNotes": ["**Cluster substrate, Talos patch — armed: the merge is the deploy.** The management box applies the machine configs and rolls the install version node by node (a canary per node type first, control planes last), and applies the Matchbox PXE assets. One step stays with a person after the merge: the `tofu/provisioning` root is plan-only on the box (`devbox run -- tofu -chdir=tofu/provisioning apply`). Merge one substrate change at a time."]
+    },
+    {
+      "description": "Class 6 lane 2 of 3 — a substrate MINOR is treated as a major (operator 2026-12-27: these projects break things at the minor): `major`-labelled, NOT armed — the migration lens reads every release crossed, `agents/major-handoff.sh` parks it `major/awaiting-human`, and a person merges it in an attended window. A real semver major gets the same from the `major` catch-all above. Kubernetes additionally needs the precondition in the note of the next rule at ANY update type; a Kubernetes minor needs a recreate-from-git drill first (docs/dependency-classes.yaml class 6).",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["siderolabs/talos", "kubernetes/kubernetes", "cilium/cilium"],
+      "matchUpdateTypes": ["minor"],
+      "addLabels": ["major"],
+      "automerge": false,
+      "prBodyNotes": ["**Cluster substrate, minor — not armed by design.** A substrate minor is handled as a major: the migration lens reads it and a person merges it inside a declared maintenance window (docs/dependency-upgrades.md, class 6). Merge one substrate change at a time."]
+    },
+    {
+      "description": "Class 6 lane 3 of 3 — Kubernetes and Cilium PATCH: `major`-labelled, NOT armed, because NO BOX PATH exists for either and a merge is a deploy here. Kubernetes: merged outside a declared window the box applies the new images to every node in ONE parallel config apply — all three apiservers restart together and a kubelet can land before its apiserver (the finding in PR #3056's body); Talos's own path is `talosctl upgrade-k8s`, which the box has no verb for. Cilium: its `helm_release` is deliberately not a `policy/mgmt/plan-input.yaml` `apply_helm` row; the seat applies it through `helm-evidence` in a window (docs/runbook.md §Class-6 bump: Cilium). WHY `major` on a patch: it is the only un-armed label with an owner — the scan's `unarmed-major` unit takes `major` ∧ un-armed, the lens reads the changelog, the handoff ends on a person; an un-armed `deps-review` or unlabelled PR is read by nobody (lane-lint `unarmed-lane` / `no-lane`, gap G15), and an armed one would deploy. A worker ride comes only if the lens requests a change. ARMING either is one edit here AFTER its box path is proven (a box verb for upgrade-k8s; an `apply_helm` row for Cilium) — `renovate-lane-lint`'s `substrate-armed` check holds the boundary until that edit also moves its allow-list.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["kubernetes/kubernetes", "cilium/cilium"],
+      "matchUpdateTypes": ["patch"],
+      "addLabels": ["major"],
+      "automerge": false,
+      "prBodyNotes": ["**Cluster substrate, patch — not armed by design: there is no unattended deploy path for this component.** {{#if (equals depName 'kubernetes/kubernetes')}}Merged outside a declared maintenance window, the management box applies the new Kubernetes images to all nodes in one parallel config apply and restarts every apiserver at once. Merge only inside a window, around `talosctl upgrade-k8s` (PR #3056 has the recipe).{{else}}A merge does not deploy Cilium: the seat applies it through `devbox run helm-evidence` inside a declared maintenance window (docs/runbook.md, Class-6 bump: Cilium).{{/if}} Merge one substrate change at a time."]
     }
   ],
 
@@ -419,7 +455,7 @@
       "extractVersionTemplate": "^v(?<version>.*)$"
     },
     {
-      "description": "Class 4 — Helm charts, tofu-managed: a `# renovate: datasource=<ds> depName=<chart> registryUrl=<repo>` comment on the line above a variable's `default = \"<version>\"` in the main root (`tofu/*.tf`). The terraform manager reads `helm_release.version` LITERALS only; these releases say `version = var.<x>`, so until this manager every chart bump was a hand edit (0 Renovate PRs, dependency-upgrades.md §Ground truth). Opt-in by annotation: `cilium_version` stays un-annotated (class 6 — human-proposed until ROADMAP G-D). The registryUrl repeats the `repository =` of the helm_release it feeds — change both together. Lane: the class-4 `deps-review` rule above.",
+      "description": "Class 4 — Helm charts, tofu-managed: a `# renovate: datasource=<ds> depName=<chart> registryUrl=<repo>` comment on the line above a variable's `default = \"<version>\"` in the main root (`tofu/*.tf`). The terraform manager reads `helm_release.version` LITERALS only; these releases say `version = var.<x>`, so until this manager every chart bump was a hand edit (0 Renovate PRs, dependency-upgrades.md §Ground truth). Opt-in by annotation: `cilium_version` stays un-annotated (class 6 — the `cilium/cilium` customManager below reads it, on the github-releases datasource so the class-4 helm rule never arms it). The registryUrl repeats the `repository =` of the helm_release it feeds — change both together. Lane: the class-4 `deps-review` rule above.",
       "customType": "regex",
       "managerFilePatterns": ["/^tofu\\/[^\\/]+\\.tf$/"],
       "matchStrings": [
@@ -462,6 +498,42 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+) registryUrl=(?<registryUrl>[^\\s]+)\\s*\\n\\s*KYVERNO_POLICIES_CHART_VERSION=(?<currentValue>[^\\s]+)"
       ]
+    },
+    {
+      "description": "Class 6 — Talos (siderolabs/talos, github-releases; the `v` stays in every file). ONE dependency, six files, one branch: a Talos bump is one atomic commit and `machines-lint` (required `ci`) fails any head where these disagree. (1) both role defaults in tofu/variables.tf (`talos_version_controlplane`, `talos_version_worker` — one version set; a per-node canary override in `var.nodes` is not a pin and is not read); (2) the three PXE/USB pins the lint holds to `var.talos_version_worker` (FU-246): `talos_version` in tofu/provisioning/variables.tf, `talos_version:` in ansible/group_vars/matchbox.yml, the `TALOS_VERSION` default in scripts/talos-usb.sh; (3) the version line machines/generate.py renders into README.md and CLAUDE.md — matched as the literal it is, because the generator is Python and postUpgradeTasks run in the slim image (docs/renovate.md §Gotchas). The line is matched only in its one-version form: while the two role defaults differ the generator writes both, nothing matches, and `machines-lint` reds the PR — fail closed, a person converges the roles first. NOT matched on purpose: the secrets bundle's frozen `talos_version` and the config contract in tofu/talos.tf (they must not follow the install version), and tofu/terraform.tfvars.example (no gate reads it). After the merge two things move that the box does not roll: the Matchbox PXE assets (the box's `apply_ansible.matchbox` row applies them) and the tofu/provisioning root (plan-only on the box — a person applies it; the belt reports the pending plan until then).",
+      "customType": "regex",
+      "managerFilePatterns": ["/^tofu\\/variables\\.tf$/", "/^tofu\\/provisioning\\/variables\\.tf$/", "/^ansible\\/group_vars\\/matchbox\\.yml$/", "/^scripts\\/talos-usb\\.sh$/", "/^README\\.md$/", "/^CLAUDE\\.md$/"],
+      "matchStrings": [
+        "variable \"talos_version(?:_controlplane|_worker)?\" \\{[^}]*?\\n\\s*default\\s*=\\s*\"(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)\"",
+        "\\ntalos_version: (?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)\\n",
+        "TALOS_VERSION=\"\\$\\{TALOS_VERSION:-(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)\\}\"",
+        "Cluster: \\*\\*Talos (?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+) / Kubernetes "
+      ],
+      "depNameTemplate": "siderolabs/talos",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "Class 6 — Kubernetes (kubernetes/kubernetes, github-releases; the `v` stays): the `kubernetes_version` default in tofu/variables.tf and its copy in the generated README.md / CLAUDE.md version line. Never armed (lane 3 of the `Class 6` rules).",
+      "customType": "regex",
+      "managerFilePatterns": ["/^tofu\\/variables\\.tf$/", "/^README\\.md$/", "/^CLAUDE\\.md$/"],
+      "matchStrings": [
+        "variable \"kubernetes_version\" \\{[^}]*?\\n\\s*default\\s*=\\s*\"(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)\"",
+        "Cluster: \\*\\*Talos [^\\n]*? / Kubernetes (?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)\\*\\*"
+      ],
+      "depNameTemplate": "kubernetes/kubernetes",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "Class 6 — Cilium (cilium/cilium, github-releases — the chart version equals the release tag; NOT the helm datasource, which would put it in the class-4 `deps-review` lane, armed): the `cilium_version` default in tofu/variables.tf and its copy in the generated README.md / CLAUDE.md version line. The files carry no `v`, the release tags do (`extractVersionTemplate`). Never armed (lane 3 of the `Class 6` rules).",
+      "customType": "regex",
+      "managerFilePatterns": ["/^tofu\\/variables\\.tf$/", "/^README\\.md$/", "/^CLAUDE\\.md$/"],
+      "matchStrings": [
+        "variable \"cilium_version\" \\{[^}]*?\\n\\s*default\\s*=\\s*\"(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)\"",
+        "Cluster: \\*\\*Talos [^\\n]*?\\*\\*Cilium (?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)\\*\\* CNI"
+      ],
+      "depNameTemplate": "cilium/cilium",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
     }
   ]
 }

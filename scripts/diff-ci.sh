@@ -188,7 +188,11 @@ MAP=(
   # is extracted below as task `diff-ci` and matches this row's first word. Locally this is one
   # level of recursion (a belt-only run, no git base) that exits in well under a second.
   "diff-ci -- --coverage-only:^(scripts/diff-ci(-test)?\.sh|\.github/workflows/ci\.yaml)$"
-  "machines-lint:^(machines/|mgmt/nixos/hosts/mgmt/bmc\.json$)"
+  # every input and output of the lint, not machines/ alone: the generated version line (README.md,
+  # CLAUDE.md) reads tofu/variables.tf, and check 2 holds the three PXE/USB Talos pins to it. A
+  # substrate bump touches only these — under the machines/-only row its PR skipped the one gate
+  # that proves the bump is whole (the Renovate class-6 lane, .github/renovate-global.json).
+  "machines-lint:^(machines/|mgmt/nixos/hosts/mgmt/bmc\.json$|tofu/variables\.tf$|tofu/provisioning/variables\.tf$|ansible/group_vars/matchbox\.yml$|scripts/(machines-lint|talos-usb)\.sh$|README\.md$|CLAUDE\.md$)"
   # the scan island's gate (homelab#3389, islands/scan/): ruff + pytest incl. the replay-family adapter.
   # The `-- <cmd>` form because the root devbox.json is codeowner-author (no named root task). CI runs it
   # as the "Scan island suite" step (#3391).
