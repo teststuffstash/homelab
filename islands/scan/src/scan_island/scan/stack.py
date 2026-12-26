@@ -2,7 +2,12 @@
 
     python -m scan_island.scan.stack --spawn
 
-The environment is the old script's: `SCAN_STACK`, `LOOP_NS`, `SCAN_UNIT`, `HOSTNAME`. A full run (`SCAN_UNIT` empty or `-`) starts with
+The environment is the old script's: `SCAN_STACK`, `LOOP_NS`, `SCAN_UNIT`, `HOSTNAME`, `SCAN_JANITOR`.
+
+`SCAN_JANITOR=1` is the janitor call: after the claim's read it starts one process, the launcher with `--janitor --detach`, and exits with its
+code (other than 0: one warning); a stack whose claim does not enable the coordinator gets none. What follows is said of a run that is not one.
+
+A full run (`SCAN_UNIT` empty or `-`) starts with
 the doorbell's collapse; a unit ring runs the fast path first (a `spawn` line goes to the launch and the run ends, a `fast-path-held`
 line ends it, a `fast-path-fallthrough` line or a failed fast path goes on to the full run). Then, for each repository of the stack's claim in order, the
 dead-ride record, the default branch, the facts, the pass, the launch and, after a launch that exited 0, the classification
@@ -21,7 +26,8 @@ it ran none before the launch or the collapse deleted nothing; an inherited valu
 A repository whose claim entry has no `fixer` block runs no workers: its pass is given `--context-only`. The mirror does not say, so a run that uses
 it gives no pass the flag.
 
-Two of the processes it starts are named by the environment: `SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`)
+Three of the processes it starts are named by the environment: `SCAN_ISLAND_LAUNCHER` (the janitor call's, default
+`bash <checkout>/agents/coordinator-session.sh`), `SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`)
 and `SCAN_ISLAND_SIGNALS` (default `python -m scan_island.signals`), each split as a shell word list; the stack's claim is read with
 `$KUBECTL` (default `kubectl`) and the mirror is `SCAN_ISLAND_STACKS_FILE` (default `agents/stacks.json`).
 """
@@ -162,6 +168,16 @@ class Run:
         sys.stdout.flush()
         subprocess.run([*self.signals, "board", "--reads-ok"], input=rows, text=True, check=False)
 
+    def janitor(self) -> int:
+        """The janitor call (SCAN-LANE-WALK): the stack's janitor session and no scan."""
+        launcher = words("SCAN_ISLAND_LAUNCHER", ["bash", str(ROOT / "agents" / "coordinator-session.sh")])
+        sys.stdout.flush()
+        rc = subprocess.run([*launcher, "--stack", self.stack.name, "--repos", " ".join(self.stack.repos), "--main-repo", self.stack.main_repo,
+                             "--loop-ns", self.loop_ns, "--janitor", "--detach"], check=False).returncode
+        if rc:
+            warn(f"the janitor launch exited {rc}")
+        return rc
+
     @staticmethod
     def stopped(slug: str, rc: int) -> int:
         print(f"report repo-stopped {slug} exit={rc}", flush=True)
@@ -237,6 +253,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"scan-island: stack: no stack {name!r} in the claims or agents/stacks.json", file=sys.stderr)
         return 2
     run = Run(stack, os.environ.get("LOOP_NS") or "agent-coordinator")
+    if os.environ.get("SCAN_JANITOR") == "1":
+        return run.janitor() if stack.enabled else 0
     unit = os.environ.get("SCAN_UNIT", "")
     if not stack.enabled:
         run.collapse(unit)
