@@ -16920,3 +16920,11 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - Jail WAN probe: one failed read at the swap to pve, one at 19:25:06Z with pve serving (cause not found; the next 24
   requests and 20 pings were clean), none seen at the swap back.
 - After: both nodes `check` rc 0, BGP 11/11, 251 targets, no new alerts. Timer restarted, next 12-27 04:42Z.
+
+## 2026-12-26 ~19:40–20:30Z — the loop crawled with OpenCode Go free; Goal #4659 authored (seat)
+
+- Anthropic 7d 0.99 and codex 5h 1.0, Go 0 / 0.20 / 0.54, no Go dispatch in 20 h. Not a quota fault: the reviewer and coordinator
+  pods run claude + codex only and the Go tier models need harness `opencode`, so the walk passes the rail over (#5374, by
+  design); the lanes and intake admit claude only. A session slipped through each time the anthropic reading aged past 900 s.
+- #4659 rewritten as the Goal; children #5554–#5559, seat item #5553 (image) blocks #5556. Nothing queued.
+- Operator: the tier is the bar for any role on any rail; levelling sooner (#2977); no worker rail re-order as a stopgap.
