@@ -209,9 +209,10 @@
       "human_cells": [
         "canary",
         "deploy_edge",
-        "merge_gate"
+        "merge_gate",
+        "proposer"
       ],
-      "human_rows": 0,
+      "human_rows": 2,
       "id": 14,
       "last_proven": null,
       "last_proven_pr": null,

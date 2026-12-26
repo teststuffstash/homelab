@@ -406,7 +406,7 @@ ans_carp_maint() {
     dem="$(sed -n 1p <<<"$r")"; flg="$(sed -n 2p <<<"$r")"
     [ "$(ans_maint_toggle "$goal" "$dem" "$flg")" = noop ] && { log "maintenance $goal on $ip: demotion $dem (after $i probes)"; return 0; }
   done
-  ANS_MAINT_WHY="maintenance $goal on $ip did not settle (demotion '${dem:-?}', config flag '${flg:-?}')"; return 1
+  ANS_MAINT_WHY="maintenance $goal on $ip did not settle (demotion '${dem:-?}', config flag '${flg:-?}')"; return 2
 }
 # ans_live_judge <dns answer> <http code> <bgp established> <bgp baseline> → ok | why — the LIVE half of a
 #   router canary / as-MASTER confirm (the serving-rules `check` reads config only). The box rides `.1`: a DNS

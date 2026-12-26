@@ -220,7 +220,7 @@ classes:
     proof_paths: []
     proposer: {status: ok, text: "The box runs each node’s firmware/check daily. A series change needs operator approval."}
     merge_gate: {status: human, text: "nothing merges — a SERIES move (a major) is a `SERIES` + `NANO_VERSION` edit under the codeowner read; inside a series nothing in git moves (latest, by #2501); MAJORS attended (ruling 2026-09-29, 'until the router is a VM pair' — met 2026-10-09; ADR-152: box-run after one attended drill along the rolling path (ROADMAP §Deploy paths step 4))"}
-    deploy_edge: {status: human, text: "Within a series mgmt-router-firmware updates the test VM, BACKUP and MASTER in order. The first MASTER run and major upgrades are attended (ADR-152)."}
+    deploy_edge: {status: human, text: "Within a series mgmt-router-firmware stages test VM → BACKUP → MASTER, with the last step gated by router_firmware.master.mode. The first MASTER run and major upgrades are attended (ADR-152)."}
     detector: {status: ok, text: "MgmtRouterFirmwareBehind fired on opnsense-nx02 (2026-12-26). MgmtRouterFirmwareUnread covers missing or stale checks. See docs/management-box.md §MB2."}
     revert: {status: gap, text: "Automatic snapshot rollback on each production node with a STOP marker on failure. Live MASTER rollback remains unproven."}
     canary: {status: human, text: "The box verifies the promoted baseline on BACKUP, then checks DNS, HTTPS and BGP while the peer serves during MASTER maintenance. First MASTER run attended (FU-297)."}
@@ -310,6 +310,10 @@ classes:
     canary: {status: human, text: "by the one-cluster canary ruling (operator 2026-10-10). The stacks' kind tests run Garage at or ahead of prod, a week before the platform can propose it (ADR-166) — the nearest thing to a canary, for the S3 API only; the backup LXC (class 19) follows this class, it does not lead it"}
 
 overrides:
+  "OPNsense SERIES (series head)":
+    proposer: {status: human, text: "An operator proposes the series pin after the report-only major trial."}
+  "OPNsense NANO_VERSION (birth image)":
+    proposer: {status: human, text: "An operator proposes the test VM image for the new series."}
   # keyed by the printed dependency name, or by the FULL row key (`<class>:<name>@<where>`) when the
   # same dependency appears in several places and only one of them differs
   "5:Infisical/infisical@tofu/infisical":

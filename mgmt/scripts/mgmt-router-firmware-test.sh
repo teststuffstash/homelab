@@ -123,13 +123,16 @@ bc="$(mgmt_policy_get "$POL" '.router_firmware.backup.cap_min // ""')"; bp="$(mg
   trap 'rm -rf "$d"' EXIT
   timeout() { echo "$timer"; }
   timer=active
-  if fwm_attended "$d"; then exit 1; fi
+  if fwm_attended "$d" "$d/arm"; then exit 1; fi
   timer=inactive
-  fwm_attended "$d" || exit 1
+  if fwm_attended "$d" "$d/arm"; then exit 1; fi
+  mkdir "$d/arm" || exit 1
+  fwm_attended "$d" "$d/arm" || exit 1
+  if fwm_attended "$d" "$d/arm"; then exit 1; fi
   timer=active
-  if fwm_attended "$d"; then exit 1; fi
+  if fwm_attended "$d" "$d/arm"; then exit 1; fi
   echo '123 26.7.11p3' >"$d/master-last-update"
-  fwm_attended "$d"
+  fwm_attended "$d" "$d/arm"
 ) && ok "MASTER timer needs first confirmation" || no "MASTER timer" "attendance gate"
 # Simulate a reboot with an extra pfsync demotion. Never touch a real node.
 (
@@ -140,7 +143,7 @@ bc="$(mgmt_policy_get "$POL" '.router_firmware.backup.cap_min // ""')"; bp="$(mg
     case "$2" in
       *carp_set_status*) echo "$demotion" >>"$d/toggle"; return 124 ;;
       *sysctl*)
-        if [ -s "$d/toggle" ]; then printf '0\n0\n'; return; fi
+        if [ -s "$d/toggle" ] && [ "$scenario" != lost ]; then printf '0\n0\n'; return; fi
         [ -n "$demotion" ] || return 255
         printf '%s\n1\n' "$demotion" ;;
       *) return 1 ;;
@@ -156,6 +159,11 @@ bc="$(mgmt_policy_get "$POL" '.router_firmware.backup.cap_min // ""')"; bp="$(mg
       [[ "$scenario" != settle* && ! -s "$d/toggle" ]] || exit 1
     fi
   done
+  scenario=lost; demotion=240; : >"$d/toggle"
+  stop() { echo "$1" >"$d/result"; }
+  wid=fixture; lease=fixture
+  ( fwm_leave fixture; echo continued >"$d/result" ) >/dev/null
+  [ "$(cat "$d/result")" = stopped ] && [ "$(cat "$d/toggle")" = 240 ]
 ) && ok "MASTER waits for pfsync before handback" || no "MASTER pfsync" "unexpected handback"
 mact() { local got; got="$(mgmt_fwm_action "$1" "$2" "$3" "$4" "$5")"; [ "$got" = "$6" ] && ok "master action $1/$2/${3:--}/bk=${4:--}/${5:--} → $6" || no "master action $1/$2/${3:--}/bk=${4:--}/${5:--}" "want $6, got $got"; }
 B=26.7.11p3
