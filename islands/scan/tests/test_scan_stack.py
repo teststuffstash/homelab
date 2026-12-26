@@ -1,4 +1,4 @@
-"""SCAN-LANE-WALK, the stack's run and its pod stage (specs/scan-decision.md §What does one run of a stack start? and the two tables after it).
+"""SCAN-LANE-WALK, the stack's run and its pod stage (specs/scan-decision.md §What does one run of a stack start?, the janitor call's table and the pod stage's two).
 
 One case per row; the description cell is the case id verbatim, every other header cell a parameter (tests/page.py).
 The run is `python -m scan_island.scan.stack --spawn` in a copy of the checkout in which every process it starts is a
@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,7 @@ from .rules import ISLAND, SPECS, rule
 TABLES = tables(SPECS / "scan-decision.md")
 ARGS, ROWS = params(TABLES, "What does one run of a stack start?")
 CO_ARGS, CO_ROWS = params(TABLES, "Which passes of a stack's run are told that the repository runs no workers?")
+JAN_ARGS, JAN_ROWS = params(TABLES, "What does a janitor call of a stack's run start?")
 STAND = '''"""A stand-in process of the stack's run (tests/test_scan_stack.py): NOT a component."""
 import json
 import os
@@ -150,6 +152,7 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
                "SCAN_RINGS_ABSORBED": "9"}  # an inherited value: every launch gets the run's own
         env.pop("KUBE", None)
         env.pop("SCAN_ISLAND_SIGNALS", None)
+        env.pop("SCAN_JANITOR", None)
     with allure.step("When the stack's run runs"):
         run = subprocess.run([sys.executable, "-m", "scan_island.scan.stack", "--spawn"], env=env, stdin=subprocess.DEVNULL,
                              capture_output=True, text=True, cwd=tmp_path, check=False)
@@ -222,6 +225,7 @@ def test_which_passes_are_told_context_only(world, claim, fixer_block, expected_
                "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log), "SCAN_ISLAND_STACKS_FILE": str(mirror), "AGENT_PUSHGATEWAY_URL": GATEWAY}
         env.pop("KUBE", None)
         env.pop("SCAN_ISLAND_SIGNALS", None)
+        env.pop("SCAN_JANITOR", None)
     with allure.step("When the stack's run runs"):
         run = subprocess.run([sys.executable, "-m", "scan_island.scan.stack", "--spawn"], env=env, stdin=subprocess.DEVNULL,
                              capture_output=True, text=True, cwd=tmp_path, check=False)
@@ -232,6 +236,82 @@ def test_which_passes_are_told_context_only(world, claim, fixer_block, expected_
         told = [n for n, rest in passes.items() if rest == ["--context-only"]]
         assert told == ([] if expected_context_only_passes == "none" else expected_context_only_passes.split(", "))
         assert all(rest in ([], ["--context-only"]) for rest in passes.values())
+
+
+LAUNCHER = """#!/usr/bin/env bash
+printf '%s\\0' "$@" >>"$LAUNCHER_LOG"
+exit "$LAUNCHER_RC"
+"""
+
+
+def janitor_call(tmp_path: Path, root: Path, janitor: str, unit: str, claim: str, launcher_rc: str) -> tuple[subprocess.CompletedProcess[str], list[str], Path]:
+    """One run over the copy `root`: (the run, the keys of the processes it started beside the launcher, the default branch read's record)."""
+    state, _, mirror_state = claim.partition("; mirror ")
+    assert state in ("enabled", "off", "unreadable") and mirror_state in ("", "enabled")
+    spec, log, bindir, read = tmp_path / "spec.json", tmp_path / "log", tmp_path / "bin", tmp_path / "gh-called"
+    spec.write_text(json.dumps(printing()), "utf-8")
+    bindir.mkdir()
+    kube, gh = bindir / "kubectl", bindir / "gh"
+    kube.write_text("#!/bin/sh\n" + ("exit 1\n" if state == "unreadable" else f"cat <<'EOF'\n{claim_doc(state)}\nEOF\n"), "utf-8")
+    gh.write_text(f"#!/bin/sh\ntouch '{read}'\necho master\n", "utf-8")
+    for f in (kube, gh):
+        f.chmod(0o755)
+    mirror = tmp_path / "stacks.json"
+    mirror.write_text(json.dumps({"stacks": [{"name": "platform", "repos": list(REPOS), "mainRepo": "homelab", "coordinatorEnabled": True}]}), "utf-8")
+    env = {**os.environ, "PYTHONPATH": str(root / "islands" / "scan" / "src"), "PATH": f"{bindir}:{os.environ['PATH']}", "KUBECTL": str(kube),
+           "SCAN_STACK": "platform", "LOOP_NS": "platform-agents", "SCAN_JANITOR": janitor, "SCAN_UNIT": unit, "HOSTNAME": "coordinate-perstack-x1",
+           "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log), "SCAN_ISLAND_STACKS_FILE": str(mirror), "AGENT_PUSHGATEWAY_URL": GATEWAY,
+           "LAUNCHER_LOG": str(tmp_path / "launcher-log"), "LAUNCHER_RC": "0" if launcher_rc == "—" else launcher_rc}
+    env.pop("KUBE", None)
+    env.pop("SCAN_ISLAND_SIGNALS", None)
+    env.pop("SCAN_ISLAND_LAUNCHER", None)
+    stand = root / "agents" / "coordinator-session.sh"
+    if not stand.exists():  # the rows name their launcher; the copy of the default path is the unlabelled case's own
+        named = tmp_path / "launcher.sh"
+        named.write_text(LAUNCHER, "utf-8")
+        env["SCAN_ISLAND_LAUNCHER"] = f"bash {named}"
+    run = subprocess.run([sys.executable, "-m", "scan_island.scan.stack", "--spawn"], env=env, stdin=subprocess.DEVNULL,
+                         capture_output=True, text=True, cwd=tmp_path, check=False)
+    allure.attach(run.stdout + run.stderr, "output", allure.attachment_type.TEXT)
+    others = [json.loads(x)["key"] for x in log.read_text("utf-8").splitlines()] if log.exists() else []
+    return run, others, read
+
+
+def launched(tmp_path: Path) -> list[str] | None:
+    """The argument list of the launcher's calls, None when there was none."""
+    log = tmp_path / "launcher-log"
+    return log.read_text("utf-8").split("\0")[:-1] if log.exists() else None
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(JAN_ARGS, JAN_ROWS)
+def test_a_janitor_call(world, scan_janitor, scan_unit, claim, launcher_exits, expected_launcher_arguments, expected_other_processes, expected_warnings, expected_exit, tmp_path):
+    with allure.step(f"Given {world}: SCAN_JANITOR {scan_janitor}, unit {scan_unit}, claim {claim}, launcher exits {launcher_exits}"):
+        assert world == "none"
+        [janitor], [unit] = ticks(scan_janitor), ticks(scan_unit)
+    with allure.step("When the stack's run runs"):
+        run, others, read = janitor_call(tmp_path, copy(), janitor, unit, claim, launcher_exits)
+    with allure.step(f"Then it calls the launcher with {expected_launcher_arguments}, starts {expected_other_processes}, warns {expected_warnings}, exits {expected_exit}"):
+        want = None if expected_launcher_arguments == "no call" else shlex.split(ticks(expected_launcher_arguments)[0])
+        assert launched(tmp_path) == want, run.stderr  # one call: a second one would lengthen the list
+        assert expected_other_processes in ("none", "a full run's")
+        full = expected_other_processes == "a full run's"
+        assert others == (decode_starts("collapse, repo(homelab), repo(agent-runtime), board, fleet, pods") if full else []), run.stderr
+        assert read.exists() == full
+        assert run.returncode == int(expected_exit), run.stderr
+        prefix = "scan-island: stack: "
+        warnings = [x.removeprefix(prefix) for x in run.stderr.splitlines() if x.startswith(prefix)]
+        assert warnings == ([] if expected_warnings == "none" else ticks(expected_warnings)), run.stderr
+
+
+def test_the_janitor_launcher_by_default(tmp_path):
+    """Without `SCAN_ISLAND_LAUNCHER` the janitor call starts the checkout's `agents/coordinator-session.sh`."""
+    root = tmp_path / "checkout"
+    shutil.copytree(copy(), root)
+    (root / "agents" / "coordinator-session.sh").write_text(LAUNCHER, "utf-8")
+    run, others, _ = janitor_call(tmp_path, root, "1", "-", "enabled", "0")
+    assert run.returncode == 0 and others == [], run.stderr
+    assert launched(tmp_path) == ["--stack", "platform", "--repos", "homelab agent-runtime", "--main-repo", "homelab", "--loop-ns", "platform-agents", "--janitor", "--detach"]
 
 
 def test_the_stack_is_named_by_the_environment(tmp_path):
