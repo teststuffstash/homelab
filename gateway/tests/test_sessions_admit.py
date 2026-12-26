@@ -6,6 +6,7 @@ module's parametrize lists: header == argnames, description == id (tests/_rows.p
 from __future__ import annotations
 
 import dataclasses
+import logging
 import re
 
 import pytest
@@ -451,6 +452,46 @@ async def test_a_roles_harnesses(codex_app, codex_gw, codex_policy, clock, world
         r = await codex_gw.post("/sessions", json=asked)
     assert r.status_code == 200, r.text
     expect(r.json(), decision=expected_decision, rail=expected_rail, harness=expected_harness, model=expected_model, reason=expected_reason)
+
+
+PASSED_OVER = [
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, "5/0/2", "defer", "rail-capacity", 60,
+                 "rail opencode needs opencode (role reviewer runs claude, codex)",
+                 id="the role's list passes a rail over and the defer on the other rails names it"),
+    pytest.param("policy-codex", "reviewer", DASH, "light", "codex", POLICY, "0/0/2", "defer", "rail-capacity", 60,
+                 "rail anthropic needs claude, rail opencode needs opencode (the body names codex)",
+                 id="the body's harness passes rails over and the defer on the remaining rail names each"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, "opencode", "0/0/0", "defer", "role-rail-denied", 60,
+                 "rail opencode needs opencode (role reviewer runs claude, codex)",
+                 id="the role's list leaves the walk no cell and the defer names the rail"),
+    pytest.param("policy-codex", "prober", DASH, POLICY, "opencode", POLICY, "0/0/0", "defer", "role-rail-denied", 60,
+                 "rail anthropic needs claude, rail codex needs codex (the body names opencode)",
+                 id="the body's harness leaves the walk no rail and the defer names the rail"),
+]
+
+
+@pytest.mark.parametrize(("world", "role", "role_harnesses", "tier", "harness", "rail", "active",
+                          "expected_decision", "expected_reason", "expected_retry_after_s", "expected_passed_over"), PASSED_OVER)
+async def test_a_passed_over_rail_is_named(codex_app, codex_gw, codex_policy, clock, caplog, world, role, role_harnesses, tier, harness,
+                                           rail, active, expected_decision, expected_reason, expected_retry_after_s, expected_passed_over):
+    enter_world(world)
+    inputs(role=role, role_harnesses=role_harnesses, tier=tier, harness=harness, rail=rail, active=active)
+    if role_harnesses != DASH:
+        codex_policy.roles[role] = dataclasses.replace(codex_policy.roles[role], harnesses=tuple(_names(role_harnesses)))
+    await codex_ready(codex_app, clock)
+    await fill_rails(codex_gw, active, CODEX_RAILS)
+    asked = {"stack": "platform", "task": TASK, **body_of(role=role, tier=tier, harness=harness, rail=rail)}
+    caplog.set_level(logging.INFO)
+    caplog.clear()
+    with when(f"POST /sessions {asked}"):
+        r = await codex_gw.post("/sessions", json=asked)
+    assert r.status_code == 200, r.text
+    lines = [m for rec in caplog.records if (m := rec.getMessage()).startswith("session: defer ")]
+    attach_json("the defer log lines", lines)
+    assert len(lines) == 1, lines
+    named = lines[0].partition("passed over for want of a harness: ")[2]
+    expect({**r.json(), "passed_over": named}, decision=expected_decision, reason=expected_reason,
+           retry_after_s=expected_retry_after_s, passed_over=expected_passed_over)
 
 
 ROLE_HARNESSES_LOAD = [
