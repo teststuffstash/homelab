@@ -454,33 +454,45 @@ async def test_a_roles_harnesses(codex_app, codex_gw, codex_policy, clock, world
     expect(r.json(), decision=expected_decision, rail=expected_rail, harness=expected_harness, model=expected_model, reason=expected_reason)
 
 
+ANSWERS = "answering"
 PASSED_OVER = [
-    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, "5/0/2", "defer", "rail-capacity", 60,
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, "5/0/2", ANSWERS, "defer", "rail-capacity", 60,
                  "rail opencode needs opencode (role reviewer runs claude, codex)",
                  id="the role's list passes a rail over and the defer on the other rails names it"),
-    pytest.param("policy-codex", "reviewer", DASH, "light", "codex", POLICY, "0/0/2", "defer", "rail-capacity", 60,
+    pytest.param("policy-codex", "reviewer", DASH, "light", "codex", POLICY, "0/0/2", ANSWERS, "defer", "rail-capacity", 60,
                  "rail anthropic needs claude, rail opencode needs opencode (the body names codex)",
                  id="the body's harness passes rails over and the defer on the remaining rail names each"),
-    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, "opencode", "0/0/0", "defer", "role-rail-denied", 60,
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, "opencode", "0/0/0", ANSWERS, "defer", "role-rail-denied", 60,
                  "rail opencode needs opencode (role reviewer runs claude, codex)",
                  id="the role's list leaves the walk no cell and the defer names the rail"),
-    pytest.param("policy-codex", "prober", DASH, POLICY, "opencode", POLICY, "0/0/0", "defer", "role-rail-denied", 60,
+    pytest.param("policy-codex", "prober", DASH, POLICY, "opencode", POLICY, "0/0/0", ANSWERS, "defer", "role-rail-denied", 60,
                  "rail anthropic needs claude, rail codex needs codex (the body names opencode)",
                  id="the body's harness leaves the walk no rail and the defer names the rail"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, "0/0/0", "gone in the walk", "defer",
+                 "store-unavailable", 60, "rail opencode needs opencode (role reviewer runs claude, codex)",
+                 id="the store stops answering during the walk and the defer still names the rail"),
 ]
 
 
-@pytest.mark.parametrize(("world", "role", "role_harnesses", "tier", "harness", "rail", "active",
+@pytest.mark.parametrize(("world", "role", "role_harnesses", "tier", "harness", "rail", "active", "walk_store",
                           "expected_decision", "expected_reason", "expected_retry_after_s", "expected_passed_over"), PASSED_OVER)
-async def test_a_passed_over_rail_is_named(codex_app, codex_gw, codex_policy, clock, caplog, world, role, role_harnesses, tier, harness,
-                                           rail, active, expected_decision, expected_reason, expected_retry_after_s, expected_passed_over):
+async def test_a_passed_over_rail_is_named(codex_app, codex_gw, codex_policy, clock, caplog, monkeypatch, world, role, role_harnesses, tier,
+                                           harness, rail, active, walk_store, expected_decision, expected_reason, expected_retry_after_s,
+                                           expected_passed_over):
     enter_world(world)
-    inputs(role=role, role_harnesses=role_harnesses, tier=tier, harness=harness, rail=rail, active=active)
+    inputs(role=role, role_harnesses=role_harnesses, tier=tier, harness=harness, rail=rail, active=active, walk_store=walk_store)
     if role_harnesses != DASH:
         codex_policy.roles[role] = dataclasses.replace(codex_policy.roles[role], harnesses=tuple(_names(role_harnesses)))
     await codex_ready(codex_app, clock)
     await fill_rails(codex_gw, active, CODEX_RAILS)
     asked = {"stack": "platform", "task": TASK, **body_of(role=role, tier=tier, harness=harness, rail=rail)}
+    if walk_store != ANSWERS:
+        st = codex_app.state.sessions.store
+
+        def gone(*args, **kwargs):  # the walk's first store read finds the database gone
+            raise st.unavailable[0]("the store is gone")
+
+        monkeypatch.setattr(st, "active_duplicates", gone)
     caplog.set_level(logging.INFO)
     caplog.clear()
     with when(f"POST /sessions {asked}"):

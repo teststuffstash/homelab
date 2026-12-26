@@ -436,14 +436,15 @@ A walk passes over an allowed rail for want of a harness in two cases: no cell o
 
 ⚖ The message is the log's: the wire `defer` carries `decision`, `reason` and `retry_after_s` only. Not taken: a message key in the answer, which is a change to the wire contract.
 
-**World: [policy-codex](../worlds/README.md#policy-worlds)**, as [§A role's harnesses](#a-roles-harnesses) reads it. Legend: the input columns as there; `active` = the active sessions per rail as `anthropic/opencode/codex`; `passed_over?` = what the defer's log line says after `passed over for want of a harness:`.
+**World: [policy-codex](../worlds/README.md#policy-worlds)**, as [§A role's harnesses](#a-roles-harnesses) reads it. Legend: the input columns as there; `active` = the active sessions per rail as `anthropic/opencode/codex`; `walk_store` = `answering`, or `gone in the walk` (the store stops answering at the walk's first read, and the defer is `store-unavailable`); `passed_over?` = what the defer's log line says after `passed over for want of a harness:`.
 
-| description | world | role | role_harnesses | tier | harness | rail | active | decision? | reason? | retry_after_s? | passed_over? |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| the role's list passes a rail over and the defer on the other rails names it | policy-codex | reviewer | [claude, codex] | light | (policy) | (policy) | 5/0/2 | defer | rail-capacity | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
-| the body's harness passes rails over and the defer on the remaining rail names each | policy-codex | reviewer | — | light | codex | (policy) | 0/0/2 | defer | rail-capacity | 60 | rail anthropic needs claude, rail opencode needs opencode (the body names codex) |
-| the role's list leaves the walk no cell and the defer names the rail | policy-codex | reviewer | [claude, codex] | light | (policy) | opencode | 0/0/0 | defer | role-rail-denied | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
-| the body's harness leaves the walk no rail and the defer names the rail | policy-codex | prober | — | (policy) | opencode | (policy) | 0/0/0 | defer | role-rail-denied | 60 | rail anthropic needs claude, rail codex needs codex (the body names opencode) |
+| description | world | role | role_harnesses | tier | harness | rail | active | walk_store | decision? | reason? | retry_after_s? | passed_over? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| the role's list passes a rail over and the defer on the other rails names it | policy-codex | reviewer | [claude, codex] | light | (policy) | (policy) | 5/0/2 | answering | defer | rail-capacity | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
+| the body's harness passes rails over and the defer on the remaining rail names each | policy-codex | reviewer | — | light | codex | (policy) | 0/0/2 | answering | defer | rail-capacity | 60 | rail anthropic needs claude, rail opencode needs opencode (the body names codex) |
+| the role's list leaves the walk no cell and the defer names the rail | policy-codex | reviewer | [claude, codex] | light | (policy) | opencode | 0/0/0 | answering | defer | role-rail-denied | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
+| the body's harness leaves the walk no rail and the defer names the rail | policy-codex | prober | — | (policy) | opencode | (policy) | 0/0/0 | answering | defer | role-rail-denied | 60 | rail anthropic needs claude, rail codex needs codex (the body names opencode) |
+| the store stops answering during the walk and the defer still names the rail | policy-codex | reviewer | [claude, codex] | light | (policy) | (policy) | 0/0/0 | gone in the walk | defer | store-unavailable | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
 
 #### The preferred end of the list
 

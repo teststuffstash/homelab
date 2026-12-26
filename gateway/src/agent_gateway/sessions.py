@@ -1154,6 +1154,8 @@ async def post_sessions(request: Request) -> JSONResponse:
         return await svc.admit(replace(adm, caller=caller.identity, caller_pod=caller.pod, caller_pod_uid=caller.pod_uid))
     except svc.store.unavailable as e:
         svc.ride.lost(e, "an admission")
+        if adm.canary is None:  # the walk raised: its defer names the passed-over rails too
+            adm = replace(adm, passed_over=svc._passed_over(adm))
         return svc._defer(adm, "store-unavailable", "the store does not answer")
 
 
