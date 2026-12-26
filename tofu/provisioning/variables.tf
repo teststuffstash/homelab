@@ -90,7 +90,7 @@ variable "matchbox_ca" {
 variable "talos_version" {
   description = "Talos version for the PXE assets. Keep in lockstep with ../ (var.talos_version_worker — PXE installs are workers) and ansible/matchbox-talos-assets.yml."
   type        = string
-  default     = "v1.14.1"
+  default     = "v1.14.8"
 }
 
 # ---- Matchbox container ---------------------------------------------------

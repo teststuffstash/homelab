@@ -3240,6 +3240,15 @@ use, so the platform runs its own first-seen clock ([renovate.md §The image
 clock](renovate.md#the-image-clock)); a prod pin absent from git gives the stacks nothing to read
 (Postgres, FU-323). Revisit: shrink to 10 days if stacks routinely land the bump within a few.
 
+**Amended 2026-12-27 (operator): cluster substrate is exempt from the 14-day offset.** Talos,
+Kubernetes and Cilium (dependency class 6) wait the global 7-day cooldown, not 14: the offset buys
+stacks time to run a platform component in their own test clusters, and no stack runs Talos or
+Cilium there, nor in practice pins the Kubernetes version. The Consequences line naming Cilium
+among the manual lanes floored by the offset is superseded for class 6. No Renovate manager reads
+the substrate pins today; the rule that exempts these packages lands with the class-6 proposer
+(FU-319, homelab#1988). First consumer: `MgmtSubstrateBehind`'s clock
+([management-box.md](management-box.md) §MB2).
+
 ### ADR-167 — Jail clusters: a jail's kind/k3d gate runs in a throwaway kata+dind pod on nx-01, never on the jail host (2026-11-22)
 **Status:** Proposed (2026-11-22; cap, priority and egress are defaults for the operator to confirm).
 **Decision:** a jail session or its subagent that needs a Docker daemon runs `scripts/jail-cluster.sh`:
