@@ -77,13 +77,13 @@ fwm_leave() {
     dem="$(_ans_node "$1" 'sysctl -n net.inet.carp.demotion' 2>/dev/null)" || dem=""
     case "$dem" in
       0|240) ans_carp_maint "$1" leave; return $? ;;
-      480) ;;
+      480|""|*[!0-9]*) ;;
       *) ANS_MAINT_WHY="unexpected demotion on $1: ${dem:-unread}"; return 1 ;;
     esac
     if (( SECONDS + 25 > deadline )); then
-      ANS_MAINT_WHY="demotion on $1 still $dem after waiting for pfsync"; return 1
+      ANS_MAINT_WHY="demotion on $1 still ${dem:-unread} after waiting for pfsync"; return 1
     fi
-    log "$1: demotion $dem, waiting for pfsync before leaving maintenance"
+    log "$1: demotion ${dem:-unread}, waiting for pfsync before leaving maintenance"
     _ans_sleep 15
   done
 }

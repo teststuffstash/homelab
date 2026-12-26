@@ -203,15 +203,13 @@
     {
       "complete": false,
       "gap_cells": [
-        "detector",
         "revert"
       ],
       "gap_rows": 2,
       "human_cells": [
         "canary",
         "deploy_edge",
-        "merge_gate",
-        "proposer"
+        "merge_gate"
       ],
       "human_rows": 0,
       "id": 14,
@@ -896,7 +894,7 @@
       "key": "1:argo-rollouts",
       "last_proven": "2026-11-16T14:43:45Z",
       "name": "argo-rollouts",
-      "version": "2.43.12",
+      "version": "2.44.0",
       "where": [
         "argocd/platform/argo-rollouts.yaml"
       ]
@@ -918,7 +916,7 @@
       "key": "1:cert-manager",
       "last_proven": "2026-10-30T22:03:23Z",
       "name": "cert-manager",
-      "version": "v1.21.3",
+      "version": "v1.21.4",
       "where": [
         "argocd/platform/cert-manager.yaml"
       ]
@@ -962,7 +960,7 @@
       "key": "1:forgejo",
       "last_proven": "2026-12-18T17:21:27Z",
       "name": "forgejo",
-      "version": "17.3.4",
+      "version": "17.3.5",
       "where": [
         "argocd/platform/forgejo.yaml"
       ]
@@ -973,7 +971,7 @@
       "key": "1:gateway-api",
       "last_proven": "2026-12-14T12:05:10Z",
       "name": "gateway-api",
-      "version": "v1.7.0",
+      "version": "v1.7.1",
       "where": [
         "argocd/platform/gateway-api-crds.yaml"
       ]
@@ -1007,7 +1005,7 @@
       "key": "1:infisical-standalone",
       "last_proven": "2026-12-19T03:45:54Z",
       "name": "infisical-standalone",
-      "version": "1.12.18",
+      "version": "1.12.19",
       "where": [
         "argocd/platform/infisical.yaml"
       ]
@@ -1018,7 +1016,7 @@
       "key": "1:kargo",
       "last_proven": "2026-12-10T21:59:28Z",
       "name": "kargo",
-      "version": "1.12.9",
+      "version": "1.12.10",
       "where": [
         "argocd/platform/kargo.yaml"
       ]
@@ -1029,7 +1027,7 @@
       "key": "1:kube-prometheus-stack",
       "last_proven": "2026-12-18T17:28:08Z",
       "name": "kube-prometheus-stack",
-      "version": "94.7.1",
+      "version": "96.2.2",
       "where": [
         "argocd/platform/kube-prometheus-stack.yaml"
       ]
@@ -1073,7 +1071,7 @@
       "key": "2:cloudflare/cloudflared",
       "last_proven": "2026-12-17T21:50:11Z",
       "name": "cloudflare/cloudflared",
-      "version": "2026.12.1@sha256:f982e967f083",
+      "version": "2026.12.2@sha256:1984c699f486",
       "where": [
         "argocd/resources/publicroute/composition.yaml"
       ]
@@ -1162,7 +1160,7 @@
       "key": "2:docker.io/library/registry",
       "last_proven": "2026-12-11T13:27:08Z",
       "name": "docker.io/library/registry",
-      "version": "3.1.3",
+      "version": "3.1.4",
       "where": [
         "argocd/resources/registry-cache/mirror-docker-io.yaml",
         "argocd/resources/registry-cache/mirror-ghcr.yaml",
@@ -1192,7 +1190,7 @@
       "key": "2:docker.io/otel/opentelemetry-collector-contrib",
       "last_proven": "2026-12-09T09:16:34Z",
       "name": "docker.io/otel/opentelemetry-collector-contrib",
-      "version": "0.166.0",
+      "version": "0.167.0",
       "where": [
         "argocd/resources/otel-collector/deployment.yaml"
       ]
@@ -1326,7 +1324,7 @@
       "key": "3:agent-base",
       "last_proven": "2026-12-21T14:49:28Z",
       "name": "agent-base",
-      "version": "`AGENT_BASE_IMAGE`=2026.12.21-gaa8c70ffd15b.154; 7 manifest ref(s)",
+      "version": "`AGENT_BASE_IMAGE`=2026.12.25-g56646d873b02; 7 manifest ref(s)",
       "where": [
         "agents/coordinator/island-intake-argo.yaml",
         "argocd/components/agent-images/images.env",
@@ -1342,7 +1340,7 @@
       "key": "3:agent-coordinator",
       "last_proven": "2026-12-21T19:05:12Z",
       "name": "agent-coordinator",
-      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.21-g32a74e77f0b7.57; 39 manifest ref(s)",
+      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.25-gfb763492e6f3; 39 manifest ref(s)",
       "where": [
         "agents/coordinator/automerge-stamp-argo.yaml",
         "agents/coordinator/coordinate-argo.yaml",
@@ -1381,7 +1379,7 @@
       "key": "3:agent-gateway",
       "last_proven": "2026-12-22T17:06:04Z",
       "name": "agent-gateway",
-      "version": "2026.12.24-gca854bb8589c (×2)",
+      "version": "2026.12.25-g96250efa42af (×2)",
       "where": [
         "argocd/resources/agent-gateway/deployment.yaml",
         "argocd/resources/agent-gateway/git-broker.yaml",
@@ -1407,7 +1405,7 @@
       "key": "3:homelab/arc-runner",
       "last_proven": "2026-12-21T11:10:03Z",
       "name": "homelab/arc-runner",
-      "version": "2026.12.21-g8825128b6992 (×3)",
+      "version": "2026.12.26-g663acbe3341c (×3)",
       "where": [
         "agents/coordinator/sentinel-argo.yaml",
         "argocd/resources/runner-image-prepull/daemonset.yaml"
@@ -1773,7 +1771,7 @@
       "key": "7:claude-code@version-sets",
       "last_proven": null,
       "name": "claude-code",
-      "version": "2.1.347",
+      "version": "2.1.358",
       "where": [
         "version-sets/devbox.lock"
       ]
@@ -2209,7 +2207,7 @@
       "key": "8:actions/create-github-app-token",
       "last_proven": "2026-11-25T16:56:01Z",
       "name": "actions/create-github-app-token",
-      "version": "f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc (v3)",
+      "version": "acaece7d8da19e4b5d04e168913c70a76932682e (v3)",
       "where": [
         ".github/workflows/devbox-update.yaml",
         ".github/workflows/gateway-image.yaml",
@@ -2274,7 +2272,7 @@
       "key": "10:ghcr.io/actions/actions-runner",
       "last_proven": "2026-10-26T22:15:41Z",
       "name": "ghcr.io/actions/actions-runner",
-      "version": "2.338.2",
+      "version": "2.339.1",
       "where": [
         "docker/arc-runner/Dockerfile"
       ]
@@ -2331,7 +2329,7 @@
       "key": "13:nix-community/disko",
       "last_proven": null,
       "name": "nix-community/disko",
-      "version": "3e14a2689770",
+      "version": "2e99380b326b",
       "where": [
         "mgmt/nixos/flake.lock"
       ]
@@ -2342,7 +2340,7 @@
       "key": "13:NixOS/nixpkgs",
       "last_proven": null,
       "name": "NixOS/nixpkgs",
-      "version": "nixos-26.05@9412c2842aee",
+      "version": "nixos-26.05@d2459b10f99a",
       "where": [
         "mgmt/nixos/flake.lock"
       ]
@@ -2350,7 +2348,6 @@
     {
       "class": 14,
       "gap_columns": [
-        "detector",
         "revert"
       ],
       "key": "14:OPNsense NANO_VERSION (birth image)",
@@ -2365,7 +2362,6 @@
     {
       "class": 14,
       "gap_columns": [
-        "detector",
         "revert"
       ],
       "key": "14:OPNsense SERIES (series head)",

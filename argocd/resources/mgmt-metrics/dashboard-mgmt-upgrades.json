@@ -557,7 +557,7 @@
             "index": 33
            },
            "103": {
-            "text": "BEHIND > 7 d — MgmtRouterFirmwareBehind; nothing applies it while the master leg is shadow (management-box.md §Router firmware)",
+            "text": "BEHIND > 7 d — MgmtRouterFirmwareBehind; check the test VM, BACKUP and MASTER outcomes and STOP markers (management-box.md §Router firmware)",
             "color": "red",
             "index": 34
            },

@@ -122,14 +122,14 @@ bc="$(mgmt_policy_get "$POL" '.router_firmware.backup.cap_min // ""')"; bp="$(mg
 (
   _ans_node() { echo "$demotion"; }
   ans_carp_maint() { toggled=$2; }
-  _ans_sleep() { SECONDS=$((SECONDS + $1)); [ "$scenario" != settle ] || demotion=240; }
-  for scenario in settle stuck unread; do
+  _ans_sleep() { SECONDS=$((SECONDS + $1)); [[ "$scenario" != settle* ]] || demotion=240; }
+  for scenario in settle settle-blip stuck unread unexpected; do
     demotion=480; toggled=""
-    [ "$scenario" != unread ] || demotion=""
+    case "$scenario" in unread|settle-blip) demotion="" ;; unexpected) demotion=100 ;; esac
     if fwm_leave fixture >/dev/null; then
-      [ "$scenario:$demotion:$toggled" = settle:240:leave ] || exit 1
+      [[ "$scenario:$demotion:$toggled" = settle*:240:leave ]] || exit 1
     else
-      [ "$scenario" != settle ] && [ -z "$toggled" ] || exit 1
+      [[ "$scenario" != settle* ]] && [ -z "$toggled" ] || exit 1
     fi
   done
 ) && ok "MASTER waits for pfsync before handback" || no "MASTER pfsync" "unexpected handback"
