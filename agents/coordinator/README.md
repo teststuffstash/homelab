@@ -182,8 +182,8 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > ride's relationship to the OpenRouter key is 'fallback I am not using', full stop"*. Reading
 > steps 3–4 as unconditional prerequisites is what inverted this live on 2026-08-08: four
 > claudeTier dispatches deferred on OpenRouter key state while the subscription sat idle
-> (homelab#158). The **only** capacity condition that defers a subscription ride is the FU-088
-> latch, which the launcher probes itself — you dispatch and let it decide. Full procedure:
+> (homelab#158). The **only** capacity condition that defers a subscription ride is the gateway's
+> admission answer, which the launcher asks for itself — you dispatch and let it decide. Full procedure:
 > step 5 §**Claude tier**.
 > An **OpenRouter-primary** ride (any non-`claude/` served model) takes steps 3–4 as written.
 > **GATEWAY — when `AGENT_GATEWAY=sessions` is in your pod env (the stacks in the /sessions set,
@@ -330,14 +330,12 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    held` (exit 3; [GW-SESSIONS-RETRY](../../gateway/specs/endpoints/sessions.md#gw-sessions-retry)):
    a live session already rides this (task, round), so the ride is healthy — wait for it, and
    never mark the item blocked or relaunch. Distinct from a refusal: a **capacity deferral**
-   (FU-088) — every subscription launcher (this one, the reviewer, claude-tier workers) probes
-   `agents/subscription-latch.sh` pre-spawn and exits 0 with a `deferred — subscription
-   rate-limited` line when the egress proxy reports a 429 latch, window utilization past its
-   per-window/per-tier threshold (FU-088/FU-109 — dispatch units pass `SUBSCRIPTION_TIER=dispatch`
-   and defer later), or ≥ `SUBSCRIPTION_MAX_RUNNING` subscription pods already Running (5 live, the proxy Deployment's env — workflow.md §Capacity gates) (counted server-side since ADR-096 P2;
-   OpenRouter workers: the account-credit floor). Deferrals
-   need NO operator action — the next cron/backstop pass re-probes and resumes once the window
-   resets; flow walkthrough in docs/agents/workflow.md §Capacity gates. Terminal bookkeeping (auto-merge arming, the stats
+   (FU-088) — whether a subscription session may run is the agent-gateway's admission answer
+   (`POST /sessions`,
+   [GW-SESSIONS-ADMIT](../../gateway/specs/endpoints/sessions.md#gw-sessions-admit)); a session it
+   defers does not run, and `agents/subscription-latch.sh` only answers clear (OpenRouter workers
+   also have the account-credit floor). Deferrals need NO operator action — a later cron/backstop
+   pass asks again; flow walkthrough in docs/agents/workflow.md §Capacity gates. Terminal bookkeeping (auto-merge arming, the stats
    comment, the `AGENT_STRIKE` issue comment, and a salvage-push of any committed-but-unpushed work)
    now runs **in-pod** via agent-finalize — a strike comment mentioning a **resumable branch** means
    the next round should `--work-branch` it rather than restart.

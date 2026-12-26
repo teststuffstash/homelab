@@ -99,37 +99,25 @@ ADR-078/081).
 
 ### Capacity gates — a tick vs a hot subscription (FU-088, 2026-07-17)
 
-Every subscription spawn except a reviewer's is preceded by a deterministic probe
-(`agents/subscription-latch.sh` → the egress proxy's `GET /anthropic-limit`); a reviewer spawn waits
-on the agent-gateway's admission answer (`/sessions`) instead. **Schedules always fire; capacity only turns the
-spawn into a report-only line.** Concretely — the coordinator cron fires while the 5h window sits
-at 85%:
+A session's capacity is the agent-gateway's admission answer (`POST /sessions`,
+[GW-SESSIONS-ADMIT](https://github.com/teststuffstash/homelab/blob/master/gateway/specs/endpoints/sessions.md#gw-sessions-admit)),
+and the latch script (`agents/subscription-latch.sh`) answers clear to the callers that still ask
+it. **Schedules always fire; capacity only turns the spawn into a report-only line.** Concretely —
+the coordinator cron fires while the subscription window is hot:
 
 1. The `*/30` CronWorkflow runs the deterministic scan normally (`gh` reads — no LLM, no
    subscription traffic, so the scan itself can never worsen the situation).
-2. When the scan decides a stack needs an LLM tick, `coordinator-session.sh` probes the proxy
-   *before* creating the pod. 85% ≥ the 80% threshold (`ANTHROPIC_UTIL_THRESHOLD`) →
-   `{limited: true, reason: "utilization-5h"}` → the launcher prints
-   `→ coordinator tick deferred — subscription rate-limited (FU-088)` and exits 0. No pod, no
-   session burned, nothing to clean up.
-3. There is no state to unwind: the verdict is recomputed on every probe from the last-harvested
-   `anthropic-ratelimit-unified-*` headers, and a window whose reset epoch has passed is dead
-   data by construction. The next cron firing re-probes; once the 5h window resets (or usage
-   drops back under the threshold) dispatch resumes by itself — level-triggered, no human step.
-4. The review path gates harder: the reflex tick exits at its step 0a *before any GraphQL
-   spend*, and on the Sensor (edge-trigger) path `reviewer-session.sh` defers when the
-   agent-gateway does not admit the review (it runs no latch probe of its own) — a parked review loses nothing, the `*/15` backstop re-lists the PR later.
-5. In-flight sessions are never killed by the gates. If one drives the window over the top
-   anyway, the proxy's 429 latch (Retry-After or 900s, any 2xx clears early) catches the next
-   dispatch — and on this account overage is org-disabled, so a hot window hard-429s rather
-   than spilling to paid.
+2. When the scan decides a stack needs an LLM tick, the session asks the gateway for admission.
+   The gateway answers `defer` when the rail or the cell is held back
+   ([GW-SESSIONS-CAPACITY](https://github.com/teststuffstash/homelab/blob/master/gateway/specs/endpoints/sessions.md#gw-sessions-capacity)),
+   and the deferred session does not run.
+3. There is no state to unwind: the next cron firing asks again, and once the gateway admits,
+   dispatch resumes by itself — level-triggered, no human step.
+4. The review path asks the same way: `reviewer-session.sh` defers when the agent-gateway does not
+   admit the review — a parked review loses nothing, the `*/15` backstop re-lists the PR later.
+5. In-flight sessions are never killed by admission; it holds back the next dispatch.
 
-Two more gates ride the same probe script: the **concurrency semaphore** (≥
-`SUBSCRIPTION_MAX_RUNNING` — the script default is 3 but the AUTHORITY is the proxy
-Deployment's explicit env, **5 since 2026-08-08** (the Max 5x→20x upgrade; the Argo
-`subscription-capacity` ConfigMap mirrors it and says so) — Running pods labelled
-`homelab.teststuff.net/subscription-session=claude` → defer — the proactive half that prevents
-the burst which *causes* a 429) and, for OpenRouter workers, the **account-credit floor** in
+For OpenRouter workers there is also the **account-credit floor** in
 `agent-session.sh` (FU-088b, `OPENROUTER_MIN_CREDIT`, default $0.25). That floor reads the balance
 from the proxy's `GET /router-status` → `.openrouter_capacity.credit_usd` (unauthenticated,
 in-cluster; sourced operator-gauge → proxy → launcher), **not** from OpenRouter's `/api/v1/credits`,
@@ -150,11 +138,10 @@ the session's whole duration) also declare a native Argo `synchronization` semap
 — work waits in line rather than relying on the next level-triggered pass. Deliberate layering,
 not redundancy: Argo counts only Argo-run *workflows* (interactive rides and jail launches are
 invisible to it, and one reflex tick can hold two reviewer pods on a single slot), while the
-probe script's proxy verdict + pod-label count see all subscription traffic — Argo provides
-queueing semantics, the latch provides ground truth. ConfigMap semaphores are namespace-scoped,
-so per-stack workflows carry the latch only (decided with FU-080: per-stack capacity =
-subscription-latch, no cross-ns semaphore — the Composition's rendered crons rely on the probe;
-reviewer spawns are the exception, gated by the agent-gateway's admission).
+gateway's admission is asked for each session the callers start — Argo provides queueing
+semantics, admission decides capacity. ConfigMap semaphores are namespace-scoped, so per-stack
+workflows carry no Argo semaphore (decided with FU-080: per-stack capacity = the gateway's
+admission, no cross-ns semaphore — the Composition's rendered crons rely on it).
 Never suspend a schedule for capacity — `suspend: true` is state that rots.
 **The [Go rail](chainless-redesign.md) runs the same pattern (ADR-107/FU-170, 2026-08-17).** Go-rail rides
 (`rail=opencode-go` pods) gate on `GET /opencode-limit`: self-metered usage-value windows
@@ -238,7 +225,7 @@ for the `*/30` per-stack cron: **8m35s**, measured on circles#29. **CLOSED by FU
 built 2026-08-12, the A2 chunk): the receiver resolves.** An edge-woken global scan maps a
 repo-dumb ring to {stack, loop_ns} off `stacks_json()` (the claims merged over the mirror — the
 one stack source it already trusts) and re-rings `/coordinate` with the resolved pair, so the
-per-stack trigger fires (`coordinator-scan.sh` §doorbell-fanout; latch-gated like every ring,
+per-stack trigger fires (`coordinator-scan.sh` §doorbell-fanout;
 cron wakes never fan out, and the re-ring's own `loop_ns` is the loop-break). Emitters stay
 repo-dumb by design — that is the honest payload for anything that edits a repo. The lesson the
 old warning carried stands: a table row naming a mechanism that cannot reach the stack is worse
@@ -285,7 +272,7 @@ Composition's own naming and moves only if the Composition's does.
   scan emits `(clause, repo, item)` units and the session judges ONE unit via
   `coordinator-session.sh --item`. **Since ADR-125 the scan's clause priority walk runs once per
   LANE — a (repo, base) pair — so up to one unit per lane is dispatched per pass** (the fleet
-  ceiling is still the subscription latch, probed before every spawn; per-lane slots were
+  ceiling is the gateway's admission, asked for every session; per-lane slots were
   rejected). Within a lane the priority is a preference rather than an absolute: a `queued-dispatch`
   or `goal-decompose` unit that has lost `SCAN_AGING_N` (3) consecutive lane dispatches escalates
   to the front of that lane's walk, with the loss count DERIVED from GitHub state — the newest
@@ -327,7 +314,7 @@ predicate gains footprint intersection in place of `lane-free`:
   belt matches); hard per-repo max (default 3) and the ≤3-open-PR bound — counted per
   **(repo, base) lane** since homelab#849 (ADR-125 (4): master-based PRs never hold a `goal/**`-based
   issue and vice versa; updater churn is O(open PRs × merges) — oracle TRACKS rule 1) hold regardless of
-  footprints; FU-088 capacity semaphore caps globally.
+  footprints; the gateway's admission caps globally.
 - **The COMPELLED-COUNTERPART classes are EXEMPT from footprint semantics on both sides** —
   `agents/replay/**`, top-level `agents/*-test.sh`/`*-replay.sh` suite pins, and
   `docs/agents/*-fsm.{yaml,md}` (ADR-097 addendum 2, 2026-08-19/homelab#601 widening the

@@ -17,7 +17,7 @@ role = brief (recipe/rubric/skill)
          2. edge trigger         — emitter arm → Sensor dep → submit Workflow (near-instant path)
          3. backstop             — level-triggered cron that re-derives the edge's work
          4. idempotency keys     — atomic dispatch key + in-session self-guard
-         5. capacity gates       — subscription latch/semaphore, budget-capped keys
+         5. capacity gates       — gateway admission / Argo semaphore, budget-capped keys
          6. breaker hooks        — agent/error exclusion, rounds-max, rate caps
 ```
 
@@ -88,7 +88,7 @@ Four platform-wide design rules bound every brief (operator, 2026-07-27; the thi
   edge = `/coordinate` doorbell (item units shipped — ADR-094/FU-086, archived; reviewer verdicts
   ride a Sensor fast-path); backstop = `coordinate-<stack>`
   cron; key = pod name `agent-<project>-<task>-r<round>` (atomic create, 2026-07-21); capacity =
-  subscription-latch pre-spawn + per-key budget; breakers = agent/error excluded everywhere, ROUNDS_MAX
+  the gateway's admission + per-key budget; breakers = agent/error excluded everywhere, ROUNDS_MAX
 
 ### coordinator
 
@@ -98,7 +98,7 @@ Four platform-wide design rules bound every brief (operator, 2026-07-27; the thi
 - **machinery**: predicate = `coordinator-scan.sh` (deterministic gate — no LLM on empty wakes);
   edge = `/coordinate` doorbell → `coordinate-perstack` routing (coordinate-argo.yaml); backstop =
   `coordinate-<stack>` */30 cron; key = `coordinator-scan` mutex + item-scoped dispatch (ADR-094);
-  capacity = subscription semaphore (global) / latch (per-stack); breakers = per TICK-LOG §Loop-safety
+  capacity = subscription semaphore (global) / gateway admission (per-stack); breakers = per TICK-LOG §Loop-safety
 
 ### reviewer
 
@@ -113,7 +113,7 @@ Four platform-wide design rules bound every brief (operator, 2026-07-27; the thi
   `review-perstack` triggers (FU-100, 2026-07-27); backstop = global */15 + `review-<stack>` crons;
   key = pod-label check + STEP-0 self-guard (deterministic-name key (repo, pr, head-sha8) —
   shipped 2026-07-27, MP-G02 closed);
-  capacity = semaphore + latch; breakers = verdict-count trip, agent/error, merge-commit staleness guard
+  capacity = semaphore + gateway admission; breakers = verdict-count trip, agent/error, merge-commit staleness guard
 
 ### retro
 
