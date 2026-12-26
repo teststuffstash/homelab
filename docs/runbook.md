@@ -719,7 +719,9 @@ unexplained key is a STOP before the window.
    `kubectl create -f pf.yaml`; the `cilium-pre-flight-check` DaemonSet READY = the cilium pod count and
    its Deployment 1/1 (else read `cnp-validator`); `kubectl delete -f pf.yaml`; `check`; `close`.
    Watch: `maint -- watch --id <id>` as a line-streaming Monitor ([GAPS](../.claude/skills/GAPS.md) maintenance-window-G8).
-3. **Arm** the bump PR: a hand merge fails `require_code_owner_review` (the reviewer takes ARMED PRs only,
+3. **Arm** the bump PR — for a MINOR this step is the operator's own act on a `major` PR with the
+   migration-lens read in its body ([`dependency-upgrades.md`](dependency-upgrades.md) row 6's merge gate):
+   a hand merge fails `require_code_owner_review` (the reviewer takes ARMED PRs only,
    [`merge-path.md`](agents/merge-path.md) §Chosen design), and unarmed, strict checks on a moving master
    force an `update-branch` + re-check loop and a sentinel `+0 ~1 -0` re-read per head. Safe: the merge is not
    the deploy edge (no box row) — unlike the Kubernetes bump, whose merge IS in the box's allowlist (its window
@@ -806,11 +808,13 @@ The bump PR moves `kubernetes_version` and everything rendered from it: re-run
 2. **Open the window:** `devbox run maint -- open --reason "kubernetes <v>"` — no `--admit-apply` —
    with `maint -- watch --id <id>` in the background: the watch renews the lease, and a lapsed
    window releases the box onto the merged config mid-roll. Then the only net of a minor:
-   `devbox run -- talosctl -n <cp-ip> etcd snapshot ~/.claude/etcd-snapshots/etcd-pre-<v>.db` — a
-   0700 directory that outlives the session, never a scratch directory or a checkout (the file
-   holds every cluster Secret); shred it when the soak closes.
-3. **Merge, inside the window only.** Mark the PR ready and either arm it (the reviewer takes armed
-   PRs only — §Class-6 bump: Cilium step 3) or, for a minor, the operator merges. Arming is not
+   `mkdir -p -m 700 ~/.claude/etcd-snapshots`, then
+   `devbox run -- talosctl -n <cp-ip> etcd snapshot ~/.claude/etcd-snapshots/etcd-pre-<v>.db`, and
+   check the file is not empty — a directory that outlives the session, never a scratch directory
+   or a checkout (the file holds every cluster Secret); shred it when the soak closes.
+3. **Merge, inside the window only.** Mark the PR ready and arm it (a hand merge fails the
+   code-owner rule, and the reviewer takes armed PRs only — §Class-6 bump: Cilium step 3); for a
+   minor this step is the operator's own act, not the seat's. Arming is not
    merging: if the review or CI stalls, or the run is given up before the merge, FIRST
    `gh pr merge <n> --disable-auto` and `gh pr ready <n> --undo`, and only then close the window —
    an armed PR left behind merges later with no window open. After the merge the box's next tick
