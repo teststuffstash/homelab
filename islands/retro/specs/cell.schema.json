@@ -66,20 +66,13 @@
       "pattern": "^→ gateway\\(sessions\\): dispatch [^ ]+ \\[",
       "x-requirements": ["RETRO-CELL-PATH"]
     },
-    "old_proxy_line": {
-      "description": "the cell command's ride-log line for an old-proxy ride; that announcement and the key mint left retro-session.sh with #5386",
-      "type": "string",
-      "pattern": "^→ [^ ]+ r[0-9]+ cell [a-z0-9]+:[^ ]+ ",
-      "x-requirements": ["RETRO-CELL-PATH", "RETRO-CELL-RUN"]
-    },
     "gateway_handoff": {
-      "description": "the environment the platform cell hands agent-session.sh",
+      "description": "the environment a cell hands agent-session.sh, on every stack",
       "type": "object",
-      "required": ["AGENT_GATEWAY", "AGENT_GATEWAY_ROLE", "AGENT_GATEWAY_FALLBACK_EXIT"],
+      "required": ["AGENT_GATEWAY", "AGENT_GATEWAY_ROLE"],
       "properties": {
         "AGENT_GATEWAY": { "const": "sessions" },
-        "AGENT_GATEWAY_ROLE": { "const": "retro" },
-        "AGENT_GATEWAY_FALLBACK_EXIT": { "const": "75" }
+        "AGENT_GATEWAY_ROLE": { "const": "retro" }
       },
       "x-requirements": ["RETRO-CELL-PATH", "RETRO-CELL-RUN"]
     },

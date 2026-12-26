@@ -1071,7 +1071,7 @@ latched. Read the holders and waiters (the alert's STEP 1), then the controller 
 template's lock order, delete the head to drain now); a Running holder with a dead pod is a wedged
 holder (delete it); a lock count above the real holders is corrupt sync state (restart the
 workflow-controller). Never restart while `gateway_subscription_utilization{rail="anthropic"}` is at
-its 0.95 threshold. History and the three shapes: `docs/incidents/2026-08-31-argo-semaphore-leak.md`.
+its 0.99 threshold. History and the three shapes: `docs/incidents/2026-08-31-argo-semaphore-leak.md`.
 
 ## Meta-session watch scripts (jail tooling)
 

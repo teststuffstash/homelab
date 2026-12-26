@@ -210,7 +210,7 @@ What pins the behaviour is a live read: `review-*` Workflows carry `spec.priorit
 (`kubectl -n agent-coordinator get wf -o jsonpath='{.items[*].spec.priority}'`), and their
 "isn't at the front" waits stop while semaphore slots are free.
 
-## The idp stack joins the token lists (PR#5072)
+## The idp stack joins the token lists (PR#5072, PR#5494)
 
 No fixture applies. The change adds two names, `idp-system` and `idp-iac`, to the `repositories:` list
 of the `GithubAccessToken` generator in `agents/coordinator/reviewer-git.yaml` (a ratchet clause file).
@@ -219,3 +219,5 @@ The harness stubs `gh`, and a fixture could only assert that the manifest holds 
 holds. What pins it: `agents-registration-lint` (in `ci`) fails when a repo in `agents/stacks.json` is
 missing from the list, and the live read is the `reviewer-git` ExternalSecret staying Ready, since a
 name the App is not installed on fails the whole mint.
+
+PR#5494 adds a third name, `tara-reference`, to the same list: the same reason and the same pins.

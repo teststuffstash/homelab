@@ -217,8 +217,8 @@ check_talos() {
   # devbox install chatter around these lines and the anchored match found nothing (2026-09-13).
   local client server clean
   clean="$(printf '%s' "$out" | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\r//g')"
-  client="$(printf '%s' "$clean" | awk '/Talos v[0-9]/{for(i=1;i<=NF;i++) if($i ~ /^v[0-9]/){print $i; exit}}')"
-  server="$(printf '%s' "$clean" | awk '/Tag:/{for(i=1;i<=NF;i++) if($i ~ /^v[0-9]/){print $i; exit}}')"
+  client="$(printf '%s' "$clean" | awk '!f && /Talos v[0-9]/{for(i=1;i<=NF && !f;i++) if($i ~ /^v[0-9]/){print $i; f=1}}')"
+  server="$(printf '%s' "$clean" | awk '!f && /Tag:/{for(i=1;i<=NF && !f;i++) if($i ~ /^v[0-9]/){print $i; f=1}}')"
   [ -n "$client" ] && [ -n "$server" ] || { failed talos unparseable "unparseable version output"; return; }
   # PATCH skew is fine and normal (the devbox pin moves ahead of the cluster — 2026-09-12: client
   # v1.13.8 vs server v1.13.2, which is FU-155's pin). MINOR skew is the one that breaks the API,
@@ -321,7 +321,7 @@ check_nodes() {
     [ -n "$node" ] || continue
     n=$((n+1))
     clean="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" version --short | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\r//g')"
-    live_v="$(printf '%s' "$clean" | awk '/Tag:/{for(i=1;i<=NF;i++) if($i ~ /^v[0-9]/){print $i; exit}}')"
+    live_v="$(printf '%s' "$clean" | awk '!f && /Tag:/{for(i=1;i<=NF && !f;i++) if($i ~ /^v[0-9]/){print $i; f=1}}')"
     if [ -z "$live_v" ]; then
       # A declared node that does not answer at all is the EXTREME case of this diff, and the one
       # that went unseen for ~12 h on 2026-09-21 (wk-metal-02 declared, no Node object, nothing
@@ -337,7 +337,7 @@ check_nodes() {
       READ_FAILED+=("$node schematic")
     else
       READ_OK+=("$node schematic")
-      live_s="$(printf '%s\n' "$ext" | awk 'NF >= 2 && $(NF-1) == "schematic" {print $NF; exit}')"
+      live_s="$(printf '%s\n' "$ext" | awk '!f && NF >= 2 && $(NF-1) == "schematic" {print $NF; f=1}')"
       if [ "$live_s" = "$dsch" ]; then
         DRIFT_OK+=("$node schematic")
       else

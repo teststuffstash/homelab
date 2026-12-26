@@ -1,6 +1,6 @@
 # Platform-precreated namespaces for the idp tenant (pattern: oracle-namespaces.yaml). homelab owns
 # namespace lifecycle; the `idp` AppProject only allowlists destinations, and child apps run
-# CreateNamespace=false. The third namespace, idp-reference, is in idp-reference.yaml with its bounds.
+# CreateNamespace=false. The namespace idp-reference is in idp-reference.yaml with its bounds.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -13,6 +13,21 @@ metadata:
     pod-security.kubernetes.io/audit: restricted
   annotations:
     argocd.argoproj.io/sync-wave: "-1" # before the idp child apps deploy into it
+---
+# The second worker repo of the stack: unmodified TARA-Login as a reference. Worker rides only; the reference itself
+# runs in idp-reference.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tara-reference
+  labels:
+    # The claim's fixer.docker=true rides run a privileged dind inside a kata microVM; the apiserver
+    # exempts the kata runtimeClass (FU-077, tofu/talos.tf), so baseline stays right here.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # before the claim renders into it
 ---
 # The idp-iac FIXER namespace — fixer ns == repo by platform convention (FU-106).
 apiVersion: v1

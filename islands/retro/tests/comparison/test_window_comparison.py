@@ -32,7 +32,7 @@ def _old(tmp_path, series, now, checkpoint_of, checkpoint_until):
         return json.dumps(json.loads(out.read_text(encoding="utf-8"))["window"], separators=(",", ":"))
     if p.returncode == 1 and REFUSAL in p.stderr:
         return "refused"
-    return f"exit {p.returncode}: {p.stderr.strip()}"
+    return f"exit {p.returncode}: {p.stderr.strip().splitlines()[-1]}"  # the last line: a traceback names the checkout's paths
 
 
 def _new(series, now, held):

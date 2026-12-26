@@ -18,6 +18,9 @@ repository's, a launch's, a classification's, a fleet stage's, else the pod stag
 Every launch is given `SCAN_RINGS_ABSORBED`, the number of `report doorbell-collapse-deleted` lines the run's collapse printed, `0` when
 it ran none before the launch or the collapse deleted nothing; an inherited value is replaced.
 
+A repository whose claim entry has no `fixer` block runs no workers: its pass is given `--context-only`. The mirror does not say, so a run that uses
+it gives no pass the flag.
+
 Two of the processes it starts are named by the environment: `SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`)
 and `SCAN_ISLAND_SIGNALS` (default `python -m scan_island.signals`), each split as a shell word list; the stack's claim is read with
 `$KUBECTL` (default `kubectl`) and the mirror is `SCAN_ISLAND_STACKS_FILE` (default `agents/stacks.json`).
@@ -53,8 +56,9 @@ def py(module: str) -> list[str]:
 
 
 class Stack:
-    def __init__(self, name: str, repos: list[str], main_repo: str, enabled: bool) -> None:
+    def __init__(self, name: str, repos: list[str], main_repo: str, enabled: bool, context_only: frozenset[str] = frozenset()) -> None:
         self.name, self.repos, self.main_repo, self.enabled = name, repos, main_repo, enabled
+        self.context_only = context_only  # the repositories that run no workers
 
 
 def from_claim(name: str) -> Stack | None:
@@ -67,7 +71,8 @@ def from_claim(name: str) -> Stack | None:
             if item["metadata"]["name"] == name:
                 spec = item["spec"]
                 return Stack(name, [r["name"] for r in spec["repos"]], spec.get("mainRepo") or "homelab",
-                             ((spec.get("coordinator") or {}).get("enabled")) is True)
+                             ((spec.get("coordinator") or {}).get("enabled")) is True,
+                             frozenset(r["name"] for r in spec["repos"] if "fixer" not in r))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     return None
@@ -130,7 +135,8 @@ class Run:
             sys.stderr.write(f.stderr)
             return self.stopped(slug, f.returncode), False, None
         facts.write_text(f.stdout, "utf-8")
-        p = subprocess.run([*py("scan_island.scan.run"), slug, "--default-branch", branch, "--facts", str(facts)],
+        p = subprocess.run([*py("scan_island.scan.run"), slug, "--default-branch", branch, "--facts", str(facts),
+                            *(["--context-only"] if name in self.stack.context_only else [])],
                            capture_output=True, text=True, check=False)
         sys.stderr.write(p.stderr)
         if p.returncode:

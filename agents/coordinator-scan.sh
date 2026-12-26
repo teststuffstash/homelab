@@ -410,13 +410,13 @@ unit_lane_default_record() {   # unit_lane_default_record <repo> <default-branch
 
 unit_lane_default() {   # unit_lane_default <repo> → its default branch, `master` when unrecorded
   local d
-  d="$(printf '%s' "$REPO_DEFAULT_BRANCHES" | awk -F'|' -v r="${1:-}" '$1 == r { print $2; exit }')"
+  d="$(printf '%s' "$REPO_DEFAULT_BRANCHES" | awk -F'|' -v r="${1:-}" '!f && $1 == r { print $2; f = 1 }')"
   printf '%s' "${d:-master}"
 }
 
 unit_lane_of() {   # unit_lane_of <repo> <item> → the lane's base branch (never empty)
   local b
-  b="$(printf '%s' "$UNIT_LANES" | awk -F'|' -v r="${1:-}" -v i="${2:-}" '$1 == r && $2 == i { print $3; exit }')"
+  b="$(printf '%s' "$UNIT_LANES" | awk -F'|' -v r="${1:-}" -v i="${2:-}" '!f && $1 == r && $2 == i { print $3; f = 1 }')"
   [ -n "$b" ] || b="$(unit_lane_default "${1:-}")"
   printf '%s' "$b"
 }
@@ -1489,8 +1489,10 @@ stacks_json() {
   local file cluster
   file="$(cat "$STACKS_FILE")"
   if cluster="$($KUBECTL $KUBE get agentstacks.platform.teststuff.net -o json 2>/dev/null)"; then
-    STACKS_CACHE="$(jq -n --argjson c "$cluster" --argjson f "$file" '
-      (($c.items // []) | map({
+    # Both documents go in on stdin, never as an argument: the kernel caps ONE argument at 128 KiB
+    # and the claims of five stacks are over it (2026-12-25: every scan read an empty stack list).
+    STACKS_CACHE="$(printf '%s\n%s\n' "$cluster" "$file" | jq -n '
+      input as $c | input as $f | (($c.items // []) | map({
         name: .metadata.name,
         repos: [.spec.repos[].name],
         mainRepo: (.spec.mainRepo // "homelab"),
@@ -1528,6 +1530,11 @@ stacks_json() {
 # Populate the cache HERE, in the main shell — every later call sites inside $(…) subshells, where
 # an assignment would not survive. One cluster read per scan, not one per jq lookup.
 STACKS_CACHE="$(stacks_json)"
+# An empty list is a failed read, never a quiet board: said and exited non-zero, so the run is red.
+if ! jq -e '(.stacks | length) > 0' >/dev/null 2>&1 <<<"$STACKS_CACHE"; then
+  echo "FATAL coordinator-scan: the stack list is empty (claims merge failed) — nothing scanned" >&2
+  exit 1
+fi
 
 # ── FU-144 RECEIVER-SIDE FAN-OUT (ruled 2026-08-12; builds with the collapse per ADR-106 (5)) ───
 # An emitter that edits a repo must not need to know stack mechanics — `{repo}` is the honest
@@ -3259,14 +3266,14 @@ EOF_GOVERNANCE
       # merge-conflict, …) are exempt: they REDUCE the count.
       # FU-199 / #1240 CAP SPLIT: per_base_armed counts only machine-flowing PRs
       # (reviewDecision == "APPROVED"). Codeowner-parked PRs count toward REPO_BLOCKPARK_CAP.
-      qbase_armed="$(printf '%s' "$per_base_armed" | awk -F'|' -v b="$qbase" '$1 == b {print $2; exit}' || echo 0)"
+      qbase_armed="$(printf '%s' "$per_base_armed" | awk -F'|' -v b="$qbase" '!f && $1 == b {print $2; f = 1}' || echo 0)"
       if [ "${qbase_armed:-0}" -ge "$REPO_PR_CAP" ]; then
         orphans="${orphans}[$repo] ⏳ PR budget (${qbase_armed} machine-flowing PRs against ${qbase} ≥ cap ${REPO_PR_CAP} — TRACKS rule 1, updater churn):\n  issue #${qnum} — ${qtitle}\n"
         item_class_push "$repo" "issue-${qnum}" "cap-held" "operator" "${qbase:-}"
         continue
       fi
       # FU-199 / #1240 CAP SPLIT: codeowner-parked PRs have their own larger bound.
-      qbase_blockpark="$(printf '%s' "$per_base_blockpark" | awk -F'|' -v b="$qbase" '$1 == b {print $2; exit}' || echo 0)"
+      qbase_blockpark="$(printf '%s' "$per_base_blockpark" | awk -F'|' -v b="$qbase" '!f && $1 == b {print $2; f = 1}' || echo 0)"
       if [ "${qbase_blockpark:-0}" -ge "$REPO_BLOCKPARK_CAP" ]; then
         orphans="${orphans}[$repo] ⏳ BLOCKPARK budget (${qbase_blockpark} codeowner-parked PRs against ${qbase} ≥ cap ${REPO_BLOCKPARK_CAP} — FU-199):\n  issue #${qnum} — ${qtitle}\n"
         item_class_push "$repo" "issue-${qnum}" "blockpark" "operator" "${qbase:-}"
@@ -3928,7 +3935,7 @@ EOF_GOVERNANCE
         fi
         gfbody="$GF_BODY"
         gbd="${gopen_n} open / ${gclosed_n} closed of ${gtotal_n} descendants"
-        gcur="$(printf '%s\n' "$gfbody" | awk '/^burn-down:/{sub(/^burn-down: /,""); print; exit}')"
+        gcur="$(printf '%s\n' "$gfbody" | awk '!f && /^burn-down:/{sub(/^burn-down: /,""); print; f = 1}')"
         # gf_rc=2 (comments UNREADABLE) skips the write outright: the `-` sentinel means
         # CONFIRMED absent, and a blind create risks a second store comment (PR#398 r2).
         if [ "$gcur" != "$gbd" ] && [ "${gf_rc:-2}" != "2" ]; then

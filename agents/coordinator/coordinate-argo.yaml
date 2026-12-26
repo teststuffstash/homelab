@@ -201,7 +201,7 @@ spec:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
                         # The scan island's switch in this pod (islands/scan/specs/switch-over.md): "" takes the default line
-                        # of islands/scan/bin/member.sh; "1" runs the old scripts. Every stack but platform runs the old scan anyway.
+                        # of islands/scan/bin/member.sh; "1" runs the old scripts, for every stack. A stack that is not on SCAN_ISLAND_STACKS there runs the old scan either way.
                         - { name: SCAN_ISLAND_FALLBACK, value: "" }
                       volumeMounts:
                         - { name: work, mountPath: /work }
