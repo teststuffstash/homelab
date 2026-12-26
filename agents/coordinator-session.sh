@@ -343,7 +343,7 @@ upload_transcripts() {
   # cwd-agnostic: Claude's project dir slug tracks the cwd (e.g. -work-oracle-fleet vs
   # -work-homelab), but discovery is by mtime vs the session-start marker, so the slug never matters.
   FILES=$(find /home/node/.claude/projects -name '*.jsonl' -newer /work/session-start 2>/dev/null)
-  # A codex ride (coord_codex): its `exec --json` run log + the CLI's own rollout files.
+  # A codex ride (the shared codex arm): its `exec --json` run log + the CLI's own rollout files.
   if [ "${CS_HARNESS:-claude}" = "codex" ]; then
     FILES=$(printf '%s\n' "$FILES"; f="${TMPDIR:-/tmp}/codex-run.jsonl"; [ -s "$f" ] && echo "$f"
             find "${CODEX_HOME:-/home/node/.codex}/sessions" -name 'rollout-*.jsonl*' -newer /work/session-start 2>/dev/null)
@@ -382,7 +382,7 @@ SNIP
 # release after the harness is the fast path.
 # The harness follows the cell (gateway/specs/endpoints/sessions.md §The harness follows the cell):
 # the request names NO harness, so the walk follows roles.coordinator.rails, and `--harnesses
-# claude,codex` is what this pod runs. A codex cell runs agent-codex (coord_codex): the brief is
+# claude,codex` is what this pod runs. A codex cell runs the shared codex arm (harness-run.sh): the brief is
 # PREPENDED to the prompt in a file argv points at (codex has no --append-system-prompt-file), approvals/sandbox bypassed
 # (the claude arm's bypassPermissions), commands in a non-login shell, reasoning effort medium; its
 # JSONL stays in the run log, the pod log gets the final message. Known gap: the pod's FU-088 label
@@ -405,36 +405,16 @@ COORD_GW_FN=""
 if [ -n "$GW_COORD" ]; then
   _gw_tier=""
   case "${RESOLVE_CLASS:-}" in goal-decompose) _gw_tier="heavy";; esac
-  # Launcher-expanded (shell-inert by construction: a DNS-1123 pod name, a tier word, the flags),
-  # then the in-pod functions as static text.
-  COORD_GW_FN="CS_GW_STACK='${STACK}'; CS_GW_TASK='${POD}'; CS_GW_TIER='${_gw_tier}'; CS_REST_FLAGS='${REST_FLAGS}'; CS_BRIEF='${BRIEF_PATH}'
-$(cat <<'SNIP'
-coord_codex() {   # the codex arm: agent-codex on the dispatch env (\$@), prompt = brief + run
-  local _p _pf _log="${TMPDIR:-/tmp}/codex-run.jsonl" _rc
-  if ! command -v agent-codex >/dev/null 2>&1; then
-    echo "FATAL: the gateway admitted this tick on the codex rail, but agent-codex is not on PATH in this image (bump AGENT_COORDINATOR_IMAGE)" >&2
-    return 127
+  _hrun_file="${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/harness-run.sh"
+  if [ ! -r "$_hrun_file" ]; then
+    echo "FATAL: agents/harness-run.sh not readable at ${_hrun_file}" >&2
+    exit 1
   fi
-  # The brief (agents/coordinator/README.md, >128 KiB) cannot ride argv: one execve argument is
-  # capped at MAX_ARG_STRLEN (131072 bytes, E2BIG). The prompt goes to a FILE and argv carries a
-  # one-line pointer to it — the worker's `Read /tmp/fix-recipe.yaml` shape.
-  _pf="${TMPDIR:-/tmp}/coord-codex-prompt.md"
-  { if [ -s "${CS_BRIEF:-}" ]; then
-      printf '%s\n\n' "SYSTEM INSTRUCTIONS — the coordinator brief. Follow it as system-level rules for this whole session."
-      cat "$CS_BRIEF"; printf '\n\n---\n\n'
-    fi
-    cat /work/coord-run; } > "$_pf"
-  _p="Read ${_pf} in full and follow it exactly: it holds your system instructions (the coordinator brief), then your task."
-  rm -f "$_log"
-  ( export WORKDIR="$PWD" RUN_LOG="$_log"
-    env "$@" agent-codex -c allow_login_shell=false -c model_reasoning_effort=medium \
-      --dangerously-bypass-approvals-and-sandbox "$_p" </dev/null | grep -v '^{'
-    exit "${PIPESTATUS[0]}" )
-  _rc=$?
-  jq -rRn '[inputs | fromjson? | objects | select(.type == "item.completed" and .item.type == "agent_message") | .item.text] | last // empty' \
-    "$_log" 2>/dev/null
-  return "$_rc"
-}
+  # Launcher-expanded (shell-inert by construction: a DNS-1123 pod name, a tier word, the flags),
+  # then the shared harness arms (agents/harness-run.sh) and the in-pod function as static text.
+  COORD_GW_FN="CS_GW_STACK='${STACK}'; CS_GW_TASK='${POD}'; CS_GW_TIER='${_gw_tier}'; CS_REST_FLAGS='${REST_FLAGS}'; CS_BRIEF='${BRIEF_PATH}'
+$(cat "$_hrun_file")
+$(cat <<'SNIP'
 coord_gw_claude() {
   local _rc=0 _envf="${TMPDIR:-/tmp}/coord-gw.env" _e=() _why=""
   if ! . "${COORD_HOMELAB:-/work/homelab}/agents/gateway-admit.sh"; then _rc=2; _why="agents/gateway-admit.sh did not load"
@@ -447,9 +427,14 @@ coord_gw_claude() {
     0)
       mapfile -t _e < "$_envf"; rm -f "$_envf"
       MODEL="$GW_MODEL"; CS_HARNESS="$GW_HARNESS"   # the transcript manifest's provenance
-      if [ "$GW_HARNESS" = "codex" ]; then coord_codex "${_e[@]}"; _rc=$?; gw_release; return "$_rc"; fi
-      env "${_e[@]}" ${GW_CONTEXT_TOKENS:+"CLAUDE_CODE_MAX_CONTEXT_TOKENS=${GW_CONTEXT_TOKENS}"} \
-        claude -p --model "$GW_WIRE_MODEL" $CS_REST_FLAGS "$(cat /work/coord-run)"
+      if [ "$GW_HARNESS" = "codex" ]; then
+        HRUN_CALLER=coordinator HRUN_SYSFILE="${CS_BRIEF:-}" HRUN_PROMPT_FILE=/work/coord-run \
+          HRUN_RESULT_FILE="" harness_run codex "${_e[@]}"
+        _rc=$?; gw_release; return "$_rc"
+      fi
+      [ -z "${GW_CONTEXT_TOKENS:-}" ] || _e+=("CLAUDE_CODE_MAX_CONTEXT_TOKENS=${GW_CONTEXT_TOKENS}")
+      HRUN_CALLER=coordinator HRUN_MODEL="$GW_WIRE_MODEL" HRUN_CLAUDE_FLAGS="$CS_REST_FLAGS" \
+        HRUN_PROMPT_FILE=/work/coord-run HRUN_RESULT_FILE="" harness_run claude "${_e[@]}"
       _rc=$?; gw_release; return "$_rc";;
     1)
       CS_DEFERRED=1
