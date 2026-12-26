@@ -71,6 +71,15 @@ mgmt_fwm_action() {
 # pfsync added 240 for 691 s after reboot (docs/incidents/2026-11-20-nx-02-boot-disk.md).
 fwm_leave() { ans_carp_maint "$1" leave 720; }
 
+# First run only: a timer in active/waiting state must never start it.
+# A reboot reactivates the timer but cannot create the confirmation record.
+fwm_attended() {
+  [ -s "$1/master-last-update" ] && return 0
+  local state
+  state="$(timeout 5 /run/current-system/sw/bin/systemctl show mgmt-router-firmware.timer -p ActiveState --value)" || return 1
+  [ "$state" = inactive ]
+}
+
 # The CARP maintenance helpers (ans_carp_maint / ans_maint_toggle / ans_carp_swap / ans_skew /
 # ans_skew_preferred) and the live reads (ans_live / ans_live_judge / ans_bgp) live in mgmt-ansible.sh — one home with the router-config MASTER step.
 MGMT_FWM_OUTCOMES='off current major unknown wait shadow held refused maint-failed snapshot-failed canary-failed updated reverted stopped error'
@@ -192,6 +201,10 @@ if [ "$act" = shadow ]; then
   outcome=shadow
   log "[shadow] would update $node $from → $to: window + lease $lease (${cap}m), maintenance enter → canary check on $bnode as MASTER → snapshot $SNAPN → update → confirm in maintenance → leave → check as MASTER | rollback"
   exit 0
+fi
+
+if ! fwm_attended "$FDIR"; then
+  outcome=held; log "first MASTER update requires the operator to stop mgmt-router-firmware.timer and start the service by hand"; exit 0
 fi
 
 # ── begin: window + lease ────────────────────────────────────────────────────────────────────────

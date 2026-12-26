@@ -118,16 +118,29 @@ bc="$(mgmt_policy_get "$POL" '.router_firmware.backup.cap_min // ""')"; bp="$(mg
 # ── the MASTER leg (mgmt-router-firmware-master.sh): only after the BACKUP runs the judged version ──
 # shellcheck source=mgmt-router-firmware-master.sh
 . "$HERE/mgmt-router-firmware-master.sh"
+(
+  d="$(mktemp -d)" || exit 1
+  trap 'rm -rf "$d"' EXIT
+  timeout() { echo "$timer"; }
+  timer=active
+  if fwm_attended "$d"; then exit 1; fi
+  timer=inactive
+  fwm_attended "$d" || exit 1
+  timer=active
+  if fwm_attended "$d"; then exit 1; fi
+  echo '123 26.7.11p3' >"$d/master-last-update"
+  fwm_attended "$d"
+) && ok "MASTER timer needs first confirmation" || no "MASTER timer" "attendance gate"
 # Simulate a reboot with an extra pfsync demotion. Never touch a real node.
 (
   d="$(mktemp -d)" || exit 1
   trap 'rm -rf "$d"' EXIT
   _ans_node() {
+    [ "${ANS_SSH_TIMEOUT:-0}" -gt 0 ] || return 1
     case "$2" in
-      *carp_set_status*) echo "$demotion" >>"$d/toggle" ;;
+      *carp_set_status*) echo "$demotion" >>"$d/toggle"; return 124 ;;
       *sysctl*)
         if [ -s "$d/toggle" ]; then printf '0\n0\n'; return; fi
-        [ "${ANS_READ_TIMEOUT:-0}" -gt 0 ] || return 1
         [ -n "$demotion" ] || return 255
         printf '%s\n1\n' "$demotion" ;;
       *) return 1 ;;

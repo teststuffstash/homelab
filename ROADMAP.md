@@ -329,9 +329,9 @@ Order, lowest blast first; each step is a lease-wrapped box run and a capability
    shape); the next major is 27.1, so nothing is pending — when it is offered, the leg (mode `on`) runs the
    report-only **major trial** on the drill VM first (docs/opnsense-test-vm.md §The major trial). **Test-VM leg built 2026-12-02**
    (`mgmt-router-firmware`, daily; offer → candidate → master's harness → promote | discard; landed
-   `shadow`, **`on` since 2026-12-04** (#4086) — docs/management-box.md §MB3 "Router firmware — the test-VM leg"). Next:
-   the first box-run promote; the BACKUP leg is built (`router_firmware.backup`, `on` since 2026-12-13 after two clean shadow passes —
-   docs/management-box.md §MB3 "Router firmware — the BACKUP leg"); next: its first box-run update, attended. The MASTER leg is built
+   `shadow`, **`on` since 2026-12-04** (#4086) — docs/management-box.md §MB3 "Router firmware — the test-VM leg"). The
+   BACKUP leg is built (`router_firmware.backup`, `on` since 2026-12-13 after two clean shadow passes —
+   docs/management-box.md §MB3 "Router firmware — the BACKUP leg"); attended 12-13, unattended 12-19. The MASTER leg is built
    (`router_firmware.master`, `on` since 2026-12-26: maintenance → canary on the peer → snapshot → update → confirm → leave —
    docs/management-box.md §MB3 "Router firmware — the MASTER leg"); first run attended. Every router fetches from the LAN mirror on the box,
    set by the leg (FU-297 (1), docs/management-box.md §The router package mirror).
