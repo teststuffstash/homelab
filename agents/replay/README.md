@@ -313,10 +313,6 @@ is stale, so it cannot drift the way the prose register did.
 | `cred-inject-unconditional/no-proxy-breakglass` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/opt-out-ignored` | actions | - | `agents/agent-session.sh` | - |
 | `dead-ride-record/dead-ride-record` | table | died | `agents/coordinator-scan.sh` | - |
-| `decorrelate-resolution/empty-report` | actions | - | `agents/review-reflex.sh` | - |
-| `decorrelate-resolution/malformed-json` | actions | - | `agents/review-reflex.sh` | - |
-| `decorrelate-resolution/no-model` | actions | - | `agents/review-reflex.sh` | - |
-| `decorrelate-resolution/served-model` | actions | - | `agents/review-reflex.sh` | - |
 | `depends-on-retired-format/depends-on-retired-format` | actions | - | `agents/coordinator-scan.sh` | IL-T04 |
 | `deploy-revert-candidate` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `deploy-revert-judge` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |

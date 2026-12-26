@@ -99,7 +99,6 @@ while [ $# -gt 0 ]; do
     --permission-mode) PERM_MODE="$2"; shift 2;;
     --round)           ROUND="$2"; shift 2;;       # review iteration on this PR (transcript prefix reviewer-r<N>)
     --loop-ns)         LOOP_NS_ARG="$2"; shift 2;;  # FU-080 perStack: run the reviewer pod in <stack>-agents as agentstack-loop; the review-bot token is fetched per-run from the git broker's TokenReview-gated /loop-git-token?role=reviewer (no Secret in that ns)
-    --decorrelate-from) DECORRELATE_FROM="$2"; shift 2;;  # model family to decorrelate from (M5 evidence row — the served model, never the requested id)
     *) echo "unknown arg: $1" >&2; exit 2;;
   esac
 done
@@ -488,8 +487,7 @@ esac
 #     anthropic or Go cell → `claude`, a codex cell → `codex`. `--harnesses claude,codex` is what
 #     this pod runs — any other answer (an openai-only cell → opencode) fails closed in the helper.
 #     REVIEW_HARNESS carries the answer into the pod, whose RUNPART runs `claude -p` or `agent-codex`.
-#   • Decorrelation from the author: the gateway has no family-exclusion input (FU-188); the author's
-#     served model is logged beside the admitted one as evidence.
+#   • Decorrelation from the author: the gateway has no family-exclusion input (FU-188).
 #   • A repo no stack claims, then an explicit --model (the gateway serves the model), are refused
 #     before any request: exit 2, no pod.
 # Not admitted = wait: defer (rc 1), refused-before-request (rc 2) and fail-closed (rc 3) print one
@@ -521,7 +519,7 @@ case "$_gw_rc" in
   0)
     GW_SESSIONS=1; trap 'gw_release' EXIT
     REVIEW_HARNESS="$GW_HARNESS"
-    echo "→ gateway(sessions): reviewer served ${GW_MODEL}; author's served model ${DECORRELATE_FROM:-unknown} (evidence only — no family exclusion at the gateway; FU-188)"
+    echo "→ gateway(sessions): reviewer served ${GW_MODEL}"
     # The pod's harness invocation model is the gateway's, rail prefix stripped (GW-MODEL-RESOLVE);
     # a codex ride reads CODEX_MODEL from its pulled env (agent-codex) — MODEL is then a label.
     MODEL="$GW_WIRE_MODEL"; MODEL_RAIL="$GW_RAIL"; GO_SERVED=0
