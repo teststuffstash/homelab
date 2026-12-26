@@ -126,30 +126,35 @@ class Ring:
         return f"http://127.0.0.1:{self.server.server_port}"
 
 
-def stack(name: str, graduated: bool, *repos: str) -> dict:
-    return {"name": name, "graduated": graduated, "repos": list(repos)}
+def stack(name: str, graduated: bool | None, *repos: str) -> dict:
+    """A stacks-file entry; `None` leaves the `graduated` key out."""
+    return {"name": name, **({} if graduated is None else {"graduated": graduated}), "repos": list(repos)}
 
 
-# per row: the switchboard's arguments (the ring cell), the stack file (the stacks cell), the stacks the double refuses,
-# the bodies rung, the stdout and whether the no-scan-path warning is printed (the expect cell)
-CIRCLES = stack("circles", True, "circles-iac", "circles")
-SLEEP = stack("sleep", True, "sleep-iac", "sleep-tracking", "snore-recorder")
-NEWBORN = stack("newborn", False, "newborn-app")
-FULL = lambda s: {"stack": s, "loop_ns": f"{s}-agents", "unit": "-"}  # noqa: E731
-ROWS = {
-    "switchboard-capacity": (["--source", "capacity", "--rail", "go"], [CIRCLES, NEWBORN], (),
-                             [{"source": "capacity", "rail": "go", "stack": "circles", "loop_ns": "circles-agents"}], [], False),
-    "⚖ switchboard-fanout": (["--repo", "all"], [CIRCLES, NEWBORN], (), [FULL("circles")], [], True),
-    "switchboard-routed": (["--repo", "all", "--loop-ns", "circles-agents"], [CIRCLES], (), [], [], False),
-    "switchboard-unit": (["--unit", "changes-requested|circles-iac|pr-9"], [CIRCLES, NEWBORN], (),
-                         [{"stack": "circles", "loop_ns": "circles-agents", "unit": "changes-requested|circles-iac|pr-9"}], [], False),
-    "fanout": (["--repo", "all"], [CIRCLES, SLEEP], (), [FULL("circles"), FULL("sleep")], [], False),
-    "⚖ switchboard-unit-unrouted": (["--unit", "changes-requested|elsewhere|pr-1"], [CIRCLES], (), [],
-                                     ["report switchboard-unrouted elsewhere"], False),
-    "⚖ switchboard-ring-refused": (["--repo", "all"], [CIRCLES, SLEEP], ("sleep",), [FULL("circles"), FULL("sleep")],
-                                    ["report switchboard-ring-refused sleep"], False),
+HOLDS = {"graduated: true": True, "graduated: false": False, "no graduated key": None}
+ENTRY = re.compile(r"`([^`]+)` \(`?(graduated: true|graduated: false|no graduated key)`?\) owning ((?:`[^`]+`(?:, )?)+)")
+RUNG = re.compile(r"`([^`]+)` rung with `(\{[^`]*\})`")
+
+
+def stacks_of(cell: str) -> list[dict]:
+    """The stack file the `stacks` cell states: its stacks, in the cell's order, and no other."""
+    found = [stack(name, HOLDS[holds], *ticks(repos)) for name, holds, repos in ENTRY.findall(cell)]
+    assert found and len(found) == cell.count(" owning "), cell
+    return found
+
+
+# per row: the switchboard's arguments, as its `ring` cell states them; the stack file and the outcome are read off the cells
+ARGS = {
+    "⚖ switchboard-capacity": ["--source", "capacity", "--rail", "go"],
+    "⚖ switchboard-fanout": ["--repo", "all"],
+    "switchboard-routed": ["--repo", "all", "--loop-ns", "circles-agents"],
+    "switchboard-unit": ["--unit", "changes-requested|circles|pr-9"],
+    "⚖ switchboard-unit-not-graduated": ["--unit", "changes-requested|newborn-app|pr-4"],
+    "fanout": ["--repo", "all"],
+    "⚖ switchboard-no-graduated-key": ["--repo", "all"],
+    "⚖ switchboard-unit-unrouted": ["--unit", "changes-requested|elsewhere|pr-1"],
+    "⚖ switchboard-ring-refused": ["--repo", "all"],
 }
-SWITCHBOARD_IDS = [i for i in ROWS if i != "collapse"]
 
 
 def run_switchboard(args, stacks, tmp_path, refuse=()):
@@ -177,21 +182,30 @@ def test_ring(world, ring, stacks, expected_expect, request, tmp_path):
                 "coordinate-perstack-nk26h", "coordinate-perstack-pm9cg"]
             assert run.gh_run.calls == [] and run.rc == 0  # type: ignore[attr-defined]
         return
-    args, file, refuse, bodies, stdout, warned = ROWS[description]
-    with allure.step(f"Given the ring {args} over the stack file {[(s['name'], s['graduated']) for s in file]}"):
-        names = {s["name"] for s in file}
-        assert all(t in names for t in ticks(stacks) if t not in ("elsewhere",)), stacks  # the cell names the file's stacks
+    args = ARGS[description]
+    with allure.step(f"Given the ring {args} over the stack file of the cell: {stacks}"):
+        # `—` in `stacks`: the outcome does not read the list, so any readable file serves
+        file = [stack("circles", True, "circles-iac", "circles")] if stacks == "—" else stacks_of(stacks)
+    refuse = tuple(re.findall(r"the ring to `([^`]+)` refused", stacks))
+    cell = expected_expect
+    rung_cells = [(name, json.loads(body)) for name, body in RUNG.findall(cell)]
+    bodies = [body for _, body in rung_cells]
+    assert [name for name, _ in rung_cells] == [body["stack"] for body in bodies], cell
+    assert bodies or "nothing rung" in cell, cell
+    stdout = [t for t in ticks(cell) if t.startswith("report ")]
     with allure.step("When the switchboard runs"):
         p, rung = run_switchboard(args, file, tmp_path, refuse)
-    with allure.step(f"Then it rings {len(bodies)} time(s), prints {stdout} and exits 0"):
+    with allure.step(f"Then it rings {bodies}, prints {stdout} and exits 0"):
         assert p.returncode == 0, p.stderr
-        assert [{k: v for k, v in b.items() if k != "path"} for b in rung] == bodies
+        assert [{k: v for k, v in b.items() if k != "path"} for b in rung if b["stack"] not in refuse] == bodies
+        assert [b["stack"] for b in rung] == [*(b["stack"] for b in bodies), *refuse]
         assert all(b["path"] == "/coordinate" for b in rung)
         assert [line for line in p.stdout.splitlines() if line.startswith("report ")] == stdout
-    with allure.step(f"And the no-scan-path warning is {'printed' if warned else 'not printed'}"):
-        assert (re.search(r"stack newborn is NOT graduated", p.stderr) is not None) == warned
+    if "no warning" in cell:
+        with allure.step("And standard error names no stack"):
+            assert not [line for line in p.stderr.splitlines() if any(s["name"] in line for s in file)], p.stderr
 
 
 def test_every_ring_row_has_a_case():
     described = {c.id for c in RING_CASES}
-    assert described == set(ROWS) | {"collapse"}
+    assert described == set(ARGS) | {"collapse"}
