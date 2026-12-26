@@ -1,9 +1,12 @@
 # coordinator-route-skip — decision table. Each row's argv lives in rows/<id>/vars.sh.
-# The routed row names no real stack: a real one joins the set sooner or later (circles did, #5105).
+# The outside row names no real stack: a real one joins the set sooner or later (circles did, #5105).
 # id                    | world | patch | env | expect          | params
 scan-item-platform      |       |       |     | skipped-opus    |
 scan-goal-decompose     |       |       |     | skipped-opus    |
 janitor-oracle          |       |       |     | skipped-opus    |
 janitor-first-oracle    |       |       |     | skipped-opus    |
 scan-item-circles       |       |       |     | skipped-opus    |
-scan-item-outside       |       |       |     | routed-once     |
+scan-item-outside       |       |       |     | refused-outside |
+model-outside           |       |       |     | refused-outside |
+no-stack-run-tick       |       |       |     | refused-no-stack |
+tick-platform           |       |       |     | refused-interactive |

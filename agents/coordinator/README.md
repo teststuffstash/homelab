@@ -1748,25 +1748,22 @@ The coordinator runs as **Claude Code in a scoped pod**, the sibling of the work
 `coordinator-session.sh` (`devbox run coordinator-session`):
 
 ```sh
-# interactive, SEEDED with the canonical reconcile-tick prompt — supervise the first runs
-devbox run coordinator-session -- --tick
-
-# interactive, no seed (you type the first turn yourself)
-devbox run coordinator-session
-
-# scope a first run to one item
-devbox run coordinator-session -- --seed "Work PR #18 on sleep-tracking to major/awaiting-human."
-
 # headless one tick — the exact call the per-stack coordinate-<stack> CronWorkflows make (ADR-093; the global coordinator-reflex retired 2026-08-31, ADR-120)
-devbox run coordinator-session -- --run-tick
+devbox run coordinator-session -- --stack <stack> --run-tick
+
+# headless, your prompt (scope a run to one item)
+devbox run coordinator-session -- --stack <stack> --run "Work PR #18 on sleep-tracking to major/awaiting-human."
 ```
 
+A session is headless and names a `--stack` of the agent-gateway's set; the launcher refuses anything
+else before a pod exists (the interactive modes included).
+
 > **Tick prompt = one source of truth.** The reconcile instruction lives once in
-> `coordinator-session.sh` as `TICK_PROMPT`; `--tick` (interactive) and `--run-tick` (headless) inject
-> the *same* string. So the first runs were hand-supervised with exactly the prompt the autonomous
-> loop used — graduating to autonomy was a **scheduler swap, not a behavior change**. (The global
-> `coordinator-reflex` cron retired with ADR-120; the per-stack `coordinate-<stack>` CronWorkflows
-> dispatch item-scoped units, ADR-094.) Edit the wording in one place and both follow.
+> `coordinator-session.sh` as `TICK_PROMPT`; `--run-tick` injects it. The first runs were
+> hand-supervised (`--tick`) with exactly the prompt the autonomous loop used — graduating to
+> autonomy was a **scheduler swap, not a behavior change**. (The global `coordinator-reflex` cron
+> retired with ADR-120; the per-stack `coordinate-<stack>` CronWorkflows dispatch item-scoped units,
+> ADR-094.)
 
 > **Scope note.** A coordinator instance is scoped to a **stack**: the
 > platform (homelab) **plus that stack's repos**. Since ADR-084 a stack's deploy truth lives in its own
@@ -1781,18 +1778,15 @@ devbox run coordinator-session -- --run-tick
 > rendered from the `AgentStack` claim, is DONE** — all five stacks run their own
 > `coordinate-<stack>` CronWorkflow in `<stack>-agents` (FU-048/FU-080, both archived).
 
-The pod gets the homelab repo cloned in, a ServiceAccount scoped by [`rbac.yaml`](rbac.yaml) (spawn
-worker pods + mint/observe `OpenRouterKey` CRs; **no** Secret-value access), and subscription auth via
-the **ADR-087 ref rail** (FU-066d): `ANTHROPIC_BASE_URL=<proxy>/anthropic` +
-`ANTHROPIC_AUTH_TOKEN=ref:agent-coordinator/coordinator-claude` — the egress proxy resolves the ref
-and injects the ~1y oauth token + beta header; the pod never holds it (do **not** set
-`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, they take precedence). Permissions are
-**skipped by default** (`--permission-mode bypassPermissions`) for both interactive and headless —
-the security boundary is the pod (scoped tokens + RBAC + pre-trusted `/work/homelab`), not
-per-command approval, exactly like the jail. Pass `--permission-mode default` for a supervised
-session. The model is ROUTED (`/route`, class policy in `model-classes.json` — ADR-107 "every role routes");
-a claim's `coordinatorModel` is a fail-open constraint and `--model` an explicit override
-(model-routing.md §The carriers). The reviewer stays decorrelated from the worker by class policy.
+The pod gets the homelab repo cloned in and a ServiceAccount scoped by [`rbac.yaml`](rbac.yaml) (spawn
+worker pods + mint/observe `OpenRouterKey` CRs; **no** Secret-value access). Its manifest carries no
+model address and no token: the claude process takes address, token and model from the
+agent-gateway's admission, made in the pod (the `coordinator-gateway-session` block of
+`coordinator-session.sh`, FU-270). Permissions are **skipped by default**
+(`--permission-mode bypassPermissions`) for headless sessions — the security boundary is the pod
+(scoped tokens + RBAC + pre-trusted `/work/homelab`), not per-command approval, exactly like the
+jail. The model is the gateway's (role `coordinator`; the heavy tier for a goal-decompose or
+goal-checkpoint item; model-routing.md §The carriers).
 
 **In-pod, call the scripts directly** (the image has no devbox): `python3 agents/estimate_budget.py …`
 and `bash agents/agent-session.sh …` (it falls back to the pod's in-cluster ServiceAccount). Mint the

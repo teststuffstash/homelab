@@ -7620,11 +7620,9 @@ EOF
     # "Sonnet is sufficient here; opus is available for a genuinely high-stakes PR via --model, but
     # it is not the default." A review is a review. Escalate a SPECIFIC hard goal with GOAL_MODEL,
     # do not raise the floor for the whole clause.
-    # G-A 8 (#781): this case map is DEAD — replaced by the goal-decompose class policy in
-    # model-classes.json. coordinator-session.sh now calls resolve-model.sh with --role coordinator
-    # and the clause-derived class (goal-decompose for goal-decompose/goal-checkpoint, dispatch
-    # for everything else via role_defaults). GOAL_MODEL survives as the env escape hatch in
-    # coordinator-session.sh. The comment above is left as a historical marker (ADR-094).
+    # G-A 8 (#781): this case map is DEAD. coordinator-session.sh reads the clause from --item itself
+    # (goal-decompose for goal-decompose/goal-checkpoint: the gateway's heavy tier). GOAL_MODEL
+    # survives as the env escape hatch there. The comment above is a historical marker (ADR-094).
     # ADR-097: the launcher-owned AGENT_WIP_LIMIT for this repo (live workers + 1, ceiling-capped;
     # 1 on probe failure). Computed by the scan, carried as pod env — never LLM-assembled.
     uwip="$(printf '%b' "$wipmap" | awk -v r="$urepo" '$1==r{print $2}' | sed -n 1p)"
@@ -8017,9 +8015,6 @@ EOF
       done
     done
     # <<<REPLAY:fu146-dispatch-loop<<<
-  else
-    echo "  run it (interactive, supervised):"
-    echo "    devbox run coordinator-session -- --stack ${name} --repos \"${repos% }\" --main-repo ${mainrepo} --tick"
   fi
 done
 

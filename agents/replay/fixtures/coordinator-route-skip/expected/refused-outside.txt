@@ -1,0 +1,2 @@
+ERR PREFLIGHT REFUSED: stack 'outside-the-set' is not in the agent-gateway's set — no pod
+RC 2

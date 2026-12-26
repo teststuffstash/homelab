@@ -4,19 +4,13 @@
 # The coordinator is the cockpit's brain (brief: agents/coordinator/README.md). This launcher is the
 # sibling of agent-session.sh: where that spawns a per-PROJECT *worker* pod, this spawns the single
 # *coordinator* pod — Claude Code, the homelab repo cloned in, subscription auth, and a ServiceAccount
-# scoped (rbac.yaml) to spawn workers + mint per-session budget keys. Interactive and headless are the
-# same pod; only the command differs.
+# scoped (rbac.yaml) to spawn workers + mint per-session budget keys. A coordinator session is headless
+# and admitted by the agent-gateway per stack; the interactive modes (bare, --tick, --seed), a session
+# with no --stack and a --stack outside the gateway's set are refused before a pod exists.
 #
-#   bash agents/coordinator-session.sh
-#       → interactive: clone homelab, drop you into `claude` loaded with the coordinator brief.
-#   bash agents/coordinator-session.sh --tick
-#       → interactive, but SEEDED with the canonical reconcile-tick prompt (the exact instruction a
-#         future coordinator reflex would inject) as the first turn — supervise the first runs.
-#   bash agents/coordinator-session.sh --seed "Work PR #18 on sleep-tracking to major/awaiting-human."
-#       → interactive, seeded with YOUR prompt (scope a first run to one item).
-#   bash agents/coordinator-session.sh --run "Do one reconcile pass over open agent-fix issues."
+#   bash agents/coordinator-session.sh --stack <s> --run "Do one reconcile pass over open agent-fix issues."
 #       → headless: `claude -p` runs one pass and the pod self-terminates.
-#   bash agents/coordinator-session.sh --run-tick
+#   bash agents/coordinator-session.sh --stack <s> --run-tick
 #       → headless one tick with the canonical prompt — what the eventual reflex CronJob calls.
 #   bash agents/coordinator-session.sh --item "repo=<r> item=<k> clause=noop-rerun" --detach \
 #       --launch "<project> --task <k> --round <r> --work-branch <b> --recipe <path>"
@@ -26,13 +20,11 @@
 #
 # Bootstrap once (see agents/coordinator/README.md §Bootstrap):
 #   kubectl --kubeconfig tofu/kubeconfig apply -f agents/coordinator/rbac.yaml
-#   kubectl --kubeconfig tofu/kubeconfig apply -f agents/coordinator/claude-token.yaml   # ESO → coordinator-claude (+ the proxy ref RBAC)
+#   kubectl --kubeconfig tofu/kubeconfig apply -f agents/coordinator/claude-token.yaml   # ESO → coordinator-claude
 #   kubectl --kubeconfig tofu/kubeconfig apply -f agents/coordinator/git-token.yaml      # ESO → coordinator-git
 #   # the image is built+pushed by CI in the teststuffstash/agent-coordinator repo — no manual build.
-#   # LLM auth = the ADR-087 ref rail (FU-066d): the pod holds ref:agent-coordinator/coordinator-claude,
-#   # the egress proxy injects the subscription token — no raw ~1y token in any pod.
-#   # A stack in the /sessions set, headless: the session admits through the agent-gateway instead
-#   # (FU-270; the coordinator-gateway-session block), and waits when it cannot.
+#   # LLM auth: the session's address, token and model come from the agent-gateway's admission, made
+#   # in-pod (FU-270; the coordinator-gateway-session block). It waits when it cannot be admitted.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # Jail (cockpit) uses tofu/kubeconfig; inside the reflex pod the file doesn't exist (gitignored,
@@ -90,28 +82,31 @@ if [ -n "$LAUNCH" ]; then
     case "$_lt" in *[!A-Za-z0-9._/=-]*) echo "PREFLIGHT REFUSED: --launch token '${_lt}' is not shell-inert — no pod" >&2; exit 2;; esac
   done
 fi
-# ── resolve model via /route (G-A 8, issue #781) ──────────────────────────────────────────
-# The tick/janitor/item session resolves its model through the router. Item sessions pass
-# their clause so the router's class policy distinguishes goal-decompose (reasoning tier,
-# class=goal-decompose) from ordinary dispatch (class=dispatch, via role_defaults).
-# The --model flag value carries TWO cases with opposite routing intent (the ADR-096 override
-# rule — the block below distinguishes them): a scan-supplied coordinatorModel is a FALLBACK
-# (route consulted, fail-OPEN if the proxy is unreachable); an explicit operator --model is an
-# OVERRIDE (route skipped). GOAL_MODEL env survives as the explicit escape hatch for
-# goal-decompose items (deleted in the sweep).
-# Override-rule home: docs/spikes/model-routing-history.md §M10.
-# A session the gateway admits asks the route NOTHING (#5043, #4822): the in-pod coord_gw_claude runs
-# on the gateway's own model or not at all. "Admitted" is the test the
-# coordinator-gateway-session block makes: a stack in the /sessions set (gw_stack_in_set), headless
-# (--item/--janitor/--run/--run-tick — RUN_CMD is not set yet here for the first two), not --launch.
-# Stacks outside the set, and any --model launch, resolve exactly as before.
+# ── admission refusal + the launcher's MODEL ──────────────────────────────────────────────
+# A coordinator session runs on the model the agent-gateway serves (the in-pod coord_gw_claude) or
+# not at all. So one the coordinator-gateway-session block would not admit is refused HERE, before
+# anything is created: it needs a stack in the /sessions set (gw_stack_in_set) and a headless mode
+# (--item/--janitor/--run/--run-tick — RUN_CMD is not set yet here for the first two). --launch
+# runs no LLM and is exempt. --model is no way past the refusal.
+# MODEL is only the launcher's own variable (pod env, rail label): an explicit --model or the scan's
+# coordinatorModel, normalised by the adopt block below; else opus, or GOAL_MODEL's goal-decompose
+# default.
 # >>>REPLAY:coordinator-route-skip>>>
 . "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
-GW_SKIP_ROUTE=""
-if gw_stack_in_set "${STACK:-}" && [ -n "${ITEM}${JANITOR}${RUN_CMD}" ] && [ -z "${LAUNCH:-}" ]; then GW_SKIP_ROUTE=1; fi
+if [ -z "${LAUNCH:-}" ]; then
+  _refuse=""
+  if [ -z "${STACK:-}" ]; then
+    _refuse="no --stack: a coordinator session is admitted by the agent-gateway per stack"
+  elif ! gw_stack_in_set "$STACK"; then
+    _refuse="stack '${STACK}' is not in the agent-gateway's set"
+  elif [ -z "${ITEM}${JANITOR}${RUN_CMD}" ]; then
+    _refuse="an interactive coordinator session has no agent-gateway admission (use --item, --janitor, --run or --run-tick)"
+  fi
+  [ -z "$_refuse" ] || { echo "PREFLIGHT REFUSED: ${_refuse} — no pod" >&2; exit 2; }
+fi
 RESOLVE_CLASS=""
 if [ -n "$ITEM" ]; then
-  # Parse the clause from --item to set the routing class:
+  # Parse the clause from --item: goal-decompose/goal-checkpoint ask the gateway for the heavy tier.
   #   "repo=<r> item=<i> clause=goal-decompose ..." → class=goal-decompose
   _item_clause=""
   for _itf in $ITEM; do
@@ -123,39 +118,19 @@ if [ -n "$ITEM" ]; then
     goal-decompose|goal-checkpoint) RESOLVE_CLASS="goal-decompose";;
   esac
 fi
-# ── ADR-096 override rule: explicit operator --model vs scan-supplied default ──
-# The same $MODEL variable holds TWO things with opposite routing intent:
-#   (a) The scan-supplied coordinatorModel (or the opus default) — SHOULD be a fallback,
-#       the route is consulted first. This is the ordinary dispatch path.
-#   (b) An operator-passed --model on the command line — IS an explicit override, the
-#       route must be skipped.
-# We distinguish them by MODEL_SET_EXPLICIT (set when --model was passed to THIS script).
-# For (a) → --fallback (route consulted, fail-OPEN to the scan default if routing unreachable).
-# For (b) → --model (route SKIPPED, the override wins unconditionally per ADR-096).
-# GOAL_MODEL is handled below, not via resolve-model's --model/AGENT_MODEL.
-if [ -n "$LAUNCH" ]; then
-  RESOLVED=""   # no LLM in a launch pod — the worker launcher routes its own ride
-elif [ -n "${GW_SKIP_ROUTE}" ] && [ -z "${MODEL_SET_EXPLICIT:-}" ]; then
-  # Gateway-admitted, no --model: no /route. MODEL stays the script default (opus); GOAL_MODEL's
-  # goal-decompose default is what --fallback handed resolve-model.sh before.
-  RESOLVED=""
-  [ "$RESOLVE_CLASS" = "goal-decompose" ] && MODEL="${GOAL_MODEL:-opus}"
-elif [ -n "${MODEL_SET_EXPLICIT:-}" ]; then
-  # Explicit operator --model: override wins over the route (ADR-096 override rule).
-  # resolve-model.sh checks --model / AGENT_MODEL first and exits before calling /route.
-  RESOLVED="$(bash "${HERE}/resolve-model.sh" --role coordinator --class "${RESOLVE_CLASS:-dispatch}" --model "$MODEL" --fallback "$MODEL" 2>/dev/null)" || RESOLVED=""
-else
-  # Scan-supplied default (coordinatorModel) or script default: use as fallback,
-  # the route is actually consulted. Fail-OPEN when the proxy is unreachable.
-  _fb="${MODEL:-sonnet}"
-  [ "$RESOLVE_CLASS" = "goal-decompose" ] && _fb="${GOAL_MODEL:-opus}"
-  RESOLVED="$(bash "${HERE}/resolve-model.sh" --role coordinator --class "${RESOLVE_CLASS:-dispatch}" --fallback "$_fb" 2>/dev/null)" || RESOLVED=""
+RESOLVED=""
+if [ -z "${LAUNCH:-}" ]; then
+  if [ -n "${MODEL_SET_EXPLICIT:-}" ]; then
+    RESOLVED="$MODEL"
+  elif [ "$RESOLVE_CLASS" = "goal-decompose" ]; then
+    MODEL="${GOAL_MODEL:-opus}"
+  fi
 fi
 # <<<REPLAY:coordinator-route-skip<<<
 # >>>REPLAY:coordinator-adopt-model>>>
 if [ -n "$RESOLVED" ]; then
   echo "→ coordinator model: role=coordinator class=${RESOLVE_CLASS:-dispatch} → ${RESOLVED}" >&2
-  # The routed answer is a FULL rail-prefixed id (claude/fable) — the claude CLI takes the BARE
+  # --model may carry a FULL rail-prefixed id (claude/fable) — the claude CLI takes the BARE
   # alias. Parse through the ONE parser (FU-127, the worker launcher's exact move at its
   # model-id-resolution block); a subscription-rail answer yields MODEL_MODEL=<alias>. Found
   # live 2026-08-23 on goal #818's decompose: PR#801 shipped this adoption un-parsed and the
@@ -395,8 +370,8 @@ SNIP
 )
 
 # ── FU-270: the coordinator SESSION admits through the agent-gateway (the stacks in the /sessions set) ───────
-# The rollout's coordinator row (every stack in the /sessions set, agents/gateway-admit.sh): the claude session this pod runs moves off the old proxy's
-# /anthropic ref rail onto POST /sessions, through the ONE shared helper (agents/gateway-admit.sh,
+# The rollout's coordinator row (every stack in the /sessions set, agents/gateway-admit.sh): the claude session this pod runs is admitted
+# through POST /sessions, through the ONE shared helper (agents/gateway-admit.sh,
 # whose header is the interface). ADMISSION IS IN-POD AND UNBOUND — the specs-reviewer shape, not
 # the worker's bound pull: the scan Workflow pod that runs this launcher mounts no gateway caller
 # token, while this pod does (the gateway-token volume, SA ${POD_SA}, a `callers` entry with role
@@ -721,7 +696,7 @@ esac
 # FU-270 (c), the loop flip (2026-10-21): a session pod of a stack in the /sessions set carries
 # AGENT_GATEWAY=sessions, so the worker launcher that runs IN it (agents/agent-session.sh) admits
 # every ride through the agent-gateway's POST /sessions (gateway/specs/use-cases/uc-1-worker-ride.md)
-# instead of the old proxy's /route. Gated on STACK here — the same set test the launcher's own
+# (none of them consults a route). Gated on STACK here — the same set test the launcher's own
 # guard makes (gw_stack_in_set) — so no stack outside the set has a coordinator brief ever sees the knob (PR#2788
 # review: an unconditional env line told oracle/circles/sleep to skip the mint their rides still
 # need). The knob is env-only, no claim field, by design.
@@ -811,15 +786,6 @@ ${GW_KNOB_ENV}
         - name: AGENT_TS_SECRET_ACCESS_KEY
           valueFrom:
             secretKeyRef: { name: agent-transcripts-s3, key: writer_secret_access_key, optional: true }
-        # Subscription auth rides the ADR-087 ref rail (FU-066d): the pod holds only an opaque ref;
-        # the egress proxy's /anthropic upstream resolves it (session-key label + the Role in
-        # claude-token.yaml) and injects the ~1y oauth token + the oauth beta header. The raw token
-        # never sits next to checked-out code. NB: do NOT also set ANTHROPIC_API_KEY or
-        # CLAUDE_CODE_OAUTH_TOKEN — they take auth precedence over this path.
-        - name: ANTHROPIC_BASE_URL
-          value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic"
-        - name: ANTHROPIC_AUTH_TOKEN
-          value: "ref:agent-coordinator/coordinator-claude"
         # gh/git ops: read+label issues, open/merge PRs across the project repos. The coordinator-git
         # token is a ~1h GitHub App token that ESO re-mints ~hourly — too short for a long session if
         # frozen as an env var. So ALSO mount it as a file (below) and point the image's gh-wrapper at
