@@ -1762,20 +1762,23 @@ if [ "${_pod_rc}" = "0" ]; then
   # homelab#560: gated on a successful run. A failed/terminal-less session rings NOTHING — the red
   # workflow IS the signal, and the level-triggered backstops re-pick at their natural cadence; a
   # ring→fail→ring loop on a persistent failure is its own anomaly signal, not an accelerator.
-  # FU-080 doorbell routing: carry {stack,loop_ns} for a GRADUATED stack so the coordinator Sensor's
-  # per-stack trigger inlines into <loop_ns>; else plain {repo}. Best-effort (miss → */10 cron covers).
-  _grad="$(jq -r --arg r "$PROJECT" '.stacks[]|select((.graduated // false)==true)|select([.repos[]]|index($r))|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
+  # FU-080 doorbell routing: carry {stack,loop_ns} for a repo of any stack in stacks.json so the
+  # coordinator Sensor's per-stack trigger inlines into <loop_ns>; a repo no stack lists rings plain
+  # {repo}. Best-effort (miss → */10 cron covers).
+  # >>>REPLAY:reviewer-ring-door>>>
+  _rstack="$(jq -r --arg r "$PROJECT" '.stacks[]|select([.repos[]]|index($r))|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
   # FU-085 compound: a CHANGES_REQUESTED verdict IS item-shaped — carry the unit so the Sensor's
   # workflow runs the scan's fast-path (scoped re-validation + dispatch) instead of a full sweep.
   # Computed HERE in script code (never the LLM); any other verdict rings the plain doorbell and
   # the full scan/cron decide. The fast-path re-validates, so a stale unit costs a few gh calls.
   _unit=""
   [ "${_verdict:-}" = "CHANGES_REQUESTED" ] && _unit=",\"unit\":\"changes-requested|${PROJECT}|pr-${PR}\""
-  if [ -n "$_grad" ] && [ "$_grad" != "null" ]; then
-    _door="{\"repo\":\"${PROJECT}\",\"stack\":\"${_grad}\",\"loop_ns\":\"${_grad}-agents\"${_unit}}"
+  if [ -n "$_rstack" ] && [ "$_rstack" != "null" ]; then
+    _door="{\"repo\":\"${PROJECT}\",\"stack\":\"${_rstack}\",\"loop_ns\":\"${_rstack}-agents\"${_unit}}"
   else
     _door="{\"repo\":\"${PROJECT}\"${_unit}}"
   fi
+  # <<<REPLAY:reviewer-ring-door<<<
   curl -m 5 -s -X POST -H "Content-Type: application/json" -d "$_door" \
     "${AGENT_LOOP_WEBHOOK:-http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000}/coordinate" \
     >/dev/null 2>&1 && echo "→ coordinator doorbell rung (/coordinate ${_door})" || true

@@ -150,10 +150,10 @@ SPECS_REVIEW_REPOS = frozenset(os.environ.get("SPECS_REVIEW_REPOS", "homelab ora
 # precedent), private ones via the contents API (unreadable under today's PAT → None = legacy verdict).
 RAW_BASE = os.environ.get("RAW_BASE", "https://raw.githubusercontent.com").rstrip("/")
 CODEOWNERS_TTL = int(os.environ.get("CODEOWNERS_TTL_SECONDS", "600"))
-# FU-100 per-stack review edge routing: repo → loop_ns for GRADUATED stacks, read from
+# FU-100 per-stack review edge routing: repo → loop_ns for a repo of any stack, read from
 # agents/stacks.json (the committed mirror — fetched raw from the public repo, the same source
 # the shell emitters read from their homelab clone; this pod has no clone, and the raw fetch is
-# rate-limit-free). A graduated repo's POST carries {stack, loop_ns} so the review Sensor's
+# rate-limit-free). A stack repo's POST carries {stack, loop_ns} so the review Sensor's
 # per-stack trigger inlines the review INTO <loop_ns>; a failed/absent lookup fails SOFT to a
 # plain {repo} POST = the global trigger, which DEFERS graduated repos to their */15 cron
 # (latency, never a wrong review). Empty STACKS_URL disables the routing entirely.
@@ -162,7 +162,7 @@ STACKS_URL = os.environ.get(
     "https://raw.githubusercontent.com/teststuffstash/homelab/master/agents/stacks.json",
 ).strip()
 STACKS_TTL = int(os.environ.get("STACKS_TTL_SECONDS", "600"))
-# "map": GRADUATED repos only → {"stack", "loop_ns"} (the review/coordinate edge routing).
+# "map": every stack repo → {"stack", "loop_ns"} (the review/coordinate edge routing).
 # "stack_of": EVERY repo → stack name, from the same one fetch — the goal series carry a `stack`
 # label so the convergence tile is `sum by (stack) (…)` (#209) instead of a label_replace chain
 # duplicating stacks.json inside dashboard JSON.
@@ -636,10 +636,10 @@ def newest_nonmerge_commit_at_rest(repo, number):
         return ""
 
 
-def graduated_loop_ns(repo):
-    """repo → {"stack", "loop_ns"} when it belongs to a GRADUATED stack, else None (FU-100).
+def stack_loop_ns(repo):
+    """repo → {"stack", "loop_ns"} when it belongs to a stack of stacks.json, else None (FU-100).
     stacks.json is cached STACKS_TTL seconds; a failed refresh keeps the last-good map and
-    retries next TTL (stale beats absent — graduation flips are rare, and the */15 per-stack
+    retries next TTL (stale beats absent — membership changes are rare, and the */15 per-stack
     cron backstops any routing miss). Poll-loop-only caller, so no lock needed."""
     if not STACKS_URL:
         return None
@@ -654,7 +654,6 @@ def graduated_loop_ns(repo):
             _stacks_cache["map"] = {
                 r: {"stack": s["name"], "loop_ns": f"{s['name']}-agents"}
                 for s in data.get("stacks", [])
-                if s.get("graduated")
                 for r in s.get("repos", [])
             }
             _stacks_cache["stack_of"] = {
@@ -667,12 +666,12 @@ def graduated_loop_ns(repo):
 
 
 def stack_of(repo):
-    """repo → stack name for ANY stack in stacks.json, graduated or not ("unknown" if absent).
+    """repo → stack name for ANY stack in stacks.json ("unknown" if absent).
 
-    Rides graduated_loop_ns' TTL-cached fetch — one stacks.json read serves both. "unknown" is
+    Rides stack_loop_ns' TTL-cached fetch — one stacks.json read serves both. "unknown" is
     deliberate: a repo the mirror doesn't know is honestly unattributed rather than silently
     folded into some other stack's convergence number."""
-    graduated_loop_ns(repo)  # refreshes both maps under the shared TTL
+    stack_loop_ns(repo)  # refreshes both maps under the shared TTL
     return _stacks_cache["stack_of"].get(repo, "unknown")
 
 
@@ -702,9 +701,9 @@ def maybe_dispatch_cired(repo, number, head_sha, *, ci_state, armed, draft, labe
     if key in _cired_dispatched:
         return
     payload = {"repo": repo, "number": str(number), "head_sha": head_sha}
-    grad = graduated_loop_ns(repo)   # graduated stack → {stack, loop_ns} so it routes to the per-stack coordinate
-    if grad:
-        payload.update(grad)
+    pair = stack_loop_ns(repo)   # a stack repo → {stack, loop_ns} so it routes to the per-stack coordinate
+    if pair:
+        payload.update(pair)
     body = json.dumps(payload).encode()
     try:
         req = urllib.request.Request(
@@ -759,14 +758,14 @@ def maybe_dispatch_conflict(repo, number, head_sha, *, review_decision, labels):
     if key in _conflict_dispatched:
         return
     payload = {"repo": repo, "number": str(number), "head_sha": head_sha}
-    # FU-144: a graduated stack's POST carries {stack, loop_ns} so the coordinator Sensor's
+    # FU-144: a stack repo's POST carries {stack, loop_ns} so the coordinator Sensor's
     # per-stack trigger scans INSIDE <loop_ns> — a plain {repo} POST takes the global trigger,
     # which SKIPS graduated stacks entirely and would leave the wake doing nothing at all (the
     # `coordinate-now` sting, workflow.md §Triggers ⚠). A failed/absent lookup fails SOFT to the
     # plain payload = today's behaviour, i.e. the cron backstop.
-    grad = graduated_loop_ns(repo)
-    if grad:
-        payload.update(grad)
+    pair = stack_loop_ns(repo)
+    if pair:
+        payload.update(pair)
     body = json.dumps(payload).encode()
     try:
         req = urllib.request.Request(
@@ -777,7 +776,7 @@ def maybe_dispatch_conflict(repo, number, head_sha, *, review_decision, labels):
             resp.read()
         _conflict_dispatched.add(key)
         print(f"conflict-edge: POST /coordinate for {repo}#{number} @ {head_sha[:8]}"
-              f"{' (loop_ns ' + grad['loop_ns'] + ')' if grad else ''}", flush=True)
+              f"{' (loop_ns ' + pair['loop_ns'] + ')' if pair else ''}", flush=True)
     except Exception as e:
         print(f"conflict-edge: POST failed for {repo}#{number}: {e}", flush=True)
 
@@ -910,7 +909,7 @@ def maybe_dispatch_merged(repo, vanished):
     sibling platform repos, where this was the ONLY missing edge; the gap was in fact
     fleet-wide). The poll sees OPEN PRs, so the edge is a DISAPPEARANCE diff: a number gone from
     the repo's open set is read once via REST (`merged` is authoritative; closed-unmerged rings
-    nothing and is remembered), and a merge POSTs /coordinate with the graduated pair so the
+    nothing and is remembered), and a merge POSTs /coordinate with the stack pair so the
     stack's own loop takes it. In-memory prev-set: a pod restart forgets one window and misses
     merges during the outage — the cron backstop owns those, same best-effort contract as the
     sibling dispatchers; over-ringing is legal (a doorbell costs a scan, and the receiver-side
@@ -936,9 +935,9 @@ def maybe_dispatch_merged(repo, vanished):
             continue
         payload = {"repo": repo, "number": str(number),
                    "merged_sha": (pr.get("merge_commit_sha") or "")}
-        grad = graduated_loop_ns(repo)
-        if grad:
-            payload.update(grad)
+        pair = stack_loop_ns(repo)
+        if pair:
+            payload.update(pair)
         body = json.dumps(payload).encode()
         try:
             req = urllib.request.Request(
@@ -949,7 +948,7 @@ def maybe_dispatch_merged(repo, vanished):
                 resp.read()
             _merged_rung.add(key)
             print(f"merge-edge: POST /coordinate for merged {repo}#{number}"
-                  f"{' (loop_ns ' + grad['loop_ns'] + ')' if grad else ''}", flush=True)
+                  f"{' (loop_ns ' + pair['loop_ns'] + ')' if pair else ''}", flush=True)
         except Exception as e:
             print(f"merge-edge: POST failed for {repo}#{number}: {e} — retrying next poll", flush=True)
             unresolved.add(number)
@@ -1062,12 +1061,12 @@ def maybe_dispatch_review(repo, number, head_sha, *, ci_state, review_decision, 
     if key in _review_dispatched:
         return
     payload = {"repo": repo, "number": str(number), "head_sha": head_sha}
-    # FU-100: a graduated repo's event carries {stack, loop_ns} so the review Sensor's per-stack
+    # FU-100: a stack repo's event carries {stack, loop_ns} so the review Sensor's per-stack
     # trigger routes it INTO <loop_ns>; plain payloads take the global trigger alone (which
     # defers graduated repos to their */15 cron — the belt when this lookup degrades).
-    grad = graduated_loop_ns(repo)
-    if grad:
-        payload.update(grad)
+    pair = stack_loop_ns(repo)
+    if pair:
+        payload.update(pair)
     body = json.dumps(payload).encode()
     try:
         req = urllib.request.Request(
@@ -1078,7 +1077,7 @@ def maybe_dispatch_review(repo, number, head_sha, *, ci_state, review_decision, 
             pass
         _review_dispatched.add(key)
         print(f"review dispatch: {repo}#{number} @{head_sha[:8]} → webhook"
-              f"{' (loop_ns ' + grad['loop_ns'] + ')' if grad else ''}", flush=True)
+              f"{' (loop_ns ' + pair['loop_ns'] + ')' if pair else ''}", flush=True)
     except Exception as exc:
         print(f"review dispatch FAILED for {repo}#{number}: {exc}", flush=True)
 
@@ -3049,6 +3048,22 @@ def self_test():
     assert stack_of("oracle-fleet") == "oracle"
     assert stack_of("some-unclaimed-repo") == "unknown", "unattributed, not folded into a stack"
 
+    # #5543: the pair follows membership alone. The lookup reads a real stacks file (file://), so
+    # the flag's three states (false, absent, true — stacks off, bare, on) go through its own read
+    # rather than a hand-set map.
+    global STACKS_URL
+    saved_stacks_url, saved_cache = STACKS_URL, dict(_stacks_cache)
+    STACKS_URL = "file://" + os.path.abspath(os.path.join(
+        _HERE, "..", "..", "..", "agents", "replay", "fixtures", "ring-stack", "exporter-stacks.json"))
+    _stacks_cache["at"] = None
+    try:
+        for name in ("off", "bare", "on"):
+            assert stack_loop_ns(f"{name}-repo") == {"stack": name, "loop_ns": f"{name}-agents"}, name
+        assert stack_loop_ns("some-unclaimed-repo") is None
+    finally:
+        STACKS_URL = saved_stacks_url
+        _stacks_cache.update(saved_cache)
+
     _GOAL_TREES.clear()
     ingest_goal_tree("oracle-fleet", _FIXTURE)
     tree = _GOAL_TREES["oracle-fleet"]
@@ -3587,7 +3602,7 @@ def self_test():
     # pinned here.
     global COORDINATE_WEBHOOK_URL
     _stacks_cache.update({
-        "at": time.monotonic(),  # fresh ⇒ graduated_loop_ns never refreshes over the network
+        "at": time.monotonic(),  # fresh ⇒ stack_loop_ns never refreshes over the network
         "map": {"circles": {"stack": "circles", "loop_ns": "circles-agents"}},
         "stack_of": {"oracle-fleet": "oracle", "circles": "circles"},
     })
@@ -3633,10 +3648,10 @@ def self_test():
             "a changes-requested PR belongs to that clause, which resolves the conflict itself"
         # No head SHA ⇒ nothing to dedup on, so nothing is sent (the poll retries next cycle).
         assert conflict("some-repo", 280, {"merge-conflict"}, head_sha="") == []
-        # A GRADUATED repo routes into its own loop_ns; an unknown one falls SOFT to {repo} (the
+        # A stack repo routes into its own loop_ns; an unknown one falls SOFT to {repo} (the
         # global trigger + its cron backstop) rather than inventing a namespace.
-        grad = conflict("circles", 281, {"merge-conflict"})[0][1]
-        assert grad["stack"] == "circles" and grad["loop_ns"] == "circles-agents", grad
+        routed = conflict("circles", 281, {"merge-conflict"})[0][1]
+        assert routed["stack"] == "circles" and routed["loop_ns"] == "circles-agents", routed
         assert "stack" not in conflict("some-repo", 282, {"merge-conflict"})[0][1]
         # Dedup per (repo, number, head_sha): one wake per conflicted head — a resolution round
         # that pushes NO commit keeps the same head and must not re-ring…
