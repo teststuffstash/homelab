@@ -1661,6 +1661,8 @@ with a fail-open degrade, not window accounting — new designs don't get to cit
 stays the single window authority; operator console usage stays unmetered by declared practice
 (operator: paid rides go through claude-go; the opencode TUI is for free-model play only).
 
+**Addendum (2026-12-26, homelab#5565):** the receiver of half (1), the old proxy's ingest listener and window ledger, retires with the old proxy (operator rulings on homelab#4746 and homelab#4822), so from this change the jail's shim meters nothing and pushes nothing. This narrows the scope of half (1) to a meter that exists. Its rule is unchanged: the jail's toolchain depends on nothing in the cluster, and a meter of the jail's usage pushes its rows and is never a route. Half (2) stands.
+
 ### ADR-106 — Goal lane v1.2: single-mode feature goals, origin lineage, the findings store, a demoted fence, a freed mutex
 
 **Status:** Accepted (operator design session 2026-08-12 — the A3 sitting; evidence =
