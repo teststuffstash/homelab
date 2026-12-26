@@ -1,0 +1,2 @@
+ERR PREFLIGHT REFUSED: an interactive coordinator session has no agent-gateway admission (use --item, --janitor, --run or --run-tick) — no pod
+RC 2
