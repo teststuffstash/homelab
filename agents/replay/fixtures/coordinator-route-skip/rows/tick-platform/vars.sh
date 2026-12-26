@@ -1,0 +1,1 @@
+ARGV=(--stack platform --tick)

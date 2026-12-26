@@ -13,7 +13,6 @@ agents/rail-degrade-replay.sh SC2034 1
 agents/re-review.sh SC2034 2
 agents/research-fanout.sh SC2221 1
 agents/research-fanout.sh SC2222 1
-agents/resolve-model.sh SC2034 2
 agents/responder-graduation-replay.sh SC2034 1
 agents/responder-graduation-replay.sh SC2154 2
 agents/retro-project.sh SC2034 2

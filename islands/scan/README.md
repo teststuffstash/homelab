@@ -51,7 +51,7 @@ Replay fixtures (`agents/replay/fixtures/<dir>/`, read-only — the comparison f
 [specs/README.md](specs/README.md#index). Families: `clause-coverage`, `queued-*`, `scan-*`,
 `c4c5-*`, `ci-red-*`, `changes-requested*`, `merge-conflict`, `unarmed-major`, `arbitrate`,
 `fleet-*`, `goal*`, `harvest`, `doorbell`, `dispatch-phase`, `fu146-*`, `session-*`,
-`coordinator-*`, `updater`, `review-pick`, `reflex-*`, `c9-rearm`, `decorrelate-resolution`,
+`coordinator-*`, `updater`, `review-pick`, `reflex-*`, `c9-rearm`,
 `major-handoff`, `item-class*`, `scan-phase-marker`, `scan-wedge-alert`, `state-fp`.
 
 **Not members** (read for the decision, owned elsewhere): `agents/coordinator/fix-debounce-argo.yaml`
@@ -114,8 +114,8 @@ decision logic. Never `docs/agents/` wholesale.
   nothing reaches the specs reviewer, so every requirement stays `🚧 WIP` / `⚑ gap`
   ([specs/README.md](specs/README.md) §Rule 5).
 - **Self-routing in the old scan** (`coordinator_rail`, `rail_model`, the goal-lane Go deferral,
-  the reflex's tick gate via `subscription-latch.sh`, the `/router-status` and `/report/latest`
-  reads): each is a ⚑ gap on its page. The new build admits through the gateway and carries none
+  the reflex's tick gate via `subscription-latch.sh`, the `/router-status`
+  read): each is a ⚑ gap on its page. The new build admits through the gateway and carries none
   of them.
 - **`coordinator-session.sh` is in neither row of the spike's cut by name** — it is the scan's dispatch arm here;
   its LLM admission is the launch island's helper.

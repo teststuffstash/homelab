@@ -375,20 +375,26 @@ and `subscription-fallback` (the §M12 degrade). The folded accounting view is i
   - anchor: `agents/agent-session.sh` (the `GET /router-status` read).
   - evidence: replay `agents/replay/fixtures/rail-degrade` (CAP5 the stale-`reason` trap, CAP4 the
     lost payload).
-- **The coordinator/retro override rules (ADR-094, settled #810):** an explicit CLI
-  `--model` is an override (route skipped); a scan-supplied default (`coordinatorModel`) is a
-  constraint with a fail-OPEN fallback; a retro `--cell` names a harness only (a model in it is
-  refused; the gateway serves the model for role `retro`); `AGENT_MODEL` is the universal
-  override. The reviewer has no override and consults no route: it refuses an explicit `--model`
-  (exit 2 — the gateway serves the model). ADR-094 holds throughout: routing verbs are labels,
-  never model ids.
-  - anchor: `agents/resolve-model.sh`; `agents/coordinator-session.sh`; the refusals:
+- **The coordinator/retro override rules (ADR-094, settled #810):** a coordinator session consults
+  no route; the agent-gateway serves its model (role `coordinator`, the heavy tier for a
+  goal-decompose or goal-checkpoint item) and the launcher refuses a session the gateway would not
+  admit. An explicit `--model` or a scan-supplied `coordinatorModel` sets only the launcher's own
+  `MODEL` variable (normalised by `agents/model_id.py`), never the model the session runs on. A
+  retro `--cell` names a harness only (a model in it is refused; the gateway serves the model for
+  role `retro`). The reviewer has no override and consults no route: it refuses an explicit
+  `--model` (exit 2 — the gateway serves the model). ADR-094 holds throughout: routing verbs are
+  labels, never model ids.
+  - anchor: `agents/coordinator-session.sh` (the blocks `coordinator-route-skip` and
+    `coordinator-gateway-session`); the refusals:
     `agents/retro-session.sh`, `agents/reviewer-session.sh`.
-  - evidence: replays `agents/replay/fixtures/resolve-model`,
+  - evidence: replays `agents/replay/fixtures/coordinator-route-skip`,
+    `agents/replay/fixtures/coordinator-adopt-model`,
+    `agents/replay/fixtures/coordinator-gateway-session`,
     `agents/replay/fixtures/retro-gateway-cell`,
     `agents/replay/fixtures/reviewer-gateway-admit`.
-- **Every role routes.** `goal-decompose` and the dispatch units call `/route`; the responder,
-  retro and reviewer launchers are admitted by the agent-gateway's `/sessions` instead. On
+- **Every role routes.** The dispatch units call `/route`; a coordinator session of any clause,
+  and the responder, retro and reviewer launchers, are admitted by the agent-gateway's `/sessions`
+  instead. On
   `/route`, a class that must stay on one rail says so in
   `classes.<cls>.chain_head`/`rails` (`audit`/`research` pin `rails: ["openrouter"]` with a fusion
   head; `review` carries `chain_head: ["claude/sonnet"]`; `coding` carries

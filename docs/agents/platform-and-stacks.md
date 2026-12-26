@@ -123,7 +123,7 @@ Pragmatic stand-ins that already run, structured to become the above:
   context to the tick prompt, sets `STACK`/`AGENT_REPOS`/`MAIN_REPO` pod env). It **clones every `--repos`
   entry** shallow into `/work/<repo>` (private oracle-* repos via the pod's `GH_TOKEN`, `gh repo clone`;
   a failed optional clone is loud-but-non-fatal) and **cd's into `--main-repo`** before launching Claude.
-  `--tick`/`--run-tick` share one `TICK_PROMPT` so an interactive first run == the future reflex's call.
+  `--run-tick` injects `TICK_PROMPT`; an interactive mode (`--tick` included) is refused, because the agent-gateway admits headless sessions only.
   - **`mainRepo` (stack policy).** A stack's **main repo** is the coordinator's cwd — the repo whose
     `CLAUDE.md` + specs should load as the session's natural context. It is the stack's *home of coordination
     knowledge*: `oracle-fleet` for the oracle stack (its `specs/TRACKS.md` = the lane/WIP rules the
