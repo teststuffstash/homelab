@@ -68,25 +68,8 @@ mgmt_fwm_action() {
   [ -n "$base" ] && [ "$to" = "$base" ] && [ "$bv" = "$base" ] || { echo wait; return; }
   [ "$mode" = on ] && echo run || echo shadow
 }
-# After reboot pfsync can add 240 to maintenance's 240 for ~11.5 min
-# (docs/incidents/2026-11-20-nx-02-boot-disk.md, Dec 23). Keep the peer serving
-# until that clears. The shared toggle still re-reads both demotion and config.
-fwm_leave() {
-  local dem deadline=$((SECONDS + 720))
-  while :; do
-    dem="$(_ans_node "$1" 'sysctl -n net.inet.carp.demotion' 2>/dev/null)" || dem=""
-    case "$dem" in
-      0|240) ans_carp_maint "$1" leave; return $? ;;
-      480|""|*[!0-9]*) ;;
-      *) ANS_MAINT_WHY="unexpected demotion on $1: ${dem:-unread}"; return 1 ;;
-    esac
-    if (( SECONDS + 25 > deadline )); then
-      ANS_MAINT_WHY="demotion on $1 still ${dem:-unread} after waiting for pfsync"; return 1
-    fi
-    log "$1: demotion ${dem:-unread}, waiting for pfsync before leaving maintenance"
-    _ans_sleep 15
-  done
-}
+# pfsync added 240 for 691 s after reboot (docs/incidents/2026-11-20-nx-02-boot-disk.md).
+fwm_leave() { ans_carp_maint "$1" leave 720; }
 
 # The CARP maintenance helpers (ans_carp_maint / ans_maint_toggle / ans_carp_swap / ans_skew /
 # ans_skew_preferred) and the live reads (ans_live / ans_live_judge / ans_bgp) live in mgmt-ansible.sh — one home with the router-config MASTER step.

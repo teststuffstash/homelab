@@ -1317,7 +1317,7 @@ flips it). The header is the step list; the shape:
 ADR-152 program step 4, its third leg: the live CARP MASTER takes the version the BACKUP already runs,
 through CARP maintenance. [`mgmt/scripts/mgmt-router-firmware-master.sh`](../mgmt/scripts/mgmt-router-firmware-master.sh),
 run by the `mgmt-router-firmware` unit after the BACKUP leg; mode from master's policy
-(`router_firmware.master.mode`, `on` since 2026-12-26). The header is the step list;
+(`router_firmware.master.mode`, `on` since 2026-12-26). For the first attended run, the seat stopped `mgmt-router-firmware.timer` before merge (FU-297). Start the service by hand after the box pulls master, then restart and verify the timer after the run. The header is the step list;
 the helpers both CARP legs share are `mgmt-router-firmware-carp-lib.sh`. What differs from
 [the BACKUP leg](#router-firmware--the-backup-leg):
 

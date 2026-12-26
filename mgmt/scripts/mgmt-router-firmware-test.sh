@@ -120,16 +120,27 @@ bc="$(mgmt_policy_get "$POL" '.router_firmware.backup.cap_min // ""')"; bp="$(mg
 . "$HERE/mgmt-router-firmware-master.sh"
 # Simulate a reboot with an extra pfsync demotion. Never touch a real node.
 (
-  _ans_node() { echo "$demotion"; }
-  ans_carp_maint() { toggled=$2; }
+  d="$(mktemp -d)" || exit 1
+  trap 'rm -rf "$d"' EXIT
+  _ans_node() {
+    case "$2" in
+      *carp_set_status*) echo "$demotion" >>"$d/toggle" ;;
+      *sysctl*)
+        if [ -s "$d/toggle" ]; then printf '0\n0\n'; return; fi
+        [ "${ANS_READ_TIMEOUT:-0}" -gt 0 ] || return 1
+        [ -n "$demotion" ] || return 255
+        printf '%s\n1\n' "$demotion" ;;
+      *) return 1 ;;
+    esac
+  }
   _ans_sleep() { SECONDS=$((SECONDS + $1)); [[ "$scenario" != settle* ]] || demotion=240; }
   for scenario in settle settle-blip stuck unread unexpected; do
-    demotion=480; toggled=""
+    demotion=480; : >"$d/toggle"
     case "$scenario" in unread|settle-blip) demotion="" ;; unexpected) demotion=100 ;; esac
     if fwm_leave fixture >/dev/null; then
-      [[ "$scenario:$demotion:$toggled" = settle*:240:leave ]] || exit 1
+      [[ "$scenario" = settle* && "$(cat "$d/toggle")" = 240 ]] || exit 1
     else
-      [[ "$scenario" != settle* ]] && [ -z "$toggled" ] || exit 1
+      [[ "$scenario" != settle* && ! -s "$d/toggle" ]] || exit 1
     fi
   done
 ) && ok "MASTER waits for pfsync before handback" || no "MASTER pfsync" "unexpected handback"
