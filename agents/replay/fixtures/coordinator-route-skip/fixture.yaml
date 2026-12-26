@@ -1,15 +1,16 @@
-# coordinator-route-skip — a gateway-admitted coordinator session asks the old router nothing (#5043).
+# coordinator-route-skip — a coordinator session consults no route (#5043, #4822).
 #
-# THE CONTRACT: agents/coordinator-session.sh with NO --model, a --stack in the gateway's /sessions
-# set (gw_stack_in_set, agents/gateway-admit.sh — the REAL helper, sourced), headless (--item or
-# --janitor, whichever order the flags came) and not --launch, never runs resolve-model.sh (so no
-# POST /route); MODEL stays opus, or ${GOAL_MODEL:-opus} for a goal-decompose/goal-checkpoint item.
-# A stack OUTSIDE the set still resolves through resolve-model.sh, exactly once, as before.
+# THE CONTRACT: agents/coordinator-session.sh, not --launch, admits a session only with a --stack in
+# the gateway's /sessions set (gw_stack_in_set, agents/gateway-admit.sh — the REAL helper, sourced)
+# and a headless mode (--item or --janitor, whichever order the flags came; --run/--run-tick). With
+# no --model, MODEL stays opus, or ${GOAL_MODEL:-opus} for a goal-decompose/goal-checkpoint item.
+# With --model on an admitted session, MODEL is that id normalised by model_id.py (claude/fable → fable).
+# Any other session is refused before a pod exists: one PREFLIGHT REFUSED line by reason (no --stack,
+# then a stack outside the set, then an interactive mode), exit 2. --model is no way past it.
 #
-# The composition runs the script's own code from argv parsing (coordinator-argv) through the skip
-# decision (coordinator-route-skip), the adoption parse and the GOAL_MODEL hatch. Each row supplies
-# its argv in rows/<id>/vars.sh; resolve-model.sh is a stand-in (bridge.sh) that records each
-# invocation as a RESOLVE-MODEL action line and answers `sonnet` like the old router did.
+# The composition runs the script's own code from argv parsing (coordinator-argv) through the
+# refusal (coordinator-route-skip), the adoption parse and the GOAL_MODEL hatch. Each row supplies
+# its argv in rows/<id>/vars.sh.
 name: coordinator-route-skip
 mode: table
 source: agents/coordinator-session.sh

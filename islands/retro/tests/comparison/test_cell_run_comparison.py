@@ -19,7 +19,7 @@ from rulings import check, check_known
 from retro_island import cell
 
 REQ = "RETRO-CELL-RUN"
-COPIED = [f"agents/{n}" for n in ("retro-session.sh", "argv-guard.sh", "kube.sh", "retro-project.sh", "resolve-model.sh", "retro-report-floor.sh")]
+COPIED = [f"agents/{n}" for n in ("retro-session.sh", "argv-guard.sh", "kube.sh", "retro-project.sh", "retro-report-floor.sh")]
 COPIED += [README, ESTIMATE] + [f"{RETROS}/{n}" for n in ("BRIEF.md", "SERIES-BRIEF.md", "CROSS-REVIEW.md")]
 REPORTS = ("platform-r9", "feedback-triage-r3")  # counted: platform r10, feedback-triage r4
 REPORT = "# a report under review\n" + "".join(f"finding {i}: grounded\n" for i in range(25))

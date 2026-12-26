@@ -1,0 +1,2 @@
+ERR PREFLIGHT REFUSED: no --stack: a coordinator session is admitted by the agent-gateway per stack — no pod
+RC 2

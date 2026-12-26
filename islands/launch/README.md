@@ -38,17 +38,15 @@ member list from this table ([ADR-178](../../docs/adr.md)): a row that leaves en
 | [`agents/model_id.py`](../../agents/model_id.py) + [`agents/model-id-test.sh`](../../agents/model-id-test.sh) | the one model-id parser (old contract — see [specs/admission.md](specs/admission.md#launch-admit-no-model)) | imported |
 | [`agents/ground-rules.md`](../../agents/ground-rules.md) | universal worker rules, injected verbatim into every env card | **yes — never move** |
 | [`.agents/fix.yaml`](../../.agents/fix.yaml), [`.agents/build.yaml`](../../.agents/build.yaml), [`.agents/probe.md`](../../.agents/probe.md) | homelab's own recipes (fixer, build class, prober) | **yes — never edit from here** |
-| replay families (source = a member above; read-only — the comparison) | `agents/replay/fixtures/{argv-max-turns, base-arm-*, major-arm-guard-*, preflight-malformed-block, goal-ancestor, goal-budget-gate, goal-budget-refusal, gateway-admit, gateway-sessions, gateway-sessions-island, gateway-env-pull, gateway-outcome, harness-enforce-default, harness-run-cmd, cred-inject-unconditional, context-prefetch*, agent-session-paginated-reviews, ci-failure-run-select, pf-cm-init, fu042-*, env-card-*, specs-process, image-volumes, context-repos-prelude, opencode-session-config, opencode-hostaliases, nix-registry-env, python-profile-env, ride-size, argv-payload, run-phase-metric, transcript-mirror-probe, post-merge-push, strike-quota-classifier, router-report-*, strike-retry, model-id-carrier, go-rail-latch, fu088-ladder, route-request, resolve-model, pick-rail}` | — |
+| replay families (source = a member above; read-only — the comparison) | `agents/replay/fixtures/{argv-max-turns, base-arm-*, major-arm-guard-*, preflight-malformed-block, goal-ancestor, goal-budget-gate, goal-budget-refusal, gateway-admit, gateway-sessions, gateway-sessions-island, gateway-env-pull, gateway-outcome, harness-enforce-default, harness-run-cmd, cred-inject-unconditional, context-prefetch*, agent-session-paginated-reviews, ci-failure-run-select, pf-cm-init, fu042-*, env-card-*, specs-process, image-volumes, context-repos-prelude, opencode-session-config, opencode-hostaliases, nix-registry-env, python-profile-env, ride-size, argv-payload, run-phase-metric, transcript-mirror-probe, post-merge-push, strike-quota-classifier, router-report-*, strike-retry, model-id-carrier, go-rail-latch, fu088-ladder, route-request, pick-rail}` | — |
 
 **Not members, though the spike's cut grouped them here** (consumed, owned elsewhere):
-[`agents/resolve-model.sh`](../../agents/resolve-model.sh) — the launcher never calls it (0 call sites);
-its callers are the coordinator, scan, retro, dig, intake, responder and fix-debounce launchers.
 [`agents/subscription-latch.sh`](../../agents/subscription-latch.sh) — the launcher calls it once (the
 `--pick-rail` ladder); review-reflex, reviewer-session, coordinator-session and four manifests
 call it too. [`agents/machine-comment.sh`](../../agents/machine-comment.sh) and
 [`agents/goal-budget.sh`](../../agents/goal-budget.sh) — shared with the scan (the one machine channel;
-the `Budget:` arithmetic). All four are seam libraries in §Interfaces' sense; both routing ones
-are old contract that the gateway retires.
+the `Budget:` arithmetic). All three are seam libraries in §Interfaces' sense; the routing one
+is old contract that the gateway retires.
 
 ## Consumer contracts
 
