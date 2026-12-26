@@ -85,9 +85,6 @@ if [ -z "${REPOS// /}" ]; then
   exit 0
 fi
 # <<<REPLAY:slo-teeth-filter<<<
-# The egress proxy — same value agent-session.sh uses for POST /route,
-# GET /report/latest (the #803 decorrelate-from lookup at L319), /report, etc.
-PROXY_URL="${AGENT_EGRESS_PROXY:-${AGENT_OPENROUTER_PROXY:-http://openrouter-proxy.agent-egress.svc.cluster.local:8080}}"
 K="${REVIEW_CONCURRENCY:-2}"
 NS="${REVIEWER_NS:-${LOOP_NS_ARG:-agent-coordinator}}"
 REVIEWER_LOGIN="${REVIEWER_LOGIN:-homelab-reviewer}"   # the reviewer App's bot identity
@@ -154,7 +151,7 @@ for phase in Succeeded Failed; do
     --field-selector "status.phase==${phase}" --ignore-not-found >/dev/null 2>&1 || true
 done
 
-dispatch=()   # "repo pr head [decorrelate-arg]" tuples, at most one per (repo, base) LANE per tick
+dispatch=()   # "repo pr head" tuples, at most one per (repo, base) LANE per tick
 
 for repo in $REPOS; do
   slug="$ORG/$repo"
@@ -425,27 +422,6 @@ EOF_C9
   [ -n "$pick" ] || continue
   log "[$repo] lane=$pick_base pick=#$pick"
 
-  # ── Decorrelation: resolve the newest round's SERVED model for this task ────────────────
-  # The dispatch resolves the M5 evidence row (the served model, never the requested id) from
-  # the run-report store and passes it as --decorrelate-from so the router excludes that family
-  # across rails (#516's primitive). The proxy stores run_reports via POST /report from every
-  # worker session; query the latest here.
-  # >>>REPLAY:decorrelate-resolution>>>
-  decorrelate_arg=""
-  if [ "$pick_issue" != "-" ] && [ -n "${PROXY_URL:-}" ]; then
-    _last_report="$(curl -fsS --max-time 3 \
-      "${PROXY_URL}/report/latest?task=issue-${pick_issue}" 2>/dev/null)" || _last_report=""
-    if [ -n "$_last_report" ]; then
-      _last_model="$(printf '%s' "$_last_report" | jq -r '.served_model // .model // ""' 2>/dev/null)" || _last_model=""
-      if [ -n "$_last_model" ]; then
-        decorrelate_arg="--decorrelate-from $_last_model"
-        log "[$repo] decorrelate_from: $_last_model (issue #${pick_issue})"
-      fi
-    fi
-  fi
-  [ -n "$decorrelate_arg" ] || log "[$repo] decorrelate_from: not available (run-report query skipped or unreachable)"
-  # <<<REPLAY:decorrelate-resolution<<<
-
   # Breaker: a legit pick has ZERO bot approvals at head (the predicate filters those), <2 bot
   # verdicts at head, and fewer than ROUNDS_MAX verdicts ever ON ITS ISSUE — see the issue-keyed
   # ceiling below; the at-head checks stay strictly per-PR (beyond that it's a worker↔reviewer
@@ -535,7 +511,7 @@ EOF_C9
     continue
   fi
 
-  dispatch+=("$repo $pick $pick_head $decorrelate_arg")
+  dispatch+=("$repo $pick $pick_head")
   # The lane loop's body is deliberately left at the enclosing indentation: re-flowing ~130 lines
   # would bury the one change (per repo -> per lane) in a whitespace diff.
   done <<< "$picks"
@@ -549,12 +525,6 @@ running=0
 for pair in "${dispatch[@]}"; do
   # shellcheck disable=SC2086
   set -- $pair; repo="$1"; pr="$2"; phead="${3:-}"
-  # Fields 4+ are this pick's decorrelate flag (possibly absent). It rides the TUPLE because the
-  # loop above now resolves one per lane: reading the bare `decorrelate_arg` here would hand every
-  # dispatch whatever the last resolution left behind (already wrong across repos, and unmissable
-  # once a repo contributes several picks).
-  dcorr=""
-  if [ "$#" -gt 3 ]; then dcorr="${*:4}"; fi
   # A pick whose HEAD is goal/** is the ASSEMBLY PR (goal -> master, the review-goal.md shape) —
   # the one review the whole goal rests on, cumulative over several separately-reviewed slices.
   # It differs from any other review only in its RUBRIC (.agents/review-goal.md; reviewer-session
@@ -570,9 +540,9 @@ for pair in "${dispatch[@]}"; do
             log "→ assembly PR (head ${phead}): rubric review-goal.md, no model pin";;
   esac
   # <<<REPLAY:assembly-review-dispatch<<<
-  log "→ dispatch reviewer: ${repo} #${pr}${LOOP_NS_ARG:+ (loop-ns ${LOOP_NS_ARG})}${dcorr:+ (decorrelate-from ${dcorr#--decorrelate-from })}"
+  log "→ dispatch reviewer: ${repo} #${pr}${LOOP_NS_ARG:+ (loop-ns ${LOOP_NS_ARG})}"
   # shellcheck disable=SC2086
-  bash "$HERE/reviewer-session.sh" "$repo" "$pr" $extra $dcorr ${LOOP_NS_ARG:+--loop-ns "$LOOP_NS_ARG"} &
+  bash "$HERE/reviewer-session.sh" "$repo" "$pr" $extra ${LOOP_NS_ARG:+--loop-ns "$LOOP_NS_ARG"} &
   running=$((running + 1))
   if [ "$running" -ge "$K" ]; then wait -n || true; running=$((running - 1)); fi
 done
