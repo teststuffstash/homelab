@@ -1,0 +1,4 @@
+OUT RESULT {"type":"result","subtype":"success","is_error":false,"harness":"codex","model":"gpt-6.1-sol","session_id":"0199a213-81c0-7800-8aa1-bbab2a035a53","result":"verdict-pin: APPROVE submitted on abc1234d","num_turns":4,"total_cost_usd":null,"usage":{"input_tokens":3246,"output_tokens":47,"cache_read_input_tokens":18176},"codex_usage":{"input_tokens":21422,"cached_input_tokens":18176,"output_tokens":47,"reasoning_output_tokens":12}}
+OUT → reviewer success: in=3246 out=47 cache_read=18176 turns=4 cost=$0
+OUT verdict-pin: APPROVE submitted on abc1234d
+RC 0

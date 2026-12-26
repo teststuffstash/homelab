@@ -25,7 +25,7 @@ spec:
   # HA's own Cache-Control honoured — exactly as before the retrofit; and the claim does not take
   # the platform zone's cache-settings entry point), and no RUM beacon injected into HA's HTML.
   cacheRule: false
-  rum: false
+  rum: "off"
   # Adopted from tofu/cloudflare at the cutover (zero gap: the CNAME is updated in place to this
   # claim's tunnel, the mTLS rule is never absent). Inert once in the Workspace state.
   imports:

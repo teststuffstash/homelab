@@ -57,6 +57,8 @@ spec:
                   operator: NotIn
                   values:
                     - "true"
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
   synchronization:
     mutexes:
       - name: specs-review
@@ -65,7 +67,7 @@ spec:
   activeDeadlineSeconds: 900
   ttlStrategy: { secondsAfterCompletion: 21600, secondsAfterFailure: 86400 }
   volumes:
-    - { name: work, emptyDir: {} }
+    - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
     - { name: specs-reviewer-git, secret: { secretName: specs-reviewer-git, optional: true } }
     # GW-SESSIONS-AUTH (FU-270): the caller token for the gateway's /sessions — this pod's projected
     # ServiceAccount token (specs-review), audience agent-gateway, the shortest expiry the API
@@ -80,7 +82,7 @@ spec:
       metadata:
         labels: { app: specs-review }
       container:
-        image: ghcr.io/teststuffstash/agent-coordinator
+        image: registry.teststuff.net/agent-coordinator
         command: ["bash", "-lc"]
         args:
           - |
@@ -91,7 +93,10 @@ spec:
             # master anonymously exactly like the sentinel without its token — degrade, no new
             # hard dependency).
             _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+            export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+            _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+            _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
             exec bash /work/homelab/agents/specs-reviewer-session.sh
         env:
           - { name: HOME, value: "/home/node" }
@@ -193,10 +198,11 @@ spec:
 # its own mutex (a shadow run never holds the live tick's), its own deadline (a PR list outlasts
 # one tick's 900 s) and an image the caller picks — the opencode/goose cells need agent-base (the
 # harness image), the claude cells ride the live reviewer's agent-coordinator image. The image is a
-# runtime parameter with NO default, taken from agents/images.env (the probe-argo.yaml shape — no
-# first-party tag is written here):
+# runtime parameter with NO default, taken from argocd/components/agent-images/images.env (the
+# probe-argo.yaml shape — no first-party tag is written here):
 #   argo submit -n agent-coordinator --from workflowtemplate/specs-review-shadow \
-#     -p image="$(sed -n 's/^AGENT_BASE_IMAGE=//p' agents/images.env)" -p harness=goose -p rail=openrouter \
+#     -p image="$(sed -n 's/^AGENT_BASE_IMAGE=//p' argocd/components/agent-images/images.env)" \
+#     -p harness=goose -p rail=openrouter \
 #     -p prs="homelab#2640@9639e99ede9bf4c1deb77c8231837db73ee790bc homelab#2635@02c7fb58…"
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
@@ -208,7 +214,7 @@ spec:
   serviceAccountName: specs-review
   arguments:
     parameters:
-      - name: image                   # REQUIRED — an agents/images.env pin (AGENT_BASE_IMAGE / AGENT_COORDINATOR_IMAGE)
+      - name: image                   # REQUIRED — an agent-images images.env pin (AGENT_BASE_IMAGE / AGENT_COORDINATOR_IMAGE)
       - name: harness                 # REQUIRED — claude | opencode | goose
       - { name: rail, value: "" }     # optional POST /sessions override (anthropic | opencode | openrouter)
       - { name: tier, value: "" }     # optional POST /sessions tier (light | standard | heavy)
@@ -219,8 +225,11 @@ spec:
       - name: specs-review-shadow
   activeDeadlineSeconds: 3600
   ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 86400 }
+  podSpecPatch: |
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
   volumes:
-    - { name: work, emptyDir: {} }
+    - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
     - { name: specs-reviewer-git, secret: { secretName: specs-reviewer-git, optional: true } }
     # GW-SESSIONS-AUTH (FU-270): the caller token for the gateway's /sessions — this pod's projected
     # ServiceAccount token (specs-review), audience agent-gateway, the shortest expiry the API
@@ -245,7 +254,10 @@ spec:
             set -e
             rm -rf /work/homelab
             _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+            export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+            _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+            _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
             # parameters arrive as env, never spliced into this script; SHADOW_PRS word-splits on purpose
             exec bash /work/homelab/agents/specs-reviewer-session.sh --shadow --harness "$SHADOW_HARNESS" \
               --rail "$SHADOW_RAIL" --tier "$SHADOW_TIER" --role "$SHADOW_ROLE" --out /work/shadow $SHADOW_PRS

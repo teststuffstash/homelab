@@ -30,7 +30,7 @@ import logging
 import re
 from dataclasses import dataclass
 
-from .store import Store
+from .store import SnapshotCache, Store
 
 log = logging.getLogger("gateway.providers")
 
@@ -227,6 +227,10 @@ def provider_error(body: bytes) -> bool:
     return isinstance(meta, dict) and bool(meta.get("provider_name"))
 
 
+def _parse_models(fetched_at: float, body: dict) -> tuple[float, dict[str, list[Endpoint]]]:
+    return fetched_at, {mid: [_row(d) for d in entry["endpoints"]] for mid, entry in body["models"].items()}
+
+
 class EndpointSnapshot:
     """The store's last snapshot of the openrouter endpoints, per model (written by the catalog
     leg — homelab#2742; this reads it). `endpoints(model)` is None when the snapshot does not
@@ -234,21 +238,25 @@ class EndpointSnapshot:
 
     def __init__(self, store: Store):
         self.store = store
-        self.fetched_at: float | None = None
-        self.models: dict[str, list[Endpoint]] = {}
-        self.reload()
+        # GW-LEADER §A follower reads the leader's results: the store's row, re-read whenever its version
+        # moved — the catalog leg runs on the leader, and every replica's selection reads what it wrote.
+        self._cache = SnapshotCache(store, SNAPSHOT_SOURCE, _parse_models, "providers")
 
     def reload(self) -> None:
-        row = self.store.snapshot_load(SNAPSHOT_SOURCE)
-        if row is None:
-            self.fetched_at, self.models = None, {}
-            return
-        try:
-            self.models = {mid: [_row(d) for d in entry["endpoints"]] for mid, entry in row[1]["models"].items()}
-            self.fetched_at = row[0]
-        except (KeyError, TypeError, ValueError, AttributeError):
-            log.error("providers: the stored %s snapshot is not this build's shape — ignored", SNAPSHOT_SOURCE)
-            self.fetched_at, self.models = None, {}
+        """Re-read the row now, whatever its version."""
+        self._cache.version = -1
+        self._cache.get()
+
+    def _current(self) -> tuple[float | None, dict[str, list[Endpoint]]]:
+        return self._cache.get() or (None, {})
+
+    @property
+    def fetched_at(self) -> float | None:
+        return self._current()[0]
+
+    @property
+    def models(self) -> dict[str, list[Endpoint]]:
+        return self._current()[1]
 
     def endpoints(self, model: str) -> list[Endpoint] | None:
         return self.models.get(model)

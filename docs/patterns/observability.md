@@ -84,6 +84,10 @@ the precedent). Two conventions:
 - **Folder**: annotate the CM `grafana_folder: <stack>` and the dashboard lands in a Grafana
   folder of that name (`sidecar.dashboards.folderAnnotation`, live with this page); an
   un-annotated CM lands in General. Use the stack name, not the app's.
+  A platform dashboard uses the name of the [island](../glossary.md) that owns its directory
+  (`gateway`, `agent-loop`, `intake`, `mgmt-box`, `substrate`, `dependency-upgrades`): the path rule is
+  `island_members` in [`intake-select.sh`](../../islands/intake/scripts/intake-select.sh). Still in
+  General: the seven `tofu/dashboards/` and the kube-prometheus-stack chart's own.
 - **Datasources**: bind panels to the uids in the table above by uid, never by name, and never
   hard-code the datasource's URL. Those uids are the platform's promise; the sleep lesson
   (`docs/sleep-iac.md` §Contract between the two layers) is that a renamed datasource breaks
@@ -94,6 +98,12 @@ the precedent). Two conventions:
 Dashboards are **read-only from git**: an edit made in the Grafana UI is lost on the next sync.
 Keeping the JSON beside the app's e2e tests (the 2026-09-01 oracle ruling: dashboards live in
 the stack repo under e2e) is the intended shape.
+
+**Every alert gets a panel that shows its data.** A dashboard ships beside the rules whose data it
+shows, so whoever receives an alert can open the dashboard and see the series, the threshold and
+which host or volume crossed it. `scripts/alert-dashboard-coverage.py` lists the alerts that have no
+such panel; its per-island gap list and the proposed dashboard owners are in
+[`../spikes/alert-dashboard-coverage.md`](../spikes/alert-dashboard-coverage.md).
 
 ### Sharing a dashboard to a login-less reader (a stack jail's browser, a kiosk)
 
@@ -199,10 +209,14 @@ Prometheus read; a LAN VIP is a `world` destination under the egress policy).
 ## What this page does not promise
 
 - **Retention is best-effort, about one month.** The config says `retention: 31d` *or*
-  `retentionSize: 45GB` (`argocd/platform/values/kube-prometheus-stack.yaml`), and the size
+  `retentionSize: 85GB` (`argocd/platform/values/kube-prometheus-stack.yaml`), and the size
   cap is what binds: on 2026-10-10 the oldest sample was 25 days old, with ~42 GB of blocks
   and ~500k head series. The window shrinks whenever series grow, so read the live
   `(time() - prometheus_tsdb_lowest_timestamp_seconds) / 86400`, never the `31d`.
+  Growing the volume takes two acts: the merged `volumeClaimTemplate` only makes prometheus-operator
+  recreate the StatefulSet (one pod restart); the existing PVC keeps its size until it is patched by
+  hand (`kubectl -n monitoring patch pvc … requests.storage`), after which Longhorn expands it online
+  (seen 2026-09-17 and 2026-12-08). A raised `retentionSize` on an ungrown PVC fills the disk.
 - **There is no long-term metrics store.** Anything that must outlive that window (a business
   number, a ledger, a yearly trend) keeps its record in the stack's own storage (S3, Postgres),
   and Prometheus holds only the recent copy. ADR-108 names the shape if one is ever built: a

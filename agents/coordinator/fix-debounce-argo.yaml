@@ -30,7 +30,7 @@
 # is stripped by hand if the downstream issue turns out to be independent after all.
 #
 # Budget: no ledger of its own — set-pass sessions are bounded by verdicts (≤ RESPONDER_DAILY_MAX
-# rings/day), the FU-088 latch probe pre-session, and the subscription-capacity semaphore held
+# rings/day), the gateway's admission pre-session, and the subscription-capacity semaphore held
 # only across `decide`. Deny gates are fail-closed: anything unclear leaves the issue inert, per
 # the recorded fail-safe ("an un-queued issue waits; three concurrent fixers on one cause do not").
 #
@@ -145,6 +145,8 @@ spec:
                   operator: NotIn
                   values:
                     - "true"
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
   ttlStrategy: { secondsAfterCompletion: 86400 }
   arguments:
     parameters:
@@ -154,6 +156,11 @@ spec:
   volumes:
     - { name: work, emptyDir: {} }
     - { name: coordinator-git, secret: { secretName: coordinator-git, optional: true } }
+    # GW-SESSIONS-AUTH (FU-270): this pod's projected ServiceAccount token for the gateway's caller check.
+    - name: gateway-token
+      projected:
+        sources:
+          - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 600, path: token }
   templates:
     - name: debounce
       steps:
@@ -176,7 +183,7 @@ spec:
       metadata:
         labels: { app: fix-debounce-workflow }
       container:
-        image: ghcr.io/teststuffstash/agent-coordinator
+        image: registry.teststuff.net/agent-coordinator
         env:
           - { name: HOME, value: "/home/node" }
           - { name: ORG, value: "teststuffstash" }
@@ -187,8 +194,8 @@ spec:
           # to depend on from a pod (the same rule the responder's Prometheus query states).
           # Reachability verified from an agent pod on 2026-08-11 (HTTP 200 on /api/v2/status).
           - { name: AM_URL, value: "http://kube-prometheus-stack-alertmanager.monitoring.svc:9093" }
-          - { name: ANTHROPIC_BASE_URL, value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic" }
-          - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:agent-coordinator/coordinator-claude" }
+          # FU-270: the agent-gateway admits the set-pass (the deep dig's wiring, deep-dig-argo.yaml).
+          # The pod carries no LLM address or credential of its own: the dispatch env is the only one.
           - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
           # Cost attribution (2026-08-08 label audit — same contract as every other role).
           - { name: CLAUDE_CODE_ENABLE_TELEMETRY, value: "1" }
@@ -204,6 +211,7 @@ spec:
         volumeMounts:
           - { name: work, mountPath: /work }
           - { name: coordinator-git, mountPath: /var/run/coordinator-git, readOnly: true }
+          - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
         command: [bash, -lc]
         args:
           - |
@@ -219,16 +227,21 @@ spec:
             # upload-pack → 401 → authenticated retry) — ~700 anonymous hits/day on GitHub's per-IP throttle
             # from an "authenticated" loop. `clone -c` persists it for later fetch/push. Empty = anonymous.
             _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+            export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+            _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+            _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
 
             # ── the pending set, LIVE (repo list = the AgentStack claims' repos + homelab) ────
             # The claims also feed a repo→stack→loop-ns map: after queueing, the debouncer rings
-            # /coordinate so dispatch is edge-driven, not cron-bound — and a GRADUATED stack needs
-            # the {stack, loop_ns} payload (FU-144: a bare {repo} POST fires only the global
-            # trigger, whose scan SKIPS graduated stacks; this lane must not re-trip that).
+            # /coordinate so dispatch is edge-driven, not cron-bound — and a repo of any claimed
+            # stack gets the {stack, loop_ns} payload (FU-144: a bare {repo} POST fires only the
+            # global trigger, whose scan SKIPS graduated stacks; this lane must not re-trip that).
+            # >>>REPLAY:fix-debounce-stackmap>>>
             CLAIMS="$(kubectl get agentstacks.platform.teststuff.net -o json 2>/dev/null)" \
-              || CLAIMS="$(jq '{items: [.stacks[] | {metadata: {name: .name}, spec: {loop: {graduated: (.graduated // false)}, repos: [.repos[] | {name: .}]}}]}' /work/homelab/agents/stacks.json)"
-            printf '%s' "$CLAIMS" | jq -r '.items[] | .metadata.name as $s | ((.spec.loop.graduated // false) | if . then $s + "-agents" else "" end) as $ns | .spec.repos[].name | [., $s, $ns] | @tsv' > /tmp/stackmap.tsv
+              || CLAIMS="$(jq '{items: [.stacks[] | {metadata: {name: .name}, spec: {repos: [.repos[] | {name: .}]}}]}' /work/homelab/agents/stacks.json)"
+            printf '%s' "$CLAIMS" | jq -r '.items[] | .metadata.name as $s | .spec.repos[].name | [., $s, $s + "-agents"] | @tsv' > /tmp/stackmap.tsv
+            # <<<REPLAY:fix-debounce-stackmap<<<
             { cut -f1 /tmp/stackmap.tsv; echo homelab; } | sort -u | grep -v '^$' > /tmp/repos.txt
             # ── the ONE parser (ADR-122 (3), homelab#1430/#1431) ─────────────────────────────
             # Every body-grammar read below goes through agents/issue_body.py: the machine block
@@ -241,6 +254,9 @@ spec:
             # and /work/homelab is the clone made 20 lines above — both are hard preconditions of
             # this step, and a missing one is a crash, not a silent legacy fallback.
             ib() { python3 /work/homelab/agents/issue_body.py "$@"; }
+            # The shared gateway admission helper (FU-270) — gw_admit_lane in the set-pass block. Sourced
+            # OUTSIDE the replay blocks for the same reason as ib(): a fixture sources the checkout's copy.
+            . /work/homelab/agents/gateway-admit.sh
 
             # >>>REPLAY:fix-debounce-pending-set>>>
             : > /tmp/cand.jsonl
@@ -498,19 +514,37 @@ spec:
             fi
             # <<<REPLAY:fix-debounce-gates<<<
 
-            # ── ≥2 pending: ONE set-pass session (subscription; latch-gated like every spawn) ──
-            # homelab#439: --pick-rail mode — when ANY rail is clear the session proceeds.
-            rail="$(SUBSCRIPTION_TIER=dispatch bash /work/homelab/agents/subscription-latch.sh --pick-rail)" || rail=""
-            if [ -z "$rail" ]; then
-              echo "set-pass DEFERRED — both rails latched (FU-088); pending set stays, backstop/next bell retries"
+            # ── ≥2 pending: ONE set-pass session — admitted by the agent-gateway (FU-270), else
+            # wait ──
+            # >>>REPLAY:fix-debounce-setpass-admit>>>
+            # The set spans every claimed repo. The session is admitted as the set's ONE non-platform
+            # stack when every issue lives in a repo of a stack in the /sessions set
+            # (agents/gateway-admit.sh; homelab, or a repo the claims map to one), else as platform: two
+            # different non-platform stacks, or an issue of a repo no stack claims (a stack outside the
+            # set likewise). role coordinator — dispatch-unit has no gateway role. There is no other
+            # path: not admitted = exit 0, the pending set stays, the backstop / next bell retries.
+            SP_STACK="platform"; _np=""; _mixed=0
+            while IFS= read -r _r; do
+              [ -n "$_r" ] || continue
+              _s="$(awk -F'\t' -v r="${_r##*/}" '$1==r{print $2; exit}' /tmp/stackmap.tsv)"
+              [ "${_r##*/}" = homelab ] && _s="platform"
+              gw_stack_in_set "$_s" || { _mixed=1; continue; }
+              [ "$_s" = platform ] && continue
+              if [ -z "$_np" ]; then _np="$_s"; elif [ "$_np" != "$_s" ]; then _mixed=1; fi
+            done < <(jq -r '.repo // ""' /tmp/set.jsonl)
+            # the mixed-stack rule (#4823): ONE non-platform stack among the set's issues = admitted as
+            # that stack; TWO different non-platform stacks (no stack owns the session) = admitted as
+            # platform, never as whichever the loop met first.
+            [ "$_mixed" != 0 ] || SP_STACK="${_np:-platform}"
+            if ! gw_admit_lane /tmp/gw-llm.env --stack "$SP_STACK" --role coordinator --task "fix-debounce-set:$(jq -r '"\(.repo | split("/") | last)#\(.number)"' /tmp/set.jsonl | paste -sd, -)"; then
+              echo "set-pass DEFERRED — the gateway deferred [$GW_DEFER_REASON]; pending set stays, backstop/next bell retries"
               exit 0
             fi
-            # Log which rail we're on (Go rail only when Anthropic is latched)
-            case "$rail" in opencode-go/*) echo "→ Anthropic latched — serving set-pass on the Go rail ($rail)";; esac
+            trap gw_release EXIT; SP_MODEL="$GW_WIRE_MODEL"
+            echo "→ set-pass admitted by the gateway (rail $GW_RAIL, model $GW_MODEL)"
+            # <<<REPLAY:fix-debounce-setpass-admit<<<
             jq -c 'del(.body)' /tmp/set.jsonl > /tmp/set-brief.json
-            # The routed answer is rail-prefixed (`claude/sonnet`); the claude CLI takes the BARE alias — parsed through
-            # model_id.py like the responder and coordinator-session.sh (FU-127; PR#1522 — the responder died on this for a week).
-            claude -p "You are the FIX-DEBOUNCE SET-PASS (homelab docs/agents/iac-lane.md, section 'one root cause, N alert issues'): several alert-triage issues carry a fix verdict and await dispatch. Your job is to decide queueing for the SET — the trap you exist to prevent is several fixers attacking symptoms of ONE root cause in parallel (e.g. a node-pressure alert and an OOM-kill alert that are the same memory problem).
+            env "${GW_LLM_ENV[@]}" claude -p "You are the FIX-DEBOUNCE SET-PASS (homelab docs/agents/iac-lane.md, section 'one root cause, N alert issues'): several alert-triage issues carry a fix verdict and await dispatch. Your job is to decide queueing for the SET — the trap you exist to prevent is several fixers attacking symptoms of ONE root cause in parallel (e.g. a node-pressure alert and an OOM-kill alert that are the same memory problem).
 
             THE PENDING SET (one JSON object per line): $(cat /tmp/set-brief.json)
 
@@ -523,7 +557,7 @@ spec:
             {\"queue\": [{\"repo\": \"owner/name\", \"number\": 1, \"why\": \"...\"}], \"link\": [{\"repo\": \"owner/name\", \"number\": 2, \"cause_repo\": \"owner/name\", \"cause_number\": 1, \"why\": \"...\"}], \"unsure\": [{\"repo\": \"owner/name\", \"number\": 3, \"why\": \"...\"}]}
             \`\`\`
             HARD RULES: do NOT label, comment, edit, file, close or reopen anything — the shell applies your JSON deterministically (ADR-094). No kubectl mutations. Every issue in the set appears in exactly one of queue/link/unsure." \
-              --model "$(case "$rail" in opencode-go/*) echo "$rail";; *) _rm="$(bash /work/homelab/agents/resolve-model.sh --role dispatch-unit --fallback sonnet)"; eval "$(python3 /work/homelab/agents/model_id.py --shell "$_rm")"; echo "${MODEL_MODEL:-$_rm}";; esac)" --permission-mode bypassPermissions --max-turns 25 </dev/null \
+              --model "$SP_MODEL" --permission-mode bypassPermissions --max-turns 25 </dev/null \
               > /tmp/setpass.out 2>&1 || { echo "WARN: set-pass session failed — set stays pending"; tail -5 /tmp/setpass.out; exit 0; }
 
             awk '/^```json[[:space:]]*$/{f=1;buf="";next} /^```[[:space:]]*$/{if(f){last=buf};f=0;next} f{buf=buf $0 "\n"} END{printf "%s", last}' /tmp/setpass.out > /tmp/decision.json

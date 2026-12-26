@@ -3,7 +3,8 @@
 #   1. `pins`  reads homelab master (images.env, the version-set stamp, the jail's devbox.lock) and
 #              the live apiserver version, pushes the reference groups, emits the consumer list;
 #   2. `probe` runs ONCE PER CONSUMER IMAGE, inside that image (`image: {{item.image}}` from
-#              agents/images.env — the exact tags the launchers pin), and pushes what it ships.
+#              argocd/components/agent-images/images.env — the exact tags the launchers pin), and
+#              pushes what it ships.
 # No first-party tag is written here: the pinned images arrive as a runtime parameter, so this file
 # never needs a deploy-pin sweep and never drifts from what the cluster runs.
 #
@@ -20,6 +21,9 @@ spec:
   entrypoint: main
   activeDeadlineSeconds: 1800
   ttlStrategy: { secondsAfterCompletion: 21600, secondsAfterFailure: 86400 }
+  podSpecPatch: |
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
   volumes:
     - name: probe
       configMap: { name: version-set-probe, defaultMode: 0555 }
@@ -38,7 +42,7 @@ spec:
 
     - name: pins
       container:
-        image: docker.io/library/python:3.15-slim@sha256:3053ea19f29305df68292b41291d621e0cbc9c1c826822c631713891ea0b64e9
+        image: docker.io/library/python:3.15-slim@sha256:fd698d23392d9b50163cb9b688dd99d3efeffbbfcc652804bbdf881ded8bb377
         command: [python3, /probe/probe.py, pins, --consumers-out, /tmp/consumers.json]
         env:
           - { name: PUSHGATEWAY, value: "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091" }
@@ -48,7 +52,7 @@ spec:
           - { name: probe, mountPath: /probe }
         resources:
           requests: { cpu: 20m, memory: 64Mi }
-          limits: { memory: 128Mi }
+          limits: { memory: 256Mi } # +tmpfs var-run-argo (167 MB argoexec, homelab#4204): peak + 170 MB within 90 % of the limit
       outputs:
         parameters:
           - name: consumers

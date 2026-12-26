@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # maintenance-window — the mechanical half of the /maintenance-window skill.
 #
-#   bash scripts/maintenance-window.sh open  --reason "<what you are doing>" [--alerts A,B,C] [--hours N] [--node <n> [--admit-reconciler]] [--admit-apply] [--expect A,B]
+#   bash scripts/maintenance-window.sh open  --reason "<what you are doing>" [--alerts A,B,C] [--hours N] [--node <n> [--admit-reconciler]] [--admit-apply] [--expect A,B] [--no-ci] [--scope-ip <ip> [--scope-vm <n>] [--scope-prefix <P>]]
 #   bash scripts/maintenance-window.sh check [--id <window-id>]       # also RENEWS the window's lease; new-alert diff drops Watchdog/InfoInhibitor + the window's claims
 #   bash scripts/maintenance-window.sh watch [--id <window-id>] [--replace] [--tick <s>] [--ticks <n>]   # the background alert watch: one per window, prints each NEW name once, renews the lease every tick
 #   bash scripts/maintenance-window.sh renew [--id <window-id>]       # the lease alone — `watch` calls it every tick
@@ -10,7 +10,7 @@
 #   bash scripts/maintenance-window.sh list              # the windows this tool has open (its state slots)
 #   bash scripts/maintenance-window.sh cilium-check      # probe 3 alone, no baseline needed
 #   bash scripts/maintenance-window.sh snapshot          # probes 1–4 as JSON on stdout; exit 1 if any read failed
-#   bash scripts/maintenance-window.sh compare <file>    # probes 1–4 now vs a `snapshot` file; exit 2 on regression
+#   bash scripts/maintenance-window.sh compare <file> [--node <n>[,<n>…]] [--expect A,B]   # probes 1–4 now vs a `snapshot` file; exit 2 on regression
 #
 # ONE STATE SLOT PER WINDOW: `open` keeps its baseline under $STATE_DIR/<window-id>/, keyed by the
 # seat-window id it prints. `check`/`close` take `--id`; without it they use the ONE open slot and
@@ -40,16 +40,25 @@
 # consecutive failed/empty reads instead of staying silent (and WHICH half broke — the probe or the
 # parser), renewing the lease every tick, and exiting when the slot is gone (`close`).
 #
-# EXPECTED ALERTS do not block (GAPS maintenance-window-G4/G5, 2026-10-26). Two bins beside CLAIMED:
-#   declared         `open --expect A,B` — names the seat KNOWS the act produces (the detector it
+# EXPECTED ALERTS do not block (GAPS maintenance-window-G4/G5, 2026-10-26). Three bins beside CLAIMED:
+#   declared         `open --expect A,B` (or `compare <file> --expect A,B`) — names the seat KNOWS the act produces (the detector it
 #                    is firing on purpose). Recorded in the slot, NOT an Alertmanager silence: the
 #                    responder still sees the alert; only this tool's gate stops blocking on it.
-#   node consequence a window opened `--node <n>`: an alert whose NAME is in CONSEQUENCE_ALERTS and
-#                    whose EVERY firing instance is pinned to that node (`node` label, `instance`
-#                    = the node's InternalIP — NodeRebooted carries only that —, a pod of the
-#                    node's DaemonSets, or the `fstrim-guard-<n>` CronJob). One instance on another
-#                    node and the name is NEW: the planned reboot's own fallout is expected, a
-#                    second node's is not. Six windows closed `--force` on exactly this before.
+#   node consequence a window opened `--node <n>`, or `compare <file> --node <n>[,<n>…]` (the
+#                    unattended caller names every node its act configures): an alert whose NAME is
+#                    in CONSEQUENCE_ALERTS and whose EVERY firing instance is pinned to one of the
+#                    named nodes (`node` label, `instance` = a node's InternalIP — NodeRebooted
+#                    carries only that —, a pod of a node's DaemonSets, the `fstrim-guard-<n>`
+#                    CronJob, or — ControlPlaneComponentRestarted, which carries no node label — a
+#                    kube-system pod named `<component>-<n>`, the static-pod name shape). One
+#                    instance on any other node and the name is NEW: the planned act's own fallout
+#                    is expected, another node's is not. Six windows closed `--force` on exactly
+#                    this before.
+#   outside          a rule labelled `scope: vendor` reads a vendor's own status page, not this
+#                    cluster (GithubVendorOutage, AnthropicVendorDegraded): no act here can raise
+#                    it, so a name whose EVERY firing instance carries the label prints and passes
+#                    in check, close, watch and compare alike. The responder and Alertmanager are
+#                    untouched — the label is read by this diff only.
 #
 # `snapshot` + `compare` are the UNATTENDED form — no window, no CI probe (the caller has no gh):
 # the management box's apply loop brackets a Talos config apply with them (mgmt/scripts/mgmt-apply.sh,
@@ -133,15 +142,32 @@ META_ALERTS='["Watchdog","InfoInhibitor"]'
 # Empty for the unattended `compare` (no window, no claims).
 CLAIMED='[]'
 # The two EXPECTED bins (header §EXPECTED ALERTS), loaded from the slot's meta.json by load_slot_meta;
-# empty for `compare`, so the unattended gate stays strict. CONSEQUENCE_ALERTS is the closed class a
-# single-node window structurally fires: the reboot (NodeRebooted on its instance), the pods the
-# power-off kills (PodSigkilled on its DaemonSet pods), the node itself (KubeNodeNotReady), the mesh
-# losing it (CiliumUnreachableNodes) and its own fstrim CronJob missing a run.
+# empty for a bare `compare`, so the unattended gate stays strict unless its caller names the nodes it
+# configured (`compare --node`). CONSEQUENCE_ALERTS is the closed class an act on a node structurally
+# fires: the reboot (NodeRebooted on its instance), the pods the power-off kills (PodSigkilled on its
+# DaemonSet pods), the node itself (KubeNodeNotReady), the mesh losing it (CiliumUnreachableNodes),
+# its own fstrim CronJob missing a run, and a control plane's static pods restarting with its kubelet
+# (ControlPlaneComponentRestarted). WIN_NODE is the node — or, from `compare --node`, a comma list.
 EXPECTED='[]'
 WIN_NODE=""
-CONSEQUENCE_ALERTS="${MAINT_CONSEQUENCE_ALERTS:-NodeRebooted,PodSigkilled,KubeNodeNotReady,CiliumUnreachableNodes,CronJobNotSucceeding}"
+# The label that marks a rule as about a VENDOR, not this cluster (header §EXPECTED ALERTS, `outside`).
+VENDOR_LABEL_KEY="scope"; VENDOR_LABEL_VALUE="vendor"
+# SCOPE (`--scope-ip <ip> [--scope-vm <name>] [--scope-prefix <P>]`, on `open` and `compare`): an act on
+# ONE machine outside the cluster (a ci-runner VM) can only raise alerts about that machine, so a new
+# name counts only if one of its firing instances is in scope — `instance` host == ip, a `vm`, `name`
+# (the pve guest alerts: PveVmIoError, PveGuestSwapped) or `host` label == the vm name, or the alert
+# name starts with the prefix. Out-of-scope names print and pass; the responder still sees them.
+# Empty (the default) = every new name counts, as before. Never set without an ip (fail closed).
+SCOPE='{}'
+
+CONSEQUENCE_ALERTS="${MAINT_CONSEQUENCE_ALERTS:-NodeRebooted,PodSigkilled,KubeNodeNotReady,CiliumUnreachableNodes,CronJobNotSucceeding,ControlPlaneComponentRestarted}"
 WATCH_TICK="${MAINT_WATCH_TICK:-45}"    # s between watch reads
 WATCH_BLIND="${MAINT_WATCH_BLIND:-3}"   # consecutive failed/empty reads before the watch says BLIND
+# Hard bound (s) on one `kubectl exec` into a cilium agent. An agent on a node whose kubelet
+# accepts the connection but never answers (memory thrash, #3107) holds the exec open forever;
+# `--request-timeout` does not bound a streaming exec, so the bound is `timeout`. A timed-out exec
+# is an exec that did not answer — `unknown`, the existing three-way split's "could not tell".
+EXEC_TO="${MAINT_EXEC_TIMEOUT:-20}"
 
 # EVERY read distinguishes "queried and found nothing" from "the query failed" — and returns
 # non-zero for the latter. Caught in review (#1804): the first cut piped `curl … 2>/dev/null` into
@@ -219,7 +245,7 @@ cilium_backends() {
   for p in $pods; do
     ok=0; out=""
     for _ in 1 2; do
-      if out="$(kubectl -n kube-system exec -i "$p" -c cilium-agent -- cilium-dbg service list 2>/dev/null)" \
+      if out="$(timeout -k 5 "$EXEC_TO" kubectl -n kube-system exec -i "$p" -c cilium-agent -- cilium-dbg service list 2>/dev/null)" \
          && [ -n "$out" ]; then ok=1; break; fi
       sleep 1
     done
@@ -343,8 +369,16 @@ baseline_readable() { # <snapshot-file>
   return 1
 }
 
+# scope_json <ip> <vm> <prefix> → the SCOPE object; rc 64 on a malformed value or a scope without an ip.
+scope_json() {
+  [ -z "$1$2$3" ] && { echo '{}'; return 0; }
+  [ -n "$1" ] || { echo "--scope-vm/--scope-prefix need --scope-ip (a scope never widens by name alone)" >&2; return 64; }
+  case "$1$2$3" in *[!A-Za-z0-9_.:-]*) echo "scope values are an ip, a host name and an alert-name prefix (got '$1' '$2' '$3')" >&2; return 64 ;; esac
+  jq -cn --arg ip "$1" --arg vm "$2" --arg p "$3" '{ip:$ip, vm:$vm, prefix:$p}'
+}
+
 cmd_open() {
-  local reason="" alerts="$DEFAULT_ALERTS" hours="" node="" admit="" admit_apply="" expect=""
+  local reason="" alerts="$DEFAULT_ALERTS" hours="" node="" admit="" admit_apply="" expect="" no_ci=false s_ip="" s_vm="" s_pre=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --admit-reconciler) admit=1; shift ;;
@@ -354,6 +388,10 @@ cmd_open() {
       --hours)  hours="$2";  shift 2 ;;
       --node)   node="$2";   shift 2 ;;
       --expect) expect="${2:-}"; shift 2 ;;   # names check/close report EXPECTED (declared) — header §EXPECTED ALERTS
+      --no-ci)  no_ci=true; shift ;;          # check/close skip the stranded-CI probe (needs gh; not every act's signal)
+      --scope-ip) s_ip="${2:-}"; shift 2 ;;   # the new-alert diff counts only this machine's alerts (SCOPE above)
+      --scope-vm) s_vm="${2:-}"; shift 2 ;;
+      --scope-prefix) s_pre="${2:-}"; shift 2 ;;
       *) echo "unknown arg: $1" >&2; exit 64 ;;
     esac
   done
@@ -361,6 +399,7 @@ cmd_open() {
   # Alert names only: the list lands in a JSON array and is matched by equality, never a regex.
   case "$expect" in *[!A-Za-z0-9_,]*) echo "open: --expect takes alert NAMES, comma-separated (got '$expect')" >&2; exit 64 ;; esac
   local expect_j; expect_j="$(jq -cn --arg e "$expect" '$e|split(",")|map(select(length>0))|unique')"
+  local scope_j; scope_j="$(scope_json "$s_ip" "$s_vm" "$s_pre")" || exit 64
   mkdir -p "$STATE_DIR"
   # The baseline is taken BEFORE the window exists (the window id is minted by seat-window.sh),
   # so it lands in a pending slot and is renamed to the id once the window is open.
@@ -400,8 +439,8 @@ cmd_open() {
   printf '%s' "$id" > "$pend/window-id"
   jq -n --arg id "$id" --arg reason "$reason" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         --arg until "$until_" --argjson lease "$([ -n "$hours" ] && echo false || echo true)" \
-        --arg node "$node" --argjson expect "$expect_j" \
-        '{id:$id, reason:$reason, opened_at:$at, until:$until, lease:$lease, node:$node, expect:$expect}' > "$pend/meta.json"
+        --arg node "$node" --argjson expect "$expect_j" --argjson no_ci "$no_ci" --argjson scope "$scope_j" \
+        '{id:$id, reason:$reason, opened_at:$at, until:$until, lease:$lease, node:$node, expect:$expect, no_ci:$no_ci, scope:$scope}' > "$pend/meta.json"
   mv "$pend" "$STATE_DIR/$id"
   echo "  maintenance-window slot: $id — pass '--id $id' to check/renew/claim/close if any other session may have a window open"
   [ "$expect_j" = '[]' ] || echo "  expecting $(jq -r 'join(", ")' <<<"$expect_j") — check/close report them EXPECTED (declared), not blocking; NOT a silence, the responder still sees them"
@@ -472,29 +511,37 @@ cmd_list() {
   local k; for k in $all; do slot_line "$k"; done
 }
 
-# The window's node context for the node-consequence bin: its InternalIP and its DaemonSet pod
-# names, read lazily — only when a consequence-class name is off baseline. Non-zero = a read
-# failed; the caller says so, and whatever that read would have pinned is NOT pinned (a failed IP
-# read leaves `instance` unmatched, a failed pod read leaves `pod` unmatched); the `node` label
-# needs no context and still pins. Fail-closed: what could not be read is never "expected".
-NODE_IP=""; NODE_DS_PODS='[]'
+# The node context for the node-consequence bin: each named node's InternalIP and DaemonSet pod
+# names (WIN_NODE is one node or a comma list), read lazily — only when a consequence-class name is
+# off baseline. Non-zero = a read failed for at least one node; the caller says so, and whatever that
+# read would have pinned is NOT pinned (a failed IP read leaves that node's `instance` unmatched, a
+# failed pod read its `pod`s); the `node` label and the name-shaped pins need no context and still
+# pin. Fail-closed: what could not be read is never "expected".
+NODE_IPS='[]'; NODE_DS_PODS='[]'
 node_context() {
-  local rc=0 pods
-  NODE_IP="$(kubectl get node "$WIN_NODE" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null)" || NODE_IP=""
-  [ -n "$NODE_IP" ] || rc=1
-  if pods="$(kubectl get pods -A --field-selector "spec.nodeName=$WIN_NODE" -o json 2>/dev/null)" \
-     && NODE_DS_PODS="$(jq -c '[.items[]|select((.metadata.ownerReferences // [])|any(.kind=="DaemonSet"))|.metadata.name]' <<<"$pods" 2>/dev/null)"; then :
-  else NODE_DS_PODS='[]'; rc=1; fi
+  local rc=0 pods n ip ds nodes
+  NODE_IPS='[]'; NODE_DS_PODS='[]'
+  IFS=, read -ra nodes <<<"$WIN_NODE"
+  for n in "${nodes[@]}"; do
+    [ -n "$n" ] || continue
+    ip="$(kubectl get node "$n" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null)" || ip=""
+    if [ -n "$ip" ]; then NODE_IPS="$(jq -c --arg ip "$ip" '. + [$ip]' <<<"$NODE_IPS")"; else rc=1; fi
+    if pods="$(kubectl get pods -A --field-selector "spec.nodeName=$n" -o json 2>/dev/null)" \
+       && ds="$(jq -c '[.items[]|select((.metadata.ownerReferences // [])|any(.kind=="DaemonSet"))|.metadata.name]' <<<"$pods" 2>/dev/null)"; then
+      NODE_DS_PODS="$(jq -c --argjson d "$ds" '. + $d' <<<"$NODE_DS_PODS")"
+    else rc=1; fi
+  done
   return "$rc"
 }
 
 # THE ONE classifier for names firing in <now> and absent from <baseline>, minus the meta-alerts:
-# `{claimed, declared, node, new, ctx_unread}` — the first three print and pass, `new` is the
-# regression, `ctx_unread` says a node-context read failed (printed as ⚠ by both callers; it runs
+# `{claimed, declared, node, vendor, scoped_out, new, ctx_unread}` — the first five print and pass,
+# `new` is the regression, `ctx_unread` says a node-context read failed (printed as ⚠ by both callers; it runs
 # in a command substitution, so the flag travels in the JSON, not a global). Shared by `check`/
 # `close` (baseline = the slot's) and `watch` (baseline = its seen-set), so the two can never
 # disagree about which names block. The node bin needs every firing INSTANCE of the name pinned to
-# WIN_NODE (header §EXPECTED ALERTS); <now>.firing carries the labels.
+# one of WIN_NODE's nodes, the vendor bin every instance labelled as a vendor's (header §EXPECTED
+# ALERTS); <now>.firing carries the labels.
 classify_off_baseline() { # <baseline-json> <now-json>
   local cand cons unread=false
   cand="$(jq -c --argjson b "$1" --argjson meta "$META_ALERTS" \
@@ -503,29 +550,40 @@ classify_off_baseline() { # <baseline-json> <now-json>
   if [ -n "$WIN_NODE" ] && jq -e --argjson c "$cons" 'any(.[]; . as $a | ($c|index($a)) != null)' <<<"$cand" >/dev/null; then
     node_context || unread=true
   fi
-  jq -cn --argjson cand "$cand" --argjson now "$2" --argjson cl "$CLAIMED" --argjson exp "$EXPECTED" --argjson unread "$unread" \
-         --argjson cons "$cons" --arg node "$WIN_NODE" --arg ip "$NODE_IP" --argjson ds "$NODE_DS_PODS" '
-    def pinned($n; $l): ($node != "") and (
-        ($l.node // "") == $node
-        or ($ip != "" and ((($l.instance // "") | split(":")[0]) == $ip))
+  jq -cn --argjson cand "$cand" --argjson now "$2" --argjson cl "$CLAIMED" --argjson exp "$EXPECTED" --argjson unread "$unread" --argjson scope "$SCOPE" \
+         --argjson cons "$cons" --arg node "$WIN_NODE" --argjson ips "$NODE_IPS" --argjson ds "$NODE_DS_PODS" \
+         --arg vk "$VENDOR_LABEL_KEY" --arg vv "$VENDOR_LABEL_VALUE" '
+    ($node | split(",") | map(select(length > 0))) as $nodes |
+    def pinned($n; $l): ($nodes | length) > 0 and (
+        (($l.node // "") as $x | $x != "" and (($nodes | index($x)) != null))
+        or ((($l.instance // "") | split(":")[0] // "") as $i | $i != "" and (($ips | index($i)) != null))
         or (($l.pod // "") as $p | $p != "" and (($ds | index($p)) != null))
-        or ($n == "CronJobNotSucceeding" and ($l.cronjob // "") == ("fstrim-guard-" + $node)));
+        or ($n == "CronJobNotSucceeding" and (($l.cronjob // "") as $c | any($nodes[]; ("fstrim-guard-" + .) == $c)))
+        or ($n == "ControlPlaneComponentRestarted" and ($l.namespace // "") == "kube-system"
+            and (($l.pod // "") as $p | any($nodes[]; . as $nd | $p | endswith("-" + $nd)))));
     def inst($n): [ ($now.firing // [])[] | select(.alertname == $n) ];
-    reduce $cand[] as $a ({claimed:[], declared:[], node:[], new:[], ctx_unread:$unread};
+    def inscope($n; $l): (($scope.prefix // "") != "" and ($n | startswith($scope.prefix)))
+        or ((($l.instance // "") | split(":")[0]) == $scope.ip)
+        or (($scope.vm // "") != "" and ([$l.vm, $l.name, $l.host] | index($scope.vm)) != null);
+    reduce $cand[] as $a ({claimed:[], declared:[], node:[], vendor:[], scoped_out:[], new:[], ctx_unread:$unread};
       if ($cl|index($a)) != null then .claimed += [$a]
       elif ($exp|index($a)) != null then .declared += [$a]
       elif (($cons|index($a)) != null) and (inst($a)|length) > 0 and all(inst($a)[]; pinned($a; .labels)) then .node += [$a]
+      elif (inst($a)|length) > 0 and all(inst($a)[]; (.labels[$vk] // "") == $vv) then .vendor += [$a]
+      elif ($scope.ip // "") != "" and (inst($a)|length) > 0 and (any(inst($a)[]; inscope($a; .labels)) | not) then .scoped_out += [$a]
       else .new += [$a] end)'
 }
 
 # The slot's recorded context for the gate: claimed names (cmd_claim appends), the `--expect` list
 # and the `--node` (cmd_open writes meta.json). Idempotent; `watch` calls it every tick for claims.
 load_slot_meta() {
-  CLAIMED='[]'
+  CLAIMED='[]'; NO_CI=false; SCOPE='{}'
   [ ! -s "$STATE_DIR/$SLOT/claimed" ] || CLAIMED="$(jq -Rsc 'split("\n")|map(select(length>0))|unique' "$STATE_DIR/$SLOT/claimed")"
   [ ! -f "$STATE_DIR/$SLOT/meta.json" ] || {
     EXPECTED="$(jq -c '.expect // []' "$STATE_DIR/$SLOT/meta.json")"
-    WIN_NODE="$(jq -r '.node // ""' "$STATE_DIR/$SLOT/meta.json")"; }
+    WIN_NODE="$(jq -r '.node // ""' "$STATE_DIR/$SLOT/meta.json")"
+    NO_CI="$(jq -r '.no_ci // false' "$STATE_DIR/$SLOT/meta.json")"
+    SCOPE="$(jq -c '.scope // {}' "$STATE_DIR/$SLOT/meta.json")"; }
 }
 
 # The cluster half of `check`: probes 1–4 of <now> against <baseline>, one ok/⚠ line each.
@@ -550,8 +608,8 @@ compare_snapshots() { # <baseline-json> <now-json>
   else
     # Bins for a name firing now and absent at baseline (classify_off_baseline): a stock meta-alert
     # (dropped, as the Alertmanager route drops it), a name this window CLAIMED, one DECLARED with
-    # `open --expect`, a NODE CONSEQUENCE of the window's `--node` — each printed and not blocking —
-    # or NEW, the only bin that is a regression. Everything else about the diff stays strict.
+    # `open --expect`, a NODE CONSEQUENCE of the window's `--node` (or `compare --node`), one whose
+    # rule says it is about a VENDOR, one OUT OF SCOPE — each printed and not blocking — or NEW, the only bin that is a regression. Everything else about the diff stays strict.
     local bins new claimed a
     bins="$(classify_off_baseline "$b" "$now")"
     claimed="$(jq -r '.claimed|join(", ")' <<<"$bins")"
@@ -559,6 +617,10 @@ compare_snapshots() { # <baseline-json> <now-json>
     for a in $(jq -r '.declared[]' <<<"$bins"); do echo "  ok  EXPECTED $a (declared)"; done
     for a in $(jq -r '.node[]' <<<"$bins"); do echo "  ok  EXPECTED $a (node consequence)"; done
     [ "$(jq -r .ctx_unread <<<"$bins")" != true ] || echo "  ⚠ node context for $WIN_NODE UNREADABLE (InternalIP / DaemonSet pods) — consequence alerts not pinned by a node label count as NEW"
+    a="$(jq -r '.vendor|join(", ")' <<<"$bins")"
+    [ -z "$a" ] || echo "  ok  firing but OUTSIDE the cluster (vendor): $a"
+    a="$(jq -r '.scoped_out|join(", ")' <<<"$bins")"
+    [ -z "$a" ] || echo "  ok  firing but OUT OF SCOPE (not about $(jq -r 'if (.vm // "") != "" then .vm else .ip end' <<<"$SCOPE")): $a"
     new="$(jq -r '.new|join(", ")' <<<"$bins")"
     if [ -n "$new" ]; then echo "  ⚠ NEW firing alerts: $new"; rc=2; else echo "  ok  no new firing alerts"; fi
   fi
@@ -599,6 +661,9 @@ cmd_check() {
   echo "== check vs baseline ($(jq -r .at <<<"$b"), window $SLOT) =="
   compare_snapshots "$b" "$now" || rc=$?
 
+  # `open --no-ci`: the act's own verb owns its health and CI outcomes are not its signal (the runner
+  # verb: docs/management-box.md §Non-Talos VMs) — and the box, which runs it unattended, has no gh.
+  if [ "$NO_CI" = true ]; then echo "  ok  CI probe skipped (window opened --no-ci)"; return $rc; fi
   local ci_all ci ci_unread; ci_all="$(stranded_ci 600)"
   ci_unread="$(printf '%s\n' "$ci_all" | sed -n 's/^UNREADABLE://p' | tr '\n' ' ' | sed 's/ *$//')"
   ci="$(printf '%s\n' "$ci_all" | grep -v '^UNREADABLE:' || true)"
@@ -632,7 +697,11 @@ cmd_close() {
   else
     echo "close: no recorded window id — closing none; 'bash agents/seat-window.sh list' to find it" >&2
   fi
-  rm -rf "${STATE_DIR:?}/${SLOT:?}"
+  # Renamed first, then deleted: a watch's renew writes meta.json.n into the slot, and an `rm -rf` that
+  # meets that write ends with "Directory not empty" — the slot stays and the watch never sees the close.
+  local gone="${STATE_DIR:?}/.closed-${SLOT:?}-$$"
+  mv "${STATE_DIR:?}/${SLOT:?}" "$gone" || return 1
+  rm -rf "$gone" || echo "  ⚠ $gone was not deleted — the window IS closed; remove it by hand" >&2
 }
 
 # The lease (header): extend the declared window and its claims. Non-zero = the record is gone,
@@ -666,12 +735,12 @@ cmd_claim() {
 # the seat starts it as a background task — and prints one line per event, timestamped:
 #   NEW <name>                          a name off the seen-set, in no non-blocking bin (once)
 #   EXPECTED <name> (declared|node consequence)   same bins as check, once
+#   OUTSIDE <name> (vendor)             a vendor-labelled name (header §EXPECTED ALERTS), once
 #   WATCH BLIND <n> empty reads (...)   n consecutive reads failed (probe) or parsed to no alert at all
 #                                       (parser — Watchdog always fires, so an empty set is a broken read)
 #   watch: window <id> closed — exiting the slot is gone (close ran)
 # Claimed names and the meta-alerts join the seen-set silently. --ticks N bounds the run (the
 # self-test's seam; 0 = until the window closes); --tick 0 is legal for the same reason.
-WATCH_PID=""
 cmd_watch() {
   local pf="$STATE_DIR/$SLOT/watch.pid" old
   if [ -s "$pf" ] && old="$(cat "$pf")" && [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
@@ -706,6 +775,7 @@ cmd_watch() {
         for a in $(jq -r '.new[]' <<<"$bins"); do echo "$(ts) NEW $a"; done
         for a in $(jq -r '.declared[]' <<<"$bins"); do echo "$(ts) EXPECTED $a (declared)"; done
         for a in $(jq -r '.node[]' <<<"$bins"); do echo "$(ts) EXPECTED $a (node consequence)"; done
+        for a in $(jq -r '.vendor[]' <<<"$bins"); do echo "$(ts) OUTSIDE $a (vendor)"; done
         [ "$(jq -r .ctx_unread <<<"$bins")" != true ] || echo "$(ts) ⚠ node context for $WIN_NODE UNREADABLE — consequence alerts not pinned by a node label count as NEW"
         seen="$(jq -c --argjson n "$names" '. + $n | unique' <<<"$seen")"
       fi
@@ -745,6 +815,25 @@ cmd_snapshot() {
 cmd_compare() {
   [ -s "${1:-}" ] || { echo "compare: no baseline file '${1:-}'" >&2; return 1; }
   local b; b="$(cat "$1")"
+  # `--expect A,B`: the declared bin for the unattended pair — a verb names what its own act structurally
+  # makes noise on, exactly as `open --expect` does for a window (no slot here, so it rides the call).
+  # `--scope-ip/-vm/-prefix`: the same one-machine scope `open` records (SCOPE above).
+  # `--node n1,n2`: the nodes the caller's act configured — the node-consequence bin over that SET
+  # (header §EXPECTED ALERTS). Node NAMES only: they reach kubectl as arguments and jq as strings.
+  local s_ip="" s_vm="" s_pre=""; shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --node) case "${2:-}" in ""|*[!A-Za-z0-9.,-]*|,*|*,|*,,*|-*|*,-*) echo "compare: --node takes node NAMES, comma-separated (got '${2:-}')" >&2; return 64 ;; esac
+              WIN_NODE="$2"; shift 2 ;;
+      --expect) case "${2:-}" in ""|*[!A-Za-z0-9_,]*) echo "compare: --expect takes alert NAMES, comma-separated (got '${2:-}')" >&2; return 64 ;; esac
+                EXPECTED="$(jq -cn --arg e "$2" '$e|split(",")|map(select(length>0))')"; shift 2 ;;
+      --scope-ip) s_ip="${2:-}"; shift 2 ;;
+      --scope-vm) s_vm="${2:-}"; shift 2 ;;
+      --scope-prefix) s_pre="${2:-}"; shift 2 ;;
+      *) echo "compare: unknown arg '$1'" >&2; return 64 ;;
+    esac
+  done
+  SCOPE="$(scope_json "$s_ip" "$s_vm" "$s_pre")" || return 64
   echo "== compare vs baseline ($(jq -r .at <<<"$b")) =="
   compare_snapshots "$b" "$(snapshot)"
 }
@@ -789,5 +878,5 @@ case "${1:-}" in
   cilium-check) shift; cmd_cilium || exit $? ;;
   snapshot) shift; cmd_snapshot ;;
   compare)  shift; cmd_compare "$@" || exit $? ;;
-  *) echo "usage: maintenance-window.sh open --reason <s> [--alerts A,B] [--hours N] [--node n [--admit-reconciler]] [--admit-apply] [--expect A,B] | check [--id <id>] | watch [--id <id>] [--replace] [--tick <s>] [--ticks <n>] | renew [--id <id>] | claim [--id <id>] --alert <name> (--match 'k=v,k=~re' | --fp <fp>) | close [--id <id>] [--force] | list | cilium-check | snapshot | compare <file>" >&2; exit 64 ;;
+  *) echo "usage: maintenance-window.sh open --reason <s> [--alerts A,B] [--hours N] [--node n [--admit-reconciler]] [--admit-apply] [--expect A,B] [--no-ci] [--scope-ip <ip> …] | check [--id <id>] | watch [--id <id>] [--replace] [--tick <s>] [--ticks <n>] | renew [--id <id>] | claim [--id <id>] --alert <name> (--match 'k=v,k=~re' | --fp <fp>) | close [--id <id>] [--force] | list | cilium-check | snapshot | compare <file> [--node n[,n…]] [--expect A,B] [--scope-ip <ip> [--scope-vm <n>] [--scope-prefix <P>]]" >&2; exit 64 ;;
 esac

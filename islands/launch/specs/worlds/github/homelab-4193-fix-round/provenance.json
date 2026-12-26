@@ -1,0 +1,43 @@
+{
+  "recorded_at": "2026-12-08T05:41:14Z",
+  "source": "api.github.com via gh api, a read of the public repo teststuffstash/homelab, made by islands/launch/scripts/record_gh_world.py",
+  "credentials": "none: the answers of a public repo's issues and pull requests carry no credential",
+  "recorder": "islands/launch/scripts/record_gh_world.py",
+  "calls": [
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/4191",
+      "file": "issues.4191.json",
+      "sha256": "41db54abc436ab97ef89c7017048eae3e55385bd151ad56f1bda978d8c9b19d3"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/4191/comments?per_page=100",
+      "file": "issues.4191.comments@per_page=100.json",
+      "sha256": "3c121cd14085f0f988f95674e0e43cabbb21a640ed59bd0bc894f5b51edefde2"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/pulls/4193",
+      "file": "pulls.4193.json",
+      "sha256": "1c6c21d720cfdf09c35b2b1d9a8f390a0d4fbf248d793c1ab0c96676f9f8da0e"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/pulls/4193/commits?per_page=100",
+      "file": "pulls.4193.commits@per_page=100.json",
+      "sha256": "ddb42dc2ac69654c3c9ff211730fe67e3df384dd42233880406e811fd4d72ef0"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/pulls/4193/reviews?per_page=100",
+      "file": "pulls.4193.reviews@per_page=100.json",
+      "sha256": "7c32781440e2cfdd14271acb07f285de4df17c1c5c8e8498b716d2ea60797c8b"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/pulls/4193/comments?per_page=100",
+      "file": "pulls.4193.comments@per_page=100.json",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/4193/comments?per_page=100",
+      "file": "issues.4193.comments@per_page=100.json",
+      "sha256": "fbcd66f16da7879b243d05a2f6756e4b427c3cb122fc4aa8c9734f8975ae16d1"
+    }
+  ]
+}

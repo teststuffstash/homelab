@@ -33,13 +33,21 @@
 # and, since 2026-09-15, wk-04 on nx-02's `nvme-thin` (`zone: nx-02`). The membership test is "a
 # thin pool underneath", NOT the literal zone `proxmox`: a second hypervisor's VM needs reclaim for
 # exactly the same reason, and `discard=on` in tofu is as insufficient there as it is here. The
-# metal nodes are deliberately absent — real disks, no pool, so a trim there would be
-# wear-levelling housekeeping rather than this failure. ci-runner-01 shares pve's pool but is not a
+# metal nodes are absent — real disks, no pool — with ONE exception, for a different failure:
+# nx-01 (below). ci-runner-01 shares pve's pool but is not a
 # k8s node; it is a normal Linux guest covered by its own systemd fstrim.timer — verify that
 # separately, this CronJob cannot reach it.
 #
+# METAL EXCEPTION — nx-01's EPHEMERAL (SK hynix BC711 256 GB, 128 MB DRAM, no HMB) carries the fleet's
+# heaviest scratch churn (ARC runners + rides). Untrimmed it reached flash-GC steady state:
+# NodeDiskIOSaturation daily for 14 days, ~1 s mean write latency and ~80 MB/s while busy under CI
+# load, zero discards in 44 days of uptime. One manual trim → next day's comparable CI load at
+# 103 ms / 376 MB/s and the alert quiet (2.5 min in 22 h). So here the trim is a LATENCY belt, not a
+# pool reclaim; same script, same metrics, same alerts. Other metal SSDs stay out until their own
+# disk shows the same signature (aqu + zero discards) — evidence per drive, not a blanket rule.
+#
 # One CronJob per node because a Job cannot pin different pods to different nodes. They are
-# staggered so four simultaneous discards do not hit one NVMe together.
+# staggered so simultaneous discards do not hit one hypervisor's NVMe together.
 #
 # PINNING = required nodeAffinity on kubernetes.io/hostname + the `node-maintenance` PriorityClass,
 # NEVER `nodeName` (2026-10-09). `nodeName` bypasses the scheduler: the pod goes straight to the
@@ -50,6 +58,12 @@
 # node means preemption of a lower-priority pod instead. The cordon case is unchanged: the
 # `operator: Exists` toleration also tolerates node.kubernetes.io/unschedulable, so a cordoned
 # node still takes the pod (and the control-plane taint on cp-01).
+#
+# CPU REQUEST = 1m, on purpose. With this priority, a request is what the pod may take from others on a
+# full node: at 50m the 15-minute guard preempted the agent loop's running scans on wk-02 (three in 45
+# minutes on 2026-12-22, `Preempted by pod … on node wk-02`). The trim container's measured peak
+# over 7 days is 0.6m (the guard ends too soon to be sampled), and there is no CPU limit, so either
+# still uses whatever is idle.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -101,7 +115,7 @@ data:
     [ -n "${bytes:-}" ] || bytes=0
 
     if [ "$rc" -ne 0 ]; then
-      echo "FSTRIM-FAIL: rc=$rc on ${NODE} — pool blocks were NOT returned"
+      echo "FSTRIM-FAIL: rc=$rc on ${NODE} — /hostvar was NOT trimmed"
     else
       echo "trimmed ${bytes} bytes on ${NODE}"
     fi
@@ -229,7 +243,7 @@ spec:
           tolerations: [{ operator: Exists }]
           containers:
             - name: fstrim
-              image: docker.io/library/alpine:3.24
+              image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
               command: ["/bin/sh", "/script/trim.sh"]
               env:
                 - name: NODE_NAME
@@ -242,7 +256,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -288,7 +302,7 @@ spec:
           tolerations: [{ operator: Exists }]
           containers:
             - name: fstrim
-              image: docker.io/library/alpine:3.24
+              image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
               command: ["/bin/sh", "/script/trim.sh"]
               env:
                 - name: NODE_NAME
@@ -301,7 +315,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -347,7 +361,7 @@ spec:
           tolerations: [{ operator: Exists }]
           containers:
             - name: fstrim
-              image: docker.io/library/alpine:3.24
+              image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
               command: ["/bin/sh", "/script/trim.sh"]
               env:
                 - name: NODE_NAME
@@ -360,7 +374,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -406,7 +420,7 @@ spec:
           tolerations: [{ operator: Exists }]
           containers:
             - name: fstrim
-              image: docker.io/library/alpine:3.24
+              image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
               command: ["/bin/sh", "/script/trim.sh"]
               env:
                 - name: NODE_NAME
@@ -419,7 +433,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -464,7 +478,7 @@ spec:
           tolerations: [{ operator: Exists }]
           containers:
             - name: fstrim-guard
-              image: docker.io/library/alpine:3.24
+              image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
               command: ["/bin/sh", "/script/reactive-trim.sh"]
               env:
                 - name: NODE_NAME
@@ -476,7 +490,7 @@ spec:
                 # Same /var hostPath as the floor job — EPHEMERAL is where the reclaimed blocks live.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -513,7 +527,7 @@ spec:
           tolerations: [{ operator: Exists }]
           containers:
             - name: fstrim-guard
-              image: docker.io/library/alpine:3.24
+              image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
               command: ["/bin/sh", "/script/reactive-trim.sh"]
               env:
                 - name: NODE_NAME
@@ -524,7 +538,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -561,7 +575,7 @@ spec:
           tolerations: [{ operator: Exists }]
           containers:
             - name: fstrim-guard
-              image: docker.io/library/alpine:3.24
+              image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
               command: ["/bin/sh", "/script/reactive-trim.sh"]
               env:
                 - name: NODE_NAME
@@ -572,7 +586,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -609,7 +623,7 @@ spec:
           tolerations: [{ operator: Exists }]
           containers:
             - name: fstrim-guard
-              image: docker.io/library/alpine:3.24
+              image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
               command: ["/bin/sh", "/script/reactive-trim.sh"]
               env:
                 - name: NODE_NAME
@@ -620,7 +634,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -661,7 +675,7 @@ spec:
           tolerations: [{ operator: Exists }]
           containers:
             - name: fstrim
-              image: docker.io/library/alpine:3.24
+              image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
               command: ["/bin/sh", "/script/trim.sh"]
               env:
                 - name: NODE_NAME
@@ -672,7 +686,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -708,7 +722,7 @@ spec:
           tolerations: [{ operator: Exists }]
           containers:
             - name: fstrim-guard
-              image: docker.io/library/alpine:3.24
+              image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
               command: ["/bin/sh", "/script/reactive-trim.sh"]
               env:
                 - name: NODE_NAME
@@ -722,7 +736,58 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
+                limits: { memory: 128Mi }
+          volumes:
+            - name: script
+              configMap: { name: node-fstrim, defaultMode: 0755 }
+            - name: hostvar
+              hostPath: { path: /var, type: Directory }
+---
+# nx-01: the metal exception in the header (EPHEMERAL write latency, not a thin pool). No guard
+# CronJob — there is no pool level to react to; the hourly floor IS the belt.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: fstrim-nx-01
+  namespace: node-maintenance
+spec:
+  # HOURLY by the 2026-12-13 verdict of docs/spikes/ephemeral-trim-cadence.md: the BC711's latency
+  # cliff is free-block depletion between trims (matched-load write latency p50 52 → 28 ms).
+  schedule: "47 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        spec:
+          restartPolicy: Never
+          priorityClassName: node-maintenance
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - { key: kubernetes.io/hostname, operator: In, values: [nx-01] }
+          tolerations: [{ operator: Exists }]
+          containers:
+            - name: fstrim
+              image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+              command: ["/bin/sh", "/script/trim.sh"]
+              env:
+                - name: NODE_NAME
+                  valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+              securityContext:
+                privileged: true
+              volumeMounts:
+                - { name: script, mountPath: /script }
+                - { name: hostvar, mountPath: /hostvar }
+              resources:
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script

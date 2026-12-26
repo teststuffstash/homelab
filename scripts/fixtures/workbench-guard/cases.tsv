@@ -1,0 +1,21 @@
+# workbench-workflow-guard decision table (argocd/resources/agentstack/workbench-workflow-guard.yaml),
+# run by scripts/workbench-guard-test.sh.
+# case<TAB>want<TAB>clause<TAB>base<TAB>user<TAB>yq patch on scripts/fixtures/workbench-guard/base-<base>.yaml
+#   want: pass = admitted · fail = refused by the named clause · skip = no policy matches
+#   user: the requester (only the wf base reads it) — wb = oracle-fleet:oracle-workbench,
+#         loop = oracle-agents:agentstack-loop, ctl = the Argo workflow controller
+wf-workbench-wb-name	pass	-	wf	wb	.
+wf-workbench-other-name	fail	a	wf	wb	.metadata.name = "probe-oracle-x7k2p"
+wf-workbench-loop-sa-still-needs-wb-name	fail	a	wf	wb	.metadata.name = "coordinate-oracle-1" | .spec.serviceAccountName = "agentstack-loop"
+wf-circles-workbench-other-name	fail	a	wf	cwb	.metadata.namespace = "circles-agents" | .metadata.name = "x"
+wf-loop-sa-any-name	skip	-	wf	loop	.metadata.name = "coordinate-oracle-1"
+wf-workbench-fixer-ns	skip	-	wf	wb	.metadata.namespace = "oracle-fleet" | .metadata.name = "anything"
+pod-wb-run-sa	pass	-	pod	ctl	.
+pod-wb-loop-sa	fail	b	pod	ctl	.spec.serviceAccountName = "agentstack-loop"
+pod-wb-default-sa	fail	b	pod	ctl	.spec.serviceAccountName = "default"
+pod-wb-no-sa	fail	b	pod	ctl	del(.spec.serviceAccountName)
+pod-wb-label-only	fail	b	pod	ctl	.metadata.name = "renamed-1" | .spec.serviceAccountName = "agentstack-loop"
+pod-wb-name-only	fail	b	pod	ctl	.metadata.labels."workflows.argoproj.io/workflow" = "coordinate-oracle-1" | .spec.serviceAccountName = "agentstack-loop"
+pod-wb-no-labels	fail	b	pod	ctl	del(.metadata.labels) | .spec.serviceAccountName = "agentstack-loop"
+pod-loop-workflow	skip	-	pod	ctl	.metadata.name = "coordinate-oracle-1-main-1" | .metadata.labels."workflows.argoproj.io/workflow" = "coordinate-oracle-1" | .spec.serviceAccountName = "agentstack-loop"
+pod-wb-outside-loop-home	skip	-	pod	ctl	.metadata.namespace = "oracle-fleet" | .spec.serviceAccountName = "agentstack-loop"

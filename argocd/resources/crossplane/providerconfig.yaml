@@ -29,6 +29,12 @@ spec:
           source  = "cloudflare/cloudflare"
           version = "5.23.0"
         }
+        # the PublicRoute RUM drift read (FU-250): the cloudflare provider's data sources drop
+        # `lite`. Pinned like cloudflare; scripts/publicroute-tf-validate.sh checks devbox.json matches.
+        http = {
+          source  = "hashicorp/http"
+          version = "3.6.2"
+        }
       }
       backend "kubernetes" {
         secret_suffix     = "garage"

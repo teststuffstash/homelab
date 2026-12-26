@@ -1,0 +1,15 @@
+# reviewer-own-verdict/verdict-before-new-commit-dispatches — the ordinary MP-T04 re-review: this
+# identity's CHANGES_REQUESTED predates a newer NON-MERGE commit (the fix round), so it is not a
+# verdict at head and the gate must let the dispatch through (REACHED line, no skip line).
+# Since the same-patch case (2026-12-21) the gate first reads the base ref to compare patches;
+# this world holds no pulls/42 answer, so that read fails and the dispatch goes through (fail-open).
+name: reviewer-own-verdict-verdict-before-new-commit-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh

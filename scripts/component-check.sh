@@ -47,11 +47,13 @@
 #      `includeOtherPolicies: []`, `background: true` — stay at their defaults): 17 CEL policies, one
 #      row per missed control. Never a hand-written PSS policy here. The chart pull is WAN, like the
 #      chart pins themselves (diff-ci PUSH_HEAVY).
-#   2. The LIBRARY RULES in policy/component/ are VENDORED from kyverno/policies `release-1.19` by
+#   2. The LIBRARY RULES in policy/component/ are VENDORED from kyverno/policies `release-1.20` by
 #      scripts/vendor-kyverno-policies.sh (its MANIFEST is the list, its header says why that branch
-#      and how each CEL-vs-legacy choice was made from the upstream migration audit; the pin is
-#      KYVERNO_POLICIES_REF/SHA there, Renovate-bumped, re-fetched on the bump). restrict-image-
-#      registries carries the one LOCAL PATCH (our registry allowlist). Every run re-checks the
+#      and which upstream bodies carry a LOCAL PATCH; the pin is
+#      KYVERNO_POLICIES_REF/SHA there, Renovate-bumped, re-fetched on the bump). Four bodies carry a
+#      LOCAL PATCH (PATCHES in that script): restrict-image-registries (our registry allowlist),
+#      require-probes + check-deprecated-apis (Deny → Audit; require-probes also back to the legacy
+#      controller/container scope), disallow-default-namespace (request.namespace). Every run re-checks the
 #      vendored copy against upstream (`--check`) — drift is a tool error in the report.
 #   3. LOCAL: require-namespace-pss-labels, disallow-ingress (headers say why no library rule fits).
 # Homelab-specific facts (IP plan, exceptions baseline, storage ledger) are the SENTINEL's business
@@ -68,7 +70,7 @@ ROOT="$(cd "$HERE/.." && pwd)"
 
 # The chart pin — Renovate's helm customManager reads these two lines (class 18, docs/dependency-classes.yaml):
 # renovate: datasource=helm depName=kyverno-policies registryUrl=https://kyverno.github.io/kyverno
-KYVERNO_POLICIES_CHART_VERSION=3.9.2
+KYVERNO_POLICIES_CHART_VERSION=3.10.0
 KYVERNO_POLICIES_CHART_REPO=https://kyverno.github.io/kyverno
 VENDOR="$HERE/vendor-kyverno-policies.sh"
 # the library pin, for the report line only — the vendor script owns it
@@ -84,7 +86,7 @@ SERVICES_EXEMPT=(
   '(-metrics|-exporter|^blackbox|^smartctl-exporter|^job-health|^kubelet-resource-metrics)$::metrics feeders — scrape targets behind the Prometheus row, not consumable services'
   '(-namespaces|-project|-refgrant)$::tenancy scaffolding per stack (Namespace/AppProject/ReferenceGrant) — the stack is the catalog entry, not its plumbing'
   '(-operator|-crds|-controller|^plugin-barman-cloud|^crossplane-providers|^gateway-api-crds)$::operators/CRDs that serve a catalog row (CNPG, ESO, cert-manager, Crossplane, Gateway API)'
-  '(-backup|-probe|-rotation|-disruption|-prepull|-fstrim|-lease|-lease-reader|^chart-revert|^version-sets|^pg-backup|^tofu-state|^opnsense-config-backup|^talos-substrate)$::batch/maintenance jobs and platform plumbing — consumed by nobody, operated by the belt'
+  '(-backup|-probe|-rotation|-disruption|-prepull|-fstrim|-lease|-lease-reader|^chart-revert|^version-sets|^pg-backup|^tofu-state|^opnsense-config-backup|^github-mirror|^talos-substrate)$::batch/maintenance jobs and platform plumbing — consumed by nobody, operated by the belt'
   '^(agent-coordinator|agent-fixer|agentstack|publicroute|platform-extras|github-runner-secrets|cf-api-proxy|arc-runners-large|arc-controller)$::agent-platform / CI internals documented in docs/agents/, not platform services (arc-runners IS a row; the large pool + controller ride it)'
 )
 
@@ -133,15 +135,25 @@ if ! helm template kyverno-policies kyverno-policies --repo "$KYVERNO_POLICIES_C
 fi
 npss="$(grep -c '^kind: ValidatingPolicy' "$PSS_DIR/kyverno-policies.yaml" || true)"
 [ "$npss" -gt 0 ] || { echo "component-check: FAIL — kyverno-policies chart rendered 0 policies" >&2; exit 2; }
+# what every evaluation must report as loaded (evaluate() checks it): one per ValidatingPolicy document
+NPOLICIES="$(cat "$POLICY_DIR"/*.yaml "$PSS_DIR/kyverno-policies.yaml" | grep -cE '^kind: ValidatingPolicy[[:space:]]*$' || true)"  # [[:space:]]: the chart renders some docs with CRLF
+if grep -qE '^kind: ClusterPolicy[[:space:]]*$' "$POLICY_DIR"/*.yaml "$PSS_DIR/kyverno-policies.yaml"; then
+  echo "component-check: FAIL — a legacy kyverno.io ClusterPolicy is in the set; kyverno 1.20 does not execute them (homelab#3704)" >&2; exit 2
+fi
 # the vendored copy must be what the pin says it is — drift is a tool error, never silently evaluated
 if ! vendor_out="$(bash "$VENDOR" --check 2>&1)"; then
   { echo "== policy/component/ vendored copy out of sync with kyverno/policies $KYVERNO_POLICIES_REF @ ${KYVERNO_POLICIES_SHA:0:12} (run scripts/vendor-kyverno-policies.sh):"; printf '%s\n' "$vendor_out" | sed -n '1,12p'; } >> "$TOOLERR"
   nerr=$((nerr+1))
 fi
+# same for the one vendored CHART: what ArgoCD renders must be what its pin + patches produce
+if ! vendor_out="$(bash "$HERE/vendor-garage-chart.sh" --check 2>&1)"; then
+  { echo "== argocd/charts/garage out of sync with its pin (run scripts/vendor-garage-chart.sh):"; printf '%s\n' "$vendor_out" | sed -n '1,12p'; } >> "$TOOLERR"
+  nerr=$((nerr+1))
+fi
 
 # render_chart <app> <idx> <source-json> <dest-ns> <outfile>
 render_chart() {
-  local app="$1" idx="$2" src="$3" ns="$4" out="$5" repo chart ver url name args=() vf v p pname pval
+  local app="$1" idx="$2" src="$3" ns="$4" out="$5" repo chart ver name args=() vf v p pname pval
   repo="$(jq -r '.repoURL' <<<"$src")"; chart="$(jq -r '.chart' <<<"$src")"; ver="$(jq -r '.targetRevision // ""' <<<"$src")"
   name="$(jq -r '.helm.releaseName // ""' <<<"$src")"; [ -n "$name" ] || name="$app"
   [ -n "$ver" ] || { printf '%s\t%s\t0\tNO targetRevision\n' "$app" "chart:$chart" >> "$RENDERLOG"; return 1; }
@@ -284,6 +296,15 @@ evaluate() {
   kout="$(kyverno apply "$POLICY_DIR" "$PSS_DIR/kyverno-policies.yaml" --audit-warn --resource "$res" "${xargs[@]}" 2>&1)"; krc=$?
   if ! grep -qE '^pass: [0-9]+, fail: [0-9]+' <<<"$kout"; then
     { echo "== $app: kyverno rc=$krc with no summary (tool error, not a finding)"; printf '%s\n' "$kout" | grep -v '^Warning:' | tail -8; } >> "$TOOLERR"
+    nerr=$((nerr+1)); return 0
+  fi
+  # every policy must have LOADED: the CLI skips a whole policy dir it cannot parse one file of, says
+  # so only at -v 3, and exits 0 with a clean-looking summary (homelab#3704 — the kyverno 1.19.2 CLI on
+  # a policies.kyverno.io/v1 PolicyException). Its "Applying N policy rule(s)" line counts one per
+  # ValidatingPolicy, so N must equal the documents handed to it.
+  local nloaded; nloaded="$(sed -n 's/^Applying \([0-9][0-9]*\) policy rule(s).*/\1/p' <<<"$kout" | head -1)"
+  if [ "${nloaded:-x}" != "$NPOLICIES" ]; then
+    echo "== $app: kyverno loaded ${nloaded:-?} of $NPOLICIES policies (a policy file it could not parse drops the whole dir) — tool error, not a result" >> "$TOOLERR"
     nerr=$((nerr+1)); return 0
   fi
   parse_kyverno "$app" "$kout" "$FINDINGS"

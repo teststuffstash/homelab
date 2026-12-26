@@ -29,13 +29,13 @@ Two places where agents run, with one boundary between them:
   `review-<stack>` CronWorkflows in a `<stack>-agents` namespace as the `agentstack-loop` SA, which
   dispatches ephemeral worker pods into the per-repo fixer namespaces. **Zero cross-boundary
   Secrets live there** — git tokens are broker-fetched per run from the egress proxy under
-  TokenReview, and LLM creds are opaque `ref:` strings resolved at the proxy (ADR-087). All FOUR
-  stacks are graduated: oracle (2026-07-18), sleep + platform (2026-07-26), circles (2026-08-03).
+  TokenReview, and LLM creds are opaque `ref:` strings resolved at the proxy (ADR-087). All FIVE
+  stacks are graduated: oracle (2026-07-18), sleep + platform (2026-07-26), circles (2026-08-03), idp (2026-12-24).
 
 The boundary between them is the interesting part: **the jail has the context and the authority;
 the cluster has the blast-radius containment.** On the **fixer lane**, work crosses that boundary
 as an *issue* and comes back as a *PR* — but that is one lane's edge, not the loop's whole surface:
-the other roles enter on their own edges (alerts → responder, schedules → retro/scout, typed
+the other roles enter on their own edges (alerts → responder, schedules → retro/prober, typed
 schema deltas → infra-fixer; the roles table below is the inventory).
 
 Inside the cluster, the intelligence sits at a small number of judgment points and everything
@@ -59,10 +59,11 @@ every key — is [`roles.md`](roles.md); this is the map.
 | **reviewer** | `<stack>-agents` | reviewable transition (exporter edge) | live |
 | **responder** | `agent-coordinator` | an Alertmanager fingerprint with `triage: now` | live — v2, triage-first; the ACUTE half since 2026-10-04 (ADR-148) |
 | **deep dig** | `agent-coordinator` | a schedule (daily) over the standing/recurring `triage: dig` set | live — built 2026-10-04 (ADR-148, FU-249 step 4) — grouped by onset and host, one session per run |
-| **scout** (model-scout) | cluster cron | weekly schedule | live |
+| **scout** (model-scout) | cluster cron | weekly schedule | retired 2026-11-01, superseded by the agent-gateway's entry canary + tier evidence (`GW-CATALOG-OR` / `GW-MODEL-TIERS`, [`gateway/README.md`](../../gateway/README.md)) |
 | **researcher/planner** | fixer ns | a human-queued MISSION issue (not an ADR-102 Goal; operator-dispatched — FU-163) | first mode proven |
 | **infra-fixer** | `-iac` lane | a typed `values.schema.json` delta | live (both -iac repos; first rides merged) |
-| **retro** | cluster cron | ledger level-trigger | first end-to-end run 2026-08-11 (hand-fired, 5 latent bugs fixed); first unattended 2026-08-17 |
+| **retro** | cluster cron | ledger level-trigger | first end-to-end run 2026-08-11 (hand-fired, 5 latent bugs fixed); first unattended 2026-08-17; weekly platform series (r15 2026-12-07) + oracle's `feedback-triage`; per-stack series unbuilt (homelab#3715) |
+| **island rules digest** | `agent-coordinator` | a schedule (Fridays) when the week changed an island rules file ([glossary](../glossary.md)) | built 2026-11-19 (FU-320) — one session, one report PR per week (`island-rules-digest-argo.yaml`; reports in [`retros/island-rules/`](retros/island-rules/)) |
 | **prober** | `<stack>-agents` | schedule (`probe-<stack>`; the post-deploy edge is unbuilt) | live on platform + oracle (FU-102) |
 
 **Lenses** (FU-101) are not roles: a lens is the reviewer's machinery with a different brief
@@ -83,6 +84,7 @@ growing without bound.
 | [`model-routing.md`](model-routing.md) | **Rules only** — the ladder (rail → class → tier → cell), the strike ladder, the carriers; every rule with its enforcement anchor + evidence query, or an explicit `unenforced` mark |
 | [`../spikes/model-routing-history.md`](../spikes/model-routing-history.md) | The archaeology behind those rules — the fourteen `§M1–§M14` investigations, moved verbatim 2026-09-17 (the `§M*` codes resolve here) |
 | [`../spikes/codex-subscription-rail.md`](../spikes/codex-subscription-rail.md) | Investigation: native Codex harness, ChatGPT OAuth/proxy boundary, subscription headroom, and staged build order |
+| [`../spikes/goal-end-conditions.md`](../spikes/goal-end-conditions.md) | Parked question (2026-12-10): a Goal's end has five different mechanics stated in several places — the cases, a sketch, what would settle it |
 | [`chainless-redesign.md`](chainless-redesign.md) | The ADR-107 charter — a harness matrix, N subscription rails, every role routed; claim-knob ledger, Go-rail evidence, build order |
 | [`observability-and-retro.md`](observability-and-retro.md) | Session capture, the ledger, the retro loop |
 | [`remediation-would-scoreboard.md`](remediation-would-scoreboard.md) | The responder dial's evidence — every typed `REMEDIATION-WOULD` shadow answer scored `right \| wrong \| unsafe` by `/board-sweep` (goal#818) |
@@ -125,7 +127,7 @@ graph TB
   subgraph loop["&lt;stack&gt;-agents · autonomous per-stack · no standing Secrets"]
     scan["coordinator-scan — DETERMINISTIC gate<br/>emits (clause, repo, item) work units"]
     coord["coordinator — judges ONE item<br/>labels/comments/merge-state only"]
-    rev["reviewer — distinct App identity<br/>self-approval blocked"]
+    rev["reviewer — distinct App identity<br/>(GitHub refuses the author's own approval)"]
   end
 
   subgraph fixns["fixer ns (== repo) · ephemeral per round"]
@@ -163,10 +165,16 @@ The design is four zones and the artifacts that cross between them:
 | **CI / verify** | the repo + the ephemeral test stack | status checks | minted per-run |
 
 The one-line rule: **the jail has authority and no containment; the loop has containment and no
-authority.** A cluster agent can propose (branch, PR, label) but never merge by hand, never
-`kubectl apply`, never touch `.github/workflows/`. Master is protected by branch protection +
-required checks — the token scope is belt, the protection rule is suspenders. The reviewer runs
-under a *distinct* GitHub App from the worker, so self-approval is structurally impossible.
+authority.** A cluster agent can propose (branch, PR, label) but never merge by hand and never
+`kubectl apply`. It CAN write `.github/workflows/` on a branch — the worker and coordinator tokens
+carry `workflows: write` (track/chassis issues and the revert chain need it) — so a workflow edit
+is held by review and the governance gates, not by the token. Master is protected by branch
+protection + required checks — the token scope is belt, the protection rule is suspenders. The
+reviewer runs under a *distinct* GitHub App from the worker, so GitHub refuses the worker's own
+approval; what keeps a worker PR from being approved without a review is that no approval path
+trusts what a worker controls: the LLM reviewer judges the diff, and the automerge stamp trusts
+the PR's author and content, never its labels ([`merge-path.md`](merge-path.md) §The automerge
+stamp, ADR-170).
 
 A corollary that keeps biting: **the Issue must be self-contained.** The worker clones only
 `/work/repo` — no homelab checkout, no `SERVICES.md`, no cluster access — and app repos
@@ -327,8 +335,9 @@ enumeration of ADRs outside `../adr.md` is a copy that will rot; go read the fil
   **responder** role (alert-triggered, one bounded session per fingerprint) and as the jail-side
   meta-coordinator, both of which needed no new server. Revisit only if a consumer appears that
   can't be served by either — the retro's transcript slices (FU-058) are the nearest candidate.
-- **CI-cluster-with-ARC upgrade** — VMs now; revisit a dedicated CI cluster with autoscaling
-  privileged runners only if parallel PR volume outgrows a single VM.
+- **CI-cluster-with-ARC upgrade** — VMs now (`ci-runner-01` + `ci-runner-02`, one per hypervisor,
+  FU-266); revisit a dedicated CI cluster with autoscaling privileged runners only if parallel PR
+  volume outgrows them.
 
 ## Roadmap
 

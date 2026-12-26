@@ -19,3 +19,7 @@ talosconfig
 # directory that is not a tracked source file is not expressible, so the belt is the gitleaks
 # pre-push hook; this line closes the exact hole.
 nix-shell-env
+
+# tofu/forgejo: the private repo list, fetched per run from Forgejo teststuff/homelab-private by
+# scripts/forgejo-tf.sh (tofu/forgejo/private.tf reads it) — never a git artifact of this repo.
+/forgejo/.private/

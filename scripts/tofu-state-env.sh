@@ -101,9 +101,13 @@ fi
 # if/elif rather than `[ … ] && x=y`: this file is SOURCED into `set -e` scripts, where a trailing
 # false test is an aborting command rather than a skipped assignment.
 if [ "$_ts_enc" = on ] && [ -n "$_ts_pass" ]; then
+  # The unencrypted method is DECLARED only with its fallback: tofu warns "Unencrypted method
+  # configured … a security risk" on a mere declaration, on every run of every migrated root.
   _ts_fallback=""
+  _ts_unenc=""
   if [ "${TOFU_STATE_ENC_FALLBACK:-0}" = "1" ]; then
     _ts_fallback='fallback { method = method.unencrypted.migrate }'
+    _ts_unenc='method "unencrypted" "migrate" {}'
   fi
   TF_ENCRYPTION="$(cat <<EOF
 key_provider "pbkdf2" "wallet" {
@@ -112,7 +116,7 @@ key_provider "pbkdf2" "wallet" {
 method "aes_gcm" "primary" {
   keys = key_provider.pbkdf2.wallet
 }
-method "unencrypted" "migrate" {}
+${_ts_unenc}
 state {
   method = method.aes_gcm.primary
   ${_ts_fallback}

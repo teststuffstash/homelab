@@ -1,0 +1,19 @@
+# reviewer-gateway-admit — the decision table (family contract in fixture.yaml). Row state (the
+# stack, argv flags, the gateway's reply) lives in rows/<id>/vars.sh.
+# id                     | world | patch | env                                   | expect                 | params
+other-stack              |       |       |                                       | other-stack            |
+explicit-model           |       |       |                                       | explicit-model         |
+dispatch-subscription    |       |       |                                       | dispatch-subscription  |
+dispatch-go              |       |       |                                       | dispatch-go            |
+dispatch-attempt-2       |       |       |                                       | dispatch-attempt-2     |
+defer                    |       |       |                                       | defer                  |
+unreachable              |       |       |                                       | unreachable            |
+no-caller-token          |       |       | AGENT_GATEWAY_CALLER_TOKEN_FILE=/nonexistent/agent-gateway/token | no-caller-token |
+harness-unrunnable       |       |       |                                       | harness-unrunnable     |
+dispatch-codex           |       |       |                                       | dispatch-codex         |
+codex-unusable           |       |       |                                       | codex-unusable         |
+dispatch-oracle          |       |       |        | dispatch-oracle |
+dispatch-circles        |       |       |        | dispatch-circles |
+dispatch-sleep          |       |       |        | dispatch-sleep |
+dispatch-idp              |       |       |        | dispatch-idp |
+held                     |       |       |                                       | held                   |

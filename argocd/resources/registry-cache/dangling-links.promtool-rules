@@ -8,7 +8,7 @@ groups:
   - name: registry-cache
     rules:
       - alert: RegistryMirrorDanglingLinks
-        expr: registry_mirror_dangling_blobs_missing > 9
+        expr: registry_mirror_dangling_blobs_missing > 29
         for: 5m
         labels:
           severity: warning

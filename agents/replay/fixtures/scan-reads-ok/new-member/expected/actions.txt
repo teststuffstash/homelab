@@ -1,0 +1,9 @@
+=== no row, reads succeeded ===
+CALL scan_island_signals [board] [--reads-ok]
+=== no row, a read failed ===
+=== no row, early flush ===
+=== a row, reads succeeded ===
+CALL scan_island_signals [board]
+STDIN homelab 101 queued-ready machine master
+=== end ===
+RC 0

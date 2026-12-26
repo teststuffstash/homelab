@@ -29,7 +29,21 @@ data:
       proxy_cache_path /var/cache/nginx/pypi_simple levels=1:2 keys_zone=pypi_simple:10m
                        max_size=1g inactive=1h use_temp_path=off;
       proxy_temp_path /tmp/proxy_temp;
-      access_log off;
+      # One JSON line per request on stdout -> Alloy -> loki_process_custom_cache_* metrics, then the
+      # line is DROPPED (argocd/resources/loki/alloy-config.yaml, cache-proxies stage). No URL in any
+      # metric label; `uri` is in the line only so a kept 5xx line is readable. /healthz is the
+      # kubelet probe: logged as cache_status "probe" so it doubles as the pipeline heartbeat
+      # (CacheAccessLogSilent) and never pollutes the hit ratio; an empty $upstream_cache_status
+      # (request never reached the cache) is "none".
+      map $uri $cache_probe_or_status { /healthz probe; default $upstream_cache_status; }
+      map $cache_probe_or_status $cache_status_log { "" none; default $cache_probe_or_status; }
+      map $uri $cache_upstream {
+        ~^/packages/  files.pythonhosted.org;
+        ~^/simple/    pypi.org;
+        default       "-";
+      }
+      log_format cachejson escape=json '{"cache":"pypi-cache","cache_status":"$cache_status_log","status":"$status","request_time":"$request_time","upstream_response_time":"$upstream_response_time","body_bytes_sent":"$body_bytes_sent","upstream":"$cache_upstream","method":"$request_method","uri":"$uri"}';
+      access_log /var/log/nginx/access.log cachejson;
       # Both upstreams publish AAAA records but the pod net is IPv4-only — runtime resolver + ipv6=off
       # (same shape as nix-cache and cf-api-proxy); valid=30s re-resolves per-TTL.
       resolver 10.96.0.10 valid=30s ipv6=off;

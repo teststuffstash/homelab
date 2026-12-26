@@ -49,7 +49,7 @@ from . import __version__
 from .config import Policy
 from .credentials import CredentialResolver, CredentialTransient, CredentialUnresolved
 from .providers import SNAPSHOT_SOURCE, EndpointSnapshot, ParseError, eligible, parse_endpoints
-from .store import Store, iso
+from .store import SnapshotCache, Store, iso
 
 log = logging.getLogger("gateway.orcatalog")
 
@@ -60,10 +60,12 @@ CANARY_ADMISSIONS = ("dispatch", "budget", "not-due", "not-in-catalog")
 # The ranking slices the policy may name → the MCP tool's arguments (period week on both).
 SLICES: dict[str, dict] = {"programming": {"period": "week", "category": "programming"},
                            "tool_calling": {"period": "week", "modality": "tool_calling"}}
+MCP_WIRE = {"list-daily-model-rankings": "openrouter-mcp-rankings", "list-benchmarks": "openrouter-mcp-benchmarks"}  # GW-WIRE-RECORD
 MCP_URL = "https://mcp.openrouter.ai/mcp"
 USER_AGENT = f"agent-gateway/{__version__} (openrouter-catalog)"
 FETCH_TIMEOUT_S = 30.0
 MIN_KEPT_SHARE = 0.5  # ⚖ the Go catalog's plausibility rule, kept
+PENDING_RETRY_S = 60.0  # ⚖ while no derivation exists, a failed refresh retries on this short wait, not refresh_s (GW-SESSIONS-ADMIT)
 DAY_S = 86400.0
 _STAMP = re.compile(r"-\d{8}(?=:|$)")  # a dated permaslug → the model id (the old proxy's _CAP_ID_RE)
 _VARIANT = re.compile(r":[a-z0-9-]+$")
@@ -81,7 +83,7 @@ def permaslug_id(slug: str) -> str:
     return _STAMP.sub("", slug)
 
 
-async def mcp_call(client: httpx.AsyncClient, url: str, key: str, tool: str, arguments: dict) -> dict:
+async def mcp_call(client: httpx.AsyncClient, url: str, key: str, tool: str, arguments: dict, wire=None) -> dict:
     """One `tools/call` as JSON-RPC over HTTP (an `initialize` first — the server takes both in
     sequence without a session header; the old proxy's `_mcp_call`). Returns the tool's JSON."""
     headers = {"content-type": "application/json", "accept": "application/json, text/event-stream",
@@ -92,7 +94,14 @@ async def mcp_call(client: httpx.AsyncClient, url: str, key: str, tool: str, arg
     if r.status_code != 200:
         raise McpUnavailable(f"initialize answered {r.status_code}")
     call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
-    r = await client.post(url, json=call, headers=headers, timeout=FETCH_TIMEOUT_S)
+    try:
+        r = await client.post(url, json=call, headers=headers, timeout=FETCH_TIMEOUT_S)
+    except httpx.HTTPError:
+        if wire is not None and tool in MCP_WIRE:
+            wire.record(MCP_WIRE[tool], url, None, None, headers)
+        raise
+    if wire is not None and tool in MCP_WIRE:  # GW-WIRE-RECORD: before the parser reads it
+        wire.record(MCP_WIRE[tool], url, r.status_code, r.content, headers, r.headers.get("content-type", ""), secrets=(key,))
     if r.status_code != 200:
         raise McpUnavailable(f"tools/call {tool} answered {r.status_code}")
     try:
@@ -129,8 +138,22 @@ def latest_week(rows: list, top_n: int) -> dict[str, int]:
     return dict(sorted(summed.items(), key=lambda x: -x[1])[:top_n])
 
 
+_NO_AGENT = {"coding_agent": None, "coding_agent_name": None}
+
+
+def _number(v):
+    """A feed number, or None (a bool is not a number)."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _text(v):
+    return v if isinstance(v, str) else None
+
+
 def benched(rows: list) -> dict[str, dict]:
-    """`{model id: {intelligence, coding, agentic}}` from the AA benchmark rows."""
+    """`{model id: {intelligence, coding, agentic, coding_agent, coding_agent_name}}` from the AA benchmark
+    rows — EVERY row, ranked or not (the snapshot keeps the whole set; a null index stays null). The two
+    coding-agent keys are each decided on their own: a missing or wrongly-typed one is kept as null."""
     if not isinstance(rows, list):
         raise ParseError("benchmarks: `data` is not a list")
     out: dict[str, dict] = {}
@@ -138,7 +161,9 @@ def benched(rows: list) -> dict[str, dict]:
         if not isinstance(r, dict) or not r.get("model_permaslug"):
             raise ParseError("benchmarks: a row without model_permaslug")
         out[permaslug_id(str(r["model_permaslug"]))] = {"intelligence": r.get("intelligence_index"), "coding": r.get("coding_index"),
-                                                       "agentic": r.get("agentic_index")}
+                                                       "agentic": r.get("agentic_index"),
+                                                       "coding_agent": _number(r.get("coding_agent_index")),
+                                                       "coding_agent_name": _text(r.get("coding_agent_name"))}
     return out
 
 
@@ -152,12 +177,17 @@ class CellVerdict:
     limit_source: str | None = None  # the 429 body's `error.metadata.limit_source`
 
 
+# GW-LEADER: the leader's latest refresh attempt, kept in the store beside the snapshot.
+ATTEMPT_SOURCE = "openrouter-catalog.attempt"
+
+
 class OpenRouterCatalog:
     """The leg: refresh (ranking ∩ benched → endpoints → the snapshot + the cells), the cell states
     the selection and the canary admission read, the budget meter, the view and the families."""
 
     def __init__(self, policy: Policy, store: Store, client: httpx.AsyncClient, resolver: CredentialResolver,
-                 snapshot: EndpointSnapshot, upstream_base: str, mcp_url: str, clock, refresh_s: float):
+                 snapshot: EndpointSnapshot, upstream_base: str, mcp_url: str, clock, refresh_s: float, wire=None):
+        self.wire = wire  # GW-WIRE-RECORD
         self.policy = policy
         self.store = store
         self.client = client
@@ -167,20 +197,42 @@ class OpenRouterCatalog:
         self.mcp_url = mcp_url
         self.clock = clock
         self.refresh_s = refresh_s
+        self.on_refresh = None  # called after every good refresh (GW-MODEL-TIERS: the derivation runs)
+        self.derivation_pending = None  # () -> bool: no derivation is stored yet — a restart refreshes at once instead of serving the snapshot (GW-SESSIONS-ADMIT)
         rail = policy.rails.get("openrouter")
         self.catalog = rail.catalog if rail else None
         self.canary = rail.canary if rail else None
         self.refreshes: dict[str, int] = {o: 0 for o in OUTCOMES}
-        self.last_outcome: str | None = None
-        self.last_attempt: float | None = None
         # The stored snapshot a restart serves instead of refreshing (startup_delay): the schedule
-        # counts from its fetched_at until this process attempts a refresh of its own.
+        # counts from its fetched_at until a refresh attempt is recorded.
         self.served_from: float | None = None
-        self.last_refresh_at: float | None = store.meta_get("openrouter-catalog.refreshed_at")  # the per-refresh canary window's start
-        self.endpoint_failures: int = 0  # candidates whose endpoints could not be read, last refresh
+        # GW-LEADER §A follower reads the leader's results: the leader's latest attempt (outcome, unreadable
+        # endpoints) is a store row, as the snapshot and the canary window's start are — read at use.
+        self._attempt = SnapshotCache(store, ATTEMPT_SOURCE, lambda at, body: {**body, "at": at}, "orcatalog")
         self.canary_rides: dict[str, int] = {o: 0 for o in CANARY_OUTCOMES}
         self.canary_admissions: dict[str, int] = {o: 0 for o in CANARY_ADMISSIONS}
-        self.sources: dict = (store.snapshot_load(SNAPSHOT_SOURCE) or (None, {}))[1].get("sources") or {}
+
+    @property
+    def last_refresh_at(self) -> float | None:
+        """The per-refresh canary window's start: the last good refresh, as the store records it."""
+        return self.store.meta_get("openrouter-catalog.refreshed_at")
+
+    @property
+    def sources(self) -> dict:
+        return (self.store.snapshot_load(SNAPSHOT_SOURCE) or (None, {}))[1].get("sources") or {}
+
+    @property
+    def last_outcome(self) -> str | None:
+        return (self._attempt.get() or {}).get("outcome")
+
+    @property
+    def last_attempt(self) -> float | None:
+        return (self._attempt.get() or {}).get("at")
+
+    @property
+    def endpoint_failures(self) -> int:
+        """Candidates whose endpoints could not be read, at the last attempt."""
+        return int((self._attempt.get() or {}).get("endpoint_failures") or 0)
 
     @property
     def enabled(self) -> bool:
@@ -189,14 +241,23 @@ class OpenRouterCatalog:
     # -- the refresh ----------------------------------------------------------------------------
     async def refresh(self) -> str:
         now = self.clock()
-        self.last_attempt = now
+        self._failures = 0
         try:
             outcome = await self._refresh(now)
         except Exception:  # noqa: BLE001 — the last net: a refresh never takes the process down
             log.exception("orcatalog: refresh raised")
             outcome = "fetch-failed"
         self.refreshes[outcome] += 1
-        self.last_outcome = outcome
+        body = {"outcome": outcome, "endpoint_failures": self._failures}
+        try:
+            self._attempt.put(now, body, {**body, "at": now})
+        except self.store.errors:
+            log.warning("orcatalog: the attempt could not be recorded (the store does not answer)")
+        if outcome == "ok" and self.on_refresh is not None:
+            try:
+                self.on_refresh()
+            except Exception:  # noqa: BLE001 — a hook never fails the refresh
+                log.exception("orcatalog: the post-refresh hook raised")
         return outcome
 
     async def _refresh(self, now: float) -> str:
@@ -211,10 +272,10 @@ class OpenRouterCatalog:
         ranked: dict[str, dict[str, int]] = {}
         try:
             for s in cat.ranking_slices:
-                doc = await mcp_call(self.client, self.mcp_url, key, "list-daily-model-rankings", {"request": SLICES[s]})
+                doc = await mcp_call(self.client, self.mcp_url, key, "list-daily-model-rankings", {"request": SLICES[s]}, self.wire)
                 for mid, tokens in latest_week(doc.get("data"), cat.ranking_top_n).items():
                     ranked.setdefault(mid, {})[s] = tokens
-            bench_doc = await mcp_call(self.client, self.mcp_url, key, "list-benchmarks", {"request": {"source": "artificial-analysis"}})
+            bench_doc = await mcp_call(self.client, self.mcp_url, key, "list-benchmarks", {"request": {"source": "artificial-analysis"}}, self.wire)
             aa = benched(bench_doc.get("data"))
         except (httpx.HTTPError, McpUnavailable) as e:
             log.warning("orcatalog: the MCP source failed (%s: %s) — keeping the last good snapshot", type(e).__name__, e)
@@ -227,9 +288,13 @@ class OpenRouterCatalog:
         failures = 0
         for mid, slices in sorted(candidates.items()):
             try:
-                r = await self.client.get(f"{self.upstream_base}/v1/models/{mid}/endpoints",
-                                          headers={"user-agent": USER_AGENT}, timeout=FETCH_TIMEOUT_S)
+                ep_url, ep_headers = f"{self.upstream_base}/v1/models/{mid}/endpoints", {"user-agent": USER_AGENT}
+                r = await self.client.get(ep_url, headers=ep_headers, timeout=FETCH_TIMEOUT_S)
+                if self.wire is not None:  # GW-WIRE-RECORD: the latest model's answer, before the parser
+                    self.wire.record("openrouter-endpoints", ep_url, r.status_code, r.content, ep_headers, r.headers.get("content-type", ""))
             except httpx.HTTPError as e:
+                if self.wire is not None:
+                    self.wire.record("openrouter-endpoints", ep_url, None, None, ep_headers)
                 log.warning("orcatalog: endpoints of %s unreachable (%s) — absent from this refresh", mid, type(e).__name__)
                 failures += 1
                 continue
@@ -245,7 +310,7 @@ class OpenRouterCatalog:
                 continue
             models[mid] = {"endpoints": parsed["endpoints"], "fetched_at": iso(now), "ranking": slices,
                            "aa": aa[_VARIANT.sub("", mid)]}
-        self.endpoint_failures = failures
+        self._failures = failures
         last = self.store.snapshot_load(SNAPSHOT_SOURCE)
         last_n = len(last[1].get("models") or {}) if last else 0
         if not models or (last_n and len(models) < MIN_KEPT_SHARE * last_n):
@@ -254,12 +319,9 @@ class OpenRouterCatalog:
         sources = {"ranking": {"slices": list(cat.ranking_slices), "top_n": cat.ranking_top_n, "ranked": len(ranked)},
                    "benchmarks": {"source": "artificial-analysis", "as_of": (bench_doc.get("meta") or {}).get("as_of"), "rows": len(aa)},
                    "candidates": len(candidates), "endpoint_failures": failures}
-        self.store.snapshot_save(SNAPSHOT_SOURCE, now, {"models": models, "sources": sources})
-        self.sources = sources
-        self.snapshot.reload()
+        self.store.snapshot_save(SNAPSHOT_SOURCE, now, {"models": models, "sources": sources, "benchmarks": aa})
         entrants = self.store.cells_sync([(mid, e["slug"]) for mid, m in models.items() for e in m["endpoints"]], now)
         self.store.meta_set("openrouter-catalog.refreshed_at", now)
-        self.last_refresh_at = now
         log.info("orcatalog: refreshed — %d ranked, %d benched, %d candidates, %d models with endpoints (%d unreadable), %d new candidate cells",
                  len(ranked), len(aa), len(candidates), len(models), failures, entrants)
         return "ok"
@@ -272,6 +334,8 @@ class OpenRouterCatalog:
         the timer). The Go leg's `GoCatalog.startup_delay` is the same rule."""
         row = self.store.snapshot_load(SNAPSHOT_SOURCE)
         if row is None or self.refresh_s <= 0:
+            return 0.0
+        if self.derivation_pending is not None and self.derivation_pending():
             return 0.0
         fetched_at = row[0]
         delay = fetched_at + self.refresh_s - now
@@ -287,19 +351,28 @@ class OpenRouterCatalog:
         if delay > 0:
             await asyncio.sleep(delay)
         while True:
+            outcome = "fetch-failed"
             try:
-                await self.refresh()
+                outcome = await self.refresh()
             except Exception:  # noqa: BLE001
                 log.exception("orcatalog: refresh raised — retrying on the next tick")
-            await asyncio.sleep(self.refresh_s)
+            pending = self.derivation_pending is not None and self.derivation_pending()
+            if outcome != "ok" and pending and self.on_refresh is not None:
+                try:  # a failed refresh still derives from the STORED snapshots (the last good one stands when it cannot)
+                    self.on_refresh()
+                except Exception:  # noqa: BLE001 — a hook never fails the loop
+                    log.exception("orcatalog: the post-refresh hook raised")
+                pending = self.derivation_pending()
+            await asyncio.sleep(min(self.refresh_s, PENDING_RETRY_S) if pending else self.refresh_s)
 
     def retry_at(self, now: float, fallback_s: float) -> float:
-        """The next scheduled refresh: `refresh_s` after this process's last attempt — or, before it
-        attempts one, after the stored snapshot it serves (startup_delay) — else `fallback_s`."""
-        anchor = self.last_attempt if self.last_attempt is not None else self.served_from
-        if anchor is not None and self.refresh_s > 0:
-            return max(anchor + self.refresh_s, now + 1)
-        return now + fallback_s
+        """The next scheduled refresh: `refresh_s` after the leader's last attempt (the store's record) — or,
+        before one is recorded, after the stored snapshot this process serves (startup_delay) — else `fallback_s`."""
+        last = self.last_attempt
+        anchor = last if last is not None else self.served_from
+        if anchor is not None and self.refresh_s > 0 and anchor + self.refresh_s > now:
+            return anchor + self.refresh_s
+        return now + fallback_s  # none scheduled, or the scheduled one is already due (a restart past the interval)
 
     # -- the cells ------------------------------------------------------------------------------
     def cell(self, model: str, provider: str, now: float) -> CellVerdict:
@@ -443,37 +516,43 @@ class OpenRouterCatalog:
         return {
             "fetched_at": iso(fetched_at), "age_s": round(now - fetched_at, 3) if fetched_at else None,
             "models_count": len(models), "last_outcome": self.last_outcome, "last_attempt_at": iso(self.last_attempt),
-            "refresh_s": self.refresh_s, "sources": self.sources, "endpoint_failures": self.endpoint_failures,
+            "refresh_s": self.refresh_s, "sources": body.get("sources") or {}, "endpoint_failures": self.endpoint_failures,
             "models": models, "cells": counts, "canary": self.budget(now),
+            "benchmarks": {m: {**_NO_AGENT, **r} for m, r in sorted((body.get("benchmarks") or {}).items())},  # a set stored before the coding-agent keys: both null
         }
 
-    def render(self) -> list[str]:
+    def render(self, leader: bool = True) -> list[str]:
+        """The OpenRouter catalog families: the gauges are store-derived and render on the leader only, the
+        counters are this process's and render on every pod (GW-METRICS §Store-derived gauges come from the leader)."""
         now = self.clock()
-        row = self.store.snapshot_load(SNAPSHOT_SOURCE)
-        out = ["# HELP gateway_openrouter_catalog_age_seconds Seconds since the last good OpenRouter catalog refresh (absent: no snapshot yet).",
-               "# TYPE gateway_openrouter_catalog_age_seconds gauge"]
-        if row:
-            out.append(f"gateway_openrouter_catalog_age_seconds {now - row[0]:.0f}")
-        out += ["# HELP gateway_openrouter_catalog_models Models in the last good OpenRouter catalog snapshot (0: none yet).",
-                "# TYPE gateway_openrouter_catalog_models gauge",
-                f"gateway_openrouter_catalog_models {len(row[1].get('models') or {}) if row else 0}",
-                "# HELP gateway_openrouter_catalog_refresh_total OpenRouter catalog refresh attempts by outcome.",
+        out: list[str] = []
+        if leader:
+            row = self.store.snapshot_load(SNAPSHOT_SOURCE)
+            out += ["# HELP gateway_openrouter_catalog_age_seconds Seconds since the last good OpenRouter catalog refresh (absent: no snapshot yet).",
+                    "# TYPE gateway_openrouter_catalog_age_seconds gauge"]
+            if row:
+                out.append(f"gateway_openrouter_catalog_age_seconds {now - row[0]:.0f}")
+            out += ["# HELP gateway_openrouter_catalog_models Models in the last good OpenRouter catalog snapshot (0: none yet).",
+                    "# TYPE gateway_openrouter_catalog_models gauge",
+                    f"gateway_openrouter_catalog_models {len(row[1].get('models') or {}) if row else 0}"]
+            last = self.last_outcome
+            out += ["# HELP gateway_openrouter_catalog_last_outcome 1 for the outcome of the latest OpenRouter catalog refresh attempt, 0 for the others.",
+                    "# TYPE gateway_openrouter_catalog_last_outcome gauge"]
+            out += [f'gateway_openrouter_catalog_last_outcome{{outcome="{o}"}} {1 if last == o else 0}' for o in OUTCOMES]
+            counts = self.store.cells_count(now)
+            out += ["# HELP gateway_openrouter_cells (model, provider) cells of the OpenRouter catalog by entry state.",
+                    "# TYPE gateway_openrouter_cells gauge"]
+            out += [f'gateway_openrouter_cells{{state="{s}"}} {counts.get(s, 0)}' for s in CELL_STATES]
+            b = self.budget(now)
+            out += ["# HELP gateway_canary_spend_usd Metered spend of canary sessions over the trailing day, at the cell's endpoint price.",
+                    "# TYPE gateway_canary_spend_usd gauge", f"gateway_canary_spend_usd {b['spend_usd_1d']:.6f}",
+                    "# HELP gateway_canary_budget_exhausted 1 while the canary budget (per refresh or per day) is spent and candidate cells wait.",
+                    "# TYPE gateway_canary_budget_exhausted gauge",
+                    f"gateway_canary_budget_exhausted {1 if b['exhausted'] and counts.get('candidate', 0) > 0 else 0}"]
+        out += ["# HELP gateway_openrouter_catalog_refresh_total OpenRouter catalog refresh attempts by outcome.",
                 "# TYPE gateway_openrouter_catalog_refresh_total counter"]
         out += [f'gateway_openrouter_catalog_refresh_total{{outcome="{o}"}} {self.refreshes[o]}' for o in OUTCOMES]
-        out += ["# HELP gateway_openrouter_catalog_last_outcome 1 for the outcome of the latest OpenRouter catalog refresh attempt, 0 for the others.",
-                "# TYPE gateway_openrouter_catalog_last_outcome gauge"]
-        out += [f'gateway_openrouter_catalog_last_outcome{{outcome="{o}"}} {1 if self.last_outcome == o else 0}' for o in OUTCOMES]
-        counts = self.store.cells_count(now)
-        out += ["# HELP gateway_openrouter_cells (model, provider) cells of the OpenRouter catalog by entry state.",
-                "# TYPE gateway_openrouter_cells gauge"]
-        out += [f'gateway_openrouter_cells{{state="{s}"}} {counts.get(s, 0)}' for s in CELL_STATES]
-        b = self.budget(now)
-        out += ["# HELP gateway_canary_spend_usd Metered spend of canary sessions over the trailing day, at the cell's endpoint price.",
-                "# TYPE gateway_canary_spend_usd gauge", f"gateway_canary_spend_usd {b['spend_usd_1d']:.6f}",
-                "# HELP gateway_canary_budget_exhausted 1 while the canary budget (per refresh or per day) is spent and candidate cells wait.",
-                "# TYPE gateway_canary_budget_exhausted gauge",
-                f"gateway_canary_budget_exhausted {1 if b['exhausted'] and counts.get('candidate', 0) > 0 else 0}",
-                "# HELP gateway_canary_rides_total Canary verdicts: the cell became eligible, or was excluded.",
+        out += ["# HELP gateway_canary_rides_total Canary verdicts: the cell became eligible, or was excluded.",
                 "# TYPE gateway_canary_rides_total counter"]
         out += [f'gateway_canary_rides_total{{outcome="{o}"}} {self.canary_rides[o]}' for o in CANARY_OUTCOMES]
         out += ["# HELP gateway_canary_admissions_total Canary admissions by answer.",

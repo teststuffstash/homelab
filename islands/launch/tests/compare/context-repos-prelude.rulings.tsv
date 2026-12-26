@@ -1,0 +1,6 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+# The old launcher writes the address, the path and the warning bare (the first with no quotes, the warning in double quotes); the island writes each as one single-quoted shell word, as every value from outside is (LAUNCH-POD-HARNESS-CMD). The commands, their order, the target under /work/context-repos and the warn-don't-die tail are the same.
+context-repos-prelude	spec	LAUNCH-SETUP-DISK "Context repos" ⚖ the address, the path and the warning are each one single-quoted shell word; not taken: the old launcher's bare address — the old line	^-OUT CTX_PRELUDE: mkdir -p /work/context-repos; git clone --depth 1 --quiet https://.* \|\| echo "WARN: context clone failed: https://
+context-repos-prelude	spec	the same ⚖ as the island's component prints it: each word single-quoted, the tail `|| echo '<warning>';`	^\+OUT CTX_PRELUDE: mkdir -p /work/context-repos; git clone --depth 1 --quiet 'https://.*' '/work/context-repos/[a-z-]+' \|\| echo 'WARN: context clone failed: https://

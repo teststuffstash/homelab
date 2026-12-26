@@ -97,12 +97,16 @@ exactly one place. After **any** edit to the YAML, regenerate the doc tables:
 ## Known-good examples (entries in `machines/machines.yaml`)
 
 - `wk-metal-01` — ThinkPad X240, .182, `/dev/sda` (500GB MX500), ephemeral tier, BIOS/legacy PXE.
-  ⚠ kata node AND a **Longhorn BULK zone** (ADR-089) — a wipe destroys bulk replicas; drain first.
-- `wk-metal-02` — ThinkPad X250, .183, `/dev/sda` (128GB SanDisk), legacy PXE; kata node.
-  **CONTROL PLANE since 2026-09-20** (ADR-133; left the ride pool in #1814, merged 9b978367 —
-  the prerequisite §CP5 step 1 names): reinstalled rather than
-  flipped, because `machine_type` is baked at install — recipe in
-  [`controlplane-ha.md`](controlplane-ha.md) §CP5. etcd sync-write ~1.6 ms (etcd's dd probe).
+  ⚠ a **Longhorn BULK zone** (ADR-089) — a wipe destroys bulk replicas; drain first. A kata node
+  again since 2026-12-09 (it was not while it carried the garage-2 zone, 2026-09-16 → 12-09).
+- `wk-metal-02` — ThinkPad X250, .183, `/dev/sda` (128GB SanDisk), legacy PXE; ephemeral tier,
+  kata node. Was a CONTROL PLANE 2026-09-20 → 2026-12-09 (ADR-133); back to a worker when `cp-03`
+  took the seat (FU-315) — the demotion recipe is [`controlplane-ha.md`](controlplane-ha.md) §CP10.
+- `cp-03` — HP EliteBook 830 G6 (i5-8265U, 8+4 GB), .57, `/dev/sda` (Samsung MZNLN256 SATA M.2),
+  UEFI PXE (BIOS: Secure Boot off, network boot on — F10 setup, Esc → F9/F12 menus; from Windows
+  OOBE `shutdown /r /fw /t 0` lands in setup). **Control plane** since 2026-12-09 (ADR-133,
+  FU-315), joined as a fresh install (no worker life first). etcd sync-write ~6.4 ms (etcd's dd
+  probe, under etcd load) — 4× the X250, under the 10 ms line.
 - `wk-metal-03` — laptop i5-6200U, .184, `/dev/sda`, ephemeral tier, **kata node** (`kata: true`
   → the `metal_kata` install image + `homelab.io/kata` label).
 - `wk-metal-04` — **HP "Big Data" (the retired router) since 2026-10-20**, i5-2500/24GB, .186,
@@ -111,7 +115,8 @@ exactly one place. After **any** edit to the YAML, regenerate the doc tables:
   one; deliberately left without `avx2: true`, so it is out of `local.avx2_nodes` (Ivy Bridge has no
   AVX2 — Sandy Bridge neither — so goose rides schedule here but opencode SIGILLs) — see the comment on its
   `machines/machines.yaml` entry, and `local.avx2_nodes` in `tofu/locals.tf`.
-- `hp-01` — .54, `/dev/sda`, Longhorn, WoL-capable.
+- `hp-01` — .54, `/dev/disk/by-id/wwn-0x5001b44e2face231` (by wwn since 2026-09-24 — two identical
+  128GB SATA SSDs make `/dev/sda` unsafe, #1965), Longhorn, WoL-capable.
 - `m70s` — Lenovo ThinkCentre M70s SFF, .56, **`/dev/disk/by-id/nvme-Micron_MTFDHBA512TDV_21052D0C4364`**
   — ⚠ by-id since 2026-09-12: the OEM Micron enumerates as `nvme1n1` now that the Garage data disk
   (Samsung PM961, x16 LP) took `nvme0n1`. (The first NVMe install disk in the

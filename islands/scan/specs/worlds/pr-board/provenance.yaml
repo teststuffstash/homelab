@@ -1,0 +1,241 @@
+# Written by scripts/record_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).
+world: "pr-board"
+repo: "teststuffstash/homelab"
+visibility: "public"
+items: [3557, 3147]
+recorded_at: "2026-11-19T22:27:55Z"
+recorder: "islands/scan/scripts/record_world.py"
+recorder_commit: "eb4d43486bdebe094622afbfbe9a472556ab4bfe"
+rest_description: {"repo": "github/rest-api-description", "commit": "c9c95fe34ced05fe076001f5c55704742bc8e7f8", "file": "descriptions-next/api.github.com/api.github.com.2022-11-28.json"}
+reads:
+  - argv: ["pr", "list", "--repo", "teststuffstash/homelab", "--state", "open", "--limit", "100", "--json", "number,createdAt,mergeStateStatus,autoMergeRequest,reviewDecision,labels,headRefOid,latestReviews,baseRefName,reviews,author,headRefName"]
+    file: "pr-list.json"
+    auth: "token"
+  - argv: ["pr", "view", "3557", "--repo", "teststuffstash/homelab", "--json", "commits"]
+    file: "pr-view-3557.commits.json"
+    auth: "token"
+  - argv: ["pr", "view", "3557", "--repo", "teststuffstash/homelab", "--json", "commits,reviews"]
+    file: "pr-view-3557.commits,reviews.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/homelab/commits/3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4/check-runs?per_page=100"]
+    file: "api.commits.3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4.check-runs@per_page=100.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/homelab/commits/3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4/status"]
+    file: "api.commits.3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4.status.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3557"]
+    file: "api.pulls.3557.json"
+    auth: "token"
+  - argv: ["pr", "view", "3147", "--repo", "teststuffstash/homelab", "--json", "commits"]
+    file: "pr-view-3147.commits.json"
+    auth: "token"
+  - argv: ["pr", "view", "3147", "--repo", "teststuffstash/homelab", "--json", "commits,reviews"]
+    file: "pr-view-3147.commits,reviews.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/homelab/commits/dd452d85dc02f12d0fbfd5c794eeec51bbe96770/check-runs?per_page=100"]
+    file: "api.commits.dd452d85dc02f12d0fbfd5c794eeec51bbe96770.check-runs@per_page=100.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/homelab/commits/dd452d85dc02f12d0fbfd5c794eeec51bbe96770/status"]
+    file: "api.commits.dd452d85dc02f12d0fbfd5c794eeec51bbe96770.status.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3147"]
+    file: "api.pulls.3147.json"
+    auth: "token"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3557/commits?per_page=100"]
+    file: "api.pulls.3557.commits@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-11-23T06:17:40Z"
+    recorder_commit: "6ee13da3bf20d09baf41cf10ca214292b3186e7f"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3147/commits?per_page=100"]
+    file: "api.pulls.3147.commits@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-11-23T06:17:41Z"
+    recorder_commit: "6ee13da3bf20d09baf41cf10ca214292b3186e7f"
+  - argv: ["api", "repos/teststuffstash/homelab/commits/heads/master/check-runs?per_page=100"]
+    file: "api.commits.heads.master.check-runs@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-11-26T06:20:36Z"
+    recorder_commit: "3b129f3b7b4a60dfdfab5144cd0638b722b0d817"
+  - argv: ["api", "repos/teststuffstash/homelab/rules/branches/master"]
+    file: "api.rules.branches.master.json"
+    auth: "token"
+    recorded_at: "2026-11-29T22:58:29Z"
+    recorder_commit: "a6de51f1459fd8d8b6849b10e227069e134a0a85"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3557/comments?per_page=100"]
+    file: "api.issues.3557.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-11-29T22:58:30Z"
+    recorder_commit: "a6de51f1459fd8d8b6849b10e227069e134a0a85"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3147/comments?per_page=100"]
+    file: "api.issues.3147.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-11-29T22:58:30Z"
+    recorder_commit: "a6de51f1459fd8d8b6849b10e227069e134a0a85"
+  - argv: ["api", "graphql", "-f", "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number lastEditedAt}}}", "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=3557"]
+    file: "api.graphql.a904c9bffcad.json"
+    auth: "token"
+    recorded_at: "2026-11-30T04:09:51Z"
+    recorder_commit: "a26db5573487115f3c31f1fd45fdaa18714ff791"
+  - argv: ["api", "graphql", "-f", "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number lastEditedAt}}}", "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=3147"]
+    file: "api.graphql.9c9c903a5bbd.json"
+    auth: "token"
+    recorded_at: "2026-11-30T04:09:51Z"
+    recorder_commit: "a26db5573487115f3c31f1fd45fdaa18714ff791"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3491"]
+    file: "api.issues.3491.json"
+    auth: "token"
+    recorded_at: "2026-12-14T02:49:29Z"
+    recorder_commit: "11bc8d69358d5a345cb78f5c00af86048b44b684"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3491/comments?per_page=100"]
+    file: "api.issues.3491.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-16T04:46:12Z"
+    recorder_commit: "5da9569f8427b9c43ddeab02642d15597aa3062a"
+  - argv: ["api", "graphql", "-f", "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number userContentEdits(first:100){nodes{editedAt}}}}}", "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=3557"]
+    file: "api.graphql.d449f2071c4f.json"
+    auth: "token"
+    recorded_at: "2026-12-20T21:54:56Z"
+    recorder_commit: "4ea4cbbbacb9009639904ffb51c8211485875468"
+  - argv: ["api", "graphql", "-f", "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number userContentEdits(first:100){nodes{editedAt}}}}}", "-f", "owner=teststuffstash", "-f", "name=homelab", "-F", "number=3147"]
+    file: "api.graphql.eda0d59de14e.json"
+    auth: "token"
+    recorded_at: "2026-12-20T21:54:57Z"
+    recorder_commit: "4ea4cbbbacb9009639904ffb51c8211485875468"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3147/files?per_page=100&page=1"]
+    file: "api.pulls.3147.files@per_page=100&page=1.json"
+    auth: "token"
+    recorded_at: "2026-12-21T13:21:56Z"
+    recorder_commit: "5e11d592e5489ac5dc8f97155c6dd6b94eca588f"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3147/files?per_page=100&page=2"]
+    file: "api.pulls.3147.files@per_page=100&page=2.json"
+    auth: "token"
+    recorded_at: "2026-12-21T13:21:57Z"
+    recorder_commit: "5e11d592e5489ac5dc8f97155c6dd6b94eca588f"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3147/files?per_page=100&page=3"]
+    file: "api.pulls.3147.files@per_page=100&page=3.json"
+    auth: "token"
+    recorded_at: "2026-12-21T13:21:58Z"
+    recorder_commit: "5e11d592e5489ac5dc8f97155c6dd6b94eca588f"
+  - argv: ["pr", "list", "--repo", "teststuffstash/homelab", "--state", "all", "--limit", "100", "--json", "number,headRefName,body,comments"]
+    file: "pr-list-all.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:53Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["run", "list", "--repo", "teststuffstash/homelab", "--commit", "3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4", "--workflow", "ci", "--status", "failure", "--json", "databaseId,conclusion,createdAt,headSha,status"]
+    file: "run-list.commit.3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4.status-failure.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:55Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["run", "list", "--repo", "teststuffstash/homelab", "--commit", "3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4", "--workflow", "ci", "--json", "databaseId,conclusion,createdAt,headSha,status"]
+    file: "run-list.commit.3ea0cd4ca2aa08d666f3af3d230b5ec423497cc4.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:56Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["run", "list", "--repo", "teststuffstash/homelab", "--branch", "master", "--workflow", "ci", "--status", "completed", "--limit", "1", "--json", "databaseId,conclusion,createdAt,headSha,status"]
+    file: "run-list.branch.master.status-completed.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:57Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["run", "view", "44627741717", "--repo", "teststuffstash/homelab", "--json", "jobs"]
+    file: "run-view-44627741717.jobs.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:58Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["run", "view", "51129404310", "--repo", "teststuffstash/homelab", "--json", "jobs"]
+    file: "run-view-51129404310.jobs.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:38:59Z"
+    recorder_commit: "3048f5ca7ebc3893489273677b325441d7b41c35"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3056/comments?per_page=100"]
+    file: "api.issues.3056.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:44:44Z"
+    recorder_commit: "d77810e1baf5a5fcf5a6ff40b0dabd8734ebc658"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/2798/comments?per_page=100"]
+    file: "api.issues.2798.comments@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-22T18:44:44Z"
+    recorder_commit: "d77810e1baf5a5fcf5a6ff40b0dabd8734ebc658"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3147/events?per_page=100"]
+    file: "api.issues.3147.events@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-22T20:23:52Z"
+    recorder_commit: "ce511f09620b51d8885bf7b356a1eb752c113b31"
+  - argv: ["api", "repos/teststuffstash/homelab/issues/3557/events?per_page=100"]
+    file: "api.issues.3557.events@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-22T20:23:53Z"
+    recorder_commit: "ce511f09620b51d8885bf7b356a1eb752c113b31"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3557/reviews?per_page=100"]
+    file: "api.pulls.3557.reviews@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-23T23:34:08Z"
+    recorder_commit: "41f49c48fa5b86fa318bf5726000d4596680b1ed"
+  - argv: ["api", "repos/teststuffstash/homelab/pulls/3147/reviews?per_page=100"]
+    file: "api.pulls.3147.reviews@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-23T23:34:09Z"
+    recorder_commit: "41f49c48fa5b86fa318bf5726000d4596680b1ed"
+  - argv: ["api", "repos/teststuffstash/homelab/actions/runs?head_sha=c6908ec1324322ce356f607e5dc2fae9ddf95b0c&per_page=100"]
+    file: "api.actions.runs@head_sha=c6908ec1324322ce356f607e5dc2fae9ddf95b0c&per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-24T09:14:31Z"
+    recorder_commit: "787d398038a414de1738dbf7f562264f8a7b9c14"
+  - argv: ["api", "repos/teststuffstash/homelab/actions/runs/51516047172/jobs?per_page=100"]
+    file: "api.actions.runs.51516047172.jobs@per_page=100.json"
+    auth: "token"
+    recorded_at: "2026-12-24T09:14:31Z"
+    recorder_commit: "787d398038a414de1738dbf7f562264f8a7b9c14"
+writes:
+  - op: "update-branch"
+    method: "PUT"
+    path: "repos/teststuffstash/homelab/pulls/{pull_number}/update-branch"
+    operation_id: "pulls/update-branch"
+    statuses: ["202", "422"]
+  - op: "create-label"
+    method: "POST"
+    path: "repos/teststuffstash/homelab/labels"
+    operation_id: "issues/create-label"
+    statuses: ["201", "422"]
+  - op: "add-labels"
+    method: "POST"
+    path: "repos/teststuffstash/homelab/issues/{issue_number}/labels"
+    operation_id: "issues/add-labels"
+    statuses: ["200"]
+  - op: "remove-label"
+    method: "DELETE"
+    path: "repos/teststuffstash/homelab/issues/{issue_number}/labels/{name}"
+    operation_id: "issues/remove-label"
+    statuses: ["200", "404"]
+  - op: "update-pull"
+    method: "PATCH"
+    path: "repos/teststuffstash/homelab/pulls/{pull_number}"
+    operation_id: "pulls/update"
+    statuses: ["200"]
+  - op: "create-comment"
+    method: "POST"
+    path: "repos/teststuffstash/homelab/issues/{issue_number}/comments"
+    operation_id: "issues/create-comment"
+    statuses: ["201", "403"]
+  - op: "pr-merge-auto"
+    method: "gh"
+    path: "pr merge {pull_number} --repo teststuffstash/homelab --auto --squash"
+    exit: 0
+  - op: "update-comment"
+    method: "PATCH"
+    path: "repos/teststuffstash/homelab/issues/comments/{comment_id}"
+    operation_id: "issues/update-comment"
+    statuses: ["200"]
+  - op: "dismiss-review"
+    method: "PUT"
+    path: "repos/teststuffstash/homelab/pulls/{pull_number}/reviews/{review_id}/dismissals"
+    operation_id: "pulls/dismiss-review"
+    statuses: ["200", "422"]
+  - op: "run-rerun"
+    method: "gh"
+    path: "run rerun {run_id} --repo teststuffstash/homelab"
+    exit: 0
+  - op: "run-rerun-failed"
+    method: "gh"
+    path: "run rerun {run_id} --repo teststuffstash/homelab --failed"
+    exit: 0

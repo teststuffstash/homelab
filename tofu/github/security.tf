@@ -37,8 +37,8 @@ resource "github_repository" "dot_github" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {

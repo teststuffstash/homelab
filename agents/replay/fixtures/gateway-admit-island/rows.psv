@@ -1,0 +1,9 @@
+# gateway-admit-island — the decision table (family contract in fixture.yaml). Row state lives in rows/<id>/vars.sh.
+# id | world | patch | env | expect | params
+worker-dispatch | | | | worker-dispatch |
+reviewer-defer | | | | reviewer-defer |
+worker-http-503 | | | | worker-http-503 |
+refused-no-request | | | | refused-no-request |
+unbound-not-shadowed | | | | unbound-not-shadowed |
+no-member | | | | no-member |
+island-answers | | | | island-answers |

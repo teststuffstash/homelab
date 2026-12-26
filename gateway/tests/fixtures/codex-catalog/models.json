@@ -1,0 +1,2413 @@
+[
+  {
+    "slug": "gpt-reserve",
+    "prefer_websockets": true,
+    "support_verbosity": true,
+    "default_verbosity": {
+      "len": 3
+    },
+    "apply_patch_tool_type": {
+      "len": 8
+    },
+    "web_search_tool_type": {
+      "len": 14
+    },
+    "input_modalities": [
+      {
+        "len": 4
+      },
+      {
+        "len": 5
+      }
+    ],
+    "supports_image_detail_original": true,
+    "truncation_policy": {
+      "mode": {
+        "len": 6
+      },
+      "limit": 10000
+    },
+    "supports_parallel_tool_calls": true,
+    "tool_mode": {
+      "len": 14
+    },
+    "multi_agent_version": {
+      "len": 2
+    },
+    "multi_agent_reasoning_effort": null,
+    "multi_agent_tools_in_code_mode": null,
+    "use_responses_lite": true,
+    "supports_reasoning_effort_updates": false,
+    "include_skills_usage_instructions": false,
+    "include_apps_usage_instructions": true,
+    "include_plugin_usage_instructions": true,
+    "guardian": null,
+    "node_repl_auto_review_required": false,
+    "node_repl_disabled": false,
+    "requires_sandboxed_review": false,
+    "allow_only_codex_cloud_agent_orchestrator": false,
+    "allow_only_chatgpt_workspace_executor": false,
+    "auto_review_model_override": null,
+    "model_specialty": null,
+    "context_window": 272000,
+    "max_context_window": 872000,
+    "auto_compact_token_limit": null,
+    "comp_hash": {
+      "len": 4
+    },
+    "default_reasoning_summary": {
+      "len": 4
+    },
+    "display_name": {
+      "len": 11
+    },
+    "description": {
+      "len": 41
+    },
+    "default_reasoning_level": {
+      "len": 6
+    },
+    "supported_reasoning_levels": [
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 37
+        }
+      },
+      {
+        "effort": {
+          "len": 6
+        },
+        "description": {
+          "len": 53
+        }
+      },
+      {
+        "effort": {
+          "len": 4
+        },
+        "description": {
+          "len": 44
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 47
+        }
+      },
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 48
+        }
+      }
+    ],
+    "shell_type": {
+      "len": 13
+    },
+    "visibility": "hide",
+    "minimal_client_version": "0.144.0",
+    "supported_in_api": true,
+    "availability_nux": null,
+    "upgrade": null,
+    "priority": 1,
+    "model_messages": {
+      "instructions_template": {
+        "len": 17730
+      },
+      "instructions_variables": null,
+      "persistent_instructions": null,
+      "apps": null,
+      "tools": null,
+      "approvals": null,
+      "collaboration_modes": null,
+      "auto_review": null,
+      "multi_agent": null,
+      "permissions": null,
+      "token_budget": {
+        "enabled": false,
+        "use_history_notes_extension": false,
+        "reminder_threshold_tokens": 6144,
+        "reminder_message_template": {
+          "len": 926
+        },
+        "guidance_message": {
+          "len": 1597
+        },
+        "auto_compact_fallback_prompt": {
+          "len": 785
+        },
+        "auto_compact_fallback_buffer_tokens": 16384
+      },
+      "guardian_v2": null,
+      "confirmation_policies": null
+    },
+    "experimental_supported_tools": [],
+    "available_in_plans": [
+      {
+        "len": 8
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 8
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 9
+      },
+      {
+        "len": 5
+      },
+      {
+        "len": 10
+      },
+      {
+        "len": 25
+      },
+      {
+        "len": 20
+      },
+      {
+        "len": 26
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 17
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 27
+      },
+      {
+        "len": 31
+      },
+      {
+        "len": 4
+      }
+    ],
+    "supports_search_tool": true,
+    "supports_experimental_context": false,
+    "default_service_tier": null,
+    "service_tiers": [
+      {
+        "id": {
+          "len": 8
+        },
+        "name": {
+          "len": 4
+        },
+        "description": {
+          "len": 27
+        }
+      }
+    ],
+    "additional_speed_tiers": [
+      {
+        "len": 4
+      }
+    ],
+    "supports_reasoning_summary_parameter": true,
+    "supports_reasoning_summaries": true,
+    "base_instructions": {
+      "len": 17730
+    },
+    "available_access_programs": {
+      "cyber": [
+        {
+          "len": 8
+        }
+      ],
+      "daybreak_availability": {
+        "len": 19
+      }
+    }
+  },
+  {
+    "slug": "gpt-6-astra",
+    "prefer_websockets": true,
+    "support_verbosity": true,
+    "default_verbosity": {
+      "len": 3
+    },
+    "apply_patch_tool_type": {
+      "len": 8
+    },
+    "web_search_tool_type": {
+      "len": 14
+    },
+    "input_modalities": [
+      {
+        "len": 4
+      },
+      {
+        "len": 5
+      }
+    ],
+    "supports_image_detail_original": true,
+    "truncation_policy": {
+      "mode": {
+        "len": 6
+      },
+      "limit": 10000
+    },
+    "supports_parallel_tool_calls": true,
+    "tool_mode": {
+      "len": 14
+    },
+    "multi_agent_version": {
+      "len": 2
+    },
+    "multi_agent_reasoning_effort": {
+      "len": 5
+    },
+    "multi_agent_tools_in_code_mode": null,
+    "use_responses_lite": true,
+    "supports_reasoning_effort_updates": true,
+    "include_skills_usage_instructions": false,
+    "include_apps_usage_instructions": false,
+    "include_plugin_usage_instructions": false,
+    "guardian": null,
+    "node_repl_auto_review_required": true,
+    "node_repl_disabled": false,
+    "requires_sandboxed_review": false,
+    "allow_only_codex_cloud_agent_orchestrator": false,
+    "allow_only_chatgpt_workspace_executor": false,
+    "auto_review_model_override": null,
+    "model_specialty": null,
+    "context_window": 272000,
+    "max_context_window": 872000,
+    "auto_compact_token_limit": null,
+    "comp_hash": {
+      "len": 4
+    },
+    "default_reasoning_summary": {
+      "len": 4
+    },
+    "display_name": {
+      "len": 11
+    },
+    "description": {
+      "len": 67
+    },
+    "default_reasoning_level": {
+      "len": 3
+    },
+    "supported_reasoning_levels": [
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 37
+        }
+      },
+      {
+        "effort": {
+          "len": 6
+        },
+        "description": {
+          "len": 53
+        }
+      },
+      {
+        "effort": {
+          "len": 4
+        },
+        "description": {
+          "len": 44
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 47
+        }
+      },
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 48
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 48
+        }
+      }
+    ],
+    "shell_type": {
+      "len": 13
+    },
+    "visibility": "list",
+    "minimal_client_version": "0.153.0",
+    "supported_in_api": true,
+    "availability_nux": null,
+    "upgrade": null,
+    "priority": 2,
+    "model_messages": {
+      "instructions_template": {
+        "len": 21175
+      },
+      "instructions_variables": null,
+      "persistent_instructions": {
+        "len": 5737
+      },
+      "apps": null,
+      "tools": null,
+      "approvals": {
+        "on_request": null,
+        "on_request_auto_review": {
+          "len": 479
+        },
+        "never": null,
+        "unless_trusted": null
+      },
+      "collaboration_modes": {
+        "default": {
+          "len": 1015
+        },
+        "plan": null
+      },
+      "auto_review": {
+        "policy_template": null,
+        "policy": null,
+        "node_repl_policy": null,
+        "rejection_instructions": {
+          "len": 388
+        },
+        "timeout_instructions": null
+      },
+      "multi_agent": {
+        "role": {
+          "root": {
+            "len": 1101
+          },
+          "subagent": {
+            "len": 1154
+          }
+        },
+        "mode": null
+      },
+      "permissions": null,
+      "token_budget": {
+        "enabled": false,
+        "use_history_notes_extension": false,
+        "reminder_threshold_tokens": 6144,
+        "reminder_message_template": {
+          "len": 926
+        },
+        "guidance_message": {
+          "len": 1597
+        },
+        "auto_compact_fallback_prompt": {
+          "len": 785
+        },
+        "auto_compact_fallback_buffer_tokens": 16384
+      },
+      "guardian_v2": {
+        "classifier_instructions": {
+          "len": 3655
+        },
+        "review_threshold_basis_points": null,
+        "max_tool_call_lag": null,
+        "reasoning_effort": null,
+        "transcript": null,
+        "max_action_tokens": null,
+        "max_classifier_instruction_tokens": null,
+        "reuse_parent_compaction": null,
+        "max_parent_compaction_tokens": null
+      },
+      "confirmation_policies": {
+        "browser_use": {
+          "len": 11777
+        },
+        "computer_use": {
+          "len": 11777
+        }
+      }
+    },
+    "experimental_supported_tools": [
+      {
+        "len": 23
+      },
+      {
+        "len": 5
+      }
+    ],
+    "available_in_plans": [
+      {
+        "len": 8
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 8
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 9
+      },
+      {
+        "len": 5
+      },
+      {
+        "len": 10
+      },
+      {
+        "len": 25
+      },
+      {
+        "len": 20
+      },
+      {
+        "len": 26
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 17
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 27
+      },
+      {
+        "len": 31
+      },
+      {
+        "len": 4
+      }
+    ],
+    "supports_search_tool": true,
+    "supports_experimental_context": false,
+    "default_service_tier": null,
+    "service_tiers": [
+      {
+        "id": {
+          "len": 8
+        },
+        "name": {
+          "len": 4
+        },
+        "description": {
+          "len": 25
+        }
+      }
+    ],
+    "additional_speed_tiers": [
+      {
+        "len": 4
+      }
+    ],
+    "supports_reasoning_summary_parameter": true,
+    "supports_reasoning_summaries": true,
+    "base_instructions": {
+      "len": 21175
+    },
+    "available_access_programs": {
+      "cyber": [
+        {
+          "len": 8
+        }
+      ],
+      "daybreak_availability": {
+        "len": 21
+      }
+    }
+  },
+  {
+    "slug": "gpt-6-sol",
+    "prefer_websockets": true,
+    "support_verbosity": true,
+    "default_verbosity": {
+      "len": 3
+    },
+    "apply_patch_tool_type": {
+      "len": 8
+    },
+    "web_search_tool_type": {
+      "len": 14
+    },
+    "input_modalities": [
+      {
+        "len": 4
+      },
+      {
+        "len": 5
+      }
+    ],
+    "supports_image_detail_original": true,
+    "truncation_policy": {
+      "mode": {
+        "len": 6
+      },
+      "limit": 10000
+    },
+    "supports_parallel_tool_calls": true,
+    "tool_mode": {
+      "len": 14
+    },
+    "multi_agent_version": {
+      "len": 2
+    },
+    "multi_agent_reasoning_effort": null,
+    "multi_agent_tools_in_code_mode": null,
+    "use_responses_lite": true,
+    "supports_reasoning_effort_updates": true,
+    "include_skills_usage_instructions": false,
+    "include_apps_usage_instructions": false,
+    "include_plugin_usage_instructions": false,
+    "guardian": null,
+    "node_repl_auto_review_required": true,
+    "node_repl_disabled": false,
+    "requires_sandboxed_review": false,
+    "allow_only_codex_cloud_agent_orchestrator": false,
+    "allow_only_chatgpt_workspace_executor": false,
+    "auto_review_model_override": null,
+    "model_specialty": null,
+    "context_window": 272000,
+    "max_context_window": 872000,
+    "auto_compact_token_limit": null,
+    "comp_hash": {
+      "len": 4
+    },
+    "default_reasoning_summary": {
+      "len": 4
+    },
+    "display_name": {
+      "len": 9
+    },
+    "description": {
+      "len": 42
+    },
+    "default_reasoning_level": {
+      "len": 6
+    },
+    "supported_reasoning_levels": [
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 37
+        }
+      },
+      {
+        "effort": {
+          "len": 6
+        },
+        "description": {
+          "len": 53
+        }
+      },
+      {
+        "effort": {
+          "len": 4
+        },
+        "description": {
+          "len": 44
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 47
+        }
+      },
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 48
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 48
+        }
+      }
+    ],
+    "shell_type": {
+      "len": 13
+    },
+    "visibility": "list",
+    "minimal_client_version": "0.155.0",
+    "supported_in_api": true,
+    "availability_nux": null,
+    "upgrade": null,
+    "priority": 3,
+    "model_messages": {
+      "instructions_template": {
+        "len": 18748
+      },
+      "instructions_variables": null,
+      "persistent_instructions": {
+        "len": 5737
+      },
+      "apps": null,
+      "tools": null,
+      "approvals": {
+        "on_request": null,
+        "on_request_auto_review": {
+          "len": 479
+        },
+        "never": null,
+        "unless_trusted": null
+      },
+      "collaboration_modes": {
+        "default": {
+          "len": 1015
+        },
+        "plan": null
+      },
+      "auto_review": {
+        "policy_template": null,
+        "policy": null,
+        "node_repl_policy": null,
+        "rejection_instructions": {
+          "len": 388
+        },
+        "timeout_instructions": null
+      },
+      "multi_agent": {
+        "role": {
+          "root": {
+            "len": 1101
+          },
+          "subagent": {
+            "len": 1154
+          }
+        },
+        "mode": null
+      },
+      "permissions": null,
+      "token_budget": {
+        "enabled": false,
+        "use_history_notes_extension": false,
+        "reminder_threshold_tokens": 6144,
+        "reminder_message_template": {
+          "len": 926
+        },
+        "guidance_message": {
+          "len": 1597
+        },
+        "auto_compact_fallback_prompt": {
+          "len": 785
+        },
+        "auto_compact_fallback_buffer_tokens": 16384
+      },
+      "guardian_v2": {
+        "classifier_instructions": {
+          "len": 3655
+        },
+        "review_threshold_basis_points": null,
+        "max_tool_call_lag": null,
+        "reasoning_effort": null,
+        "transcript": null,
+        "max_action_tokens": null,
+        "max_classifier_instruction_tokens": null,
+        "reuse_parent_compaction": null,
+        "max_parent_compaction_tokens": null
+      },
+      "confirmation_policies": {
+        "browser_use": {
+          "len": 11777
+        },
+        "computer_use": {
+          "len": 11777
+        }
+      }
+    },
+    "experimental_supported_tools": [
+      {
+        "len": 23
+      },
+      {
+        "len": 5
+      }
+    ],
+    "available_in_plans": [
+      {
+        "len": 8
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 8
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 9
+      },
+      {
+        "len": 5
+      },
+      {
+        "len": 10
+      },
+      {
+        "len": 25
+      },
+      {
+        "len": 20
+      },
+      {
+        "len": 26
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 17
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 27
+      },
+      {
+        "len": 31
+      },
+      {
+        "len": 4
+      }
+    ],
+    "supports_search_tool": true,
+    "supports_experimental_context": false,
+    "default_service_tier": null,
+    "service_tiers": [
+      {
+        "id": {
+          "len": 8
+        },
+        "name": {
+          "len": 4
+        },
+        "description": {
+          "len": 10
+        }
+      }
+    ],
+    "additional_speed_tiers": [
+      {
+        "len": 4
+      }
+    ],
+    "supports_reasoning_summary_parameter": true,
+    "supports_reasoning_summaries": true,
+    "base_instructions": {
+      "len": 18748
+    },
+    "available_access_programs": {
+      "cyber": [
+        {
+          "len": 8
+        }
+      ],
+      "daybreak_availability": {
+        "len": 19
+      }
+    }
+  },
+  {
+    "slug": "gpt-6-luna",
+    "prefer_websockets": true,
+    "support_verbosity": true,
+    "default_verbosity": {
+      "len": 3
+    },
+    "apply_patch_tool_type": {
+      "len": 8
+    },
+    "web_search_tool_type": {
+      "len": 14
+    },
+    "input_modalities": [
+      {
+        "len": 4
+      },
+      {
+        "len": 5
+      }
+    ],
+    "supports_image_detail_original": true,
+    "truncation_policy": {
+      "mode": {
+        "len": 6
+      },
+      "limit": 10000
+    },
+    "supports_parallel_tool_calls": true,
+    "tool_mode": {
+      "len": 14
+    },
+    "multi_agent_version": {
+      "len": 2
+    },
+    "multi_agent_reasoning_effort": null,
+    "multi_agent_tools_in_code_mode": null,
+    "use_responses_lite": true,
+    "supports_reasoning_effort_updates": true,
+    "include_skills_usage_instructions": false,
+    "include_apps_usage_instructions": false,
+    "include_plugin_usage_instructions": false,
+    "guardian": null,
+    "node_repl_auto_review_required": false,
+    "node_repl_disabled": false,
+    "requires_sandboxed_review": false,
+    "allow_only_codex_cloud_agent_orchestrator": false,
+    "allow_only_chatgpt_workspace_executor": false,
+    "auto_review_model_override": null,
+    "model_specialty": null,
+    "context_window": 272000,
+    "max_context_window": 872000,
+    "auto_compact_token_limit": null,
+    "comp_hash": {
+      "len": 4
+    },
+    "default_reasoning_summary": {
+      "len": 4
+    },
+    "display_name": {
+      "len": 10
+    },
+    "description": {
+      "len": 43
+    },
+    "default_reasoning_level": {
+      "len": 6
+    },
+    "supported_reasoning_levels": [
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 37
+        }
+      },
+      {
+        "effort": {
+          "len": 6
+        },
+        "description": {
+          "len": 53
+        }
+      },
+      {
+        "effort": {
+          "len": 4
+        },
+        "description": {
+          "len": 44
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 47
+        }
+      },
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 48
+        }
+      }
+    ],
+    "shell_type": {
+      "len": 13
+    },
+    "visibility": "list",
+    "minimal_client_version": "0.155.0",
+    "supported_in_api": true,
+    "availability_nux": null,
+    "upgrade": null,
+    "priority": 4,
+    "model_messages": {
+      "instructions_template": {
+        "len": 17793
+      },
+      "instructions_variables": null,
+      "persistent_instructions": {
+        "len": 5737
+      },
+      "apps": null,
+      "tools": null,
+      "approvals": {
+        "on_request": null,
+        "on_request_auto_review": {
+          "len": 479
+        },
+        "never": null,
+        "unless_trusted": null
+      },
+      "collaboration_modes": {
+        "default": {
+          "len": 1015
+        },
+        "plan": null
+      },
+      "auto_review": {
+        "policy_template": null,
+        "policy": null,
+        "node_repl_policy": null,
+        "rejection_instructions": {
+          "len": 388
+        },
+        "timeout_instructions": null
+      },
+      "multi_agent": {
+        "role": {
+          "root": {
+            "len": 1101
+          },
+          "subagent": {
+            "len": 1154
+          }
+        },
+        "mode": null
+      },
+      "permissions": null,
+      "token_budget": {
+        "enabled": false,
+        "use_history_notes_extension": false,
+        "reminder_threshold_tokens": 6144,
+        "reminder_message_template": {
+          "len": 926
+        },
+        "guidance_message": {
+          "len": 1597
+        },
+        "auto_compact_fallback_prompt": {
+          "len": 785
+        },
+        "auto_compact_fallback_buffer_tokens": 16384
+      },
+      "guardian_v2": {
+        "classifier_instructions": {
+          "len": 3655
+        },
+        "review_threshold_basis_points": null,
+        "max_tool_call_lag": null,
+        "reasoning_effort": null,
+        "transcript": null,
+        "max_action_tokens": null,
+        "max_classifier_instruction_tokens": null,
+        "reuse_parent_compaction": null,
+        "max_parent_compaction_tokens": null
+      },
+      "confirmation_policies": {
+        "browser_use": {
+          "len": 11777
+        },
+        "computer_use": {
+          "len": 11777
+        }
+      }
+    },
+    "experimental_supported_tools": [
+      {
+        "len": 23
+      },
+      {
+        "len": 5
+      }
+    ],
+    "available_in_plans": [
+      {
+        "len": 8
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 8
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 9
+      },
+      {
+        "len": 5
+      },
+      {
+        "len": 10
+      },
+      {
+        "len": 25
+      },
+      {
+        "len": 20
+      },
+      {
+        "len": 26
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 17
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 27
+      },
+      {
+        "len": 31
+      },
+      {
+        "len": 4
+      }
+    ],
+    "supports_search_tool": true,
+    "supports_experimental_context": false,
+    "default_service_tier": null,
+    "service_tiers": [
+      {
+        "id": {
+          "len": 8
+        },
+        "name": {
+          "len": 4
+        },
+        "description": {
+          "len": 10
+        }
+      }
+    ],
+    "additional_speed_tiers": [
+      {
+        "len": 4
+      }
+    ],
+    "supports_reasoning_summary_parameter": true,
+    "supports_reasoning_summaries": true,
+    "base_instructions": {
+      "len": 17793
+    },
+    "available_access_programs": {
+      "cyber": [
+        {
+          "len": 8
+        }
+      ],
+      "daybreak_availability": {
+        "len": 19
+      }
+    }
+  },
+  {
+    "slug": "gpt-5.6-sol",
+    "prefer_websockets": true,
+    "support_verbosity": true,
+    "default_verbosity": {
+      "len": 3
+    },
+    "apply_patch_tool_type": {
+      "len": 8
+    },
+    "web_search_tool_type": {
+      "len": 14
+    },
+    "input_modalities": [
+      {
+        "len": 4
+      },
+      {
+        "len": 5
+      }
+    ],
+    "supports_image_detail_original": true,
+    "truncation_policy": {
+      "mode": {
+        "len": 6
+      },
+      "limit": 10000
+    },
+    "supports_parallel_tool_calls": true,
+    "tool_mode": {
+      "len": 14
+    },
+    "multi_agent_version": {
+      "len": 2
+    },
+    "multi_agent_reasoning_effort": null,
+    "multi_agent_tools_in_code_mode": null,
+    "use_responses_lite": true,
+    "supports_reasoning_effort_updates": false,
+    "include_skills_usage_instructions": false,
+    "include_apps_usage_instructions": true,
+    "include_plugin_usage_instructions": true,
+    "guardian": null,
+    "node_repl_auto_review_required": false,
+    "node_repl_disabled": false,
+    "requires_sandboxed_review": false,
+    "allow_only_codex_cloud_agent_orchestrator": false,
+    "allow_only_chatgpt_workspace_executor": false,
+    "auto_review_model_override": null,
+    "model_specialty": null,
+    "context_window": 272000,
+    "max_context_window": 872000,
+    "auto_compact_token_limit": null,
+    "comp_hash": {
+      "len": 4
+    },
+    "default_reasoning_summary": {
+      "len": 4
+    },
+    "display_name": {
+      "len": 11
+    },
+    "description": {
+      "len": 42
+    },
+    "default_reasoning_level": {
+      "len": 3
+    },
+    "supported_reasoning_levels": [
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 37
+        }
+      },
+      {
+        "effort": {
+          "len": 6
+        },
+        "description": {
+          "len": 53
+        }
+      },
+      {
+        "effort": {
+          "len": 4
+        },
+        "description": {
+          "len": 44
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 47
+        }
+      },
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 48
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 48
+        }
+      }
+    ],
+    "shell_type": {
+      "len": 13
+    },
+    "visibility": "list",
+    "minimal_client_version": "0.144.0",
+    "supported_in_api": true,
+    "availability_nux": null,
+    "upgrade": null,
+    "priority": 5,
+    "model_messages": {
+      "instructions_template": {
+        "len": 17730
+      },
+      "instructions_variables": null,
+      "persistent_instructions": null,
+      "apps": null,
+      "tools": null,
+      "approvals": null,
+      "collaboration_modes": null,
+      "auto_review": null,
+      "multi_agent": null,
+      "permissions": null,
+      "token_budget": {
+        "enabled": false,
+        "use_history_notes_extension": false,
+        "reminder_threshold_tokens": 6144,
+        "reminder_message_template": {
+          "len": 926
+        },
+        "guidance_message": {
+          "len": 1597
+        },
+        "auto_compact_fallback_prompt": {
+          "len": 785
+        },
+        "auto_compact_fallback_buffer_tokens": 16384
+      },
+      "guardian_v2": null,
+      "confirmation_policies": null
+    },
+    "experimental_supported_tools": [],
+    "available_in_plans": [
+      {
+        "len": 8
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 8
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 9
+      },
+      {
+        "len": 5
+      },
+      {
+        "len": 10
+      },
+      {
+        "len": 25
+      },
+      {
+        "len": 20
+      },
+      {
+        "len": 26
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 17
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 27
+      },
+      {
+        "len": 31
+      },
+      {
+        "len": 4
+      }
+    ],
+    "supports_search_tool": true,
+    "supports_experimental_context": false,
+    "default_service_tier": null,
+    "service_tiers": [
+      {
+        "id": {
+          "len": 8
+        },
+        "name": {
+          "len": 4
+        },
+        "description": {
+          "len": 27
+        }
+      }
+    ],
+    "additional_speed_tiers": [
+      {
+        "len": 4
+      }
+    ],
+    "supports_reasoning_summary_parameter": true,
+    "supports_reasoning_summaries": true,
+    "base_instructions": {
+      "len": 17730
+    },
+    "available_access_programs": {
+      "cyber": [
+        {
+          "len": 8
+        }
+      ],
+      "daybreak_availability": {
+        "len": 19
+      }
+    }
+  },
+  {
+    "slug": "gpt-5.6-terra",
+    "prefer_websockets": true,
+    "support_verbosity": true,
+    "default_verbosity": {
+      "len": 3
+    },
+    "apply_patch_tool_type": {
+      "len": 8
+    },
+    "web_search_tool_type": {
+      "len": 14
+    },
+    "input_modalities": [
+      {
+        "len": 4
+      },
+      {
+        "len": 5
+      }
+    ],
+    "supports_image_detail_original": true,
+    "truncation_policy": {
+      "mode": {
+        "len": 6
+      },
+      "limit": 10000
+    },
+    "supports_parallel_tool_calls": true,
+    "tool_mode": {
+      "len": 14
+    },
+    "multi_agent_version": {
+      "len": 2
+    },
+    "multi_agent_reasoning_effort": null,
+    "multi_agent_tools_in_code_mode": null,
+    "use_responses_lite": true,
+    "supports_reasoning_effort_updates": false,
+    "include_skills_usage_instructions": false,
+    "include_apps_usage_instructions": true,
+    "include_plugin_usage_instructions": true,
+    "guardian": null,
+    "node_repl_auto_review_required": false,
+    "node_repl_disabled": false,
+    "requires_sandboxed_review": false,
+    "allow_only_codex_cloud_agent_orchestrator": false,
+    "allow_only_chatgpt_workspace_executor": false,
+    "auto_review_model_override": null,
+    "model_specialty": null,
+    "context_window": 272000,
+    "max_context_window": 872000,
+    "auto_compact_token_limit": null,
+    "comp_hash": {
+      "len": 4
+    },
+    "default_reasoning_summary": {
+      "len": 4
+    },
+    "display_name": {
+      "len": 13
+    },
+    "description": {
+      "len": 41
+    },
+    "default_reasoning_level": {
+      "len": 6
+    },
+    "supported_reasoning_levels": [
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 37
+        }
+      },
+      {
+        "effort": {
+          "len": 6
+        },
+        "description": {
+          "len": 53
+        }
+      },
+      {
+        "effort": {
+          "len": 4
+        },
+        "description": {
+          "len": 44
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 47
+        }
+      },
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 48
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 48
+        }
+      }
+    ],
+    "shell_type": {
+      "len": 13
+    },
+    "visibility": "list",
+    "minimal_client_version": "0.144.0",
+    "supported_in_api": true,
+    "availability_nux": null,
+    "upgrade": null,
+    "priority": 6,
+    "model_messages": {
+      "instructions_template": {
+        "len": 17730
+      },
+      "instructions_variables": null,
+      "persistent_instructions": null,
+      "apps": null,
+      "tools": null,
+      "approvals": null,
+      "collaboration_modes": null,
+      "auto_review": null,
+      "multi_agent": null,
+      "permissions": null,
+      "token_budget": {
+        "enabled": false,
+        "use_history_notes_extension": false,
+        "reminder_threshold_tokens": 6144,
+        "reminder_message_template": {
+          "len": 926
+        },
+        "guidance_message": {
+          "len": 1597
+        },
+        "auto_compact_fallback_prompt": {
+          "len": 785
+        },
+        "auto_compact_fallback_buffer_tokens": 16384
+      },
+      "guardian_v2": null,
+      "confirmation_policies": null
+    },
+    "experimental_supported_tools": [],
+    "available_in_plans": [
+      {
+        "len": 8
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 8
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 9
+      },
+      {
+        "len": 5
+      },
+      {
+        "len": 10
+      },
+      {
+        "len": 25
+      },
+      {
+        "len": 20
+      },
+      {
+        "len": 26
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 17
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 27
+      },
+      {
+        "len": 31
+      },
+      {
+        "len": 4
+      }
+    ],
+    "supports_search_tool": true,
+    "supports_experimental_context": false,
+    "default_service_tier": null,
+    "service_tiers": [
+      {
+        "id": {
+          "len": 8
+        },
+        "name": {
+          "len": 4
+        },
+        "description": {
+          "len": 27
+        }
+      }
+    ],
+    "additional_speed_tiers": [
+      {
+        "len": 4
+      }
+    ],
+    "supports_reasoning_summary_parameter": true,
+    "supports_reasoning_summaries": true,
+    "base_instructions": {
+      "len": 17730
+    },
+    "available_access_programs": {
+      "cyber": [
+        {
+          "len": 8
+        }
+      ],
+      "daybreak_availability": {
+        "len": 19
+      }
+    }
+  },
+  {
+    "slug": "gpt-5.6-luna",
+    "prefer_websockets": true,
+    "support_verbosity": true,
+    "default_verbosity": {
+      "len": 3
+    },
+    "apply_patch_tool_type": {
+      "len": 8
+    },
+    "web_search_tool_type": {
+      "len": 14
+    },
+    "input_modalities": [
+      {
+        "len": 4
+      },
+      {
+        "len": 5
+      }
+    ],
+    "supports_image_detail_original": true,
+    "truncation_policy": {
+      "mode": {
+        "len": 6
+      },
+      "limit": 10000
+    },
+    "supports_parallel_tool_calls": true,
+    "tool_mode": {
+      "len": 14
+    },
+    "multi_agent_version": {
+      "len": 2
+    },
+    "multi_agent_reasoning_effort": null,
+    "multi_agent_tools_in_code_mode": null,
+    "use_responses_lite": true,
+    "supports_reasoning_effort_updates": false,
+    "include_skills_usage_instructions": false,
+    "include_apps_usage_instructions": true,
+    "include_plugin_usage_instructions": true,
+    "guardian": null,
+    "node_repl_auto_review_required": false,
+    "node_repl_disabled": false,
+    "requires_sandboxed_review": false,
+    "allow_only_codex_cloud_agent_orchestrator": false,
+    "allow_only_chatgpt_workspace_executor": false,
+    "auto_review_model_override": null,
+    "model_specialty": null,
+    "context_window": 272000,
+    "max_context_window": 872000,
+    "auto_compact_token_limit": null,
+    "comp_hash": {
+      "len": 4
+    },
+    "default_reasoning_summary": {
+      "len": 4
+    },
+    "display_name": {
+      "len": 12
+    },
+    "description": {
+      "len": 36
+    },
+    "default_reasoning_level": {
+      "len": 6
+    },
+    "supported_reasoning_levels": [
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 37
+        }
+      },
+      {
+        "effort": {
+          "len": 6
+        },
+        "description": {
+          "len": 53
+        }
+      },
+      {
+        "effort": {
+          "len": 4
+        },
+        "description": {
+          "len": 44
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 47
+        }
+      },
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 48
+        }
+      }
+    ],
+    "shell_type": {
+      "len": 13
+    },
+    "visibility": "list",
+    "minimal_client_version": "0.144.0",
+    "supported_in_api": true,
+    "availability_nux": null,
+    "upgrade": null,
+    "priority": 7,
+    "model_messages": {
+      "instructions_template": {
+        "len": 17730
+      },
+      "instructions_variables": null,
+      "persistent_instructions": null,
+      "apps": null,
+      "tools": null,
+      "approvals": null,
+      "collaboration_modes": null,
+      "auto_review": null,
+      "multi_agent": null,
+      "permissions": null,
+      "token_budget": {
+        "enabled": false,
+        "use_history_notes_extension": false,
+        "reminder_threshold_tokens": 6144,
+        "reminder_message_template": {
+          "len": 926
+        },
+        "guidance_message": {
+          "len": 1597
+        },
+        "auto_compact_fallback_prompt": {
+          "len": 785
+        },
+        "auto_compact_fallback_buffer_tokens": 16384
+      },
+      "guardian_v2": null,
+      "confirmation_policies": null
+    },
+    "experimental_supported_tools": [],
+    "available_in_plans": [
+      {
+        "len": 8
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 8
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 9
+      },
+      {
+        "len": 5
+      },
+      {
+        "len": 10
+      },
+      {
+        "len": 25
+      },
+      {
+        "len": 20
+      },
+      {
+        "len": 26
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 17
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 27
+      },
+      {
+        "len": 31
+      },
+      {
+        "len": 4
+      }
+    ],
+    "supports_search_tool": true,
+    "supports_experimental_context": false,
+    "default_service_tier": null,
+    "service_tiers": [
+      {
+        "id": {
+          "len": 8
+        },
+        "name": {
+          "len": 4
+        },
+        "description": {
+          "len": 27
+        }
+      }
+    ],
+    "additional_speed_tiers": [
+      {
+        "len": 4
+      }
+    ],
+    "supports_reasoning_summary_parameter": true,
+    "supports_reasoning_summaries": true,
+    "base_instructions": {
+      "len": 17730
+    },
+    "available_access_programs": {
+      "cyber": [
+        {
+          "len": 8
+        }
+      ],
+      "daybreak_availability": {
+        "len": 19
+      }
+    }
+  },
+  {
+    "slug": "codex-auto-review",
+    "prefer_websockets": true,
+    "support_verbosity": true,
+    "default_verbosity": {
+      "len": 3
+    },
+    "apply_patch_tool_type": {
+      "len": 8
+    },
+    "web_search_tool_type": {
+      "len": 14
+    },
+    "input_modalities": [
+      {
+        "len": 4
+      },
+      {
+        "len": 5
+      }
+    ],
+    "supports_image_detail_original": true,
+    "truncation_policy": {
+      "mode": {
+        "len": 6
+      },
+      "limit": 10000
+    },
+    "supports_parallel_tool_calls": true,
+    "tool_mode": {
+      "len": 14
+    },
+    "multi_agent_version": {
+      "len": 2
+    },
+    "multi_agent_reasoning_effort": null,
+    "multi_agent_tools_in_code_mode": null,
+    "use_responses_lite": true,
+    "supports_reasoning_effort_updates": false,
+    "include_skills_usage_instructions": false,
+    "include_apps_usage_instructions": false,
+    "include_plugin_usage_instructions": false,
+    "guardian": null,
+    "node_repl_auto_review_required": false,
+    "node_repl_disabled": false,
+    "requires_sandboxed_review": false,
+    "allow_only_codex_cloud_agent_orchestrator": false,
+    "allow_only_chatgpt_workspace_executor": false,
+    "auto_review_model_override": null,
+    "model_specialty": null,
+    "context_window": 272000,
+    "max_context_window": 872000,
+    "auto_compact_token_limit": null,
+    "comp_hash": {
+      "len": 4
+    },
+    "default_reasoning_summary": {
+      "len": 4
+    },
+    "display_name": {
+      "len": 17
+    },
+    "description": {
+      "len": 42
+    },
+    "default_reasoning_level": {
+      "len": 6
+    },
+    "supported_reasoning_levels": [
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 37
+        }
+      },
+      {
+        "effort": {
+          "len": 6
+        },
+        "description": {
+          "len": 53
+        }
+      },
+      {
+        "effort": {
+          "len": 4
+        },
+        "description": {
+          "len": 44
+        }
+      },
+      {
+        "effort": {
+          "len": 5
+        },
+        "description": {
+          "len": 47
+        }
+      },
+      {
+        "effort": {
+          "len": 3
+        },
+        "description": {
+          "len": 48
+        }
+      }
+    ],
+    "shell_type": {
+      "len": 13
+    },
+    "visibility": "hide",
+    "minimal_client_version": "0.98.0",
+    "supported_in_api": true,
+    "availability_nux": null,
+    "upgrade": null,
+    "priority": 8,
+    "model_messages": {
+      "instructions_template": {
+        "len": 17730
+      },
+      "instructions_variables": null,
+      "persistent_instructions": null,
+      "apps": null,
+      "tools": null,
+      "approvals": {
+        "on_request": null,
+        "on_request_auto_review": null,
+        "never": {
+          "len": 0
+        },
+        "unless_trusted": null
+      },
+      "collaboration_modes": null,
+      "auto_review": {
+        "policy_template": {
+          "len": 9734
+        },
+        "policy": {
+          "len": 8281
+        },
+        "node_repl_policy": {
+          "len": 3581
+        },
+        "rejection_instructions": null,
+        "timeout_instructions": null
+      },
+      "multi_agent": null,
+      "permissions": {
+        "danger_full_access": {
+          "len": 0
+        },
+        "workspace_write": {
+          "len": 0
+        },
+        "read_only": {
+          "len": 0
+        },
+        "writable_root": null,
+        "writable_roots": null,
+        "approved_prefixes": null,
+        "omitted_paths": null,
+        "denied_reads": null
+      },
+      "token_budget": null,
+      "guardian_v2": null,
+      "confirmation_policies": null
+    },
+    "experimental_supported_tools": [],
+    "available_in_plans": [
+      {
+        "len": 8
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 8
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 9
+      },
+      {
+        "len": 5
+      },
+      {
+        "len": 10
+      },
+      {
+        "len": 25
+      },
+      {
+        "len": 20
+      },
+      {
+        "len": 26
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 2
+      },
+      {
+        "len": 14
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 4
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 7
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 6
+      },
+      {
+        "len": 17
+      },
+      {
+        "len": 3
+      },
+      {
+        "len": 27
+      },
+      {
+        "len": 31
+      },
+      {
+        "len": 4
+      }
+    ],
+    "supports_search_tool": true,
+    "supports_experimental_context": false,
+    "default_service_tier": null,
+    "service_tiers": [
+      {
+        "id": {
+          "len": 8
+        },
+        "name": {
+          "len": 4
+        },
+        "description": {
+          "len": 27
+        }
+      }
+    ],
+    "additional_speed_tiers": [
+      {
+        "len": 4
+      }
+    ],
+    "supports_reasoning_summary_parameter": true,
+    "supports_reasoning_summaries": true,
+    "base_instructions": {
+      "len": 17730
+    },
+    "available_access_programs": {
+      "cyber": [
+        {
+          "len": 8
+        }
+      ],
+      "daybreak_availability": {
+        "len": 19
+      }
+    }
+  }
+]

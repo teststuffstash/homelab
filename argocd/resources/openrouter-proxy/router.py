@@ -1037,7 +1037,8 @@ def model_drift_rows(window_s: int = 7 * 86400) -> tuple[list, list]:
 
     Rail handling is deliberate: the OpenRouter rail's served side is the /generation harvest
     (generations.requested_model → served_model + provider — the M5 'served model' the ledger
-    wanted); the Go rail's served side is the self-metered go_usage rows (the proxy strips the
+    wanted); the Go rail's served side is the report's own served_model when it carries one (a
+    gateway-served ride, homelab#4319 — judged on that field alone), else the self-metered go_usage rows (the proxy strips the
     opencode-go/ prefix and sends the bare id, so a Go ride's requested and served ids are the
     SAME string — the verifiable signal is presence of a ledger row, not a family match); the
     subscription/claude rail's served side is OTLP claude_code_* which the router cannot see,
@@ -1063,7 +1064,19 @@ def model_drift_rows(window_s: int = 7 * 86400) -> tuple[list, list]:
     unver: list = []
     reports = _read(
         "SELECT model, rail, stack, role, COUNT(*) FROM run_reports "
-        "WHERE ts > ? AND rail != '' AND outcome != 'failed' GROUP BY model, rail, stack, role", (since,))
+        "WHERE ts > ? AND rail != '' AND outcome != 'failed' "
+        "AND NOT (rail = 'opencode-go' AND served_model != '') GROUP BY model, rail, stack, role", (since,))
+    # homelab#4319: a Go-rail row that carries its OWN served side (run_reports.served_model — a
+    # gateway-served ride: the launcher reads the session row's model once tokens_out >= 1) is
+    # judged on that field and never against go_usage, which a gateway-served ride never writes.
+    # Same family = verified (no row); a different family = drift. Left out of the query above, so
+    # such a row is never counted unverifiable.
+    for model, stack, role, rep_served, n in _read(
+            "SELECT model, stack, role, served_model, COUNT(*) FROM run_reports "
+            "WHERE ts > ? AND rail = 'opencode-go' AND served_model != '' AND outcome != 'failed' "
+            "GROUP BY model, stack, role, served_model", (since,)):
+        if model_family(rep_served) != model_family(model):
+            drift.append(("opencode-go", stack, role, model, model_family(rep_served), "", n))
     for model, rail, stack, role, n in reports:
         rf = model_family(model)
         if rail == "opencode-go":
@@ -2811,6 +2824,28 @@ def self_test() -> int:
     assert not any(r[0] == "opencode-go" and r[1] == "platform"
                    and r[3] == "opencode-go/deepseek-v4-flash" for r in unver), \
         f"a platform Go ride served under its repo ns must be VERIFIABLE, not unverifiable: {unver}"
+    # homelab#4319: a gateway-served Go ride carries its served side on the report itself
+    # (served_model = the session row's model, sent only when the session's tokens_out >= 1). No
+    # go_usage row exists for its stack: it must be VERIFIED by that field, not unverifiable; a
+    # served family that differs from the requested one is drift.
+    record_report({"session": "gw-served-1", "task": "retro-r15", "stack": "gwstack", "role": "worker",
+                   "model": "opencode-go/minimax-m4", "served_model": "opencode-go/minimax-m4",
+                   "rail": "opencode-go", "outcome": "pr"})
+    record_report({"session": "gw-served-2", "task": "retro-r16", "stack": "gwstack", "role": "worker",
+                   "model": "opencode-go/kimi-k3.1-pro", "served_model": "opencode-go/minimax-m4",
+                   "rail": "opencode-go", "outcome": "pr"})
+    record_report({"session": "gw-unserved-1", "task": "retro-r17", "stack": "gwstack", "role": "worker",
+                   "model": "opencode-go/glm-5", "rail": "opencode-go", "outcome": "pr"})
+    drift, unver = model_drift_rows()
+    assert not any(r[1] == "gwstack" and r[3] == "opencode-go/minimax-m4" for r in unver), \
+        f"a Go ride whose report carries served_model must be VERIFIED, not unverifiable: {unver}"
+    assert not any(r[1] == "gwstack" and r[3] == "opencode-go/minimax-m4" for r in drift), \
+        f"a Go ride served its requested family must not be drift: {drift}"
+    assert ("opencode-go", "gwstack", "worker", "opencode-go/kimi-k3.1-pro",
+            model_family("opencode-go/minimax-m4"), "", 1) in drift, \
+        f"a Go ride whose report names a different served family must be drift: {drift}"
+    assert ("opencode-go", "gwstack", "worker", "opencode-go/glm-5", 1) in unver, \
+        f"a Go ride with no served_model and no ledger rows stays unverifiable: {unver}"
     # homelab#577: the DEPLOYED-POD fallback, exercised directly. The #575 fixture above is
     # MASKED in CI — the committed agents/stacks.json already maps `homelab`→platform, so
     # _stack_repos() satisfies its map before the run_reports loop runs and a broken
@@ -4291,7 +4326,7 @@ def self_test() -> int:
     # Goal #1640 acceptance 5 MOVES them by the pair-cooldown fixtures: four strikes
     # (t-pc-issue-93/94/93b/95) and three clean rides (t-pc-clean-early, t-pc-clean,
     # t-pc-clean-ds) — seven run_reports, four strikes: 28→35 and 14→18.
-    assert summary["rows"]["run_reports"] == 37 and summary["rows"]["strikes"] == 20  # + t-pairscope + t-noprov (Goal #1640 acceptance 1 reader half) + + drift-1 + unver-1 + go-drift-1 + go-unver-1 + platform-575 + sleep-iac-577 + agent-runtime-577 + failed-unver-1 + null-rail-1 + t-provider-1 + t-turn-cap + t-tool-loop + t-strike-pair-1 + t-strike-pair-2 + t-strike-pair-3a + t-strike-pair-3b + t-strike-model-1 + t-strike-cool-1 + t-strike-floor-1 + t-strike-decor-1 + t-pc-clean-early + t-pc-issue-93 + t-pc-issue-94 + t-pc-issue-93b + t-pc-issue-95 + t-pc-clean + t-pc-clean-ds
+    assert summary["rows"]["run_reports"] == 40 and summary["rows"]["strikes"] == 20  # + gw-served-1 + gw-served-2 + gw-unserved-1 (homelab#4319) + t-pairscope + t-noprov (Goal #1640 acceptance 1 reader half) + + drift-1 + unver-1 + go-drift-1 + go-unver-1 + platform-575 + sleep-iac-577 + agent-runtime-577 + failed-unver-1 + null-rail-1 + t-provider-1 + t-turn-cap + t-tool-loop + t-strike-pair-1 + t-strike-pair-2 + t-strike-pair-3a + t-strike-pair-3b + t-strike-model-1 + t-strike-cool-1 + t-strike-floor-1 + t-strike-decor-1 + t-pc-clean-early + t-pc-issue-93 + t-pc-issue-94 + t-pc-issue-93b + t-pc-issue-95 + t-pc-clean + t-pc-clean-ds
     if _classes:
         # Goal #1769 acceptance 3: tier_thresholds is read PER RAIL now — the Anthropic-only
         # top-level table is retired into `rails.anthropic-subscription.tier_thresholds`.

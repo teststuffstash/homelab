@@ -1,0 +1,33 @@
+# HAND COPY of the etcd-disk group in prometheusrule.yaml (this dir) — the drift pin in
+# scripts/prometheus-rules-lint.sh asserts expr+for equality per alert name against the CR.
+# Re-render with:  devbox run -- yq '.spec.groups[] | select(.name == "etcd-disk")' prometheusrule.yaml
+# (annotations dropped). Loaded by etcd-disk.promtool-test.
+groups:
+  - name: etcd-disk
+    rules:
+      - alert: EtcdWalFsyncSlow
+        expr: |
+          (
+            1 - sum by (instance, node) (rate(etcd_disk_wal_fsync_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+              / sum by (instance, node) (rate(etcd_disk_wal_fsync_duration_seconds_count{job="kube-etcd"}[30m]))
+          ) > 0.01
+            and on (instance)
+          (
+            sum by (instance, node) (increase(etcd_disk_wal_fsync_duration_seconds_count{job="kube-etcd"}[30m]))
+              - sum by (instance, node) (increase(etcd_disk_wal_fsync_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+          ) > 100
+        for: 30m
+        labels: { severity: warning, triage: dig }
+      - alert: EtcdBackendCommitSlow
+        expr: |
+          (
+            1 - sum by (instance, node) (rate(etcd_disk_backend_commit_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+              / sum by (instance, node) (rate(etcd_disk_backend_commit_duration_seconds_count{job="kube-etcd"}[30m]))
+          ) > 0.01
+            and on (instance)
+          (
+            sum by (instance, node) (increase(etcd_disk_backend_commit_duration_seconds_count{job="kube-etcd"}[30m]))
+              - sum by (instance, node) (increase(etcd_disk_backend_commit_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+          ) > 100
+        for: 30m
+        labels: { severity: warning, triage: dig }

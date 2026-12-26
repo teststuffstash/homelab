@@ -1,0 +1,23 @@
+# Live pages (ADR-171, docs/live-pages.md): requirement pages whose numbers are rendered from
+# Prometheus every 60 s into a Garage bucket that agent pods sync into <checkout>/live/. The
+# renderer, its bucket and its staleness belt; the recording rules a page reads live with their
+# owners (the storage page's: argocd/resources/longhorn-alerts/storage-ledger.yaml).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: live-pages
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/teststuffstash/homelab.git
+    targetRevision: master
+    path: argocd/resources/live-pages
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=false]

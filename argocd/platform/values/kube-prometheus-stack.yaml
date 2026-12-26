@@ -29,7 +29,36 @@ defaultRules:
     # narrowed to Jobs no CronJob owns, where a persisting failure IS the open item. Same
     # disable-and-re-add shape as NodeSystemSaturation above (homelab#477).
     KubeJobFailed: true
+    # etcdDatabaseHighFragmentationRatio fires on in-use / allocated < 0.5 (over a 100 MiB floor),
+    # which is a healthy etcd's normal state here: a compact database regrows to twice its live data
+    # within about eight days, with live data flat (measured 2026-12-10 → 12-18), so a
+    # defragmentation does not hold, and the largest file was 14 % of the quota. Replaced by
+    # EtcdDatabaseFragmentedNearQuota (group etcd-db-size, argocd/resources/talos-substrate/),
+    # which also requires the file to be over half the quota.
+    etcdDatabaseHighFragmentationRatio: true
+    # TargetDown reads every scrape job, and the operator's laptop (job jail-host-node) is down by
+    # design whenever it sleeps or roams. Replaced, not routed to null: the deep dig also reads
+    # Alertmanager and Prometheus' ALERTS history, so only not firing keeps it away from the dig.
+    # Re-added below (group scrape-targets); the laptop has its own slow alert,
+    # JailHostNotScraped (argocd/resources/jail-host-metrics/).
+    TargetDown: true
 additionalPrometheusRulesMap:
+  scrape-targets:
+    groups:
+      - name: scrape-targets
+        rules:
+          # The stock TargetDown (disabled above) with the laptop's job excluded.
+          - alert: TargetDown
+            annotations:
+              description: '{{ printf "%.4g" $value }}% of the {{ $labels.job }}/{{ $labels.service }} targets in {{ $labels.namespace }} namespace are down.'
+              runbook_url: https://runbooks.prometheus-operator.dev/runbooks/general/targetdown
+              summary: One or more targets are unreachable.
+            expr: 100 * (count(up{job!="jail-host-node"} == 0) BY (cluster, job, namespace, service) / count(up{job!="jail-host-node"}) BY (cluster, job, namespace, service)) > 10
+            for: 10m
+            labels:
+              severity: warning
+              # triage: scrape breakage is diagnosable in-cluster
+              triage: dig
   cilium:
     groups:
       - name: cilium
@@ -86,7 +115,11 @@ additionalPrometheusRulesMap:
             annotations:
               description: 'Postgres instance {{ $labels.pod }} ({{ $labels.namespace }}) has been NotReady for 10m — the CNPG cluster is degraded (often a replica that can''t rejoin and loops on pg_rewind; the primary may be serving alone). Recovery: delete the replica''s PVC+pod so CNPG re-clones from the primary.'
               summary: CloudNativePG instance {{ $labels.pod }} not ready
-            expr: kube_pod_container_status_ready{namespace=~"forgejo|infisical|monitoring",container="postgres"} == 0
+            # Any namespace: the pod-owner join keeps CNPG instances only (owner kind Cluster), so a
+            # stack's cluster is covered with no list to extend; `and` keeps the left side's labels.
+            expr: |
+              kube_pod_container_status_ready{container="postgres"} == 0
+                and on (namespace, pod) kube_pod_owner{owner_kind="Cluster"}
             for: 10m
             labels:
               severity: warning
@@ -96,7 +129,9 @@ additionalPrometheusRulesMap:
             annotations:
               description: '{{ $labels.pod }} ({{ $labels.namespace }}) restarted >3 times in 15m — likely a replica stuck on pg_rewind (no common timeline ancestor). Re-clone it: delete the replica''s PVC + pod.'
               summary: CloudNativePG instance {{ $labels.pod }} crash-looping
-            expr: increase(kube_pod_container_status_restarts_total{namespace=~"forgejo|infisical|monitoring",container="postgres"}[15m]) > 3
+            expr: |
+              increase(kube_pod_container_status_restarts_total{container="postgres"}[15m]) > 3
+                and on (namespace, pod) kube_pod_owner{owner_kind="Cluster"}
             for: 0m
             labels:
               severity: warning
@@ -349,6 +384,14 @@ alertmanager:
         webhook_configs:
           - send_resolved: false
             url: http://chart-revert.agent-coordinator.svc.cluster.local:8080/alert
+      # oracle-iac#1192: KargoProdVerificationFailed (oracle-iac prometheusrule-kargo.yaml) STARTS the
+      # oracle stack's fixed WorkflowTemplate oracle-fleet/prod-diagnose — no argument, no session
+      # (agents/coordinator/kargo-prod-diagnose-argo.yaml). The responder triages the same alert and
+      # reads the finished record. send_resolved false: a resolve is not a second failure.
+      - name: kargo-prod-diagnose
+        webhook_configs:
+          - send_resolved: false
+            url: http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000/kargo-prod-failed
       - name: ha-webhook
         webhook_configs:
           - send_resolved: true
@@ -395,11 +438,23 @@ alertmanager:
         # other outcome is a counter + a log line (chart_revert_alerts_total{outcome}). group_wait
         # is short on purpose: the rule already waited 30 m + 5 m, and the receiver's own ledger
         # makes a re-delivery a no-op.
+        # 2026-10-31 (homelab#1988, base-image post-merge half): AgentLoopWorkflowsFailing joins —
+        # the receiver reverts the newest agent-coordinator deploy-pin merged within the window
+        # (pin-only across its files), from OUTSIDE that image's cone: its own tag is pinned apart
+        # from the deploy-pin (docs/designs/fu-1990-workflow-pin-revert.md Part 7).
         - continue: true
           group_wait: 10s
           matchers:
-            - alertname = "ArgoControllerSilent"
+            - alertname =~ "ArgoControllerSilent|AgentLoopWorkflowsFailing"
           receiver: chart-revert
+        # oracle-iac#1192: KargoProdVerificationFailed goes to BOTH kargo-prod-diagnose (starts the
+        # stack's fixed diagnosis workflow) AND the responder (triage: now, reads its record). The
+        # rule is transition-keyed and resolves after an hour, so the 3h repeat never re-delivers it.
+        - continue: true
+          matchers:
+            - alertname = "KargoProdVerificationFailed"
+            - stack = "oracle"
+          receiver: kargo-prod-diagnose
         # FU-133 leg (a) — the responder's correlation key is PINNED here, not inherited.
         # Grouping by alertname is what makes one root cause one DELIVERY: the group is the unit
         # Alertmanager POSTs, so a same-name storm arrives as a single webhook carrying N alerts
@@ -561,6 +616,12 @@ grafana:
   grafana.ini:
     server:
       root_url: https://grafana.teststuff.net
+    plugins:
+      # A pod start must not swap a plugin version under the pinned image (FU-173's no-unpinned-
+      # drift rule): the default `true` upgrades unpinned preinstalled plugins (bundled core
+      # datasources included) to grafana.com's latest at each start, and /api/ds/query 404s
+      # `plugin.notRegistered` mid-swap. The pinned list below still installs.
+      preinstall_auto_update: false
   persistence:
     enabled: false
   plugins:
@@ -618,6 +679,11 @@ kube-state-metrics:
     requests:
       cpu: 20m
       memory: 128Mi
+  # Pod label exported as kube_pod_labels{label_homelab_io_pin_lag} — the ImagePinDrift belt's
+  # declared-lag opt-out (argocd/resources/version-sets/prometheusrule.yaml). One label, one
+  # resource: the allowlist bounds the series KSM emits.
+  metricLabelsAllowlist:
+    - pods=[homelab.io/pin-lag]
   # AgentStack XR health as a metric (homelab#1620 closeout, 2026-09-14): a Composition branch
   # that has never executed carries no evidence its RBAC exists, and the failure mode is the
   # WHOLE claim parked at Synced=False ("failed waiting for Informer to sync") — found five times
@@ -634,7 +700,10 @@ kube-state-metrics:
         resources: [externalsecrets]
         verbs: [list, watch]
       - apiGroups: [longhorn.io]
-        resources: [engineimages, volumes]
+        resources: [engineimages, volumes, nodes]
+        verbs: [list, watch]
+      - apiGroups: [kargo.akuity.io]
+        resources: [stages]
         verbs: [list, watch]
   customResourceState:
     enabled: true
@@ -659,6 +728,36 @@ kube-state-metrics:
                       type: [type]
                       reason: [reason]
                     valueFrom: [status]
+          # Kargo Stage auto-promotion holds (oracle handoff 2026-11-30, oracle-fleet#1095): a
+          # Promotion of a Freight other than the candidate (a step-back) pauses the Stage's
+          # auto-promotion until the candidate is promoted again, and only the Kargo UI said so —
+          # Kargo's own metrics carry `project` alone. One series, value 1, per entry of the
+          # `.status.autoPromotionHolds` MAP (key = the held origin, "Warehouse/<name>"); the field
+          # is absent on a Stage with no hold, so no hold = no series. Info on a map: KSM v2.20
+          # registry_factory.go compiledInfo.Values emits one sample per key with labelFromKey +
+          # labelsFromPath. `actor` is who made the holding Promotion
+          # ("kubernetes:system:serviceaccount:<ns>:<sa>" for a workflow). Rules are the stack's
+          # (oracle-iac `KargoProdPromotionHeld`).
+          - groupVersionKind:
+              group: kargo.akuity.io
+              version: v1alpha1
+              kind: Stage
+            metricNamePrefix: kube_kargo_stage
+            labelsFromPath:
+              namespace: [metadata, namespace]
+              stage: [metadata, name]
+            metrics:
+              - name: auto_promotion_hold
+                help: "Kargo Stage .status.autoPromotionHolds — 1 per held Freight origin while auto-promotion is paused for it"
+                each:
+                  type: Info
+                  info:
+                    path: [status, autoPromotionHolds]
+                    labelFromKey: origin
+                    labelsFromPath:
+                      actor: [actor]
+                      freight: [freightName]
+                      promotion: [promotionName]
           # GitHub-token mirror belt (oracle handoff 2026-09-22): every ExternalSecret's last
           # successful sync as a unix timestamp (KSM parses the RFC3339 `.status.refreshTime`).
           # `target` + the first `remoteRef.key` let a MIRROR (kubernetes-provider store reading
@@ -707,6 +806,66 @@ kube-state-metrics:
                   gauge:
                     path: [status, refCount]
                     nilIsZero: true
+          # Longhorn DISKS per node (ADR-171, the storage live page): Longhorn's own exporter has no
+          # tier tag and no per-disk scheduled bytes, and it names a disk by NAME while
+          # longhorn_replica_info names it by PATH — the Node CR is the one place all three meet.
+          # Map iteration: `labelFromKey: disk` = the disk key (spec.disks / status.diskStatus share
+          # it). `tags` is a list, rendered by KSM as fmt %v → "[std]" (v2.20 registry_factory.go
+          # addPathLabels); untagged = "[]". Rules: argocd/resources/longhorn-alerts/storage-ledger.yaml.
+          - groupVersionKind:
+              group: longhorn.io
+              version: v1beta2
+              kind: Node
+            metricNamePrefix: kube_longhorn_node
+            labelsFromPath:
+              node: [metadata, name]
+            metrics:
+              - name: disk_reserved_bytes
+                help: "Longhorn Node .spec.disks[].storageReserved, with the disk's path, tier tags and allowScheduling"
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [spec, disks]
+                    labelFromKey: disk
+                    valueFrom: [storageReserved]
+                    nilIsZero: true
+                    labelsFromPath:
+                      disk_path: [path]
+                      tags: [tags]
+                      allow_scheduling: [allowScheduling]
+              - name: disk_maximum_bytes
+                help: "Longhorn Node .status.diskStatus[].storageMaximum (filesystem size)"
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [status, diskStatus]
+                    labelFromKey: disk
+                    valueFrom: [storageMaximum]
+                    nilIsZero: true
+                    labelsFromPath:
+                      disk_path: [diskPath]
+              - name: disk_scheduled_bytes
+                help: "Longhorn Node .status.diskStatus[].storageScheduled (sum of the sizes of the replicas scheduled on the disk)"
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [status, diskStatus]
+                    labelFromKey: disk
+                    valueFrom: [storageScheduled]
+                    nilIsZero: true
+                    labelsFromPath:
+                      disk_path: [diskPath]
+              - name: disk_available_bytes
+                help: "Longhorn Node .status.diskStatus[].storageAvailable (filesystem free space)"
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [status, diskStatus]
+                    labelFromKey: disk
+                    valueFrom: [storageAvailable]
+                    nilIsZero: true
+                    labelsFromPath:
+                      disk_path: [diskPath]
           - groupVersionKind:
               group: longhorn.io
               version: v1beta2
@@ -727,14 +886,23 @@ kube-state-metrics:
                       robustness: [status, robustness]
                       state: [status, state]
                       replicas: [spec, numberOfReplicas]
+# Control-plane components: the chart keeps their alert RULES (`enabled: true` gates them) but
+# scrapes nothing itself. Its discovery (a Service selecting kubeadm's `component: etcd` pods, or
+# a hand-listed `endpoints:` → v1 Endpoints) fits Talos badly: etcd is a Talos service, not a pod,
+# and ArgoCD's default resource.exclusions never applies Endpoints. The scrape is three
+# node-discovery ScrapeConfigs in argocd/resources/talos-substrate/scrapeconfig.yaml instead —
+# every node labelled node-role.kubernetes.io/control-plane, so a CP swap needs no edit (FU-303).
 kubeControllerManager:
-  endpoints:
-    - 192.168.2.51
+  service: { enabled: false }
+  serviceMonitor: { enabled: false }
+kubeEtcd:
+  service: { enabled: false }
+  serviceMonitor: { enabled: false }
 kubeProxy:
   enabled: false
 kubeScheduler:
-  endpoints:
-    - 192.168.2.51
+  service: { enabled: false }
+  serviceMonitor: { enabled: false }
 prometheus:
   prometheusSpec:
     additionalScrapeConfigs:
@@ -783,7 +951,7 @@ prometheus:
         cpu: 300m
         memory: 1200Mi
     retention: 31d
-    retentionSize: 45GB
+    retentionSize: 85GB
     ruleSelectorNilUsesHelmValues: false
     scrapeInterval: 60s
     secrets:
@@ -796,7 +964,7 @@ prometheus:
             - ReadWriteOnce
           resources:
             requests:
-              storage: 55Gi
+              storage: 100Gi
           storageClassName: longhorn
   service:
     annotations:

@@ -1,0 +1,19 @@
+[
+ {
+  "number": 81,
+  "title": "docs: the footprint-release lifecycle",
+  "labels": [
+   {
+    "name": "agent-fix"
+   },
+   {
+    "name": "agent/review"
+   },
+   {
+    "name": "task/fix"
+   }
+  ],
+  "updatedAt": "2026-08-25T06:05:00Z",
+  "closedAt": "2026-08-20T00:00:00Z"
+ }
+]

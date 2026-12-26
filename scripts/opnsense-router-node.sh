@@ -10,6 +10,7 @@
 #   bash scripts/opnsense-router-node.sh script-env <node>  # the opnsense/*.py env converge uses (no secrets) — the box applier reads it
 #   bash scripts/opnsense-router-node.sh killswitch-arm|killswitch-disarm|killswitch-status <node>
 #   bash scripts/opnsense-router-node.sh carp-maintenance <node> enter|leave|status   # planned failover (demotion-aware)
+#   bash scripts/opnsense-router-node.sh vm-pool|vm-snapshot|vm-rollback|vm-delsnapshot <node> [<name>]  # the box's firmware BACKUP leg
 #   bash scripts/opnsense-router-node.sh fakeisp up|down|log     # PAIR: the WAN drills' fake ISP (nx-02 netns)
 #   bash scripts/opnsense-router-node.sh probe <secs>            # PAIR: held flow + fresh connects via the trial VIP
 #
@@ -31,6 +32,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# The hypervisors' host keys, pinned in git: the jail's ~/.ssh/known_hosts dies with the container.
+HV_KH="$ROOT/machines/hypervisor_known_hosts"
 log() { echo "[router-node] $*" >&2; }
 die() { log "FAIL: $*"; exit 1; }
 cmd="${1:-}"; NODE="${2:-}"
@@ -40,7 +43,8 @@ cmd="${1:-}"; NODE="${2:-}"
 # (nx-02 eno2 <-> pve enp6s0) makes both nodes' WANs one segment. Runtime-only: `down` removes all.
 if [ "$cmd" = fakeisp ] || [ "$cmd" = probe ]; then
   K="${OPN_TEST_PVE_KEY:-$HOME/.claude/homelab-pve-ssh/id_ed25519}"
-  hyp() { ssh -i "$K" -o BatchMode=yes -o ConnectTimeout=10 "root@$1" "${@:2}"; }
+  hyp() { ssh -i "$K" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes \
+    -o UserKnownHostsFile="$HV_KH" "root@$1" "${@:2}"; }
   WANMAC="$(yq -r '.machines[] | select(.name == "opnsense") | .wan_mac' machines/machines.yaml)"
   case "$cmd:$NODE" in
     fakeisp:up)
@@ -67,7 +71,7 @@ SH
       VIP="$(yq -r '.router_carp_vips[0].address | sub("/.*$"; "")' ansible/router-nodes/group_vars/opnsense.yml)"
       hyp 192.168.2.3 "cat > /root/flowprobe.py" < opnsense/router-node/flowprobe.py
       hyp 192.168.2.3 "ip route replace 100.64.0.1/32 via $VIP; python3 /root/flowprobe.py 100.64.0.1 ${NODE:-30}; ip route del 100.64.0.1/32" ;;
-    *) sed -n '5,13p' "$0" >&2; exit 2 ;;
+    *) sed -n '5,14p' "$0" >&2; exit 2 ;;
   esac
   exit 0
 fi
@@ -75,19 +79,26 @@ fi
 case "$NODE" in
   nx02) VMID=9170 VMNAME=opnsense-nx02 PVE=192.168.2.59 WAN_BRIDGE=vmbr3 LAN_MAC=02:00:c0:a8:02:46 INV_HOST=opnsense-nx02 ;;
   pve)  VMID=9171 VMNAME=opnsense-pve  PVE=192.168.2.3  WAN_BRIDGE=vmbr3 LAN_MAC=02:00:c0:a8:02:47 INV_HOST=opnsense-pve ;;
-  *) sed -n '5,13p' "$0" >&2; exit 2 ;;
+  *) sed -n '5,14p' "$0" >&2; exit 2 ;;
 esac
 INV=ansible/router-nodes/inventory.yml
 HOST="$(yq -r ".all.children.opnsense.hosts[\"$INV_HOST\"].ansible_host" "$INV")"
 STANDBY="$(yq -r ".all.children.opnsense.hosts[\"$INV_HOST\"].opnsense_standby" "$INV")"
 case "$HOST" in 192.168.2.1|''|null) die "$INV_HOST's ansible_host is '$HOST' — a node never holds .1" ;; esac
 PVE_KEY="${OPN_TEST_PVE_KEY:-$HOME/.claude/homelab-pve-ssh/id_ed25519}"
-pve() { ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=10 "root@$PVE" "$@"; }
+pve() { ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes \
+  -o UserKnownHostsFile="$HV_KH" "root@$PVE" "$@"; }
+# pve_q <what> <cmd> — a yes/no question to the hypervisor: 0 = yes, 1 = no. FAILS CLOSED: when
+# ssh itself fails (exit 255 — host key, key file, host down) it dies, never reads as "no".
+pve_q() {
+  local what="$1" rc=0; shift
+  pve "$@" || rc=$?
+  case $rc in 0) return 0 ;; 255) die "could not read $what on $PVE (ssh exit 255) — refusing to proceed unguarded" ;; *) return 1 ;; esac
+}
 node_ssh() { ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no \
   -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "root@$HOST" "$@"; }   # the seed's root key = the pve key
 KDB="$HOME/.claude/homelab-keepass/homelab.kdbx"
 kp() { keepassxc-cli show -q --no-password -k "$HOME/.claude/homelab-keepass/homelab.keyx" -a Password "$KDB" "$1" 2>/dev/null; }
-TAP="tap${VMID}i0"
 KS_UNIT="router-killswitch@$VMID.service"; KS_LOG="/var/log/router-killswitch/$VMID.log"
 # The node's CARP VIP list: its host var (window 1 puts `.1` on nx-02 alone) wins over the group's.
 carp_vips() {
@@ -140,7 +151,8 @@ deadman_disarm() { node_ssh "p=\$(cat $DEADMAN_PID 2>/dev/null); if [ -n \"\$p\"
 deadman_status() { node_ssh "p=\$(cat $DEADMAN_PID 2>/dev/null); if [ -n \"\$p\" ] && kill -0 \$p 2>/dev/null; then echo \"dead-man ARMED (pid \$p)\"; else echo 'no dead-man'; fi; tail -n 2 /tmp/carp-deadman.log 2>/dev/null"; }
 carp_vip1() { api diagnostics/interface/get_vip_status 2>/dev/null | jq -r '[.rows[]? | select(.subnet=="192.168.2.1") | .status] | join(",")'; }
 carp_maintenance() {   # $1 = enter|leave|status
-  local dem r i; [ -n "$API_CURL" ] || api_setup
+  local dem r _
+  if [ -z "$API_CURL" ]; then case "$1" in enter|leave) api_setup opnsense-api ;; *) api_setup ;; esac; fi
   dem="$(carp_demotion)"; [ -n "$dem" ] || die "cannot read net.inet.carp.demotion on $HOST"
   case "$1" in
     status) echo "$INV_HOST ($HOST): demotion=$dem .1=$(carp_vip1) $( [ "$dem" -ge 240 ] && echo 'IN maintenance' || echo 'not in maintenance'); $(deadman_status | tr '\n' ' ')"; return 0 ;;
@@ -155,7 +167,7 @@ carp_maintenance() {   # $1 = enter|leave|status
       grep -q leave_maintenance <<<"$r" || die "unexpected answer: $r" ;;
     *) die "carp-maintenance enter|leave|status" ;;
   esac
-  for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; dem="$(carp_demotion)"; [ "$1" = enter ] && [ "$dem" -ge 240 ] && break; [ "$1" = leave ] && [ "$dem" = 0 ] && break; done
+  for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 1; dem="$(carp_demotion)"; [ "$1" = enter ] && [ "$dem" -ge 240 ] && break; [ "$1" = leave ] && [ "$dem" = 0 ] && break; done
   log "$1: demotion=$dem .1 on $INV_HOST = $(carp_vip1)"
   case "$1:$dem" in enter:240|enter:24[1-9]|enter:2[5-9][0-9]) ;; leave:0) log "$(deadman_disarm)" ;; *) die "demotion did not settle ($dem)";; esac
 }
@@ -164,14 +176,22 @@ killswitch_disarm() { pve "systemctl stop $KS_UNIT; echo \"\$(date -u +%FT%TZ) d
 killswitch_status() { pve "systemctl is-active -q $KS_UNIT && echo armed || echo NOT-ARMED; c=\$(grep -c TRIPPED $KS_LOG 2>/dev/null); echo \${c:-0}"; }
 
 API_CURL=''
-api_setup() {  # prod's wallet pair — carried to the node, so it authenticates there too
+api_setup() {  # the `automation` API user (FU-013) — carried to the node, so it authenticates there too
   API_CURL="$(mktemp)"; chmod 600 "$API_CURL"
   # a pre-set pair wins (the management box: /var/lib/mgmt/env — it holds no wallet), as in
-  # scripts/opnsense-playbook.sh
+  # scripts/opnsense-playbook.sh; else the wallet's automation pair. Every API read `check` and
+  # `carp-maintenance status` make answers it (probed 2026-11-17) except Status: Interfaces, which
+  # `check` reads over the seed key instead. $1 = another wallet entry prefix: `carp-maintenance
+  # enter|leave` pass root's (opnsense-api), because the toggle POST
+  # (diagnostics/interface/carp_status/maintenance) lies outside page-status-carp's
+  # get_vip_status pattern and no privilege for it is established (it acts, so it is never probed
+  # as `automation` on prod). Root's pair for every verb: OPN_AS_ROOT=1.
+  local entry="${1:-opnsense-automation-api}"
+  if [ "${OPN_AS_ROOT:-0}" = 1 ]; then entry=opnsense-api; unset OPN_API_KEY OPN_API_SECRET; log "API as ROOT (OPN_AS_ROOT=1)"; fi
   if [ -n "${OPN_API_KEY:-}" ] && [ -n "${OPN_API_SECRET:-}" ]; then
     printf 'user = "%s:%s"\n' "$OPN_API_KEY" "$OPN_API_SECRET" > "$API_CURL"
   else
-    printf 'user = "%s:%s"\n' "$(kp opnsense-api-key)" "$(kp opnsense-api-secret)" > "$API_CURL"
+    printf 'user = "%s:%s"\n' "$(kp "$entry-key")" "$(kp "$entry-secret")" > "$API_CURL"
   fi
 }
 api() { curl -sfk -K "$API_CURL" --max-time 30 "https://$HOST/api/$1"; }
@@ -201,7 +221,7 @@ script_env() {
 converge() {
   local dhcp_enable=0 dhcp_server=kea kea_ha=''   # Kea's config converges on every node; only a LIVE one serves
   if [ "$STANDBY" != true ]; then   # LIVE (ADR-145): the kill switch would trip on the first converge
-    pve "systemctl is-active -q $KS_UNIT || systemctl is-enabled -q $KS_UNIT" \
+    pve_q "$KS_UNIT's state" "systemctl is-active -q $KS_UNIT || systemctl is-enabled -q $KS_UNIT" \
       && die "$INV_HOST is LIVE but $KS_UNIT is still armed/enabled on $PVE — retire it first: $VMID in pve_router_live_vmids, then ansible/pve-router-killswitch.yml"
     dhcp_enable=1
     kea_ha="$(kea_ha_env)"
@@ -209,8 +229,12 @@ converge() {
   fi
   local p rest plays='opnsense-acme.yml opnsense-bgp.yml opnsense-unbound.yml opnsense-haproxy.yml'
   # opnsense-users.yml is NOT run: a node's users + keys are carried from prod (seed-shape
-  # --carry api-users); the play mints keys into the wallet for users that lack one.
-  rest="$(cd ansible && ls opnsense-*.yml | grep -vxF -e opnsense-users.yml $(printf -- '-e %s ' $plays))"
+  # --carry api-users). A listed user prod lacks is not carried; scripts/opnsense-api-users.sh then
+  # installs the pair the other node holds, or mints one pair for every node (roles/opnsense-users).
+  rest="$(cd ansible && for p in opnsense-*.yml; do
+    [ -e "$p" ] || continue
+    case " opnsense-users.yml $plays " in *" $p "*) ;; *) printf '%s\n' "$p" ;; esac
+  done)"
   for p in $plays $rest; do
     log "play $p → $INV_HOST ($HOST), $( [ "$STANDBY" = true ] && echo standby || echo LIVE)"
     if [ "$p" = opnsense-ddclient.yml ]; then ACME_CF_TOKEN="$(kp cloudflare-acme-token)"; export ACME_CF_TOKEN; fi
@@ -320,6 +344,11 @@ check() {
   fi
   v="$(dig +short +time=2 +tries=2 @192.168.2.1 opnsense.teststuff.net A | tail -1 || true)"
   [ -n "$v" ] && ok "Unbound @.1 answers (opnsense.teststuff.net → $v)" || no "Unbound @.1 did not answer"
+  # …and the node's OWN resolver, whatever its CARP role: `.1` answering is the OTHER node while this
+  # one is BACKUP, and a BACKUP whose Unbound is down takes `.1` with no DNS (2026-11-20, a full disk:
+  # docs/incidents/2026-11-20-nx-02-boot-disk.md).
+  v="$(dig +short +time=2 +tries=2 "@$HOST" opnsense.teststuff.net A | tail -1 || true)"
+  [ -n "$v" ] && ok "Unbound @$HOST (own) answers (opnsense.teststuff.net → $v)" || no "Unbound @$HOST (the node's own resolver) did not answer"
   v="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 https://grafana.teststuff.net/api/health || true)"
   [ "$v" = 200 ] && ok "HAProxy path (grafana /api/health 200)" || no "grafana via HAProxy: HTTP ${v:-none}"
   return $bad
@@ -332,7 +361,7 @@ build() {
   [ "$STANDBY" = true ] || die "$INV_HOST must be opnsense_standby: true to be built"
   pve "qm config $VMID" | grep -q "^name: $VMNAME$" || die "vm $VMID is not $VMNAME on $PVE — apply tofu/opnsense-router.tf first"
   pve "qm config $VMID" | grep -qi "^net0:.*=${LAN_MAC}," || die "vm $VMID's net0 MAC is not $LAN_MAC (the kill switch watches that MAC)"
-  pve "ping -c2 -W1 $HOST >/dev/null 2>&1" && die "$HOST already answers on the LAN — address taken"
+  pve_q "whether $HOST answers" "ping -c2 -W1 $HOST >/dev/null 2>&1" && die "$HOST already answers on the LAN — address taken"
   killswitch_arm
   local M="$ROOT/machines/machines.yaml" wan_mac
   wan_mac="$(yq -r '.machines[] | select(.name == "opnsense") | .wan_mac' "$M")"
@@ -350,6 +379,29 @@ build() {
   check
 }
 
+# ---- the box's firmware BACKUP leg (mgmt/scripts/mgmt-router-firmware-backup.sh, ADR-152 step 4): the
+# node's VM on its hypervisor, by the VMID above and nothing else. vm-pool → the used % of the storage
+# holding its boot disk (read the POOL before anything writes GBs to a VM node); vm-snapshot <name> →
+# clean shutdown, snapshot (an old one of that name replaced), started again — whatever happens;
+# vm-rollback <name> → back to it, started; vm-delsnapshot <name> (none is fine).
+vm_has_snap() { pve "qm listsnapshot $VMID" | awk '{print $2}' | grep -qx -- "$1"; }
+vm_pool() {
+  local st; st="$(pve "qm config $VMID" | sed -n 's/^\(scsi0\|virtio0\|sata0\|ide0\): *\([^:,]*\):.*/\2/p' | head -1)"
+  [ -n "$st" ] || die "boot disk storage of $VMID unreadable"
+  pve "pvesm status --storage $st" | awk 'NR == 2 { gsub("%", "", $7); print $7 }'
+}
+vm_snapshot() {
+  local n="${1:?snapshot name}" rc=0
+  pve "qm shutdown $VMID --timeout 180" || { pve "qm start $VMID" >/dev/null 2>&1; die "clean shutdown of $VMID failed (start re-issued)"; }
+  if vm_has_snap "$n"; then pve "qm delsnapshot $VMID $n" || rc=1; fi
+  [ $rc = 0 ] && { pve "qm snapshot $VMID $n --description 'box firmware leg: before an update ($(date -u +%FT%TZ))'" || rc=1; }
+  pve "qm start $VMID" || die "qm start $VMID failed after the snapshot"
+  [ $rc = 0 ] || die "snapshot $n of $VMID failed (the VM is started again)"
+  log "snapshot $n of $VMID ($VMNAME) taken, VM started"
+}
+vm_rollback() { pve "qm rollback $VMID ${1:?snapshot name} --start 1" || die "rollback of $VMID to $1 failed"; log "$VMID ($VMNAME) rolled back to $1, started"; }
+vm_delsnapshot() { if vm_has_snap "${1:?snapshot name}"; then pve "qm delsnapshot $VMID $1" || die "delsnapshot $1 of $VMID failed"; fi; }
+
 case "$cmd" in
   build) build ;;
   converge) converge ;;
@@ -359,5 +411,9 @@ case "$cmd" in
   killswitch-disarm) killswitch_disarm ;;
   killswitch-status) killswitch_status ;;
   carp-maintenance) carp_maintenance "${3:?enter|leave|status}" ;;
-  *) sed -n '5,13p' "$0" >&2; exit 2 ;;
+  vm-pool) vm_pool ;;
+  vm-snapshot) vm_snapshot "${3:-}" ;;
+  vm-rollback) vm_rollback "${3:-}" ;;
+  vm-delsnapshot) vm_delsnapshot "${3:-}" ;;
+  *) sed -n '5,14p' "$0" >&2; exit 2 ;;
 esac

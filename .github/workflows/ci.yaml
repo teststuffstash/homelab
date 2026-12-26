@@ -55,6 +55,13 @@ jobs:
       # because EVERY `devbox run` rewrites .devbox/gen/scripts/ and a concurrent serial
       # `devbox run` then dies on "text file busy" (PR #1139's run 33410609342) — only the
       # serial steps may invoke devbox itself.
+      # homelab#3233: a locked store path no substituter carries makes devbox BUILD the package in
+      # the warm below — a compile the runner's memory limit kills with no step log. This names the
+      # package in seconds instead. Bare bash + jq + curl (the runner image's own tools): it must
+      # run BEFORE the first `devbox run`. Rule + the generator's hold: docs/renovate.md §devbox.
+      - name: Locked toolchain is downloadable — nothing compiles in the warm (scripts/lock-cache-check.sh)
+        run: bash scripts/lock-cache-check.sh devbox.lock
+
       - name: Warm the devbox closure (once, before anything runs ∥)
         run: |
           devbox run -- true
@@ -78,8 +85,9 @@ jobs:
 
       # ADR-131: the management box's stage-1 fixtures + the fail-closed policy/classifier reads
       # (homelab#1631's four review rounds were unverified by any required check — the reviewer
-      # read the diff). Serial and BEFORE the ∥ suites start: the test's nested `devbox run yq`
-      # calls must not overlap a background `devbox run` (the "text file busy" class, #1139).
+      # read the diff). The fixtures run concurrently INSIDE this step (mgmt-policy-test-all.sh,
+      # no nested `devbox run` since #3354); the step itself stays serial because it invokes
+      # `devbox run`, which only serial steps may do (the snapshot rule above, #1139).
       - name: mgmt policy fixtures (devbox run mgmt-policy-test)
         if: steps.diff.outputs.mgmt-policy-test != 'false'
         run: devbox run mgmt-policy-test
@@ -197,6 +205,12 @@ jobs:
         if: steps.diff.outputs.runner-maint-self-test != 'false'
         run: devbox run runner-maint-self-test
 
+      # scripts/opnsense-api-users.sh's storage contract: a minted key reaches the wallet even when the
+      # play fails after the mint (a key is shown once). Stubbed play + keepassxc-cli — no router needed.
+      - name: opnsense-users self-test (devbox run opnsense-users-self-test)
+        if: steps.diff.outputs.opnsense-users-self-test != 'false'
+        run: devbox run opnsense-users-self-test
+
       # pr-wait is the seat's and every subagent's PR-cycle primitive (jail-subagent-card); its typed
       # exits are what a caller acts on, so a regression there is a silent stall. The 2026-10-04
       # additions — several PRs in one call, exit 6 on a merge conflict — are pinned with a gh stub.
@@ -210,6 +224,12 @@ jobs:
       - name: specs-review self-test (devbox run specs-review-self-test)
         if: steps.diff.outputs.specs-review-self-test != 'false'
         run: devbox run specs-review-self-test
+
+      # pr-open (agents/pr-open.sh, ADR-157): the one way a worker opens a PR — its refusals, stamp
+      # and base against a throwaway repo with stubbed devbox/gh. Row in scripts/diff-ci.sh.
+      - name: pr-open self-test (devbox run pr-open-self-test)
+        if: steps.diff.outputs.pr-open-self-test != 'false'
+        run: devbox run pr-open-self-test
 
       # The ~250-line responder script EMBEDDED in responder-argo.yaml is the one thing
       # manifest-lint skips entirely (it validates the Sensor CR, not the shell inside it) — and
@@ -260,6 +280,12 @@ jobs:
       - name: github-exporter self-test (devbox run exporter-self-test)
         if: steps.diff.outputs.exporter-self-test != 'false'
         run: devbox run exporter-self-test
+
+      # The GitHub → Forgejo mirror script (ADR-173) against local bare repos + a stub API: no
+      # prune, no repo creation, the default-branch rule, the metrics contract. No network.
+      - name: github-mirror script test (devbox run github-mirror-test)
+        if: steps.diff.outputs.github-mirror-test != 'false'
+        run: devbox run github-mirror-test
 
       # homelab#217 (PR#220's operator finding 1): the spend-probe's rule replay as a gate — it
       # reads the alert exprs OUT of the committed prometheusrule.yaml, so an expr/metric renamed
@@ -328,7 +354,7 @@ jobs:
           # pull_request branch had never run — the exact unexecuted-gate class ADR-103 exists
           # to kill, in the gate itself). gh comes from devbox (slim runner has no gh).
           changed=$(devbox run -- gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100" --paginate --jq '.[].filename')
-          clause=$(printf '%s\n' "$changed" | grep -E '^agents/(model-scout\.sh|coordinator-scan\.sh|review-reflex\.sh|reviewer-(session|optout)\.sh|machine-comment\.sh|goal-budget\.sh|agent-session\.sh|retro-session\.sh|argv-guard\.sh|coordinator/((reflexes|review|coordinate)[^/]*|responder-argo|retro-argo|fix-debounce-argo|deploy-revert-argo|corpus-dispatch-argo)\.ya?ml)$' || true)
+          clause=$(printf '%s\n' "$changed" | grep -E '^agents/(coordinator-scan\.sh|review-reflex\.sh|reviewer-(session|optout)\.sh|machine-comment\.sh|goal-budget\.sh|agent-session\.sh|retro-session\.sh|argv-guard\.sh|coordinator/((reflexes|review|coordinate)[^/]*|responder-argo|retro-argo|fix-debounce-argo|deploy-revert-argo|corpus-dispatch-argo)\.ya?ml)$' || true)
           replay=$(printf '%s\n' "$changed" | grep -E '^agents/replay/' || true)
           # homelab#1028: `mode: suite` fixtures name an ENTRYPOINT outside agents/replay/
           # (agents/asvs-replay.sh, agents/slo-teeth-replay.sh, …). Growing one IS the replay
@@ -524,6 +550,22 @@ jobs:
         if: steps.diff.outputs.governance-lint-test != 'false'
         run: devbox run governance-lint-test
 
+      - name: old-launcher-lint self-test (devbox run old-launcher-lint-test)
+        if: steps.diff.outputs.old-launcher-lint-test != 'false'
+        run: devbox run old-launcher-lint-test
+
+      # FU-274: the registry keep-set's selection rule (which image tags an agent-image build
+      # untags on registry.teststuff.net). No network: a fixed tag list in, the untag set out.
+      - name: registry-keep-set self-test (devbox run registry-keep-set-test)
+        if: steps.diff.outputs.registry-keep-set-test != 'false'
+        run: devbox run registry-keep-set-test
+
+      # FU-185 / ADR-113: ShellCheck -S warning over the tracked shell, ratcheted against
+      # scripts/shellcheck-baseline.txt (#3081 shipped the lint + MAP row; this is its ci step).
+      - name: shellcheck-lint (devbox run shellcheck-lint)
+        if: steps.diff.outputs.shellcheck-lint != 'false'
+        run: devbox run shellcheck-lint
+
       # G17 (ADR-141 as amended 2026-10-06): the devbox-update lock-diff gate over #2260's recorded
       # lock diff — the major gate, the downgrade + line-move lists the second body section carries.
       - name: devbox-update self-test (devbox run devbox-update-test)
@@ -540,6 +582,9 @@ jobs:
       - name: lock-intake-lint self-test (devbox run lock-intake-lint-test)
         if: steps.diff.outputs.lock-intake-lint-test != 'false'
         run: devbox run lock-intake-lint-test
+      - name: image-clock self-test (devbox run image-clock-test)
+        if: steps.diff.outputs.image-clock-test != 'false'
+        run: devbox run image-clock-test
 
       # #2072: the coverage belt at the top of scripts/diff-ci.sh — every `devbox run <task>` in
       # THIS file must have a MAP row (or a PR_ONLY exemption) — used to run only in the local
@@ -599,6 +644,22 @@ jobs:
           # homelab#1036 — the assembly-lane arm reads these (goal/** head + Assembly-for: trailer)
           PR_HEAD_REF: ${{ github.head_ref }}
           PR_BODY: ${{ github.event.pull_request.body }}
+
+      # ADR-178: a change to a file the launch island replaces says why it cannot wait and carries the
+      # island's page. The body is read live, so edit + re-run counts. The rule and the file list are
+      # the script's (one home); no `devbox run <task>` form, so it needs no diff-ci row.
+      - name: Old launcher changes give a reason and carry the launch island's page (scripts/old-launcher-lint.sh)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+        run: |
+          devbox run -- gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}/files?per_page=100" --paginate --jq '.[] | .filename, (.previous_filename // empty)' > /tmp/old-launcher-files
+          devbox run -- gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json body --jq .body > /tmp/old-launcher-body
+          devbox run -- gh api -H 'Accept: application/vnd.github.raw' "repos/${{ github.repository }}/contents/islands/launch/README.md?ref=${PR_BASE_SHA}" > /tmp/old-launcher-table
+          bash scripts/old-launcher-lint.sh --files /tmp/old-launcher-files --text /tmp/old-launcher-body --head-ref "$PR_HEAD_REF" --base-table /tmp/old-launcher-table
 
       # ADR-143: what this PR's lockfile changes BRING IN (transitive included) must have no OSV
       # record (incl. MAL-), be ≥7 days published, and carry no install-time code. Static — reads
@@ -696,7 +757,7 @@ jobs:
         if: steps.diff.outputs.shim-self-test != 'false'
         run: devbox run shim-self-test
       # The gateway island (gateway/ — ADR-139, context-and-autonomy.md P2): one entrypoint,
-      # gateway/scripts/ci.sh, run through the island's OWN devbox (python 3.13 + uv, its own
+      # gateway/scripts/ci.sh, run through the island's OWN devbox (python 3.15 + uv, its own
       # lock) — uv sync, ruff, pytest + evidence, the spec gate. Scoped to gateway/** by the map.
       - name: Gateway island CI (devbox run gateway-ci)
         if: steps.diff.outputs.gateway-ci != 'false'
@@ -748,6 +809,42 @@ jobs:
           GATEWAY_SPECS_S3_SECRET_ACCESS_KEY: ${{ secrets.GATEWAY_SPECS_S3_SECRET_ACCESS_KEY }}
           SITE_PREFIX: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || '' }}
         run: devbox run gateway-specs-publish
+      # The island's rendered-browser specs-site leg (gateway/scripts/e2e-specs-site.sh — the
+      # oracle-fleet e2e-specs-site shape): the built site in the pinned playwright image, every
+      # spec page's Mermaid diagrams render, every flowchart node link navigates to its requirement
+      # heading. Needs docker (containerMode=dind on this runner class). Scoped by the diff-ci row
+      # to mkdocs.yml, site-assets/, any spec page, the build and the leg itself.
+      - name: Gateway specs-site e2e (devbox run gateway-specs-site-e2e)
+        if: steps.diff.outputs.gateway-specs-site-e2e != 'false'
+        run: devbox run gateway-specs-site-e2e
+      # The islands' own gates (homelab#3391): each runs its island's scripts/ci.sh (uv sync, ruff,
+      # pytest over the rule()-labelled rows) — the same diff-ci MAP rows a ride's pr-gate runs, so
+      # the ride's gates and CI's gates stay one set. Triggers are the MAP rows' (scan also re-runs
+      # on its replay-family inputs under agents/).
+      - name: Scan island suite (islands/scan/scripts/ci.sh)
+        if: steps.diff.outputs.bash-islands-scan-scripts-ci-sh != 'false'
+        run: devbox run -- bash islands/scan/scripts/ci.sh
+      - name: Launch island suite (islands/launch/scripts/ci.sh)
+        if: steps.diff.outputs.bash-islands-launch-scripts-ci-sh != 'false'
+        run: devbox run -- bash islands/launch/scripts/ci.sh
+      - name: Retro island suite (islands/retro/scripts/ci.sh)
+        if: steps.diff.outputs.bash-islands-retro-scripts-ci-sh != 'false'
+        run: devbox run -- bash islands/retro/scripts/ci.sh
+      # The scan island's browsable specs site (islands/scripts/specs-site.sh): the island's suite for
+      # its evidence, the mkdocs build, the mirror to the `scan-specs` bucket → master runs
+      # https://scan-specs.homelab.teststuff.net, PR runs …/pr-<N>/ (purged on close by
+      # gateway-specs-pr-purge.yaml). A red island suite does not fail this step — it publishes
+      # what the suite left; the gate is the "Scan island suite" step above. The writer key is the gateway-specs
+      # pair (granted on the bucket in argocd/resources/agent-gateway/garage-workspace.yaml). A
+      # failed upload fails the step (verify-own-write), deliberately no continue-on-error.
+      - name: Scan specs site publish (islands/scripts/specs-site.sh publish scan)
+        if: steps.diff.outputs.bash-islands-scripts-specs-site-sh-publish-scan != 'false'
+        env:
+          GATEWAY_SPECS_S3_ENDPOINT: http://garage.garage.svc.cluster.local:3900
+          GATEWAY_SPECS_S3_ACCESS_KEY_ID: ${{ secrets.GATEWAY_SPECS_S3_ACCESS_KEY_ID }}
+          GATEWAY_SPECS_S3_SECRET_ACCESS_KEY: ${{ secrets.GATEWAY_SPECS_S3_SECRET_ACCESS_KEY }}
+          SITE_PREFIX: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || '' }}
+        run: devbox run -- bash islands/scripts/specs-site.sh publish scan
       # FU-tracker conventions: dangling ids + broken pointers FAIL; oversize/done-marker WARN.
       # In CI because the 2026-07 tracker bloat (258→1000 lines) happened under convention-only
       # discipline — see docs/follow-ups.md "Conventions".

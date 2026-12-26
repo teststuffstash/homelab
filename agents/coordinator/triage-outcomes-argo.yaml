@@ -1,0 +1,62 @@
+# triage-outcomes-argo — the hourly TRIAGE-OUTCOMES join: what became of every finding the responder
+# (`triage: now`), the deep dig (`triage: dig`) and the contract probe wrote, through island intake's
+# rulings to the issue and its merged PR. Deterministic: no session, no model. It reads the transcripts
+# bucket with the READER key and one batched GitHub GraphQL read (only the refs the findings led to),
+# and PUTs gauges to the Pushgateway (job triage_outcomes) for the Responder dashboard
+# (dashboards/responder.json). The bucket is the store; every run re-derives the whole history.
+# Judged correctness is read from the clone: docs/spikes/finding-verdicts.jsonl.
+# Script + fate vocabulary: agents/triage_outcomes.py. Harness: agents/triage-outcomes-test.py
+# (run by `devbox run deep-dig-test`).
+# Manual run: argo -n agent-coordinator submit --from cronworkflow/triage-outcomes
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: triage-outcomes
+  namespace: agent-coordinator
+spec:
+  serviceAccountName: agent-coordinator
+  podSpecPatch: |
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
+  entrypoint: run
+  activeDeadlineSeconds: 900
+  templates:
+    - name: run
+      container:
+        image: registry.teststuff.net/agent-coordinator
+        command: [bash, -lc]
+        args:
+          - |
+            set -euo pipefail
+            auth="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            git clone -q -c "$auth" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            cd /work/homelab
+            python3 agents/triage_outcomes.py publish
+        env:
+          - { name: HOME, value: /home/node }
+          - { name: AWS_REGION, value: garage }
+          - { name: AGENT_TS_ENDPOINT, value: 'http://garage.garage.svc.cluster.local:3900' }
+          - { name: AGENT_TS_BUCKET, value: agent-transcripts }
+          - { name: PUSHGATEWAY, value: 'http://prometheus-pushgateway.monitoring.svc.cluster.local:9091' }
+          - name: GH_TOKEN
+            valueFrom: { secretKeyRef: { name: coordinator-git, key: GH_TOKEN } }
+          - name: AGENT_TS_READER_ID
+            valueFrom: { secretKeyRef: { name: agent-transcripts-s3, key: reader_access_key_id } }
+          - name: AGENT_TS_READER_SECRET
+            valueFrom: { secretKeyRef: { name: agent-transcripts-s3, key: reader_secret_access_key } }
+        resources:
+          requests: { cpu: 100m, memory: 128Mi }
+          limits: { memory: 512Mi }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: triage-outcomes
+  namespace: agent-coordinator
+spec:
+  schedules: ['17 * * * *']
+  timezone: UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  workflowSpec:
+    workflowTemplateRef: { name: triage-outcomes }

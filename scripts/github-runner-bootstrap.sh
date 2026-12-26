@@ -53,7 +53,8 @@ EOF
 
 cmd_manifest() {
   need gh
-  local out="/tmp/gh-app-manifest.html" name="homelab-arc-$(date +%s)"
+  local out="/tmp/gh-app-manifest.html" name
+  name="homelab-arc-$(date +%s)"
   # ARC org-level runner scale set needs exactly: Organization > Self-hosted runners R/W (+ Metadata R).
   local manifest
   manifest=$(jq -nc --arg n "$name" --arg url "https://github.com/$ORG" \

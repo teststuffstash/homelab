@@ -1,0 +1,5 @@
+CALL gh pr list --repo teststuffstash/homelab --state open --limit 200 --json number,reviewDecision,autoMergeRequest,mergeStateStatus,statusCheckRollup,updatedAt,body
+CALL gh pr list --repo teststuffstash/homelab --state merged --search "#81" in:body --limit 100 --json body --jq [.[].body // ""]
+OUT ORPHAN [homelab] ⛔ agent/review phantom-label belt HELD — issue #81 is mentioned by a MERGED PR: this may be finished work whose reference did not close it, not an abandoned review. Re-queueing it would re-ride merged work — verify by hand.
+OUT REACHED: end
+RC 0

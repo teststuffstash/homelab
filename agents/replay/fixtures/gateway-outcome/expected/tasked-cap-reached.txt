@@ -1,4 +1,5 @@
 CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/0123abcd/outcome {"class":"timeout"}
+CALL curl GET http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/0123abcd
 CALL gw_release 0123abcd
 OUT → gateway(sessions): outcome timeout reported for 0123abcd (attempt 3) — strike timeout counted
 OUT → gateway(sessions): strike timeout at attempt 3 — no automatic re-admission (salvage=none, tasked=1, cap 2); the coordinator decides, as today

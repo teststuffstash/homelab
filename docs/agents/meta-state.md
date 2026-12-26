@@ -13,186 +13,204 @@ list every wind-down writes — does NOT count (#2526, 2026-10-12: `RegistryMirr
 dig for days by being listed). Write the marker only when the cause is known; the reason rides into the dig's record.
 
 
-(No marker standing. 2026-10-24: the `RouterRunModelUnverifiable` marker was REMOVED by the fu-sweep — the alert now
-fires on 8 series incl. openrouter-rail models (kimi-k3, glm-5.3-flash, mimo) its reason did not cover, so the dig re-reads it.)
 
-## Live state (pruned 2026-10-24 — every bullet re-verified against GitHub/the cluster/the box that day; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ S9 (homelab#1985) — what is left, re-verified 2026-10-31 (TICK-LOG 10-31).** Landed this session: FU-316
-  warmer (#3049, archived), #2014's `probe.py --self-test` ci gate (#3051 + the ci.yaml step direct; #2014 closed
-  10-31), doc currency #3050 (lock-major lane PROVEN by agent-runtime#183; kps lens major by #2550;
-  G12 by #2968), FU-305 class fix #3052 (first box tick PASS 14:17Z).
-  Left: #1988's two halves (base-image previous-tag revert → unblocks agent-coordinator#29; then the substrate proposer
-  row, AFTER FU-319's attended bumps); #1985 residuals 5 (updater hand-back — live case sleep-tracking#199, BEHIND 12 d),
-  1 (exoneration beyond `revert-wf`), 2 (`head -1` grouped-alert read); event-gated proofs stay with the loop (G12b #2995,
-  first lens-gated provider major, first real lock regression, residual 3). `kps-crds` belt skew (operator 0.94.1 vs CRDs
-  0.94.2, #3036) = a G16 resight: `separateMinorPatch` + the 7-day age split the group; self-clears when Renovate's kps
-  ≥92.14.1 lands (~2026-11-03 19Z); the class fix is `.github/renovate-global.json` (operator-direct).
-  sleep-tracking#211 (grafana 13.3.0 vs prod 13.2.4 via kps) needs a human ruling.
-- **⚑ PICKUP (2026-10-29 — specs process delivery; TICK-LOG 10-29 ~17:30Z + the night entry).** ROLLED OUT: snippets
-  v0.6.6 tagged (author brief), homelab#3030 (pins + README links + the homelab claim's `specs` field) and oracle-iac#1151
-  (oracle-fleet claim) MERGED, both claims live; oracle-fleet#958 (pin + process README/conventions links) in the lane.
-  NEXT: (a) retire the restated process text in the recipes — oracle-fleet#947's step 0 (its recipe PR is the oracle
-  seat's) and homelab `.agents/fix.yaml` "Specs are the pinned process" — the card + mount now carry it; (b) read the
-  first gateway/oracle specs ride's log for `→ spec process:` + the mounted card (the `reached` path on live data);
-  (c) the program (snippets as platform infrastructure) = ROADMAP §Backlog / specs-reviewer.md order item 8, NOT STARTED.
-- **LAN certs (FU-297) — DONE 2026-10-26** (detector, cron, carry, guard, rebind all live; `LanCertExpiringSoon`
-  clear). NEXT (FU-297 (1)): schedule `opnsense-cert-carry.sh nx02 pve` on the [management box](../management-box.md) so the BACKUP follows
-  renewals without a seat.
-- **Security contact + company mail (operator 2026-10-27/28, no FU — pointers below own status).** teststuff.net
-  mail is LIVE on Proton (homelab#2974 + #2976 merged + applied); addresses + reasoning in the private teststuff
-  repo `docs/company-email.md`. Disclosure policy text = `tofu/github/files/SECURITY.md` (its ONLY home) →
-  homelab#3001 MERGED + APPLIED 2026-10-28: public `teststuffstash/.github` serves it as the org default (every
-  repo's Security tab), PVR on all 13 public repos (verified via API). minutark.ee security page naming the lead + its own `security.txt`
-  + contact → `info@teststuff.net`: oracle-fleet#943 (oracle loop). The minutark page URL = the CVP "security
-  leader" link (e-äriregister entry meanwhile). LATER: the homelab single `security.txt` source + Expires/drift
-  probe (minutark's copy becomes a consumer); Cloudflare Email Routing for every OTHER domain's
-  `security@`/`privacy@`/`abuse@`/`postmaster@`; teststuff.net DMARC `p=quarantine` → `p=reject` once the
-  `dmarc@` reports show only Proton sending.
-- **OPNsense 26.7.7 on the test VM (whoever is running that trial — baseline snapshot re-taken 2026-10-26 ~20:40Z,
-  unrecorded):** against it the pinned `oxlorg.opnsense 26.1.11` FAILS the bgp play's neighbor task ("Failed field:
-  'multiprotocol'", os-frr 2.0_2) and the haproxy play timed out — seen by the #2940 gate's BASE step. Prod stays
-  26.7.5 until the collection (Galaxy latest IS 26.1.11; upstream O-X-L/ansible-opnsense#488 covered 26.7 only)
-  handles it or the neighbor task moves to `raw`. Needs an owner + a record before any prod firmware step.
-- **⚑ PICKUP (2026-10-28 — minio-client → rclone; TICK-LOG 10-28).** Workers on oracle-fleet#939 + circles#135 (mc→rclone,
-  scripts/tests only). When each merges: seat PR in that repo dropping `minio-client` from devbox.json/lock (codeowner-author
-  per `classify_touches`) + oracle-fleet's ci.yaml `mc` comment — then the weekly devbox-update's stack legs go green.
-  circles#135 r1/r2 were the opencode 2.x stdin hang (#2998); confirm r3 actually progresses. Also owed: G12b proof (#2995 —
-  the next red ARMED automerge PR gets a ride) and the FU-187 detector (operator to pick).
-- **⚑ MORNING READS (2026-10-26, operator) — two HELD PRs + one direct push landed overnight (TICK-LOG 10-25):**
-  (1) **homelab#2902** Kargo prod install — MERGED + live 2026-10-28, see the KARGO bullet below.
-  (2) **homelab#2911** component checker @ 1b720e68 (CI in progress at wind-down) — `scripts/component-check.sh` renders every
-  Application + runs kyverno: PSS restricted from the `kyverno-policies` chart 3.9.2, 21 rules vendored from kyverno/policies
-  `release-1.19` via `scripts/vendor-kyverno-policies.sh` (partial-vs-legacy choices in each header), SERVICES.md check;
-  report-only; diff-ci gate; master control 322 findings. Arming it brings the reviewer. Its Renovate lanes (git-refs digest +
-  postUpgradeTasks, chart regex) are ON MASTER already (direct, operator-ordered, this push) — inert until #2911 merges.
-  Residuals in the PR body: no `ci.yaml` step (operator-direct), sentinel v2 integration next, legacy ClusterPolicy API deprecation.
-  (3) **Overnight fix wave on the 322 (operator: "safe ones with opus/sonnet subagents")** — MERGED: #2913 (39 bare Docker Hub
-  refs → `docker.io/library/…`, pull path unchanged), #2914 (PSS labels on 5 namespaces; arc-runners `enforce: privileged` for dind).
-  HELD unarmed, runtime-affecting, evidence tables in the bodies: **#2915** requests/limits 13→1 (Infisical limit 1000Mi→2Gi at 94 %
-  use; Grafana request 256→640Mi; merge restarts garage/forgejo/infisical/grafana/node-exporter/metrics-server once) and **#2916**
-  securityContext on 10 Applications (PSS rows 65→43; `runAsNonRoot` NOT set on argo-events + blackbox — root-less image config;
-  transcripts-viewer pinned uid 997; merge rolls garage ~17 min — watch `GarageQuorumMembersRestarted`). On #2911's branch:
-  `policy/component/exceptions.yaml` (71 by-design rows: node-fstrim ×10, kmsg-reader, smartctl, node-exporter, crossplane aggregate
-  roles) + Helm test hooks dropped (13). Expected master total after all merge ≈ 322 → ~170. LEFT for a judgment read (not safe
-  blanket): sa-automount 47, ro-rootfs 40, secret-role-verbs 37, probes 16, agent-coordinator wildcard role, infisical bootstrap Job.
-  (4) The #918 spec read (oracle-fleet) — still the operator's; steps 1, 4, #919, oracle-iac#1140 wait on it.
-- **⚑ KARGO — INSTALLED 2026-10-28 20:27Z (homelab#2902 merged 0e46f501; TICK-LOG 10-28 evening).** Live: 16 CRDs, 4 kargo Deployments +
-  Rollouts controller in `oracle-kargo`, Project `oracle-kargo` Ready, `kargo-api` admin Secret + `kargo-git-oracle-iac` mirror in
-  `kargo-shared-resources` synced, Rollouts + ArgoCD integrations enabled at first start (no restart needed), `KargoWriteDenied` silent,
-  SERVICES.md LIVE. **Next (seat):** soak `kargo-write-guard` in `[Warn, Audit]` → flip to Deny once the VAP audit shows only expected
-  writes (a PR); the first prod `runAsNonRoot` proof is done (pods Running). Oracle side: oracle-fleet #917/#918 (operator's spec read),
-  #926–#930, oracle-iac#1140 — the delivery loop closes only on a shadow→prod promotion + a blocked failing candidate. #2798 (kind proof,
-  draft): superseded except `.github/workflows/platform-kind-kargo.yaml` (governance path, operator-direct — FU-318 b/c); close it once
-  the operator rules on the workflow. Residuals: FU-317, FU-318.
-- **⚑ ISLAND INTAKE — first unattended pair CLOSED END-TO-END 2026-10-29 (FU-320; TICK-LOG 10-29).** 03:30Z dig →
-  05:00Z APPLY intake (fable) closed four old findings and filed + queued **#3011** → ride (two strikes on glm-5.3-flash:
-  unknown-error, then a timeout that still pushed the branch) → **#3012** merged 07:32Z (both bot reviewers approved) →
-  auto-bump #3013 rolled `agent-gateway:2026.10.29-gaed013e7a653` → `GoCatalogParseFailed{docs}` last fired 07:30Z, clear
-  since. No pickup left on this leg. Open rulings: spike §Open questions 2–5; the issue pile is still seat-run.
-- **⚑ GATEWAY (FU-270 is the pointer — its Next is the seat's list).** Each 6 h refresh: `devbox run -- bash
-  gateway/scripts/canary-entrants.sh --max 3 < /dev/null` → `benchmarks-snapshot.sh` → `cd gateway && devbox run tiers --
-  apply` → PR when the lists move (a key NEW to the loader ships AFTER its image, #2812). Watch: the jail's codex REFRESH
-  ~10-26 (`logs_2.sqlite` of `.codex-jail/homelab-codex`, status codes only). Watch Go-rail worker strikes: mimo-v2.6-flash
-  4/7, glm-5.3-flash 0/3 clean (#2903 re-cut). opencode 2.0 hold stands (facts: TICK-LOG 10-18). Operator-only: FU-313,
-  #2768, the baseline forwarder's 4 forks (TICK-LOG 10-24 evening). **Oracle prober on codex BUILT (10-24, rulings A/B/C):**
-  #2904 + #2905 live (agent-base prober, `prober.childRail`); codeowner read oracle-fleet#933 → then ARM oracle-iac#1141
-  (unarmed on purpose until #933 lands). Seat: read the first cron tick with a codex child after that.
-- **⚑ ADR-156 step 5** — measure tokens / worker rounds / invalid findings / coordinator interventions per completed PR
-  ([`specs-reviewer.md`](specs-reviewer.md) §The portable process; next = the #2867/#2868 PRs). oracle-fleet stays on its
-  own process until the operator says the gateway has proven it.
-- **⚑ ESCALATED → operator (board-sweep 10-24):** homelab#2588 `agent/error` 9 d (shared rate-pool strikes; class fix
-  #2601 unqueued); #2808 + #2757 unqueued (#2757 blocks circles#129). #2589 must land before stint #1418 can close.
-- **⚑ wk-metal-04 — Big Data's CPU x16 slot CORRUPTS DATA (2026-10-26, #2926 #2928 #2931).** intel0 (10-20) and intel1
-  (10-26, XFS corrupt after 2 min) both failed there; intel0 passed a 4 GiB write+readback in the x4 slot → tested shelf
-  spare. intel1 runs in the x4 slot, the x16 stays EMPTY. Firmware never auto-boots the MX500 → PXE → `boot-or-disk.ipxe`
-  sanboots it (`matchbox_sanboot_macs`); `legacyBIOSSupport` reaches disk only on the next upgrade. garage-0 rebuilt
-  fresh (new id `1f54eb71`, layout v5, resync from peers — collapses to one version on its own); registry-data's
-  pile-up on hp-01/sn530 moved to intel1 (healthy, hp-01 + wk-metal-04). x16 slot: IGNORED by operator ruling (no soak,
-  no FU). **Next (seat):** confirm the Garage resync converged + `layout history` is one version.
-- **⚑ RetroReportOverdue (2026-10-26) = quiet week (1 ledger task < 8), not a broken retro → #2932 (quiet = exit 3,
-  skip rides, `outcome=quiet` push).** ⚠ CI RED: ADR-103 ratchet — retro-argo.yaml is a clause file, the PR needs a
-  replay fixture that reds on the pre-fix guard (model: `agents/replay/fixtures/retro-push-belt/`). **Next (seat):** add it IN the
-  PR (clone `fix/retro-quiet-week`); once merged + ArgoCD-synced, hand-fire `retro-session` →
-  expect Succeeded, 3 tasks Skipped, the alert clears. The 1-task week itself is the real signal (loop near idle).
-  GoCatalog alerts → queued as #2933 (drop-unknown-dialect ruling).
-- **⚑ wk-metal-04 on Big Data (#2758, 2026-10-20).** Watch the MX500's 34 % lifetime used (attr 202). **OPERATOR:** the
-  switch-port row (docs/network-physical.md) + whether `sensor.plug_opnsense_power` still meters the box
-  (router-move.md:62 retires it).
-- **⚑ RESPONDER — ADR-148 lanes LIVE since 10-04 (#2212); "disabled" = the OLD per-blip lane only.** Gaps + owners:
-  FU-249 / FU-230. Still to PROVE in a window: #2418's claims-by-silence (grace / claim / no-session). Reader =
-  `/board-sweep`.
-- **⚑ GOAL #1906 (retro r5 batch, themed).** #1908/#1909/#1911 done. **#1910 is authored and UNQUEUED
-  on purpose.** The operator reads Goal pin 3, then either queues it or rules it deferred on the store.
-  Theme #1907's assembly (`goal/1906-scan → master`) is the one codeowner read, and it has not been
-  opened yet. **#1651** (under retro r2 #1101) closes by hand once #1908 reaches master via that
-  assembly. After that, #1101 closes ≥72 h later.
-- **⚑ OPEN GOALS / CONTAINERS (verdicts are the operator's):** #818 G-B HELD (4-clause verdict posted).
-  #1302 G-G post-launch: check 3 = the RUM residual, #1311/#1334 — **FU-250**. #1640 router Goal (#1669 standing,
-  coordinator ASK done 10-24). #1769 rails Goal. #2273 post-launch (#2300): verdict after the Production-leg window
-  (bucket-A count vs 38); to read with it — the seat's `Budget: 30 → 36` and #2324 (the scan clears `agent/error` on
-  an `AGENT_INFEASIBLE:` park). #1418 S8 [stint](chainless-redesign.md): closes after #2589.
-- **⚑ OPERATOR-OWED (one list, re-verified 2026-10-24):**
-  (1) the claude-jail HOST REBUILD — the Dockerfile reads the stamp (claude-jail#10); `VersionSetMembersDisagree` +
-  `VersionSetBehindPin` (seat 2.1.301) still fire and clear on it.
-  (2) RULING: the Argo half of 10-11 — Garage's own image has no Renovate lane (vendored chart `appVersion`,
-  `argocd/charts/garage/Chart.yaml`); shape if ruled: regex customManager on `appVersion` → docker
-  `dxflrs/amd64_garage`, patch/minor mechanical, majors human, re-vendor stays a hand step. Arms unattended restarts of
-  the one unrecoverable release, and `.github/renovate-global.json` is operator-gated — not a seat call.
-  (3) Reads owed: #2183's three calls (`MgmtApplyDeferredByWindow` at 6 h; reconciler node windows hold the apply loop;
-  `--admit-apply` apart from `--admit-reconciler` — the DEFERRED path is proven live 10-05); the `fu-mint-gate` trial
-  verdict (replace it if it doesn't change behaviour); the ADR-142 re-read **2026-10-28** (gate-change PRs, lens
-  verdicts, DIFFERS lines, weakened gates; revert = `/scripts/` in CODEOWNERS + governance-lint GOVERNANCE); the r8
-  reports (#2522, merged on the bot by ruling — read after).
-  (4) Prod routers on 26.7.5 with 26.7.6 pending on the official path (39 packages, no reboot) — an attended window.
-  (5) pop-os `~/.talos/config` may still hold the pre-rotation identity (FU-264 rotated the CA 09-22).
-  #1882's "3 flagged choices" were never recorded.
-  (6) pve's CMOS clear reset "Restore on AC Power Loss" — UNREADABLE headless: a monitor/GPU visit or a deliberate
-  plug-pull test; until then pve may stay dark after a power cut. The pve x16 NVMe test-fit also rides a pve visit.
-  (7) Human-next-mover PRs: **circles-iac#108** (claim egress `none → python`, un-armed), sleep-iac#80.
-  (8) Operator/seat sittings, open: #1237 (E1), #1238 (E2), #1224 (parts-coverage), #1280 (kind-timing evidence),
-  #1370 (FU-171 resight).
-  (9) Cloudflare `Cache Purge` onto tofu-apply vs relying on oracle-fleet#414's Cache-Control: undecided.
-  (10) Whether the 10 `cronjob-needs-priority` Audit-warned CronJobs get a PriorityClass each (10-09).
-  (11) HA plugs laptop3/laptop4/pve offline since 10-03 (`HomeAssistantPowerSensorStale` ×6, Tuya — not platform).
-- **⚑ UNOBSERVED FIRSTS (read when they happen; no action until then):**
-  `fixer.imageVolumes` (#1808, ADR-135): the first ride with `/corpus` mounted. The first oracle
-  closeout under `.agents/closeout.md` (#1806, ADR-134). The first real `CronJobNotSucceeding` fire on a weekly job:
-  is the 21-day threshold tolerable? The origin mark's SERVE-TIME check (#1942), owed by oracle: a null `origin`
-  column means the header does not survive the tunnel hop. Also check whether our platform-stack deny on
-  `deepseek/deepseek-v4-flash-0731` was meant to cover the permaslug-spelled cell, against which it is INERT.
-  r8 F1 (0aaa6898): the first `goal/**` PR's ratchet step (none opened since 10-13). The first provider MAJOR merged
-  on the lens's APPROVED alone (rule e1748261). The FU-143 goal-child closeout on the next goal child (#2280 never got it).
-- **⚑ UNBUILT, NO HOME YET (single sightings — detector-first on a second):** `fstrim-guard-<node>`
-  is nodeName-pinned ON PURPOSE (the manifest: "must still run when cordoned") — so while a node is
-  OFF in a window its guard sits Pending and `CronJobNotSucceeding` fires (2026-09-27, wk-04): a window
-  consequence for GAPS maintenance-window-G5's EXPECTED class, not a skip-on-cordon change. `KubeJobFailed`
-  fired 45 series during the 09-16 window, and adding it to `DECLARED_ALERTS` was rejected as too broad.
-  Separately, the registry exposes no scraped metric, so push throughput has no belt. The OPNsense firmware
-  daily-check belt (official path, no Renovate). The reviewer exit-contract keys a merge head differently from the
-  reviewer's standing-aside (false NO TERMINAL).
-- **⚑ HYGIENE:** stale agent branches (10-24: homelab 11, agent-runtime 1, circles 3): delete or resume. The ZOMBIE
-  hosted runs 32217689970 and 34748702282 (still `queued`) cannot be cancelled by API: operator UI, or ignore. Phantom
-  closes: oracle-fleet #25 #24 #22 #7 closed still `agent/review`, sleep-tracking #7 closed `agent/blocked` — relabel.
-  Platform `coordinatorModel` → `opus` via #2960 (10-27: the Go rail retired deepseek-v4-flash, 410 on every
-  coordinator session; the claim's own exit clause) — confirm the next `coordinate-perstack` child runs clean. Stack-side: inert `:dependencyDashboard` lines; agent-runtime's `deps-pin-guard.sh`
-  pre-#83; dead `update-pr-branch.reusable.yml` callers. #1988 closes when its base-image half has its own home.
-- **⚑ DESIGN INPUTS WITH NO OTHER HOME (operator: deliberately not FUs — pick up in a
-  design-agents sitting; re-ruled 2026-10-15):**
-  - **Drainage economics RULING (2026-08-31, operator-confirmed; TICK-LOG 2026-08-31 has the arc)** — STANDS
-    (re-confirmed 2026-10-15: batching works). (1) blocking defects (incoming blockedBy from a stuck stack issue /
-    live wedge / 🚨) queue immediately, master-lane, hotfix-class, every filing door wires the edge; (2) the
-    nice-to-have pile is corpus-session batch work — no new machinery; (3) the Touches classifier survives as a
-    LINT (#1102). Clause 2's premise (gate reads are the binding resource) is revisited by the next admission
-    spike, not by an ADR today (operator 2026-10-15). Banked, operator's own "not yet": an AUTOMATED design-agents
-    corpus read on codeowner-parked BLOCKING issues — revisit if parked-PR volume freezes dispatch.
-  - **v1.3.1 BANKED** (PR#1220, "deserves a place when it works"): `Origin:` line + typed defer/release +
-    checkpoint theme-FORMATION are S8 originals — do not build piecemeal ahead of S8; delta 1 (park economics)
-    landed independently (PR#1375/#1376/#1352).
-  - Ruled 2026-10-15 and removed from this list: the role×stack×service access inventory (stack-transcript
-    reads, jail `TOOL_GAP:`) is **P2 scope** (the gateway island); goal/**-fix-protects-nothing and
-    long-lived-runner-state are DROPPED (dissolved by ADR-126 themes + hotfix master lane / runner cloud-init +
-    replace); the dispatch-declared `requires:` FU is NOT filed (MCP on every harness was built to avoid the matrix).
+## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
+
+- **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
+  same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):
+  `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
+- **⚑ PICKUP (2026-12-27 — Goal #4659, every caller on every subscription).** Authored 12-26, nothing queued: the operator
+  said to wait for the limit reset (anthropic 7d 12-26 22:00Z, codex 5h 22:17Z; read `gateway_subscription_utilization` first).
+  Then: (1) label #5554–#5558 `agent-fix` + `agent/queued` (`goal-lint` first); (2) seat PR for #5553 in `agent-coordinator`
+  (opencode + goose in the image, operator-merged; blocks #5556); (3) #5559 stays unqueued until its two open questions are settled.
+- **⚑ LEVELLING SOONER (operator, 2026-12-26):** the gateway's levelling across subscriptions is wanted before the January
+  baseline, and instead of putting opencode first for workers (declined). Next: its design sitting, brief in #2977's 12-26 comment.
+- **⚑ ANTHROPIC PROMO 2026-12-21 → 2027-01-03 (operator, verbatim):** "As a holiday gift, you get up to 2x usage until
+  Jan 3, 4 PM PT, plus a limit reset to use by Dec 25, 9:59 AM GMT+2. Usage limits and terms apply." / "Your usage goes
+  twice as far until Jan 3. What you've used so far stays on the bar, and it fills half as fast from here." EFFECT on the
+  gateway's numbers: the anthropic rail's utilization meter fills at ~half rate per token until 2027-01-03 ~00:00Z (+ a
+  one-off reset by 12-25 07:59Z) — `gateway_subscription_utilization{rail="anthropic"}`, the latch (0.99 since 12-25 #5498, standing; the operator wants no revert), and any
+  tokens→% fit read in this window are NOT baseline. The reset was USED 12-23 ~16:15Z (0.98 → 0;
+  #5005 merged). The #2977 ~12-28 read (Fable multiplier refit from scope readings
+  vs `claude_code_token_usage_tokens_total`) and the "week of baseline numbers" for the effort/levelling sittings must
+  exclude 12-21 → 01-03 or correct ×2; re-baseline from 2027-01-04.
+- dig-explained: RegistryMirrorColdBlobAbandoned — short bursts of upstream blob fetches (docker.io CloudFront / mcr /
+  ghcr) reset or slow while pods reschedule onto empty image stores; the rule working as designed, the blob-warmer is
+  the fix leg (dig 12-05/12-13/12-21, all explained)
+- **⚑ OPERATOR RULINGS OWED (2026-12-22 cleanup; evidence TICK-LOG 12-22 — recommendation first):**
+  1. Goal verdicts — RULED 2026-12-23 (evidence: the sitting's live reads, TICK-LOG 12-23): 19 of 26 validated (10
+     nothing-deploys at assembly; #3874 #4140 #3574 #3118 #3300 #4571 #1302 #4409 #3803 on production reads). Seven stay
+     `goal/post-launch`: #818 and #3586 PARKED — each wants its own design sitting on why it never took off (818: teeth
+     never fired, dial never rendered; 3586: 3 experiments vs 300+ `Experiment: none`); #3305 waits for a dashboard of
+     its reads first (the policy.json list / benchmarks.json removal its Production-leg names also never shipped);
+     #4714 not ruled — "the agent dashboards need more work, maybe not with this goal"; #4465 HOLD for a full-node
+     drain of a node hosting a gateway pod (none on 12-23: no maintenance, agents busy), then archive FU-271; #4305
+     HOLD for its acid test, a live `noop-rerun --launch` dispatch; #4638 re-read `session-released` after
+     2026-12-30T14:40Z.
+  3. 9 `blocked-on: human` asks with no reply and no seat record: #2601 #3162 #2182 #3772 #3967 (#4398 waits)
+     #4030 #3714 #4054 (#3145 waits) #4540 — a batch ruling sitting (rec) / back to intake / leave.
+  4. openrouter-operator#110/#111 — armed security bumps red 46 d (`deps-pin-guard`: lock delta not pin-only;
+     Renovate re-locks virtualenv every 1–3 d, now 21.19.0): admin-merge #111 under ADR-154 (rec) / `exclude-newer` +
+     `uv lock` / close and let Renovate re-raise. Unblocks the `ss_stamp_jq` legacy-arm drop (+ its fixture).
+  5. oracle-fleet#1195 — the change is built on `fix/issue-1195-search-time-budget` (c2ef561), three rides refused at
+     the in-pod e2e by kata guest disk errors; = #4110's class (unruled since 12-05, with #4109): a human opens the PR
+     and lets GitHub CI judge e2e (rec) / rule #4110 first.
+  6. A fix-round ride keeps gating after its PR merges (oracle handoff 12-14, answered in `oracle/done/`):
+     `pr-open` step 3/6 cover calls after the merge; a gate already RUNNING is never cancelled — loop component,
+     stop-and-ask: cancel live rides at merge (coordinator/merged-closeout) / a PR-state watch in the gate / accept.
+  8. Small closes, rec in brackets: #1280 (close), #1237 (close, superseded by #3714), #3424 (close, children done),
+     PR #3147 (close — the pilot is superseded by `islands/scan/`; check its comment-author trust note has an owner),
+     #4362 (name an island so intake sees it), allure-behavior-snippets#62/#63 (arm or close — unarmed get no
+     review), circles-iac#213 (deploy-bot PR approved 12-04, never armed), sleep-iac#80 (conflicting since 08-30, armed;
+     close), oracle-fleet#926/#1154 (`agent/review` though their PRs merged with `Refs` only — the oracle loop's;
+     oracle's worker PR template should use a closing keyword).
+  9. `INTAKE_DAILY_MAX=6` binds (32 `hold: daily cap` lines in 7 d): raise / accept the one-day wait (rec, during the
+     promo meters are not baseline). `INTAKE_HOURLY_ISLANDS` += launch/retro: rec no while the cap binds.
+  10. `fu-mint-gate` trial: keep permanently (rec — new FUs fell ~100/month → ~13/month, not all its doing) / replace
+     / remove. ADR-142 re-read (FU-293) is 8 weeks overdue.
+  11. claude-jail#22's HIGH — the `platform` stack jail mounts homelab RW (can rewrite host-run helpers/kubeconfig;
+     the launcher only skips its bot token): accept as the documented exception (rec; CLAUDE.md carves it out) / stop
+     the RW mount. `games`/`kindergarten`/`school` are still mono aliases (bots apply once launched scoped).
+  12. Spec-process mount for oracle: `sp_pin_version` parses only `SNIPPETS_WHEEL=…/releases/download/v…`; oracle's
+     pin is `SNIPPETS_RELEASE=` + a `file://` wheel → oracle rides reaching `specs/` get no spec process (code read,
+     not Loki-confirmed). Launcher also reads `SNIPPETS_RELEASE=` (rec) / oracle adds a parseable line. Only then
+     retire the restated process text (homelab `.agents/fix.yaml:125`, oracle-fleet fix.yaml step 0).
+  13. `IslandIntakeUnruledOld` (oracle) latched 7.5 d: today's oracle sitting ruled oracle-fleet#1197 `deferred` on your
+     body hold ("re-measure after #1195 lands"; #1195 `agent/blocked` since 12-15) and a deferral writes no label —
+     intake writes `agent/blocked` + `blocked-on: issue=1195` for held items (rec, fixes the class) / lift the hold /
+     the alert skips held inputs. #3166 (old oracle retro group, last success 08-17): retire the Pushgateway group
+     (rec) / run it / leave to #3715.
+  14. Others, one line each: #4765 A/B/C (the latch's dead Go id); route the private 2026-12 security re-review's 84
+     untracked rows (rec: one pointer FU beside FU-331); `goal/**` create+delete rule with homelab-intake as bypass vs
+     accept; `lock-intake-lint` into stack/platform `ci`; 12 CronJobs lack a PriorityClass (`cronjob-needs-priority`,
+     was 10; rec one PR); FU-328 next-2 (`imageMinimumGCAge` + bigger worker `/var`); nx-02 incident draft §Lessons
+     (rec: park under FU-299); `sensor.plug_opnsense_power` meters Big Data? (stale 6 d, not ~56 W) fix / retire.
+- **⚑ OPERATOR-DIRECT: `ci.yaml` steps** for chart-revert-self-test, `uv-sync-retry-test.sh`, `meta-rotate-test.sh`,
+  `garage-meta-seed-test.sh`, node-recreate-self-test, `registry-auth-test` (FU-330) — each runs in diff-ci/pre-push
+  only (0 matches in `ci.yaml` on master; `github-mirror-test` is the positive control).
+- **⚑ PICKUP (2026-12-26 — router MASTER legs; FU-297/FU-298; operator: NO other router edits until done).** Firmware is
+  DONE: leg `on` (#5552), nx02 26.7.5 → 26.7.11p3 attended 19:22–19:33Z, both nodes on 26.7.11p3, daily timer running.
+  Left, in order: (1) read the 12-27 04:42Z pass (expect `current` on both nodes); (2) converge `master: on`
+  (`apply_ansible.opnsense.master`, still `shadow`), the operator's flip, first pass attended; (3) FU-298 (a) pin
+  `oxlorg.opnsense` 26.7.11 + drop the `raw` neighbours; (4) a few days of `state-mismatch` reads on the new pf
+  (GitFetchStalls 0 in 24 h) → then router fix (a) `no-sync`. Before (2): `ans_master_step` treats an uncertain toggle
+  (`ans_carp_maint` rc 2) like a plain failure (#5550 review); the firmware leg STOPs on it.
+  Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
+  preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
+  on the drill VM (report-only) when offered.
+- **⚑ PICKUP (2026-12-26 ~08:45Z — island drive STOPPED on the operator's word at 96 % weekly usage; reset 22:00Z).** The loop runs on alone,
+  nothing of the drive's is in flight. Logs `.claude/skills/island-drive/logs/*-2026-12-25.jsonl`. The gateway board read needs
+  `--title-re '^(post-launch: )?(Goal: )?gateway' --prefix gateway/ --ns homelab`. Launch comes first; retro gets no new work (operator 12-25).
+  - **Scan: all five stacks are on the new scan** (#5502 #5517 #5518 #5519), clean 05:00Z → 08:26Z. Watch to 12-27 05:00Z:
+    `scan_island_member_erred{member="scan",impl="new"}` 0. **Revert** = the stack's name out of `SCAN_ISLAND_STACKS`, `islands/scan/bin/member.sh`.
+  - **The old scan goes completely (operator 12-26, #3448):** #5534 (router without the `graduated` test) was riding at 08:26Z. Then the drive's
+    switch: point the Sensor's [switchboard](../glossary.md) at the island's, not started for rings that carry `loop_ns`; then drop `graduated` from the claims,
+    Composition, `stacks.json`, readers. One scan Goal with the missing daily janitor run; add to it: `major-handoff.sh` called with no
+    repository pushes a group `global` that no later run clears (log, 12-26 08:3xZ).
+  - **Launcher: the island's launches every worker ride since 12-25 22:34Z** (#5495); watch to 2027-01-01. Seen whole: #5513, a repair round (#5522).
+    Unseen: a real docker task, a task of another stack, a failed task. **Revert** = `LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`, `islands/launch/bin/launcher.sh`.
+  - **After 22:00Z, ONE launch Goal sitting:** lift the holds on #4024 and #3861 (comments of 12-25); first child = an ALERT on worker rides (none
+    covers the new launcher). Then their other cases; #5486 (unblocked); the two faults on #5021 (same-second pod name holds a slot 4 h; the refusal
+    prints the wrong line); and four launcher faults: a red check on page 2 of check runs is missed, two failed jobs share one 200-line cut, a
+    skipped run listed first defers every pass, a failed page 2 of PR comments keeps page 1's ruling.
+  - **Old proxy:** the last removal PR needs 7 quiet days (health checks and `POST /report` aside), no caller by grep; TELL the operator before
+    opening it; keep the data volume; drop `router-self-test` + `proxy-self-test` from `ci.yaml` and `devbox.json`.
+  - **Retro switch-overs (#5020), one at a time:** `publish`: watch Monday 12-28 05:00Z (`retro_island_member_erred{member="publish",impl="new"}` 0), then
+    `collect`, `prepare`; 12-30 05:00Z `feedback-triage`. #3145 waits for the codex canary, 12-29 09:17Z.
+  - **#5439 (cloudnative-pg 0.30.0) stays a draft**: land it attended only (`devbox run pg-backup-now`, check restore points, arm, watch five clusters).
+  - **Operator's:** `tara-reference` has no Forgejo mirror repo (`tofu/forgejo`, alert since 12-26 00:18Z); each island's CI suite as its own parallel
+    job (recommended); #3166; the weekly report pod's two Secrets (recommended); #5400 + #5407 as one intake rule; #4827 re-queue (#5403 waits);
+    #5437 (codeowner paths); FU-228 30-day cleanup (`agent-transcripts` at 81 % on 12-23); FU-328 nx-02 pool 78 % holds the runner image on wk-04;
+    FU-319 Kubernetes or Talos first; `openrouter-operator#110`, `oracle-fleet#1098` (arbitrate).
+  - Test flake seen once: `test_comparison[arbitrate/goal-child]`, master run 51895795491; a second sighting makes the fix.
+- **Worker egress alert (12-23):** three causes, three merged fixes: plugin auto-update (#5017), the image mirrors' :443 (#5019, #3712 closed
+  with proof), the chart-host probe (#5037). NEXT: five homelab rides started after 13:07Z with no drops to `api.anthropic.com` or the chart
+  hosts → close #4167 (`hubble_drop_total{source="homelab"}`; #5047's ride is older and still drops).
+- **Seat handoffs waiting** in `/workspace/.handoff/seat/`: seven files of 12-22/12-23 (`/handoff`); `20261223-0905-anthropic-limit-99.md` is superseded by #5498.
+- **CI runners share one volume (12-23, no home yet; second sighting makes the fix):** 07:47Z the share-manager of the RWX
+  `arc-uv-cache` stopped answering, Longhorn's `auto-delete-pod-when-volume-detached-unexpectedly` deleted all six runner
+  pods and three CI jobs died (master's too); reruns cured it. Earlier: `EIO` on the same volume
+  ([probe-read](../spikes/probe-read.md), #4775). Why the share-manager stopped: not found.
+- **⚑ PICKUP (2026-12-21 — FU-320: price the whole delivery before setting intake limits; second-jail handoff,
+  TICK-LOG 12-21 evening second-jail entry).** Owner: seat with the operator; five proposed rulings there, none
+  authorized. NEXT: trace one complete delivery from intake selection through every PR round to closure, retry included,
+  on #2977's gateway data; name the missing joins before choosing a limit; #4789 is the single-round comparison.
+- **⚑ PICKUP (2026-12-21 — every stack onto the gateway, #4746).** #4749 (the launchers' three platform-only gates)
+  building — a ride took it 12-22 07:17Z; until it lands only the prober rides `/sessions` for oracle. NEXT: read the
+  first oracle coordinator/worker dispatch (`gateway_sessions_total{stack="oracle"}`) → releases #4751.
+- **⚑ PICKUP (2026-12-21 — #2977 sitting).** ~12-28: read what the gateway island built from the 12-21 comment
+  (A–D; #4807 closed, C/D next), then refit the Fable multiplier from the scope readings vs
+  `claude_code_token_usage_tokens_total` (seat = `stack="jail"`; exclude the promo window). Open: #4768 (→ #4775
+  inert, circles/sleep boards stale until a codeowner read of a ride touching `agents/**`); RBAC Layer-1 rulings (CNPG
+  `clusters` read, `workspaces.tf.upbound.io`, `ephemeralrunners`; janitor sweep 6 script-or-drop); intake spend
+  levers 2–4; FU-102 Read 1 (`/probe-read`, watermark `20261221T064350Z`); #4659 (now a Goal, pickup above). Later
+  sitting: effort per role, waits on baseline numbers (after 2027-01-04). `GatewayDispatchShareBelowTarget` (firing since 12-19) = the 12-17..20
+  anthropic-weekly defers (coordinator 73, reviewer 31; 0 since 12-20) — should clear ~12-26; dig if not.
+- **Board-sweep 12-22 follow-through:** `RetroReportOverdue{series="feedback-triage"}` — `retro-feedback-triage`
+  (Wed 05:00Z) last succeeded 12-02, the 12-09/12-16 runs failed (cron 5 ok / 4 failed); read the 12-23 run, root-cause
+  from its pod log before filing (no record names this series; #3715 is the unbuilt per-stack retro). #2555 should
+  name the prober + current models for `RouterRunModelUnverifiable` (mimo-v2.6-flash, opencode-go/step-5 — source of
+  the step-5 row unknown). `NodeNetworkReceiveDropStorm` wk-metal-01 unexplained (12-09, 12-12). Dig key defects → #4827.
+- **12-21 measurements due:** (b) count `uv-sync-retry:` lines in ARC CI logs (#4784) ~01-04 — flock on Longhorn
+  NFSv4.1 is impossible; next options another filesystem or `--no-install-project`/`--no-editable`/per-slot path;
+  (e) #4783's skip path: read the receiver log the next time `AgentLoopWorkflowsFailing` fires. Cache* alert
+  thresholds re-size ~12-30 from 2 weeks of data (devbox-search `none` 503s sit in CacheServingErrors' denominator).
+- **Scan island (unfiled):** its own pick (`review-reflex.sh`, run by every stack's review reflex) lacks the
+  same-patch hold — ruled `new` in `islands/scan/tests/comparison/review-pick.rulings:18`; file as a scan intake
+  input. #4559: SCAN-REFLEX-DECORRELATE keep/retire is `blocked-on: human` on the issue.
+- **Gateway residue (untracked):** the launch island's `gateway_admit.py` (`_request_body`) never sends a single
+  `--harnesses` entry as `harness` (#4678 body); `gw_admit_lane` hard-codes `--harnesses claude`
+  (`agents/gateway-admit.sh:289`) — file both as gateway intake inputs. #4677 unlabelled. The gateway's dropped
+  per-session OpenRouter budget key (11-16) has no ruling. Spend attribution: the operator runs a full design session
+  first, build nothing before it (`gateway_tokens_total` has role+stack, no model; cost ledger `⚑ gap` in
+  `gateway/specs/endpoints/metrics.md`; dashboards Goal #4714).
+- **Gateway HA (12-14):** on/after 2026-12-28 a PR drops `pvc.yaml` from
+  `argocd/resources/agent-gateway/kustomization.yaml` (SQLite rollback window over; the app prunes the PVC).
+  agent-gateway-pg is the 4th platform CNPG cluster pinned to m70s/hp-01 — decide whether the pattern spreads.
+- **Garage dedicated disks (FU-137).** NEVER RUN LIVE: the `garage-meta-seed.sh` peer seed (garage.md step 8 — proves
+  the read-only peer mount, transfer rate, a seeded start with no layout role, counter tables). Owed: `diskSelector`
+  on `longhorn-local-xfs` + `allow-empty-disk-selector-volume=false` (attended class replace, `tofu/longhorn.tf:427`).
+  The verbs as PreSync/PostSync hooks with stop-and-page (`docs/garage.md:840`) unbuilt. Unobserved until the next
+  main-root Talos apply: #4273's exit-5 `needs-human` park, #4277, #4285. Operator questions from oracle handoffs:
+  a research-ride route from intake (seat: no); a refused experiment stays `deferred (fact)` (seat: yes).
+- **FU-328 (disk wear):** check the deploy-pin repos (agent-runtime, agent-coordinator) dropped the old pin path;
+  arc-runner 2026.10.7 notice to oracle (`ImagePinDrift`). `ansible/controller-env` python313 lags ansible-core's 3.14
+  — a router-class change, after the router migration.
+- **Intake residue:** `intake-select.sh` keeps its own copy of the scan's `blocked-on:` grammar (fold into one
+  definition); no `wait: stalled` re-read kind; the intake skill's seat subagents write as the operator
+  (`.claude/skills/intake/SKILL.md:72` — `argo submit --from cronworkflow/island-intake` instead?); a transcripts-bucket
+  row in `docs/intake/retro.md` (small PR); #3141 names no island so intake never offers it (51 d); #4387 #4395
+  #4514 #4635 = the seat's own intake-rules digest work (5–10 d old).
+- **Security contact LATER (no FU):** a single `security.txt` source + Expires/drift probe; Cloudflare Email Routing
+  for the other domains' `security@`/`privacy@`/`abuse@`/`postmaster@`; teststuff.net DMARC `p=quarantine` →
+  `p=reject` once the `dmarc@` reports show only Proton.
+- **⚑ KARGO:** `kargo-write-guard` is still `[Warn, Audit]` — the Deny PR once the VAP audit reads clean. #2798 → FU-318 (c).
+- **wk-metal-04 (Big Data):** the CPU x16 slot stays EMPTY (corrupts data — #2926 #2928 #2931). MX500 attr 202 = 34 %,
+  flat since 10-20 (no alert watches it).
+- **Host-side, unreadable from the jail:** pop-os `~/.talos/config` may hold the pre-rotation identity (FU-264
+  rotated the CA 09-22); pve's CMOS clear reset "Restore on AC Power Loss" (a monitor/GPU visit or a plug-pull test;
+  the pve x16 NVMe test-fit rides the same visit); laptop3 + opnsense Tuya plugs are unplugged (no lease; their stale alerts cleared only on the 12-22 entry reload and will re-fire).
+- **Tuya / gaas (12-22, PR #4835 armed, awaiting the bot review — fix findings IN the PR; all three legs already LIVE):**
+  (1) fence DNS leg (Unbound DNSBL, source-scoped) — pve/laptop4 stopped all cloud retries; gaas still hammers 443 at
+  3 fixed IPs (firmware fallback list, log noise only); (2) the stale pve/laptop4 readings were the plugs no longer
+  PUSHING dps 18-20 — `force: true` overlay (scripts/ha-tuya-local.sh) fixed it live; (3) gaas package + Home→Gaas view.
+  ⚑ UNOBSERVED: the first burner cycle since 09:29Z — verify `sensor.gaas_burner_hours` moves; the bill reads €0 until
+  the operator sets `input_number.gaas_burner_kw` + `gaas_price_eur_per_kwh` (asked 12-22).
+- **⚑ UNOBSERVED FIRSTS (read when they happen):** first ride with `/corpus` (#1808, ADR-135); first oracle closeout
+  under `.agents/closeout.md` (#1806); first `CronJobNotSucceeding` on a weekly job (`filesystem-trim`/`gc-mirrors`,
+  21-day threshold); #1942's origin serve-time check (oracle's); first provider MAJOR merged on the lens alone
+  (e1748261); the next ci-runner template change = first unattended recreate with no seat close (#3372: "window
+  closed by the verb" + `management-apply=success`).
+- **⚑ UNBUILT, NO HOME YET (single sightings — detector-first on a second):** `KubeJobFailed` fired 45 series in the
+  09-16 window (adding it to `DECLARED_ALERTS` rejected as too broad); the registry exposes no scraped metric (no push
+  throughput belt); the reviewer exit-contract keys a merge head differently from its standing-aside (false NO
+  TERMINAL); Alertmanager ×2 waits on duplicate-safe receivers (responder, deploy-pin revert); `devbox run` rewrites
+  `devbox.lock` — restore it after each run.
+- **⚑ DESIGN INPUTS WITH NO OTHER HOME (operator: not FUs):** drainage-economics clause 2 — the nice-to-have pile is
+  corpus-session batch work, no new machinery (clause 1 lives in ADR-126 + `issue-authoring.md`; clause 3's lint
+  #1102 closed); banked, the operator's own "not yet": an AUTOMATED corpus read on codeowner-parked BLOCKING issues
+  — revisit if parked-PR volume freezes dispatch.
 
 ## Durable warnings — EVICTED (S4 #765, 2026-08-23)
 
@@ -202,7 +220,7 @@ The section's content moved to its proper homes; this pointer is all that remain
   counter-vs-throughput, green-surface, bypass actors, written-is-not-applied,
   one-spec-page, operator-lane PRs) → **`docs/runbook.md` §Meta-session probe & triage
   discipline**.
-- Shell/tool gotchas (zsh word-split, `--body-file`, `gh --jq`, `gh pr view` merged, python3
+- Shell/tool gotchas (jail shell is bash, `--body-file`, `gh --jq`, `gh pr view` merged, python3
   yaml) → **`agents/jail-subagent-card.md`** (applies to the seat too); pipe-filter-push →
   CLAUDE.md §lanes; apostrophe-in-jq → mechanized in `prompt-transport-lint`.
 - goal/-prefix arming → `docs/agents/issue-authoring.md` §Base (was a duplicate);
@@ -217,7 +235,7 @@ sitting).** Both jail session types — the mechanical MAINTENANCE session and t
 (design-agents corpus loaded: codeowner reads + FU build + subagent waves) — arm the SAME
 standing set below; what differs is cadence and the act rule:
 
-- **ONE STINT PER CORPUS SESSION (operator rule, 2026-08-20).** The corpus bootstrap
+- **ONE [STINT](chainless-redesign.md) PER CORPUS SESSION (operator rule, 2026-08-20).** The corpus bootstrap
   (measured 300–350k cache-creation tokens per load, 2026-09-03/04 — `session-ctx.sh --big`)
   costs only ~6–10 turns' worth of high-ctx re-reads, while every turn re-reads the WHOLE
   context at 0.1× — so at ctx ≥ ~500k a NEW stint always starts a FRESH session (break-even
@@ -274,10 +292,3 @@ standing set below; what differs is cadence and the act rule:
 - Probe hygiene: probes in SCRIPT FILES, dry-run under the real interpreter; watch the FAILURE
   signature explicitly; `PROBE-FAIL` over silent empty state. Monitors survive `/clear` and are
   invisible to TaskList — find leftovers by process and kill before re-arming.
-- **⚑ PICKUP (2026-10-27 20:3xZ — specs-review doorbell, #2975 live, UNPROVEN).** The code reviewer's pod now rings
-  `/specs-review` after a live verdict and the `specs-review` Sensor submits `specs-review-edge-*`; no verdict came
-  after the sync, so the first proof is the next approved PR on homelab/oracle-fleet: expect the edge Workflow and a
-  specs verdict within ~30 s of the code approval (cron path was 93 s–3 min 20 s). If `specs-review-edge-*` never
-  appears, read the reviewer pod's tail for "specs-review doorbell NOT rung". Residual (one line, next docs pass):
-  `docs/agents/specs-reviewer.md` §Reach — an island adopting the lens must also carry the App-permission diff
-  (`statuses: read`, the #2973 lesson), not only the repo list + install.

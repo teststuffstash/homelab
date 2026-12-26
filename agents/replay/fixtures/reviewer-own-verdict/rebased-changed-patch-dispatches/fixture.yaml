@@ -1,0 +1,16 @@
+# reviewer-own-verdict/rebased-changed-patch-dispatches (2026-12-21) — the same-patch case's
+# negative: the same #4687 shape, but the rebased content commit carries a DIFFERENT patch
+# (constructed: 2.4.30 where the verdict's commit had 2.4.29). Patch-ids differ ⇒ no own verdict is
+# live ⇒ no lastEditedAt read ⇒ the dispatch goes through exactly as before the case existed, and
+# STEP 0 is handed REVIEW_SAME_PATCH=none.
+name: reviewer-own-verdict-rebased-changed-patch-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh
+  - file:../rebased-same-patch-body-edited-dispatches/handed.sh

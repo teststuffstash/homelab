@@ -1,0 +1,87 @@
+[
+  {
+    "number": 201,
+    "createdAt": "2026-08-19T09:00:00Z",
+    "isDraft": false,
+    "mergeStateStatus": "CLEAN",
+    "reviewDecision": "CHANGES_REQUESTED",
+    "autoMergeRequest": {
+      "enabledAt": "2026-08-19T09:31:00Z"
+    },
+    "statusCheckRollup": [
+      {
+        "conclusion": "SUCCESS"
+      }
+    ],
+    "reviews": [
+      {
+        "author": {
+          "login": "homelab-reviewer"
+        },
+        "state": "CHANGES_REQUESTED",
+        "submittedAt": "2026-08-19T10:00:00Z"
+      }
+    ],
+    "commits": [
+      {
+        "messageHeadline": "Update alpha Docker tag to v3.16.0",
+        "committedDate": "2026-08-19T12:00:00Z"
+      }
+    ],
+    "labels": [
+      {
+        "name": "deps-review"
+      },
+      {
+        "name": "agent/blocked"
+      }
+    ],
+    "author": {
+      "login": "app/homelab-renovate-1234"
+    },
+    "headRefName": "renovate/alpha-3.x",
+    "baseRefName": "master",
+    "body": ""
+  },
+  {
+    "number": 202,
+    "createdAt": "2026-08-19T09:30:00Z",
+    "isDraft": false,
+    "mergeStateStatus": "CLEAN",
+    "reviewDecision": "CHANGES_REQUESTED",
+    "autoMergeRequest": {
+      "enabledAt": "2026-08-19T09:31:00Z"
+    },
+    "statusCheckRollup": [
+      {
+        "conclusion": "SUCCESS"
+      }
+    ],
+    "reviews": [
+      {
+        "author": {
+          "login": "homelab-reviewer"
+        },
+        "state": "CHANGES_REQUESTED",
+        "submittedAt": "2026-08-19T10:00:00Z"
+      }
+    ],
+    "commits": [
+      {
+        "messageHeadline": "Update beta Docker tag to v2.5.0",
+        "committedDate": "2026-08-19T12:00:00Z"
+      }
+    ],
+    "labels": [
+      {
+        "name": "deps-review"
+      }
+    ],
+    "author": {
+      "login": "app/homelab-renovate-1234"
+    },
+    "headRefName": "renovate/beta-2.x",
+    "baseRefName": "master",
+    "body": ""
+  }
+]

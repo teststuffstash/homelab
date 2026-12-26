@@ -5,8 +5,8 @@ _Opened 2026-08-04 (operator + jail session). Status: **pilot BUILT 2026-08-04**
 (circles-iac + homelab), a clone prelude on the launcher-owned RUN_CMD (agent-runtime
 untouched), and an env-card bullet; first test ride = a circles#6 proxy run. Sightings home:
 `docs/agents/roles.md` §Context delivery (FU-117); this spike was that item's first deliberate
-data-gathering leg — FU-117 closed 2026-08-23 WITHOUT it, so the sweep is OVERDUE and is
-carried by FU-164's v1 cluster leg (doc-heat.md names it)._
+data-gathering leg — FU-117 closed 2026-08-23 WITHOUT it; the sweep ran 2026-12-12 on FU-164's
+v1 cluster leg (§Sweep result: **mostly (c)** — the close criterion; the call is the operator's)._
 
 ## Question
 
@@ -89,6 +89,31 @@ clone failed`). The repos were NEVER mounted on any ride in that window (found l
 agent-circles-issue-135-r1; fixed by moving the clones to `/work/context-repos/`). Transcripts from
 that window prove nothing about context-repo use, and reads under `/work/context/` (`index.txt`,
 `issue.md`, …) are BUNDLE reads, never context-repo reads. The sweep counts rides after the fix only.
+
+## Sweep result (2026-12-12 — doc-heat v1, `scripts/doc-heat.py --cluster`)
+
+Every circles worker ride in `s3://agent-transcripts` (all time) whose rendered prompt carried the
+env card's context-repos line (claude `prompt_snapshot`, goose `recipe_json`), with every
+read-type tool call that names a context-repo path; Write/Edit calls that only *mention* one are
+excluded. **62 rides advertised the repos; 61 had them mounted** (60 in the 2026-08-04 → 08-11
+pilot at `/work/context/<name>`, plus circles#135 r1 on 2026-11-23 at `/work/context-repos/`; the
+2026-10-20 ride is a void-window clone failure). **After the 10-28 fix exactly one ride produced a
+transcript** — the other 11-23 rounds and both 10-28 rides died on `Model unavailable` before
+their first turn — so the post-fix sample is n=1.
+
+| class | rides | which |
+|---|---|---|
+| (a) load-bearing | 1 | circles#78 (port oracle-fleet's incremental-WRITE rule): the issue pointed at a homelab retro by path; the ride read it and grepped the rule's wording out of the 2026-07-25 r2 retro — text the issue did not carry |
+| consulted, fact absent | 1 | circles#77 (copy oracle-fleet's §Maturity block): grepped homelab's `.agents/review.md`, which has no §Maturity — the fact lived in oracle-fleet, which was not mounted. Neither (a) nor (b): the default repo set was the wrong one for this item |
+| (b) redundant / ambient | 2 | research-6 compare-terra (one `rg` over SERVICES.md for deploy hints) and proxy-mimo (SERVICES.md head + circles-iac `agentstack.yaml`, cited as "platform facts a real builder would have"); no decision traces to either |
+| (c) untouched | 57 | including the one post-fix ride (circles#135 r1) |
+
+By repo: homelab was touched in 4 rides, circles-iac in 1 (mimo, read-only browsing). Per-ride
+call detail is in the generated `data.json` (`context_repos`). **Reading against the criteria
+below: mostly (c).** The one (a) is the pointer pattern — the issue named the file and the mount
+saved a fetch — and the one near-miss shows the cost side: a fixed default set guesses which repo
+an item needs. Caveat for the operator's call: circles has had almost no worker rides since the
+mount was fixed, so the post-fix evidence is a single untouched ride.
 
 ## Decision criteria
 

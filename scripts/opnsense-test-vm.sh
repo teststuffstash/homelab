@@ -150,7 +150,10 @@ SECRET_ENTRY="${OPN_TEST_SECRET_ENTRY:-opnsense-test-api-secret}"
 grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' <<< "$OPN_TEST_HOST" || die "OPN_TEST_HOST must be an IPv4 literal"
 # The live router (docs/router-move.md (B): Big Data before window 1, the nx-02 node after) and every
 # router node, live or standing — the test VM is none of them.
-PROD_HOST="$(yq -r '.all.children.opnsense.hosts[]? | select(.opnsense_standby != true) | .ansible_host' "$ROOT/ansible/inventory.yml" "$ROOT/ansible/router-nodes/inventory.yml" | head -1)"
+# `sed -n 1p`, never `head -1`: yq writes each result separately, so `head` exiting after the first
+# line SIGPIPEs yq's second write and pipefail + set -e kill the run with rc 141 and no message
+# (a load-dependent race — the box's could-not-run "(rc 141): " errors of 2026-12-05 and 12-09)
+PROD_HOST="$(yq -r '.all.children.opnsense.hosts[]? | select(.opnsense_standby != true) | .ansible_host' "$ROOT/ansible/inventory.yml" "$ROOT/ansible/router-nodes/inventory.yml" | sed -n 1p)"
 [ -n "$PROD_HOST" ] || die "could not read the prod router address from the ansible inventories"
 NODES="$(yq -r '.all.children.opnsense.hosts[]?.ansible_host' "$ROOT/ansible/router-nodes/inventory.yml" | tr '\n' ' ')"
 [ "$OPN_TEST_HOST" != "$PROD_HOST" ] && [ "$OPN_TEST_HOST" != 192.168.2.1 ] \
@@ -247,7 +250,8 @@ api_first() { # GET the first endpoint spelling that answers JSON (snake_case vs
 }
 vm_ssh() { ssh -i "$VM_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new \
              -o UserKnownHostsFile="$WORK/known_hosts" "root@$OPN_TEST_HOST" "$@"; }
-pve_ssh() { ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=10 "root@$PVE" "$@"; }
+pve_ssh() { ssh -i "$PVE_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$ROOT/machines/hypervisor_known_hosts" "root@$PVE" "$@"; }   # pinned host key
 
 # ---------------------------------------------------------------- refs -----------------------
 if [ -n "$PR" ]; then
@@ -448,15 +452,15 @@ failstep() { VERDICT=FAIL; rep "**FAIL** — $*"; echo "FAIL: $*" >&2; }
 
 # ---------------------------------------------------------------- step 1: rollback -----------
 rollback() {
-  local name st i code
+  local name st _ code
   name="$(pve_ssh "qm config $OPN_TEST_VMID" | sed -n 's/^name: //p')"
   [ "$name" = "$VMNAME" ] || die "REFUSING rollback: vmid $OPN_TEST_VMID on $PVE is '$name', not '$VMNAME'"
-  pve_ssh "qm listsnapshot $OPN_TEST_VMID" | grep -qw -- "$SNAP" || die "no snapshot '$SNAP' on vmid $OPN_TEST_VMID"
+  pve_ssh "qm listsnapshot $OPN_TEST_VMID" | grep -w -- "$SNAP" >/dev/null || die "no snapshot '$SNAP' on vmid $OPN_TEST_VMID"
   pve_ssh "qm rollback $OPN_TEST_VMID $SNAP" >&2
   AUTO_KEY=''; AUTO_SECRET=''; as_root   # the rolled-back VM has no automation user
   st="$(pve_ssh "qm status $OPN_TEST_VMID")"
   case "$st" in *running*) ;; *) pve_ssh "qm start $OPN_TEST_VMID" >&2 ;; esac
-  for i in $(seq 1 120); do
+  for _ in $(seq 1 120); do
     code="$(curl -sk -K "$CURLCFG" --max-time 5 -o /dev/null -w '%{http_code}' \
               "https://$OPN_TEST_HOST/api/diagnostics/system/system_information" || true)"
     [ "$code" = 200 ] && break
@@ -464,7 +468,7 @@ rollback() {
     sleep 5
   done
   [ "$code" = 200 ] || die "API not up 10 min after rollback (last HTTP $code)"
-  for i in $(seq 1 24); do vm_ssh true 2>/dev/null && break; sleep 5; done
+  for _ in $(seq 1 24); do vm_ssh true 2>/dev/null && break; sleep 5; done
   vm_ssh true || die "no ssh root@$OPN_TEST_HOST after rollback"
   sleep 15   # configd + the plugin services settle after the API answers
 }
@@ -489,7 +493,7 @@ fixture_names() { # every cert_domain the HAProxy role will look up, over both r
 # no DNS write). Per run, not baked into the snapshot: the baseline stays "fresh OPNsense + API
 # key", and every piece of state the plays rely on is in git, here.
 fixture_account() {
-  local gv="${WT[base]}/ansible/group_vars/opnsense.yml" name email uuid out i st=''
+  local gv="${WT[base]}/ansible/group_vars/opnsense.yml" name email uuid out _ st=''
   name="$(yq -r '.acme_account_name' "$gv")"; email="$(yq -r '.acme_account_email' "$gv")"
   uuid="$(api GET acmeclient/accounts/search | jq -r --arg n "$name" '.rows[]? | select(.name == $n) | .uuid' | head -1)"
   if [ -z "$uuid" ]; then  # the shape the role's acme_account task creates
@@ -501,7 +505,7 @@ fixture_account() {
   if [ "$st" != 200 ]; then
     out="$(api POST "acmeclient/accounts/register/$uuid" '{}')"
     echo "$out" | jq -e '.response != null' >/dev/null || die "fixture: accounts/register/$uuid said: $out"
-    for i in $(seq 1 24); do
+    for _ in $(seq 1 24); do
       st="$(api GET acmeclient/accounts/search | jq -r --arg u "$uuid" '.rows[]? | select(.uuid == $u) | .statusCode')"
       [ "$st" = 200 ] && break; sleep 5
     done
@@ -745,7 +749,10 @@ if has all; then
   rep ''; rep '### all. Converge ALL router code at HEAD'; rep ''
   # EVERY ansible/opnsense-*.yml of the ref (a new play joins the drill by existing), the plays
   # under test first (the floor in its dependency order, acme before haproxy), the rest by name.
-  rest="$(cd "${WT[head]}/ansible" && ls opnsense-*.yml | grep -vxF -e "$(echo $PLAYS | tr ' ' '\n')" || true)"
+  rest="$(cd "${WT[head]}/ansible" && for p in opnsense-*.yml; do
+    [ -e "$p" ] || continue
+    case " $PLAYS " in *" $p "*) ;; *) printf '%s\n' "$p" ;; esac
+  done)"
   for p in $PLAYS $rest; do
     run_unit "all-${p%.yml}" head head "$p"
     [ "$RC" -eq 0 ] || { failstep "\`$p\` rc=$RC"; fail_tail "all-${p%.yml}"; }

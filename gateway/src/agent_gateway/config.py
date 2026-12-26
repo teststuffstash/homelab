@@ -17,6 +17,9 @@ from pathlib import Path
 
 RAILS = ("anthropic", "openrouter", "opencode", "codex")
 TIERS = ("light", "standard", "heavy")
+# GW-SESSIONS-ADMIT §The preferred end of the list: which end of a rail's ordered tier list the walk
+# starts from — the schema's `$defs.prefer` enum; the first is the default.
+PREFERENCES = ("cheapest", "strongest")
 HARNESSES = ("claude", "opencode", "goose", "codex")
 ROLES = ("worker", "reviewer", "coordinator", "responder", "retro", "prober", "researcher")
 DIALECTS = ("anthropic", "openai", "responses")
@@ -60,14 +63,31 @@ UPSTREAM_DEFAULTS = {
 # read (models.dev's api.json — the vendor's own registry, public) overlaid by the `config` read
 # (the console's V2 config: the workspace's overrides, the Go key reads it — since 2026-10-20 it
 # carries ONLY the overrides); the `docs` source = the vendor's Go page source on its default
-# branch (unauthenticated; the path moved once, on 2026-10-12 — a move is a fetch failure, and
+# branch (unauthenticated; the path has moved twice — 2026-10-12, and 2026-11-06 when the vendor
+# moved the page to services/site (commit 9ced0469b); a move is a fetch failure, and
 # GoCatalogStale names it).
 GO_CATALOG_URLS = {
     "catalog": "https://models.dev/api.json",
     "config": "https://opencode.ai/console/api/v2/config",
-    "docs": "https://raw.githubusercontent.com/anomalyco/opencode/dev/services/www/src/docs/content/console/go.mdx",
+    "docs": "https://raw.githubusercontent.com/anomalyco/opencode/dev/services/site/src/docs/content/console/go.mdx",
+    # the docs source's second read (GW-CATALOG-GO, the limits read): the Go models list, public; recorded and parsed
+    "limits": "https://opencode.ai/inference/go/v1/models",
 }
 GO_CATALOG_REFRESH_S = 21600  # ⚖ every 6 h (operator: hours, not minutes); the first refresh runs at start unless the store's snapshot is younger
+
+
+# GW-HEALTH §The answer names the running release: a tag-shaped GATEWAY_RELEASE is the release for the
+# process's life; anything else (unset, empty, another shape) is `unknown` — which itself matches the pattern.
+RELEASE_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
+RELEASE_UNKNOWN = "unknown"
+
+
+def release_of(value: str | None) -> str:
+    return value if value is not None and RELEASE_PATTERN.fullmatch(value) else RELEASE_UNKNOWN
+
+
+# GW-SESSIONS-ENV §A role's effort level: the levels Claude Code names. `auto` is none of them (it sends no effort at all).
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 
 
 class PolicyError(ValueError):
@@ -95,13 +115,18 @@ def model_matches(rail: str, policy_id: str, asked: str, side_models: tuple[str,
     (policy, never code) are admitted the same way on every session of that rail — a harness's
     small side-calls (claude-code's `ANTHROPIC_SMALL_FAST_MODEL`) ride the session's token under
     another family (⚖ GW-MODEL-RESOLVE)."""
+    return matched_model(rail, policy_id, asked, side_models) is not None
+
+
+def matched_model(rail: str, policy_id: str, asked: str, side_models: tuple[str, ...] = ()) -> str | None:
+    """The policy model (the session's, else the first side model) a body's `model` names — None if none."""
     for candidate in (policy_id, *side_models):
         wire = wire_model(rail, candidate)
         if asked == wire:
-            return True
+            return candidate
         if rail == "anthropic" and wire in asked.split("-"):
-            return True
-    return False
+            return candidate
+    return None
 
 
 @dataclass(frozen=True)
@@ -118,6 +143,9 @@ class RolePolicy:
     rails: tuple[str, ...]
     tier: str
     harness: str
+    score: str | None = None  # GW-SESSIONS-ADMIT §A role's score axis: the axis its lists are derived on; None = the block's
+    effort: str | None = None  # GW-SESSIONS-ENV §A role's effort level: its claude sessions' CLAUDE_CODE_EFFORT_LEVEL; None = none
+    harnesses: tuple[str, ...] | None = None  # GW-SESSIONS-ADMIT §A role's harnesses: what its pods run; None = every cell a candidate
 
 
 @dataclass(frozen=True)
@@ -158,7 +186,7 @@ class WindowDraw:
 
 @dataclass(frozen=True)
 class AdmissionPolicy:
-    """`rails.<rail>.admission` — the ladder's capacity half (GW-SESSIONS-ADMIT). Every value is
+    """`rails.<rail>.admission` — the ladder's capacity half (GW-SESSIONS-CAPACITY). Every value is
     policy data with its ⚖ source in the spec row; an absent key = that check is off for the rail."""
     utilization_thresholds: dict[str, float] = field(default_factory=dict)  # subscription window -> fraction (0 = off)
     reading_stale_s: float | None = None  # a window reading older than this is no reading
@@ -171,13 +199,15 @@ class AdmissionPolicy:
 
 @dataclass(frozen=True)
 class HeadroomPolicy:
-    """The codex rail's account-headroom admission (GW-CODEX-HEADROOM): an observation older than
-    `max_age_s` is stale; a window at or above `ceiling` (0–1) is limited; `windows_minutes` is the
-    window profile every observation must carry exactly (the fixture profile, not a discovered
-    entitlement)."""
+    """An account-headroom admission (GW-CODEX-HEADROOM; the Go rail's twin, GW-SESSIONS-CAPACITY §Go account headroom):
+    an observation older than `max_age_s` is stale; a window at or above `ceiling` (0–1) is limited;
+    `windows` is the window profile every observation must carry exactly (the fixture profile, not a
+    discovered entitlement), read from each window's `window_key` field — the span in minutes on codex,
+    the window's name on opencode."""
     max_age_s: float
     ceiling: float
-    windows_minutes: tuple[int, ...]
+    window_key: str  # `window_minutes` (codex) / `window` (opencode)
+    windows: tuple[int | str, ...]
     poll_interval_s: float  # the gateway's own usage poll (§Poll); must leave room under max_age_s
 
 
@@ -233,6 +263,60 @@ class CanaryPolicy:
     cooldown_s: float  # an excluded cell is a candidate again after this
     backoff_s: float  # a 429'd canary's first re-try horizon (operator 2026-10-22: no verdict, back off, move on)
     backoff_max_s: float  # the horizon doubles per consecutive 429'd canary up to this
+
+
+@dataclass(frozen=True)
+class CodexCanary:
+    """The codex rail's entry-canary declaration (GW-CATALOG-CODEX-CANARY): who rides it, how many per catalog
+    refresh, and the two clocks. Its own file (`GATEWAY_CODEX_CANARY`), never the policy — a declaration that
+    spends the subscription is a codeowner's. The rail is unpriced: there is no `usd_per_day`."""
+    role: str
+    harness: str
+    max_per_refresh: int
+    cooldown_s: float
+    backoff_s: float
+    backoff_max_s: float
+
+
+def parse_codex_canary(doc: object) -> CodexCanary:
+    where = "codex canary"
+    if not isinstance(doc, dict):
+        raise PolicyError(f"{where}: must be an object")
+    _keys(where, {k: v for k, v in doc.items() if k != "_comment"},
+          {"role", "harness", "max_per_refresh", "cooldown_s", "backoff_s", "backoff_max_s"})
+    role = doc.get("role")
+    if role not in ROLES:
+        raise PolicyError(f"{where}: role must be one of {', '.join(ROLES)}")
+    harness = doc.get("harness")
+    if harness not in HARNESSES or HARNESS_DIALECT[harness] not in RAIL_DIALECTS["codex"]:
+        raise PolicyError(f"{where}: harness must be a harness the codex rail serves")
+    n = doc.get("max_per_refresh")
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise PolicyError(f"{where}: max_per_refresh must be a positive integer")
+    cooldown = _num(f"{where}.cooldown_s", doc.get("cooldown_s"))
+    backoff = _num(f"{where}.backoff_s", doc.get("backoff_s"))
+    backoff_max = _num(f"{where}.backoff_max_s", doc.get("backoff_max_s"))
+    if backoff <= 0 or backoff_max < backoff:
+        raise PolicyError(f"{where}: backoff_s must be positive and at most backoff_max_s")
+    return CodexCanary(role, harness, n, cooldown, backoff, backoff_max)
+
+
+def load_codex_canary(path: str) -> CodexCanary | None:
+    """No path, a path that does not exist or an empty file = no declaration (every codex canary defers
+    `canary-budget`). A malformed one raises (refuse to start, like the policy)."""
+    if not path:
+        return None
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    if not text.strip():
+        return None
+    try:
+        doc = json.loads(text)
+    except ValueError as e:
+        raise PolicyError(f"codex canary: {path} is not JSON: {e}") from e
+    return parse_codex_canary(doc)
 
 
 def _catalog(rail: str, c) -> CatalogPolicy | None:
@@ -349,10 +433,10 @@ def _credential_probe(rail: str, p) -> CredentialProbe | None:
 class RailPolicy:
     name: str
     max_sessions: int
-    models: dict[str, tuple[str, ...]]  # tier -> the ORDERED policy model ids (model-classes.json spelling, rail-prefixed); a string in the file = a one-item list
+    models: dict[str, tuple[str, ...]]  # tier -> the ORDERED policy model ids (the policy's spelling, rail-prefixed); a string in the file = a one-item list
     side_models: tuple[str, ...] = ()  # policy ids a harness's side-calls name, admitted on every session of this rail
     admission: AdmissionPolicy = field(default_factory=AdmissionPolicy)
-    headroom: HeadroomPolicy | None = None  # codex only (required there)
+    headroom: HeadroomPolicy | None = None  # codex (required) / opencode (optional: absent = the Go rail admits as today)
     refresh_margin_s: float | None = None  # codex only: refresh an OAuth access token this close to expiry
     # The User-Agent the upstream sees: `fixed` (the gateway's own, the default) or `forward` (the
     # harness's) — a per-rail ⚖ (GW-CRED-BOUNDARY): an edge that judges the client's signature
@@ -464,30 +548,55 @@ def _finite(v) -> bool:
     return type(v) in (int, float) and math.isfinite(v)
 
 
-def _codex_policy(r: dict) -> tuple[HeadroomPolicy, float]:
-    """The codex rail's two policy blocks; both required — a missing knob never becomes a code default."""
-    h = r.get("headroom")
+def _headroom(rail: str, h) -> HeadroomPolicy:
+    """`rails.<rail>.headroom` — the account-headroom block (GW-CODEX-HEADROOM; the Go rail's, GW-SESSIONS-ADMIT
+    §Capacity). The codex profile names span minutes, the opencode profile names its windows; both are
+    fixture profiles, never code literals."""
+    where = f"policy: rails.{rail}.headroom"
     if not isinstance(h, dict):
-        raise PolicyError("policy: rails.codex.headroom {max_age_s, ceiling, windows_minutes} is required")
-    max_age, ceiling, windows = h.get("max_age_s"), h.get("ceiling"), h.get("windows_minutes")
+        windows = "windows_minutes" if rail == "codex" else "windows"
+        raise PolicyError(f"{where} {{max_age_s, ceiling, {windows}, poll_interval_s}} is required")
+    max_age, ceiling = h.get("max_age_s"), h.get("ceiling")
     if not _finite(max_age) or max_age <= 0:
-        raise PolicyError("policy: rails.codex.headroom.max_age_s must be a positive number")
+        raise PolicyError(f"{where}.max_age_s must be a positive number")
     if not _finite(ceiling) or not 0 < ceiling <= 1:
-        raise PolicyError("policy: rails.codex.headroom.ceiling must be in (0, 1]")
-    if (not isinstance(windows, list) or not windows or len(set(windows)) != len(windows)
-            or any(type(w) is not int or w <= 0 for w in windows)):
-        raise PolicyError("policy: rails.codex.headroom.windows_minutes must be distinct positive integers")
+        raise PolicyError(f"{where}.ceiling must be in (0, 1]")
+    if rail == "codex":
+        key, windows = "window_minutes", h.get("windows_minutes")
+        if (not isinstance(windows, list) or not windows or len(set(windows)) != len(windows)
+                or any(type(w) is not int or w <= 0 for w in windows)):
+            raise PolicyError(f"{where}.windows_minutes must be distinct positive integers")
+    else:
+        key, windows = "window", h.get("windows")
+        if (not isinstance(windows, list) or not windows or len(set(windows)) != len(windows)
+                or any(not isinstance(w, str) or not w for w in windows)):
+            raise PolicyError(f"{where}.windows must be distinct non-empty window names")
     interval = h.get("poll_interval_s")
     if not _finite(interval) or not 0 < interval < max_age:
-        raise PolicyError("policy: rails.codex.headroom.poll_interval_s must be a positive number below max_age_s")
+        raise PolicyError(f"{where}.poll_interval_s must be a positive number below max_age_s")
+    return HeadroomPolicy(float(max_age), float(ceiling), key, tuple(sorted(windows)), float(interval))
+
+
+def _codex_policy(r: dict) -> tuple[HeadroomPolicy, float]:
+    """The codex rail's two policy blocks; both required — a missing knob never becomes a code default."""
+    headroom = _headroom("codex", r.get("headroom"))
     oauth = r.get("oauth")
     margin = oauth.get("refresh_margin_s") if isinstance(oauth, dict) else None
     if not _finite(margin) or margin < 0:
         raise PolicyError("policy: rails.codex.oauth.refresh_margin_s must be a non-negative number")
-    return HeadroomPolicy(float(max_age), float(ceiling), tuple(sorted(windows)), float(interval)), float(margin)
+    return headroom, float(margin)
 
 
-SCORE_AXES = ("intelligence", "coding", "agentic")  # the AA capability row's three indices (GW-MODEL-TIERS)
+def _opencode_headroom(r: dict) -> HeadroomPolicy | None:
+    """`rails.opencode.headroom` — optional: absent = the Go rail admits exactly as before its headroom
+    existed (the window draw and the account latch only). The code ships before the policy does."""
+    return _headroom("opencode", r["headroom"]) if "headroom" in r else None
+
+
+# the AA capability row's three indices, and the coding-agent index (GW-MODEL-TIERS §The coding-agent axis)
+SCORE_AXES = ("intelligence", "coding", "agentic", "coding_agent")
+# the name the feed spells for each harness's `coding_agent_name`; `goose` has none (GW-MODEL-TIERS §The coding-agent axis)
+HARNESS_AGENT_NAME = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode"}
 
 
 @dataclass(frozen=True)
@@ -616,6 +725,26 @@ def _callers(d, stacks: dict, roles: dict) -> dict[str, CallerPolicy]:
     return out
 
 
+def _stopgap_first_model(d, callers: dict[str, CallerPolicy], rails: dict) -> dict[str, str]:
+    """GW-SESSIONS-ADMIT §A caller's stopgap first model: `{caller: model id}`. A `_`-prefixed key is a comment. A key that
+    is no caller, or a model no rail's tier list names, refuses the load: a typo must never be a silent no-op."""
+    if d is None:
+        return {}
+    if not isinstance(d, dict):
+        raise PolicyError("policy: stopgap_first_model must be an object {caller: model id}")
+    named = {m for r in rails.values() for ids in r.models.values() for m in ids}
+    out: dict[str, str] = {}
+    for ident, model in d.items():
+        if ident.startswith("_"):
+            continue
+        if ident not in callers:
+            raise PolicyError(f"policy: stopgap_first_model.{ident} is not a key of callers")
+        if not isinstance(model, str) or model not in named:
+            raise PolicyError(f"policy: stopgap_first_model.{ident} names {model!r}, which no rails.<rail>.models tier names")
+        out[ident] = model
+    return out
+
+
 @dataclass(frozen=True)
 class Policy:
     stacks: dict[str, StackPolicy]
@@ -632,6 +761,18 @@ class Policy:
     outcome_window_s: int = 86400  # GW-SESSIONS-OUTCOME: how long after a session ends an outcome is accepted
     liveness_check_s: float = 60.0  # GW-SESSIONS-LIVENESS: the reaper's interval (0 = off)
     tiers: TiersPolicy | None = None  # GW-MODEL-TIERS: the derivation's rules; None = the policy carries none
+    # GW-SESSIONS-ADMIT §A caller's stopgap first model: caller identity -> the one model id its admissions walk first.
+    # Two callers' first model, each ordered by the operator (island intake, the specs-review tick;
+    # the model is the policy's; homelab#2977). Kept until the operator changes the order on homelab#2977.
+    stopgap_first_model: dict[str, str] = field(default_factory=dict)
+
+    def role_axes(self) -> tuple[str, ...]:
+        """The score axes a role names other than the block's `tiers.score` (GW-MODEL-TIERS §An axis a role names),
+        in `SCORE_AXES` order; empty without a block or when no role names another axis."""
+        if self.tiers is None:
+            return ()
+        named = {r.score for r in self.roles.values() if r.score is not None}
+        return tuple(a for a in SCORE_AXES if a in named and a != self.tiers.score)
 
     def context_tokens_for(self, model: str) -> int | None:
         """The declared window for a policy model id, or None. Never asked for a Go model: the
@@ -643,6 +784,9 @@ class Policy:
     def from_dict(d: dict) -> Policy:
         if not isinstance(d, dict):
             raise PolicyError("policy: top level must be an object")
+        if "wire" in d:  # GW-WIRE-PROBE: probes and the key allowlist are the operator's read — their own file (GATEWAY_WIRE)
+            raise PolicyError("policy: a `wire` key is refused — probe declarations and the account allowlist live in the "
+                              "declarations file GATEWAY_WIRE names, never in the policy")
         stacks: dict[str, StackPolicy] = {}
         for name, s in (d.get("stacks") or {}).items():
             if not isinstance(s, dict) or not s.get("loop_ns"):
@@ -667,17 +811,20 @@ class Policy:
                 raise PolicyError(f"policy: unknown rail {name!r} (known: {', '.join(RAILS)})")
             models: dict[str, tuple[str, ...]] = {}
             for tier, model in (r.get("models") or {}).items():
-                # GW-SESSIONS-ADMIT: a tier names an ORDERED list of models (the walk's fallback order);
+                # GW-SESSIONS-RETRY: a tier names an ORDERED list of models (the walk's fallback order);
                 # a bare string is the one-item list (backward compatible).
                 ids = [model] if isinstance(model, str) else model
                 if (tier not in TIERS or not isinstance(ids, list) or not ids
                         or any(not isinstance(m, str) or not m for m in ids) or len(set(ids)) != len(ids)):
                     raise PolicyError(f"policy: rails.{name}.models.{tier} must name a model (or a non-empty list of distinct models) for a known tier")
                 models[tier] = tuple(ids)
+            if name in ("anthropic", "codex") and not models:
+                # the subscription rails' lists DECLARE the candidates the derivation orders (GW-SESSIONS-ADMIT)
+                raise PolicyError(f"policy: rails.{name}.models is required — the candidates the tier derivation orders")
             side = r.get("side_models") or []
             if not isinstance(side, list) or any(not isinstance(m, str) or not m for m in side):
                 raise PolicyError(f"policy: rails.{name}.side_models must be a list of model ids")
-            headroom, margin = (_codex_policy(r) if name == "codex" else (None, None))
+            headroom, margin = (_codex_policy(r) if name == "codex" else (_opencode_headroom(r), None))
             plan = r.get("plan")
             if name == "opencode" and plan not in GO_PLANS:
                 raise PolicyError(f"policy: rails.opencode.plan is required, one of {', '.join(GO_PLANS)} "
@@ -709,7 +856,20 @@ class Policy:
                 raise PolicyError(f"policy: roles.{name}.tier {tier!r} unknown")
             if harness not in HARNESSES:
                 raise PolicyError(f"policy: roles.{name}.harness {harness!r} unknown")
-            roles[name] = RolePolicy(name, rl, tier, harness)
+            score = ro.get("score")
+            if score is not None and score not in SCORE_AXES:
+                raise PolicyError(f"policy: roles.{name}.score must be one of {', '.join(SCORE_AXES)}")
+            effort = ro.get("effort")
+            if effort is not None and effort not in EFFORT_LEVELS:
+                raise PolicyError(f"policy: roles.{name}.effort must be one of {', '.join(EFFORT_LEVELS)}")
+            harnesses = None
+            if "harnesses" in ro:
+                listed = ro["harnesses"]
+                if not isinstance(listed, list) or not listed or any(h not in HARNESSES for h in listed) or harness not in listed:
+                    raise PolicyError(f"policy: roles.{name}.harnesses must be a non-empty list of {', '.join(HARNESSES)} "
+                                      f"that holds the role's harness {harness!r}")
+                harnesses = tuple(listed)
+            roles[name] = RolePolicy(name, rl, tier, harness, score, effort, harnesses)
         # Both control-plane keys are REQUIRED: a policy that says nothing about its callers must
         # not quietly mean "anyone" (or "no one").
         mode = d.get("control_plane_auth")
@@ -718,6 +878,7 @@ class Policy:
         if "callers" not in d:
             raise PolicyError("policy: callers is required ({} = no caller is authorized)")
         callers = _callers(d["callers"], stacks, roles)
+        stopgap = _stopgap_first_model(d.get("stopgap_first_model"), callers, rails)
         return Policy(
             stacks=stacks,
             roles=roles,
@@ -731,6 +892,7 @@ class Policy:
             outcome_window_s=int(d.get("outcome_window_s", 86400)),
             liveness_check_s=float(d.get("liveness_check_s", 60)),
             tiers=tiers_policy(d.get("tiers")),
+            stopgap_first_model=stopgap,
         )
 
     @staticmethod
@@ -760,14 +922,33 @@ class Settings:
     # NO default — like CODEX_UPSTREAM it names a vendor profile (the native backend's usage path);
     # unset = no poll, the rail stays `quota-unknown` (fail closed).
     codex_usage_url: str = ""
+    # GW-SESSIONS-CAPACITY §Go account headroom: the Go account usage endpoint the gateway polls with its own Go key
+    # (`OPENCODE_GO_API_KEY`). The same rule: NO default — unset = no poll, the Go rail with a headroom block
+    # stays `quota-unknown` (fail closed).
+    opencode_usage_url: str = ""
     # GW-CODEX-CAPTURE: the four-boundary recorder's scope (a task-key prefix; "" = off) and its byte
     # bound per request; retention of persisted records in days (the bundle is pulled and reviewed, not kept).
     codex_capture_task_prefix: str = ""
     codex_capture_max_bytes: int = 262144
     codex_capture_retention_days: float = 7.0
-    # GW-MODEL-TIERS: the committed tier-evidence snapshot, mounted beside the policy; its age is a gauge
-    # (`gateway_tier_evidence_age_seconds`) so a stale comparison basis alerts. Absent file = no series.
-    benchmarks_path: str = "/etc/agent-gateway/benchmarks.json"
+    # GW-MODEL-TIERS §The derivation at a refresh: the OPTIONAL manual benchmark rows (a file the feed has not
+    # caught up with); unset or no file = no manual rows. Mounting one is a deploy step, not a default.
+    benchmarks_manual_path: str = ""
+    # GW-HEALTH §The answer names the running release: read once, at start, from GATEWAY_RELEASE.
+    release: str = RELEASE_UNKNOWN
+    # GW-WIRE-RECORD: the byte bound of one kept vendor answer (an over-bound answer is cut and marked incomplete).
+    wire_max_bytes: int = 1_048_576
+    # GW-WIRE-PROBE: the declarations file (probes + the account class's key allowlist). Unset or empty = no
+    # probe goes out and no account string is kept. Its own file, never the policy.
+    wire_path: str = ""
+    # GW-WIRE-RECORD: the span (seconds) within which a relayed answer's header is not recorded again, per source and process.
+    wire_relay_min_s: float = 300.0
+    # GW-CATALOG-CODEX-CANARY: the codex rail's entry-canary declaration. Unset, absent or empty = none loaded:
+    # every codex canary defers `canary-budget`. Its own file, never the policy.
+    codex_canary_path: str = ""
+    # GW-LEADER: seconds between leadership attempts — a follower tries for the lock, the leader checks the lock's
+    # connection (Postgres only; under SQLite the process always leads).
+    leader_retry_s: float = 10.0
 
     @staticmethod
     def from_env(env: dict[str, str] | None = None) -> Settings:
@@ -789,13 +970,21 @@ class Settings:
             read_timeout_s=float(e.get("GATEWAY_READ_TIMEOUT_S", "600")),
             go_catalog_urls={"catalog": e.get("GATEWAY_GO_CATALOG_URL", GO_CATALOG_URLS["catalog"]),
                              "config": e.get("GATEWAY_GO_CONFIG_URL", GO_CATALOG_URLS["config"]),
-                             "docs": e.get("GATEWAY_GO_DOCS_URL", GO_CATALOG_URLS["docs"])},
+                             "docs": e.get("GATEWAY_GO_DOCS_URL", GO_CATALOG_URLS["docs"]),
+                             "limits": e.get("GATEWAY_GO_LIMITS_URL", GO_CATALOG_URLS["limits"])},
             go_catalog_refresh_s=float(e.get("GATEWAY_GO_CATALOG_REFRESH_S", str(GO_CATALOG_REFRESH_S))),
             codex_usage_url=e.get("CODEX_USAGE_URL", "").strip(),
+            opencode_usage_url=e.get("OPENCODE_USAGE_URL", "").strip(),
             codex_capture_task_prefix=e.get("CODEX_CAPTURE_TASK_PREFIX", "").strip(),
             codex_capture_max_bytes=int(e.get("CODEX_CAPTURE_MAX_BYTES", "262144")),
             codex_capture_retention_days=float(e.get("CODEX_CAPTURE_RETENTION_DAYS", "7")),
             or_mcp_url=e.get("GATEWAY_OR_MCP_URL", "https://mcp.openrouter.ai/mcp"),
             or_catalog_refresh_s=float(e.get("GATEWAY_OR_CATALOG_REFRESH_S", str(GO_CATALOG_REFRESH_S))),
-            benchmarks_path=e.get("GATEWAY_BENCHMARKS", "/etc/agent-gateway/benchmarks.json"),
+            benchmarks_manual_path=e.get("GATEWAY_BENCHMARKS_MANUAL", "").strip(),
+            release=release_of(e.get("GATEWAY_RELEASE")),
+            wire_max_bytes=int(e.get("GATEWAY_WIRE_MAX_BYTES", "1048576")),
+            wire_path=e.get("GATEWAY_WIRE", "").strip(),
+            wire_relay_min_s=float(e.get("GATEWAY_WIRE_RELAY_MIN_S", "300")),
+            codex_canary_path=e.get("GATEWAY_CODEX_CANARY", "").strip(),
+            leader_retry_s=float(e.get("GATEWAY_LEADER_RETRY_S", "10")),
         )

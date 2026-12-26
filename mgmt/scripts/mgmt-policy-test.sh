@@ -13,12 +13,12 @@ POL="$REPO/policy/mgmt/plan-input.yaml"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git -C "$T" init -q -b master
-mkdir -p "$T/tofu/dashboards" "$T/tofu/provisioning" "$T/tofu/github" "$T/tofu/cloudflare" "$T/tofu/cloudflare-token"
+mkdir -p "$T/tofu/dashboards" "$T/tofu/provisioning" "$T/tofu/github" "$T/tofu/cloudflare" "$T/tofu/cloudflare-token" "$T/tofu/forgejo"
 echo '{"title":"x"}' >"$T/tofu/dashboards/x.json"
 printf 'resource "kubernetes_config_map" "x" {\n  data = { "x.json" = file("${path.module}/dashboards/x.json") }\n}\n' >"$T/tofu/monitoring.tf"
 printf 'terraform {\n  required_providers {\n    random = {\n      source  = "hashicorp/random"\n      version = "~> 3.6"\n    }\n  }\n}\n' >"$T/tofu/versions.tf"
 printf 'provider "registry.opentofu.org/hashicorp/random" {\n  version     = "3.9.0"\n  constraints = "~> 3.6"\n  hashes = [\n    "h1:8EQU5KSxezcjo/phRSe69rDOI0lk4pSaggj7FsskYp8=",\n    "zh:03f1114cc20b8913523735ab76e0f0a2b16ce13c92923a53304bf85f07fc0dbc",\n  ]\n}\n' >"$T/tofu/.terraform.lock.hcl"
-echo 'x' >"$T/tofu/provisioning/main.tf"; echo 'x' >"$T/tofu/github/main.tf"; echo 'x' >"$T/tofu/cloudflare/main.tf"; echo 'x' >"$T/tofu/cloudflare-token/main.tf"
+echo 'x' >"$T/tofu/provisioning/main.tf"; echo 'x' >"$T/tofu/github/main.tf"; echo 'x' >"$T/tofu/cloudflare/main.tf"; echo 'x' >"$T/tofu/cloudflare-token/main.tf"; echo 'x' >"$T/tofu/forgejo/main.tf"
 git -C "$T" add -A && git -C "$T" commit -q -m base
 BASE="$(git -C "$T" rev-parse HEAD)"
 
@@ -102,6 +102,9 @@ case_ last-file-outside none          'echo "y" > tofu/monitoring.tf; mkdir -p z
 case_ provisioning-only none          'echo "y" > tofu/provisioning/main.tf'
 # a deny hit in a FOREIGN root must not fire (not this box's business)
 case_ foreign-deny      noroot        'printf "data \"external\" \"x\" {}\n" >> tofu/cloudflare-token/main.tf'
+# tofu/forgejo is foreign (jail-run): its own provider/import blocks must not select `main`, whose
+# dir (tofu) is its parent — without the foreign_roots row they would, and stage 1 would deny them
+case_ forgejo-foreign   noroot        'printf "provider \"forgejo\" {}\nimport {\n  to = forgejo_repository.x\n  id = \"o/x\"\n}\n" >> tofu/forgejo/main.tf'
 # a root's out-of-dir INPUT selects it (main reads machines/machines.yaml — #1716 onboarded nx-01
 # through that file alone and was never planned); a sibling of the input does not
 case_ inventory-only    none          'mkdir -p machines; echo "machines: []" > machines/machines.yaml'
@@ -200,6 +203,11 @@ else fail=$((fail+1)); echo "FAIL apply:toggle-committed — committed apply_con
 W_NR="$(talos_rc talos_machine_configuration_apply.node wk-03 '["update"]' '"no_reboot"')"
 apply_case worker-no-reboot     allowed            "$POL"    "[$W_NR]"
 apply_case metal-worker-no-reboot allowed          "$POL"    "[$(talos_rc talos_machine_configuration_apply.metal nx-01 '["update"]' '"no_reboot"')]"
+# the ephemeral taint is the box's (2026-12-10); any other node taint resource stays a human's
+taint_rc() { jq -cn --arg a "$1" --argjson act "$2" '{address:$a, type:"kubernetes_node_taint", change:{actions:$act, before:null, after:{}, after_unknown:{}}}'; }
+apply_case taint-ephemeral-create allowed          "$POL"    "[$(taint_rc 'kubernetes_node_taint.ephemeral["wk-metal-01"]' '["create"]')]"
+apply_case taint-ephemeral-delete allowed          "$POL"    "[$(taint_rc 'kubernetes_node_taint.ephemeral["wk-metal-01"]' '["delete"]')]"
+apply_case taint-other            outside          "$POL"    "[$(taint_rc 'kubernetes_node_taint.other["wk-01"]' '["create"]')]"
 # the ordering point: before package A declares apply_mode the plan carries the provider default
 # (or nothing) — the loop keeps refusing
 apply_case worker-auto          talos-apply-mode   "$POL"    "[$(talos_rc talos_machine_configuration_apply.node wk-03 '["update"]' '"auto"')]"
@@ -258,6 +266,88 @@ got="$(mgmt_helm_row "$POL_HELM" main helm_release.longhorn | jq -r '"\(.cap_min
 if [ "$got" = "180|fast,none,bulk,slow-bulk,std" ]; then pass=$((pass+1)); echo "PASS apply:helm-row"
 else fail=$((fail+1)); echo "FAIL apply:helm-row — got '$got'"; fi
 fail_ helm-gate-no-channel 'echo | mgmt_helm_gate "$POL_HELM" main "$T/never-digested.bin"'
+
+# ── apply_split: a plan whose ONLY gate hit is helm-not-alone is applied in steps (mgmt_split_step picks
+# the tick's ONE step, mgmt_split_scope_ok holds the scoped plan to it). The plans go through the loop's own
+# digest and the real helm gate, as above; every expected value is derived in the comment from the rule
+# (docs/management-box.md §MB3 "Helm release applies": the rest first, then each release by address).
+split_case() {  # <name> <want: "kind|exclude,…|expect,…" or `no`> <policy> <resource_changes json array>
+  local name="$1" want="$2" pol="$3" rcs="$4" out changes hits dec got
+  out="$T/plan-split-$name.bin"
+  changes="$(jq -n --argjson rc "$rcs" --argjson nit "$NIT" '{resource_changes:$rc, output_changes:{node_install_targets:$nit}}' | mgmt_plan_digest "$out")" \
+    || { fail=$((fail+1)); echo "FAIL split:$name — mgmt_plan_digest rc≠0"; return; }
+  hits="$(mgmt_talos_gate "$pol" main "$out")$(printf '%s\n' "$changes" | mgmt_helm_gate "$pol" main "$out")"
+  if dec="$(printf '%s\n' "$changes" | mgmt_split_step "$hits" "$out.helm")"; then
+    got="$(awk -F'\t' '$1 == "kind" { k = $2 } $1 == "exclude" { e = e (e == "" ? "" : ",") $2 } $1 == "expect" { x = x (x == "" ? "" : ",") $2 "=" $3 } END { print k "|" e "|" x }' <<<"$dec")"
+  else got=no; [ -z "$dec" ] || got="no-but-printed"; fi
+  if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "PASS split:$name ($got)"
+  else fail=$((fail+1)); echo "FAIL split:$name — want '$want', got '$got'"; fi
+}
+H_ARGO="$(helm_rc argocd argocd '["update"]' 9.5.21 9.5.22)"
+T_METAL="$(talos_rc talos_machine_configuration_apply.metal nx-01 '["update"]' '"no_reboot"')"
+CM_X='{"address":"kubernetes_config_map.x","type":"kubernetes_config_map","change":{"actions":["update"],"after":{},"after_unknown":{}}}'
+# the live case of 2026-12-10: one helm release + one worker's Talos config → the rest first: argocd
+# excluded, exactly the Talos address expected
+split_case live-helm-plus-talos 'rest|helm_release.argocd|talos_machine_configuration_apply.metal["nx-01"]=update' "$POL_HELM" "[$H_ARGO, $T_METAL]"
+# one helm + several non-helm → the rest (plan order kept), the one release excluded
+split_case helm-plus-several 'rest|helm_release.argocd|talos_machine_configuration_apply.metal["nx-01"]=update,kubernetes_config_map.x=update' "$POL_HELM" "[$T_METAL, $H_ARGO, $CM_X]"
+# two releases and nothing else → the FIRST by address alone (argocd < argocd_apps), the other excluded —
+# whatever order the plan lists them in
+split_case two-helm-only 'helm|helm_release.argocd_apps|helm_release.argocd=update' "$POL_HELM" "[$H_APPS, $H_ARGO]"
+# two releases + a non-helm change → the rest first, BOTH releases excluded
+split_case two-helm-plus-rest 'rest|helm_release.argocd,helm_release.argocd_apps|kubernetes_config_map.x=update' "$POL_HELM" "[$H_APPS, $CM_X, $H_ARGO]"
+# any hit of another rule → not split-able (the loop refuses as ever): a helm create beside a change is
+# helm-action, an unlisted release is helm-not-listed, a Talos hit beside helm-not-alone is not the helm rule
+split_case other-rule-helm-action no "$POL_HELM" "[$(helm_rc argocd_apps argocd-apps '["create"]' - 2.0.6), $CM_X]"
+split_case other-rule-mixed       no "$POL_HELM" "[$H_ARGO, $(helm_rc argocd_apps argocd-apps '["delete","create"]' 2.0.5 2.0.6)]"
+split_case other-rule-not-listed  no "$POL_HELM" "[$(helm_rc cilium cilium '["update"]' 1.19.1 1.19.2), $CM_X]"
+split_case other-rule-talos       no "$POL_HELM" "[$H_ARGO, $(talos_rc talos_machine_configuration_apply.node wk-03 '["update"]' '"auto"')]"
+# no hit at all (one release alone: the normal path) and a helm-less plan → nothing to split
+split_case helm-alone             no "$POL_HELM" "[$H_ARGO]"
+split_case no-helm                no "$POL_HELM" "[$CM_X]"
+# the STEP's scoped plan goes round the same gates: the live case's rest step (the Talos change alone) and
+# its second tick (the release alone) are both `allowed` — no helm-not-alone left
+apply_case split-live-step-rest  allowed "$POL_HELM" "[$T_METAL]"
+apply_case split-live-tick2-helm allowed "$POL_HELM" "[$H_ARGO]"
+# the scope check: equal (order-free) passes; a missing address (tofu excluded a dependent too) and an
+# extra one (the scoped plan carried more than was named) each fail closed and are named
+sk() {  # <name> <want-rc> <want output ('|' TAB, ';' lines)> <expected> <scoped>
+  local got rc=0; got="$(mgmt_split_scope_ok "$4" "$5")" || rc=$?
+  got="$(printf '%s' "$got" | tr '\t\n' '|;')"
+  if [ "$rc" = "$2" ] && [ "$got" = "$3" ]; then pass=$((pass+1)); echo "PASS split-scope:$1"
+  else fail=$((fail+1)); echo "FAIL split-scope:$1 — want rc $2 '$3', got rc $rc '$got'"; fi
+}
+sk equal          0 ''                 $'a.x\tupdate\nb.y["k"]\tupdate' $'b.y["k"]\tupdate\na.x\tupdate'
+sk missing        1 'missing|b.y["k"]|update' $'a.x\tupdate\nb.y["k"]\tupdate' $'a.x\tupdate'
+sk extra          1 'extra|c.z|create' $'a.x\tupdate' $'a.x\tupdate\nc.z\tcreate'
+# (differences come out in byte order of the whole line: "a.x<TAB>delete+create" sorts before "a.x<TAB>update")
+sk action-differs 1 'extra|a.x|delete+create;missing|a.x|update' $'a.x\tupdate' $'a.x\tdelete+create'
+sk empty-scoped   1 'missing|a.x|update' $'a.x\tupdate' ''
+# the switch: committed ON for main (operator 2026-12-10), absent = off, unreadable = rc≠0 and no output
+sw() { if [ "$3" = "$2" ]; then pass=$((pass+1)); echo "PASS split-switch:$1 ($3)"; else fail=$((fail+1)); echo "FAIL split-switch:$1 — want '$2', got '$3'"; fi; }
+sw committed on  "$(mgmt_root_split "$POL" main)"
+sw absent    off "$(mgmt_root_split "$POL" provisioning)"
+_yq 'del(.roots.main.apply_split)' "$POL" >"$T/policy-nosplit.yaml"
+sw deleted   off "$(mgmt_root_split "$T/policy-nosplit.yaml" main)"
+fail_ split-switch-unreadable '( _yq() { return 7; }; mgmt_root_split "$POL" main )'
+# mgmt_plan_root's -exclude flags, over a FAKE tofu that records its argv: a passed -exclude reaches `plan`
+# and lands in .excluded; beside -target/-replace it is refused before any plan runs (the two never combine)
+PR="$T/planroot"; mkdir -p "$PR/co/tofu" "$PR/state/main" "$PR/cache"; echo '{"serial":1}' >"$PR/state/main/terraform.tfstate"
+plan_root_fake() {  # <out> <flags…> → rc of mgmt_plan_root; the fake tofu's argv lines in $PR/argv
+  ( tofu() { printf '%s\n' "$*" >>"$PR/argv"; case " $* " in *" plan "*) return 2 ;; esac; return 0; }
+    export MGMT_STATE_DIR="$PR/state" TF_PLUGIN_CACHE_DIR="$PR/cache"; unset TOFU_VAR_DIR
+    : >"$PR/argv"; mgmt_plan_root "$PR/co" "$POL" main "$@" )
+}
+plan_root_fake "$PR/p1.bin" true '-exclude=helm_release.argocd' '-exclude=helm_release.x["a b"]'; prc=$?
+if [ $prc = 2 ] && grep -q ' plan .*-exclude=helm_release.argocd -exclude=helm_release.x\["a b"\]$' "$PR/argv" \
+   && [ "$(tr '\n' ';' <"$PR/p1.bin.excluded")" = 'helm_release.argocd;helm_release.x["a b"];' ]; then pass=$((pass+1)); echo "PASS split:plan-root-exclude-reaches-tofu"
+else fail=$((fail+1)); echo "FAIL split:plan-root-exclude-reaches-tofu — rc $prc"; cat "$PR/argv" "$PR/p1.bin.log" 2>/dev/null | sed 's/^/     /'; fi
+plan_root_fake "$PR/p2.bin" true '-exclude=helm_release.argocd' '-target=x.y' '-replace=x.y'; prc=$?
+if [ $prc = 1 ] && ! grep -q ' plan ' "$PR/argv" && grep -q 'never ride beside -exclude' "$PR/p2.bin.log"; then pass=$((pass+1)); echo "PASS split:plan-root-exclude-beside-target-refused"
+else fail=$((fail+1)); echo "FAIL split:plan-root-exclude-beside-target-refused — rc $prc"; cat "$PR/argv" "$PR/p2.bin.log" 2>/dev/null | sed 's/^/     /'; fi
+plan_root_fake "$PR/p3.bin" true '-target=x.y' '-replace=x.y'; prc=$?
+if [ $prc = 2 ] && grep -q ' plan .*-target=x.y -replace=x.y$' "$PR/argv" && [ ! -s "$PR/p3.bin.excluded" ]; then pass=$((pass+1)); echo "PASS split:plan-root-target-alone-unchanged"
+else fail=$((fail+1)); echo "FAIL split:plan-root-target-alone-unchanged — rc $prc"; cat "$PR/argv" "$PR/p3.bin.log" 2>/dev/null | sed 's/^/     /'; fi
 
 # the post-apply health gate's polling, over a stubbed `compare` (maintenance-window.sh's own verbs
 # are pinned by `devbox run maint-self-test`). HSEQ = one verdict per call: ok | reg (a regression).
@@ -328,6 +418,42 @@ poll_case unrunnable        2 "1 1 1 1"     2
 printf '0\n' >"$T/vseq"; post_case no-verdict-baseline 0 "ok"
 if [ "$(grep -c . "$T/vseq")" = 1 ]; then pass=$((pass+1)); echo "PASS post-verdict:not-read-without-baseline"
 else fail=$((fail+1)); echo "FAIL post-verdict:not-read-without-baseline — the verdict was read"; fi
+
+# The nodes a plan configures reach `compare --node` (scripts/maintenance-window.sh §EXPECTED ALERTS):
+# mgmt_talos_nodes reads them from the digest's own $out.talos side channel, mgmt_post_check hands them
+# on. The stub records the argv mgmt_health was called with. Expected values, from the inputs: the plan
+# below changes wk-03 and cp-01 (twice-listed wk-03 = one name), sorted → "cp-01,wk-03"; a key that is
+# not a node name (`a b`, `x;y`) is dropped, never passed.
+node_plan() { jq -n --argjson rc "$1" '{resource_changes:$rc}' | mgmt_plan_digest "$2" >/dev/null; }
+node_plan "[$(talos_rc talos_machine_configuration_apply.node wk-03 '["update"]' '"no_reboot"'),$(talos_rc talos_machine_configuration_apply.node cp-01 '["update"]' '"no_reboot"'),$(talos_rc talos_machine_configuration_apply.metal wk-03 '["update"]' '"no_reboot"')]" "$T/nodes-a.bin"
+got="$(mgmt_talos_nodes "$T/nodes-a.bin")"
+if [ "$got" = "cp-01,wk-03" ]; then pass=$((pass+1)); echo "PASS post-nodes:talos-nodes-from-side-channel ($got)"
+else fail=$((fail+1)); echo "FAIL post-nodes:talos-nodes-from-side-channel — want 'cp-01,wk-03', got '$got'"; fi
+node_plan "[$(talos_rc talos_machine_configuration_apply.node 'a b' '["update"]' '"no_reboot"'),$(talos_rc talos_machine_configuration_apply.node 'x;y' '["update"]' '"no_reboot"'),$(talos_rc talos_machine_configuration_apply.node nx-01 '["update"]' '"no_reboot"')]" "$T/nodes-b.bin"
+got="$(mgmt_talos_nodes "$T/nodes-b.bin")"
+if [ "$got" = "nx-01" ]; then pass=$((pass+1)); echo "PASS post-nodes:non-name-keys-dropped ($got)"
+else fail=$((fail+1)); echo "FAIL post-nodes:non-name-keys-dropped — want 'nx-01', got '$got'"; fi
+node_plan '[{"address":"null_resource.x","type":"null_resource","change":{"actions":["update"]}}]' "$T/nodes-c.bin"
+got="$(mgmt_talos_nodes "$T/nodes-c.bin")"; rc=$?
+if [ "$rc" = 0 ] && [ -z "$got" ]; then pass=$((pass+1)); echo "PASS post-nodes:no-talos-change-no-nodes"
+else fail=$((fail+1)); echo "FAIL post-nodes:no-talos-change-no-nodes — rc=$rc got '$got'"; fi
+post_argv() {  # <mgmt_post_check args…> → the argv every mgmt_health call got, one call per line
+  : >"$T/hargv"
+  ( mgmt_health() { printf '%s\n' "$*" >>"$T/hargv"; echo "  ok  all"; return 0; }
+    echo 0 >"$T/hclock"; _mgmt_now() { cat "$T/hclock"; }
+    _mgmt_sleep() { echo $(( $(cat "$T/hclock") + $1 )) >"$T/hclock"; }
+    MGMT_POSTCHECK_SETTLE=0 MGMT_POSTCHECK_INTERVAL=30 MGMT_POSTCHECK_TIMEOUT=90 mgmt_post_check "$@" ) >/dev/null
+  cat "$T/hargv"
+}
+got="$(post_argv "$T/base.json" "" "$(mgmt_talos_nodes "$T/nodes-a.bin")")"
+if [ "$got" = "compare $T/base.json --node cp-01,wk-03" ]; then pass=$((pass+1)); echo "PASS post-nodes:node-list-reaches-compare"
+else fail=$((fail+1)); echo "FAIL post-nodes:node-list-reaches-compare — mgmt_health got '$got'"; fi
+got="$(post_argv "$T/base.json" "" "$(mgmt_talos_nodes "$T/nodes-c.bin")")"
+if [ "$got" = "compare $T/base.json" ]; then pass=$((pass+1)); echo "PASS post-nodes:no-nodes-no-flag (compare stays strict)"
+else fail=$((fail+1)); echo "FAIL post-nodes:no-nodes-no-flag — mgmt_health got '$got'"; fi
+got="$(post_argv "$T/base.json")"
+if [ "$got" = "compare $T/base.json" ]; then pass=$((pass+1)); echo "PASS post-nodes:one-arg-call-shape-unchanged"
+else fail=$((fail+1)); echo "FAIL post-nodes:one-arg-call-shape-unchanged — mgmt_health got '$got'"; fi
 
 # FU-300 — the apply loop's declared-window gate (mgmt_apply_window_gate) over a stubbed ConfigMap
 # read. WCM = the raw `kubectl get cm responder-window -o json` the stub prints; WGET = ok | notfound
@@ -516,6 +642,195 @@ cp "$T/bf.good.json" "$T/bf.json"
 printf 'a.v\tupdate\n' | mgmt_plan_default_backfill "$T/bf" >/dev/null 2>"$T/bf.err" || true
 if grep -q $'^a.v\t' "$T/bf.err" && ! grep -q 'true\|false' "$T/bf.err"; then pass=$((pass+1)); echo "PASS backfill:offender-named-no-values"
 else fail=$((fail+1)); echo "FAIL backfill:offender-named-no-values — stderr: $(cat "$T/bf.err")"; fi
+
+
+# ── mgmt_refresh_talosconfig: the box's talosconfig follows the state (2026-12-09) ──────────────
+# The seam is a fake `tofu` on PATH: it records its argv and answers with $FAKE_TOFU_OUT (rc
+# $FAKE_TOFU_RC). Contract (the function's header): changed → rewritten 0600 with the new bytes;
+# identical → not touched; an answer that is empty / not a talosconfig / an error → old file
+# kept; shadow → nothing written; ALWAYS rc 0; the log names addresses, never the key.
+TB="$T/tc-bin"; TC="$T/tc"; mkdir -p "$TB" "$TC/root"
+cat >"$TB/tofu" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_TOFU_CALLS"
+[ -f "$FAKE_TOFU_OUT" ] && cat "$FAKE_TOFU_OUT"
+exit "${FAKE_TOFU_RC:-0}"
+EOF
+chmod +x "$TB/tofu"
+tcfile() {  # <file> <key> <endpoint…> — the shape tofu renders (4-space YAML, block list)
+  local f="$1" k="$2" e; shift 2
+  { printf 'context: homelab\ncontexts:\n    homelab:\n        endpoints:\n'
+    for e in "$@"; do printf '            - %s\n' "$e"; done
+    printf '        ca: Q0E=\n        crt: Q1JU\n        key: %s\n' "$k"; } >"$f"
+}
+echo '{"version":4}' >"$TC/state"
+export FAKE_TOFU_CALLS="$TC/calls" FAKE_TOFU_OUT="$TC/out"
+tc_run() { PATH="$TB:$PATH" mgmt_refresh_talosconfig "$TC/root" "$TC/state" "$TC/talosconfig" >"$TC/log" 2>&1; }
+tc_ok()  { if [ "$2" = 0 ]; then pass=$((pass+1)); echo "PASS talosconfig:$1"; else fail=$((fail+1)); echo "FAIL talosconfig:$1 — $3"; fi; }
+tc_id()  { stat -c '%i %Y %a' "$TC/talosconfig"; }
+
+# 1. the 2026-12-09 shape: the file names .183 (no longer a control plane), the state names .57
+tcfile "$TC/talosconfig" SECRETKEYOLD 10.9.0.51 10.9.0.65 10.9.0.183; chmod 644 "$TC/talosconfig"
+tcfile "$TC/out" SECRETKEYNEW 10.9.0.51 10.9.0.57 10.9.0.65
+: >"$FAKE_TOFU_CALLS"; unset FAKE_TOFU_RC MGMT_SHADOW; tc_run; rc=$?
+[ $rc = 0 ] && cmp -s "$TC/talosconfig" "$TC/out" && [ "$(stat -c %a "$TC/talosconfig")" = 600 ]
+tc_ok "changed endpoints → rewritten with the state's bytes, 0600, rc 0" $? "rc=$rc mode=$(stat -c %a "$TC/talosconfig") log: $(cat "$TC/log")"
+# the one log line: old list → new list (sorted as text), and nothing of either key
+grep -q 'endpoints \[10.9.0.183 10.9.0.51 10.9.0.65\] → \[10.9.0.51 10.9.0.57 10.9.0.65\]' "$TC/log" && [ "$(wc -l <"$TC/log")" = 1 ] && ! grep -q 'SECRETKEY' "$TC/log"
+tc_ok "one log line, old → new endpoints, no key material" $? "$(cat "$TC/log")"
+# the invocation: the state file by -state=, the root by absolute -chdir, the raw output — the form
+# `mgmt-tf -- output -raw talosconfig` runs on the box (mgmt-tf.sh) minus the unneeded -var-file
+[ "$(cat "$FAKE_TOFU_CALLS")" = "-chdir=$TC/root output -state=$TC/state -raw talosconfig" ]
+tc_ok "tofu called as: -chdir=<root> output -state=<state> -raw talosconfig" $? "$(cat "$FAKE_TOFU_CALLS")"
+ls "$TC"/talosconfig.new.* >/dev/null 2>&1; [ $? != 0 ]
+tc_ok "no temp file left beside it" $? "$(ls "$TC")"
+
+# 2. identical → untouched (same inode, mtime, mode — 644 here on purpose: it was not rewritten)
+chmod 644 "$TC/talosconfig"; touch -d '2026-01-01 00:00:00' "$TC/talosconfig"; before="$(tc_id)"
+tc_run; rc=$?
+[ $rc = 0 ] && [ "$(tc_id)" = "$before" ] && [ ! -s "$TC/log" ]
+tc_ok "identical → untouched (inode/mtime/mode), silent, rc 0" $? "rc=$rc before='$before' after='$(tc_id)' log: $(cat "$TC/log")"
+
+# 3. answers that must NOT replace a working file — each: file byte-identical, same inode, a WARN, rc 0
+tc_keep() {  # <name> <shell that writes $TC/out> [tofu rc]
+  local name="$1" rcw="${3:-0}" rc sum
+  ( eval "$2" ); sum="$(sha256sum <"$TC/talosconfig")"; before="$(tc_id)"
+  FAKE_TOFU_RC="$rcw" tc_run; rc=$?
+  [ $rc = 0 ] && [ "$(sha256sum <"$TC/talosconfig")" = "$sum" ] && [ "$(tc_id)" = "$before" ] && grep -q 'WARN talosconfig: not refreshed' "$TC/log" \
+    && ! ls "$TC"/talosconfig.new.* >/dev/null 2>&1
+  tc_ok "$name → old file kept, WARN, rc 0" $? "rc=$rc log: $(cat "$TC/log")"
+}
+tc_keep "empty output"            ': >"$TC/out"'
+tc_keep "garbage output"          'echo "Error: Output \"talosconfig\" not found" >"$TC/out"'
+tc_keep "no endpoints"            'tcfile "$TC/out" SECRETKEYNEW'
+tc_keep "no client key"           'tcfile "$TC/out" SECRETKEYNEW 10.9.0.51; sed -i "/key:/d" "$TC/out"'
+tc_keep "valid text but tofu rc 1" 'tcfile "$TC/out" SECRETKEYNEW 10.9.0.99' 1
+rm -f "$TC/out"; mv "$TC/state" "$TC/state.off"
+tc_keep "no state file"           'tcfile "$TC/out" SECRETKEYNEW 10.9.0.99'
+mv "$TC/state.off" "$TC/state"
+
+# 4. shadow: a changed answer is NOT written, and tofu is not even asked
+tcfile "$TC/out" SECRETKEYNEW 10.9.0.99; before="$(tc_id)"; : >"$FAKE_TOFU_CALLS"
+MGMT_SHADOW=1 tc_run; rc=$?
+[ $rc = 0 ] && [ "$(tc_id)" = "$before" ] && [ ! -s "$FAKE_TOFU_CALLS" ] && grep -q '^\S* \[shadow\]' "$TC/log"
+tc_ok "MGMT_SHADOW=1 → untouched, no tofu call, rc 0" $? "rc=$rc calls: $(cat "$FAKE_TOFU_CALLS") log: $(cat "$TC/log")"
+
+# 5. no file yet (a box provisioned without one) → created 0600
+rm -f "$TC/talosconfig"; tcfile "$TC/out" SECRETKEYNEW 10.9.0.51
+tc_run; rc=$?
+[ $rc = 0 ] && cmp -s "$TC/talosconfig" "$TC/out" && [ "$(stat -c %a "$TC/talosconfig")" = 600 ]
+tc_ok "no file yet → created 0600" $? "rc=$rc log: $(cat "$TC/log")"
+unset FAKE_TOFU_CALLS FAKE_TOFU_OUT
+
+# 6. both apply paths call it. mgmt-tf.sh's box half is a single-quoted STRING — nothing parses it
+# until it runs on the box — so it is extracted (mgmt-tools-test.sh's way) and parsed here, and
+# the call must sit behind the full-apply condition and be unable to change rc.
+grep -qE '^\s*\[ "\$root" = main \] && mgmt_refresh_talosconfig "\$REPO/\$rel" "\$MGMT_STATE_DIR/\$root/terraform.tfstate"$' "$HERE/mgmt-apply.sh"
+tc_ok "mgmt-apply.sh refreshes after a successful apply of main" $? "call not found"
+awk "/^remote='/{f=1} f{print} f && /^   exit \\\$rc'/{exit}" "$HERE/mgmt-tf.sh" | sed -e "1s/^remote='//" -e "\$s/'\$//" >"$TC/remote.sh"
+[ -s "$TC/remote.sh" ] && ! grep -q "'" "$TC/remote.sh" && bash -n "$TC/remote.sh"
+tc_ok "mgmt-tf.sh: the box-side script parses (no stray quote)" $? "$(bash -n "$TC/remote.sh" 2>&1 | head -3)"
+grep -A3 -F 'if [ "$MODE" = apply ] && [ $rc = 0 ] && [ "${SCOPED:-1}" = 0 ]; then' "$TC/remote.sh" \
+  | grep -qF '( . "$L" && mgmt_refresh_talosconfig "$R/tofu" "$V/state/main/terraform.tfstate" ) >&2 \'
+tc_ok "mgmt-tf.sh: a successful FULL apply refreshes, in a subshell that cannot change rc" $? "call not found behind the full-apply condition"
+
+# ── mgmt_talosconfig_vs_git: the provisioning refusal's comparison (mgmt-provision-secrets.sh) ──
+# A fixture checkout declaring THREE control planes two ways: cp-a and cp-b are VMs whose role AND
+# address are in tofu/variables.tf (`ip_cidr`, what tofu's local.node_ip reads; cp-b's row also
+# carries a trailing field), cp-c is a metal node flagged in machines.yaml. cp-b's machines.yaml
+# `.ip` (10.9.0.250) deliberately DISAGREES with its ip_cidr (10.9.0.65): tofu renders .65 into the
+# talosconfig, so .65 is the declared address and .250 must appear nowhere. Not control planes:
+# wk-a (a VM with role worker), wk-m (metal, no flag), wk-x (metal with `controlplane: true` but
+# NOT a talos_metal_node — tofu/locals.tf reads the flag only on metal_nodes), pve (no flags).
+# Declared set = 10.9.0.51 .65 .57.
+G="$T/tc-git"; mkdir -p "$G/machines" "$G/tofu"
+cat >"$G/machines/machines.yaml" <<'EOF'
+machines:
+  - { name: pve,  kind: metal, ip: 10.9.0.3 }
+  - { name: cp-a, kind: vm,    ip: 10.9.0.51 }
+  - { name: cp-b, kind: vm,    ip: 10.9.0.250 }
+  - { name: wk-a, kind: vm,    ip: 10.9.0.61 }
+  - { name: cp-c, kind: metal, ip: 10.9.0.57,  talos_metal_node: true, controlplane: true }
+  - { name: wk-m, kind: metal, ip: 10.9.0.183, talos_metal_node: true }
+  - { name: wk-x, kind: metal, ip: 10.9.0.99,  controlplane: true }
+EOF
+cat >"$G/tofu/variables.tf" <<'EOF'
+variable "nodes" {
+  default = {
+    cp-a = { role = "controlplane", vm_id = 1, ip_cidr = "10.9.0.51/24" }
+    wk-a = { role = "worker", vm_id = 2, ip_cidr = "10.9.0.61/24" }
+    cp-b = { role = "controlplane", vm_id = 3, ip_cidr = "10.9.0.65/24", hypervisor = "nx-02" }
+  }
+}
+EOF
+got="$(mgmt_git_controlplane_ips "$G" | tr '\n' ' ')"
+[ "$got" = "10.9.0.51 10.9.0.57 10.9.0.65 " ]; tc_ok "git declares VM (by ip_cidr, not machines.yaml .ip) + metal control planes, nothing else" $? "got '$got'"
+# the FIXTURE is what was read, whatever REPO is and wherever the caller stands (the metal half's
+# yq takes an absolute path): this repo's own inventory has no 10.9.0.57
+got="$(cd "$REPO" && mgmt_git_controlplane_ips "$G" | tr '\n' ' ')"
+[ "$got" = "10.9.0.51 10.9.0.57 10.9.0.65 " ]; tc_ok "the fixture checkout is read from another cwd (absolute path)" $? "got '$got'"
+# a role NOT first on the row is not matched → that control plane is missing → fails closed (rc 1 below)
+sed 's/cp-a = { role = "controlplane", vm_id = 1,/cp-a = { vm_id = 1, role = "controlplane",/' "$G/tofu/variables.tf" >"$T/tc-vars.reordered"
+mkdir -p "$T/tc-git2/machines" "$T/tc-git2/tofu"; cp "$G/machines/machines.yaml" "$T/tc-git2/machines/"; cp "$T/tc-vars.reordered" "$T/tc-git2/tofu/variables.tf"
+tcfile "$T/tc-vg" K 10.9.0.51 10.9.0.57 10.9.0.65; out="$(mgmt_talosconfig_vs_git "$T/tc-vg" "$T/tc-git2")"; rc=$?
+[ $rc = 1 ] && [ "$out" = "not declared: 10.9.0.51" ]; tc_ok "a reordered VM row is not matched → refusal (fails closed), never a pass" $? "rc=$rc out='$out'"
+vg() { tcfile "$T/tc-vg" K "${@:3}"; out="$(mgmt_talosconfig_vs_git "$T/tc-vg" "$G")"; rc=$?; [ "$rc" = "$1" ] && [ "$out" = "$2" ]; }
+vg 0 "" 10.9.0.65 10.9.0.51 10.9.0.57
+tc_ok "vs git: the same set in another order → rc 0" $? "rc=$rc out='$out'"
+vg 1 "not declared: 10.9.0.183; missing: 10.9.0.57" 10.9.0.51 10.9.0.65 10.9.0.183
+tc_ok "vs git: the 2026-12-09 file → rc 1 naming the stale and the missing address" $? "rc=$rc out='$out'"
+vg 1 "missing: 10.9.0.57 10.9.0.65" 10.9.0.51
+tc_ok "vs git: a subset → rc 1, missing only" $? "rc=$rc out='$out'"
+echo 'not a talosconfig' >"$T/tc-vg"; out="$(mgmt_talosconfig_vs_git "$T/tc-vg" "$G")"; rc=$?
+[ $rc = 2 ]; tc_ok "vs git: a file with no endpoint list → rc 2 (could not look), never a match" $? "rc=$rc out='$out'"
+tcfile "$T/tc-vg" K 10.9.0.51; out="$(mgmt_talosconfig_vs_git "$T/tc-vg" "$T/absent")"; rc=$?
+[ $rc = 2 ]; tc_ok "vs git: an unreadable declaration → rc 2, never a diff" $? "rc=$rc out='$out'"
+printf 'context: t\ncontexts:\n  t:\n    endpoints: [10.9.0.51, "10.9.0.57"]\n    key: K\n' >"$T/tc-vg"
+[ "$(mgmt_talosconfig_endpoints "$T/tc-vg" | tr '\n' ' ')" = "10.9.0.51 10.9.0.57 " ]; tc_ok "endpoints: flow-list form is read too" $? "$(mgmt_talosconfig_endpoints "$T/tc-vg")"
+# and the REAL checkout: the comparison must be able to read this repo's own declaration (a shape
+# change in machines.yaml / variables.tf would otherwise turn every provisioning run into a refusal)
+real="$(mgmt_git_controlplane_ips "$REPO")"; rc=$?
+[ $rc = 0 ] && [ "$(printf '%s\n' "$real" | grep -cE '^[0-9]+(\.[0-9]+){3}$')" -ge 3 ]
+tc_ok "this checkout's declaration is readable (≥3 control-plane IPs)" $? "rc=$rc got '$real'"
+
+# ── what is blocked, said in series (mgmt_unapplied_rows / mgmt_apply_blocked_prom) ─────────────────
+bk() { if eval "$2"; then pass=$((pass+1)); echo "PASS blocked:$1"; else fail=$((fail+1)); echo "FAIL blocked:$1"; fi; }
+B="$(mktemp -d)"; BA="$B/apply"; mkdir -p "$BA" "$B/r/tofu" "$B/r/docs"
+git -C "$B/r" init -q -b master
+echo a >"$B/r/docs/a.md"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m base; b0="$(git -C "$B/r" rev-parse HEAD)"
+echo 1 >"$B/r/tofu/x.tf"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'wk-metal-01: "kata" — back in the pool (#4255)'
+# shellcheck disable=SC2034  # read inside the eval strings bk runs
+b1="$(git -C "$B/r" rev-parse HEAD)"
+echo b >"$B/r/docs/a.md"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'docs only (#4300)'
+echo 2 >"$B/r/tofu/x.tf"; git -C "$B/r" add -A; git -C "$B/r" commit -q -m 'a direct push to the main root'; b3="$(git -C "$B/r" rev-parse HEAD)"
+rows="$(mgmt_unapplied_rows "$B/r" "$POL" "$b0" "$b3")"; rrc=$?
+bk rows-rc0 '[ $rrc = 0 ]'
+bk rows-only-box-surfaces '[ "$(wc -l <<<"$rows")" = 2 ] && ! grep -q 4300 <<<"$rows"'
+bk rows-pr-and-surface 'grep -q "^${b1:0:8}	[0-9]*	4255	main	" <<<"$rows"'
+bk rows-no-pr-is-dash 'grep -q "^${b3:0:8}	[0-9]*	-	main	" <<<"$rows"'
+bk rows-unreadable-policy-rc1 '! mgmt_unapplied_rows "$B/r" "$B/nope.yaml" "$b0" "$b3" >/dev/null 2>&1'
+prom="$(mgmt_apply_blocked_prom "$BA" "$b0" "$b3")"
+bk prom-quiet-when-not-refused '! grep -q "^mgmt_" <<<"$prom"'
+printf '%s' "$b3" >"$BA/refused-rev"
+echo 'main: 2 address(es) outside the apply allowlist — human apply' >"$BA/refused-desc"
+printf 'kubernetes_node_taint.ephemeral["wk-03"]\ntalos_machine_configuration_apply.metal["wk-metal-01"]\nkubernetes_node_taint.ephemeral["wk-03"]\n' >"$BA/refused-outside"
+{ echo "#$b0..$b3"; printf '%s\n' "$rows"; } >"$BA/unapplied.tsv"
+# shellcheck disable=SC2034  # read inside the eval strings bk runs
+prom="$(mgmt_apply_blocked_prom "$BA" "$b0" "$b3")"
+bk prom-refused-info 'grep -q "^mgmt_apply_refused_info{sha=\"${b3:0:8}\",reason=\"main: 2 address(es) outside the apply allowlist - human apply\",next=\"human apply in a window: devbox run mgmt-tf -- plan, " <<<"$prom"'
+bk prom-addresses-deduped '[ "$(grep -c "^mgmt_apply_refused_address{" <<<"$prom")" = 2 ] && grep -q "address=\"kubernetes_node_taint.ephemeral\[wk-03\]\"} 1" <<<"$prom"'
+bk prom-unapplied-pr 'grep -q "^mgmt_apply_unapplied_commit_timestamp_seconds{sha=\"${b1:0:8}\",pr=\"4255\",surface=\"main\",subject=\"wk-metal-01: kata - back in the pool (#4255)\"} [0-9]*$" <<<"$prom"'
+bk prom-ascii-and-wellformed '! LC_ALL=C grep -q "[^ -~]" <<<"$prom" && ! grep -v "^#" <<<"$prom" | grep -qv "^[a-z_]*{[^{}]*} [0-9]*$"'
+bk prom-stale-span-not-read '! mgmt_apply_blocked_prom "$BA" "$b1" "$b3" | grep -q "^mgmt_apply_unapplied_commit"'
+bk next-by-shape '[[ "$(mgmt_refusal_next "main: apply errored — see the box journal (half-applied? human)")" == "read the box journal"* ]] && [[ "$(mgmt_refusal_next "main: helm applies STOPPED since a bad verdict")" == *helm-stopped ]] && [[ "$(mgmt_refusal_next "ansible opnsense: ansible-live-drift")" == "a human reads live"* ]]'
+# The helm gate's refusals, worded exactly as mgmt-apply.sh's refuse() writes them: each gets its own
+# next step, and none falls into the generic human-apply line (whose rollout-taint sentence is wrong here).
+bk next-helm-not-alone '[[ "$(mgmt_refusal_next "main: helm-not-alone — the helm change fails the auto-apply precondition — human apply")" == "the plan mixes a helm release with other changes: a human applies the other addresses (scoped plan, read, apply), the box then takes the helm release alone on the next master commit" ]]'
+bk next-helm-other-rules '[[ "$(mgmt_refusal_next "main: helm-action — the helm change fails the auto-apply precondition — human apply")" == "the plan installs, replaces or removes a helm release"*"Helm release applies)" ]] && [[ "$(mgmt_refusal_next "main: helm-not-listed — the helm change fails the auto-apply precondition — human apply")" == *"no apply_helm row"*"Helm release applies)" ]] && [[ "$(mgmt_refusal_next "main: helm precondition unreadable — human apply")" == "the box could not read the helm changes of the plan"* ]]'
+bk next-helm-split-not-clean '[[ "$(mgmt_refusal_next "main: helm-not-alone and the split is not clean (2 expected, 3 planned) — human apply")" == "the box could not split the mixed plan into clean steps: read the box journal"* ]] && [[ "$(mgmt_refusal_next "main: apply_split unreadable — human apply")" == "the box could not split the mixed plan"* ]] && [[ "$(mgmt_refusal_next "main: helm-not-alone and the split is not clean (2 expected, ? planned — the step\x27s plan errored) — human apply")" == "the box could not split the mixed plan into clean steps"* ]] && [[ "$(mgmt_refusal_next "main: helm-not-alone and the split is not clean (2 expected, ? planned — the step\x27s plan summary failed) — human apply")" == "the box could not split the mixed plan"* ]]'
+bk next-helm-never-generic '! grep -q "Node taints\|^human apply in a window: devbox" <<<"$(for r in helm-not-alone helm-action helm-not-listed; do mgmt_refusal_next "main: $r — the helm change fails the auto-apply precondition — human apply"; done; mgmt_refusal_next "main: helm precondition unreadable — human apply"; mgmt_refusal_next "main: helm-not-alone and the split is not clean (2 expected, ? planned) — human apply"; mgmt_refusal_next "main: apply_split unreadable — human apply")"'
+bk next-generic-unchanged '[[ "$(mgmt_refusal_next "main: 2 address(es) outside the apply allowlist — human apply")" == "human apply in a window: devbox run mgmt-tf -- plan, read it, apply <plan-id>. Node taints of a running fleet rollout clear when it ends" ]] && [[ "$(mgmt_refusal_next "main: talos-controlplane — 1 Talos config change(s) fail the auto-apply precondition — human apply")" == "human apply in a window"* ]]'
+rm -rf "$B"
 
 echo "mgmt-policy-test: PASS $pass/$((pass+fail))"
 [ $fail = 0 ]

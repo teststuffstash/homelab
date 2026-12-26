@@ -297,7 +297,8 @@ cmd_run() { # <plan-id> [--label <slug>]
     echo "run: a maintenance window is already open — refusing to apply inside another session's change:" >&2
     printf '%s\n' "$live" >&2; exit 3
   fi
-  local dir="${HELM_EVIDENCE_DIR:-$HOME/.claude/helm-evidence}/$(date -u +%Y%m%dT%H%M%SZ)-$label"
+  local dir
+  dir="${HELM_EVIDENCE_DIR:-$HOME/.claude/helm-evidence}/$(date -u +%Y%m%dT%H%M%SZ)-$label"
   mkdir -p "$dir"
   echo "evidence → $dir"
   # `open` takes the health baseline (refusing to bank one built from unread probes) and declares

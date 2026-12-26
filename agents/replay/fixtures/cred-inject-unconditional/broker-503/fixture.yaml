@@ -1,0 +1,8 @@
+# #5040 — which address a ride's GIT_CRED_BROKER_URL gets: the broker answers non-200 → the old proxy's URL, the status named.
+name: cred-inject-unconditional-broker-503
+mode: actions
+source: agents/agent-session.sh
+parts:
+  - file:bridge.sh
+  - block:cred-inject
+  - file:post.sh

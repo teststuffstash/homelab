@@ -1,0 +1,749 @@
+{
+ "uid": "version-sets",
+ "title": "Version sets — pinned vs running",
+ "description": "Every version set: the pin, what each consumer runs, off-pin image pods. Owner: the dependency-upgrades island. Covers argocd/resources/version-sets/prometheusrule.yaml.",
+ "tags": [
+  "version-sets",
+  "dependency-upgrades",
+  "upgrades"
+ ],
+ "timezone": "browser",
+ "editable": true,
+ "graphTooltip": 1,
+ "schemaVersion": 39,
+ "version": 1,
+ "time": {
+  "from": "now-7d",
+  "to": "now"
+ },
+ "refresh": "5m",
+ "timepicker": {
+  "refresh_intervals": [
+   "1m",
+   "5m",
+   "15m",
+   "1h"
+  ]
+ },
+ "templating": {
+  "list": []
+ },
+ "annotations": {
+  "list": [
+   {
+    "builtIn": 1,
+    "datasource": {
+     "type": "grafana",
+     "uid": "-- Grafana --"
+    },
+    "enable": true,
+    "hide": true,
+    "iconColor": "rgba(0, 211, 255, 1)",
+    "name": "Annotations & Alerts",
+    "type": "dashboard"
+   }
+  ]
+ },
+ "links": [
+  {
+   "title": "docs/dependency-upgrades.md",
+   "type": "link",
+   "url": "https://github.com/teststuffstash/homelab/blob/master/docs/dependency-upgrades.md",
+   "targetBlank": true
+  },
+  {
+   "title": "Upgrades",
+   "type": "dashboards",
+   "tags": [
+    "upgrades"
+   ],
+   "asDropdown": false
+  }
+ ],
+ "panels": [
+  {
+   "id": 201,
+   "type": "text",
+   "title": "",
+   "gridPos": {
+    "h": 3,
+    "w": 24,
+    "x": 0,
+    "y": 0
+   },
+   "options": {
+    "mode": "markdown",
+    "content": "**Every version SET: what is pinned, what each consumer actually runs, and which pods run an image tag other than its pin.** Pins and running versions from the version-set probe (Pushgateway job `version_set_probe`, `argocd/resources/version-sets/`); jail Claude Code versions from the jails' own telemetry (`version_set:running_info`). Policy: [dependency-upgrades.md §Version SETS](https://github.com/teststuffstash/homelab/blob/master/docs/dependency-upgrades.md). Owner: the **dependency-upgrades** island. Cluster-component versions (Longhorn engines, the box's chart applies) are on [Management box — upgrades](/d/mgmt-box-upgrades) and [Longhorn — engines](/d/longhorn-engines)."
+   }
+  },
+  {
+   "id": 202,
+   "type": "row",
+   "title": "Tool versions — pinned vs running, per consumer",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 3
+   },
+   "panels": []
+  },
+  {
+   "id": 203,
+   "type": "table",
+   "title": "Per tool × consumer — running version vs the pin",
+   "description": "One row per consumer of a version-set tool. on pin = runs the stamped version; OFF PIN = VersionSetBehindPin after 2 d (the jail's own kubectl is exempt); no pin = the tool has no stamped version. A tool whose consumers run more than one version = VersionSetMembersDisagree (claude-code, 1 d). Next step: a consumer off pin picks the stamped version on its next image build / jail restart (dependency-upgrades.md §Version SETS).",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 10,
+    "w": 16,
+    "x": 0,
+    "y": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (tool, consumer, version, pinned) (((version_set:running_info * on (tool) group_left (pinned) max by (tool, pinned) (label_replace(version_set_pin_info{job=\"version_set_probe\"}, \"pinned\", \"$1\", \"version\", \"(.*)\"))) and on (tool, version) version_set_pin_info{job=\"version_set_probe\"}) * 0 or (version_set:running_info * on (tool) group_left (pinned) max by (tool, pinned) (label_replace(version_set_pin_info{job=\"version_set_probe\"}, \"pinned\", \"$1\", \"version\", \"(.*)\"))) * 0 + 1) or max by (tool, consumer, version) (version_set:running_info unless on (tool) version_set_pin_info{job=\"version_set_probe\"}) * 0 + 2",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true
+      },
+      "indexByName": {
+       "tool": 0,
+       "consumer": 1,
+       "version": 2,
+       "pinned": 3,
+       "Value": 4
+      },
+      "renameByName": {
+       "version": "running",
+       "Value": "state"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      },
+      "filterable": true
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "state"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "on pin",
+            "color": "green",
+            "index": 0
+           },
+           "1": {
+            "text": "OFF PIN",
+            "color": "red",
+            "index": 1
+           },
+           "2": {
+            "text": "no pin",
+            "color": "text",
+            "index": 2
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    },
+    "sortBy": [
+     {
+      "displayName": "tool",
+      "desc": false
+     }
+    ]
+   }
+  },
+  {
+   "id": 204,
+   "type": "bargauge",
+   "title": "Distinct versions running, per tool",
+   "description": "count by (tool) (count by (tool, version) (version_set:running_info)) — more than 1 = the set is split (VersionSetMembersDisagree for claude-code).",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 5,
+    "w": 8,
+    "x": 16,
+    "y": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "count by (tool) (count by (tool, version) (version_set:running_info))",
+     "refId": "A",
+     "legendFormat": "{{tool}}",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "showUnfilled": true,
+    "valueMode": "color",
+    "namePlacement": "left",
+    "minVizHeight": 10,
+    "minVizWidth": 0,
+    "sizing": "auto"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "decimals": 0,
+     "min": 0,
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 2
+       }
+      ]
+     }
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 205,
+   "type": "table",
+   "title": "kubectl minor vs the fleet's Kubernetes minor",
+   "description": "version_set_kubectl_minor{consumer} − version_set_fleet_kubernetes_minor; |skew| > 1 = VersionSetKubectlSkew (outside kubectl's supported skew).",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 5,
+    "w": 8,
+    "x": 16,
+    "y": 9
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (consumer) (version_set_kubectl_minor{job=\"version_set_probe\"}) - on () group_left () max(version_set_fleet_kubernetes_minor{job=\"version_set_probe\"})",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true
+      },
+      "renameByName": {
+       "Value": "minors from the fleet"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "color-background"
+      }
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": -1
+       },
+       {
+        "color": "red",
+        "value": 2
+       }
+      ]
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "consumer"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "auto"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    }
+   }
+  },
+  {
+   "id": 206,
+   "type": "row",
+   "title": "Image pins — which pods ran a tag other than the pin (ImagePinDrift)",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 14
+   },
+   "panels": []
+  },
+  {
+   "id": 207,
+   "type": "table",
+   "title": "Image pins (version_set_image_pin_info)",
+   "description": "The stamped image per repo.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 10,
+    "x": 0,
+    "y": 15
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (repo, image_spec) (version_set_image_pin_info{job=\"version_set_probe\"})",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "Value": true
+      },
+      "renameByName": {
+       "image_spec": "pinned image"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    }
+   }
+  },
+  {
+   "id": 208,
+   "type": "table",
+   "title": "Off-pin images that ran in the last day, per namespace",
+   "description": "ImagePinDrift's own expression, counted per namespace: pods (each a pod (not labelled homelab.io/pin-lag=deliberate) that ran a tag of a pinned repo other than the pin). Fires after 3 d. Next step: the pod's owner (chart / CronWorkflow / claim) still names the old tag — bump it, or label it pin-lag=deliberate with the reason (dependency-upgrades.md §Version SETS).",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 14,
+    "x": 10,
+    "y": 15
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "count by (repo, image_spec, namespace) (label_replace(max by (namespace, pod, image_spec) (last_over_time(kube_pod_container_info[1d]) unless on (namespace, pod) (time() - kube_pod_completion_time > 86400)) unless on (namespace, pod) max by (namespace, pod) (last_over_time(kube_pod_labels{label_homelab_io_pin_lag=\"deliberate\"}[1d])), \"repo\", \"$1\", \"image_spec\", \"^(.*?/[^:/@]+|[^:/@]+)(:[^/@]*)?(@.*)?$\") unless on (repo, image_spec) version_set_image_pin_info{job=\"version_set_probe\"} and on (repo) version_set_image_pin_info{job=\"version_set_probe\"})",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true
+      },
+      "indexByName": {
+       "repo": 0,
+       "image_spec": 1,
+       "namespace": 2,
+       "Value": 3
+      },
+      "renameByName": {
+       "image_spec": "ran",
+       "Value": "pods"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      },
+      "filterable": true
+     },
+     "noValue": "every pod on its pin"
+    },
+    "overrides": []
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    },
+    "sortBy": [
+     {
+      "displayName": "repo",
+      "desc": false
+     }
+    ]
+   }
+  },
+  {
+   "id": 209,
+   "type": "row",
+   "title": "Probe freshness and alert history",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 23
+   },
+   "panels": []
+  },
+  {
+   "id": 210,
+   "type": "table",
+   "title": "Probe — last push per consumer group",
+   "description": "time() − version_set_probe_generated_timestamp_seconds{consumer}; > 1 d = VersionSetProbeStale, pins group never pushed = VersionSetProbeAbsent.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 8,
+    "x": 0,
+    "y": 24
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (consumer) (time() - version_set_probe_generated_timestamp_seconds{job=\"version_set_probe\"})",
+     "refId": "A",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true
+      },
+      "renameByName": {
+       "Value": "age"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     },
+     "noValue": "probe never pushed"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "age"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "s"
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green",
+           "value": null
+          },
+          {
+           "color": "red",
+           "value": 86400
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "countRows": false,
+     "fields": ""
+    }
+   }
+  },
+  {
+   "id": 211,
+   "type": "state-timeline",
+   "title": "Version-set alerts (firing = red, pending = orange)",
+   "description": "ALERTS{alertname=~\"VersionSet.*|ImagePinDrift\"}",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 16,
+    "x": 8,
+    "y": 24
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max by (alertname) (ALERTS{alertname=~\"VersionSet.*|ImagePinDrift\",alertstate=\"firing\"}) * 2 or max by (alertname) (ALERTS{alertname=~\"VersionSet.*|ImagePinDrift\",alertstate=\"pending\"})",
+     "refId": "A",
+     "legendFormat": "{{alertname}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "options": {
+    "showValue": "never",
+    "mergeValues": true,
+    "alignValue": "left",
+    "rowHeight": 0.85,
+    "legend": {
+     "showLegend": false,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "single",
+     "sort": "none"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "custom": {
+      "fillOpacity": 80,
+      "lineWidth": 0
+     },
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "1": {
+         "text": "pending",
+         "color": "orange",
+         "index": 0
+        },
+        "2": {
+         "text": "firing",
+         "color": "red",
+         "index": 1
+        }
+       }
+      }
+     ],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "transparent",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   }
+  }
+ ]
+}

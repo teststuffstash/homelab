@@ -32,7 +32,16 @@ data:
       # Haywire guard: a looping `devbox add` (goose retry-storm class) can't spam the WAN. The
       # rate-limit caps novel queries; proxy_cache_lock collapses identical ones. Per-ride (pod IP).
       limit_req_zone $binary_remote_addr zone=devsearch:1m rate=2r/s;
-      access_log off;
+      # One JSON line per request on stdout -> Alloy -> loki_process_custom_cache_* metrics, then the
+      # line is DROPPED (argocd/resources/loki/alloy-config.yaml, cache-proxies stage). No URL in any
+      # metric label; `uri` is in the line only so a kept 5xx line is readable. /healthz is the
+      # kubelet probe: logged as cache_status "probe" so it doubles as the pipeline heartbeat
+      # (CacheAccessLogSilent) and never pollutes the hit ratio; an empty $upstream_cache_status
+      # (request never reached the cache) is "none".
+      map $uri $cache_probe_or_status { /healthz probe; default $upstream_cache_status; }
+      map $cache_probe_or_status $cache_status_log { "" none; default $cache_probe_or_status; }
+      log_format cachejson escape=json '{"cache":"devbox-search","cache_status":"$cache_status_log","status":"$status","request_time":"$request_time","upstream_response_time":"$upstream_response_time","body_bytes_sent":"$body_bytes_sent","upstream":"search.devbox.sh","method":"$request_method","uri":"$uri"}';
+      access_log /var/log/nginx/access.log cachejson;
       server {
         listen 8080;
         # readiness — cheap, no upstream dependency.

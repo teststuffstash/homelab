@@ -1,0 +1,7 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a fixture must match at least one of ITS patterns; every pattern must match at least one differing line.
+# The 3 CALL lines and the 14 card lines are equal; the island's CALL lines are the fixture's stub's (the adapter asks it), so the comparison does not show how the island asks the registry.
+image-volumes/resolve	spec	LAUNCH-CARD-FACTS "Which outcome an image-volume entry has", the clause "nor are the lines the launcher prints while it derives the outcomes": the line for an entry the old launcher mounts has no line on the island side	^-OUT → image volume [a-z0-9-]+: mounting 
+image-volumes/resolve	spec	LAUNCH-CARD-FACTS "Which outcome an image-volume entry has", the same clause: the warning for an entry the old launcher does not mount (11 refused, 1 not mounted) has no line on the island side	^-OUT WARN: image volume 
+image-volumes/resolve	spec	LAUNCH-CARD-FACTS "Which outcome an image-volume entry has", the clause "nor the volume and the mount a `mounted` entry gets in the pod": the two fragments of the pod manifest (IV_MOUNT, IV_VOLUME) are empty on the island side	^-OUT {4,}(- \{ name: iv-|- name: iv-|image: \{ reference: )

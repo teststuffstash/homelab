@@ -1,0 +1,15 @@
+# homelab#1941 — fix round, ConfigMap create refused AlreadyExists, same-key pod absent, but the read of the
+# existing ConfigMap answers EMPTY (no Pod ownerReference and no creationTimestamp — an unreadable or vanished
+# bundle; homelab#4712 added the timestamp to the read): nothing says it is stale. The launcher must delete nothing and retry nothing; the run
+# takes the argv fallback and its fallback line names AlreadyExists. The create is refused (alreadyexists)
+# on every call. Context = ../fix-round (pr.md + reviews.md fetch OK).
+name: context-prefetch/fix-round-cm-stale-no-owner
+mode: actions
+source: agents/agent-session.sh
+parts:
+  - file:bridge.sh
+  - block:context-prefetch
+  - file:post.sh
+env:
+  - STUB_KUBECTL_create=alreadyexists
+# Round 3 ruling (pull request #3670), as homelab#4712 leaves it: a bundle with no Pod ownerReference is deleted only past PF_CM_ORPHAN_AGE_S (../fix-round-cm-orphan-old); here the read answers empty — nothing is deleted, argv fallback names AlreadyExists.

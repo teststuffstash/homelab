@@ -1,17 +1,18 @@
 # Garage — self-hosted S3 object store
 
 Garage (Deuxfleurs) is the in-cluster S3-compatible object store (ADR-031). It's the convergence
-point for the sleep-tracking pipeline (ADR-045) and a future home for Longhorn/HA backups.
+point for the sleep-tracking pipeline (ADR-045). Longhorn and CNPG backups do NOT land here — they
+go to a separate single-node backup Garage outside Longhorn ([`longhorn-backup.md`](longhorn-backup.md)).
 
 - **Deploy:** `argocd/platform/garage.yaml` (ArgoCD, since 2026-08-04 — FU-136; chart vendored at
-  `argocd/charts/garage`, Garage **v2.3.0**). `tofu/garage.tf` keeps only the namespace, two
+  `argocd/charts/garage`; the version is the pin in `scripts/vendor-garage-chart.sh`). `tofu/garage.tf` keeps only the namespace, two
   Secrets and the VIP Service.
 - **Access model: LAN-only.** In-cluster clients use the ClusterIP Service; LAN clients use
   `https://s3.teststuff.net` (OPNsense HAProxy → BGP VIP **192.168.40.16**:3900). No Cloudflare
   tunnel, no public LoadBalancer. Admin (3903) + RPC (3901) never leave the cluster.
 - **Region:** `garage` (S3 clients must set this). **Addressing:** path-style.
 
-> **rf=3 across three physical zones** (wk-metal-04 / m70s / wk-metal-01, one pod each on replica-1
+> **rf=3 across three physical zones** (wk-metal-04 / m70s / `proxmox` = wk-02's passed-through NVMe, one pod each on replica-1
 > `longhorn-local-xfs`) since 2026-09-07 (ADR-114; §Target architecture below). The bytes are data;
 > the layout/config is code. (It began as a single-node rf=1 trial.)
 
@@ -29,7 +30,7 @@ G="devbox run -- kubectl $KC -n garage exec -i garage-0 -- /garage"
 $G status
 
 # 2. Give this single node a layout role, then commit it (v2 capacity is a size; live value
-#    today: 130.4 GiB per zone × 3 zones on longhorn-local-xfs, layout v4 — §Target architecture).
+#    2026-10-31: 130.4 GiB per zone × 3 zones on longhorn-local-xfs, layout v5; v7 since 2026-12-09 — §Target architecture).
 #    Use the node id from step 1. Verify flag names with `$G layout assign --help` (v2 syntax).
 $G layout assign -z dc1 -c 140G <NODE_ID>
 $G layout apply --version 1
@@ -77,9 +78,13 @@ Cloudflare). HAProxy must allow large request bodies / streaming for S3 uploads 
 - **rpc_secret** is pinned in tofu state (`random_id.garage_rpc`) so applies don't churn it.
 - Chart is kept **chart-shaped** (homelab adds only the LoadBalancer Service); the ArgoCD
   re-point happened 2026-08-04 (FU-136).
-- Updating Garage: re-vendor the chart at the new tag (see `argocd/charts/garage/VENDORED.md`),
-  bump values in `argocd/platform/garage.yaml`, ArgoCD syncs (steps:
-  [`garage-bulk-migration.md`](garage-bulk-migration.md)).
+- Updating Garage: Renovate bumps the tag pin in `scripts/vendor-garage-chart.sh` and the script
+  rebuilds the vendored chart on that branch (`argocd/charts/garage/VENDORED.md`;
+  [`dependency-upgrades.md`](dependency-upgrades.md) class 20). How a bump rolls: [§Upgrading](#upgrading). The backup LXC
+  ([`longhorn-backup.md`](longhorn-backup.md)) rides the same PR: the script also rewrites its
+  `garage_version` + `garage_sha256`, `--verify` in `ci` reds a split, the management box applies
+  its play on merge (`apply_ansible.garage_backup`) and `GarageBackupVersionSkew` reads what it runs
+  ([`dependency-upgrades.md`](dependency-upgrades.md) class 19).
 
 ## Durability — what actually stands between you and losing all of it
 
@@ -110,7 +115,8 @@ invalidated by the 2026-08-07 `diskSelector` stamping — read the ledger, not a
 
 **What does not protect it:** nothing backs Garage *out*. FU-013 backs other things *into* it. The
 sharp edge is the **meta volume** — LMDB on `longhorn`, tiny next to the data, and losing it makes
-the ~60 GB of blocks unreadable. **30Gi with `numberOfReplicas: 1` (wk-02) since 2026-08-25**: it
+the ~60 GB of blocks unreadable. *(Single-node era — since 2026-09-07 each zone carries its own 30Gi
+meta volume on `longhorn-local-xfs`, §Target architecture.)* **30Gi with `numberOfReplicas: 1` (wk-02) since 2026-08-25**: it
 was 10Gi/2 replicas until the Tier-3 restore filled it, and the `std` tier had no disk that could
 take a second grown replica (hp-01 sits below Longhorn's 25% floor), so redundancy was traded for
 the headroom to finish. Both halves come back with the ADR-114 build-out — **FU-137**. The
@@ -279,16 +285,24 @@ engines replicate; storage stores singles — the same ruling moves CNPG to
 replica-1 storage + *required* zone anti-affinity). Zones come from `machines.yaml`'s `zone`
 field → `topology.kubernetes.io/zone`: physical box = zone, every pve-pool VM = `proxmox`.
 
-- **Layout:** `wk-metal-01` (500G MX500), `wk-metal-04` (500G SATA), and — since 2026-09-07 —
-  **`m70s`** (512G Micron 2300) as the real third zone; the interim `proxmox`/wk-02 zone was never
-  built. Losing any one zone keeps quorum (2/3, reads+writes continue). Capacity 140G/zone,
+- **Layout:** `wk-metal-04` (its 256G 7600p `intel1` since the 2026-09-09 rotation — it was the
+  500G SATA at build-out), **`m70s`** (the real third zone since 2026-09-07; its dedicated 256G
+  `pm961` since the 2026-12-08 rotation — the 512G Micron 2300 before), and — since the 2026-12-09
+  rotation — **`proxmox`**, which is wk-02 alone: the second 256G 7600p `intel0`, passed through
+  from pve's x16 slot (the zone was `wk-metal-01`'s 500G MX500 until then; the affinity ANDs the
+  node label `homelab.io/garage-disk` onto the zone, so no other pve VM qualifies).
+  Losing any one zone keeps quorum (2/3, reads+writes continue). Capacity 140G/zone at
+  build-out, 130.4 GiB/zone since (layout v7 since 2026-12-09 — [ledger](storage-ledger.md) §2026-12-08/09),
   balanced (usable = smallest zone); the reclaimed footprint is Garage's own old
   `longhorn-bulk` 150Gi×2 + the 30Gi std meta volume, freed when the last pre-build-out pod
   rotated onto the new class.
 - **Storage:** each pod's two PVCs on **`longhorn-local-xfs`** (`tofu/longhorn.tf`: replica 1,
   `fsType: xfs`, `strict-local`, `WaitForFirstConsumer`, no diskSelector — the pod's zone
-  affinity in [`argocd/platform/garage.yaml`](../argocd/platform/garage.yaml) is the fence; m70s's
-  disk is untagged so nothing else lands there). One pod per zone by required anti-affinity on
+  affinity in [`argocd/platform/garage.yaml`](../argocd/platform/garage.yaml) is the NODE fence.
+  The DISK fence is the Longhorn tag `garage` on the zone disks plus `diskSelector: [garage]` on
+  the six volume CRs (`scripts/longhorn-tag-disks.sh`, re-run after a rotation): garage-0 on
+  wk-metal-04 `intel1`, garage-1 on m70s `pm961` and garage-2 on wk-02 `intel0`, each alone on its
+  disk ([ledger](storage-ledger.md) §2026-12-08/09). One pod per zone by required anti-affinity on
   `topology.kubernetes.io/zone`; a pod whose node is down stays Pending rather than following a
   reschedule into another zone, which is what keeps `layout assign -z` true.
 - **Layout ops discipline** (garagehq layout doc): stage assigns, review `layout show`, ONE
@@ -324,7 +338,7 @@ original pod only.
 
 1. **Prep, all reversible:** register the zone disks (`scripts/longhorn-tag-disks.sh`), create the
    class (`tofu apply -target=kubernetes_storage_class.longhorn_local_xfs`), widen the kubelet
-   imageGC floor on the non-kata zone node (`machines.yaml longhorn_default_disk`, metal.tf).
+   imageGC floor on the non-kata zone node (every metal node carries it since 2026-12-10 — metal.tf).
 2. **Fresh belt:** `garage meta snapshot` (verify a finished snapshot, carved — §Durability).
    Re-read the meta volume's free bytes; the original must not hit 100 % mid-migration.
 3. **Pin reads to the original:** `kubectl -n garage patch svc garage-s3 -p
@@ -361,7 +375,9 @@ original pod only.
      stdin — verify md5, uncordon). The node starts with the full tables; the Merkle sync then
      reconciles only the ~1.5 h delta, in seconds. **A snapshot is finished when its `db.lmdb` is
      the size of the previous finished one and its mtime is old** — the 20:21Z one was 2.3 GB, killed
-     by the flip's restart, and would have been a corrupt seed.
+     by the flip's restart, and would have been a corrupt seed. That hand recipe is now the
+     **[peer seed](glossary.md)** of §The loop as built (a script + the init container, no cordon
+     dance), and step 8 runs it on every zone rotation.
    - *Blocks:* blocks are content-addressed files, so stream the data dir (`tar | nc`, excluding
      `meta_snapshots/`, `lost+found`, `garage-marker`) from a read-only same-node mount of the
      source volume into the new pod's data volume **while the new pod runs** — Garage's resync
@@ -373,8 +389,11 @@ original pod only.
      FIRST new zone only, because the only source was the network-attached original. Once garage-1
      was complete (local meta + blocks), garage-2 synced from it **natively** at ~155 blocks/s
      (~19 MB/s, 559k blocks in ~1 h) with no helper — which is the resync figure the rotation loop
-     runs on (ledger). A rotated zone therefore just gets `repair tables` + `repair blocks` and
-     pulls from its two healthy peers.
+     runs on (ledger). A rotated zone's **blocks** therefore come natively from its two healthy
+     peers (`repair blocks`). Its **metadata** does not: a native table sync was the limiter of
+     every rotation that skipped the seed (2026-12-09: ~110 min of 4 KiB synced writes, 158.6 GB
+     written for a 2.3 GB env — [ledger](storage-ledger.md) §2026-12-08/09), so step 8 seeds it
+     from a peer first and `repair tables` only reconciles the delta.
    - The `repair tables/blocks` launch stays: it is what makes a seeded node verify itself.
    Converge = `garage stats -a` item counts equal across nodes and every resync queue at 0.
 8. **Rotate the original onto the new class** (= the first rotation, run for real, 22:21Z): unpin
@@ -383,12 +402,20 @@ original pod only.
    `longhorn-local-xfs` — **after every helper pod holding the old PVC is gone** (pvc-protection
    held `data-garage-0` Terminating for 6 min behind the read-only source helper, and the
    StatefulSet will not create the pod while its claim is terminating). Quorum served throughout
-   (2/3). The node identity is gone with the meta volume, so it is a new node id: `layout assign
-   <new> -z <zone> -c 140G`, `layout remove <old>`, `apply --version 2`, then
+   (2/3). **Seed the new meta volume from a peer around that delete** (§The loop as built → Peer
+   seed): `bash scripts/garage-meta-seed.sh order garage-N garage-K` BEFORE the claims go (K = a
+   healthy peer whose last snapshot finished ≥10 min ago — take a fresh `garage meta snapshot` on
+   it early in the window), then `… send garage-N` once the new pod is in `Init`. A `SEED-FAIL`
+   changes nothing below: the pod starts empty and the native sync does the whole job, as on every
+   rotation before 2026-12. The node identity is gone with the meta volume, so it is a new node id: `layout assign
+   <new> -z <zone> -c 140G`, `layout remove <old>`, `apply --version 2` — **assign and remove in
+   ONE layout version**, never the remove first (a seeded node outside every storage set would try
+   to offload its tables; §The loop as built), then
    `layout skip-dead-nodes --version 2` and, once the two live peers' own v2 sync is done,
    `--allow-missing-data` for the dead id (its data was verified present on both peers first);
    `layout history` then shows one live version. `repair tables` + `repair blocks` on the new pod
-   resync it from its two peers natively — the ledger has the rate. On the second run (2026-09-09,
+   then verify the seed, reconcile the metadata delta and pull the blocks from its two peers — the
+   ledger has the rates. On the second run (2026-09-09,
    onto the 7600p) the dead id needed no forcing: `skip-dead-nodes` right after `apply` bumped its
    Ack, and once both live peers had synced v3 (≈4 h, the object table the long pole) the layout
    collapsed to one live version on its own. Until then `/health` says "some storage nodes are
@@ -530,6 +557,12 @@ Symptoms, not guessed causes; each names where to read next. In
   unauthenticated `/health`, whose body says "some storage nodes are unavailable" while its
   status stays 200. Added after 2026-09-08, when garage-0 dropped off the mesh hourly for three
   days with nothing Garage-shaped firing (ledger §The SA400 zone under rf=3 load).
+- **`GarageZoneDegraded`** — `min(cluster_healthy) == 0` for 5m: a partition is missing a
+  replica, so Garage serves on quorum (2 of 3 zones) and one more zone loss stops writes. Catches
+  the ~10-minute zone absences `GarageClusterDegraded`'s ≥15 min window lets through.
+- **`GarageBucketQuotaNear`** / **`GarageBucketGaugesStale`** — a bucket over 80 % of its
+  `max_size` for 30m (the quota sum: [ledger](storage-ledger.md) §Garage bucket quotas), and the
+  rotation CronJob's pushed bucket gauges older than an hour or absent.
 - **`GarageTableGcBacklog`** — >500k GC items parked on a pod for **26h** (was 2h until #1588):
   deletions are not propagating (each tombstone must reach every replica — an unreachable peer
   parks the queue; garage-2 held 1.77 M through the 2026-09-08 stall and drained at ~130k/h after
@@ -584,7 +617,7 @@ reconciler: [management-box.md](management-box.md) §MB4).
   statistics and the metrics considered and rejected are in the rule's header. Its home is there,
   not here.
 - **Why the backlog clause.** `cluster_healthy` is connectivity: every partition's replicas are
-  up. Garage v2.3.0 has no "caught up" notion (`/health` and `GetClusterHealth` are connectivity +
+  up. Garage (v2.3.0 when read) has no "caught up" notion (`/health` and `GetClusterHealth` are connectivity +
   quorum, src/api/admin/special.rs and api.rs). In the first box-run Talos rollout (2026-09-22),
   wk-metal-04 (garage-0's zone) went down at ~10:33Z on a 4.5–6.2k-block resync backlog left by
   wk-metal-01's reboot. Blocks written during the first absence then lived on one zone. The rule
@@ -600,7 +633,7 @@ reconciler: [management-box.md](management-box.md) §MB4).
   created with, and the ArgoCD app ignores the field (`RespectIgnoreDifferences`).
 - **The controller:** a CronJob every minute
   ([`controller.py`](../argocd/resources/garage-disruption/controller.py), stdlib Python, the
-  pinned `python:3.13-slim` image the other garage jobs use). It queries the signal and patches the
+  pinned `python:3.15-slim` image the other garage jobs use). It queries the signal and patches the
   PDB to `maxUnavailable: 1` on exactly one sample reading 1, and to `0` on anything else:
   0, absent, several series, or Prometheus unreachable. That is **fail closed**. RBAC is `get` +
   `patch` on that one PDB. It has no pod, secret or admin-API access.
@@ -705,6 +738,56 @@ Two halves, both in git, nothing attended:
   `GarageMetaRotationFailed`, `…ControllerSilent` (heartbeat >1 h), `…NotReclaiming`
   (`GarageDiskFillingUp` on metadata firing 6 h — the loop should have cleared it: gate refusing,
   seed skipping, or a compacted env that itself no longer fits = capacity, not leak).
+- **Peer seed** (2026-12, the same init container's fresh-volume branch + the seat's
+  [`scripts/garage-meta-seed.sh`](../scripts/garage-meta-seed.sh)) — the seed for a ZONE rotation
+  (build-out step 8: new disk, new node id), where the pod has no live env and no snapshot of its
+  own. Seat-ordered only; the controller never writes one, and a fresh volume without the order
+  still starts empty (`SKIP reason=no-live-env`). The order is extra keys in the same ConfigMap:
+  `SEED_SHA256`, `SEED_BYTES`, `SEED_SOURCE_IP`, `SEED_NOT_AFTER` (+ `SEED_FROM`/`SEED_SNAPSHOT`
+  for the log, `SEED_PORT` 3990). The script's `order` starts a helper pod on the PEER's node with
+  the peer's data volume mounted read-only (the 2026-09-07 same-node mount), runs
+  `meta-rotate.sh pick` there — the same "finished" rule as above, then a sha256 — and writes the
+  order with the helper's pod IP and a one-hour deadline (refusing while a controller rotation is
+  pending — "By hand" below says what that does and does not cover). After the seat deletes the claims and the
+  pod, the new pod's init container listens ONCE, accepting a connection from that IP only, for at
+  most the time left to the deadline (≤30 min), receives into `db.lmdb.seeding/`, and installs it
+  as `db.lmdb/` only if size and sha256 equal the order's: `SEEDED`, else `SEED-FAIL reason=…` and
+  an empty start. `send` waits for the `SEED-LISTENING` line, streams from the helper (`nc`, helper
+  → pod IP), reads the verdict, and removes the helper.
+  - **Why this transport.** Nothing serves the database: the helper only connects out and lives
+    ≤90 min (`activeDeadlineSeconds`), the receiver exists only while an unexpired order names its
+    pod on a fresh volume, and the bytes are trusted because the hash came through the ConfigMap
+    (writable by the seat and the controller's ServiceAccount), not through the stream — a forged
+    DB would carry forged keys and grants into the cluster by CRDT merge, so the check is not
+    optional. The namespace has no NetworkPolicy; the source-IP filter (busybox `nc -l -p PORT
+    HOST`) and the hash stand in for one. No new credential, no standing part, no pod-template
+    change (the script ConfigMap is mounted by name, the order arrives through the existing
+    `envFrom`). Rejected: a read-only snapshot server sidecar or endpoint on every pod (standing,
+    serves the whole DB to the cluster, rolls all three pods to add); the peer uploading its
+    snapshot to an S3 bucket (Garage storing its own recovery seed during a degraded window, plus
+    a write credential); `kubectl exec -i` streaming (broke at the API server on a 4 GB stdin,
+    2026-09-07); keeping the hand `nc` + cordon dance (one more attended step per rotation).
+  - **What is copied and what is not** (read in the v2.5.0 source, `src/rpc/system.rs`,
+    `src/rpc/layout/manager.rs`, `src/block/manager.rs`, `src/model/snapshot.rs`): only
+    `db.lmdb/data.mdb`. `node_key`/`node_key.pub`, `peer_list`, `cluster_layout`, `data_layout`
+    (and `scrub_info`, `resync_cfg`, `lifecycle_worker_state`) are separate files beside the DB, so
+    the node generates its own id on first start, exactly as on an empty volume. Inside the DB
+    nothing is keyed by the holder's node id in a way the new id breaks: tables, Merkle trees and
+    `block_local_rc` are content-derived; the local index counters (`local_counter_v2:*`) are the
+    sums of the copied table rows and are published under the NEW id from then on (the global
+    counter takes the max over the layout's nodes, so the dead id's column drops out with
+    `layout remove`); the peer's `gc_todo_v2` and block resync queues are re-checked work, safe to
+    redo (GC confirms with every storage node before deleting). Upstream documents only the
+    same-node restore (operations/recovering, "restore from a snapshot … then `repair -a tables`");
+    the cross-node use rests on that reading and on the 2026-09-07 seed of garage-1.
+  - **The one ordering hazard:** a node whose tables are full but which sits in no storage set
+    offloads them (`src/table/sync.rs` `offload_partition`: push to the storage nodes, then delete
+    locally). Until `layout apply` names the new id, the layout's third member is the dead old id,
+    and offload needs every storage node to answer, so it cannot complete — which is why step 8
+    assigns the new id and removes the old in ONE version.
+  - **Unproven until the first real rotation:** the transfer rate over the pod network into a
+    Longhorn v1 volume (the 2026-09-07 38 s for 4.1 GB was pod-to-pod onto the old classes), and
+    the delta reconcile from a seed hours old rather than ~1.5 h.
 
 **By hand** (the loop refusing is the normal reason): set the order and delete the pod —
 `kubectl -n garage create cm garage-meta-rotation-state --from-literal=ROTATE_TARGET=garage-N
@@ -712,12 +795,53 @@ Two halves, both in git, nothing attended:
 `kubectl -n garage delete pod garage-N`, read `kubectl logs garage-N -c meta-rotate`, then
 `garage repair --yes tables` on that pod and watch `garage stats -a` converge. The controller's
 next run sees `STATE` unset and treats the ConfigMap as history. A step-8 zone rotation (fresh
-volumes, new node id) coexists with the loop without any order: the fresh meta volume has no live
-env, so the init container logs `SKIP reason=no-live-env` and records the generation, and the
-controller's gate refuses for the resync's whole duration (queues) — verified on the 2026-09-09
-20:05Z rotation of garage-0 onto the 7600p (ledger §The rf=3 build-out as run). **Never** use `repair tables`
+volumes, new node id) takes the **peer seed** above. What protects the seed order from the
+controller, exactly: `order` **refuses while a controller rotation is pending** (`STATE=pending` —
+that CronJob run holds the state in memory until its terminal `finish()`, a full PUT that would
+erase every `SEED_*` key), checked before the helper starts and again just before the write; the
+order it writes carries `FINISHED_AT` = now, so the controller's **next** runs refuse for their
+12 h cooldown and none writes over it. Not covered: a controller run already past its gate in the
+seconds before it writes `pending` — then the seed fails closed (empty start, `send` reports no
+`SEED-LISTENING`) and the native path runs. Without an
+order it still coexists with the loop: the fresh meta volume has no live env, so the init
+container logs `SKIP reason=no-live-env` and records the generation, and the controller's gate
+refuses for the resync's whole duration (queues) — verified on the 2026-09-09 20:05Z rotation of
+garage-0 onto the 7600p (ledger §The rf=3 build-out as run). **Never** use `repair tables`
 alone as the reclamation: measured 2026-09-09, a natively re-synced env is 3–4× the compacted
 size (§above), which is the fill this loop exists to clear.
+
+## Upgrading
+
+Upstream splits upgrades in two (`doc/book/operations/upgrading.md`). Inside one major
+(v2.3 → v2.5) protocols and data structures stay compatible, so a running cluster may mix v2.x
+versions: check health, run `garage repair --all-nodes --yes tables`, then replace nodes one at a
+time, no downtime. Compatibility is not reversibility: a minor can be one-way — v2.5.0's release
+notes say once a node is upgraded it must not be downgraded, so `git revert` is not a rollback
+there (a forward fix, or the `preflight` snapshot, a human decides; read each release's notes for
+that line). A major
+(v2 → v3) changes the RPC protocol or the metadata format and has its own migration guide.
+
+- **A patch** merges on the bot's review; ArgoCD's sync rolls the StatefulSet.
+- **A minor** is merged by a person for now, inside a declared maintenance window:
+  1. `devbox run -- bash scripts/garage-upgrade.sh preflight --kubeconfig tofu/kubeconfig` —
+     refuses unless `garage:disruption_allowed` is 1, the StatefulSet is settled, every node
+     reports one version and the write probe is green; then takes a metadata snapshot on each node
+     in turn (the restore point for a one-way release, and across a major; writes made since the
+     snapshot are lost) and launches the table repair. The signal closes for ~10 minutes after any
+     resync spike — wait, do not override. A snapshot took 5.5 minutes on wk-metal-01.
+  2. Merge the Renovate PR. The sync rolls one zone at a time behind readiness and
+     `minReadySeconds`. The roll does not wait for the resync backlog (§Voluntary disruption, "Not
+     gated by it").
+  3. `… garage-upgrade.sh verify --to <version> --kubeconfig tofu/kubeconfig` — retries until
+     every node runs the target version, every partition has all replicas up and the write probe
+     is green.
+
+  First run: homelab#3344, v2.3.0 → v2.5.0, 2026-11-13 (three zones in 11 minutes, no alert). The
+  two verbs are meant to become the Garage Application's PreSync / PostSync hooks, stopping and
+  paging on a refusal. No automatic revert is planned: a release can be one-way, and a one-way
+  release stops and escalates to a person (operator, 2026-11-13).
+- **A major** is a person's decision (operator, 2026-11-13): read upstream's migration guide for
+  that version first.
 
 ## Static-website serving (3902, live 2026-07-14)
 

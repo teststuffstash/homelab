@@ -18,6 +18,9 @@ let
   # jail's pubkeys in keys/ — two of them, because rotation is add-new → verify → remove-old.
   # ⚠ `git add` them: a flake sees only TRACKED files, so an untracked key is invisible here.
   keyDir = ./keys;
+  # The management segment's hosts (docs/management-box.md §MB4 item 7) — rendered from
+  # machines/machines.yaml `bmc:` by machines/generate.py; never hand-edited.
+  bmcHosts = builtins.fromJSON (builtins.readFile ./bmc.json);
   authorizedKeys =
     let files = builtins.filter (n: lib.hasSuffix ".pub" n)
       (builtins.attrNames (builtins.readDir keyDir));
@@ -67,6 +70,7 @@ let
     git nix curl jq openssl openssh
     yq-go kubectl awscli2
     iproute2 iputils dnsutils netcat-gnu
+    ipmitool   # the bmc verbs run it HERE: after the move only this box can reach a BMC
   ];
 in
 {
@@ -89,6 +93,18 @@ in
     # FOR, and the box's own job does not need DNS to keep running.
     dns = [ "192.168.2.1" ];
   };
+  # The management NIC (TP-Link, enp2s0 today — matched by MAC like the LAN leg) on its own 5-port
+  # switch with the BMCs: 192.168.15.0/24 (docs/ip-plan.md), static, no gateway, no DHCP — and
+  # the box never forwards, so nothing on the LAN can reach a BMC. `RequiredForOnline = "no"`: an
+  # uncabled leg must never hold network-online.target, or systemd goes degraded and
+  # mgmt-confirm's gate reboots the box back. Without carrier networkd configures nothing here.
+  systemd.network.networks."20-mgmt" = {
+    matchConfig.MACAddress = "50:3e:aa:10:ae:16";
+    address = [ "192.168.15.53/24" ];
+    linkConfig.RequiredForOnline = "no";
+    networkConfig.LinkLocalAddressing = "no";
+  };
+  networking.hosts = lib.mapAttrs' (name: b: lib.nameValuePair b.ip [ name ]) bmcHosts;
   services.timesyncd.servers = [ "192.168.2.1" ];
 
   networking.firewall = {
@@ -114,10 +130,54 @@ in
   # degraded, and mgmt-confirm's gate reboots the box back (read from the evaluated
   # extraCommands, 2026-09-21). IPv4 only, by hand; the add is preceded by a delete so a firewall
   # reload never stacks duplicates.
+  # Port 80 (the router package mirror, below) opens to the LAN the same way.
   networking.firewall.extraCommands = ''
     iptables -D nixos-fw -s 192.168.2.0/24 -p tcp -m tcp --dport 9100 -j nixos-fw-accept 2>/dev/null || true
     iptables -A nixos-fw -s 192.168.2.0/24 -p tcp -m tcp --dport 9100 -j nixos-fw-accept
+    iptables -D nixos-fw -s 192.168.2.0/24 -p tcp -m tcp --dport 80 -j nixos-fw-accept 2>/dev/null || true
+    iptables -A nixos-fw -s 192.168.2.0/24 -p tcp -m tcp --dport 80 -j nixos-fw-accept
   '';
+
+  # ── the router PACKAGE MIRROR (FU-297 (1), docs/management-box.md §The router package mirror) ──
+  # A pull-through cache of pkg.opnsense.org for the routers: the CARP BACKUP has no WAN behind the
+  # gate, so it fetches firmware from here (same L2), and every router may. Packages and sets are
+  # signed and the routers verify them, so plain HTTP on the LAN adds no trust. ONE caching rule
+  # for every path — upstream sends ETag/Last-Modified and no cache headers, so a stored copy is
+  # re-validated after a minute with a conditional GET (a 304 for an unchanged file) and served
+  # stale when upstream is unreachable; no per-filename list to go stale. A rebuildable cache, not
+  # storage: deleting /var/cache/nginx/opnsense-pkg loses nothing. The upstream name is resolved
+  # at REQUEST time (a variable + resolved's stub), so a DNS outage at boot or activation cannot
+  # fail the unit — a failed unit degrades systemd, which is what mgmt-confirm's gate reads.
+  services.nginx = {
+    enable = true;
+    appendHttpConfig = ''
+      proxy_cache_path /var/cache/nginx/opnsense-pkg levels=1:2 keys_zone=opnsense_pkg:16m
+                       max_size=30g inactive=120d use_temp_path=off;
+    '';
+    virtualHosts."opnsense-pkg" = {
+      default = true;
+      listen = [ { addr = "0.0.0.0"; port = 80; } ];
+      locations."/".extraConfig = ''
+        resolver 127.0.0.53 valid=300s ipv6=off;
+        set $opnsense_pkg pkg.opnsense.org;
+        proxy_pass https://$opnsense_pkg;
+        proxy_set_header Host $opnsense_pkg;
+        proxy_ssl_server_name on;
+        proxy_ssl_name $opnsense_pkg;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        proxy_http_version 1.1;
+        proxy_read_timeout 300s;
+        proxy_cache opnsense_pkg;
+        proxy_cache_valid 200 1m;
+        proxy_cache_revalidate on;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 15m;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        add_header X-Cache-Status $upstream_cache_status always;
+      '';
+    };
+  };
 
   # ── boot + rollback ───────────────────────────────────────────────────────────────────────────
   # ⚠ DECIDE `bootMode` AT INSTALL TIME, when the firmware is finally known. The pilot is a ~2011
@@ -186,6 +246,31 @@ in
       `git add` them: a flake cannot see untracked files.
     '';
   }];
+
+  # FU-240: the devbox CLI is ONE version fleet-wide (each release bakes its own plugin versions
+  # into devbox.lock, so runners that disagree flip-flop the lock). nixos-26.05 ships 0.17.2; this
+  # overlay rebuilds the nixpkgs derivation at the fleet version, so every `pkgs.devbox` below
+  # follows. Moves TOGETHER with docker/arc-runner's `ARG DEVBOX_VERSION` and agent-base's
+  # `jetpackio/devbox` tag (the Renovate `devbox CLI` group, #4100) — but Renovate cannot see or
+  # bump this (the nix manager is disabled, and a bump needs both hashes recomputed by a build),
+  # so it is a hand bump the same week, like the jail's ENV: set `version`, put `lib.fakeHash` in
+  # both hashes, build, paste the reported hashes. 0.23.0's go.mod requires go >= 1.27 while
+  # 26.05's default buildGoModule is go 1.26, hence buildGo127Module (in this same nixpkgs) — drop
+  # that line once the default catches up.
+  nixpkgs.overlays = [
+    (final: prev: {
+      devbox = (prev.devbox.override { buildGoModule = prev.buildGo127Module; }).overrideAttrs (finalAttrs: _: {
+        version = "0.23.0";
+        src = prev.fetchFromGitHub {
+          owner = "jetify-com";
+          repo = "devbox";
+          tag = finalAttrs.version;
+          hash = "sha256-GVUjN3FAxaW63YSDpRd4UdJZb0f9KSmTIgJ3O7GoTvU=";
+        };
+        vendorHash = "sha256-wZ39pbNsdfWhM/5Pw1Tctuj+W/RVQDKiAXg1qg8LFEs=";
+      });
+    })
+  ];
 
   # ── the toolchain: boxTools above for the loops; devbox only for the report-only/attended rest ──
   # devbox stays installed for what is NOT gate machinery: the belt's OPNsense --check
@@ -583,6 +668,7 @@ in
         "OPN_TEST_PVE_KEY=/var/lib/mgmt/pve-ssh/id_ed25519"
         "OPN_DRILL_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_opnsense_drill.prom"
         "OPN_DRILL_STATE=/var/lib/mgmt/opnsense-drill"
+        "OPN_DRILL_LOCK=/var/lib/mgmt/opnsense-drill.lock"   # = mgmt-router-firmware's: one drill on vm 9199 at a time
       ];
       EnvironmentFile = [ "-/var/lib/mgmt/env" ];
     };
@@ -605,6 +691,55 @@ in
       # memory and a few GB of nvme-thin for under an hour, and refuses at preflight otherwise.
       OnCalendar = "Sun *-*-* 03:30:00";
       RandomizedDelaySec = "20m";
+      Persistent = true;
+    };
+  };
+
+  # ── the router CERTIFICATE CARRY (FU-297, docs/management-box.md §Router certificate carry) ─────
+  # Nightly: the CARP BACKUP cannot order certificates (no WAN behind the gate), so the MASTER's renewals
+  # reach it only through scripts/opnsense-cert-carry.sh. mgmt/scripts/mgmt-cert-carry.sh resolves
+  # MASTER/BACKUP LIVE (mgmt-ansible.sh's CARP resolver — roles swap after a failover), yields to a
+  # declared window (the apply loop's gate), and runs the carry as the `automation` API user (the env
+  # file's pair; its trust access is page-system-certmanager in opnsense_api_users). Idempotent: an
+  # up-to-date pair writes nothing. Metrics → mgmt_cert_carry.prom, the belt in
+  # argocd/resources/mgmt-metrics/cert-carry.yaml. Runs from a DETACHED WORKTREE of the checkout (the
+  # drill's reason: mgmt-pull resets the checkout hourly, bash reads scripts as it runs).
+  #   restartIfChanged = false — an activation must not kill a carry between a trust write and the
+  #     HAProxy reconfigure (the next night redoes an interrupted one: the copy reads `carry` again).
+  systemd.services.mgmt-cert-carry = {
+    description = "router cert carry: the CARP MASTER's renewed certificates onto the BACKUP";
+    after = [ "mgmt-checkout.service" "network-online.target" ];
+    wants = [ "mgmt-checkout.service" "network-online.target" ];
+    path = boxTools;
+    restartIfChanged = false;
+    serviceConfig = {
+      Type = "oneshot";
+      TimeoutStartSec = "30m";
+      Environment = [
+        "HOME=/root"
+        "MGMT_BOX=1"
+        "MGMT_CERT_CARRY_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_cert_carry.prom"
+        "MGMT_CERT_CARRY_STATE=/var/lib/mgmt/cert-carry"
+      ];
+      EnvironmentFile = [ "-/var/lib/mgmt/env" ];
+    };
+    script = ''
+      set -euo pipefail
+      rev="$(git -C ${repoPath} rev-parse HEAD)"
+      src="$(mktemp -d /var/lib/mgmt/cert-carry-src.XXXXXX)"
+      trap 'git -C ${repoPath} worktree remove --force "$src" >/dev/null 2>&1 || rm -rf "$src"; git -C ${repoPath} worktree prune' EXIT
+      git -C ${repoPath} worktree add --quiet --detach "$src" "$rev"
+      bash "$src/mgmt/scripts/mgmt-cert-carry.sh"
+    '';
+  };
+  systemd.timers.mgmt-cert-carry = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      # The routers' acme.sh cron renews at 00:00 Europe/Tallinn (22:00 / 21:00 UTC); the box runs UTC.
+      # 03:15 UTC is hours after it in both seasons and clear of the Sunday drill's 03:30 start (which
+      # touches only its own VM anyway).
+      OnCalendar = "*-*-* 03:15:00";
+      RandomizedDelaySec = "10m";
       Persistent = true;
     };
   };
@@ -664,7 +799,70 @@ in
     };
   };
 
-  # ── the box holds no workloads, no storage, no container runtime ──────────────────────────────
+  # ── ROUTER FIRMWARE, the test-VM leg (ADR-152 step 4, §MB3 "Router firmware — the test-VM leg") ──
+  # Daily: test VM 9110's own firmware/check on `baseline`; an offered update becomes a `candidate`
+  # snapshot, master's harness judges it (router code as the sandbox user, as for a PR verdict), PASS
+  # moves the baseline. Mode from master's policy (`router_firmware.mode`). Holds the router verdict's
+  # flock (one VM). Its one CARP-node write is each node's firmware.mirror setting (policy
+  # `router_firmware.mirror`). Then the BACKUP leg (`router_firmware.backup.mode`, §MB3 "Router firmware —
+  # the BACKUP leg"): the live CARP BACKUP takes exactly the baseline's version under a window + lease,
+  # snapshot first, rolled back on a bad confirm. Then the MASTER leg (`router_firmware.master.mode`, §MB3
+  # "Router firmware — the MASTER leg"): once the BACKUP runs that version, the MASTER takes it through CARP
+  # maintenance. Same detached-worktree shape as the verdict. An offered
+  # MAJOR (mode on) runs the major trial instead: the rebuild drill's VM with `--major`, report-only.
+  #   restartIfChanged = false — an activation must not kill a pass between candidate and promote (the
+  #     next pass's offer rolls back to the untouched baseline anyway).
+  systemd.services.mgmt-router-firmware = {
+    description = "router firmware: the test-VM leg (candidate, harness, promote), then the BACKUP leg (the judged version onto the CARP BACKUP), then the MASTER leg (through CARP maintenance)";
+    after = [ "mgmt-checkout.service" "network-online.target" ];
+    wants = [ "mgmt-checkout.service" "network-online.target" ];
+    path = boxTools ++ (with pkgs; [ bash git devbox nix curl jq openssl openssh util-linux coreutils findutils gnugrep gawk gnused ]);
+    restartIfChanged = false;
+    serviceConfig = {
+      Type = "oneshot";
+      # the test-VM leg + the BACKUP leg (lease ≤120 min) + the MASTER leg (lease ≤150 min) in one pass
+      TimeoutStartSec = "6h";
+      Environment = [
+        "HOME=/root"
+        "MGMT_BOX=1"
+        "OPN_TEST_PVE_KEY=/var/lib/mgmt/pve-ssh/id_ed25519"
+        "MGMT_ROUTER_DIR=/var/lib/mgmt-router"
+        "MGMT_ROUTER_RUN_AS=mgmt-opnsense-test"
+        "MGMT_ROUTER_FIRMWARE_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_router_firmware_leg.prom"
+        "MGMT_ROUTER_FIRMWARE_BACKUP_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_router_firmware_backup.prom"
+        "MGMT_ROUTER_FIRMWARE_MASTER_TEXTFILE=/var/lib/node-exporter-textfile/mgmt_router_firmware_master.prom"
+        "PVE_SSH_KEY=/var/lib/mgmt/pve-ssh/id_ed25519"   # the CARP legs: the node check + the hypervisor verbs + the MASTER's maintenance toggle (root ssh)
+        "OPN_DRILL_LOCK=/var/lib/mgmt/opnsense-drill.lock"   # the major trial's drill = the weekly drill's VM + lock
+      ];
+      EnvironmentFile = [ "-/var/lib/mgmt/env" ];
+    };
+    script = ''
+      set -euo pipefail
+      rev="$(git -C ${repoPath} rev-parse HEAD)"
+      src="$(mktemp -d /var/lib/mgmt/router-firmware-src.XXXXXX)"
+      trap 'git -C ${repoPath} worktree remove --force "$src" >/dev/null 2>&1 || rm -rf "$src"; git -C ${repoPath} worktree prune' EXIT
+      git -C ${repoPath} worktree add --quiet --detach "$src" "$rev"
+      rc=0
+      bash "$src/mgmt/scripts/mgmt-router-firmware.sh" || rc=$?
+      # the BACKUP leg after it, whatever its outcome: it installs only what the test VM's baseline holds
+      bash "$src/mgmt/scripts/mgmt-router-firmware-backup.sh" || rc=$?
+      # the MASTER leg last: it runs only once the live BACKUP already holds the judged version
+      bash "$src/mgmt/scripts/mgmt-router-firmware-master.sh" || rc=$?
+      exit "$rc"
+    '';
+  };
+  systemd.timers.mgmt-router-firmware = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      # after the cert carry (03:15) and the Sunday drill's 03:30 start (its own VM); before the day's
+      # PR traffic. A pass that finds the verdict holding the VM does nothing; the next day retries.
+      OnCalendar = "*-*-* 04:40:00";
+      RandomizedDelaySec = "10m";
+      Persistent = true;
+    };
+  };
+
+  # ── the box holds no workloads, no storage, no container runtime (the package mirror is a cache) ─
   documentation.enable = false;
   services.xserver.enable = false;
   system.stateVersion = "26.05";

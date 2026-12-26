@@ -1,0 +1,8 @@
+{
+  "source": "anthropic-usage-scopes-fable",
+  "class": "account",
+  "url": "https://api.anthropic.com/v1/messages",
+  "sha256": "bab9b1028dac59977aaf86716719bdcba825f280af57a39a2e185f5bb1f1d6b4",
+  "fetched_at": "2026-12-22T06:40:18Z",
+  "path": "claimed"
+}

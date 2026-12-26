@@ -44,18 +44,19 @@ A Talos Linux Kubernetes cluster, hybrid Proxmox VMs + bare-metal, with OPNsense
 | Backup Garage LXC (CTID 220) | 192.168.2.73 | Longhorn backup target — single-node Garage S3 (FU-299) |
 | `cp-01` (VM) | 192.168.2.51 | k8s control plane |
 | `wk-01` (VM) | 192.168.2.61 | k8s worker |
-| `wk-02` (VM) | 192.168.2.62 | k8s worker (left the Longhorn std tier 2026-09-14 — compute-only; mounts volumes, serves none) |
+| `wk-02` (VM) | 192.168.2.62 | k8s worker (left the Longhorn std tier 2026-09-14 — compute, plus one passed-through NVMe `intel0` for Garage only) |
 | `wk-03` (VM) | 192.168.2.63 | k8s worker, ephemeral/CI-runner tier (tainted; removable — no Longhorn disks, no kata) |
 | `cp-02` (VM on nx-02) | 192.168.2.65 | k8s control plane (ADR-133 — the third CP, second hypervisor) |
 | `wk-04` (VM on nx-02) | 192.168.2.64 | k8s worker, untainted batch compute (the second hypervisor's first VM) |
 | `thinkcentre` (metal, OUT of the cluster) | 192.168.2.53 | R12 out-of-band management-box PILOT — left cluster duty 2026-09-12, NixOS installed 2026-09-13 (ADR-129); holds main's tofu state + applies since 2026-09-13 (ran the 09-22 fleet Talos rollout) |
 | `hp-01` (metal, PXE) | 192.168.2.54 | k8s worker + Longhorn (WoL-capable) |
 | `m70s` (Lenovo ThinkCentre M70s SFF, PXE) | 192.168.2.56 | k8s worker + Longhorn (third physical Garage zone — ADR-114) |
-| `wk-metal-01` (ThinkPad X240, PXE) | 192.168.2.182 | k8s worker, compute tier (tainted, 8GB) + Longhorn bulk tier + the garage-2 zone — NO rides |
-| `wk-metal-02` (ThinkPad X250, PXE) | 192.168.2.183 | k8s control plane (ADR-133 — one CP per chassis, laptop battery = a UPS for etcd) |
+| `wk-metal-01` (ThinkPad X240, PXE) | 192.168.2.182 | k8s worker, ephemeral/compute tier (tainted; kata node) + Longhorn bulk tier |
+| `wk-metal-02` (ThinkPad X250, PXE) | 192.168.2.183 | k8s worker, ephemeral/compute tier (tainted; kata node) — a control plane 2026-09-20 → 2026-12-09 (FU-315) |
+| `cp-03` (HP EliteBook 830 G6, PXE) | 192.168.2.57 | k8s control plane (ADR-133 — one CP per chassis, laptop battery = a UPS for etcd; replaces wk-metal-02, FU-315) |
 | `wk-metal-03` (ThinkPad X260, PXE) | 192.168.2.184 | k8s worker, ephemeral/compute tier (tainted; kata node) |
 | `wk-metal-04` (HP desktop "Big Data" i5-2500 24GB, PXE) | 192.168.2.186 | k8s worker, ephemeral/compute tier (tainted; kata node, no AVX2) + Longhorn bulk tier |
-| `nx-01` (Nutanix NX-6035-G5 node 1, 2U twin, PXE) | 192.168.2.58 | k8s worker, RIDE/ARC tier (tainted; kata node, EPHEMERAL on NVMe) — Longhorn SCRATCH only (`fast`) |
+| `nx-01` (Nutanix NX-6035-G5 node 1, 2U twin, PXE) | 192.168.2.58 | k8s worker, RIDE/ARC tier (tainted; kata node, EPHEMERAL on NVMe) — Longhorn SCRATCH only (`scratch`) |
 | `nx-02` (Nutanix NX-6035-G5 node 2, same 2U twin) | 192.168.2.59 | Proxmox hypervisor — the SECOND one (ROADMAP §Hardware strategy); hosts `wk-04` |
 | `ci-runner-01` (VM) | 192.168.2.55 | GitHub Actions runner VM — Docker/binfmt builds (ADR-082) |
 | `ci-runner-02` (VM on nx-02) | 192.168.2.66 | GitHub Actions runner VM — the second, on the other hypervisor (FU-266) |
@@ -64,11 +65,11 @@ A Talos Linux Kubernetes cluster, hybrid Proxmox VMs + bare-metal, with OPNsense
 | `opnsense-nx02` (VM on nx-02) | 192.168.2.70 | CARP-pair router NODE (ADR-144) — serves `.1` since window 1 (2026-10-02; the MASTER by skew); LAN = this IP on vmbr0, WAN = vmbr3 over eno2 |
 | `opnsense-pve` (VM on pve) | 192.168.2.71 | CARP-pair router NODE (ADR-144) — the BACKUP since window 2 (2026-10-08), WAN leg proven 2026-10-09; LAN = this IP on vmbr0, WAN = vmbr3 over enp6s0 (TG-3468) |
 | Droplet (ESP32) | 192.168.2.245 | ESPHome plant-irrigation node |
-| pop-os | 192.168.2.10 / .57 | the Docker host running this jail |
+| pop-os | 192.168.2.165 (wifi) | the Docker host running this jail |
 <!-- END GENERATED hosts -->
 
 <!-- BEGIN GENERATED versions — do not edit; edit machines/machines.yaml and run `devbox run -- python3 machines/generate.py` -->
-Cluster: **Talos v1.14.1 / Kubernetes v1.37.2**, **Cilium 1.19.1** CNI (kube-proxy-free).
+Cluster: **Talos v1.14.8 / Kubernetes v1.37.2**, **Cilium 1.20.4** CNI (kube-proxy-free).
 <!-- END GENERATED versions -->
 
 (Both blocks above are generated — `machines/machines.yaml` + the `tofu/variables.tf` version
@@ -90,11 +91,11 @@ HAProxy VIPs from `192.168.3.0/24`, cluster LB VIPs from `192.168.32.0/19` — a
 inside a real-host range).
 
 OPNsense web UI: `https://opnsense.teststuff.net`. Storage is **Longhorn** (default StorageClass,
-replicated) + a `longhorn-fast` node-local scratch tier on nx-01's 7600p.
+replicated) + `longhorn-scratch`, replica-1 ride scratch on ride nodes' `scratch`-tagged disks (nx-01's 7600p).
 
 **Remote access (live):** Home Assistant is reachable from anywhere at **`https://ha.teststuff.net`**
-via a **Cloudflare Tunnel** (`cloudflared` in-cluster) gated by **client-certificate mTLS** — see
-`tofu/cloudflare/` + `docs/cloudflare.md`. The `teststuff.net` zone now lives on **Cloudflare**
+via a **Cloudflare Tunnel** gated by **client-certificate mTLS** — a PublicRoute claim since 2026-10-26
+(`argocd/resources/ha-publicroute/`; `tofu/cloudflare/` keeps the mTLS credential half) — see `docs/cloudflare.md`. The `teststuff.net` zone now lives on **Cloudflare**
 (moved off Route53), so OPNsense **ACME is DNS-01 via Cloudflare** (`ansible/opnsense-acme.yml`), not
 Route53. LAN HTTPS names above stay on the local HAProxy path; only `ha.teststuff.net` is public.
 **Full-LAN remote access** is WireGuard on OPNsense (`wg.teststuff.net:51820/udp`, ADR-090,
@@ -107,14 +108,15 @@ as if at home; recipe in `docs/runbook.md`.
   monitoring, bare-metal nodes `metal.tf`, image factory). State lives on the management box
   since 2026-09-13: `devbox run mgmt-tf -- plan`, then `apply <plan-id>` (docs/runbook.md). **Always `plan` and review before `apply`.**
 - `tofu/provisioning/` — Matchbox LXC + PXE content (separate root/state).
-- `tofu/cloudflare/` — remote access (tunnel, `cloudflared` Deployment, DNS, mTLS cert + WAF rule;
-  separate root/state). `tofu/cloudflare-token/` mints the scoped CF tokens (run once with an admin
+- `tofu/cloudflare/` — the credential/singleton half of the public edge (mTLS client cert, records the
+  claims do not own; separate root/state — the ha tunnel moved to a PublicRoute claim 2026-10-26). `tofu/cloudflare-token/` mints the scoped CF tokens (run once with an admin
   token, outside the jail). See `docs/cloudflare.md`.
 - `ansible/` — OPNsense + Matchbox as code, **thin playbooks → `roles/`** with config in
   `group_vars/` (`opnsense-bgp`, `-acme`, `-haproxy`, `-unbound`; `matchbox*`). Run OPNsense playbooks via
   **`bash scripts/opnsense-playbook.sh ansible/opnsense-<play>.yml`** (handles the httpx
   interpreter + creds + `ANSIBLE_CONFIG` — see `ansible/readme.md`, `docs/runbook.md`).
-- `opnsense/` — `dnsmasq-dhcp.py` (LAN DHCP config-as-code, applied via the OPNsense API).
+- `opnsense/` — LAN DHCP config-as-code via the OPNsense API: `kea-dhcp.py` (the serving Kea, ADR-145) reads
+  the reservations from `dnsmasq-dhcp.py`; plus the drill / router-node / test-VM helpers.
 - `agents/` — the agent platform: session launchers (`agent-session.sh`, `coordinator-session.sh`,
   `reviewer-session.sh`), the deterministic scan (`coordinator-scan.sh` + `footprint.sh`),
   `stacks.json` (claims mirror), reflex/cron manifests (`coordinator/*-argo.yaml`), fixer claims
@@ -132,7 +134,7 @@ as if at home; recipe in `docs/runbook.md`.
   `github-exporter-pat-bootstrap.sh` (PAT for the GitHub→Prometheus poller),
   `ghcr-mirror-pat-bootstrap.sh` (upstream PAT for the ghcr mirror's private images, FU-196),
   `new-agent-repo.sh` (scaffold a repo into tofu/github), `garage-s3.sh`, `talos-usb.sh`,
-  `longhorn-register-optane.sh`, `node-maintenance.sh` (single-worker cordon→drain→shutdown→wake window, runbook §Storage), `helm-release-evidence.sh` (`devbox run helm-evidence -- run <plan-id>`: a `helm_release` apply recorded before/during/after — report-only data gathering), `runner-maintenance.sh` (`devbox run runner-maint -- run <plan-id> <vm>`: a ci-runner VM replace, drained first — attended), `host-maintenance.sh` (`devbox run host-maint -- preflight|down|up <nx-02|pve>`: a whole Proxmox host, composing the per-guest verbs — attended), `pg-backup.sh` (`devbox run pg-backup-now` — every CNPG cluster's restore point, before a Longhorn upgrade; `pg-backup-wire` — ADR-147), `make-client-p12.sh` (phone mTLS cert, pinned openssl),
+  `longhorn-register-optane.sh`, `node-maintenance.sh` (single-worker cordon→drain→shutdown→wake window, runbook §Storage; `recreate <vm> <plan-id>`: one worker VM through a tofu replace — attended), `helm-release-evidence.sh` (`devbox run helm-evidence -- run <plan-id>`: a `helm_release` apply recorded before/during/after — report-only data gathering), `runner-maintenance.sh` (`devbox run runner-maint -- run <plan-id> <vm>`: a ci-runner VM replace, drained first — attended), `host-maintenance.sh` (`devbox run host-maint -- preflight|down|up <nx-02|pve>`: a whole Proxmox host, composing the per-guest verbs — attended), `pg-backup.sh` (`devbox run pg-backup-now` — every CNPG cluster's restore point, before a Longhorn upgrade; `pg-backup-wire` — ADR-147), `make-client-p12.sh` (phone mTLS cert, pinned openssl),
   `coordinator-logs.sh`/`render-transcript.py` (+ `--dialogue`), `follow-ups-lint.sh`,
   `claude-model-shim.py` + `claude-go.sh` (jail sessions with OpenCode Go models on the
   subagent slots — the claude-or pattern through a local model-splitting proxy),
@@ -156,9 +158,9 @@ as if at home; recipe in `docs/runbook.md`.
 caches; read one ad-hoc with `keepassxc-cli show -q --no-password -k …/homelab.keyx …/homelab.kdbx
 <entry> -a Password`). File caches live under `~/.claude/<service>/` — **never `~/.ssh`**; a
 missing cache means "re-run wallet-files.sh", never "host-side only". Current cache dirs: `homelab-pve-ssh/` (Proxmox+VM SSH), `homelab-matchbox/`
-(gRPC certs), `homelab-forgejo/` (SSH + GPG keypairs; API token is a wallet STRING),
+(gRPC certs), `homelab-forgejo/` (SSH + GPG keypairs; no stored API token — scripts mint one per run, `scripts/forgejo-run-token.sh`),
 `cloudflare/` (read/write/acme/ingress tokens + the phone `.p12`), `tuya/` (device keys),
-`homelab-garage/`, `homelab-github-{merge,reviewer}/`, `homelab-runner-app/`,
+`homelab-garage/`, `homelab-github-<app>/` (one per GitHub App), `homelab-runner-app/`,
 `homelab-wireguard/`, `homelab-tofu-state-backups/`, `homelab-cv-deploy/` (rasmus-soot-cv
 write deploy key — tofu/github/deploy_keys.tf). (OPNsense/HA/droplet/AWS creds are
 wallet strings now — the old per-service dirs are gone, FU-001.) Tofu state, `*.tfvars`,
@@ -168,11 +170,12 @@ wallet strings now — the old per-service dirs are gone, FU-001.) Tofu state, `
 **In-cluster agent secrets** (k8s Secrets, not `~/.claude/` files): per-project `<project>-openrouter`
 (operator-minted OpenRouter key) + the worker `agent-git-token` (per-repo, ~1h, from the `homelab-agents`
 GitHub App). The **coordinator** (`agents/coordinator/`) adds two in ns `agent-coordinator`:
-`coordinator-claude` (`CLAUDE_CODE_OAUTH_TOKEN` — a ~1y `claude setup-token`, the operator's Pro/Max
-subscription) and `coordinator-git` (`GH_TOKEN` — `issues:write`+`pull_requests:write`+`contents` across
-the agent repos; prefer minting from the `homelab-agents` App over a new PAT — see
-`agents/coordinator/README.md` §Git token). The coordinator **image** CI needs no token (ghcr push via
-the built-in `GITHUB_TOKEN`). Imperative for now; fold into Infisical/ESO later (FU-001).
+`coordinator-claude` (a ~1y `claude setup-token`, the operator's Pro/Max subscription — an ExternalSecret
+from Infisical, `agents/coordinator/claude-token.yaml`) and `coordinator-git` (`GH_TOKEN`, an ESO
+`GithubAccessToken` on the `homelab-agents` App, `agents/coordinator/git-token.yaml` — see
+`agents/coordinator/README.md` §Git token). The coordinator and agent-base **image** CI pushes to
+`registry.teststuff.net` with the `REGISTRY_PUSH_TOKEN` repo secret (never ghcr — the images carry the
+Claude Code binary; `scripts/github-secrets-sync.sh` writes the copy).
 
 ## Where things get written down (the routing table)
 

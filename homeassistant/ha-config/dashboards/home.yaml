@@ -1,4 +1,4 @@
-# Home dashboard — Nord Pool electricity + droplet irrigation.
+# Home dashboard — Nord Pool electricity + gaas heating + droplet irrigation.
 # YAML-mode dashboard (configuration.yaml lovelace.dashboards). Source in git;
 # copied into the HA /config PV.
 title: Home
@@ -49,6 +49,48 @@ views:
             name: ThinkCentre
           - entity: sensor.plug_hp_power
             name: hp-01
+  - title: Gaas
+    path: gaas
+    icon: mdi:fire
+    cards:
+      # The thermostat itself (tuya_local, LAN) — set point, mode, current temperature.
+      - type: thermostat
+        entity: climate.tuyalocal_gaas
+        name: Gaas
+      - type: entities
+        title: Burner (packages/gaas.yaml)
+        entities:
+          - entity: sensor.gaas_burner_on
+            name: Burner on now (1/0)
+          - entity: sensor.gaas_duty_cycle_24h
+            name: Duty cycle, last 24 h
+          - entity: sensor.gaas_duty_cycle_this_month
+            name: Duty cycle, this month
+          - entity: sensor.gaas_burner_hours_today
+            name: Burner hours today
+          - entity: sensor.gaas_burner_hours_this_month
+            name: Burner hours this month
+      - type: entities
+        title: Running bill
+        entities:
+          - entity: sensor.gaas_cost_today
+            name: Cost today
+          - entity: sensor.gaas_cost_this_month
+            name: Cost this month
+          - entity: sensor.gaas_energy_this_month
+            name: Gas energy this month
+          - entity: input_number.gaas_burner_kw
+            name: Burner input (set me)
+          - entity: input_number.gaas_price_eur_per_kwh
+            name: Gas price (set me)
+      - type: history-graph
+        title: Room temperature and burner (48 h)
+        hours_to_show: 48
+        entities:
+          - entity: climate.tuyalocal_gaas
+            name: Gaas
+          - entity: sensor.gaas_burner_on
+            name: Burner on
   - title: Irrigation
     path: irrigation
     icon: mdi:sprinkler-variant

@@ -45,7 +45,7 @@ the 2026-08-09 custody move; the reconciler holds no Cloudflare credential).
 
 **Built mechanism — per-route profile classes (built #1303–#1307, merged into goal/1302-public-edge 2026-09-02):** every shipped public hostname is one of two kinds, and the claim says which via the REQUIRED `.spec.profile` field (`consumer` | `api` — no default on the object, the 2026-07-16 API-server-stamp lesson). The composition fans out class-appropriate edge defaults the way ADR-101's zone classes fan out zone defaults. Glossary rows for the profile names: [`docs/glossary.md`](glossary.md) (FU-163, coining commit).
 
-**Consumer profile** (`consumer`): browser-facing routes. Edge caching defaults on (`respect_origin` via the `http_request_cache_settings` phase ruleset — origin cache-control if present, Cloudflare's default edge TTL if not; the "1h default" the first cut promised is not an API mode: `respect_origin` takes no `default`, error 20107 on the first live apply 2026-09-03), and `browser_ttl` is `respect_origin` too — browsers get the origin's max-age, not the zone's 4 h Browser Cache TTL (oracle-iac#613); RUM/client telemetry (Web Analytics) auto-installs the JS beacon for the route; challenge-shaped mitigations (captchas, managed challenges) are legal — the zone's `http_request_firewall_managed` phase runs normally for these routes. Rendered by the composition when `.spec.profile = "consumer"` (or absent on v1alpha1 claims, which default to consumer-class rendering for backwards compatibility).
+**Consumer profile** (`consumer`): browser-facing routes. Edge caching defaults on (`respect_origin` via the `http_request_cache_settings` phase ruleset — origin cache-control if present, Cloudflare's default edge TTL if not; the "1h default" the first cut promised is not an API mode: `respect_origin` takes no `default`, error 20107 on the first live apply 2026-09-03), and `browser_ttl` is `respect_origin` too — browsers get the origin's max-age, not the zone's 4 h Browser Cache TTL (oracle-iac#613); RUM/client telemetry (Web Analytics) is set by hand per zone — the claim declares it and drift-checks it (`.spec.rum`, §Web Analytics, FU-250); challenge-shaped mitigations (captchas, managed challenges) are legal — the zone's `http_request_firewall_managed` phase runs normally for these routes. Rendered by the composition when `.spec.profile = "consumer"` (or absent on v1alpha1 claims, which default to consumer-class rendering for backwards compatibility).
 
 **API profile** (`api`): machine-facing routes. Per-IP rate limiting ON (`http_ratelimit` phase ruleset, `characteristics = ["cf.colo.id", "ip.src"]`, **period 10 s, `mitigation_timeout` 10 s** — the Free plan's only entitled values, and `cf.colo.id` is required by the API (gotcha 6); threshold from `.spec.rateLimit.threshold`, platform default 1200/min, bounds 60–6000, enforced as ⌈threshold/6⌉ requests per 10 s window, so 1200/min means a burst cap of 200 per 10 s from one IP); a limited/rejected request answers a structured 429 JSON body (`{"success":false,"errors":[{"code":10429,"message":"rate limit exceeded"}],"messages":[],"result":null}`) a machine client can parse — SERVED on the Free zone — verified live 2026-09-03 (homelab#1334 check 1: 97 of 300 burst requests answered 429 with exactly this body and `Retry-After: 10`, the mitigation timeout; Cloudflare's docs list custom responses as Pro+ — the API accepted and the edge served it regardless). NO challenge-shaped mitigation can reach an api route: a Skip rule in the zone's **`http_request_firewall_custom`** phase (a products/phases Skip is a WAF custom rule — the managed phase refuses it, gotcha 6) skips products `["bic", "securityLevel", "uaBlock"]` and phases `["http_request_sbfm", "http_request_firewall_managed"]` for the route. CORS/preflight edge-owned via claim fields (`.spec.origins`): the edge enforces the allow-list (a preflight from an origin outside it is rejected at `http_request_firewall_custom` with a 403 — a rule in the SAME ruleset as the Skip, one entry point per phase; the body is Cloudflare's block page, **not** structured JSON: a custom response is not entitled in this phase on Free, corrected 2026-09-17 with FU-206, gotcha 8 — the shape had never been applied, the live claim carries no `.spec.origins`) and sets `Access-Control-*` response headers (`http_response_headers_transform`, `action = "rewrite"`). An **allowed** `OPTIONS` reaches the origin, which answers the preflight — the Ruleset Engine cannot synthesize a 2xx, so an edge-terminated 204 would need a Worker/Snippet plus a cf-api-proxy allowlist entry (deliberately not in scope for Goal #1302). ⚠ `cors_headers` reflects `.spec.origins` into `Access-Control-Allow-Origin` with **no `Vary: Origin`** — inert today because the api profile renders no cache rule, but a constraint on whoever ever adds one to the api branch.
 
@@ -67,12 +67,11 @@ deliberately does not carry — they are done once in `tofu/cloudflare/mtls.tf`,
 association the edge never asks for a certificate, so the rule blocks every request. Like the api
 Skip it takes the zone's custom phase: **one such claim per zone** until aggregation (FU-039).
 
-**Consumer-profile opt-outs (`.spec.cacheRule: false`, `.spec.rum: false`, 2026-10-26):** for an
-app rather than a page. `cacheRule: false` renders no cache rule — the route keeps Cloudflare's
-zone default (static file extensions only, origin `Cache-Control` honoured) and does not take the
-zone's `http_request_cache_settings` entry point; `rum: false` renders no Web Analytics (no beacon
-injected into the app's HTML, and no FU-250 403 holding the Workspace red). Absent = on, so the
-existing claims render unchanged.
+**Consumer-profile opt-outs (`.spec.cacheRule: false`, 2026-10-26):** for an app rather than a
+page. `cacheRule: false` renders no cache rule — the route keeps Cloudflare's zone default (static
+file extensions only, origin `Cache-Control` honoured) and does not take the zone's
+`http_request_cache_settings` entry point. Absent = on, so the existing claims render unchanged.
+`.spec.rum` (2026-11-30) only DECLARES the zone's Web Analytics mode — §Web Analytics below.
 
 **Adoption (`.spec.imports`, 2026-10-26):** `{dnsRecordId, ruleset: {id, name}}` renders Terraform
 `import` blocks (Terraform 1.5, which provider-terraform v1.1.1 embeds; a no-op once the resource
@@ -122,10 +121,10 @@ The quick-start wizard's zone-wide knobs (Bot Fight Mode, client-side security, 
 | Armed — `CLOUDFLARE_INGRESS_WRITE` minted+stored, ESO synced, provider pod carries it in-process | ✅ (verified by exec) |
 | Profile field (`consumer` \| `api`) on XRD v1alpha2 — REQUIRED, no default | ✅ (#1303, merged) |
 | Api profile: per-IP rate limit + structured 429 + edge CORS + never-challenge Skip | ✅ (#1304, merged) |
-| Consumer profile: edge caching + RUM/client telemetry | ✅ (#1305, merged) |
+| Consumer profile: edge caching + RUM/client telemetry | ✅ (#1305, merged; RUM since 2026-11-30 = declared + drift-checked, set by hand — FU-250) |
 | Edge observability export: DIY GraphQL poller (per-route series) | ✅ (#1306, merged) |
 | cf-api-proxy allowlist extended for RUM account-scoped paths | ✅ (#1322/#1324, merged) |
-| First consumers — the apex `consumer` claim (oracle-iac, 2026-08-12 → v1alpha2 #531; static site behind it 2026-09-03) and the `mcp.minutark.ee` `api` claim (oracle-iac#532, public 21:28Z 2026-09-03). The live checks (homelab#1334): 1 api 429 ✅ observed 21:30Z (97×429, JSON body, `Retry-After: 10`, no interstitial in 300 responses), 2 consumer cache ✅ observed 12:35Z, 3 RUM ✗ undeliverable via any user token (design residual, #1311) — and it holds the consumer claim's Workspace `Synced=False` forever, which masked a week-old state lock: FU-250 | ✅ 1+2 / ✗ 3 |
+| First consumers — the apex `consumer` claim (oracle-iac, 2026-08-12 → v1alpha2 #531; static site behind it 2026-09-03) and the `mcp.minutark.ee` `api` claim (oracle-iac#532, public 21:28Z 2026-09-03). The live checks (homelab#1334): 1 api 429 ✅ observed 21:30Z (97×429, JSON body, `Retry-After: 10`, no interstitial in 300 responses), 2 consumer cache ✅ observed 12:35Z, 3 RUM ✗ 403 — the ingress token lacked Account Settings Write, the group `rum/site_info` accepts (re-read 2026-11-30; v3 of `tofu/cloudflare-token/ingress-write.tf` adds it) — and it holds the consumer claim's Workspace `Synced=False` forever, which masked a week-old state lock: FU-250 | ✅ 1+2 / ✗ 3 |
 | `ha.teststuff.net` retrofit = consumer #2 | ✅ **2026-10-26** — claim `home-assistant/ha` (`argocd/resources/ha-publicroute/`): tunnel, config, connector, CNAME and the mTLS rule reconciled; CNAME + mTLS ruleset ADOPTED (`.spec.imports`), zero gap. Triggered by a security notice the hand-applied pin missed for 11 days (§Remote access). `tofu/cloudflare/` and the write-key do NOT retire: the root keeps the credential half (client cert, hostname association) + `wg`/`*.local` + the minutark bootstrap, with no pin |
 | Product zones (a claim owning a whole zone, e.g. the IdP/oracle-sales domains) | ☐ future — §Zone classes |
 | Operational paths non-public by default (ADR-123; `/metrics`, `/healthz`; per-path opt-in) | ✅ **BUILT 2026-09-17 (FU-206)** — connector leg on every claim, edge leg on the claim owning the zone's custom phase. §PublicRoute above. |
@@ -198,12 +197,12 @@ composition, and each may also ADOPT existing objects (`.spec.imports`), which a
 | Token | Scope | Canonical + delivery | Consumer / applier |
 |---|---|---|---|
 | **Account admin** (CF name: "Create Additional Tokens"; expiry: the `credential_expiry_timestamp_seconds` gauge, FU-156) | mint scope: user `API Tokens: Write` + zone/account read — *transitively* everything (it mints the rest); exact dashboard recipe in [`tofu/cloudflare-token/README.md`](../tofu/cloudflare-token/README.md) | **KeePass ONLY**, host (`~/Documents/homelab-admin.kdbx`, beside the GitHub org-admin) | the operator, solely to apply `tofu/cloudflare-token` (the mint). Never jail, never cluster. |
-| `homelab-tofu-apply` | **both product zones** DNS/SSL/WAF/**Settings**/Single Redirects/Bot Management + account Tunnel, write (Settings = Argo-capable, see §Spend surface; Single Redirects added 2026-09-03 for the minutark www→apex rule — `Zone WAF Write` does NOT unlock the redirect phase despite the docs' "at least one of" list) | wallet `cloudflare-write-key`; jail `~/.claude/cloudflare/write-key`; ⚠ **expires 2027-01-01** (FU-156) | jail applies `tofu/cloudflare/` (the ha mTLS credential half, `wg`/`*.local`, the minutark zone bootstrap), plan-gated by the operator; the management box held a copy for its plans until `homelab-mgmt-read` replaced it (FU-238). Did NOT retire at the consumer-#2 retrofit (2026-10-26): the mTLS credential half needs its SSL group. |
+| `homelab-tofu-apply` | **both product zones** DNS/SSL/WAF/**Settings**/Single Redirects/Bot Management + account Tunnel/Notifications, write (Settings = Argo-capable, see §Spend surface; Single Redirects added 2026-09-03 for the minutark www→apex rule — `Zone WAF Write` does NOT unlock the redirect phase despite the docs' "at least one of" list) | wallet `cloudflare-write-key`; jail `~/.claude/cloudflare/write-key`; expiry: the `credential_expiry_timestamp_seconds` gauge (FU-156) | jail applies `tofu/cloudflare/` (the ha mTLS credential half, `wg`/`*.local`, the minutark zone bootstrap), plan-gated by the operator; the management box held a copy for its plans until `homelab-mgmt-read` replaced it (FU-238). Did NOT retire at the consumer-#2 retrofit (2026-10-26): the mTLS credential half needs its SSL group. |
 | `homelab-acme-dns` | one zone, DNS write | wallet `cloudflare-acme-token`; OPNsense env (`ACME_CF_TOKEN` when running the ACME playbook) | acme.sh DNS-01 |
 | `homelab-observability-read` | ALL zones read (analytics/zone/WAF-config) + account read (analytics, tunnel, **audit logs via `Account Settings Read`** — fixed 2026-08-08, see the gotcha) | KeePass → `~/.claude/cloudflare/observability-read` (jail) + Infisical `CLOUDFLARE_OBSERVABILITY_READ` (→ ESO) | jail LLM sessions (GraphQL + audit), the CF exporter, responder triage later |
-| `homelab-ingress-write` | DNS (both product zones) + Tunnel write + zone WAF/Cache/Transform write (the rulesets) — **no SSL/Certificates** (why the mTLS credential half stays in `tofu/cloudflare`) | KeePass → Infisical `CLOUDFLARE_INGRESS_WRITE` → ESO **`cf-api-proxy/cf-api-token`** — the PROXY holds it (2026-08-09 custody move); provider-terraform is TOKENLESS (`base_url` → the proxy). Never in claims, never the reconciler. | **cf-api-proxy** (§below), on behalf of PublicRoute Workspaces. |
+| `homelab-ingress-write` | DNS (both product zones) + Tunnel write + zone WAF/Cache/Transform write (the rulesets) + account **Account Settings Write/Read** (the RUM leg, FU-250 — account-wide, narrowed to `/rum/*` by the cf-api-proxy allowlist) — **no SSL/Certificates** (why the mTLS credential half stays in `tofu/cloudflare`) | KeePass → Infisical `CLOUDFLARE_INGRESS_WRITE` → ESO **`cf-api-proxy/cf-api-token`** — the PROXY holds it (2026-08-09 custody move); provider-terraform is TOKENLESS (`base_url` → the proxy). Never in claims, never the reconciler. | **cf-api-proxy** (§below), on behalf of PublicRoute Workspaces. |
 | `homelab-inventory-read` (CF name `homelab-token-inventory-read`, never-expiring) | user `API Tokens: Read` — token METADATA only (names, status, `expires_on`), for the FU-156 expiry belt | `inventory-read.tf` → wallet `cloudflare-inventory-read` + Infisical `CLOUDFLARE_INVENTORY_READ` (the store script) → ESO `monitoring/cloudflare-inventory-read` | **cloudflare-credential-expiry-probe** (`argocd/resources/cloudflare-exporter/credential-expiry-probe.py`): every token's expiry into `credential_expiry_timestamp_seconds` |
-| `homelab-mgmt-read` | the write token's group set in READ form — both product zones DNS/SSL/WAF/Settings/Single Redirects/Bot Management + account Tunnel read; **not** the tunnel token endpoint (a credential read no Read group covers — the box's plan excludes that data source + its two in-cluster dependents, `policy/mgmt/plan-input.yaml`) | `mgmt-read.tf` → KeePass `cloudflare-mgmt-read` (the store script) → the management box's `/var/lib/mgmt/env` as `CLOUDFLARE_API_TOKEN` via `mgmt/scripts/mgmt-provision-secrets.sh --push` (mint BEFORE the push: the table fails loudly on a missing entry) | the **management box** plans `tofu/cloudflare/` on every PR head (the sentinel, ADR-131 / FU-238) — plan only, never apply; retired the write key from the box |
+| `homelab-mgmt-read` | the write token's group set in READ form — both product zones DNS/SSL/WAF/Settings/Single Redirects/Bot Management + account Tunnel/Notifications read; **not** the tunnel token endpoint (a credential read no Read group covers — the box's plan excludes that data source + its two in-cluster dependents, `policy/mgmt/plan-input.yaml`) | `mgmt-read.tf` → KeePass `cloudflare-mgmt-read` (the store script) → the management box's `/var/lib/mgmt/env` as `CLOUDFLARE_API_TOKEN` via `mgmt/scripts/mgmt-provision-secrets.sh --push` (mint BEFORE the push: the table fails loudly on a missing entry) | the **management box** plans `tofu/cloudflare/` on every PR head (the sentinel, ADR-131 / FU-238) — plan only, never apply; retired the write key from the box |
 | `homelab-jail-read-all` | EVERY read group per scope, filtered live from the catalog (`\bRead\b` — 43 zone + ~117 account + 2 user groups at mint); zones `*`, account `*`, user | `jail-read-all.tf` → KeePass → `~/.claude/cloudflare/jail-read-all` via wallet-files.sh. **Replaced the dashboard "Read all resources" token (deleted at apply, 2026-08-12)** | jail LLM sessions' ad-hoc read-everything archaeology (token audits, settings dumps, permission probes) |
 
 Not homelab's, deliberately absent above: "Cloudflare Tunnel API Token for eid-demo.com" (dashboard-made, never-expiring) is the operator's WORK token in the same account (operator, 2026-10-14) — the inventory read lists it; the expiry gauge emits nothing for it.
@@ -228,8 +227,8 @@ NOT route through it: jail applies are operator-plan-gated, and the bootstrap ne
 - **The nginx location table IS the permission model** — method+path in git, reviewed like any
   manifest: `dns_records` CRUD on the two product zones, `cfd_tunnel` under the account,
   `rulesets` CRUD on the two product zones (rate-limit rules, cache rules, skip rules),
-  `rum/site_info` CRUD under the account (`cloudflare_web_analytics_site`),
-  `rum/v2/{ruleset_id}/rule` CRUD under the account (`cloudflare_web_analytics_rule`),
+  `rum/site_info` + `rum/v2/{ruleset_id}/rule` READS under the account (GET only — the RUM drift
+  Workspace; Web Analytics is set by hand, FU-250 ruling 2026-11-30),
   read-only zone lookups + token verify. Everything else
   403s in Cloudflare's own error shape, naming the configmap.
 - **Two independent layers**: a request must pass the allowlist AND the token's permission
@@ -312,6 +311,13 @@ and `firewallEventsAdaptive` (both ✅ on free zones per the validated matrix be
 per-route edge series. ⚠ NOT routed through `cf-api-proxy`: that allowlist injects the
 ingress-write token and deliberately 403s settings paths; this is a direct read against
 `api.cloudflare.com/client/v4/graphql`, same as the spend probe's direct REST reads.
+
+**Public-path reachability (the outside vantage):** Cloudflare's own **Tunnel Health Alert**
+(`tofu/cloudflare/notifications.tf`, every tunnel, every status change) emails the account's
+existing destination from Cloudflare's side, so it arrives during a homelab WAN/DNS loss; the
+in-cluster `CloudflaredTunnelDown` (`argocd/resources/cloudflare-exporter/prometheusrule.yaml`)
+only records such an outage afterwards, and an in-cluster probe of a public URL never stands in
+for either (standalone Health Checks are not entitled on the free plan).
 
 **Edge series contract** (the ORACLE stack's Grafana folder consumes these — cross-repo consumers
 grep this doc, so the strings must match the emitter exactly):
@@ -418,14 +424,30 @@ on public endpoints, not analytics. Per-request logs (Logpush/Logpull) are Enter
 queryable on free, and at our traffic volumes sampling ≈ 100%: that's the incident-forensics
 "log", fetched on demand from the jail.
 
-**Web Analytics (RUM), free, built for consumer-profile routes** (built #1305, merged 2026-09-02):
-the consumer profile renders `cloudflare_web_analytics_site` (auto_install = true, enabled = true)
-and `cloudflare_web_analytics_rule` (host = the route, paths = ["*"]) for each consumer-profile
-claim. The JS beacon auto-installs on orange-clouded pages under the route hostname. Requires
-account-scoped API paths in the cf-api-proxy allowlist (added by #1322/#1324). Not wanted for
-`ha.teststuff.net` (an app behind mTLS, not a page we optimize): its claim sets `rum: false`. The IdP OIDC login flow
-and oracle's public "sales" page are the first real browser-facing surfaces that will exercise
-this.
+**Web Analytics (RUM) — set by hand, declared and drift-checked by the claim** (operator ruling
+2026-11-30, FU-250; the #1305 build that created sites/rules is gone). A Web Analytics site is
+ZONE-scoped (one per zone) and Cloudflare auto-enrols proxied zones with a site plus a catch-all
+rule (minutark.ee and eid-demo.com both carry one). **No claim or root writes a site or rule:** the
+operator flips the mode in the Cloudflare dashboard. A consumer claim's `.spec.rum` declares the
+mode, and a READ-ONLY drift Workspace per consumer claim (`<claim Workspace>-rum`) reads the zone's
+site through cf-api-proxy and fails while live ≠ declared — `Synced=False`, so
+`CrossplaneManagedResourceNotSynced` fires, and the error reads "operator: set Web Analytics for
+<zone> to <mode> in the Cloudflare dashboard". That alert is the operator's cue to click.
+
+| `rum` | Cloudflare dashboard | live API shape read |
+|---|---|---|
+| `auto` | Enable | site, `auto_install`, `ruleset.enabled`, `ruleset.lite = false` |
+| `auto-excluding-eu` (**default when absent**) | Enable, excluding visitor data in the EU (the dashboard default) — EU visitors are not measured | `ruleset.lite = true` |
+| `"off"` (quoted — a bare `off` is a YAML boolean) | Disable | no site, or `ruleset.enabled = false` (Disable keeps the site, its rules and `auto_install`; read live on minutark.ee 2026-11-30) |
+
+Manual snippet installation (`auto_install = false`) is not offered until a stack asks for it; a
+site in that mode reads as `manual` and drifts against every declared mode. Why a separate
+Workspace: a failed `precondition` fails the whole Terraform plan, so in the route's Workspace a
+drift would hold back every DNS/tunnel/ruleset change of the claim — the drift Workspace blocks
+nothing but itself. Why `hashicorp/http` (pinned 3.6.2 in the ProviderConfig, devbox.json the
+same): the cloudflare provider's Web Analytics data sources drop `ruleset.lite`. The read needs
+the ingress token's Account Settings Read (#4025); an errored read fails loudly instead of reading
+as `off`. `ha.teststuff.net` declares `rum: "off"` — teststuff.net has no site, so it is in sync.
 
 ## Remote access to Home Assistant (the original leg, LIVE 2026-06-06)
 
@@ -436,7 +458,7 @@ the phone on mobile data. The phone `.p12` is at `~/.claude/cloudflare/ha-client
 
 **Since 2026-10-26 it is a PublicRoute claim** — `home-assistant/ha`
 (`argocd/resources/ha-publicroute/publicroute.yaml`, app `argocd/platform/ha-publicroute.yaml`):
-consumer profile, `mtls.enforce`, `cacheRule: false`, `rum: false`, 2 connectors beside HA. **Why
+consumer profile, `mtls.enforce`, `cacheRule: false`, `rum: "off"`, 2 connectors beside HA. **Why
 then:** Cloudflare emailed an upgrade notice (cloudflared ≥ 2026.10.2); Renovate had merged
 2026.10.2/.3/.4 into the composition AND the tofu variable (one version-set PR each time), the two
 oracle claims took every bump on merge, and the ha connector sat on 2026.10.1 for 11 days —

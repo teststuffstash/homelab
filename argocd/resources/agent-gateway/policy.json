@@ -3,57 +3,63 @@
     "platform": {
       "loop_ns": "platform-agents",
       "openrouter_ref": "homelab/homelab-openrouter",
-      "anthropic_ref": "homelab/claude-session"
+      "anthropic_ref": "agent-egress/claude-session-homelab"
     },
     "oracle": {
       "loop_ns": "oracle-agents",
       "openrouter_ref": "oracle-fleet/oracle-fleet-openrouter",
-      "anthropic_ref": "oracle-fleet/claude-session"
+      "anthropic_ref": "agent-egress/claude-session-oracle-fleet"
     },
     "sleep": {
       "loop_ns": "sleep-agents",
       "openrouter_ref": "sleep-tracking/sleep-tracking-openrouter",
-      "anthropic_ref": "sleep-tracking/claude-session"
+      "anthropic_ref": "agent-egress/claude-session-sleep-tracking"
     },
     "circles": {
       "loop_ns": "circles-agents",
       "openrouter_ref": "circles/circles-openrouter",
-      "anthropic_ref": "circles/claude-session"
+      "anthropic_ref": "agent-egress/claude-session-circles"
+    },
+    "idp": {
+      "loop_ns": "idp-agents",
+      "openrouter_ref": "idp-system/idp-system-openrouter",
+      "anthropic_ref": "agent-egress/claude-session-idp-system"
     }
   },
   "roles": {
-    "worker":      {"rails": ["opencode", "codex", "anthropic", "openrouter"],  "tier": "standard", "harness": "opencode"},
-    "reviewer":    {"rails": ["anthropic", "opencode", "codex"],                "tier": "heavy",    "harness": "claude"},
-    "coordinator": {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude"},
+    "worker":      {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "standard", "harness": "opencode"},
+    "reviewer":    {"rails": ["anthropic", "opencode", "codex"],                "tier": "heavy",    "harness": "claude", "harnesses": ["claude", "codex"]},
+    "coordinator": {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude", "harnesses": ["claude", "codex"]},
     "responder":   {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude"},
-    "retro":       {"rails": ["opencode", "codex", "anthropic", "openrouter"],  "tier": "heavy",    "harness": "opencode"},
-    "researcher":  {"rails": ["opencode", "codex", "anthropic", "openrouter"],  "tier": "heavy",    "harness": "opencode"},
-    "prober":      {"rails": ["openrouter", "opencode", "codex", "anthropic"],  "tier": "light",    "harness": "opencode"}
+    "retro":       {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "heavy",    "harness": "opencode"},
+    "researcher":  {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "heavy",    "harness": "opencode"},
+    "prober":      {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude"}
   },
   "rails": {
     "anthropic": {
       "user_agent": "forward",
       "admission": {
-        "_comment": "⚖ the old proxy's values, copied (sessions.md §Capacity): utilization_thresholds 5h = ANTHROPIC_UTIL_THRESHOLD's code default 0.80 (openrouter-proxy.py; unset in its deployment.yaml), 7d = ANTHROPIC_UTIL_THRESHOLD_7D 0.95 (deployment.yaml); latch_429_hold_s = ANTHROPIC_429_HOLD_S 900. reading_stale_s 900 has NO old-proxy precedent (it only drops a reading whose reset passed) — the gateway's own guess, ⚖.",
-        "utilization_thresholds": {"5h": 0.80, "7d": 0.95},
+        "_comment": "⚖ utilization_thresholds 5h + 7d 0.99 = operator ruling 2026-12-25, was 0.95 (sessions.md §Capacity): defer at 99 % of either subscription window (the old proxy's 5h 0.80 deferred a fifth of the window unused). latch_scope model: Fable carries its own weekly limit, so one model's 429 cools that cell only; the account windows stay guarded by the thresholds, read from every response. latch_429_hold_s = ANTHROPIC_429_HOLD_S 900. reading_stale_s 900 has NO old-proxy precedent (it only drops a reading whose reset passed) — the gateway's own guess, ⚖.",
+        "utilization_thresholds": {"5h": 0.99, "7d": 0.99},
         "reading_stale_s": 900,
-        "latch_429_hold_s": 900
+        "latch_429_hold_s": 900,
+        "latch_scope": "model"
       },
-      "max_sessions": 5,
+      "max_sessions": 15,
       "side_models": ["claude/haiku"],
       "models": {
         "light":    ["claude/haiku", "claude/sonnet", "claude/opus"],
-        "standard": ["claude/haiku", "claude/sonnet", "claude/opus"],
-        "heavy":    ["claude/sonnet", "claude/opus"]
+        "standard": ["claude/sonnet", "claude/opus", "claude/fable"],
+        "heavy":    ["claude/opus", "claude/fable"]
       }
     },
     "opencode": {
       "user_agent": "fixed",
       "credential_probe": {"method": "POST", "path": "/v1/chat/completions", "body": {"model": "deepseek-v4.1-flash", "max_tokens": 1, "messages": [{"role": "user", "content": "."}]}, "backoff_s": [60, 3600]},
       "admission": {
-        "_comment": "Rules only (GW-CATALOG-GO, operator ruling 5, 2026-10-17): prices, peak rows and hours, per-model monthly limits and the window shares come from the Go catalog snapshot, never from here. latch_429_hold_s = openrouter-proxy.py GO_CAPACITY_HOLD_S 900: the hold a Go 429 that names no reset cools its CELL for; latch_scope model = a Go 429 never latches the whole rail (ruling 3: each model has its own limits). windows: the anchors are gometer _GO_WINDOW_DEFAULTS (chain / weekly mon 00:00 / monthly 13 11:30 — self-measured, no vendor source; GO_WINDOW_ANCHORS unset in deployment.yaml), threshold = OPENCODE_UTIL_THRESHOLD's code default 0.80 (unset in deployment.yaml).",
+        "_comment": "Rules only (GW-CATALOG-GO, operator ruling 5, 2026-10-17): prices, peak rows and hours, per-model monthly limits and the window shares come from the Go catalog snapshot, never from here. latch_429_hold_s = openrouter-proxy.py GO_CAPACITY_HOLD_S 900: the hold a Go 429 that names no reset latches the RAIL for; latch_scope account = a Go 429 latches the whole rail for its retry-after, because every paid Go model draws ONE account allowance and the per-model limits only weight the draw (vendor support, anomalyco/opencode#54875; supersedes the spike's ruling 3 — 2026-11-01, sessions.md §Capacity). windows: the anchors are gometer _GO_WINDOW_DEFAULTS (chain / weekly mon 00:00 / monthly 13 11:30 — self-measured, no vendor source; GO_WINDOW_ANCHORS unset in deployment.yaml), threshold = OPENCODE_UTIL_THRESHOLD's code default 0.80 (unset in deployment.yaml).",
         "latch_429_hold_s": 900,
-        "latch_scope": "model",
+        "latch_scope": "account",
         "window_draw": {
           "windows": {
             "5h":  {"threshold": 0.80, "anchor": "chain", "span_s": 18000, "chain_lookback_s": 604800},
@@ -62,11 +68,12 @@
           }
         }
       },
+      "headroom": {"max_age_s": 900, "ceiling": 0.80, "windows": ["rolling", "weekly", "monthly"], "poll_interval_s": 60},
       "plan": "go",
       "max_sessions": 3,
       "models": {
-        "light":    ["opencode-go/mimo-v2.6-flash", "opencode-go/minimax-m3", "opencode-go/minimax-m3.1-flash"],
-        "standard": ["opencode-go/minimax-m3.1-flash", "opencode-go/claude-haiku-5-5", "opencode-go/mimo-v2.6-pro"],
+        "light":    ["opencode-go/deepseek-v4.1-flash", "opencode-go/mimo-v2.6-flash", "opencode-go/mimo-v2.6-pro"],
+        "standard": ["opencode-go/kimi-k3.1-pro"],
         "heavy":    ["opencode-go/kimi-k3.1-pro"]
       }
     },
@@ -100,27 +107,27 @@
       },
       "max_sessions": 20,
       "models": {
-        "light":    ["deepseek/deepseek-v4-flash", "xiaomi/mimo-v2.6-flash", "z-ai/glm-5.3-flash"],
-        "standard": ["xiaomi/mimo-v2.6-flash", "z-ai/glm-5.3-flash", "moonshotai/kimi-k3"],
-        "heavy":    ["z-ai/glm-5.3-flash", "moonshotai/kimi-k3"]
+        "light":    ["xiaomi/mimo-v2.6-flash", "z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash"],
+        "standard": ["xiaomi/mimo-v2.6-flash", "z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash"],
+        "heavy":    ["xiaomi/mimo-v2.6-flash", "z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash"]
       }
     },
     "codex": {
-      "_comment": "The ChatGPT-subscription rail (GW-RAIL-CODEX / GW-CODEX-HEADROOM / GW-CODEX-OAUTH, FU-270) — LIT 2026-10-22 as the explicit canary cell (`prober` only, last); EVERY role lists it since 2026-10-23 (operator ruling: subscriptions go to all roles — the walk's harness follows the rail, sessions.md §The harness follows the rail; the spike §Role routing, docs/spikes/codex-subscription-rail.md). The credential is the gateway's OWN login (seed: devbox run codex-seed, #2826; rotations in GATEWAY_DB). ⚖ every value: max_sessions 1 = one codex ride at a time (ADR-139's single replica, one account — kept at the canary's bound while every role may now reach it: a full rail falls through to the next, raise it once live rides show the account's room); headroom.max_age_s 900 = the anthropic admission's reading_stale_s (the same 15-min staleness the subscription rail tolerates); ceiling 0.95 = the anthropic 7d threshold (ANTHROPIC_UTIL_THRESHOLD_7D) applied to both windows — the 5h window's 0.80 is a dispatch-pacing choice the canary does not need yet; windows_minutes [300, 10080] = the two windows the enrolled account's usage payload carries (observed 2026-10-22, the spike §Live usage payload shape); poll_interval_s 60 = one usage GET a minute (15 polls inside max_age_s; the poll reads no quota); oauth.refresh_margin_s 300 = refresh 5 min before the access JWT's exp (a 10-day token observed at the mint). models: DERIVED like the other rails — the candidates are the enrolled account's model evidence (benchmarks.json rails.codex, CODEX_CANDIDATES: the account catalog + a completed turn per id, 2026-10-29), score ascending as the cost proxy.",
-      "max_sessions": 1,
+      "_comment": "The ChatGPT-subscription rail (GW-RAIL-CODEX / GW-CODEX-HEADROOM / GW-CODEX-OAUTH, FU-270) — LIT 2026-10-22 as the explicit canary cell (`prober` only, last); EVERY role lists it since 2026-10-23 (operator ruling: subscriptions go to all roles — the walk's harness follows the rail, sessions.md §The harness follows the rail; the spike §Role routing, docs/spikes/codex-subscription-rail.md). The credential is the gateway's OWN login (seed: devbox run codex-seed, #2826; rotations in GATEWAY_DB). ⚖ every value: max_sessions 3 = three codex rides at a time on the one account (raised from the canary's 1 on 2026-12-17: live worker rides on codex left the 7d window at 1 % while anthropic sat latched at 0.96 and Go over its ceiling, and the single slot pushed a worker down to the metered openrouter rail — homelab#4656; the headroom ceiling below still guards the account); headroom.max_age_s 900 = the anthropic admission's reading_stale_s (the same 15-min staleness the subscription rail tolerates); ceiling 0.95 = the anthropic 7d threshold (ANTHROPIC_UTIL_THRESHOLD_7D) applied to both windows — the 5h window's 0.80 is a dispatch-pacing choice the canary does not need yet; windows_minutes [300, 10080] = the two windows the enrolled account's usage payload carries (observed 2026-10-22, the spike §Live usage payload shape); poll_interval_s 60 = one usage GET a minute (15 polls inside max_age_s; the poll reads no quota); oauth.refresh_margin_s 300 = refresh 5 min before the access JWT's exp (a 10-day token observed at the mint). models: DERIVED like the other rails — the candidates are the enrolled account's model evidence (the newest id of each family the account lists at the ride image's codex client + a completed turn per id — 2026-10-29, re-read 2026-12-17: gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra; the spike §Account model evidence; #3145 replaces this hand list with the catalog view), score ascending as the cost proxy.",
+      "max_sessions": 3,
       "headroom": {"max_age_s": 900, "ceiling": 0.95, "windows_minutes": [300, 10080], "poll_interval_s": 60},
       "oauth": {"refresh_margin_s": 300},
       "models": {
-        "light":    ["codex/gpt-6-luna", "codex/gpt-6.1-sol", "codex/gpt-6-astra"],
-        "standard": ["codex/gpt-6.1-sol", "codex/gpt-6-astra"],
-        "heavy":    ["codex/gpt-6.1-sol", "codex/gpt-6-astra"]
+        "light":    ["codex/gpt-6.1-terra", "codex/gpt-6.2-sol", "codex/gpt-6.3-astra"],
+        "standard": ["codex/gpt-6.1-terra", "codex/gpt-6.2-sol", "codex/gpt-6.3-astra"],
+        "heavy":    ["codex/gpt-6.3-astra"]
       }
     }
   },
   "tiers": {
-    "_comment": "GW-MODEL-TIERS (operator rulings 2026-10-18 + 2026-10-19): the four rails' tier LISTS above are DERIVED from benchmarks.json beside this file — `devbox run tiers -- apply` writes them, `-- check` (a test row) fails on a hand edit. score = the Artificial Analysis intelligence index (the one axis with full coverage); bands = a candidate is in a tier when its score >= the fraction x the rail's top score (a model can sit in several tiers); cap = each list's length, cheapest per CLEAN ride first (cost = price x a ride's output tokens / the cell's clean-ride rate + the strike overhead per failed ride; the subscription rails anthropic + codex: score ascending as the cost proxy). A tier with no priced candidate is UNDECIDED and keeps its list (every openrouter tier was, until the first entry-canary window of 2026-10-20 priced 4 of its 28 models at their selected endpoints; `gateway/scripts/canary-entrants.sh` is what admits a cell).",
+    "_comment": "GW-MODEL-TIERS (operator rulings 2026-10-18 + 2026-10-19): the four rails' tier LISTS above are DERIVED from benchmarks.json beside this file — `devbox run tiers -- apply` writes them, `-- check` (a test row) fails on a hand edit. score = the Artificial Analysis intelligence index (a benched row the feed gives no intelligence value is in no pool — `tiers check` names them); bands = a candidate is in a tier when its score >= the fraction x the rail's top score (a model can sit in several tiers); cap = each list's length, cheapest per CLEAN ride first (cost = price x a ride's output tokens / the cell's clean-ride rate + the strike overhead per failed ride; the subscription rails anthropic + codex: the vendor's list price (models.dev, cache reads free)). A tier with no priced candidate is UNDECIDED and keeps its list (every openrouter tier was, until the first entry-canary window of 2026-10-20 priced 4 of its 28 models at their selected endpoints; `gateway/scripts/canary-entrants.sh` is what admits a cell).",
     "score": "intelligence",
-    "bands": {"heavy": 0.9, "standard": 0.75, "light": 0.5},
+    "bands": {"heavy": 0.87, "standard": 0.75, "light": 0.5},
     "cap": 3,
     "cost": {
       "_comment": "GW-MODEL-TIERS §Cost per clean ride (homelab#2743, operator ruling 2026-10-19: the unit is cost per CLEAN ride, never per token) — ⚖ every value: ride_tokens_out_m 0.01 = 10k output tokens per ride, the 30-day mean per session of the two openai-dialect rails read off the gateway's own ledger on 2026-10-20 (opencode 11.1k, openrouter 13.4k); strike_overhead_usd 0 = the reviewer round + coordinator re-entry a failed ride costs is UNMEASURED (⚑ gap row) — the term exists so the measurement has a home, at 0 the order is price over clean rate; min_rides 5 = judged rides before a cell's measured clean rate replaces its prior (the same number as rails.openrouter.providers.min_rides, two knobs because two rules read them).",
@@ -134,17 +141,52 @@
   "callers": {
     "system:serviceaccount:platform-agents:agentstack-loop": {
       "stacks": ["platform"],
-      "roles": ["worker", "prober"],
-      "bind_namespaces": ["agent-runtime", "homelab", "openrouter-operator"]
+      "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
+      "bind_namespaces": ["agent-runtime", "homelab", "openrouter-operator", "platform-agents"]
     },
     "system:serviceaccount:oracle-agents:agentstack-loop": {
+      "stacks": ["oracle"],
+      "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
+      "bind_namespaces": ["oracle-agents", "oracle-fleet", "oracle-iac"]
+    },
+    "system:serviceaccount:circles-agents:agentstack-loop": {
+      "stacks": ["circles"],
+      "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
+      "bind_namespaces": ["circles", "circles-agents"]
+    },
+    "system:serviceaccount:sleep-agents:agentstack-loop": {
+      "stacks": ["sleep"],
+      "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
+      "bind_namespaces": ["sleep-agents", "sleep-iac", "sleep-tracking", "snore-recorder"]
+    },
+    "system:serviceaccount:idp-agents:agentstack-loop": {
+      "stacks": ["idp"],
+      "roles": ["worker", "prober", "coordinator", "reviewer", "researcher"],
+      "bind_namespaces": ["idp-agents", "idp-system", "tara-reference"]
+    },
+    "system:serviceaccount:oracle-agents:agentstack-workbench-run": {
       "stacks": ["oracle"],
       "roles": ["prober"],
       "bind_namespaces": []
     },
     "system:serviceaccount:agent-coordinator:specs-review": {
-      "stacks": ["platform"],
+      "stacks": ["platform", "oracle", "circles", "sleep", "idp"],
       "roles": ["reviewer", "worker"],
+      "bind_namespaces": []
+    },
+    "system:serviceaccount:agent-coordinator:agent-coordinator": {
+      "stacks": ["platform", "oracle", "circles", "sleep", "idp"],
+      "roles": ["coordinator", "responder", "retro"],
+      "bind_namespaces": ["openrouter-operator", "oracle-fleet", "sleep-tracking"]
+    },
+    "system:serviceaccount:agent-coordinator:responder": {
+      "stacks": ["platform", "oracle", "circles", "sleep", "idp"],
+      "roles": ["responder"],
+      "bind_namespaces": []
+    },
+    "system:serviceaccount:agent-coordinator:island-intake": {
+      "stacks": ["platform", "oracle", "circles", "sleep", "idp"],
+      "roles": ["coordinator"],
       "bind_namespaces": []
     },
     "system:serviceaccount:agent-coordinator:outcome-judge": {
@@ -153,6 +195,11 @@
       "bind_namespaces": [],
       "outcome": "any"
     }
+  },
+  "stopgap_first_model": {
+    "_comment": "Two callers' first model, each ordered by the operator: island intake on claude/fable (2026-12-22, homelab#4896, #4899), the specs-review tick on claude/opus (2026-12-21, homelab#2977). Kept until the operator changes the order on homelab#2977. GW-SESSIONS-ADMIT, A caller's stopgap first model.",
+    "system:serviceaccount:agent-coordinator:island-intake": "claude/fable",
+    "system:serviceaccount:agent-coordinator:specs-review": "claude/opus"
   },
   "session_ttl_s": 14400,
   "outcome_window_s": 86400

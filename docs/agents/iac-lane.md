@@ -113,8 +113,8 @@ cannot key on the repo. It keys on the **path**.
 | `argocd/platform/**` | ArgoCD app-of-apps, `prune: true` | ✅ | **codeowner** — an edit here *deletes* services — *trial: CI + bot + sentinel* |
 | `tofu/*.tf` (root) | `tofu apply` | ✅ | **codeowner**; apply stays out-of-band (cone rule) — *trial: CI + bot; the apply is still the seat's* |
 | `ansible/**` | `opnsense-playbook.sh` → the router | ✅ | **codeowner** + windowed apply — *trial: CI + bot; the apply is still the seat's* |
-| `agents/**`, `policy/**`, `tofu/github/**`, `tofu/cloudflare/**` | the loop's own machinery | ✅ | **codeowner** — see the pre-merge rule below (*trial: `tofu/cloudflare/**` rides with `tofu/`*) |
-| `.github/**`, `devbox.json`, `.agents/**`, `mgmt/scripts/**` + the three box-executed `scripts/` verbs | executes BEFORE review (or the box runs it from master) | ❌ **never** | operator only |
+| `agents/**`, `tofu/github/**`, `tofu/cloudflare/**` | the loop's own machinery | ✅ | **codeowner** — see the pre-merge rule below (*trial: `tofu/cloudflare/**` rides with `tofu/`*) |
+| `.github/**`, `devbox.json`, `.agents/**`, `policy/**`, `CODEOWNERS`, `mgmt/scripts/**` + the three box-executed `scripts/` verbs | executes BEFORE review (or the box runs it from master), or governance-lint reds the PR | ❌ **never** | operator only |
 | the rest of `scripts/**` — the repo's CI checks | executes BEFORE review | ✅ *ADR-142 trial (2026-09-28)* | **bot review under the gate-change lens** + the gate-drift report; no human codeowner |
 
 ### ⚠ The trap: one root cause, N alert issues, N concurrent fixers
@@ -182,19 +182,20 @@ is granted ONLY by the set-judged debouncer:
   reconcile](issue-lifecycle-fsm.md) or C4/C5 re-dispatch: both are the *scan's*, both re-add
   `agent/queued` themselves (IL-T16 queued-first, in-progress-second), and an issue wearing
   `agent/queued` was outside the pending set under the old predicate too — so nothing downstream
-  loses a trigger. Same rule the scan holds on its side (`coordinator-scan.sh:17`).
+  loses a trigger. Same rule the scan holds on its side (`coordinator-scan.sh`'s header, the "Deliberately
+  EXCLUDES" block).
 - **Decide**: 0 pending → exit. 1 → deterministic gates, queue. ≥2 → ONE sonnet set-pass
-  (latch-gated, subscription-semaphore held only across decide) emits cause/downstream/
+  (gateway-admitted, or the set stays pending; subscription-semaphore held only across decide) emits cause/downstream/
   independent as fenced JSON; the SHELL applies it (ADR-094 — the LLM judges, launcher-owned
   code acts). Downstream issues get `agent/linked` + a comment naming the cause; `unsure` waits.
-- **Queue-time deny = the ❌ table only** (`.github/`, `.agents/`, `devbox.json|lock`,
+- **Queue-time deny = the ❌ table only** (`.github/`, `.agents/`, `devbox.json|lock`, `policy/`, `CODEOWNERS`,
   `mgmt/scripts/**` + the three box-executed `scripts/` verbs — the rest of `scripts/` left it in the ADR-142 trial): the paths where authoring takes effect before a human approves. Everything else
   queues freely — CODEOWNERS gates the MERGE (the §above correction). `self-referential: true`
   bodies are skipped at wake: dispatch onto broken substrate stays a human call.
 - **Backstop** (machinery slot 3): a 2h cron re-derives the pending set a lost bell left behind,
   with `wait=10s` — normal latency stays bell-shaped; the cron only rescues drops.
 - **Bounds**: no ledger of its own — set-passes ≤ verdict rings/day (≤ `RESPONDER_DAILY_MAX`),
-  plus the FU-088 latch and the shared claude semaphore.
+  plus the gateway's admission (or the set stays pending) and the shared claude semaphore.
 - **Re-entry**: if a linked issue's alert refires after the cause-fix merged, the responder's
   fp/subject belts reopen the SAME issue; removing `agent/linked` re-enters it in the pending set.
   A reopen **restores a record, not a queue** (#228, 2026-08-09): GitHub brings a reopened issue
@@ -220,12 +221,16 @@ them: **the loop runs from `master`** — every coordinator/reviewer/worker pod 
 or `agent-session.sh` changes nothing that is running. It is a proposal, and the codeowner gate is
 a human. Authoring is not effect.
 
-Three things genuinely do take effect first, and they are the whole ❌ list:
+These take effect first — or can never land as a worker PR — and they are the whole ❌ list. The
+list itself is one line: `GOVERNANCE=` in `scripts/governance-lint.sh`, which `classify_touches`
+(`agents/footprint.sh`) reads; this table gives the reasons:
 
 | path | why it beats the gate |
 |---|---|
 | `.github/**` | `on: pull_request` runs the PR's OWN workflow — arbitrary code on the runner with its token, and a green `ci` by fiat, before anyone looks |
 | `devbox.json` + CI-invoked `scripts/**` | CI executes them from the branch; here the scripts ARE the checks (adding a tool is normal in a STACK repo, not in this one). ⚖ **`scripts/**` is in a TRIAL outside this list since 2026-09-28** ([ADR-142](../adr.md)): the check runs from the branch still, but the reviewer's gate-change lens reads every edit to it with CI's gate-drift report — master's side of the edit replayed on the PR — as evidence; `mgmt/scripts/**` + the three box-executed `scripts/` verbs stay |
+| `policy/**` | `ci` reads it from the branch (the sentinel smoke, gitleaks' `--config`, component-check, the mgmt policy fixtures), so an edit can loosen the checks judging its own diff — the live sentinel reads its master clone, `ci` does not; governance-lint reds any worker PR touching it |
+| `CODEOWNERS` | it defines the merge gate itself; governance-lint reds any worker PR touching it |
 | `.agents/**` | a fix round resumes with `--work-branch` on the PR's branch, so the NEXT round reads its recipe from there — it can loosen its own ceiling mid-PR |
 
 ⚠ Consequence worth stating: a faked green does NOT merge anything here, because every remaining
@@ -266,7 +271,8 @@ ceiling over the issue's `Touches:`** (a `Touches:` line may narrow the tiers, n
 with no `devbox run ci` here the recipe names the lints **per path** and makes the PR state which
 ran; and the PR must reference its issue or the scan re-dispatches. The fixer block landed the
 same day (`agents/fixer/openrouter-operator/agentstack.yaml`: budget $5/week, `guardrail: none` —
-the stack chain is a paid model, `claudeTier: false` per the FU-134 ruling, egress `none`+enforced),
+the stack chain is a paid model, `claudeTier: false` per the FU-134 ruling — flipped to `true` at the
+2026-08-07 subscription cutover — egress `none`+enforced),
 which is what creates the per-repo namespace its worker RoleBinding needs (`agent-read-infra`,
 since homelab is the platform's own `-iac`).
 
@@ -303,7 +309,7 @@ reads) is rendered + `tofu validate`d by `devbox run publicroute-tf-validate`. _
 #1985):_ **what** every Composition renders is diffed too — `devbox run xr-render` renders every
 committed XR/claim at the cluster-pinned engine + functions, docker-free (`scripts/xr-render-lib.sh`,
 which `publicroute-tf-validate` now shares), and `-- --diff <base>` fails a PR whose render changed
-unless its body declares `Render-change: <reason>`.
+unless its body declares `Render-change: <reason>` or the diff is pin-only (only `image:` tags/digests moved, the repository unchanged — homelab#2605).
 
 The sentinel covers homelab since the 2026-08-18 enforcement flip (the `policy/iac/exceptions/homelab.yaml`
 baseline, §L0b), so tier 1's return to unowned is now the operator's trust call on the governance
@@ -416,7 +422,7 @@ claim diff, never a silent flip. ⚠ **The first live dispatch is what exposed I
   `argocd/platform/*.yaml` Application (single- and multi-source) is `helm template`d / kustomized
   / concatenated the way ArgoCD applies it, and `kyverno apply` (Audit only: Pod Security
   `restricted` rendered at check time from the `kyverno-policies` chart; the best-practice, RBAC-
-  hardening and Argo rules of kyverno/policies `release-1.19` vendored into `policy/component/` by
+  hardening and Argo rules of kyverno/policies `release-1.20` vendored into `policy/component/` by
   `scripts/vendor-kyverno-policies.sh` — both pins Renovate-moved, class 18; plus local Namespace
   PSA labels and no `Ingress`) reports a table per policy plus the SERVICES.md
   coverage check and its own blind spots (`CreateNamespace` namespaces, foreign-repo paths,
@@ -430,9 +436,13 @@ claim diff, never a silent flip. ⚠ **The first live dispatch is what exposed I
   OPEN choice between Kyverno and OPA Gatekeeper, deliberately gated on a SECOND use case before
   deciding, per the ≥2-pattern rule. The two seats are different jobs: the sentinel evaluates a
   PR tree offline, while admission puts a webhook in the pod-creation path where `failurePolicy`
-  and availability dominate. Tracked with its first use case as FU-191):** `policy/iac/*.yaml` (5 Kyverno policies:
+  and availability dominate. Tracked with its first use case as FU-191):** `policy/iac/*.yaml` (the v1 five Kyverno policies:
   raw-Secret, public-bucket, explicit-Delete deletionPolicy, VIP∈192.168.32.0/19,
-  cluster-scoped power kinds — all synthetically verified firing), gitleaks (secret values,
+  cluster-scoped power kinds — all synthetically verified firing; a sixth file joined 2026-10-09,
+  `pinned-pods-priority.yaml` — a `nodeName`-pinned pod must carry a PriorityClass, #2405; its warn-only
+  sibling lives in `policy/iac-audit/`, run as a separate pass whose fails are warnings, because the CLI
+  cannot tell Audit from Deny for a `policies.kyverno.io` ValidatingPolicy — the type every rule moved to
+  when kyverno 1.20 stopped loading `kyverno.io` ClusterPolicy, #3704), gitleaks (secret values,
   fleet-standard), and a bash path-rule (worker-authored PRs must not touch
   `.github/workflows/**` — the sleep-iac#28 hole; a GitHub **push ruleset** with restricted
   file paths is the enforcement-grade native version, to verify+tofu at the flip).
@@ -443,7 +453,9 @@ claim diff, never a silent flip. ⚠ **The first live dispatch is what exposed I
   head (success/failure; `error` on probe failure — fail-closed, healed next tick) when
   `SENTINEL_STATUS_TOKEN` is present (the reviewer-git Secret; empty = shadow). The context is
   REQUIRED on the four sentinel repos (tofu `protected_repos`), and the tick tightened
-  */15 → */5 so a PR waits ≤ one tick. The workflow push ruleset (`workflow_push_guard`,
+  */15 → */5 so a PR waits ≤ one tick (since 2026-08-20 the github-exporter's head-changed
+  `/sentinel` doorbell serves evaluations — homelab#650, `agents/coordinator/sentinel-argo.yaml` —
+  and the cron is back to a */15 backstop). The workflow push ruleset (`workflow_push_guard`,
   `restrict_workflow_pushes`) rejects `.github/workflows/**` pushes by non-bypass actors —
   but GitHub allows push rules on PRIVATE repos only (422 at the flip apply), so it exists
   solely on oracle-iac; on the public repos (homelab, sleep-iac, circles-iac) the fence is the
@@ -471,6 +483,10 @@ claim diff, never a silent flip. ⚠ **The first live dispatch is what exposed I
   pushed on every tick incl. zero-PR ones — FU-176: the pushgateway replaces the whole group per
   push, so engine rows legitimately vanish on quiet ticks and are NOT a health signal;
   `IacSentinelSilent` alerts on >30m of heartbeat silence).
+  The status is therefore posted **only when it changes** the head's latest `iac-sentinel` verdict
+  (state or description): GitHub keeps at most 1000 statuses per sha+context, and the old
+  re-post-every-tick froze sleep-iac#80's required check at the cap. One combined-status read per
+  head per tick decides it; `scripts/iac-sentinel-test.sh` pins the rule.
   This — not review — is what closes IAC-G01, because rollback is structurally blind to
   silent security holes (a public bucket never degrades a KPI).
 - **L1 — pre-merge rendered diff:** master-vs-branch manifest diff as a PR comment — grounds any
@@ -575,7 +591,9 @@ by design) supports three rungs; **eventually Cloudflare fronts all services** (
   sense, distinct from the scout's rail probe): Gateway API weighted `backendRefs` (Cilium
   implements them; the ADR-092 sleep Gateway is already this stack): stable + canary Deployments, promotion =
   a weight flip driven by a Workflow step reading Prometheus. If/when analysis-driven promotion
-  should be declarative, **Argo Rollouts + its Gateway API plugin** is the fit — the
+  should be declarative, **Argo Rollouts + its Gateway API plugin** is the fit (Argo Rollouts is
+  LIVE since 2026-10-28 only as Kargo's `AnalysisRun` engine — no `Rollout` objects, no traffic
+  plugin; [`SERVICES.md`](../../SERVICES.md)) — the
   [README](README.md) §Open "revisit Rollouts only if reality proves testing insufficient" clause
   fires for oracle *differently than written*: not because testing failed, but because runtime
   evidence IS the product's decision signal (the free tier is the canary — the business design).
@@ -587,6 +605,11 @@ by design) supports three rungs; **eventually Cloudflare fronts all services** (
 - **Probe placement corollary:** once Cloudflare fronts a service, the SLO probe needs an
   outside-in leg through the same path users take — an all-green LAN probe over a broken edge is
   the FU-108 lesson (a probe that returns cleanly is not a probe that looked) at network scale.
+  That leg must START outside the homelab: an in-cluster probe of a public URL puts cluster DNS,
+  the router's Unbound and our own egress into the path and fails together with a WAN loss, so it
+  never stands in for a public-path check (operator, 2026-11-21) — the outside check is
+  Cloudflare's own tunnel health notification, and the in-cluster `CloudflaredTunnelDown` only
+  records an outage after the fact ([cloudflare.md](../cloudflare.md) §Observability).
 
 Oracle is where this is the business idea; sleep gets rung 0 now purely to prove the shape.
 
@@ -600,7 +623,7 @@ gets its own chain**, not the app-coding chain. Mechanism: interim = per-repo ov
 claim (`repos[].fixer.workerModel/[Fallbacks]`, the `dockerRepos` pattern); proper home =
 FU-095(a), where **repo-type (app vs -iac) is the first task-class axis** (cheaper and sharper
 than budget×track, and the FU-057 ledger already keys per-repo). Rotation entrants earn devops
-evidence via a devops-shaped scout canary (render + patch a manifest against a schema) — coding
+evidence via a devops-shaped canary (render + patch a manifest against a schema) — coding
 canaries prove nothing here.
 
 ## Build order

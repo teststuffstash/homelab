@@ -10,9 +10,11 @@
 # ONE series family, two sources:
 #   version_set_running_info{consumer,tool,version}   pushed by the probe (the cluster images, and
 #                                                     the seat's kubectl from homelab devbox.lock)
-#   claude_code_*{role="jail"}                         the seat's claude-code, from its own OTLP
-#                                                     sessions (`otel_scope_version`) — the seat is
-#                                                     host-built, its telemetry is how it is read
+#   jail_image_built_timestamp_seconds{service,tool,version}
+#                                                     the seat's claude-code: the BUILT claude-jail
+#                                                     image per compose service, written on the host
+#                                                     by claude-jail `tools/jail-metrics.sh rebuild`
+#                                                     and scraped by job jail-host-node
 # both recorded into version_set:running_info{consumer,tool,version} below.
 #
 # triage: none on the drift verdicts — the remedy is a rebuild / the stamp, which no in-cluster
@@ -26,27 +28,30 @@ metadata:
     release: kube-prometheus-stack
 spec:
   groups:
+    # The seat's member: the claude-jail image as BUILT on the host, not a running session (a session
+    # lens kept a stopped jail a member for 3 d after its last session — the 2026-12-22 `jail/life`
+    # false alarm). One sample per compose service (claude, stack); its value is the image's build
+    # time, so the newest build wins per service. The host is a laptop that sleeps and roams (the
+    # jail-host-node ScrapeConfig), so the reading is remembered 30 d: a rebuild is the only thing
+    # that changes it. Own group at 2m: the 30 d lookback is not worth evaluating every 30 s. First in
+    # the file so the flattened promtool copy records it before the alerts that read it.
+    - name: version-sets-jail-image
+      interval: 2m
+      rules:
+        - record: version_set:running_info
+          expr: |
+            max by (consumer, tool, version) (
+              label_replace(
+                last_over_time(jail_image_built_timestamp_seconds{job="jail-host-node"}[30d])
+                  == on (service, tool) group_left
+                max by (service, tool) (last_over_time(jail_image_built_timestamp_seconds{job="jail-host-node"}[30d])),
+              "consumer", "jail/$1", "service", "(.*)")
+            ) * 0 + 1
+
     - name: version-sets
       rules:
         - record: version_set:running_info
           expr: max by (consumer, tool, version) (version_set_running_info{job="version_set_probe"})
-        # The seat: per jail, the version of its NEWEST session in the last 3 days (an upgrade
-        # leaves the old version's series around for the window; picking by last-seen time keeps
-        # one version per jail, so a rebuild clears the verdict at once instead of 3 days later).
-        - record: version_set:running_info
-          expr: |
-            max by (consumer, tool, version) (
-              label_replace(label_replace(label_replace(
-                (
-                  max by (jail_name, otel_scope_version) (max_over_time(timestamp(max by (jail_name, otel_scope_version) ({__name__=~"claude_code_.+", role="jail", otel_scope_version!=""}))[3d:5m]))
-                    == on (jail_name) group_left
-                  max by (jail_name) (max_over_time(timestamp(max by (jail_name, otel_scope_version) ({__name__=~"claude_code_.+", role="jail", otel_scope_version!=""}))[3d:5m]))
-                ) * 0 + 1,
-              "consumer", "jail/$1", "jail_name", "(.*)"),
-              "version", "$1", "otel_scope_version", "(.*)"),
-              "tool", "claude-code", "", "")
-            )
-
         # The claude-code set must be ONE version across every member (operator ruling 2026-09-27:
         # jail, worker and coordinator/reviewer claude are a set). 1 d absorbs a normal rollout (the
         # Monday rebuilds' deploy-pins land hours apart); a split that outlives a day is drift.
@@ -58,7 +63,7 @@ spec:
             triage: none
           annotations:
             summary: 'The {{ $labels.tool }} version set is split: {{ $value }} different versions are running'
-            description: 'Members of the {{ $labels.tool }} set (the worker image, the coordinator+reviewer image, the seat) run {{ $value }} different versions for over a day. Which member runs what: `version_set:running_info{tool="{{ $labels.tool }}"}`. Cluster images re-align when they rebuild from the stamp (homelab#2014, docs/dependency-upgrades.md §Version SETS); a jail/* member is the host-built seat — rebuild claude-jail on the host.'
+            description: 'Members of the {{ $labels.tool }} set (the worker image, the coordinator+reviewer image, the seat) run {{ $value }} different versions for over a day. Which member runs what: `version_set:running_info{tool="{{ $labels.tool }}"}`. Cluster images re-align when they rebuild from the stamp (homelab#2014, docs/dependency-upgrades.md §Version SETS); a jail/* member is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
 
         # A member is not on the stamped version. Silent until the stamp exists (the `and on (tool)`
         # guard), and the seat's kubectl is excluded: it is homelab's own devbox `@latest`, a set
@@ -77,7 +82,7 @@ spec:
             triage: none
           annotations:
             summary: '{{ $labels.consumer }} ships {{ $labels.tool }} {{ $labels.version }}, not the stamped version'
-            description: '{{ $labels.consumer }} runs {{ $labels.tool }} {{ $labels.version }} for over two days while homelab master stamps a different version (`version_set_pin_info{tool="{{ $labels.tool }}"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is the host-built seat — rebuild it.'
+            description: '{{ $labels.consumer }} runs {{ $labels.tool }} {{ $labels.version }} for over two days while homelab master stamps a different version (`version_set_pin_info{tool="{{ $labels.tool }}"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
 
         # kubectl within ONE minor of the apiserver (the upstream skew policy) — the rule nobody
         # enforced before (§Version SETS kubectl row). The fleet minor is the LIVE apiserver's.
@@ -105,7 +110,7 @@ spec:
             triage: dig
           annotations:
             summary: 'version-set-probe has not pushed consumer={{ $labels.consumer }} for {{ $value | humanizeDuration }}'
-            description: 'The 6-hourly CronWorkflow agent-coordinator/version-set-probe stopped refreshing this group, so the version-set verdicts are stale. `kubectl -n agent-coordinator get wf -l workflows.argoproj.io/cron-workflow=version-set-probe` and the newest pod log. A consumer REMOVED from agents/images.env leaves its group behind (the gateway has no TTL) — delete it: `curl -X DELETE http://prometheus-pushgateway.monitoring.svc:9091/metrics/job/version_set_probe/consumer/{{ $labels.consumer }}`.'
+            description: 'The 6-hourly CronWorkflow agent-coordinator/version-set-probe stopped refreshing this group, so the version-set verdicts are stale. `kubectl -n agent-coordinator get wf -l workflows.argoproj.io/cron-workflow=version-set-probe` and the newest pod log. A consumer REMOVED from argocd/components/agent-images/images.env leaves its group behind (the gateway has no TTL) — delete it: `curl -X DELETE http://prometheus-pushgateway.monitoring.svc:9091/metrics/job/version_set_probe/consumer/{{ $labels.consumer }}`.'
         - alert: VersionSetProbeAbsent
           expr: absent(version_set_probe_generated_timestamp_seconds{job="version_set_probe", consumer="pins"})
           for: 1d
@@ -115,3 +120,44 @@ spec:
           annotations:
             summary: version-set-probe has never pushed its pins group
             description: 'No `pins` group from agent-coordinator/version-set-probe for a day — the belt is blind. Check that the version-sets ArgoCD Application synced and the CronWorkflow ran.'
+
+    # Its own group for the evaluation interval: the 1 d lookback over every container-info series
+    # costs ~0.2 s / ~560k samples per evaluation (measured 2026-12-10), and a 3 d `for` needs no
+    # 30 s resolution.
+    - name: image-pin-drift
+      interval: 5m
+      rules:
+        # A pod runs a first-party pinned image at a tag homelab master does not pin. The reference is
+        # version_set_image_pin_info (images.env `*_IMAGE` + the arc-runner pin, pushed by the probe's
+        # pins step); the running side is kube-state-metrics' image_spec over the last day, minus pods that
+        # completed over a day ago (a weekly Job's kept pod is history, not a consumer), so a
+        # once-a-day or every-few-minutes CronJob reads as continuous and a just-merged pin bump's
+        # old-tag pods age out inside the window (`for: 3d` > the 1 d lookback: a normal deploy
+        # never fires). Catches what no repo lint sees: a hand-moved copy of a pin that a deploy-pin
+        # moves elsewhere, and another repo's manifest pinning a platform image. A DELIBERATE lag
+        # (chart-revert must never ride the coordinator pin it reverts) is declared on the pod:
+        # label `homelab.io/pin-lag: deliberate` (kube-state-metrics allowlists that label).
+        # Each stale tag costs a whole extra image in every node's store — the image-GC churn of
+        # FU-328.
+        - alert: ImagePinDrift
+          expr: |
+            count by (repo, image_spec) (
+              label_replace(
+                max by (namespace, pod, image_spec) (
+                  last_over_time(kube_pod_container_info[1d])
+                    unless on (namespace, pod) (time() - kube_pod_completion_time > 86400)
+                )
+                  unless on (namespace, pod)
+                max by (namespace, pod) (last_over_time(kube_pod_labels{label_homelab_io_pin_lag="deliberate"}[1d])),
+                "repo", "$1", "image_spec", "^(.*?/[^:/@]+|[^:/@]+)(:[^/@]*)?(@.*)?$"
+              )
+            )
+              unless on (repo, image_spec) version_set_image_pin_info{job="version_set_probe"}
+              and on (repo) version_set_image_pin_info{job="version_set_probe"}
+          for: 3d
+          labels:
+            severity: warning
+            triage: none
+          annotations:
+            summary: '{{ $value }} pod(s) in the last day ran {{ $labels.image_spec }}, not the pinned {{ $labels.repo }} tag'
+            description: 'Pods ran {{ $labels.image_spec }} within the last day, for three days, while homelab master pins a different tag (`version_set_image_pin_info{repo="{{ $labels.repo }}"}`). Find the pinner: `kube_pod_container_info{image_spec="{{ $labels.image_spec }}"}` names namespace/pod. Check what keeps that tag running: the owner''s manifest (a hand-written or forgotten tag, another repo''s manifest included), a rollout that has not completed (the old ReplicaSet still serving), or an ArgoCD app that has not synced. Move the pinner onto the pin, or — when the lag is deliberate — label the pod template `homelab.io/pin-lag: deliberate`.'

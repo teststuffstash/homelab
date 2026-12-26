@@ -87,6 +87,17 @@ gh_api_paged() {
   printf '%s' "$acc"
 }
 
+# mgmt_same_repo_heads — a PR list (JSON array) on stdin → only the PRs whose head branch lives in
+# the base repo. The repo is public: any GitHub account can open a fork PR, and the box's unattended
+# judges execute head content (the sentinel's `tofu plan`, the router verdict's playbooks). A
+# same-repo head needs push access, so these are the org's own identities. A fork head is never
+# judged unattended. Its sentinel plan needs a human order (`mgmt-human-plan`); the router verdict
+# has no human path, so a router-path fork head needs a re-push as a same-repo branch.
+# A deleted fork has `head.repo: null` and is dropped too.
+mgmt_same_repo_heads() {
+  jq -c '[.[] | select(.head.repo.full_name != null and .head.repo.full_name == .base.repo.full_name)]'
+}
+
 # mgmt_post_status <sha> <context> <state> <description> — the enforcement write. Shadow = log only.
 mgmt_post_status() {
   local sha="$1" ctx="$2" state="$3" desc="$4"
@@ -100,6 +111,22 @@ mgmt_post_status() {
     return 1
   fi
   log "[${sha:0:8}] status $ctx=$state: $desc"
+}
+
+# mgmt_post_human_stamp — a human `mgmt-tf apply` that stamps the apply loop's baseline (mgmt-tf.sh, the
+# ONE human stamp site) leaves $ADIR/human-stamp = "<sha>\t<plan-id>"; the loop posts ONE success on that
+# commit under subject `baseline`. On the wire (github-exporter collect_mgmt_apply) it is a newer verdict on
+# a span-scoped subject, so it ends every standing root and `stage 1` refusal — the security boundary
+# included — which is true: the human applied the whole span the loop refused. It ends no `ansible <group>`
+# refusal: that is about LIVE state, which only the group's own read (the bracket or ans_reread) can show.
+# Shadow keeps the marker for a tick that can post; a failed post keeps it for the next tick.
+mgmt_post_human_stamp() {
+  local f="$ADIR/human-stamp" s id
+  [ -s "$f" ] || return 0
+  s="$(cut -f1 "$f")"; id="$(cut -f2 "$f")"
+  [ "${MGMT_SHADOW:-0}" = 1 ] && { log "[shadow] human stamp at ${s:0:8} — not posted, marker kept"; return 0; }
+  mgmt_post_status "$s" "$CTX" success "baseline: stamped by a human apply (mgmt-tf plan ${id:0:25}) — the span is accounted for" \
+    && rm -f "$f"
 }
 
 # mgmt_upsert_comment <pr> <marker> <body-file> — one comment per PR, edited in place.
@@ -350,6 +377,96 @@ mgmt_roots_touched() {
     if [ -n "$best" ]; then printf '%s\n' "$best"; fi
   done | sort -u
 }
+# ── what is blocked, said in series — the "Management box — now" dashboard's top row reads these ──
+# A refusal used to reach Prometheus as a 1 and a count: which addresses, which merged PRs wait behind
+# it and what a human does next lived only in the box journal (2026-12-10: "refused, 4 addresses" for
+# 10.8 h told the reader nothing). Label values are ASCII, quote-free and bounded — one bad byte in a
+# textfile drops EVERY series in it.
+_mgmt_lbl() {  # <text> [max] → a safe label value
+  printf '%s' "$1" | tr '\n\t' '  ' | sed -e 's/—/-/g' -e 's/→/->/g' | LC_ALL=C tr -cd '\40-\176' | tr -d '\\"' | cut -c1-"${2:-160}"
+}
+# mgmt_refusal_next <refusal description> → the next step for a human, by the refusal's shape
+mgmt_refusal_next() {
+  case "$1" in
+    *"helm applies STOPPED"*) echo "read the helm record on the box, then rm /var/lib/mgmt/apply/helm-stopped" ;;
+    ansible\ *) echo "a human reads live against master for that group, then converges or lands a PR (docs/management-box.md)" ;;
+    # The helm gate's refusals (mgmt_helm_gate's rules, as mgmt-apply.sh words them) — BEFORE the
+    # `*errored*` arm (a split refusal can say "the step's plan errored") and before the generic
+    # "human apply" line: nothing here waits on a fleet rollout's taints. With
+    # `apply_split: on` a plan whose only hit is helm-not-alone is applied in steps and never gets
+    # here; what does is a split that came out wrong, or a root with the switch off.
+    *"the split is not clean"*|*"apply_split unreadable"*)
+      echo "the box could not split the mixed plan into clean steps: read the box journal (journalctl -u mgmt-apply); a human applies the non-helm addresses, the box then takes the helm release alone" ;;
+    *": helm-not-alone "*)
+      echo "the plan mixes a helm release with other changes: a human applies the other addresses (scoped plan, read, apply), the box then takes the helm release alone on the next master commit" ;;
+    *": helm-action "*)
+      echo "the plan installs, replaces or removes a helm release, the box only updates one in place: a human applies it in a window (docs/management-box.md, section: Helm release applies)" ;;
+    *": helm-not-listed "*)
+      echo "that helm release has no apply_helm row (policy/mgmt/plan-input.yaml): a human applies it in a window, or a PR adds the row (docs/management-box.md, section: Helm release applies)" ;;
+    *"helm precondition unreadable"*)
+      echo "the box could not read the helm changes of the plan, or the policy: read the box journal (journalctl -u mgmt-apply), then docs/management-box.md, section: Helm release applies" ;;
+    *errored*|*"see the box journal"*) echo "read the box journal (journalctl -u mgmt-apply) and fix forward with a PR" ;;
+    *"outside the apply allowlist"*|"stage 1:"*|*"human apply"*)
+      echo "human apply in a window: devbox run mgmt-tf -- plan, read it, apply <plan-id>. Node taints of a running fleet rollout clear when it ends" ;;
+    *) echo "docs/management-box.md, section: When the box refuses" ;;
+  esac
+}
+# mgmt_unapplied_rows <repo> <policy> <base> <head> → one TSV row per commit of base..head that touches
+# a surface the box applies (an apply:true root, an apply_ansible group), newest first, at most 40:
+# sha8, commit time, PR number (- = none in the subject), surface, subject. rc 1 = a read failed.
+mgmt_unapplied_rows() {
+  local repo="$1" pol="$2" base="$3" head="$4" c ct subj files roots groups surf pr r ap
+  while IFS=$'\t' read -r c ct subj; do
+    [ -n "$c" ] || continue
+    files="$(git -C "$repo" show --name-only --format= "$c" --)" || return 1
+    roots="$(printf '%s\n' "$files" | mgmt_roots_touched "$pol")" || return 1
+    surf=""
+    for r in $roots; do
+      ap="$(mgmt_root_apply "$pol" "$r")" || return 1
+      if [ "$ap" = true ]; then surf+="${surf:+ }$r"; fi
+    done
+    if declare -F ans_groups_touched >/dev/null; then
+      groups="$(printf '%s\n' "$files" | ans_groups_touched "$pol")" || return 1
+      for r in $groups; do surf+="${surf:+ }ansible:$r"; done
+    fi
+    [ -n "$surf" ] || continue
+    pr="$(grep -o '(#[0-9]*)' <<<"$subj" | tail -1 | tr -d '(#)')"
+    printf '%s\t%s\t%s\t%s\t%s\n' "${c:0:8}" "$ct" "${pr:--}" "$surf" "$subj"
+  done < <(git -C "$repo" log -n 40 --format='%H%x09%ct%x09%s' "$base..$head" --)
+}
+# mgmt_apply_blocked_prom <apply-dir> <applied-rev> <master-sha> → the series, from the files the loop
+# keeps: refused-rev + refused-desc (every refusal), refused-outside (an allowlist refusal's addresses),
+# unapplied.tsv (mgmt_unapplied_rows under a "#<base>..<head>" line — read only while it names THIS span,
+# so a human stamp retires it without a write).
+mgmt_apply_blocked_prom() {
+  local adir="$1" a="$2" sha="$3" r desc c ct pr surf subj
+  r="$(cat "$adir/refused-rev" 2>/dev/null)"
+  echo "# HELP mgmt_apply_refused_info 1 while a refusal stands: the refused sha, the box's reason, the next step for a human."
+  echo "# TYPE mgmt_apply_refused_info gauge"
+  if [ -n "$r" ]; then
+    desc="$(sed -n 1p "$adir/refused-desc" 2>/dev/null)"
+    printf 'mgmt_apply_refused_info{sha="%s",reason="%s",next="%s"} 1\n' \
+      "$(_mgmt_lbl "$r" 8)" "$(_mgmt_lbl "${desc:-not recorded}")" "$(_mgmt_lbl "$(mgmt_refusal_next "$desc")" 200)"
+  fi
+  echo "# HELP mgmt_apply_refused_address 1 per address outside the apply allowlist in the standing refusal (at most 25)."
+  echo "# TYPE mgmt_apply_refused_address gauge"
+  if [ -n "$r" ] && [ -s "$adir/refused-outside" ]; then
+    while IFS= read -r c; do
+      [ -n "$c" ] && printf 'mgmt_apply_refused_address{address="%s"} 1\n' "$(_mgmt_lbl "$c")"
+    done <"$adir/refused-outside" | sort -u | head -n 25
+  fi
+  echo "# HELP mgmt_apply_unapplied_commit_timestamp_seconds Commit time of each master commit past the applied baseline that touches a surface the box applies (at most 40)."
+  echo "# TYPE mgmt_apply_unapplied_commit_timestamp_seconds gauge"
+  if [ -n "$a" ] && [ -n "$sha" ] && [ "$a" != "$sha" ] && [ "$(sed -n 1p "$adir/unapplied.tsv" 2>/dev/null)" = "#$a..$sha" ]; then
+    sed 1d "$adir/unapplied.tsv" | while IFS=$'\t' read -r c ct pr surf subj; do
+      case "$ct" in ''|*[!0-9]*) continue ;; esac
+      printf 'mgmt_apply_unapplied_commit_timestamp_seconds{sha="%s",pr="%s",surface="%s",subject="%s"} %s\n' \
+        "$(_mgmt_lbl "$c" 8)" "$(_mgmt_lbl "$pr" 8)" "$(_mgmt_lbl "$surf" 60)" "$(_mgmt_lbl "$subj" 110)" "$ct"
+    done
+  fi
+  return 0
+}
+
 # mgmt_roots_touched_at <repo-dir> <ref> <files…via stdin> → mgmt_roots_touched over the policy AT
 # <ref> (a temp copy, cleaned up); the classifier's rc survives the cleanup — never end a subshell
 # in `rm -f` and read its status (the #1631 fail-open).
@@ -419,6 +536,9 @@ mgmt_root_excludes() {
     | while IFS= read -r addr; do for t in "${types[@]}"; do case "$addr" in "$t".*) printf -- '-exclude=%s\n' "$addr" ;; esac; done; done
 }
 mgmt_root_apply() { mgmt_policy_get "$1" ".roots.\"$2\".apply // false"; }
+# mgmt_root_split <policy> <root> → the root's `apply_split` switch: `on` | `off` (absent = off). rc 1 = the
+# policy is unreadable — the apply loop refuses, never reads that as either value.
+mgmt_root_split() { mgmt_policy_get "$1" ".roots.\"$2\".apply_split // \"off\""; }
 # mgmt_root_exclude_note <policy> <root> → the human line the verdict prints beside "not planned"
 mgmt_root_exclude_note() { mgmt_policy_get "$1" ".roots.\"$2\".plan_exclude_note // \"\""; }
 
@@ -510,9 +630,16 @@ mgmt_stage1() {
 }
 
 # ── tofu ───────────────────────────────────────────────────────────────────────────────────────
-# mgmt_plan_root <checkout> <policy> <root> <plan-out> [lock:true|false] → rc 0 no-changes / 2 changes /
-# 1 error (stderr+stdout captured to <plan-out>.log). main = local state via -state=; a root
-# with backend.tf = tofu-state-env.sh in a subshell (the mgmt-probe.sh pattern).
+# mgmt_plan_root <checkout> <policy> <root> <plan-out> [lock:true|false] [plan flags…] → rc 0 no-changes / 2
+# changes / 1 error (stderr+stdout captured to <plan-out>.log). main = local state via -state=; a root
+# with backend.tf = tofu-state-env.sh in a subshell (the mgmt-probe.sh pattern). The optional plan
+# flags are the runner recreate's scope (`-target=<vm> -replace=<vm>`, mgmt/scripts/mgmt-runner.sh) —
+# never beside the root's plan_exclude_types: `-target` and `-exclude` cannot be combined, and a
+# `-replace` beside `-exclude` is silently ignored (docs/runbook.md §Recreating a Talos VM), so that
+# pair is an error here, not a plan.
+# An `-exclude=<address>` flag is the apply loop's split step (mgmt_split_step): it MERGES with the
+# policy's own excludes and lands in <plan-out>.excluded with them; any other flag beside ANY exclude
+# (the policy's or a passed one) is that same error.
 # ⚠ EXECUTION SURFACE (review finding on homelab#1619): <checkout> may be an UNTRUSTED PR
 # worktree. Nothing of it is ever executed — tofu is the one $REPO's devbox.lock pins (the loop's
 # own clone, reset to origin/master each run; read as DATA by mgmt_tree_path, devbox never runs —
@@ -521,6 +648,7 @@ mgmt_stage1() {
 # what makes that sufficient. The head's own devbox.lock/devbox.json are never read.
 mgmt_plan_root() {
   local co="$1" pol="$2" root="$3" out="$4" lock="${5:-false}" dir rel logf varfile stateargs
+  local -a pflags=("${@:6}")
   logf="$out.log"
   # an unreadable/empty dir would plan "$co/" — the repo root, no .tf files, "No changes": fail-open
   rel="$(mgmt_root_dir "$pol" "$root")" && [ -n "$rel" ] && [ "$rel" != null ] || { echo "dir of root $root unreadable from the policy — refusing to plan" >"$logf"; return 1; }
@@ -547,6 +675,10 @@ mgmt_plan_root() {
       || { echo "tofu init failed for $root" >&2; tofu -chdir="$dir" init -input=false -lockfile=readonly -lock=false 2>&1 | tail -5 >&2; exit 1; }
     excl_out="$(mgmt_root_excludes "$pol" "$root" "$dir")" || { echo "plan_exclude_types for $root could not be resolved (policy or state list unreadable) — not planning un-excluded" >&2; exit 1; }
     excludes=(); [ -n "$excl_out" ] && mapfile -t excludes <<<"$excl_out"
+    scope=(); for f in "${pflags[@]}"; do case "$f" in -exclude=?*) excludes+=("$f") ;; *) scope+=("$f") ;; esac; done
+    if [ ${#scope[@]} -gt 0 ] && [ ${#excludes[@]} -gt 0 ]; then
+      echo "plan flags (${scope[*]}) beside an -exclude for $root (plan_exclude_types or a passed one) — -target/-replace never ride beside -exclude; not planning" >&2; exit 1
+    fi
     # what this plan did NOT judge — the verdict must say so (a reviewer reads the comment, not the policy)
     printf '%s\n' "${excludes[@]#-exclude=}" | grep -v '^$' > "$out.excluded" || true
     # every address in state — the verdict's "not planned" set is this minus what the plan carried,
@@ -555,7 +687,7 @@ mgmt_plan_root() {
     # shellcheck disable=SC2086
     # -no-color: the verdict quotes this log's tail — ANSI escapes made the first cloudflare
     # failure unreadable in the PR comment (homelab#1634)
-    tofu -chdir="$dir" plan -no-color -detailed-exitcode -input=false -lock="$lock" -out="$out" $stateargs $varfile "${excludes[@]}"
+    tofu -chdir="$dir" plan -no-color -detailed-exitcode -input=false -lock="$lock" -out="$out" $stateargs $varfile "${excludes[@]}" "${scope[@]}"
   ) >"$logf" 2>&1
   local rc=$?
   case $rc in 0|2) return $rc ;; *) return 1 ;; esac
@@ -806,6 +938,17 @@ mgmt_talos_gate() {
   return 0
 }
 
+# mgmt_talos_nodes <plan-out> → the nodes the plan's Talos config applies configure, "n1,n2" (sorted,
+# unique; empty = none): the third column of the $out.talos side channel — the resource's for_each
+# key, which is the node's name (the key mgmt_talos_gate reads node_install_targets by). The post-check
+# hands the list to `compare --node`, so a key that is not a plain node name is DROPPED, never passed:
+# a node that is not named gets no consequence bin and its alerts stay NEW (fail closed).
+mgmt_talos_nodes() {
+  [ -s "$1.talos" ] || return 0
+  cut -f3 "$1.talos" | grep -E '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' | sort -u | paste -sd, -
+  return 0
+}
+
 # mgmt_helm_gate <policy> <root> <plan-out> <changes on stdin> → the PRECONDITION on an unattended
 # `helm_release` apply (FU-301, docs/management-box.md §MB3 "Helm release applies"). One refusal per
 # offending change, "rule<TAB>address<TAB>detail"; empty = the bracket may run.
@@ -833,6 +976,157 @@ mgmt_helm_gate() {
 }
 # mgmt_helm_row <policy> <root> <address> → the `apply_helm` row as compact JSON (cap_min, engine_order…)
 mgmt_helm_row() { _yq -o=json -I=0 ".apply_helm.\"$2\"[]? | select(.address == \"$3\")" "$1"; }
+# mgmt_split_step <helm-gate hits> <plan-out>.helm <changes "address<TAB>actions" on stdin> → the ONE step
+# the apply loop takes this tick for a plan whose only gate hit is `helm-not-alone` (docs/management-box.md
+# §MB3 "Helm release applies"; switch: mgmt_root_split). The rule itself stands — the loop meets it by
+# applying in steps, one bracket each:
+#   kind<TAB>rest   the plan changes something besides helm releases → everything EXCEPT them
+#   kind<TAB>helm   only helm releases are left (two or more) → the FIRST by address, alone
+#   exclude<TAB><address>            one per helm release the step's re-plan passes as -exclude
+#   expect<TAB><address><TAB><actions>  the changed set the scoped plan must equal (mgmt_split_scope_ok)
+# rc 1, nothing printed = not split-able: no hit, a hit of any other rule (helm-action, helm-not-listed —
+# those refuse as ever), or nothing to take apart. Pure.
+mgmt_split_step() {
+  local hits="$1" helmf="$2" changes helms rest first
+  changes="$(grep . || true)"
+  [ -n "$hits" ] && [ -s "$helmf" ] || return 1
+  awk -F'\t' 'NF && $1 != "helm-not-alone" { bad = 1 } END { exit bad }' <<<"$hits" || return 1
+  helms="$(cut -f1 "$helmf" | grep . | LC_ALL=C sort -u)"
+  rest="$(awk -F'\t' 'NR == FNR { h[$1] = 1; next } !($1 in h)' <(printf '%s\n' "$helms") <(printf '%s\n' "$changes"))"
+  if [ -n "$rest" ]; then
+    printf 'kind\trest\n'; sed 's/^/exclude\t/' <<<"$helms"; sed 's/^/expect\t/' <<<"$rest"
+    return 0
+  fi
+  [ "$(grep -c . <<<"$helms")" -ge 2 ] || return 1
+  first="$(head -1 <<<"$helms")"
+  printf 'kind\thelm\n'; sed 1d <<<"$helms" | sed 's/^/exclude\t/'
+  awk -F'\t' -v a="$first" '$1 == a { print "expect\t" $0 }' <<<"$changes"
+}
+# mgmt_split_scope_ok <expected "address<TAB>actions" lines> <the scoped plan's changes> → rc 0 when the two
+# sets are EQUAL (order-free). Else rc 1 and one line per difference: "missing<TAB>address<TAB>actions"
+# (expected, not planned — tofu excludes an excluded resource's dependents too) or "extra<TAB>…" (planned,
+# not expected). A scoped plan can hold more or fewer addresses than were named
+# (docs/incidents/2026-09-16-targeted-apply-replaced-three-vms.md) — the loop applies an EQUAL one only.
+mgmt_split_scope_ok() {
+  local d
+  d="$(LC_ALL=C comm -3 <(grep . <<<"$1" | LC_ALL=C sort -u) <(grep . <<<"$2" | LC_ALL=C sort -u) \
+       | awk '{ if (substr($0, 1, 1) == "\t") print "extra" $0; else print "missing\t" $0 }')"
+  [ -z "$d" ] && return 0
+  printf '%s\n' "$d"; return 1
+}
+
+# ── non-Talos VM recreates (docs/management-box.md §"Non-Talos VMs: the runner verb") ────────────
+# mgmt_runner_candidates <policy> <root> <plan-out> → one line per `proxmox_virtual_environment_vm`
+# instance that matches an `apply_vm_recreate.<root>` row's address glob AND needs a recreate:
+#   "vm-address<TAB>vm-name<TAB>trigger<TAB>mode<TAB>verb<TAB>covered addresses (space-joined)"
+# trigger: `replace` — the plan itself replaces the VM; `seed` — the VM plans no change (it ignores
+# its seed id: FU-306's `ignore_changes = [initialization[0].user_data_file_id]`), but a file its
+# `initialization` block REFERENCES in the plan's configuration (the cloud-init snippet) is created,
+# replaced or updated — the VM would keep booting the old seed. `covered` = the VM + those files: what
+# the recreate takes off the ordinary allowlist read. The VM name is the plan's own (`before.name`,
+# else `after.name`; `-` when neither) — never a list of runner names. A VM that plans an in-place
+# update is NOT a candidate (the recreate would apply it unread). A reference the plan does not
+# resolve to one instance address is no trigger (fail closed: the ordinary path refuses the file).
+# Reads <plan-out>.json (mgmt_plan_digest's local `show -json`). Sorted by address. rc 1 = the plan
+# JSON or the policy is unreadable — the caller refuses, never reads that as "no candidate".
+mgmt_runner_candidates() {
+  local pol="$1" root="$2" out="$3" rows lines addr name trig cov r pat row
+  [ -s "$out.json" ] || { echo "plan JSON missing ($out.json)" >&2; return 1; }
+  rows="$(_yq -o=json -I=0 "[.apply_vm_recreate.\"$root\"[]?]" "$pol")" || return 1
+  jq -e 'type == "array"' >/dev/null 2>&1 <<<"$rows" || return 1
+  [ "$(jq length <<<"$rows")" -gt 0 ] || return 0
+  lines="$(jq -r '
+    (.configuration.root_module.resources // []) as $cfg
+    | ([.resource_changes[]? | {key: .address, value: .change.actions}] | from_entries) as $act
+    | [.resource_changes[]?
+       | select(.mode == "managed" and .type == "proxmox_virtual_environment_vm" and ((.module_address // "") == ""))
+       | . as $vm | "\(.type).\(.name)" as $caddr
+       | ([$cfg[] | select(.address == $caddr) | (.expressions.initialization // [])[]
+           | .. | objects | (.references? // empty) | .[]] | unique) as $refs
+       | [$refs[] | select(($act[.] // ["no-op"]) as $a | $a != ["no-op"] and $a != ["read"])] as $seeds
+       | (($vm.change.actions | sort) == ["create", "delete"]) as $repl
+       | select($repl or ($vm.change.actions == ["no-op"] and ($seeds | length) > 0))
+       | [$vm.address, (($vm.change.before // {}).name // ($vm.change.after // {}).name // "-"),
+          (if $repl then "replace" else "seed" end), ([$vm.address] + $seeds | join(" "))]]
+    | sort_by(.[0])[] | @tsv' "$out.json")" || return 1
+  while IFS=$'\t' read -r addr name trig cov; do
+    [ -n "$addr" ] || continue
+    row=""
+    while IFS= read -r r; do
+      pat="$(jq -r '.address // ""' <<<"$r")"; [ -n "$pat" ] || continue
+      # shellcheck disable=SC2254
+      case "$addr" in $pat) row="$r"; break ;; esac
+    done < <(jq -c '.[]' <<<"$rows")
+    [ -n "$row" ] || continue
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$addr" "${name:--}" "$trig" \
+      "$(jq -r '.mode // "off" | tostring' <<<"$row")" "$(jq -r '.verb // "-"' <<<"$row")" "$cov"
+  done <<<"$lines"
+}
+# mgmt_runner_live <policy> <root> → how many `apply_vm_recreate.<root>` rows are not `off` (absent mode =
+# off). 0 = the apply loop does not read the recreate path at all. rc 1 = the policy is unreadable.
+mgmt_runner_live() { mgmt_policy_get "$1" "[.apply_vm_recreate.\"$2\"[]? | select((.mode // \"off\") != \"off\")] | length"; }
+# mgmt_runner_rest <candidate-lines> <changes "address<TAB>actions" on stdin> → the changes the
+# candidates' `covered` sets do not take — what the ordinary allowlist + gates still judge.
+mgmt_runner_rest() {
+  awk -F'\t' 'NR == FNR { n = split($6, c, " "); for (i = 1; i <= n; i++) cov[c[i]] = 1; next }
+              $1 != "" && !($1 in cov)' <(printf '%s\n' "$1") -
+}
+# mgmt_runner_admit <policy> <root> <plan-out> <active candidate lines> <changes on stdin> → may the box
+# recreate a candidate VM this tick? Only when the rest of the plan (what the candidates' `covered` sets do
+# not take) is the box's anyway: the Talos precondition clean, every remaining change inside the allowlist.
+# A pending admitted helm release does NOT stand it down: the scoped `-target` apply never reaches it, and
+# the helm bracket's `helm-not-alone` rule can only hold AFTER the last VM — standing down for it deadlocks
+# both. rc 0 admitted · rc 1 not admitted (stdout: why) · rc 2 unreadable (stdout: what) — the caller
+# refuses on 2, never reads it as "not admitted".
+mgmt_runner_admit() {
+  local pol="$1" root="$2" out="$3" ract="$4" rest outside thits
+  rest="$(mgmt_runner_rest "$ract")"
+  thits="$(mgmt_talos_gate "$pol" "$root" "$out")" || { echo "Talos precondition unreadable"; return 2; }
+  outside="$(printf '%s\n' "$rest" | mgmt_apply_allowed "$pol" "$root")" || { echo "apply allowlist unreadable"; return 2; }
+  [ -z "$thits" ] || { echo "Talos precondition: $(head -1 <<<"$thits" | cut -f1)"; return 1; }
+  [ -z "$outside" ] || { echo "outside the allowlist: $(cut -f1 <<<"$outside" | tr '\n' ' ' | sed 's/ $//')"; return 1; }
+  return 0
+}
+# mgmt_runner_scope <policy> <root> <vm-address> <covered> <scoped changes on stdin> → the box's own
+# read of the SCOPED plan before it hands the plan id to the verb (the verb re-checks its VM half):
+# one hit per offending change, "rule<TAB>address<TAB>detail"; empty = in scope.
+#   runner-not-replaced  the plan does not replace <vm-address> (delete+create, either order)
+#   runner-other-vm      it changes any other proxmox_virtual_environment_vm — one VM per tick
+#   runner-gated-class   a talos_machine_configuration_apply / helm_release change: those run only
+#                        through their own gates and brackets, never inside a runner recreate
+#   runner-outside       an address neither in <covered> (the VM's seed files) nor in the allowlist
+mgmt_runner_scope() {
+  local pol="$1" root="$2" vm="$3" cov=" $4 " changes addr acts seen=0 outside
+  changes="$(cat)"
+  outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$pol" "$root")" || return 1
+  while IFS=$'\t' read -r addr acts; do
+    [ -n "$addr" ] || continue
+    if [ "$addr" = "$vm" ]; then
+      seen=1
+      case "$acts" in delete+create|create+delete) ;; *) printf 'runner-not-replaced\t%s\tactions %s\n' "$addr" "$acts" ;; esac
+      continue
+    fi
+    case "$addr" in
+      proxmox_virtual_environment_vm.*) printf 'runner-other-vm\t%s\t%s\n' "$addr" "$acts"; continue ;;
+      talos_machine_configuration_apply.*|helm_release.*) printf 'runner-gated-class\t%s\t%s\n' "$addr" "$acts"; continue ;;
+    esac
+    case "$cov" in *" $addr "*) continue ;; esac
+    grep -qxF "$addr" <<<"$outside" && printf 'runner-outside\t%s\t%s\n' "$addr" "$acts"
+  done <<<"$changes"
+  [ $seen = 1 ] || printf 'runner-not-replaced\t%s\tnot in the scoped plan\n' "$vm"
+  return 0
+}
+# mgmt_plan_summary <plan-out> <plan-id> <scoped:true|false> → the `MGMT_SUMMARY` JSON of a LOCAL saved
+# plan — the shape mgmt/scripts/mgmt-tf.sh `summary` prints from the box (addresses, types, actions,
+# a VM's `name`; never a value), which scripts/runner-maintenance.sh's plan_scope reads. The two must
+# agree; mgmt-runner-test.sh pins this one against the verb's own reader.
+mgmt_plan_summary() {
+  jq -c --arg id "$2" --argjson scoped "$3" '{plan_id: $id, scoped: $scoped,
+    changes: [.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])
+      | {address, type, actions: .change.actions}
+        + (if .type == "proxmox_virtual_environment_vm"
+           then {name: ((.change.before // {}).name // (.change.after // {}).name)} else {} end)]}' "$1.json"
+}
 
 # ── the declared-window gate (FU-300) ──────────────────────────────────────────────────────────
 # The apply loop's WIP 1 across windows it did not open — the reconciler's rule (mgmt-reconcile.sh
@@ -893,7 +1187,7 @@ mgmt_verdict() { ( cd "$REPO" && bash "$REPO/mgmt/scripts/mgmt-verdict.sh" "$@" 
 # mgmt_verdict_name <rc> → its word.
 mgmt_verdict_rank() { case "$1" in 0) echo 0 ;; 2) echo 1 ;; 3) echo 2 ;; *) echo 3 ;; esac; }
 mgmt_verdict_name() { case "$1" in 0) echo ok ;; 2) echo degraded ;; 3) echo down ;; *) echo "unreadable(rc $1)" ;; esac; }
-# mgmt_post_check <baseline-file> [<baseline-verdict-rc>] → polls `compare` after an apply. Waits MGMT_POSTCHECK_SETTLE s
+# mgmt_post_check <baseline-file> [<baseline-verdict-rc>] [<nodes "n1,n2">] → polls `compare` after an apply. Waits MGMT_POSTCHECK_SETTLE s
 # (default 180: an apiserver restart drops the cilium backend within the first minute — reading
 # earlier would pass before the regression exists), then every MGMT_POSTCHECK_INTERVAL s (30)
 # until a clean reading or MGMT_POSTCHECK_TIMEOUT s (900) since the apply. rc 0 = a clean reading;
@@ -902,13 +1196,17 @@ mgmt_verdict_name() { case "$1" in 0) echo ok ;; 2) echo degraded ;; 3) echo dow
 # With a baseline verdict rc (FU-302) a clean reading ALSO needs the box verdict no worse than it —
 # ANDed, not replacing: `compare` diffs the alert/scrape view, the verdict adds the reads Prometheus
 # cannot give when it is the thing that broke (Talos API, BGP sessions, the VIPs from the LAN).
+# With a node list (mgmt_talos_nodes — the nodes the apply configured) `compare` runs `--node <list>`:
+# a consequence-class alert pinned to one of THOSE nodes is the apply's own fallout and does not block
+# (scripts/maintenance-window.sh §EXPECTED ALERTS); without one the diff is as strict as before.
 mgmt_post_check() {
-  local base="$1" vbase="${2:-}" settle="${MGMT_POSTCHECK_SETTLE:-180}" every="${MGMT_POSTCHECK_INTERVAL:-30}"
+  local base="$1" vbase="${2:-}" nodes="${3:-}" settle="${MGMT_POSTCHECK_SETTLE:-180}" every="${MGMT_POSTCHECK_INTERVAL:-30}"
   local deadline="${MGMT_POSTCHECK_TIMEOUT:-900}" t0 out vj vrc
+  local cargs=(compare "$base"); [ -z "$nodes" ] || cargs+=(--node "$nodes")
   t0="$(_mgmt_now)"
   _mgmt_sleep "$settle"
   while :; do
-    if out="$(mgmt_health compare "$base" 2>&1)"; then
+    if out="$(mgmt_health "${cargs[@]}" 2>&1)"; then
       [ -n "$vbase" ] || return 0
       vrc=0; vj="$(mgmt_verdict 2>/dev/null)" || vrc=$?
       [ "$(mgmt_verdict_rank "$vrc")" -le "$(mgmt_verdict_rank "$vbase")" ] && return 0
@@ -978,4 +1276,47 @@ mgmt_clone() {
     mgmt_git -C "$dir" fetch --quiet --prune origin || return 1
   fi
   git -C "$dir" reset --quiet --hard origin/master || return 1
+}
+
+# ── the box's talosconfig, regenerated from the state it holds (2026-12-09) ─────────────────────
+# /var/lib/mgmt/talosconfig used to be a one-time copy (mgmt-provision-secrets.sh), so its
+# `endpoints:` list — config, derived from git through the main root — was whatever the control
+# plane had been on provisioning day. The box holds main's state, and the state holds the rendered
+# file (`output "talosconfig"`, a data source: re-read on every apply), so after every successful
+# apply of `main` the box rewrites its own copy. Called by BOTH apply paths: mgmt-apply.sh (the
+# loop) and mgmt-tf.sh's box-side `apply` (the human).
+#
+# mgmt_refresh_talosconfig <main root dir> <state file> [dest — default $TALOSCONFIG]
+# ALWAYS rc 0: this runs after an apply that already succeeded and must never change its verdict.
+#   - an answer that is empty or not a talosconfig (no endpoint list, no client key) → the old
+#     file is kept and a WARN is logged; the belt's `talosconfig` check is what notices a copy
+#     that then stays stale
+#   - identical content → the file is not touched (same inode, same mtime)
+#   - changed → temp file beside it, 0600, the old file's owner, then `mv` (atomic: a reader sees
+#     the old file or the new one, never half); ONE log line with the endpoint lists old → new.
+#     No key material is ever logged — addresses only.
+#   - MGMT_SHADOW=1 → nothing is written.
+# tofu is the caller's (mgmt_tree_path put the tree-locked one on PATH); `output` reads the state
+# file only — no provider, no init, no lock, no var-file (measured on tofu 1.13).
+_mgmt_talosconfig_render() { tofu -chdir="$1" output -state="$2" -raw talosconfig; }   # the fixture test's seam is a fake `tofu` on PATH
+mgmt_refresh_talosconfig() {
+  local dir="$1" statef="$2" dest="${3:-${TALOSCONFIG:-}}" tmp old new
+  [ -n "$dest" ] || { log "WARN talosconfig: not refreshed — no destination (TALOSCONFIG unset)"; return 0; }
+  if [ "${MGMT_SHADOW:-0}" = 1 ]; then log "[shadow] would refresh $dest from $statef"; return 0; fi
+  [ -s "$statef" ] || { log "WARN talosconfig: not refreshed — no state at $statef; $dest kept"; return 0; }
+  tmp="$(mktemp "$dest.new.XXXXXX" 2>/dev/null)" || { log "WARN talosconfig: not refreshed — cannot write beside $dest; kept"; return 0; }
+  chmod 600 "$tmp" 2>/dev/null
+  if ! _mgmt_talosconfig_render "$dir" "$statef" >"$tmp" 2>/dev/null || ! mgmt_talosconfig_valid "$tmp"; then
+    rm -f "$tmp"
+    log "WARN talosconfig: not refreshed — \`tofu output talosconfig\` from $statef failed or is not a talosconfig (endpoint list + client key); $dest kept"
+    return 0
+  fi
+  # sha256sum, not cmp: the box's unit PATH has coreutils and no diffutils — `cmp: command not found`
+  # read as "differs", so every main apply rewrote an identical file and logged it (2026-12-10).
+  if [ -f "$dest" ] && [ "$(sha256sum <"$tmp")" = "$(sha256sum <"$dest")" ]; then rm -f "$tmp"; return 0; fi
+  old="$(mgmt_talosconfig_endpoints "$dest" 2>/dev/null | tr '\n' ' ')"; new="$(mgmt_talosconfig_endpoints "$tmp" | tr '\n' ' ')"
+  if [ -e "$dest" ]; then chown --reference="$dest" "$tmp" 2>/dev/null || true; fi
+  if ! mv -f "$tmp" "$dest"; then rm -f "$tmp"; log "WARN talosconfig: not refreshed — could not replace $dest; kept"; return 0; fi
+  log "talosconfig: $dest rewritten from the main state — endpoints [${old% }] → [${new% }]"
+  return 0
 }

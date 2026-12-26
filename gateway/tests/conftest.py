@@ -22,6 +22,8 @@
 
 from __future__ import annotations
 
+import atexit
+import base64
 import contextlib
 import contextvars
 import functools
@@ -29,6 +31,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import tempfile
 import time
 import warnings
 import zlib
@@ -49,7 +53,44 @@ from agent_gateway.config import Policy, Settings
 from agent_gateway.credentials import StaticSecrets
 from agent_gateway.liveness import StaticPods
 from agent_gateway.pull import StaticTokenReviews
-from agent_gateway.store import Store
+from agent_gateway.store import Store, is_postgres
+
+# Store template (test-speed only; production Store is untouched). A Store opened on a NEW file
+# applies _SCHEMA in one transaction (Store._apply_schema) — still ~40 ms per test for its commit's
+# fsyncs, ~30 s over the suite. Instead, every Store a test opens on a path that does not exist yet
+# starts from a byte copy (~2 ms) of one schema-complete database, so `CREATE … IF NOT EXISTS` +
+# _migrate then write nothing.
+# - Current schema: the template is built by the real Store.__init__ on first use in each pytest
+#   process, from the code under test — it can never be stale.
+# - Isolation: the template is only ever read (copied); each test gets its own file. A path that
+#   already exists (restart/migration/corrupt/read-only cases) and ":memory:" take the real path.
+# - Parallel workers: built per process in its own mkdtemp dir, so xdist workers never share it.
+#   Lazy, so a spawned child that imports this module but opens no Store (test_codex_oauth_store's
+#   crash worker, which leaves by os._exit and skips atexit) builds nothing and leaks nothing.
+# - A failed copy (unwritable/missing dir) falls through to the real __init__ and its fail-open.
+_store_init = Store.__init__
+
+
+@functools.cache
+def _store_template() -> str:
+    tmp = tempfile.mkdtemp(prefix="gw-store-template-")
+    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
+    path = os.path.join(tmp, "template.db")
+    template = object.__new__(Store)
+    _store_init(template, path)
+    assert template.mode == "pvc", "the Store template must be a file-backed DB"
+    template.close()  # the last connection closing checkpoints the WAL into the file the copies read
+    return path
+
+
+def _store_init_from_template(self: Store, path: str) -> None:
+    if path != ":memory:" and not is_postgres(path) and not os.path.exists(path):  # a postgresql:// URI takes the real path
+        with contextlib.suppress(OSError):
+            shutil.copyfile(_store_template(), path)
+    _store_init(self, path)
+
+
+Store.__init__ = _store_init_from_template  # type: ignore[method-assign]
 
 HERE = Path(__file__).resolve().parent
 ISLAND = HERE.parent
@@ -340,6 +381,14 @@ def _write_allure_run_meta(config, doc: dict) -> None:
         "artifact": "pr-head (not the built image)",
         "suite": "gateway/tests (in-process ASGI, fake upstreams)",
     }
+    # The commit the suite actually RAN (FU-327): a pull_request run checks out the test merge of
+    # the head into the base as it stood then, so a BEHIND head's source is not what ran. The
+    # specs reviewer reads its tree/ at this merge (agents/specs-reviewer-session.sh
+    # pack_tested_tree) — git.commit stays the head (the stamp contract above).
+    tested, parents = _tested_commit()
+    if head and tested and tested != head:
+        props["git.tested"] = tested
+        props["git.tested.parents"] = " ".join(parents)
     (out / "environment.properties").write_text("".join(f"{k}={v}\n" for k, v in props.items()), encoding="utf-8")
     server, repo, run = (os.environ.get(k) for k in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
     if server and repo and run:
@@ -360,6 +409,20 @@ def _pr_head_sha() -> str | None:
         return json.loads(Path(path).read_text(encoding="utf-8"))["pull_request"]["head"]["sha"] or None
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def _tested_commit() -> tuple[str | None, list[str]]:
+    """The checked-out commit and its parents, read from the raw object: under actions/checkout's
+    depth-1 fetch the test merge is the shallow boundary, so `HEAD^@` does not resolve but the
+    object's own `parent` lines are present."""
+    import subprocess
+
+    try:
+        raw = subprocess.run(["git", "cat-file", "-p", "HEAD"], capture_output=True, text=True, cwd=ISLAND, check=True).stdout
+    except Exception:  # noqa: BLE001
+        return None, []
+    parents = [ln.split()[1] for ln in raw.split("\n\n", 1)[0].splitlines() if ln.startswith("parent ")]
+    return _git_sha(), parents
 
 
 def _git_sha() -> str | None:
@@ -391,6 +454,8 @@ class FakeUpstream:
         # subscription rail's `anthropic-ratelimit-unified-*` set; `usage` replaces the anthropic-dialect
         # `usage` object of a 200 (the window-draw rows' token counts).
         self.rate_headers: dict[str, str] | None = None
+        # GW-WIRE-RECORD: the subscription rail's `anthropic-ratelimit-unified-usage-scopes` header value (None = no such header).
+        self.scopes_header: str | None = None
         self.usage: dict[str, int] | None = None
         # `upstream-429-reset` (specs/worlds/): OpenRouter's rate-limit shape — `x-ratelimit-*` with the
         # reset in epoch MILLISECONDS and no `retry-after`; `retry_after` adds one when a row needs both.
@@ -465,6 +530,9 @@ class FakeUpstream:
             return JSONResponse({"error": {"message": "Provider returned error", "code": 400,
                                            "metadata": {"raw": "tool_choice is not supported by this endpoint", "provider_name": served or "Unknown"}}},
                                 status_code=400)
+        if behaviour == "upstream-404":  # the anthropic rail's answer to an id it does not have (the seat's measurement, homelab#2977)
+            return JSONResponse({"type": "error", "error": {"type": "not_found_error",
+                                                            "message": f"model: {((call or {}).get('body') or {}).get('model')}"}}, status_code=404)
         if behaviour == "upstream-500":
             return JSONResponse({"error": {"message": "Internal Server Error", "code": 500,
                                            **({"metadata": {"provider_name": served}} if served else {})}}, status_code=500)
@@ -511,7 +579,8 @@ class FakeUpstream:
         """The subscription upstream's `anthropic-ratelimit-unified-*` set (live values, 2026-10-16);
         the pay-per-token fakes send none."""
         rate = (self.rate_headers if self.rate_headers is not None else SUBSCRIPTION_HEADERS) if self.rail == "anthropic" else {}
-        return {"x-fake-rail": self.rail, **rate}
+        scopes = {"anthropic-ratelimit-unified-usage-scopes": self.scopes_header} if self.rail == "anthropic" and self.scopes_header is not None else {}
+        return {"x-fake-rail": self.rail, **rate, **scopes}
 
     async def _messages(self, request: Request) -> Response:
         call = await self._record(request)
@@ -684,6 +753,7 @@ SELF_URL = "http://agent-gateway.agent-egress.svc.cluster.local:8080"
 GO_CATALOG_URL = "https://models.dev.test/api.json"
 GO_CONFIG_URL = "https://console.opencode.test/console/api/v2/config"
 GO_DOCS_URL = "https://raw.vendor.test/anomalyco/opencode/dev/go.mdx"
+GO_LIMITS_URL = "https://inference.opencode.test/inference/go/v1/models"
 GO_KEY = "go-key-for-tests-only"
 ANTHROPIC_TOKEN = "sk-ant-oat-test-subscription-token"
 OPENROUTER_KEY = "sk-or-v1-test-openrouter-key"
@@ -754,6 +824,7 @@ def settings(tmp_path) -> Settings:
             "GATEWAY_GO_CATALOG_URL": GO_CATALOG_URL,
             "GATEWAY_GO_CONFIG_URL": GO_CONFIG_URL,
             "GATEWAY_GO_DOCS_URL": GO_DOCS_URL,
+            "GATEWAY_GO_LIMITS_URL": GO_LIMITS_URL,
             "GATEWAY_OR_MCP_URL": "https://mcp.openrouter.test/mcp",
         }
     )
@@ -793,15 +864,25 @@ def seed_openrouter_endpoints(store: Store, upstream: FakeUpstream | None = None
 def seed_go_catalog(store: Store, fetched_at: float = 1_800_000_000.0) -> Store:
     """Every world's Go catalog (specs/worlds/README.md §The Go catalog's fakes): the last good
     snapshots a gateway starts from — the `catalog-ok` + `config-ok` fixtures merged (models.dev's
-    rows under the console's overrides) and `docs-ok`, parsed by the leg's own parsers and stored as
+    rows under the console's overrides) and `docs-ok` + `limits-ok`, parsed by the leg's own parsers and stored as
     one refresh would store them (GW-CATALOG-GO). Admission reads them."""
-    from agent_gateway.catalog import merge, parse_catalog, parse_config, parse_docs
+    from agent_gateway.catalog import (
+        build_docs,
+        merge,
+        parse_catalog_read,
+        parse_config,
+        parse_limits,
+        parse_page,
+    )
 
-    cat, cat_dropped = parse_catalog(json.loads((GO_CATALOG_FIXTURES / "models-dev.json").read_text(encoding="utf-8")))
+    cat, cat_dropped = parse_catalog_read(json.loads((GO_CATALOG_FIXTURES / "models-dev.json").read_text(encoding="utf-8")))
     store.snapshot_save("config", fetched_at, merge(
         cat, parse_config(json.loads((GO_CATALOG_FIXTURES / "config.json").read_text(encoding="utf-8")))[0],
         {d["model"] for d in cat_dropped}))
-    store.snapshot_save("docs", fetched_at, parse_docs((GO_CATALOG_FIXTURES / "go.mdx").read_text(encoding="utf-8"))[0])
+    from ._catalog_world import limits_doc
+
+    store.snapshot_save("docs", fetched_at, build_docs(parse_page((GO_CATALOG_FIXTURES / "go.mdx").read_text(encoding="utf-8")),
+                                                       parse_limits(limits_doc("limits-ok"))))
     return store
 
 
@@ -828,6 +909,61 @@ def mcp_transport(mcp, vendor_transport):  # noqa: F811 — the fixture, importe
     from ._orcatalog_world import McpTransport
 
     return McpTransport(mcp, vendor_transport)
+
+
+@pytest.fixture(autouse=True)
+def _default_derivation(request, monkeypatch):
+    """GW-SESSIONS-ADMIT: the walk reads the DERIVED lists, and a gateway with none defers. The `policy-default`
+    world stands for a gateway whose derivation equals the policy's lists, so every walk row that is not about the
+    derivation itself keeps its table: a rail with no stored derivation walks the policy's list. A test marked
+    `real_walk` walks the derivation only (the rows of §Where a tier's list comes from)."""
+    if request.node.get_closest_marker("real_walk"):
+        yield
+        return
+    from agent_gateway.tierview import TierDerivation
+
+    real = TierDerivation.walk
+    real_scores = TierDerivation.scores
+
+    def _arranged(rail, tier, axis):
+        # a role's axis not arranged = the axis not derived yet: the block axis's list is walked (§A role's score axis)
+        got = ARRANGED_DERIVATION.get((rail, tier, axis))
+        return got if got is not None or axis is None else ARRANGED_DERIVATION.get((rail, tier, None))
+
+    def scores(self, rail, tier, axis=None):
+        arranged = _arranged(rail, tier, axis)
+        return dict(arranged) if arranged is not None else real_scores(self, rail, tier, axis)
+
+    def walk(self, rail, tier, axis=None):
+        arranged = _arranged(rail, tier, axis)
+        if arranged is not None:
+            return tuple(arranged)
+        got = real(self, rail, tier, axis)
+        if got is None and rail in self.policy.rails and self.policy.rails[rail].models:
+            return tuple(self.policy.rails[rail].models.get(tier, ()))
+        return got
+
+    monkeypatch.setattr(TierDerivation, "walk", walk)
+    monkeypatch.setattr(TierDerivation, "scores", scores)
+    ARRANGED_DERIVATION.clear()
+    yield
+    ARRANGED_DERIVATION.clear()
+
+
+# A row's arranged derivation (GW-SESSIONS-ADMIT §The strongest is the highest score): (rail, tier, axis) → {id: score | None},
+# in the derived list's order. The walk reads it in place of the policy's bare ids.
+ARRANGED_DERIVATION: dict[tuple[str, str, str | None], dict[str, float | None]] = {}
+
+
+def arrange_derivation(rail: str, tier: str, scored: list[tuple[str, float | None]], axis: str | None = None) -> None:
+    """`axis` None = the block's axis; else a role's axis the derivation also holds (GW-SESSIONS-ADMIT §A role's score axis)."""
+    ARRANGED_DERIVATION[(rail, tier, axis)] = dict(scored)
+
+
+def walk_policy_lists(app) -> None:
+    """The world's derivation for a row that is about something else (a canary's pin): drop what a real refresh
+    derived, so the walk reads the `policy-default` world's lists again (see `_default_derivation`)."""
+    app.state.tier_derivation.body = {}
 
 
 @pytest.fixture
@@ -865,6 +1001,88 @@ def bearer(doc: dict) -> dict[str, str]:
     return {"authorization": f"Bearer {doc['session']['token']}"}
 
 
+# ---------------------------------------------------------------------------------------------
+# The `git-broker` world (specs/worlds/git-broker.json): the kube API the git broker talks to
+# ---------------------------------------------------------------------------------------------
+GIT_BROKER_WORLD = HERE / "fixtures" / "git-broker.json"
+
+
+class FakeKube:
+    """The kube API as the `git-broker` world holds it: `POST …/tokenreviews` and `GET …/secrets/<name>` in
+    `agent-coordinator`. The fake authenticates a bearer only when the review names no audience, as the API
+    server does for a pod's default token. `review_fault` / `secret_fault` = an HTTP status, or `refused`
+    (the connection is refused); `mutate` edits the one Secret object a row changes."""
+
+    def __init__(self) -> None:
+        self.world = json.loads(GIT_BROKER_WORLD.read_text(encoding="utf-8"))
+        self.review_calls: list[list[str]] = []  # the audiences each review named
+        self.secret_reads: list[str] = []  # the Secret names read
+        self.review_fault: int | str | None = None
+        self.secret_fault: int | str | None = None
+        self.mutate = None
+
+    def bearer_of(self, caller: str) -> str:
+        return next(b for b, c in self.world["callers"].items() if c == caller)
+
+    def value_names(self) -> dict[str, str]:
+        """token value → the Secret that holds it."""
+        return {s["value"]: name for name, s in self.world["secrets"].items()}
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/apis/authentication.k8s.io/v1/tokenreviews":
+            spec = json.loads(request.content)["spec"]
+            self.review_calls.append(list(spec.get("audiences") or []))
+            if self.review_fault == "refused":
+                raise httpx.ConnectError("connection refused", request=request)
+            if self.review_fault:
+                return httpx.Response(int(self.review_fault), json={})
+            who = self.world["callers"].get(spec["token"])
+            if who and not spec.get("audiences"):
+                return httpx.Response(201, json={"status": {"authenticated": True, "user": {"username": f"system:serviceaccount:{who}"}}})
+            return httpx.Response(201, json={"status": {"authenticated": False}})
+        prefix = f"/api/v1/namespaces/{self.world['secret_namespace']}/secrets/"
+        name = path.removeprefix(prefix)
+        self.secret_reads.append(name)
+        if self.secret_fault == "refused":
+            raise httpx.ConnectError("connection refused", request=request)
+        if self.secret_fault:
+            return httpx.Response(int(self.secret_fault), json={})
+        held = self.world["secrets"].get(name)
+        if not path.startswith(prefix) or held is None:
+            return httpx.Response(404, json={})
+        obj = {"metadata": {"name": name, "labels": dict(held["labels"])},
+               "data": {held["key"]: base64.b64encode(held["value"].encode()).decode()}}
+        if self.mutate:
+            self.mutate(obj, held["key"])
+        return httpx.Response(200, json=obj)
+
+
+@pytest.fixture
+def kube() -> FakeKube:
+    return FakeKube()
+
+
+@pytest.fixture
+def broker_app(kube, clock, tmp_path):
+    """The git broker (agent_gateway.git_broker) on the REAL kube clients, over the fake kube API."""
+    from agent_gateway.git_broker import KubeSecretReader, create_broker_app
+    from agent_gateway.pull import KubeTokenReviews
+
+    (tmp_path / "sa").mkdir()
+    (tmp_path / "sa" / "token").write_text("broker-own-token", encoding="utf-8")
+    client = httpx.AsyncClient(base_url="https://kube.test", transport=httpx.MockTransport(kube.handler))
+    reviewer, reader = KubeTokenReviews(sa_dir=str(tmp_path / "sa")), KubeSecretReader(sa_dir=str(tmp_path / "sa"))
+    reviewer._client = reader._client = client
+    return create_broker_app(reviewer, reader, clock=clock)
+
+
+@pytest.fixture
+async def broker(broker_app):
+    async with ObservedAsyncClient(transport=httpx.ASGITransport(app=broker_app), base_url="http://broker") as c:
+        yield c
+
+
 # The `policy-codex` world's fixtures (tests/_codex_world.py) — imported here so every module sees them.
 # The Go catalog's fake vendor (tests/_catalog_world.py, GW-CATALOG-GO).
 from ._catalog_world import cworld, vendor, vendor_transport  # noqa: E402,F401
@@ -872,6 +1090,7 @@ from ._codex_world import (  # noqa: E402,F401
     codex_app,
     codex_gw,
     codex_policy,
+    codex_replicas,
     codex_store,
     codex_transport,
     codex_upstream,

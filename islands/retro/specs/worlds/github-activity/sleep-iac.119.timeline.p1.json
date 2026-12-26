@@ -1,0 +1,15 @@
+{
+  "surface": "github",
+  "request": {
+    "method": "GET",
+    "path": "/repos/teststuffstash/sleep-iac/issues/119/timeline",
+    "query": {
+      "per_page": "100",
+      "page": "1"
+    }
+  },
+  "recorded_at": "2026-12-24T02:51:02Z",
+  "recorded_by": "island recorder, ride for #5177",
+  "status": 200,
+  "body": "[]"
+}

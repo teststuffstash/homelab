@@ -19,7 +19,7 @@ spec:
       # REQUIRES recomputing this hash in the same commit:
       #   sha256sum argocd/resources/npm-cache/configmap.yaml
       annotations:
-        checksum/config: f807c27c0218986f04d25f46eaf6f48478a787f9001dd583d55f5cde4eeca4a7
+        checksum/config: 5a343c5f5f1c54d0cda7d0815b68fd819097e2b0ccf3425833d1d584baa7ca70
     spec:
       securityContext:
         runAsNonRoot: true

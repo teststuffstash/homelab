@@ -1,0 +1,63 @@
+{
+  "recorded_at": "2026-12-22T20:03:16Z",
+  "source": "api.github.com via gh api, a read of the public repo teststuffstash/homelab, made by islands/launch/scripts/record_gh_world.py",
+  "credentials": "none: the answers of a public repo's issues and pull requests carry no credential",
+  "recorder": "islands/launch/scripts/record_gh_world.py",
+  "calls": [
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/3480/sub_issues?per_page=100",
+      "file": "issues.3480.sub_issues@per_page=100.json",
+      "sha256": "732c251c487b00627be9912cee9ba660ac88582b4bd4de05893884c32e38736e"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/3483/sub_issues?per_page=100",
+      "file": "issues.3483.sub_issues@per_page=100.json",
+      "sha256": "5a80c161f76a39997dc7f495fdc42a1d165086b261145335ed33821d73b9ed67"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/3484/sub_issues?per_page=100",
+      "file": "issues.3484.sub_issues@per_page=100.json",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/3485/sub_issues?per_page=100",
+      "file": "issues.3485.sub_issues@per_page=100.json",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/3486/sub_issues?per_page=100",
+      "file": "issues.3486.sub_issues@per_page=100.json",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/3408/sub_issues?per_page=100",
+      "file": "issues.3408.sub_issues@per_page=100.json",
+      "sha256": "a8fcc0d6a13ea39bd9f410b7bc836c9f1c3aa2172d0690b307ae9cce98488950"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/3780/sub_issues?per_page=100",
+      "file": "issues.3780.sub_issues@per_page=100.json",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/3795/sub_issues?per_page=100",
+      "file": "issues.3795.sub_issues@per_page=100.json",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/3799/sub_issues?per_page=100",
+      "file": "issues.3799.sub_issues@per_page=100.json",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/3792/sub_issues?per_page=100",
+      "file": "issues.3792.sub_issues@per_page=100.json",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "call": "GET /repos/teststuffstash/homelab/issues/3791/sub_issues?per_page=100",
+      "file": "issues.3791.sub_issues@per_page=100.json",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    }
+  ]
+}

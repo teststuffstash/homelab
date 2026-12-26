@@ -4,10 +4,15 @@
 # per claim — zone-phase rulesets (cache / rate-limit / managed-skip / CORS) — because the first
 # live consumer-profile apply died at Cloudflare with "Authentication error" while the cf-api-proxy
 # allowlist (the OTHER layer) had already been widened. SSL stays out (no profile renders it).
-# ⚖ RUM (`cloudflare_web_analytics_site`/`_rule`, account-scoped /rum/site_info): NO write
-# permission group named Web Analytics/RUM exists in the 395-group list (2026-09-03 read) — the
-# operator's apply + a re-run of the Workspace tells whether Account-scoped rulesets/settings
-# cover it; until then the consumer profile's RUM half may still 403 (record the outcome here).
+# v3 (FU-250) adds the RUM leg (`cloudflare_web_analytics_site`/`_rule`, account-scoped
+# /rum/site_info + /rum/v2/<ruleset>/rule): no group is NAMED Web Analytics/RUM, but the endpoint's
+# API reference accepts Account Settings Write — the v2 403 was this token missing it (Cloudflare
+# code 10000; the proxy allowlist already passed the paths). The group is account-wide; the
+# cf-api-proxy allowlist is the layer that narrows it to RUM. The rule endpoints document no
+# permission — the Workspace re-run after the apply proves them (record the outcome here).
+# v4 (FU-250) adds Account Settings Read: Cloudflare gates every RUM GET (site list, site read) on
+# Read alone — Write does not imply it — so the v3 token could POST but not look a site up or
+# refresh one (live 403 10000 on GET /rum/site_info/list, 2026-11-30, after #4023).
 # Storing this token in Infisical as CLOUDFLARE_INGRESS_WRITE is the ARMING act for the whole
 # capability (the crossplane ExternalSecret stays NotReady until then).
 locals {
@@ -32,9 +37,12 @@ resource "cloudflare_api_token" "ingress_write" {
   policies = [
     {
       effect = "allow"
-      permission_groups = [
-        { id = data.cloudflare_api_token_permission_groups_list.tunnel_write.result[0].id },
-      ]
+      # sort(): the API returns permission_groups ascending by id (see observability-read.tf).
+      permission_groups = [for gid in sort([
+        data.cloudflare_api_token_permission_groups_list.tunnel_write.result[0].id,
+        data.cloudflare_api_token_permission_groups_list.account_settings_write.result[0].id,
+        data.cloudflare_api_token_permission_groups_list.account_settings_read.result[0].id,
+      ]) : { id = gid }]
       resources = jsonencode(local.account_resource)
     },
     {

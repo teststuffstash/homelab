@@ -1,0 +1,8 @@
+CALL gh pr list --repo teststuffstash/testrepo --state open --limit 100 --json number,isDraft,labels,author,headRefName,headRefOid
+CALL gh api repos/teststuffstash/testrepo/pulls/101/reviews?per_page=100 --jq [.[] | select(.state == "APPROVED" and .commit_id == "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" and .user.login == "homelab-reviewer[bot]")] | length
+CALL gh api repos/teststuffstash/testrepo/pulls/101/files?per_page=100 --jq .[] | select(.status != "removed") | .filename
+CALL gh api repos/teststuffstash/testrepo/pulls/101 --jq .changed_files
+CALL gh api repos/teststuffstash/testrepo --jq .default_branch
+CALL gh api repos/teststuffstash/testrepo/commits/57a92bd9
+OUT automerge-stamp[testrepo]: #101 NOT STAMPED — 'revert-wf-57a92bd9' is not a verified restore at a1a1a1a1 (a file outside the kind's set or the commit's, a file that differs from its pre-revert blob, a reverted commit not on the default branch or changed since, or a failed read)
+RC 0

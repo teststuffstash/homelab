@@ -36,6 +36,11 @@ ISSUE_N=509
 if [ -f "$REPLAY_WORLD/pushgateway-metrics.txt" ]; then
   curl() { cat "$REPLAY_WORLD/pushgateway-metrics.txt"; }
 else
-  gb_ledger() { if [ -f "$REPLAY_WORLD/ledger.txt" ]; then cat "$REPLAY_WORLD/ledger.txt"; fi; }
+  # LEDGER_TAIL=<n>: n rows of other projects after the recorded ones, about 25 bytes each. A pipe
+  # holds 64 KiB, so a lookup that stops reading at its row leaves the writer on a closed pipe.
+  gb_ledger() {
+    if [ -f "$REPLAY_WORLD/ledger.txt" ]; then cat "$REPLAY_WORLD/ledger.txt"; fi
+    if [ -n "${LEDGER_TAIL:-}" ]; then awk -v n="$LEDGER_TAIL" 'BEGIN { for (i = 1; i <= n; i++) print "another-project", 90000 + i, "0.0100" }'; fi
+  }
 fi
 gb_cap()    { echo "2.0000"; }

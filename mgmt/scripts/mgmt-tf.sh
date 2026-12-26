@@ -35,6 +35,10 @@
 # apply allowlist, and "waiting for a human apply" only ends when the human apply advances the
 # baseline — otherwise every later master carried the same hit forever (found on the #1718 class,
 # 2026-09-16; FU-237 (e)). A targeted apply does not stamp: finish with a full one.
+# The same FULL apply (of any ref) also rewrites the box's own /var/lib/mgmt/talosconfig from the
+# state it just wrote (mgmt-lib.sh mgmt_refresh_talosconfig): the file's endpoint list is the
+# declared control planes, so the box's copy follows the declaration instead of provisioning day.
+# The jail's tofu/talosconfig is refreshed with `devbox run talosconfig` (scripts/client-configs.sh).
 set -euo pipefail
 HOST="${MGMT_HOST:-192.168.2.53}"
 REF="${MGMT_REF:-origin/master}"
@@ -43,6 +47,12 @@ for d in "${CLAUDE_CRED_DIR:-}" "$HOME/.claude" "$HOME/Projects/.claude-data"; d
   [ -n "$d" ] && [ -d "$d/homelab-pve-ssh" ] && CRED="$d" && break
 done
 [ -n "$CRED" ] || { echo "mgmt-tf: cred dir not found (homelab-pve-ssh/ — the key the box trusts)" >&2; exit 1; }
+# The box's host key is PINNED from the wallet cache (mgmt-ssh-host, via scripts/wallet-files.sh),
+# never trusted on first use — the rule mgmt-state-pull.sh and mgmt-provision-secrets.sh follow.
+HOSTPUB="$CRED/homelab-mgmt/extra-files/etc/ssh/ssh_host_ed25519_key.pub"
+[ -f "$HOSTPUB" ] || { echo "mgmt-tf: no pinned host key at $HOSTPUB — run scripts/wallet-files.sh" >&2; exit 1; }
+KH="$(mktemp)"; trap 'rm -f "$KH"' EXIT
+echo "$HOST $(cut -d' ' -f1,2 "$HOSTPUB")" > "$KH"
 [ $# -ge 1 ] || { echo "usage: $0 <tofu subcommand> [args…]  (MGMT_REF=<ref> to pick the ref; default origin/master)" >&2; exit 2; }
 # -state / -var-file only on the subcommands that accept them (init, providers, validate do not).
 # ⚠ `tofu state` takes its flags AFTER the sub-subcommand: `state rm -state=X <addr>` is valid,
@@ -109,11 +119,15 @@ STAMP=0
 # ssh joins its arguments into ONE command line for the remote shell, so the positionals must
 # travel inside an explicit `bash -c <script> _ <args…>` (found 2026-09-14: the bare form left
 # `$1` unbound on the first real plan). `printf %q` keeps every arg intact across the hop.
+# V / HL are the box roots; MGMT_TF_VAR / MGMT_TF_HL exist only for mgmt-tf-test.sh — ssh carries
+# no environment across the hop, so on the box they are always /var/lib/mgmt and /var/lib/homelab.
+# The script runs under `guard` below (its own process group, killed whole with the session).
 # shellcheck disable=SC2016
-remote='set -euo pipefail; set -a; . /var/lib/mgmt/env; set +a
+remote='set -euo pipefail; V="${MGMT_TF_VAR:-/var/lib/mgmt}"; HL="${MGMT_TF_HL:-/var/lib/homelab}"
+   set -a; . "$V/env"; set +a
    REF="$1"; STAMP="$2"; MODE="$3"; PLAN_ID="$4"; YES="$5"; shift 5
-   R=/var/lib/mgmt/apply/homelab
-   P=/var/lib/mgmt/plan
+   R="$V/apply/homelab"
+   P="$V/plan"
    # summary: show the plan with the tofu that WROTE it — a plan file is refused by any other
    # tofu version (the devbox.lock pin moves under a stale plan), so check out the plan own sha.
    if [ "$MODE" = summary ]; then
@@ -126,7 +140,7 @@ remote='set -euo pipefail; set -a; . /var/lib/mgmt/env; set +a
    mkdir -p "$P"; chmod 700 "$P"
    # tofu = the one THIS ref devbox.lock pins, read as data by the box master copy of mgmt-tools.sh
    # (FU-305): devbox never runs here, so a bad devbox.lock on master cannot take this verb down too.
-   export MGMT_BOX=1; . /var/lib/homelab/mgmt/scripts/mgmt-tools.sh
+   export MGMT_BOX=1; . "$HL/mgmt/scripts/mgmt-tools.sh"
    mgmt_tree_path "$R" || { command -v tofu >/dev/null || { echo "mgmt-tf: tofu unresolvable from $R/devbox.lock (above)" >&2; exit 1; }; }
    # init EVERY run, lockfile read-only: a no-op while the cached providers match the lock, and the
    # only thing that heals them when a provider bump lands on master (Renovate moved bpg/proxmox to
@@ -176,16 +190,25 @@ remote='set -euo pipefail; set -a; . /var/lib/mgmt/env; set +a
    # ONE lock span for tofu AND the stamp: mgmt-apply reads/writes applied-rev under this same
    # lock (a long-lived fd), so the stamp must not land after the command-form flock released
    # (review finding on PR#1721)
-   exec 9>/var/lib/mgmt/sentinel/.lock; flock -w 600 9 || { echo "mgmt-tf: lock busy for 10 min" >&2; exit 1; }
+   exec 9>"$V/sentinel/.lock"; flock -w 600 9 || { echo "mgmt-tf: lock busy for 10 min" >&2; exit 1; }
    rc=0; tofu -chdir=tofu "$@" || rc=$?
    # State snapshots (docs/tofu-state.md section Snapshots): any subcommand that can WRITE main
    # state gets one, inside THIS lock span, hence --lock-held. The script is taken from the box
    # own master checkout, so a run from a PR-branch REF that predates it still snapshots. It is
    # idempotent by serial, so a read-only `state list` costs nothing. It never changes rc.
    if [ $rc = 0 ]; then case "${1:-}" in apply|state|import|taint|untaint|refresh)
-     S=/var/lib/homelab/mgmt/scripts/mgmt-state-snapshot.sh
+     S="$HL/mgmt/scripts/mgmt-state-snapshot.sh"
      if [ -x "$S" ]; then "$S" --lock-held main >&2 || echo "mgmt-tf: WARN snapshot failed - the tofu command itself succeeded" >&2; fi
    ;; esac; fi
+   # The box own talosconfig follows the state this apply wrote (its endpoint list is config: the
+   # declared control planes). mgmt-lib.sh mgmt_refresh_talosconfig, from the box own master
+   # checkout like the snapshot above; a FULL apply only, the same line the stamp draws. It keeps
+   # the old file on any doubt and never changes rc.
+   if [ "$MODE" = apply ] && [ $rc = 0 ] && [ "${SCOPED:-1}" = 0 ]; then
+     L="$HL/mgmt/scripts/mgmt-lib.sh"
+     ( . "$L" && mgmt_refresh_talosconfig "$R/tofu" "$V/state/main/terraform.tfstate" ) >&2 \
+       || echo "mgmt-tf: WARN the talosconfig refresh did not run ($L unreadable or older than the function) - the apply itself succeeded" >&2
+   fi
    if [ "$MODE" = plan ] && [ $rc -le 2 ] && [ -f "$P/$PLAN_ID.bin" ]; then
      chmod 600 "$P/$PLAN_ID.bin"
      tofu -chdir=tofu show -no-color "$P/$PLAN_ID.bin" > "$P/$PLAN_ID.txt" 2>/dev/null || true
@@ -206,17 +229,69 @@ remote='set -euo pipefail; set -a; . /var/lib/mgmt/env; set +a
    if [ "$MODE" = apply ] && [ "$STAMP" = 1 ] && [ $rc = 0 ] && [ "${SCOPED:-1}" = 0 ] \
       && [ "${PLAN_REF:-}" = origin/master ] && [ -n "${PLAN_SHA:-}" ] \
       && [ "$PLAN_SHA" = "$(git rev-parse origin/master)" ]; then
-     mkdir -p /var/lib/mgmt/apply; echo "$PLAN_SHA" >/var/lib/mgmt/apply/applied-rev; rm -f /var/lib/mgmt/apply/refused-rev
-     echo "mgmt-tf: apply loop baseline stamped at ${PLAN_SHA:0:8} (refused-rev cleared)" >&2
+     mkdir -p "$V/apply"; echo "$PLAN_SHA" >"$V/apply/applied-rev"; rm -f "$V/apply/refused-rev" "$V/apply/refused-desc"
+     # the stamp made OBSERVABLE: the apply loop posts the `baseline:` success on this commit at its next
+     # tick (mgmt-lib.sh mgmt_post_human_stamp — it holds the App credential, this shell does not)
+     printf "%s\t%s\n" "$PLAN_SHA" "$PLAN_ID" >"$V/apply/human-stamp"
+     echo "mgmt-tf: apply loop baseline stamped at ${PLAN_SHA:0:8} (refused-rev cleared; the box posts the stamp on its next tick)" >&2
    elif [ "$MODE" = apply ] && [ "$STAMP" = 1 ] && [ $rc = 0 ] && [ "${SCOPED:-1}" = 0 ] \
       && [ "${PLAN_REF:-}" = origin/master ]; then
      echo "mgmt-tf: NOT stamping — this plan is ${PLAN_SHA:0:8}, master is now $(git rev-parse --short origin/master). Re-plan and apply that to advance the baseline." >&2
    fi
    exit $rc'
+# The session guard: the remote script and EVERY process it starts end with the ssh session, so the
+# loops' flock (fd 9, inherited by each child) is released only once no holder is left. On
+# 2026-12-22 a plan piped into `head -0` took the ssh client down (SIGPIPE); the remote bash and tofu
+# died, but a terraform-provider-talos reparented to init kept fd 9 and held the lock for 22 minutes
+# while the sentinel/apply/lease loops queued behind it. Closing fd 9 for children (`9>&-`) is NOT
+# the fix: an orphaned APPLY would then go on running without the lock, which is worse.
+#   - The script runs under setsid: its own session and process group, signalled as one.
+#   - The guard is the session's command itself (`exec bash -c`, so its parent is sshd). With a pty
+#     (the default -t) sshd HUPs it when the connection drops and Ctrl-C arrives as INT.
+#   - Without a pty (summary's -T, or -t when the local stdin is no terminal, i.e. every scripted
+#     caller) nothing is signalled: the remote side would learn only on its next write, and an
+#     orphan never writes. So a watchdog checks the guard's PARENT once a second: sshd's session
+#     process exits when the connection closes, the guard is reparented, the watchdog TERMs it.
+#     ssh ServerAliveInterval / sshd ClientAliveInterval would not help here: they detect a peer
+#     on a half-open link, and in this case sshd already saw the client's close; the parent check
+#     covers every way the session ends, pty or not, in one line.
+#   - Any of those = INT to the group, which is exactly what a Ctrl-C on the pty delivered before:
+#     tofu's graceful interrupt (in-flight operations finish, state is written, a second Ctrl-C
+#     hard-aborts), while the provider plugins ignore INT and are stopped by tofu itself. A running
+#     tofu is a legitimate lock holder, so the guard waits for the script (the group leader) with
+#     no deadline — killing an apply mid-operation is the outcome this must never add.
+#   - Once the leader has exited, whatever is left in the group is an orphan by definition (the
+#     2026-12-22 shape: tofu gone, a plugin still holding fd 9): TERM, up to MGMT_TF_GRACE (10 s)
+#     to go, then KILL. A normal run's group is empty by then, so the sweep costs nothing.
+# The script's exit code is the guard's, and stdin passes through for the apply y/N prompt (an async
+# command otherwise gets /dev/null). mgmt-tf-test.sh drives every path with stubbed ssh/tofu.
+# shellcheck disable=SC2016
+guard='body="$1"; shift
+   # An async command of a non-job-control shell starts with INT and QUIT IGNORED, and a bash that
+   # starts with a signal ignored can never trap or reset it: env --default-signal restores them, or
+   # the script and tofu would sit through the very INT the guard forwards. Such a child is also
+   # never a group leader, so setsid does not fork: $! is the new session and process group id.
+   env --default-signal=INT,QUIT setsid bash -c "$body" _ "$@" <&0 &
+   pg=$!
+   me=$$; pp0=$PPID
+   ( while sleep 1; do
+       read -r _ _ _ pp _ <"/proc/$me/stat" 2>/dev/null || exit 0
+       [ "$pp" = "$pp0" ] || { kill -TERM "$me"; exit 0; }
+     done ) </dev/null >/dev/null 2>&1 &
+   wd=$!
+   trap "kill -INT -- -$pg 2>/dev/null" HUP INT QUIT PIPE TERM
+   # a trapped signal interrupts wait (status > 128) with the leader still running: wait again
+   while :; do wait "$pg"; rc=$?; kill -0 "$pg" 2>/dev/null || break; done
+   kill "$wd" 2>/dev/null
+   if kill -TERM -- "-$pg" 2>/dev/null; then
+     i=0; while [ "$i" -lt "${MGMT_TF_GRACE:-10}" ] && kill -0 -- "-$pg" 2>/dev/null; do sleep 1; i=$((i+1)); done
+     kill -KILL -- "-$pg" 2>/dev/null
+   fi
+   exit "$rc"'
 rc=0
 TTY=-t; [ "$MODE" = summary ] && TTY=-T   # a captured read: no pty folding stderr into stdout
-ssh "$TTY" -o StrictHostKeyChecking=accept-new -i "$CRED/homelab-pve-ssh/id_ed25519" "root@$HOST" \
-  "bash -c $(printf '%q' "$remote") _ $(printf '%q ' "$REF" "$STAMP" "$MODE" "$PLAN_ID" "${MGMT_YES:-0}" "${ARGS[@]}")" || rc=$?
+ssh "$TTY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KH" -i "$CRED/homelab-pve-ssh/id_ed25519" "root@$HOST" \
+  "exec bash -c $(printf '%q' "$guard") _ $(printf '%q ' "$remote" "$REF" "$STAMP" "$MODE" "$PLAN_ID" "${MGMT_YES:-0}" "${ARGS[@]}")" || rc=$?
 # The second failure domain (docs/tofu-state.md §Snapshots): an apply that wrote main's state just
 # produced a snapshot on the box — bring it into the wallet cache now, while the session that made
 # the change is still here to see a verification failure. Best-effort by design: a pull that

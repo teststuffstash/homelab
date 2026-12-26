@@ -88,8 +88,9 @@ are the only thing that matters."* A wasted ride costs pennies. A bad merge cost
 That target is already partly real: the alert lane self-queues from the responder's shell
 (§below), the fixer and reviewer are automatic, and the CODEOWNERS path tiers
 ([iac-lane.md](iac-lane.md) §The platform lane) are what decide whether the last step needs a human.
-The remaining work is on the merge side — tier 1 dropping back to unowned once the IAC-G04 sentinel
-covers homelab — **not** on adding more checks before the launch.
+The remaining work is on the merge side — tier 1 dropping back to unowned, now the operator's trust
+call since the IAC-G04 sentinel covers homelab (2026-08-18 enforcement flip, [iac-lane.md](iac-lane.md)
+§L0b) — **not** on adding more checks before the launch.
 
 ## The lineage contract — what being an EPIC means (operator ruling, 2026-08-19)
 
@@ -265,7 +266,7 @@ Existing containment carries over unchanged (lane WIP, capacity gates, pod-name 
 
 | what | where | why there |
 |---|---|---|
-| trigger | `coordinator-scan.sh` — a new `goal-decompose` clause emitted **instead of** `queued-dispatch` | must branch BEFORE recipe selection, or the launcher FATALs on a missing `.agents/goal.yaml`. Priority slot in the clause list (~L729) |
+| trigger | `coordinator-scan.sh` — a new `goal-decompose` clause emitted **instead of** `queued-dispatch` | must branch BEFORE recipe selection, or the launcher FATALs on a missing `.agents/goal.yaml`. Priority slot in the clause list (the `REPLAY:goal-decompose` block) |
 | instructions | `agents/coordinator/README.md` — a new `## The goal-decompose clause` section | the item session already reads that file per `clause=`; a new play costs a README section, **not** a new role, image or recipe |
 | discriminator | `task/goal` label **+** a `Budget: <USD>` body line | the platform's existing split: **labels route, body lines parameterise** (`Touches:`/`Depends-on:`/`Base:` grammar) |
 | enforcement | `Σ(child estimator budgets) ≤ parent` in the **launcher pre-flight** | deterministic, beside WIP=1, never LLM-honored |
@@ -387,7 +388,9 @@ Prompt-only, no index yet: `agents/reviewer-session.sh` gained a **complete-the-
 blocking case and a **HARVEST BAR** (inert / not-a-gap / won't-fix / style stay comments, never
 `Follow-ups:`). Rung 1 — the structured native sub-issue lineage — **shipped 2026-08-02** in the
 merged-closeout play (PR provenance stays in the body; a failed link is non-fatal and noted).
-**Next rungs:** the exporter sprout-RATE gauge and the depth-aware harvest gate reading it.
+The later rungs shipped too: the depth gate in the reviewer (2026-08-05, rung 2 above) and the
+exporter's sprout series (homelab#209, closed 2026-08-09 — `goal_sprouts_filed_total` in
+`argocd/resources/github-exporter/github-exporter.py` + the agent-goals dashboard).
 
 ## The machine block (ADR-122 (3), 2026-09-05)
 
@@ -697,7 +700,7 @@ nothing in the machinery creates THAT one. A **theme's** `goal/<n>-<slug>` is th
 **Act 2 — bind every child as a native sub-issue** (`sub_issues` POST) at filing, never a floating issue that mentions the Goal. Each child carries its own block:
 `Base` inherited verbatim from the Goal (the decompose play does this), `Touches`, and `Class: build | fix` — mirrored by the matching `task/*` LABEL until the label read retires (ADR-122 (2)):
 the recipe pick and `goal-lint` still read the label, and build-shaped work read as a fix gets a bug-hunter's brief (the sleep#48 trap).
-Ordering between children is a native `blockedBy` edge; overlapping footprints otherwise serialize in arbitrary order.
+Ordering between children is a native `blockedBy` edge; overlapping footprints otherwise serialize in arbitrary order. **Every numbered `## Acceptance` line of the Goal that a ride can prove has one owning child** — the queued work item; on a themed Goal that is the level-3 issue, never the theme container. That child's own `## Acceptance` names the Goal line by its number, and every file the line's behaviour lives in is in that child's `Touches`. A Goal line that holds only once two or more children have merged gets a child of its own, with a native `blockedBy` edge to each of them. A line that can be observed only after the assembly merge (a soak, a live probe, the production leg) has no owning child: it stays with the Goal's verdict.
 
 **Act 3 — `agent/queued` on the CHILDREN you authored; on the Goal only to summon the decomposer.** `task/goal` alone makes it a goal to the machinery (burn-down, checkpoint, terminals). A Goal with NO children is queued itself (`agent-fix` + `agent/queued`) and the `goal-decompose` clause authors + queues them; a Goal whose children you already wrote stays unqueued — `agent/queued` there would re-decompose against them. Either way breaker #1 is the human's. Lint before you queue: `devbox run goal-lint -- <owner/repo> <n>` in the homelab jail,
 or `bash /workspace/homelab/scripts/goal-lint.sh <owner/repo> <n>` from a stack jail (bash + gh + jq only). A FAIL is fixed on the issue, never in the machinery.
@@ -715,6 +718,8 @@ duplicate `Budget:` lines, a `€12`/`$16` prose split, a mis-spelled or indente
 | `Base: master` | legitimate only with a stated reason — a direct-master Goal is more likely a **stint** (operator, 2026-08-30); if no reason survives writing it down, it isn't a Goal. On a deploy-to-test stack the reason is themes: `goal-lint` reads it `ok` once the Goal carries ≥ 1 theme (S8 #1423) |
 | children filed without sub-issue binding | an orphan tree nothing owns (goal-174: 19 sprouts, 3 generations, still growing 34h after close) |
 | children with no `Class` and no `blockedBy` edges | they ride the wrong recipe, in arbitrary order — act 2 (oracle-fleet#326) |
+| a Goal `## Acceptance` line that no child's acceptance names | nobody builds the line — act 2. On homelab#3586 it was caught at the assembly review, as a finding on a file outside every child's `Touches`: assembly PR #3637 drew three review rounds and three more children (#3640, #3641, #3646) |
+| `## Acceptance` names a step only the seat can take — an entitlement turn on an operator account, `kubectl exec` into another namespace, a console click | the worker rules it `AGENT_INFEASIBLE` after a spent ride (homelab#3016: the codex rail's entitlement turn + an `agent-egress` exec were queued as acceptance). Acceptance holds only ride-reachable steps; the seat-only step is the Goal's pin or a `seat` item (islands/intake/rules/intake.md), done BEFORE the child is queued, and the child's acceptance names its result |
 | `agent/queued` on a Goal whose children already exist | the decomposer re-decomposes — act 3 |
 | Goal closed at assembly merge | post-launch sprouts fall into master-limbo — reopen; the post-launch sub-issue is the harvest target |
 
@@ -815,7 +820,7 @@ flowchart TD
     TICK -->|"N≥5 piled · child-set done ·<br/>budget fraction · pre-verdict"| CKPT["<b>CHECKPOINT</b> — reasoning tier<br/>AUTHORING MOMENT 2:<br/>fold-by-footprint / mint real children / drop"]:::reason
     CKPT -->|new children| RIDE
   end
-  SUB -->|acceptance built| ASM["assembly-complete ruling (sonnet)<br/>assembly PR opened + armed<br/>bot review, REVIEW_GOAL_MODEL ≠ decomposer"]:::cheap
+  SUB -->|acceptance built| ASM["assembly-complete ruling (sonnet)<br/>assembly PR opened + armed<br/>bot review, no model pin (gateway picks;<br/>no decorrelation from the decomposer)"]:::cheap
   ASM --> TAX["🧾 <b>THE ONE CODEOWNER TAX</b><br/>human reads + merges goal → master<br/>every nit already solved in-tree"]:::human
   TAX --> PL["POST-LAUNCH — goal stays OPEN<br/>ship-then-fix: sprouts → store → checkpoints<br/>children base master · Production-leg<br/>verified IN-TREE (deploy + KPIs)"]:::det
   PL --> V{"VERDICT — human<br/>validated / reverted / abandoned"}:::human
@@ -840,7 +845,7 @@ Add the row in the same commit as the superseding decision.
 | **v1.1** | 2026-08-11..12 — homelab#278 (the FU-165 pilot) | ADR-102: budget-funded container, post-launch bucket, midpoint merge, human verdict terminals | bucket flattens the derivation DAG (2 vs 5 generations); worker-findings inflow ungated (52 edges, all worker/ride-authored); per-event cadence (21 rulings, 46 singleton mints); `Touches:` fence ~7× against small folds; dispatcher-bound throughput (queue 3,550 min vs pod 605, 361 min starvation); no consumer for goal-thread operator directives — all in [`../spikes/goal-lane-v1.1-fu165-pilot.md`](../spikes/goal-lane-v1.1-fu165-pilot.md) | ADR-106 |
 | **v1.4** | design ACCEPTED 2026-09-03 (ADR-122); build = S8, re-headed | filing inert (the bare-tree-member walk retired); one release valve (`agent/queued`, `agent-fix` off the JOIN); one machine block + one parser for the body grammars, `Origin:` included; tree-member disposition `undispositioned / adopted / deferred` written by the container, read by trigger (b) and the completion predicate | evidence: #1338 correctly authored, walk-queued 86s later → ride + false SOLVE row; #1334 walk livelock ×2 (#1249); #1315's undispositioned binding held G-G's assembly ~10.5h; #390 half-minted on #175 with no reader | — |
 | **v1.3** | design ACCEPTED 2026-09-05 (ADR-126, with ADR-125's per-base lanes underneath); mechanism BUILT 2026-09-08 (S8 originals 6–7, #1422, #1423); adoption per Goal, wave-2 gate | theme = the batching unit on a deploy-to-test stack: level-2 theme issue + `goal/<n>-<theme>` branch, ordinary `Fixes #<level-2>` assembly, ≥2-shared-surface membership, checkpoint theme-formation, hotfix-only master lane | evidence: the #1162 manual pilot — 2 owned reads + 1 verdict for 13 children vs ~9 parks; G-A's 5 gate reads in one session | — |
-| **v1.2** | design ACCEPTED 2026-08-12 (ADR-106); build = Bucket A4/A2 + the next platform Goal | FU-168 (ADR-094 concurrency + ADR-097 fence, numbers decide) · #295 bucket semantics · typed findings disposition · §M10 checkpoints · FU-166(b) · **stack-scoped goals** (operator, 2026-08-12: the tree spans the claim's repos incl. `-iac` — a Goal belongs to a STACK; v1.1 proved cross-repo lineage/budget/ride on ONE agent-runtime child, but sibling repos have no merge doorbell and `-iac` descendants were never exercised, so "done means deployed" stops at the app-repo merge everywhere homelab isn't its own -iac) | — | — |
+| **v1.2** | design ACCEPTED 2026-08-12 (ADR-106); build = Bucket A4/A2 + the next platform Goal | FU-168 (now homelab#3771; ADR-094 concurrency + ADR-097 fence, numbers decide) · #295 bucket semantics · typed findings disposition · §M10 checkpoints · FU-166(b) · **stack-scoped goals** (operator, 2026-08-12: the tree spans the claim's repos incl. `-iac` — a Goal belongs to a STACK; v1.1 proved cross-repo lineage/budget/ride on ONE agent-runtime child, but sibling repos have no merge doorbell and `-iac` descendants were never exercised, so "done means deployed" stops at the app-repo merge everywhere homelab isn't its own -iac) | — | — |
 
 ### Theme-branch decomposition for deploy-to-test stacks — v1.3 (ADR-126, design accepted 2026-09-05; mechanism BUILT S8 #1423, 2026-09-08 — adoption per Goal, gated below)
 
@@ -938,6 +943,6 @@ throughput** — the human's whole contact with a Goal is N assembly reads + one
 minted at #1162's close sweep (batch re-homing at the accountable moment) — reads
 **≤5 interventions, 0 out-of-sitting summonses, 1 owned assembly read**. A comparable overrun
 from NEW defect classes re-opens the 2026-08-31 banked alternative (batch-queue + serial parks)
-instead. Build home: **S8** owns deltas 2–4; delta 1 rides #887 + FU-199 independently of any
+instead. Build home: **S8** owns deltas 2–4; delta 1 rode #887 (closed 2026-09-04) + FU-199 (now homelab#3774) independently of any
 theme adoption. Also carried from the pilot: acceptance-4's soak gates the GOAL verdict, never
 the level-2 close (the soak structurally follows the assembly merge).

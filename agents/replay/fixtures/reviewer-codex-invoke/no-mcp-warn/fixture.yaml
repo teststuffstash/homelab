@@ -1,0 +1,20 @@
+# reviewer-codex-invoke/no-mcp-warn — no MCP url → CODEX_MCP_URL unset; no rubric → prompt not prefixed; a prompt without the /code-review sentence rides unrewritten with a WARN; codex rc 3 propagates.
+#
+# THE CONTRACT. review_codex (reviewer-session.sh RUNPART) is the codex arm's invocation: agent-codex
+# gets `-c allow_login_shell=false` (a login shell re-orders PATH and drops the /tmp/verdict-pin shim,
+# homelab#3444) and `-c model_reasoning_effort=medium` (operator 2026-12-17) BEFORE
+# --dangerously-bypass-approvals-and-sandbox, then the prompt as one argv; WORKDIR + RUN_LOG are
+# exported, CODEX_MCP_URL only when the stack declares an MCP url; the rubric ($SYSFILE) is PREPENDED
+# to the prompt (codex has no --append-system-prompt-file) and the claude-only /code-review
+# instruction is rewritten to its gh-API equivalent; no agent-codex on PATH = an error result + 127.
+# codex_result_json (the reviewer-codex-result block, pinned by its own family) composes in as the
+# arm's dependency; here it only shows the run log reached it.
+name: reviewer-codex-invoke-no-mcp-warn
+mode: actions
+source: agents/reviewer-session.sh
+parts:
+  - file:../stub.sh
+  - file:bridge.sh
+  - block:reviewer-codex-result
+  - block:reviewer-codex-invoke
+  - file:../post.sh

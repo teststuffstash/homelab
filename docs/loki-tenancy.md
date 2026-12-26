@@ -190,6 +190,13 @@ set, the restart/replay semantics and the expression's two disjuncts are documen
 live; what belongs here is the precedent: **a new log-derived belt is a sender-side metric plus an
 ordinary PrometheusRule, never a ruler rule.**
 
+The second user of that precedent is the four nginx pull-through caches (pypi-cache, npm-cache,
+nix-cache, devbox-search): each logs one JSON line per request, a second `stage.match` in
+[`alloy-config.yaml`](../argocd/resources/loki/alloy-config.yaml) turns the lines into
+`loki_process_custom_cache_*` metrics and **drops them** (only 5xx lines reach Loki — at CI request
+rates the access log would be pure ingest cost), and `CacheServingErrors` / `CacheAccessLogSilent`
+in [`prometheusrule.yaml`](../argocd/resources/loki/prometheusrule.yaml) read them.
+
 ## What tenancy costs the operator
 
 Two regressions land with step 2. Neither is a defect to file; both are properties of tenant ==
@@ -275,7 +282,11 @@ curl -sk -H "Authorization: Bearer $TOKEN" -H "X-Scope-OrgID: oracle-fleet" \
   --data-urlencode 'limit=100'
 ```
 
-Four things decide whether a call works, and each has a distinct failure signature:
+**The mono jail (the seat, a second jail)** holds the cluster-admin kubeconfig, so it skips the door:
+`devbox run -- kubectl --kubeconfig tofu/kubeconfig -n loki port-forward svc/loki 3100:3100`, then the
+same query against `http://localhost:3100` with only the `X-Scope-OrgID: <tenant>` header (no token).
+
+Four things decide whether a call through the door works, and each has a distinct failure signature:
 
 | you get | it means |
 |---|---|

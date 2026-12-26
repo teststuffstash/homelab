@@ -74,9 +74,10 @@ its content commit (the newest NON-MERGE commit — `review-reflex.sh`'s grammar
 
 | state at the content commit | the tick does |
 |---|---|
-| a live own verdict (APPROVED / CHANGES_REQUESTED, never DISMISSED) | nothing — done |
-| more than one live own verdict | ONE `AGENT_ERROR:` comment with a `head=` marker (idempotent), no label — this identity has no `issues:write` |
-| no live `homelab-reviewer` APPROVED | nothing — the code gate goes first ("one old reviewer and THEN the new"; a Renovate PR's approval comes from the renovate-approve reflex, so this holds for it too) |
+| a live own verdict (APPROVED / CHANGES_REQUESTED, never DISMISSED) | nothing — done, UNLESS it is CHANGES_REQUESTED and the PR body was edited after it: then the PR is a candidate again (the code reviewer's `reviewable_again` shape — a newer content commit OR a newer body edit answers a CHANGES_REQUESTED; an APPROVED never re-opens on an edit). The body's `lastEditedAt` comes through `agents/pr-last-edited.sh`, asked only for PRs under an own live CHANGES_REQUESTED (≤ 1 GraphQL query per repo per tick; a failed read degrades to the commit-time rule) |
+| more than one live own verdict, unless each earlier one was a CHANGES_REQUESTED the body was edited after | ONE `AGENT_ERROR:` comment with a `head=` marker (idempotent), no label — this identity has no `issues:write` |
+| an own `PARTIAL READ:` hold comment keyed to the content commit | nothing — held until a push moves the content commit (§The partial read) |
+| no live `homelab-reviewer` APPROVED | nothing — the code gate goes first ("one old reviewer and THEN the new"; a Renovate PR's approval comes from the automerge stamp (merge-path.md MP-T15), so this holds for it too) |
 | CI not green, or label `agent/error` | nothing |
 | no specs path and no rule-test path among the PR's files (REST, paginated; `review_path_re`: `(^\|/)specs/` or the repo's tests root, `gateway/tests/` here) | **mechanical** `--approve` with a fixed body, no LLM — the price of GitHub's repo-wide count; many per tick |
 | a specs or rule-test path | an **LLM pass** — at most ONE per tick, the oldest candidate; the rest wait a tick. Inside it, the pinned `touched-rules` decides: no rule touched = the mechanical approval after all |
@@ -86,12 +87,31 @@ its content commit (the newest NON-MERGE commit — `review-reflex.sh`'s grammar
 `allure-behavior-snippets` wheel (`SNIPPETS_VERSION`, verified against `SNIPPETS_SHA256`, extracted
 and run with the image's stdlib `python3`); the round context the pack cannot fetch itself (PR body,
 `issue-intent.md` = each closing issue's `## Acceptance` section, `prior-review.md` = the newest own
-LLM review in any state, since a push dismisses it); the head's evidence pack (raw Allure results
+LLM review in any state, since a push dismisses it — on a multi-root PR, only the section of the
+root this pass reviews, since the pass cannot see the other roots' packs); the head's evidence pack (raw Allure results
 + `evidence.json` + `digest.md`) and the newest first-parent base commit's pack as baseline (its
 `evidence.json` + commit) — both read anonymously from the `gateway-specs` bucket's web endpoint,
 `evidence/<pr-N|base>/<sha>.tar.gz`, written by ci (`gateway/scripts/evidence-publish.sh`; until
 2026-10-21 a `gateway-evidence` Actions artifact, which held ~2.1 GB of the org's 2 GB included
-storage — that artifact stays the read fallback until the old runs expire). `evidence-pack` turns these into the model's inputs dir: touched rules,
+storage; the artifact read fallback was removed once the old runs expired, FU-314). **The diff base** is what the PR itself changes: the pack diffs three-dot from
+`merge-base(base, head)`, and when a PR on a non-default base (a `goal/**` branch) has merged the
+default branch in, every path the base side left alone since its merge-base with the newest
+default-branch commit the head holds, and whose content at head is byte-identical to that commit,
+is taken from that commit into the diff base (a base-side edit the merge discarded stays in the diff) (`pack_diff_base`: a synthetic
+commit grafted under the head in the throwaway clone; the head keeps its sha). Upstream content
+reviewed where it merged is not this PR's spec change. Path-level: a path both sides changed keeps
+the upstream's hunks. **The specs tree is the one the evidence ran at** (`pack_tested_tree`,
+FU-327): a `pull_request` CI run tests `refs/pull/N/merge`, so on a head BEHIND its base the run
+proves rows the base gained and lacks rows it tombstoned. Read against the head's tree, those are
+false `ROW_UNSPECIFIED` / `VANISHED` findings (#3821). The gateway suite therefore records the commit
+it ran at and its raw parents (`git.tested` / `git.tested.parents` in `environment.properties`,
+`gateway/tests/conftest.py`). When that commit is a merge `<base> <head>` whose base the head lacks,
+the head is replaced in the clone by a commit carrying `git merge-tree --write-tree <base> <head>`'s
+tree, with parents head + that base. The head keeps its sha (the stamp still matches), and three-dot
+from the base finds the tested base. This runs before `pack_diff_base`, whose graft is built from the
+head as read, so the two compose. Without the record (older runs, push runs, an extra root), or
+when the step fails (merge-tree needs git ≥ 2.38, a conflict, an unreachable base), the pack
+logs a WARN and keeps the head's own tree, the pre-FU-327 behaviour. `evidence-pack` turns these into the model's inputs dir: touched rules,
 their sections + the spec diff, the specs tree, `digest.md` (`Stamp:` / `Baseline:` + mechanical
 findings), per-rule tables, `evidence/<RULE>.json`, attachments, and `process/` (RULES, CONVENTIONS,
 briefs). A failed clone, wheel or pack is no review (fail CLOSED); ABSENT evidence is not a refusal:
@@ -104,12 +124,36 @@ default`, so in `-p` mode any read outside the inputs (the token file under `/va
 homelab's wiring lens (`agents/lenses/specs.md`, fetched from `LENS_BASE`, default the public
 master raw URL; a fetch failure is no review) followed by the pinned finding contract, rows brief
 and evidence brief from the pack's `process/briefs/`. The verdict is parsed from the model's `Verdict:` line and submitted
-by the SCRIPT, **pinned to the reviewed head**: the head is re-read immediately before the
+by the SCRIPT — a third line, `Verdict: PARTIAL READ — <files>`, is no verdict at all (§The partial read) — **pinned to the reviewed head**: the head is re-read immediately before the
 submit (moved = the verdict is dropped and the next tick reads the new head — a push during the
 minutes the model runs must never land a verdict on an unreviewed head), and the review is
 posted through the REST reviews endpoint with `commit_id` = the reviewed head (`APPROVE` →
 `APPROVE`, `CHANGES_REQUESTED` → `REQUEST_CHANGES`); an unparsable result is no terminal. The
 mechanical approval takes the same path.
+
+**The pack is reduced.** A change to a page's index or preamble marks every rule on the page as
+touched, so after `evidence-pack` the tick runs
+[`agents/specs-pack/reduce.py`](../../agents/specs-pack/reduce.py) over the pack (live and shadow
+alike; homelab#5329). Terms: the **review surface** is `spec-sections.md`, `digest.md` and the
+`<RULE>.md` files; an **index row** is a table row above the page's first rule heading whose first
+cell names the rule.
+
+- A touched rule is **listed** — named with its reason, its text not printed — only when all of
+  these hold: its section is the same at the head and at the merge base (where the spec diff
+  starts); its index row is on no added or removed line; its sources are only `page-preamble`
+  and/or `glossary`; the digest has no finding for it but `NO_EVIDENCE` / `ROW_UNPROVEN`; and the
+  prior review has no finding id `#<RULE>`. Every other rule is printed whole.
+- A listed rule has one line in `spec-sections.md` and one in `spec-sections-masked.md` (page under
+  `tree/`, size, sources, the two finding counts, the index row's `🚧 WIP` / `⚑ gap` mark), and no
+  digest block, per-rule file or `pass1-prior.tsv` key. `row-keys.tsv`, `touched-rules.*`, `tree/`
+  and `evidence/` are unchanged.
+- In the spec diff, a changed `worlds/**/*.json` file (not `*.schema.json`) is one line: path,
+  added / changed / deleted, size, line counts. Every other file keeps its full diff.
+- `manifest.json` → `listed` names every listed rule and world. What the reviewer owes them is the
+  lens's §Listed parts.
+- **Fallback:** the reducer works on a copy. Any failure — including a section it reads
+  differently from the producer — leaves the full pack, with a `WARN pack reduction FAILED` line in
+  the tick's log. Each tick logs the review surface's size before and after.
 
 **The staged read (rows-brief check 10 in two passes).** When the pinned wheel's `evidence-pack`
 offers `--mask-descriptions`, the tick passes it, so the pin bump turns the staged read on
@@ -129,10 +173,26 @@ harness death with no pass 2. The first trial, oracle-fleet#946 on the riigiteat
 41 structural findings that survived the reveal; nine ordinary review rounds had passed that
 class. The masked surface comes from allure-behavior-snippets#39.
 
+**The partial read.** A verdict is a claim that the touched contract was read in full (the lens
+§Verdict mechanics): a model that cannot finish every named file within its budget writes
+`Verdict: PARTIAL READ — <what it did not finish>` and no finding judged from a digest line in
+place of the section. The tick posts NO review on it: one `PARTIAL READ:` comment keyed to the
+content commit holds the PR (`classify` → `partial-held`) until a push moves it, and the tick
+counts `kind=partial` (the `SpecsReviewPartialRead` belt fires on any occurrence). It is not an
+error (the model did its job, no gateway strike) and not a round (a worker cannot fix the
+reviewer's read): the lever is the pack's size — a smaller PR, fewer changed rules (unchanged
+ones are already listed, above), or the read-map unit — the stack's or the
+operator's call. Reviewing any size by splitting the pack is a noted requirement with one trial
+(FU-334, [`../spikes/specs-review-split.md`](../spikes/specs-review-split.md)). Pass 1 of the staged read honours `pass1-prior.tsv` when the pack carries it
+(snippets ≥ 0.6.8: the prior rounds' pass-2 rulings as keys, so a survivor is re-listed, never
+re-argued).
+
 **Evidence at head.** Only a run stamped `git.commit=<head>` in `environment.properties` counts
 (CONVENTIONS § The head/artifact stamp); the pack's `Stamp:` line says whether it does. The gateway
-suite runs against the PR head's source in-process, so its stamp carries no `image.digest`: it is
-PR-head evidence, never built-image evidence (open question 2).
+suite runs in-process against the source CI checked out: on a PR that is the test merge of the head
+into the base, stamped as the head, with the merge recorded as `git.tested` (the pack reads its
+tree to match, see the diff base above). Its stamp carries no `image.digest`: it is PR source
+evidence, never built-image evidence (open question 2).
 
 **Exit contract.** Every PR the tick posted on is re-read; a live own verdict at the content commit
 must exist, else exit 10 (a silent green would mask a dead review plane — the
@@ -141,9 +201,10 @@ must exist, else exit 10 (a silent green would mask a dead review plane — the
 **Belts.** Pushgateway `job/specs-review`: `specs_review_last_tick_timestamp_seconds` (every
 tick, shadow and zero-PR ticks included — the `SpecsReviewTickStale` alert in
 `argocd/resources/pushgateway/prometheusrule.yaml` reads it, 30 m), `specs_review_shadow`,
-`specs_review_tick_verdicts{kind=mechanical|approve|request_changes|defer|error}` (per-tick
+`specs_review_tick_verdicts{kind=mechanical|approve|request_changes|defer|error|partial}` (per-tick
 counts — a push replaces the group; `SpecsReviewNoProgress` fires when every tick for an hour
-reported an `error` or a `defer`, the stuck-but-ticking case the heartbeat cannot see). The model
+reported an `error` or a `defer`, the stuck-but-ticking case the heartbeat cannot see;
+`SpecsReviewPartialRead` on any `partial`). The model
 run is bounded by `timeout ${LLM_TIMEOUT_S}` (600 s; a staged read's two passes share it) inside the pod's 900 s deadline, because a
 deadline kill skips the EXIT trap and leaves the gateway session holding its slot until the 4 h
 TTL. OTEL with `role=specs-reviewer` so the subscription spend
@@ -180,13 +241,13 @@ and the anomaly comment, and that a run installs the wrapper. It pushes no metri
 **Replay fidelity.** The judged head is fetched by sha. The base is `merge-base(origin/<base>,
 head)`. The PR body is the edit that was current at the live review (`as_of` = the first own
 review at that head). The prior review is the newest own LLM review before `as_of`. The baseline is
-the newest base push run that is an ancestor of that base. #2635 needs this: its first review
+the newest first-parent commit of that base with a pack in the bucket. #2635 needs this: its first review
 judged a body without `Spec changes:`, and the same head was approved after the body edit. Issue
 intent, the lens and the wheel are today's, and each record says so.
 
 **Where.** The `specs-review-shadow` WorkflowTemplate (`agents/coordinator/specs-review-argo.yaml`)
 runs one cell per submission. It has its own mutex and a 1 h deadline, and the records come back
-as its `shadow` artifact. Its `image` is a runtime parameter from `agents/images.env`: agent-base
+as its `shadow` artifact. Its `image` is a runtime parameter from `argocd/components/agent-images/images.env`: agent-base
 for the opencode/goose cells (the harness image), agent-coordinator for the claude cells (the live
 reviewer's image).
 
@@ -301,16 +362,19 @@ read-only at `/mnt/snippets` through the ADR-135 image-volume path whenever the 
 `Touches:` reaches `root/` or `tests/`, and its env card says: read `briefs/author.md` first, list
 every specs change under `Spec changes:` with ⚖ on judgment rows, the reviewer judges against this
 same text. This reviewer's `pack_roots` reads the same claim field, so the ride, the trigger and the
-pack name one set of roots. The author brief itself ships with the snippets release; until a
-release carries it, the card's instruction names a file the mount does not yet have.
+pack name one set of roots. A repo with several roots lists the rest under `repos[].extraSpecs`
+(one pack and one pass per touched root, one verdict; a body-edit re-review discards the root reviews held from before the edit; the worker mount follows the root's README pin —
+[agentstack.md §The spec process](agentstack.md#the-spec-process-rides-with-the-worker-reposspecs-adr-156)).
+The author brief itself ships with the snippets release (since v0.6.6).
 
 **Order** (status kept here):
 1. This record — DONE 2026-10-16 (#2621).
 2. The homelab launcher inputs that need no Allure (issue acceptance text, previous review,
    baseline, finding contract with round tracking) — DONE 2026-10-16 (#2622).
 3. Snippets v0.5 carries the briefs, conventions, `touched-rules` and the pack builder — DONE
-   (v0.5.0; v0.5.1 adds `evidence/<RULE>.json`; v0.5.2 reads `||`-divided decision tables and plain sub-sections, so the gateway rules join; v0.6.1 (2026-10-23, the GW-REDACT walkthrough) adds rule 11 — the requirement describes the system, never its tests — the header-is-the-parameter-list convention, rows-brief checks 8–9 and the `ROW_UNKEYED` / `HEADER_UNTHREADED` digest codes; homelab's `spec_gate.py` ratchets the same four join counts; v0.6.2 (operator ruling on #2862, the first v0.6 rewrite): prose rules start SOFT — rule 11's unproven facts are MARKED in place, not gated; rows-brief check 8 advisory, lint item 7 withdrawn). oracle-fleet keeps its own process and v0.4.2
-   until the gateway has proven this one (operator, 2026-10-16).
+   (v0.5.0; v0.5.1 adds `evidence/<RULE>.json`; v0.5.2 reads `||`-divided decision tables and plain sub-sections, so the gateway rules join; v0.6.1 (2026-10-23, the GW-REDACT walkthrough) adds rule 11 — the requirement describes the system, never its tests — the header-is-the-parameter-list convention, rows-brief checks 8–9 and the `ROW_UNKEYED` / `HEADER_UNTHREADED` digest codes; homelab's `spec_gate.py` ratchets the same four join counts; v0.6.2 (operator ruling on #2862, the first v0.6 rewrite): prose rules start SOFT — rule 11's unproven facts are MARKED in place, not gated; rows-brief check 8 advisory, lint item 7 withdrawn). oracle-fleet kept its own process and v0.4.2
+   until the gateway had proven this one (operator, 2026-10-16); it pins v0.6.6 since 2026-10-29
+   (its `scripts/lib/snippets.sh`).
 4. Gateway tests on Allure, the raw results uploaded as the `gateway-evidence` CI artifact — DONE
    2026-10-16 (#2623; ci.yaml c63dbe1); moved to the `gateway-specs` bucket 2026-10-21
    (`gateway/scripts/evidence-publish.sh` — Actions storage quota).
@@ -323,10 +387,11 @@ release carries it, the card's instruction names a file the mount does not yet h
 7. The process rides with the worker — the claim's `repos[].specs {root, tests, pin?}`, the pinned
    process mounted read-only through the ADR-135 image-volume path, a static card block, the
    reviewer's `pack_roots` off the same field — MERGED 2026-10-29 (#3025; inert until a claim
-   carries the field). `briefs/author.md`, the author's 40-line pointer checklist, is snippets#42
-   (held for the operator's read). Next, in order: tag snippets v0.6.6; bump the pins (gateway
-   `snippets.sh` + this launcher, oracle-fleet); add the field to the homelab and oracle claims;
-   retire the restated process text in the recipes (oracle-fleet#947 step 0, `.agents/fix.yaml`).
+   carries the field). `briefs/author.md`, the author's 40-line pointer checklist, shipped in
+   snippets v0.6.6 (snippets#42); the pins moved to v0.6.6 (gateway `snippets.sh` + this launcher,
+   #3030; oracle-fleet) and both the homelab claim (#3030) and the oracle claim (oracle-iac) carry
+   the field. Next: retire the restated process text in the recipes (oracle-fleet#947 step 0,
+   `.agents/fix.yaml`).
 8. The process home as platform infrastructure (operator direction 2026-10-29) — NOT STARTED; the
    program is [ROADMAP §Backlog](../../ROADMAP.md#portable-specevidence-review--one-process-for-every-specs-repo-2026-10-16-adr-156):
    re-home + governance + a CI gate + `CLAUDE.md` + review rubric, evals for the process markdowns,
@@ -359,7 +424,9 @@ CODEOWNERS; §Reach below).
    PR adds the repo to the `specs-reviewer-git` chain's `repositories` + `SPECS_REVIEW_REPOS` +
    `evidence_bucket` + a lens block, then — only once the identity is seen approving there — apply
    `required_approvals = 2` in `tofu/github` — an OPERATOR apply, the admin token is not in the
-   jail wallet by design (earlier, every PR of the repo stalls on a count of 2).
+   jail wallet by design (earlier, every PR of the repo stalls on a count of 2). An island adopting
+   the lens carries the App's `statuses: read` too (`docs/github-apps.yaml`; without it a status
+   written by another App fails the whole GraphQL PR list, #2973).
 5. **The half-join guard and parametrize-from-spec — tool flag or repo gate?** The oracle handoff
    (`.handoff/oracle/done/20261020-2107-specs-ruleset-and-golden-example-for-the-specs-reviewer.md`
    §4 items 4–5, 2026-10-20) names the hazard the joined render carries: a rule joins as soon as ONE
@@ -372,3 +439,8 @@ CODEOWNERS; §Reach below).
    tool flag both repos get from the pin (`gateway/specs/README.md` §Rules) or a repo gate beside
    `spec_gate.py`'s join ratchet is the open fork; homelab#2860 (GW-REDACT rewritten to v0.6.1) is the
    rule where they would first apply. File them in the snippets repo when the pin moves.
+   **RESOLVED for the half-join guard (2026-11-06): a repo gate, the oracle-fleet shape** — oracle
+   answered it first (`scripts/spec-join-ratchet.py`, `row-unproven` as the fifth join code, run
+   through the pinned wheel's own join), and the gateway adopted the same script
+   (`gateway/scripts/spec-join-ratchet.py` + `spec-join-baseline.json`; the hand-rolled join in
+   `spec_gate.py` retired). Parametrize-from-spec stays open, a snippets-repo item.

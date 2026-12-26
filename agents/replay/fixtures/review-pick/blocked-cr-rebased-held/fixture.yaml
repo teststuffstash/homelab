@@ -1,0 +1,11 @@
+# review-pick-blocked-cr-rebased-held — a PR parked agent/blocked is not picked for review when a
+# rebase moves its head (oracle-fleet#1051). #201 is parked and older; #202 is the same shape, unparked.
+name: review-pick-blocked-cr-rebased-held
+mode: actions
+pins:
+  - MP-T03
+source: agents/review-reflex.sh
+parts:
+  - file:../two-lanes-two-picks/bridge.sh
+  - block:review-pick
+  - file:../two-lanes-two-picks/post.sh

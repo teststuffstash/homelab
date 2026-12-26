@@ -30,6 +30,13 @@
 #                                                workflow identity + workflowtaskresults RBAC so the
 #                                                stack's WorkflowTemplates/CronWorkflows run in-ns
 #                                                (first: oracle-fleet ingestion). Artifact repo later.
+#  10. intake-transcripts-<repo>               — repos[].intake: the stack island's own read path to its
+#                                                intake sittings — per-repo bucket, write-only key in
+#                                                agent-coordinator, read-only mirror in-ns through a
+#                                                namespace-conditioned ClusterSecretStore.
+#  11. <repo>.<name> Workspace                — repos[].provision (ADR-169): Garage buckets/keys, generated
+#                                                passwords and their Infisical publication, from FIXED
+#                                                Terraform below; per-stack bounds in $provisionTenancy.
 # Mirrors (and supersedes, per migrated repo) agents/fixer/<repo>/ and <stack>-iac//<repo>/agent/.
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition
@@ -62,6 +69,38 @@ spec:
                  stamped its children into it. */}}
             {{- $mainRepo := default "homelab" (get $xr.spec "mainRepo") }}
             {{- $loop := default (dict) (get $xr.spec "loop") }}
+            {{- /* ADR-169 repos[].provision bounds, per stack (the XR name). Platform-owned: a stack
+                 widens its own only through a platform PR, as with ADR-168's Infisical allowlist.
+                   namespaces     repos whose namespace may receive a provision entry's Secret
+                   aliasPrefixes  bucket aliases the stack may create / read-grant (+ aliases: legacy names)
+                   adopt          legacy stack-authored Workspaces an entry may take over (migration only;
+                                  an entry leaves this list once its legacy object is gone)
+                   infisical      Infisical keys (homelab/prod, path /) the stack may write
+                 A platform bucket alias (agent-transcripts, loki, tofu-state, …) must never fall inside
+                 a stack's space: a stack's readBuckets is a data lookup by alias. */}}
+            {{- $provisionTenancy := dict
+                  "oracle" (dict
+                    "namespaces" (list "oracle-fleet")
+                    "aliasPrefixes" (list "oracle-")
+                    "aliases" (list "allure-reports" "ert-snapshots" "ert-whatif" "ert-whatif-control" "ert-whatif-candidate")
+                    "adopt" (list "allure-reports-garage" "ert-snapshots-garage" "ert-whatif-garage" "oracle-feedback-applier-password" "oracle-feedback-ro-password")
+                    "infisical" (list "ORACLE_FEEDBACK_PG_APPLIER_PASSWORD" "ORACLE_FEEDBACK_PG_RO_PASSWORD"))
+                  "circles" (dict
+                    "namespaces" (list "circles")
+                    "aliasPrefixes" (list "circles-")
+                    "aliases" (list)
+                    "adopt" (list "circles-auth-secrets" "circles-source-garage" "circles-specs-garage")
+                    "infisical" (list))
+                  "sleep" (dict
+                    "namespaces" (list "sleep-tracking" "snore-recorder")
+                    "aliasPrefixes" (list "sleep-")
+                    "aliases" (list)
+                    "adopt" (list "sleep-specs-garage" "sleep-tracking-garage" "snore-recorder-garage")
+                    "infisical" (list "SNORE_S3_ACCESS_KEY_ID" "SNORE_S3_SECRET_KEY")) }}
+            {{- /* The one Infisical project provision entries publish into (homelab, env prod, path /):
+                 a platform constant, never a stack field — the allowlist above names keys of THIS project. */}}
+            {{- $provisionInfisicalProject := "8cf9ec95-d357-4fc4-95ac-7185cb22736c" }}
+            {{- $adoptSeen := dict }}{{- /* one adopter per legacy state, across all repos of the XR */}}
             {{- $profileFQDNs := dict
                   "python" (list "pypi.org" "files.pythonhosted.org")
                   "node"   (list "registry.npmjs.org")
@@ -107,6 +146,7 @@ spec:
                   (dict "name" "task/fix" "color" "bfdadc" "description" "Fixer task class: fix a bug (default recipe .agents/fix.yaml) — FU-114 L3")
                   (dict "name" "task/build" "color" "bfdadc" "description" "Fixer task class: build a deliverable (recipe .agents/build.yaml) — FU-114 L3")
                   (dict "name" "task/goal" "color" "5319e7" "description" "Routes to the coordinator's goal-decompose play, not a worker recipe — FU-090 leg (c)")
+                  (dict "name" "experiment/open" "color" "c2e0c6" "description" "Closed fix with an undecided ## Experiment; the intake experiment read decides it and removes this")
                   (dict "name" "goal/post-launch" "color" "d4c5f9" "description" "Assembly merged — built as specified. MIDPOINT: goal stays OPEN, shipping to production (ADR-102)")
                   (dict "name" "goal/validated" "color" "0b6b3a" "description" "Verdict: production confirms the idea — goal closed met + close sweep (ADR-102; human-applied)")
                   (dict "name" "goal/reverted" "color" "d93f0b" "description" "Verdict: production refutes it — closed successfully-refuted, descendants close with it (ADR-102)")
@@ -301,7 +341,7 @@ spec:
             ---
             # FU-080 loop-token legs (perStack): minted CENTRALLY in agent-coordinator (the App
             # private keys never enter a stack-reachable namespace — deliberately NOT the per-repo
-            # agents-github-app pattern) and served ONLY by the egress proxy's TokenReview-gated
+            # agents-github-app pattern) and served to the loop ONLY by the git broker's TokenReview-gated
             # /loop-git-token. No Secret ever sits in {{ $loopns }}.
             apiVersion: generators.external-secrets.io/v1alpha1
             kind: GithubAccessToken
@@ -575,7 +615,7 @@ spec:
                         - name: crashnet
                           # The coordinator image (bash + jq + s5cmd), same pin as the loop
                           # CronWorkflows above — the deploy-pin sweep bumps them together.
-                          image: ghcr.io/teststuffstash/agent-coordinator:2026.10.30-g4944d7039514
+                          image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                           command: ["bash", "-lc"]
                           args:
                             - |
@@ -733,6 +773,84 @@ spec:
             subjects:
               - { kind: ServiceAccount, name: agentstack-loop, namespace: {{ $loopns }} }
             ---
+            # The stack jail's reach into its loop home (platform-and-stacks.md §credential-airlock).
+            # Submit + watch Workflows, read the crons and the pods' logs/events. NO secrets, NO
+            # pods/exec, NO direct pod create, NO RBAC. A workbench Workflow NEVER runs as
+            # agentstack-loop (the proxy's /loop-git-token caller — reviewer/coordinator App
+            # tokens): workbench-workflow-guard.yaml admits a workbench Workflow only when named
+            # wb-*, and every pod of a wb-* Workflow only as agentstack-workbench-run (below), which
+            # the gateway admits as the stack's prober and the proxy refuses. Workflow create still
+            # lets a step mount this ns's Secrets — the loop home must hold nothing beyond what the
+            # workbench may read. Subject is the stack-iac convention <mainRepo ns>:<stack>-workbench;
+            # an absent SA binds nothing.
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: Role
+            metadata:
+              name: agentstack-workbench
+              namespace: {{ $loopns }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-workbench-role
+                gotemplating.fn.crossplane.io/ready: "True"
+            rules:
+              - apiGroups: [argoproj.io]
+                resources: [workflows]
+                verbs: [get, list, watch, create, delete]
+              - apiGroups: [argoproj.io]
+                resources: [cronworkflows]
+                verbs: [get, list, watch]
+              - apiGroups: [""]
+                resources: [pods, pods/log, events]
+                verbs: [get, list, watch]
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: RoleBinding
+            metadata:
+              name: agentstack-workbench
+              namespace: {{ $loopns }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-workbench-rolebinding
+                gotemplating.fn.crossplane.io/ready: "True"
+            roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agentstack-workbench }
+            subjects:
+              - { kind: ServiceAccount, name: {{ $stack }}-workbench, namespace: {{ $mainRepo }} }
+            ---
+            # The ONLY identity a workbench Workflow's pods run as (the guard pins it). Its sole grant
+            # is the Argo executor's workflowtaskresults; it is a gateway caller for the stack's
+            # prober role only (agent-gateway/policy.json callers) and never a loop-git-token caller.
+            apiVersion: v1
+            kind: ServiceAccount
+            metadata:
+              name: agentstack-workbench-run
+              namespace: {{ $loopns }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-workbench-run-sa
+                gotemplating.fn.crossplane.io/ready: "True"
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: Role
+            metadata:
+              name: agentstack-workbench-run
+              namespace: {{ $loopns }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-workbench-run-role
+                gotemplating.fn.crossplane.io/ready: "True"
+            rules:
+              - apiGroups: [argoproj.io]
+                resources: [workflowtaskresults]
+                verbs: [create, patch]
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: RoleBinding
+            metadata:
+              name: agentstack-workbench-run
+              namespace: {{ $loopns }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-workbench-run-rolebinding
+                gotemplating.fn.crossplane.io/ready: "True"
+            roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agentstack-workbench-run }
+            subjects:
+              - { kind: ServiceAccount, name: agentstack-workbench-run, namespace: {{ $loopns }} }
+            ---
             # The stack's OWN coordinate backstop (FU-080 endgame shape): scan scoped to this
             # stack (SCAN_STACK), running in {{ $loopns }} as agentstack-loop, git creds fetched
             # per-op from the proxy (TokenReview) — zero Secrets in this namespace. This cron IS
@@ -775,37 +893,46 @@ spec:
                       labelSelector:
                         matchExpressions:
                           - { key: workflows.argoproj.io/workflow, operator: Exists }
+                  volumes:
+                    - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
                 # Serialize the */10 cron tick against the doorbell edge's inline Workflow (both
                 # take this namespaced mutex) so a graduated stack can't double-scan itself. A
                 # no-op for a non-graduated stack (the cron is the sole contender). Per-stack
-                # capacity stays subscription-latch only (FU-080 (5): ConfigMap semaphores can't cross ns).
+                # capacity is the agent-gateway's admission only (FU-080 (5): ConfigMap semaphores can't cross ns).
                 synchronization:
                   mutexes:
                     - name: coordinator-scan
                 entrypoint: main
                 volumes:
-                  - { name: work, emptyDir: {} }
+                  - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
                 templates:
                   - name: main
                     container:
-                      image: ghcr.io/teststuffstash/agent-coordinator:2026.10.30-g4944d7039514
+                      image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                       command: ["bash", "-lc"]
                       args:
                         - |
                           set -e
                           SA_TOKEN="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+                          # The git broker is the only source of this token (homelab#5385): no second server.
                           GH_TOKEN="$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer ${SA_TOKEN}" \
-                            "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
+                            "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
                             || { echo "FATAL: loop-git token fetch refused/failed — not scanning blind"; exit 1; }
                           export GH_TOKEN
                           rm -rf /work/homelab
                           _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-                          timeout 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
+                          # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+                          export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+                          _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+                          _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; } || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
                           export SCAN_STACK={{ $stack }} LOOP_NS={{ $loopns }}
-                          exec bash /work/homelab/agents/coordinator-scan.sh --spawn
+                          exec bash /work/homelab/islands/scan/bin/scan.sh --spawn
                       env:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
+                        # The scan island's switch in this pod (islands/scan/specs/switch-over.md): "" takes the
+                        # default line and the stack list of islands/scan/bin/member.sh; "1" runs the old scripts.
+                        - { name: SCAN_ISLAND_FALLBACK, value: "" }
                       volumeMounts:
                         - { name: work, mountPath: /work }
                       resources:
@@ -856,35 +983,61 @@ spec:
                       labelSelector:
                         matchExpressions:
                           - { key: workflows.argoproj.io/workflow, operator: Exists }
+                  volumes:
+                    - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
                 entrypoint: main
                 volumes:
-                  - { name: work, emptyDir: {} }
+                  - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
+                  # FU-270 (GW-SESSIONS-AUTH): the gateway caller token for reviewer-session.sh's
+                  # admission (it runs in THIS pod, under review-reflex.sh), audience agent-gateway;
+                  # kubelet rotates it and the helper re-reads it per call. Every stack, with the
+                  # knob: the launcher's /sessions set (agents/gateway-admit.sh) decides who rides it.
+                  - name: gateway-token
+                    projected:
+                      sources:
+                        - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 600, path: token }
                 templates:
                   - name: main
                     container:
-                      image: ghcr.io/teststuffstash/agent-coordinator:2026.10.30-g4944d7039514
+                      image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                       command: ["bash", "-lc"]
                       args:
                         - |
                           set -e
+                          # The git broker is the only source of this token (homelab#5385): no second server.
                           GH_TOKEN="$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" \
-                            "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
+                            "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
                             || { echo "FATAL: loop-git token fetch refused/failed — not polling blind"; exit 1; }
                           export GH_TOKEN
                           rm -rf /work/homelab
                           _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-                          timeout 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
+                          # Bounded clone + one retry — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+                          export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+                          _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+                          _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; } || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
                           export SCAN_STACK={{ $stack }}
+                          {{- if eq $stack "platform" }}
+                          exec bash /work/homelab/islands/scan/bin/review-reflex.sh
+                          {{- else }}
                           exec bash /work/homelab/agents/review-reflex.sh
+                          {{- end }}
                       env:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
-                        # reviewer.goalModel → the ASSEMBLY review's model (head goal/**, the
-                        # goal→master shape) — review-reflex.sh routes on it; all other PRs
-                        # keep the reviewer default. Claim-owned; see model-routing-history.md §M10.
-                        - { name: REVIEW_GOAL_MODEL, value: {{ default "sonnet" (get (default dict (get $xr.spec "reviewer")) "goalModel") | quote }} }
+                        # FU-270, the reviewer flip: the reviews of the stacks in the /sessions set
+                        # (agents/gateway-admit.sh) admit through the agent-gateway's POST /sessions
+                        # (agents/reviewer-session.sh, the reviewer-gateway-admit block, which decides
+                        # on that set). Env-only knob, set for every stack here: the launcher's set
+                        # decides, so a later change of the set is one line in one place (#4749).
+                        - { name: AGENT_GATEWAY, value: "sessions" }
+                        {{- if eq $stack "platform" }}
+                        # The scan island's switch for this member alone (islands/scan/specs/switch-over.md): "" takes
+                        # the default line of islands/scan/bin/member.sh; "1" runs agents/review-reflex.sh.
+                        - { name: SCAN_ISLAND_FALLBACK, value: "" }
+                        {{- end }}
                       volumeMounts:
                         - { name: work, mountPath: /work }
+                        - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
                       resources:
                         requests: { cpu: "100m", memory: "256Mi" }
                         limits: { memory: "512Mi" }
@@ -923,28 +1076,34 @@ spec:
                       labelSelector:
                         matchExpressions:
                           - { key: workflows.argoproj.io/workflow, operator: Exists }
+                  volumes:
+                    - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
                 synchronization:
                   mutexes:
                     - name: coordinator-scan
                 entrypoint: main
                 volumes:
-                  - { name: work, emptyDir: {} }
+                  - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
                 templates:
                   - name: main
                     container:
-                      image: ghcr.io/teststuffstash/agent-coordinator:2026.10.30-g4944d7039514
+                      image: registry.teststuff.net/agent-coordinator:2026.12.25-gfb763492e6f3
                       command: ["bash", "-lc"]
                       args:
                         - |
                           set -e
                           SA_TOKEN="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+                          # The git broker is the only source of this token (homelab#5385): no second server.
                           GH_TOKEN="$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer ${SA_TOKEN}" \
-                            "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
+                            "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
                             || { echo "FATAL: loop-git token fetch refused/failed — not sweeping blind"; exit 1; }
                           export GH_TOKEN
                           rm -rf /work/homelab
                           _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-                          timeout 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
+                          # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+                          export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+                          _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+                          _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; } || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
                           export SCAN_STACK={{ $stack }} LOOP_NS={{ $loopns }} SCAN_JANITOR=1
                           exec bash /work/homelab/agents/coordinator-scan.sh --spawn
                       env:
@@ -1034,9 +1193,15 @@ spec:
                     - 192.168.40.20/32 # docker.io mirror VIP
                     - 192.168.40.21/32 # ghcr mirror VIP
                     - 192.168.40.31/32 # mcr.microsoft.com mirror VIP
+                    - 192.168.40.34/32 # pypi.org mirror VIP
+                    - 192.168.40.35/32 # registry.npmjs.org mirror VIP
+                    - 192.168.40.23/32 # nix-cache VIP
+                    - 192.168.40.27/32 # devbox-search VIP
                   toPorts:
                     - ports:
                         - { port: "80", protocol: TCP }
+                        # dockerd's HTTPS-first try; the mirrors answer it (homelab#3712)
+                        - { port: "443", protocol: TCP }
                 # Egress proxy + git-cred broker — the ONLY LLM/credential exit
                 - toEndpoints:
                     - matchLabels:
@@ -1049,6 +1214,13 @@ spec:
                 - toEndpoints:
                     - matchLabels:
                         k8s:io.kubernetes.pod.namespace: devbox-search
+                # pypi-cache / npm-cache — the package pull-through caches (FU-048, FU-294)
+                - toEndpoints:
+                    - matchLabels:
+                        k8s:io.kubernetes.pod.namespace: pypi-cache
+                - toEndpoints:
+                    - matchLabels:
+                        k8s:io.kubernetes.pod.namespace: npm-cache
                 # garage — transcript uploads (agent-finalize)
                 - toEndpoints:
                     - matchLabels:
@@ -1120,8 +1292,8 @@ spec:
             # claim carries prober.enabled (no XRD default on the object: an omitted defaulted
             # object is API-server-stamped and OutOfSyncs every claim — the 2026-07-16 lesson).
             # SUBSCRIPTION rail by operator direction 2026-08-07 (platform roles ride the
-            # subscription): claude/<model, default haiku> via ref:<loopns>/claude-session — the
-            # ES below renders it into the loop ns. REPORT-ONLY BY CONSTRUCTION: the pod holds no
+            # subscription): every prober's PARENT session is admitted by the agent-gateway, which
+            # picks its model (below). REPORT-ONLY: the pod holds no
             # git/gh credential at all, so the session can read prod and write nothing; 🌱 issue
             # filing is flip-time work once a brief exists (roles.md §prober). The brief lives at
             # .agents/probe.md in mainRepo — LOCATION is the only contract; content shape waits
@@ -1138,6 +1310,11 @@ spec:
             # provider block through agent-codex, hands the child's env to the outer session and
             # releases the session on exit. A defer (headroom, cap, credential) is not a failed tick:
             # the child falls back to claude and the report names the harness it ran (⚖).
+            # THE PARENT session (FU-270; homelab#5323): the pod of EVERY stack's prober admits one unbound
+            # prober session through the shared helper agents/gateway-admit.sh (the pod's homelab clone) and
+            # hands its env to the outer claude; the model is the gateway's. A defer ends the tick (exit 0,
+            # next tick); a refusal or fail-closed ends it non-zero. There is no other rail, so the pod env
+            # carries no model address or token. The claim's prober.gateway and prober.model have no effect.
             {{- $childRail := default "" (get $pr "childRail") }}
             apiVersion: argoproj.io/v1alpha1
             kind: CronWorkflow
@@ -1156,20 +1333,21 @@ spec:
                 serviceAccountName: agentstack-loop
                 activeDeadlineSeconds: 1800
                 ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 172800 }
+                podSpecPatch: |
+                  volumes:
+                    - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
                 entrypoint: main
                 volumes:
                   - { name: work, emptyDir: {} }
-                  {{- if $childRail }}
                   # GW-SESSIONS-AUTH: the caller token, audience agent-gateway, pod-bound (the reaper's pod).
                   - name: gateway-token
                     projected:
                       sources:
                         - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 3600, path: token }
-                  {{- end }}
                 templates:
                   - name: main
                     container:
-                      image: ghcr.io/teststuffstash/agent-base:2026.10.30-g2c482a920eed
+                      image: registry.teststuff.net/agent-base:2026.12.25-g56646d873b02
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -1179,18 +1357,16 @@ spec:
                           # 2026-09-02 (the #1136 idiom sweep, incident postmortem): SOFT token fetch — this
                           # template had no GH_TOKEN at all, and anonymous git from our IP 401-throttles under
                           # load. Absent/refused token degrades to the old anonymous clone, never a new FATAL.
-                          GH_TOKEN="$(curl -fsS --max-time 10 --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator" 2>/dev/null || true)"
+                          # The git broker is the only source of this token (homelab#5385): no second server.
+                          GH_TOKEN="$(curl -fsS --max-time 10 --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator" 2>/dev/null || true)"
                           _hu="https://github.com/teststuffstash/homelab.git"; _mu="https://github.com/teststuffstash/{{ $mainRepo }}.git"
                           _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
                           timeout 120 git clone -c "$_ah" --depth 1 -b master "$_hu" /work/homelab || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
-                          if ! SUBSCRIPTION_TIER=dispatch bash /work/homelab/agents/subscription-latch.sh; then
-                            echo "probe DEFERRED — subscription limited (FU-088); next cron tick retries"; exit 0
-                          fi
                           git clone -c "$_ah" --depth 1 "$_mu" /work/main
                           if [ ! -f /work/main/.agents/probe.md ]; then
                             echo "NO PROBE BRIEF: {{ $mainRepo }}/.agents/probe.md does not exist — the prober is enabled but has nothing to run. Write the brief (roles.md §prober; oracle UC-1 probe-e2e is the donor shape)."; exit 0
                           fi
-                          # The nested child's rail (prober.childRail). Default: a claude child on this pod's env.
+                          # The nested child's rail (prober.childRail). Default: a claude child on the parent's gateway session.
                           export PROBE_CHILD_HARNESS=claude PROBE_CHILD_MODEL="$PROBE_MODEL"
                           if [ -n "${PROBE_CHILD_RAIL:-}" ]; then
                             _gw_hdr() { printf 'Authorization: Bearer %s\n' "$(cat /var/run/secrets/agent-gateway/token)"; }
@@ -1211,13 +1387,38 @@ spec:
                             fi
                             rm -f /work/gw-admit.json
                           fi
+                          # >>>REPLAY:probe-parent-admit>>>
+                          # The PARENT session is admitted by the gateway: no admission, no parent run.
+                          . "${REPLAY_ROOT:-/work/homelab}/agents/gateway-admit.sh"
+                          _gwp_env="$(mktemp)"; _gwp_rc=0
+                          gw_preflight_caller || { _gwp_rc=$?; GW_DEFER_REASON="no gateway caller token"; }
+                          if [ "$_gwp_rc" -eq 0 ]; then
+                            gw_admit --stack "$PROBE_STACK" --role prober --task "probe-parent-$(hostname)" \
+                              --harness claude --harnesses claude --env-file "$_gwp_env" || _gwp_rc=$?
+                          fi
+                          case "$_gwp_rc" in
+                            0)
+                              mapfile -t PROBE_PARENT_ENV < "$_gwp_env"
+                              PROBE_PARENT_MODEL="$GW_WIRE_MODEL"
+                              # A claude child inherits the parent's env, so it rides the same session and model.
+                              if [ "$PROBE_CHILD_HARNESS" = claude ]; then PROBE_CHILD_MODEL="$GW_WIRE_MODEL"; fi
+                              trap 'gw_release; if declare -F _gw_release >/dev/null; then _gw_release; fi' EXIT;;
+                            1)
+                              rm -f "$_gwp_env"
+                              echo "probe DEFERRED — gateway: [${GW_DEFER_REASON}] retry_after=${GW_RETRY_AFTER}s; next cron tick retries"; exit 0;;
+                            *)
+                              rm -f "$_gwp_env"
+                              echo "probe REFUSED — gateway admission rc=${_gwp_rc}: [${GW_DEFER_REASON:-refused before any request}]; no probe run, next cron tick retries"; exit 1;;
+                          esac
+                          rm -f "$_gwp_env"
+                          # <<<REPLAY:probe-parent-admit<<<
                           # Run the probe session, capturing the full report
                           CLAUDE_EXIT=0
-                          claude -p "You are the PROBER for stack {{ $stack }} (homelab docs/agents/roles.md §prober): an agentic canary probing the LIVE product contract, prod-READ and report-only. Your brief follows between the BEGIN/END markers. You hold NO git or GitHub credentials by construction — your entire output is this session's stdout report: state what you probed, what answered correctly, and what broke, with evidence. Never mutate anything. The platform hands you, in env: PROBE_CHILD_HARNESS (claude|codex) and PROBE_CHILD_MODEL — the harness and model of any nested client the brief starts (a codex child is already configured for its provider; never print OPENAI_API_KEY) — and PROBE_ARTIFACTS, a directory uploaded verbatim beside your report: put the files the brief names there.
+                          env "${PROBE_PARENT_ENV[@]}" claude -p "You are the PROBER for stack {{ $stack }} (homelab docs/agents/roles.md §prober): an agentic canary probing the LIVE product contract, prod-READ and report-only. Your brief follows between the BEGIN/END markers. You hold NO git or GitHub credentials by construction — your entire output is this session's stdout report: state what you probed, what answered correctly, and what broke, with evidence. Never mutate anything. The platform hands you, in env: PROBE_CHILD_HARNESS (claude|codex) and PROBE_CHILD_MODEL — the harness and model of any nested client the brief starts (a codex child is already configured for its provider; never print OPENAI_API_KEY) — and PROBE_ARTIFACTS, a directory uploaded verbatim beside your report: put the files the brief names there.
                           ----BEGIN BRIEF----
                           $(cat /work/main/.agents/probe.md)
                           ----END BRIEF----" \
-                            --model "$PROBE_MODEL" --permission-mode bypassPermissions --max-turns 30 </dev/null \
+                            --model "$PROBE_PARENT_MODEL" --permission-mode bypassPermissions --max-turns 30 </dev/null \
                             > /work/report.md 2>&1 || CLAUDE_EXIT=$?
                           cat /work/report.md
                           if [ "$CLAUDE_EXIT" -ne 0 ]; then
@@ -1246,10 +1447,9 @@ spec:
                         - { name: PROBE_ARTIFACTS, value: "/work/artifacts" }
                         {{- if $childRail }}
                         - { name: PROBE_CHILD_RAIL, value: {{ $childRail | quote }} }
-                        - { name: AGENT_GATEWAY_URL, value: "http://agent-gateway.agent-egress.svc.cluster.local:8080" }
                         {{- end }}
-                        - { name: ANTHROPIC_BASE_URL, value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic" }
-                        - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:{{ $loopns }}/claude-session" }
+                        - { name: PROBE_STACK, value: {{ $stack | quote }} }
+                        - { name: AGENT_GATEWAY_URL, value: "http://agent-gateway.agent-egress.svc.cluster.local:8080" }
                         - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
                         - { name: AGENT_TS_ENDPOINT, value: "http://garage.garage.svc.cluster.local:3900" }
                         - name: WRITER_ID
@@ -1260,40 +1460,45 @@ spec:
                             secretKeyRef: { name: agent-transcripts-s3, key: writer_secret_access_key }
                       volumeMounts:
                         - { name: work, mountPath: /work }
-                        {{- if $childRail }}
                         - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
-                        {{- end }}
                       resources:
                         requests: { cpu: "100m", memory: "256Mi" }
                         limits: { memory: "1Gi" }
             ---
-            # The probe session's subscription rail: claude-session in the LOOP ns (the per-repo
-            # copies render off fixer.claudeTier; the prober is stack-scoped, so it gets its own).
+            # ADR-087: the loop namespace's subscription credential, a ONE-PER-IDENTITY Secret in the
+            # PLATFORM namespace (`ref:agent-egress/claude-session-{{ $loopns }}`) — no copy in this
+            # stack's namespaces. The prober template no longer reads it (homelab#5323: its parent is
+            # admitted by the gateway); it stays until the old proxy's retirement (homelab#4822).
+            # The identity-namespace label is what the egress proxy reads stack attribution and
+            # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
+            # it names the namespace this Secret stands for.
+            # Honoured only in agent-egress, where no stack identity writes.
             apiVersion: external-secrets.io/v1
             kind: ExternalSecret
             metadata:
-              name: claude-session
-              namespace: {{ $loopns }}
+              name: claude-session-{{ $loopns }}
+              namespace: agent-egress
               annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-claude-session-es
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-claude-session-platform-es
             spec:
               refreshInterval: 1h
               secretStoreRef: { name: infisical, kind: ClusterSecretStore }
               target:
-                name: claude-session
+                name: claude-session-{{ $loopns }}
                 creationPolicy: Owner
                 template:
                   metadata:
                     labels:
                       openrouter.teststuff.net/session-key: "true"
+                      openrouter.teststuff.net/identity-namespace: {{ $loopns }}
               data:
                 - secretKey: AUTH_TOKEN
                   remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
             ---
             # ADR-087 leg A (loop-ns variant): the egress proxy resolves ref:<loopns>/<secret> by
             # reading LABELED session Secrets here. Same Role+RoleBinding as the fixer-ns variant
-            # below, but rendered into {{ $loopns }} so the prober's ref:{{ $loopns }}/claude-session
-            # resolves (homelab#1085 — the fixer-ns variant never renders into the loop ns).
+            # below, but rendered into {{ $loopns }} (homelab#1085 — the fixer-ns variant never renders
+            # here). The claude-session-{{ $loopns }} Secret above lives in agent-egress, not here.
             apiVersion: rbac.authorization.k8s.io/v1
             kind: Role
             metadata:
@@ -1384,7 +1589,9 @@ spec:
             {{- $extra := default (list) (get $eg "extraFQDNs") }}
             {{- $ownsvc := default (list) (get $eg "ownServices") }}
             {{- $enforce := default false (get $eg "enforce") }}
-            {{- $docker := default false (get $fx "docker") }}
+            {{- /* docker egress legs are per NAMESPACE: on for a docker repo AND for a repo whose
+                   docker rides are path-scoped (fixer.dockerPaths) — some of its rides are kata+dind. */}}
+            {{- $docker := or (default false (get $fx "docker")) (gt (len (default (list) (get $fx "dockerPaths"))) 0) }}
             {{- $mcp := $xr.spec.mcp }}
             ---
             # Transcript-capture WRITE-ONLY S3 key, mirrored in-namespace (FU-080 a): worker pods
@@ -1436,6 +1643,7 @@ spec:
                 pull_requests: write
                 issues: write # fixer reads the issue; agent-finalize posts strike/stats IN-POD (FU-064/043)
                 workflows: write # fleet#134: track/chassis issues may edit .github/workflows/ci.yaml (App grant 2026-07-26, github-apps.yaml)
+                actions: read # the ride reads its own PR's CI via `gh run list` (agents/ground-rules.md, homelab#1898) — no checks/statuses on this token
               repositories:
                 - {{ $r.name }}
             ---
@@ -1613,6 +1821,10 @@ spec:
                 gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-readonly-git-store
                 gotemplating.fn.crossplane.io/ready: "True"
             spec:
+              # Only the repo's own namespace may use this store: without it any namespace that
+              # can create an ExternalSecret could mirror this repo's token (ADR-168).
+              conditions:
+                - namespaces: [{{ $r.name }}]
               provider:
                 kubernetes:
                   remoteNamespace: agent-coordinator
@@ -1642,32 +1854,32 @@ spec:
                 gotemplating.fn.crossplane.io/ready: "True"
             {{- if default false (get $fx "claudeTier") }}
             ---
-            # FU-066 leg (a): the claude-tier session secret — the subscription oauth token,
-            # Infisical → Secret, session-key-labeled so the egress proxy's /anthropic upstream
-            # resolves ref:<ns>/claude-session and injects it (ADR-087 leg A; the pod never holds
-            # the token). Replaced the operator-imperative `kubectl create secret` (oracle-fleet
-            # was the only one) — observed on the 2026-07-16 cutover: ESO creationPolicy Owner
-            # ADOPTED the pre-existing hand-made Secret in place (ownerRef + managed label set,
-            # no deletion needed) — unlike Crossplane, which refuses to adopt (agentstack.md
-            # §Operational notes still applies to composed non-ESO kinds). Real Ready condition
-            # kept (like agent-git-token): AgentStack READY ⇒ the token materialized.
+            # FU-066 leg (a) / ADR-087: the claude-tier session secret (Infisical → Secret), a
+            # ONE-PER-IDENTITY Secret in the PLATFORM namespace
+            # (`ref:agent-egress/claude-session-{{ $r.name }}`) — no copy in the repo's own
+            # namespace. A worker ride's identity: its repo namespace.
+            # The identity-namespace label is what the egress proxy reads stack attribution and
+            # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
+            # it names the namespace this Secret stands for, exactly what the in-namespace ref's
+            # own namespace said. Honoured only in agent-egress, where no stack identity writes.
             apiVersion: external-secrets.io/v1
             kind: ExternalSecret
             metadata:
-              name: claude-session
-              namespace: {{ $r.name }}
+              name: claude-session-{{ $r.name }}
+              namespace: agent-egress
               annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-claude-session-es
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-claude-session-platform-es
             spec:
               refreshInterval: 1h
               secretStoreRef: { name: infisical, kind: ClusterSecretStore }
               target:
-                name: claude-session
+                name: claude-session-{{ $r.name }}
                 creationPolicy: Owner
                 template:
                   metadata:
                     labels:
                       openrouter.teststuff.net/session-key: "true"
+                      openrouter.teststuff.net/identity-namespace: {{ $r.name }}
               data:
                 - secretKey: AUTH_TOKEN
                   remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
@@ -1769,6 +1981,8 @@ spec:
                   toPorts:
                     - ports:
                         - { port: "80", protocol: TCP }
+                        # dockerd's HTTPS-first try; the mirrors answer it (homelab#3712)
+                        - { port: "443", protocol: TCP }
                 {{- if $docker }}
                 # docker=true: kata worker pods run dnsPolicy None + the LAN resolver (the FU-072
                 # service-VIP gap), so DNS leaves to the router — keep the L7 dns rule so toFQDNs
@@ -1940,7 +2154,9 @@ spec:
               # is what runs the launcher in every graduated (per-stack) stack.
               - apiGroups: [""]
                 resources: [configmaps]
-                verbs: [create, patch, delete]
+                # `get` (homelab#4712): `kubectl patch` reads the object before it patches, and the launcher
+                # reads an existing bundle's owner and age; without it no owner patch ever landed.
+                verbs: [get, create, patch, delete]
               - apiGroups: [openrouter.teststuff.net]
                 resources: [openrouterkeys, openrouterkeys/status]
                 verbs: [get, list, watch, create, update, patch, delete]
@@ -1959,6 +2175,445 @@ spec:
               # FU-080 cross-ns dispatch: the STACK loop (ns <stack>-agents) may launch workers
               # in this fixer ns — namespaced grants only, no cluster-scoped reach.
               - { kind: ServiceAccount, name: agentstack-loop, namespace: {{ $xr.metadata.name }}-agents }
+            {{- end }}
+            {{- if hasKey $r "intake" }}
+            ---
+            # repos[].intake: the stack island's OWN copy of its intake runs (receipt, logs, review
+            # notes, session JSONL), readable from ns {{ $r.name }} — the stack writes the intake facts
+            # and tunes them from what the sittings did. agent-transcripts stays the canonical copy and
+            # is not this path (Garage grants are per BUCKET, so per-stack read needs a per-stack
+            # bucket). Two keys, least-privilege per side, in two Secrets:
+            #   writer — WRITE-ONLY, Secret intake-transcripts-<repo> in agent-coordinator, loaded by
+            #            the island-intake sitting leaf by name (agents/coordinator/island-intake-argo.yaml),
+            #            which also checks the `stack` field against the island's stack half;
+            #   reader — READ-ONLY, copied into its OWN Secret intake-transcripts-<repo>.reader, and only
+            #            that one is mirrored into ns {{ $r.name }} — no store a stack can use reads the
+            #            Secret that holds the writer.
+            # Named by the repo: a namespace name, cluster-unique, and the repo half of the island; every
+            # derived name takes a `.` suffix (`.src`, `.reader`), which no repo/namespace name can hold, so
+            # no repo's resources can collide with another repo's. The
+            # namespace must exist (as for every per-repo resource here) — an absent one parks the XR.
+            apiVersion: tf.upbound.io/v1beta1
+            kind: Workspace
+            metadata:
+              # cluster-scoped CRD — the connection secret lands in agent-coordinator
+              name: intake-transcripts-{{ $r.name }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-ws
+            spec:
+              providerConfigRef:
+                name: default
+              forProvider:
+                source: Inline
+                module: |
+                  resource "garage_bucket" "intake" {
+                    global_alias = "intake-transcripts-{{ $r.name }}"
+                    max_size     = 2147483648 # 2Gi — ADR-089 quota-as-contract (~3 MB per sitting)
+                  }
+                  resource "garage_key" "writer" { name = "intake-transcripts-{{ $r.name }}-writer" }
+                  resource "garage_key" "reader" { name = "intake-transcripts-{{ $r.name }}-reader" }
+                  resource "garage_bucket_permission" "writer" {
+                    bucket_id     = garage_bucket.intake.id
+                    access_key_id = garage_key.writer.id
+                    read  = false
+                    write = true
+                    owner = false
+                  }
+                  resource "garage_bucket_permission" "reader" {
+                    bucket_id     = garage_bucket.intake.id
+                    access_key_id = garage_key.reader.id
+                    read  = true
+                    write = false
+                    owner = false
+                  }
+                  output "bucket" { value = garage_bucket.intake.global_alias }
+                  output "stack" { value = "{{ $xr.metadata.name }}" }
+                  output "writer_access_key_id" { value = garage_key.writer.id }
+                  output "writer_secret_access_key" {
+                    value     = garage_key.writer.secret_access_key
+                    sensitive = true
+                  }
+                  output "reader_access_key_id" { value = garage_key.reader.id }
+                  output "reader_secret_access_key" {
+                    value     = garage_key.reader.secret_access_key
+                    sensitive = true
+                  }
+              writeConnectionSecretToRef:
+                namespace: agent-coordinator
+                name: intake-transcripts-{{ $r.name }}
+            ---
+            # hop 1: agent-coordinator copies the reader half out of the Workspace Secret (only agent-coordinator may use this store).
+            # An SA reading EXACTLY one Secret by name (the readOnlyGrants shape above).
+            apiVersion: v1
+            kind: ServiceAccount
+            metadata:
+              name: eso-intake-transcripts-{{ $r.name }}.src
+              namespace: agent-coordinator
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-src-sa
+                gotemplating.fn.crossplane.io/ready: "True"
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: Role
+            metadata:
+              name: eso-intake-transcripts-{{ $r.name }}.src
+              namespace: agent-coordinator
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-src-role
+                gotemplating.fn.crossplane.io/ready: "True"
+            rules:
+              - apiGroups: [""]
+                resources: ["secrets"]
+                resourceNames: ["intake-transcripts-{{ $r.name }}"]
+                verbs: ["get", "list", "watch"]
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: RoleBinding
+            metadata:
+              name: eso-intake-transcripts-{{ $r.name }}.src
+              namespace: agent-coordinator
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-src-rb
+                gotemplating.fn.crossplane.io/ready: "True"
+            roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: eso-intake-transcripts-{{ $r.name }}.src }
+            subjects:
+              - { kind: ServiceAccount, name: eso-intake-transcripts-{{ $r.name }}.src, namespace: agent-coordinator }
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: ClusterRoleBinding
+            metadata:
+              name: eso-intake-transcripts-{{ $r.name }}.src-ssrr
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-src-ssrr
+                gotemplating.fn.crossplane.io/ready: "True"
+            roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: eso-transcripts-reader-ssrr }
+            subjects:
+              - { kind: ServiceAccount, name: eso-intake-transcripts-{{ $r.name }}.src, namespace: agent-coordinator }
+            ---
+            apiVersion: external-secrets.io/v1
+            kind: ClusterSecretStore
+            metadata:
+              name: intake-transcripts-{{ $r.name }}.src
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-src-store
+                gotemplating.fn.crossplane.io/ready: "True"
+            spec:
+              conditions:
+                - namespaces: [agent-coordinator]
+              provider:
+                kubernetes:
+                  remoteNamespace: agent-coordinator
+                  server:
+                    caProvider:
+                      type: ConfigMap
+                      name: kube-root-ca.crt
+                      key: ca.crt
+                      namespace: agent-coordinator
+                  auth:
+                    serviceAccount:
+                      name: eso-intake-transcripts-{{ $r.name }}.src
+                      namespace: agent-coordinator
+            ---
+            # hop 2: the stack namespace mirrors the reader-only Secret (only ns {{ $r.name }} may use this store).
+            # An SA reading EXACTLY one Secret by name (the readOnlyGrants shape above).
+            apiVersion: v1
+            kind: ServiceAccount
+            metadata:
+              name: eso-intake-transcripts-{{ $r.name }}
+              namespace: agent-coordinator
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-sa
+                gotemplating.fn.crossplane.io/ready: "True"
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: Role
+            metadata:
+              name: eso-intake-transcripts-{{ $r.name }}
+              namespace: agent-coordinator
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-role
+                gotemplating.fn.crossplane.io/ready: "True"
+            rules:
+              - apiGroups: [""]
+                resources: ["secrets"]
+                resourceNames: ["intake-transcripts-{{ $r.name }}.reader"]
+                verbs: ["get", "list", "watch"]
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: RoleBinding
+            metadata:
+              name: eso-intake-transcripts-{{ $r.name }}
+              namespace: agent-coordinator
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-rb
+                gotemplating.fn.crossplane.io/ready: "True"
+            roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: eso-intake-transcripts-{{ $r.name }} }
+            subjects:
+              - { kind: ServiceAccount, name: eso-intake-transcripts-{{ $r.name }}, namespace: agent-coordinator }
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: ClusterRoleBinding
+            metadata:
+              name: eso-intake-transcripts-{{ $r.name }}-ssrr
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-ssrr
+                gotemplating.fn.crossplane.io/ready: "True"
+            roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: eso-transcripts-reader-ssrr }
+            subjects:
+              - { kind: ServiceAccount, name: eso-intake-transcripts-{{ $r.name }}, namespace: agent-coordinator }
+            ---
+            apiVersion: external-secrets.io/v1
+            kind: ClusterSecretStore
+            metadata:
+              name: intake-transcripts-{{ $r.name }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-store
+                gotemplating.fn.crossplane.io/ready: "True"
+            spec:
+              conditions:
+                - namespaces: [{{ $r.name }}]
+              provider:
+                kubernetes:
+                  remoteNamespace: agent-coordinator
+                  server:
+                    caProvider:
+                      type: ConfigMap
+                      name: kube-root-ca.crt
+                      key: ca.crt
+                      namespace: agent-coordinator
+                  auth:
+                    serviceAccount:
+                      name: eso-intake-transcripts-{{ $r.name }}
+                      namespace: agent-coordinator
+            ---
+            # Hop 1's copy: the reader-only Secret, in agent-coordinator.
+            apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: intake-transcripts-{{ $r.name }}.reader
+              namespace: agent-coordinator
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-reader-es
+            spec:
+              refreshInterval: 1h
+              secretStoreRef: { name: intake-transcripts-{{ $r.name }}.src, kind: ClusterSecretStore }
+              target:
+                name: intake-transcripts-{{ $r.name }}.reader
+                creationPolicy: Owner
+              data:
+                - secretKey: bucket
+                  remoteRef: { key: intake-transcripts-{{ $r.name }}, property: bucket }
+                - secretKey: reader_access_key_id
+                  remoteRef: { key: intake-transcripts-{{ $r.name }}, property: reader_access_key_id }
+                - secretKey: reader_secret_access_key
+                  remoteRef: { key: intake-transcripts-{{ $r.name }}, property: reader_secret_access_key }
+            ---
+            # Hop 2's copy: the in-namespace READER Secret. Real Ready kept, so AgentStack READY ⇒ the
+            # reader Secret exists in ns {{ $r.name }}.
+            apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: intake-transcripts-s3
+              namespace: {{ $r.name }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-intake-ts-mirror
+            spec:
+              refreshInterval: 1h
+              secretStoreRef: { name: intake-transcripts-{{ $r.name }}, kind: ClusterSecretStore }
+              target:
+                name: intake-transcripts-s3
+                creationPolicy: Owner
+              # Explicit fields, never `dataFrom.extract`: the names below can only ever be reader fields.
+              data:
+                - secretKey: bucket
+                  remoteRef: { key: intake-transcripts-{{ $r.name }}.reader, property: bucket }
+                - secretKey: reader_access_key_id
+                  remoteRef: { key: intake-transcripts-{{ $r.name }}.reader, property: reader_access_key_id }
+                - secretKey: reader_secret_access_key
+                  remoteRef: { key: intake-transcripts-{{ $r.name }}.reader, property: reader_secret_access_key }
+            {{- end }}
+            {{- range $p := default (list) (get $r "provision") }}
+            {{- /* repos[].provision (ADR-169): platform-held Terraform for what stacks used to get by
+                 authoring a Workspace themselves. The stack picks names, sizes and grants; the code
+                 below is fixed. Every bound a stack must not cross is checked HERE against
+                 $provisionTenancy (top of this template) and refused with `fail` — the PublicRoute
+                 zone-map shape. A failed render changes nothing that exists; it parks the XR with
+                 the reason. */}}
+            {{- $who := printf "AgentStack %s repo %s provision %s" $xr.metadata.name $r.name $p.name }}
+            {{- $ten := get $provisionTenancy $xr.metadata.name }}
+            {{- if not $ten }}{{ fail (printf "%s: stack %q has no provision bounds in the AgentStack Composition ($provisionTenancy) — a platform PR adds them (docs/patterns/app-owned-resources.md)" $who $xr.metadata.name) }}{{ end }}
+            {{- if not (has $r.name $ten.namespaces) }}{{ fail (printf "%s: namespace %q is not one of stack %q's namespaces %v" $who $r.name $xr.metadata.name $ten.namespaces) }}{{ end }}
+            {{- $wsName := printf "%s.%s" $r.name $p.name }}
+            {{- if gt (len $wsName) 63 }}{{ fail (printf "%s: Workspace name %q is over 63 characters (the Terraform state label limit)" $who $wsName) }}{{ end }}
+            {{- $adopt := get $p "adopt" }}
+            {{- $observe := false }}
+            {{- if $adopt }}
+              {{- if not (has $adopt.workspace $ten.adopt) }}{{ fail (printf "%s: adopt.workspace %q is not a legacy Workspace of stack %q (adoptable: %v)" $who $adopt.workspace $xr.metadata.name $ten.adopt) }}{{ end }}
+              {{- if hasKey $adoptSeen $adopt.workspace }}{{ fail (printf "%s: legacy Workspace %q is already adopted by %s — two Workspaces on one state fight" $who $adopt.workspace (get $adoptSeen $adopt.workspace)) }}{{ end }}
+              {{- $_ := set $adoptSeen $adopt.workspace $wsName }}
+              {{- $observe = eq $adopt.mode "observe" }}
+            {{- end }}
+            {{- /* the alias space: own prefixes + the stack's named legacy aliases */}}
+            {{- $inSpace := dict }}
+            {{- range $b := concat (default (list) (get $p "buckets")) (default (list) (get $p "readBuckets")) }}
+              {{- $ok := has $b.alias $ten.aliases }}
+              {{- range $pre := $ten.aliasPrefixes }}{{ if hasPrefix $pre $b.alias }}{{ $ok = true }}{{ end }}{{ end }}
+              {{- if not $ok }}{{ fail (printf "%s: bucket alias %q is outside stack %q's alias space (prefixes %v, names %v)" $who $b.alias $xr.metadata.name $ten.aliasPrefixes $ten.aliases) }}{{ end }}
+            {{- end }}
+            {{- $own := dict }}{{- $read := dict }}
+            {{- range $b := default (list) (get $p "buckets") }}{{ $_ := set $own $b.alias (default (replace "-" "_" $b.alias) (get $b "tfName")) }}{{ end }}
+            {{- range $b := default (list) (get $p "readBuckets") }}{{ $_ := set $read $b.alias (default (replace "-" "_" $b.alias) (get $b "tfName")) }}{{ end }}
+            {{- $keyTf := dict }}
+            {{- range $k := default (list) (get $p "keys") }}{{ $_ := set $keyTf $k.name (default $k.name (get $k "tfName")) }}{{ end }}
+            {{- $pwTf := dict }}{{- $pwStable := dict }}
+            {{- range $pw := default (list) (get $p "passwords") }}
+              {{- $_ := set $pwTf $pw.name (default $pw.name (get $pw "tfName")) }}
+              {{- $_ := set $pwStable $pw.name (default false (get $pw "stable")) }}
+            {{- end }}
+            {{- $access := dict "rw" (list "true" "true") "ro" (list "true" "false") "wo" (list "false" "true") }}
+            ---
+            # repos[].provision {{ $p.name }} (ADR-169, docs/patterns/app-owned-resources.md): fixed Terraform rendered
+            # from the stack's fields.{{ if $adopt }} ADOPTS legacy Workspace {{ $adopt.workspace }} (its state,
+            # via external-name) in mode {{ $adopt.mode }}.{{ end }} No Delete policy: removing the entry orphans.
+            apiVersion: tf.upbound.io/v1beta1
+            kind: Workspace
+            metadata:
+              name: {{ $wsName }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-provision-{{ $p.name }}
+                {{- if $adopt }}
+                crossplane.io/external-name: {{ $adopt.workspace }}
+                {{- end }}
+            spec:
+              deletionPolicy: Orphan
+              {{- if $observe }}
+              managementPolicies: ["Observe"]
+              {{- else }}
+              managementPolicies: ["Observe", "Create", "Update", "LateInitialize"]
+              {{- end }}
+              providerConfigRef:
+                name: default
+              forProvider:
+                source: Inline
+                module: |
+                  {{- range $b := default (list) (get $p "buckets") }}
+                  resource "garage_bucket" "{{ get $own $b.alias }}" {
+                    global_alias = "{{ $b.alias }}"
+                    max_size     = {{ mul $b.maxSizeMi 1048576 }}
+                    {{- if default false (get $b "website") }}
+                    website_enabled        = true
+                    website_index_document = "index.html"
+                    {{- end }}
+                  }
+                  {{- end }}
+                  {{- range $b := default (list) (get $p "readBuckets") }}
+                  data "garage_bucket" "{{ get $read $b.alias }}" {
+                    global_alias = "{{ $b.alias }}"
+                  }
+                  {{- end }}
+                  {{- range $k := default (list) (get $p "keys") }}
+                  {{- $first := index $k.grants 0 }}
+                  resource "garage_key" "{{ get $keyTf $k.name }}" { name = "{{ default (printf "%s-%s" $first.bucket $k.name) (get $k "garageName") }}" }
+                  {{- range $g := $k.grants }}
+                  {{- $ref := "" }}
+                  {{- if hasKey $own $g.bucket }}{{ $ref = printf "garage_bucket.%s.id" (get $own $g.bucket) }}
+                  {{- else if hasKey $read $g.bucket }}
+                    {{- if ne $g.access "ro" }}{{ fail (printf "%s: key %s may only READ bucket %q (a readBuckets entry)" $who $k.name $g.bucket) }}{{ end }}
+                    {{- $ref = printf "data.garage_bucket.%s.id" (get $read $g.bucket) }}
+                  {{- else }}{{ fail (printf "%s: key %s grants on bucket %q, which is neither in buckets nor readBuckets" $who $k.name $g.bucket) }}{{ end }}
+                  {{- $rw := get $access $g.access }}
+                  resource "garage_bucket_permission" "{{ default (printf "%s_%s" (get $keyTf $k.name) (default (get $read $g.bucket) (get $own $g.bucket))) (get $g "tfName") }}" {
+                    bucket_id     = {{ $ref }}
+                    access_key_id = garage_key.{{ get $keyTf $k.name }}.id
+                    read          = {{ index $rw 0 }}
+                    write         = {{ index $rw 1 }}
+                    owner         = false
+                  }
+                  {{- end }}
+                  {{- end }}
+                  {{- range $g := default (list) (get $p "externalGrants") }}
+                  {{- if not (hasKey $own $g.bucket) }}{{ fail (printf "%s: externalGrants bucket %q is not one of this entry's buckets" $who $g.bucket) }}{{ end }}
+                  {{- $rw := get $access $g.access }}
+                  resource "garage_bucket_permission" "{{ default (printf "ext_%s_%s" (lower $g.accessKeyId) (get $own $g.bucket)) (get $g "tfName") }}" {
+                    bucket_id     = garage_bucket.{{ get $own $g.bucket }}.id
+                    access_key_id = "{{ $g.accessKeyId }}"
+                    read          = {{ index $rw 0 }}
+                    write         = {{ index $rw 1 }}
+                    owner         = false
+                  }
+                  {{- end }}
+                  {{- range $pw := default (list) (get $p "passwords") }}
+                  resource "random_password" "{{ get $pwTf $pw.name }}" {
+                    length  = {{ $pw.length }}
+                    special = false
+                    {{- if get $pwStable $pw.name }}
+                    lifecycle { prevent_destroy = true }
+                    {{- else }}
+                    keepers = { generation = "{{ default "1" (get $pw "generation") }}" }
+                    {{- end }}
+                  }
+                  {{- end }}
+                  {{- $inf := get $p "infisical" }}
+                  {{- if $inf }}
+                  {{- range $pub := $inf.publish }}
+                  {{- if not (has $pub.name $ten.infisical) }}{{ fail (printf "%s: Infisical key %q is not on stack %q's publish list %v" $who $pub.name $xr.metadata.name $ten.infisical) }}{{ end }}
+                  {{- $val := "" }}{{- $n := 0 }}
+                  {{- if hasKey $pub "password" }}{{ $n = add1 $n }}{{ if not (hasKey $pwTf $pub.password) }}{{ fail (printf "%s: publish %s names unknown password %q" $who $pub.name $pub.password) }}{{ end }}{{ $val = printf "random_password.%s.result" (get $pwTf $pub.password) }}{{ end }}
+                  {{- if hasKey $pub "keyId" }}{{ $n = add1 $n }}{{ if not (hasKey $keyTf $pub.keyId) }}{{ fail (printf "%s: publish %s names unknown key %q" $who $pub.name $pub.keyId) }}{{ end }}{{ $val = printf "garage_key.%s.id" (get $keyTf $pub.keyId) }}{{ end }}
+                  {{- if hasKey $pub "keySecret" }}{{ $n = add1 $n }}{{ if not (hasKey $keyTf $pub.keySecret) }}{{ fail (printf "%s: publish %s names unknown key %q" $who $pub.name $pub.keySecret) }}{{ end }}{{ $val = printf "garage_key.%s.secret_access_key" (get $keyTf $pub.keySecret) }}{{ end }}
+                  {{- if ne $n 1 }}{{ fail (printf "%s: publish %s must name exactly one of password / keyId / keySecret" $who $pub.name) }}{{ end }}
+                  resource "infisical_secret" "{{ default (lower $pub.name) (get $pub "tfName") }}" {
+                    name         = "{{ $pub.name }}"
+                    value        = {{ $val }}
+                    env_slug     = "prod"
+                    workspace_id = "{{ $provisionInfisicalProject }}"
+                    folder_path  = "/"
+                  }
+                  {{- end }}
+                  {{- end }}
+                  {{- /* outputs: each one is a connection-Secret key */}}
+                  {{- range $b := default (list) (get $p "buckets") }}
+                  {{- with get $b "output" }}
+                  output "{{ . }}" { value = garage_bucket.{{ get $own $b.alias }}.global_alias }
+                  {{- end }}
+                  {{- with get $b "idOutput" }}
+                  output "{{ . }}" { value = garage_bucket.{{ get $own $b.alias }}.id }
+                  {{- end }}
+                  {{- end }}
+                  {{- range $b := default (list) (get $p "readBuckets") }}
+                  {{- with get $b "output" }}
+                  output "{{ . }}" { value = data.garage_bucket.{{ get $read $b.alias }}.global_alias }
+                  {{- end }}
+                  {{- end }}
+                  {{- range $k := default (list) (get $p "keys") }}
+                  {{- if or (not (hasKey $k "outputs")) $k.outputs }}
+                  output "{{ default (printf "%s_access_key_id" $k.name) (get $k "idOutput") }}" { value = garage_key.{{ get $keyTf $k.name }}.id }
+                  output "{{ default (printf "%s_secret_access_key" $k.name) (get $k "secretOutput") }}" {
+                    value     = garage_key.{{ get $keyTf $k.name }}.secret_access_key
+                    sensitive = true
+                  }
+                  {{- end }}
+                  {{- end }}
+                  {{- range $pw := default (list) (get $p "passwords") }}
+                  {{- if or (not (hasKey $pw "outputs")) $pw.outputs }}
+                  output "{{ $pw.name }}" {
+                    value     = random_password.{{ get $pwTf $pw.name }}.result
+                    sensitive = true
+                  }
+                  {{- end }}
+                  {{- end }}
+                  {{- if $inf }}
+                  {{- range $pub := $inf.publish }}
+                  {{- with get $pub "output" }}
+                  output "{{ . }}" { value = infisical_secret.{{ default (lower $pub.name) (get $pub "tfName") }}.name }
+                  {{- end }}
+                  {{- end }}
+                  {{- end }}
+              {{- if not $observe }}
+              writeConnectionSecretToRef:
+                namespace: {{ $r.name }}
+                name: {{ default $p.name (get $p "secretName") }}
+              {{- end }}
             {{- end }}
             {{- if and $r.argo (get $r.argo "enabled") }}
             ---

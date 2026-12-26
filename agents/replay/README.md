@@ -24,6 +24,21 @@ Run everything (what CI runs):
 devbox run -- bash agents/replay/run.sh
 ```
 
+A full run uses one worker per cpu, at most 8. Fixtures named as arguments run one at a time.
+`REPLAY_JOBS=<n>` overrides both; `REPLAY_JOBS=1` is the plain serial loop. Output is printed in
+discovery order either way, and a worker that dies turns the run red and names the fixture it lost.
+
+**Fixtures run beside each other, so a clause or bridge must not share a fixed path:**
+
+- `${TMPDIR:-/tmp}/<name>` and `mktemp` are safe: each worker has a private `TMPDIR`, and the runner
+  prints it back as `/tmp`, so expected files keep saying `/tmp/<name>`.
+- A literal `/tmp/<name>` in a composed clause is safe: the runner reads the composed text and runs
+  those clauses one at a time. Nothing to declare.
+- A literal `/tmp/<name>` inside a **suite**, or inside a script that a clause *calls*, is **not**
+  seen by the runner. Use `${TMPDIR:-/tmp}` or `mktemp` there. None writes one today (every fixture
+  traced with `strace`, 2026-12-23).
+- Two runs started by hand on one machine still share the literal `/tmp` paths with each other.
+
 ## The cleanup contract (2026-08-12) — from 74 hand-copied fixtures to tables over named worlds
 
 The harness grew rule-free by design (grow, then refactor); this section is the refactor,
@@ -118,8 +133,8 @@ follows fix-density per ADR-103, never big-bang):
    every `world/` file before and after the run and REDS if any moved — hashing rather than
    `git status` so the gate can tell "the run changed a world" from "the author is editing a
    fixture". `--record`/`--rerecord` return before the check: writing worlds is their job. The #329 set is declared (homelab#329): `scan-wedge-alert` declares `yq`+`promtool`,
-   the `goal-ancestor` family is hermetic via the `$end`→`$stop` jq rename, and `scout-bench-*`
-   pins a jq-version float format awaiting its emitter fix (the versions gap below).
+   and the `goal-ancestor` family is hermetic via the `$end`→`$stop` jq rename. (The third member,
+   `scout-bench/*`, left with `model-scout.sh` when the scout retired 2026-11-01.)
 7. **Suite fold-in** — the standalone `*-replay.sh`/`*-test.sh` harness scripts register as
    `mode: suite` entries (scripts stay put; `entrypoint:` points at them) so "executed replay"
    has one runner and one index. Bulk executed by stint #661 (PR#671, 5 standalone harnesses
@@ -135,7 +150,7 @@ The homelab#377 fix (`:-null` on every `jq -e 'type == …'` guard over a possib
 plus goal-budget.sh's bash-only runtime guard) ships with NO fixture change, deliberately: the
 divergence it fixes exists only under the coordinator IMAGE's jq 1.6 (empty input exits 0,
 inverting the guard), while this harness runs on devbox's pinned jq ≥ 1.7 — where the fixtures
-pinning those guards (`goal-budget-refusal-unreadable`, `c4c5-infeasible-probe-fail`, …) already
+pinning those guards (`goal-budget-refusal/unreadable`, `c4c5-infeasible/probe-fail`, …) already
 executed the fail-closed branch and keep doing so, byte-identically, after the fix. A fixture
 "for" the fix would assert nothing the suite doesn't already assert. The general gap — the
 harness pins version-sensitive contracts on whichever toolchain serves it, so a green fixture
@@ -156,6 +171,7 @@ is stale, so it cannot drift the way the prose register did.
 | `_selftest/unrecorded-read` | actions | - | `-` | - |
 | `_selftest/wrong-expectation` | actions | - | `-` | - |
 | `adopted-not-queued-surfaces/adopted-not-queued-surfaces` | actions | - | `agents/coordinator-scan.sh` | - |
+| `agent-images-not-public` | suite | - | `argocd/components/agent-images/images.env` | - |
 | `agent-session-paginated-reviews` | actions | - | `agents/agent-session.sh` | - |
 | `arbitrate/belt-probe-fail` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
 | `arbitrate/blocked-on-human-bot-comment-after` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -175,6 +191,15 @@ is stale, so it cannot drift the way the prose register did.
 | `arbitrate/fu147-refire-blocked` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
 | `arbitrate/goal-child` | actions | - | `agents/coordinator-scan.sh` | - |
 | `arbitrate/landing-sequence` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
+| `arbitrate/no-op-after-directive-cired-first` | actions | - | `agents/coordinator-scan.sh` | IL-T31 |
+| `arbitrate/no-op-after-directive-cired-second` | actions | - | `agents/coordinator-scan.sh` | IL-T31 |
+| `arbitrate/no-op-after-directive-cired-undirected` | actions | - | `agents/coordinator-scan.sh` | IL-T31 |
+| `arbitrate/no-op-after-directive-cr-first` | actions | - | `agents/coordinator-scan.sh` | IL-T31 |
+| `arbitrate/no-op-after-directive-cr-outsider-late` | actions | - | `agents/coordinator-scan.sh` | IL-T31 |
+| `arbitrate/no-op-after-directive-cr-outsider` | actions | - | `agents/coordinator-scan.sh` | IL-T31 |
+| `arbitrate/no-op-after-directive-cr-rerun-spent` | actions | - | `agents/coordinator-scan.sh` | IL-T31 |
+| `arbitrate/no-op-after-directive-cr-second` | actions | - | `agents/coordinator-scan.sh` | IL-T31 |
+| `arbitrate/no-op-after-directive-cr-stale-directive` | actions | - | `agents/coordinator-scan.sh` | IL-T31 |
 | `arbitrate/no-op-after-directive` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
 | `arbitrate/ordinary-path-removal` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
 | `arbitrate/probe-unreadable` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
@@ -183,12 +208,25 @@ is stale, so it cannot drift the way the prose register did.
 | `argv-payload/over-ceiling` | actions | - | `agents/agent-session.sh` | - |
 | `argv-payload/retro-handoff` | actions | - | `agents/retro-session.sh` | - |
 | `argv-payload/warn-band` | actions | - | `agents/agent-session.sh` | - |
+| `armed-major-report/cr-and-red` | actions | - | `agents/coordinator-scan.sh` | - |
+| `assembly-ci-red/codeowner-path-report-only` | actions | - | `agents/coordinator-scan.sh` | - |
+| `assembly-ci-red/debounced` | actions | - | `agents/coordinator-scan.sh` | - |
+| `assembly-ci-red/dispatch-marker` | actions | - | `agents/coordinator-scan.sh` | - |
+| `assembly-ci-red/emits` | actions | - | `agents/coordinator-scan.sh` | - |
+| `assembly-ci-red/green-nothing` | actions | - | `agents/coordinator-scan.sh` | - |
+| `assembly-ci-red/in-flight-held` | actions | - | `agents/coordinator-scan.sh` | - |
+| `assembly-ci-red/rerun-red-again-rearms` | actions | - | `agents/coordinator-scan.sh` | - |
+| `assembly-ci-red/themed-emits` | actions | - | `agents/coordinator-scan.sh` | - |
 | `assembly-cr-debounced` | actions | - | `agents/coordinator-scan.sh` | - |
 | `assembly-cr-dispatch-marker` | actions | - | `agents/coordinator-scan.sh` | - |
 | `assembly-cr-emit` | actions | - | `agents/coordinator-scan.sh` | - |
+| `assembly-cr-merge-debounced` | actions | - | `agents/coordinator-scan.sh` | - |
 | `assembly-cr-no-trailer` | actions | - | `agents/coordinator-scan.sh` | - |
 | `assembly-cr-themed-emit` | actions | - | `agents/coordinator-scan.sh` | - |
+| `assembly-review-dispatch/child-head` | actions | - | `agents/review-reflex.sh` | - |
+| `assembly-review-dispatch/goal-head` | actions | - | `agents/review-reflex.sh` | - |
 | `asvs` | suite | - | `-` | - |
+| `automerge-stamp` | table | - | `-` | MP-T15 |
 | `base-arm-authoring` | table | - | `agents/agent-session.sh` | - |
 | `base-arm-master` | actions | - | `agents/agent-session.sh` | - |
 | `base-arm-nonprotected` | actions | - | `agents/agent-session.sh` | - |
@@ -213,11 +251,13 @@ is stale, so it cannot drift the way the prose register did.
 | `changes-requested/blocked-held` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
 | `changes-requested/blocked-on-human-still-blocked` | actions | - | `agents/coordinator-scan.sh` | - |
 | `changes-requested/body-edit-held` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
+| `changes-requested/body-edit-specs-reviewer-held` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
 | `changes-requested/dispatched` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
 | `changes-requested/reviewable-again-held` | actions | - | `agents/coordinator-scan.sh` | MP-T11 |
 | `ci-cause-grammar` | table | - | `-` | - |
 | `ci-failure-run-select/ci-failure-run-select` | table | base | `agents/agent-session.sh` | MP-T12 |
 | `ci-red-arbitrate-belt` | table | base | `agents/coordinator-scan.sh` | MP-T13 |
+| `ci-red-fleet-hold` | table | fleet | `agents/coordinator-scan.sh` | MP-T12 |
 | `ci-red-goal-head-excluded` | actions | - | `agents/coordinator-scan.sh` | MP-T12 |
 | `ci-red-human-ruling-hold` | table | - | `agents/coordinator-scan.sh` | MP-T13 |
 | `ci-red-rounds-sibling-mention` | actions | - | `agents/coordinator-scan.sh` | MP-T12 |
@@ -228,32 +268,51 @@ is stale, so it cannot drift the way the prose register did.
 | `ci-red-stale-sha-escalates` | actions | - | `agents/coordinator-scan.sh` | MP-T13 |
 | `ci-red-stale-sha-hold` | actions | - | `agents/coordinator-scan.sh` | MP-T13 |
 | `classify-touches-repo` | table | - | `-` | - |
+| `claude-session-ref/gateway-ride` | actions | - | `agents/agent-session.sh` | - |
+| `claude-session-ref/proxy-ride` | actions | - | `agents/agent-session.sh` | - |
 | `clause-coverage` | actions | - | `agents/coordinator-scan.sh` | IL-T05 IL-T06 IL-T27 |
 | `clause-replay-pairing/clause-replay-pairing` | table | - | `agents/coordinator-scan.sh` | - |
 | `context-prefetch-nolabels` | actions | - | `agents/agent-session.sh` | - |
 | `context-prefetch` | actions | - | `agents/agent-session.sh` | - |
 | `context-prefetch/ci-red-unreadable` | actions | - | `agents/agent-session.sh` | - |
 | `context-prefetch/ci-red` | actions | - | `agents/agent-session.sh` | - |
+| `context-prefetch/fix-round-arbitration-newer-on-issue` | actions | - | `agents/agent-session.sh` | - |
+| `context-prefetch/fix-round-arbitration-newer-on-pr` | actions | - | `agents/agent-session.sh` | - |
+| `context-prefetch/fix-round-cm-forbidden` | actions | - | `agents/agent-session.sh` | - |
+| `context-prefetch/fix-round-cm-live-pod` | actions | - | `agents/agent-session.sh` | - |
+| `context-prefetch/fix-round-cm-orphan-fresh` | actions | - | `agents/agent-session.sh` | - |
+| `context-prefetch/fix-round-cm-orphan-old` | actions | - | `agents/agent-session.sh` | - |
 | `context-prefetch/fix-round-cm-refused` | actions | - | `agents/agent-session.sh` | - |
+| `context-prefetch/fix-round-cm-stale-failed-pod` | actions | - | `agents/agent-session.sh` | - |
+| `context-prefetch/fix-round-cm-stale-no-owner` | actions | - | `agents/agent-session.sh` | - |
+| `context-prefetch/fix-round-cm-stale-no-pod` | actions | - | `agents/agent-session.sh` | - |
 | `context-prefetch/fix-round-unreadable` | actions | - | `agents/agent-session.sh` | - |
 | `context-prefetch/fix-round-with-arbitration` | actions | - | `agents/agent-session.sh` | - |
 | `context-prefetch/fix-round` | actions | - | `agents/agent-session.sh` | - |
+| `context-prefetch/untrusted-comments` | actions | - | `agents/agent-session.sh` | - |
 | `context-repos-prelude` | actions | - | `agents/agent-session.sh` | - |
 | `coordinator-adopt-model` | table | - | `agents/coordinator-session.sh` | - |
+| `coordinator-gateway-session` | table | - | `agents/coordinator-session.sh` | - |
+| `coordinator-launch-mode` | actions | - | `agents/coordinator-session.sh` | IL-T31 |
 | `coordinator-pick-rail/anthropic` | actions | - | `agents/coordinator-scan.sh` | - |
 | `coordinator-pick-rail/both` | actions | - | `agents/coordinator-scan.sh` | - |
+| `coordinator-pick-rail/go-goal-lane-gateway` | actions | - | `agents/coordinator-scan.sh` | - |
 | `coordinator-pick-rail/go-goal-lane` | actions | - | `agents/coordinator-scan.sh` | - |
 | `coordinator-pick-rail/go` | actions | - | `agents/coordinator-scan.sh` | - |
-| `coordinator-pod-manifest` | actions | - | `agents/coordinator-session.sh` | - |
+| `coordinator-pod-manifest` | table | - | `agents/coordinator-session.sh` | - |
+| `coordinator-route-skip` | table | - | `agents/coordinator-session.sh` | - |
 | `corpus-dispatch-allowlist` | table | - | `agents/coordinator/corpus-dispatch-argo.yaml` | - |
+| `cr-merge-conflict-deadlock/changes-requested-side` | actions | - | `agents/coordinator-scan.sh` | - |
+| `cr-merge-conflict-deadlock/merge-conflict-side` | actions | - | `agents/coordinator-scan.sh` | - |
+| `cred-inject-unconditional/broker-503` | actions | - | `agents/agent-session.sh` | - |
+| `cred-inject-unconditional/broker-disabled` | actions | - | `agents/agent-session.sh` | - |
+| `cred-inject-unconditional/broker-down` | actions | - | `agents/agent-session.sh` | - |
+| `cred-inject-unconditional/broker-healthy` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/claude-opt-out-ignored` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/gateway` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/no-proxy-breakglass` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/opt-out-ignored` | actions | - | `agents/agent-session.sh` | - |
-| `decorrelate-resolution/empty-report` | actions | - | `agents/review-reflex.sh` | - |
-| `decorrelate-resolution/malformed-json` | actions | - | `agents/review-reflex.sh` | - |
-| `decorrelate-resolution/no-model` | actions | - | `agents/review-reflex.sh` | - |
-| `decorrelate-resolution/served-model` | actions | - | `agents/review-reflex.sh` | - |
+| `dead-ride-record/dead-ride-record` | table | died | `agents/coordinator-scan.sh` | - |
 | `depends-on-retired-format/depends-on-retired-format` | actions | - | `agents/coordinator-scan.sh` | IL-T04 |
 | `deploy-revert-candidate` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `deploy-revert-judge` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
@@ -264,6 +323,12 @@ is stale, so it cannot drift the way the prose register did.
 | `deploy-revert-token-clone/unset` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `dispatch-phase/scan` | actions | - | `agents/coordinator-scan.sh` | - |
 | `dispatch-phase/session` | actions | - | `agents/coordinator-session.sh` | - |
+| `docker-paths/already-docker` | actions | - | `agents/agent-session.sh` | - |
+| `docker-paths/field-absent` | actions | - | `agents/agent-session.sh` | - |
+| `docker-paths/not-reached` | actions | - | `agents/agent-session.sh` | - |
+| `docker-paths/reached` | actions | - | `agents/agent-session.sh` | - |
+| `docker-paths/undeclared` | actions | - | `agents/agent-session.sh` | - |
+| `done-phantom-belt-beyond-window` | actions | - | `agents/coordinator-scan.sh` | IL-T28 |
 | `done-phantom-belt` | actions | - | `agents/coordinator-scan.sh` | IL-T28 |
 | `doorbell/collapse` | actions | - | `agents/coordinator-scan.sh` | - |
 | `doorbell/fanout-wiring` | table | - | `agents/coordinator-scan.sh` | - |
@@ -283,10 +348,14 @@ is stale, so it cannot drift the way the prose register did.
 | `env-card-mcp-present` | actions | - | `agents/agent-session.sh` | - |
 | `env-card-mcp-present/opencode` | actions | - | `agents/agent-session.sh` | - |
 | `epic-dispositions` | suite | - | `agents/epic_dispositions.py` | IL-T12 |
+| `fix-debounce-setpass-admit` | table | - | `agents/coordinator/fix-debounce-argo.yaml` | - |
 | `fix-debounce` | table | - | `agents/coordinator/fix-debounce-argo.yaml` | IL-T23 IL-T24 |
 | `fleet-fault-unlatch-cause-closed-green` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fleet-fault-unlatch-cause-open` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fleet-fault-unlatch-issue-cause-closed-green` | actions | - | `agents/coordinator-scan.sh` | - |
+| `fleet-fault-unlatch-issue-no-pr-cause-open` | actions | - | `agents/coordinator-scan.sh` | - |
+| `fleet-fault-unlatch-issue-no-pr-list-unreadable` | actions | - | `agents/coordinator-scan.sh` | - |
+| `fleet-fault-unlatch-issue-no-pr` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fleet-fault-unlatch-no-marker` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fleet-fault-unlatch-probe-fail` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fleet-reader-rekey` | table | - | `agents/coordinator-scan.sh` | IL-T30 |
@@ -294,17 +363,22 @@ is stale, so it cannot drift the way the prose register did.
 | `footprint-conflict-predicate/footprint-conflict-predicate` | suite | - | `-` | - |
 | `footprint-entry-split` | table | - | `-` | - |
 | `footprint-hold-goal-exempt` | actions | - | `agents/coordinator-scan.sh` | - |
+| `footprint-hold-writerless` | table | - | `agents/coordinator-scan.sh` | - |
 | `fu042-guard-a/fu042-guard-a` | actions | - | `agents/agent-session.sh` | - |
 | `fu042-wip-cap` | actions | - | `agents/agent-session.sh` | - |
 | `fu088-ladder` | table | - | `agents/agent-session.sh` | - |
-| `fu124-nudge` | table | board | `agents/coordinator-scan.sh` | - |
+| `fu124-nudge` | suite | - | `-` | - |
 | `fu143-fast-path-goal-head` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fu143-goal-child-closeout` | table | base | `agents/coordinator-scan.sh` | - |
 | `fu146-dispatch-loop-exit1` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fu146-dispatch-loop-scan` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fu146-resumable-quoted` | table | - | `agents/coordinator-scan.sh` | - |
+| `gateway-admit-island` | table | - | `agents/gateway-admit.sh` | - |
+| `gateway-admit` | table | - | `agents/gateway-admit.sh` | - |
 | `gateway-env-pull` | table | - | `agents/agent-session.sh` | - |
 | `gateway-outcome` | table | - | `agents/agent-session.sh` | - |
+| `gateway-run-cmd` | table | - | `agents/agent-session.sh` | - |
+| `gateway-sessions-island` | table | - | `agents/agent-session.sh` | - |
 | `gateway-sessions` | table | - | `agents/agent-session.sh` | - |
 | `gh-json-fields/allowlist-current` | suite | - | `agents/replay/gh-json-fields.sh` | - |
 | `gh-json-fields/unknown-field-refused` | actions | - | `-` | - |
@@ -315,6 +389,7 @@ is stale, so it cannot drift the way the prose register did.
 | `goal-checkpoint-b-dispatch-marker` | actions | - | `agents/coordinator-scan.sh` | - |
 | `goal-checkpoint-c-dispatch-marker` | actions | - | `agents/coordinator-scan.sh` | - |
 | `goal` | table | - | `agents/coordinator-scan.sh` | IL-T12 IL-T18 IL-T19 IL-T20 IL-T21 IL-T22 |
+| `guest-kmsg` | actions | - | `agents/agent-session.sh` | - |
 | `harness-enforce-default/explicit-wins` | actions | - | `agents/agent-session.sh` | - |
 | `harness-enforce-default/flip` | actions | - | `agents/agent-session.sh` | - |
 | `harness-enforce-default/gateway` | actions | - | `agents/agent-session.sh` | - |
@@ -337,7 +412,7 @@ is stale, so it cannot drift the way the prose register did.
 | `hermeticity-audit` | table | - | `~` | - |
 | `image-volumes/absent` | actions | - | `agents/agent-session.sh` | - |
 | `image-volumes/resolve` | actions | - | `agents/agent-session.sh` | - |
-| `images-env-concurrent-pins` | suite | - | `agents/images.env` | - |
+| `images-env-concurrent-pins` | suite | - | `argocd/components/agent-images/images.env` | - |
 | `issue-body/issue-body` | suite | - | `-` | - |
 | `issue-derivation` | suite | - | `-` | - |
 | `item-class-batch/item-class-batch` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -347,6 +422,9 @@ is stale, so it cannot drift the way the prose register did.
 | `ledger-emitter-rounds/ledger-emitter-rounds` | suite | - | `-` | - |
 | `lens-posture/lens-posture` | suite | - | `-` | - |
 | `live-worker-pod` | table | - | `agents/kube.sh` | - |
+| `loop-clone` | suite | - | `-` | - |
+| `loop-fetch-guard/broker-fallback` | actions | - | `agents/coordinator-session.sh` | - |
+| `loop-fetch-guard/broker-first-sites` | suite | - | `agents/coordinator-session.sh` | - |
 | `loop-fetch-guard/loop-fetch-guard` | actions | - | `agents/coordinator-session.sh` | - |
 | `loop-fetch-guard/reviewer-fetch-retry` | actions | - | `agents/reviewer-session.sh` | - |
 | `major-arm-guard-armed-major` | actions | - | `agents/agent-session.sh` | - |
@@ -354,12 +432,15 @@ is stale, so it cannot drift the way the prose register did.
 | `major-arm-guard-unarmed-major` | actions | - | `agents/agent-session.sh` | - |
 | `major-arm-guard-unreadable` | actions | - | `agents/agent-session.sh` | - |
 | `major-handoff` | table | - | `agents/major-handoff.sh` | - |
+| `merge-conflict-worker-riding` | actions | - | `agents/coordinator-scan.sh` | - |
 | `merge-conflict/clause` | actions | - | `agents/coordinator-scan.sh` | MP-T06 |
 | `merge-conflict/debounced` | actions | - | `agents/coordinator-scan.sh` | MP-T06 |
 | `merge-conflict/null-author` | actions | - | `agents/coordinator-scan.sh` | MP-T06 |
 | `merge-conflict/source-issue-blocked` | actions | - | `agents/coordinator-scan.sh` | - |
 | `merged-closeout-default-branch` | actions | - | `agents/coordinator-scan.sh` | IL-T09 |
+| `merged-closeout-ilg06-detect-beyond-window` | actions | - | `agents/coordinator-scan.sh` | IL-T09 |
 | `merged-closeout-ilg06-detect` | actions | - | `agents/coordinator-scan.sh` | IL-T09 |
+| `merged-closeout-label-free` | actions | - | `agents/coordinator-scan.sh` | IL-T09 |
 | `model-id-carrier` | table | - | `agents/agent-session.sh` | - |
 | `model-id-parse-drift/model-id-parse-drift` | suite | - | `-` | - |
 | `nix-registry-env` | actions | - | `agents/agent-session.sh` | - |
@@ -375,9 +456,7 @@ is stale, so it cannot drift the way the prose register did.
 | `parity-assertion-sigpipe` | actions | - | `agents/coordinator-scan.sh` | - |
 | `pf-cm-init/interactive` | actions | - | `agents/agent-session.sh` | - |
 | `pf-cm-init/preflight-off` | actions | - | `agents/agent-session.sh` | - |
-| `pick-rail/both` | actions | - | `agents/subscription-latch.sh` | - |
 | `pick-rail/clear` | actions | - | `agents/subscription-latch.sh` | - |
-| `pick-rail/go` | actions | - | `agents/subscription-latch.sh` | - |
 | `post-merge-push/detected` | actions | - | `agents/agent-session.sh` | - |
 | `post-merge-push/silent` | actions | - | `agents/agent-session.sh` | - |
 | `pr-cap-per-base` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -385,6 +464,7 @@ is stale, so it cannot drift the way the prose register did.
 | `pr-cap-per-base/counts` | actions | - | `agents/coordinator-scan.sh` | - |
 | `pr-cap-per-base/jq-extraction` | actions | - | `agents/coordinator-scan.sh` | - |
 | `preflight-malformed-block` | actions | - | `agents/agent-session.sh` | - |
+| `probe-parent-admit` | table | - | `argocd/resources/agentstack/composition.yaml` | - |
 | `python-profile-env/other` | actions | - | `agents/agent-session.sh` | - |
 | `python-profile-env/python` | actions | - | `agents/agent-session.sh` | - |
 | `queued-body-tsv` | table | - | `agents/coordinator-scan.sh` | - |
@@ -399,8 +479,7 @@ is stale, so it cannot drift the way the prose register did.
 | `renovate-rebase-tick-already-ticked` | actions | - | `agents/coordinator-scan.sh` | - |
 | `renovate-rebase-tick-no-checkbox` | actions | - | `agents/coordinator-scan.sh` | - |
 | `renovate-rebase-tick-unticked` | actions | - | `agents/coordinator-scan.sh` | - |
-| `research-draw-roster/research-draw-roster` | actions | - | `agents/research-fanout.sh` | - |
-| `resolve-model` | table | - | `agents/resolve-model.sh` | - |
+| `research-gateway-arms` | table | - | `agents/research-fanout.sh` | - |
 | `responder-behaviour/responder-behaviour` | suite | - | `agents/coordinator/responder-argo.yaml` | - |
 | `responder-capture/no-key` | actions | - | `agents/coordinator/responder-argo.yaml` | IL-T03 |
 | `responder-capture/remediation-would` | actions | - | `agents/coordinator/responder-argo.yaml` | - |
@@ -455,33 +534,48 @@ is stale, so it cannot drift the way the prose register did.
 | `retro-cell-report/multi-block` | actions | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-cell-report/present` | actions | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-cell-report/skeleton` | actions | - | `agents/coordinator/retro-argo.yaml` | - |
+| `retro-gateway-cell` | table | - | `agents/retro-session.sh` | - |
 | `retro-gh-token-env/mount-set` | actions | - | `agents/agent-session.sh` | - |
 | `retro-gh-token-env/mount-unset` | actions | - | `agents/agent-session.sh` | - |
 | `retro-gh-token-env/set` | actions | - | `agents/agent-session.sh` | - |
 | `retro-gh-token-env/unset` | actions | - | `agents/agent-session.sh` | - |
+| `retro-harvest-publish` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-harvest-push` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-harvest` | table | - | `agents/coordinator/retro-argo.yaml` | - |
-| `retro-key/minted-block-style` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/minted-labels-first` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/minted` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/pinned` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/subscription` | actions | - | `agents/retro-session.sh` | - |
+| `retro-pg-env` | table | - | `agents/agent-session.sh` | - |
 | `retro-push-belt` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-quiet-guard` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-rank-snapshot-exclusion/retro-rank-snapshot-exclusion` | suite | - | `-` | - |
+| `retro-series-identity/loop` | actions | - | `agents/retro-session.sh` | - |
+| `retro-series-identity/series` | actions | - | `agents/retro-session.sh` | - |
 | `review-flip-belt/probe-fail` | actions | - | `agents/coordinator-scan.sh` | MP-T14 |
 | `review-flip-belt/review-flip-belt` | actions | - | `agents/coordinator-scan.sh` | MP-T14 |
 | `review-only-label-combinations` | table | - | `agents/coordinator-scan.sh` | IL-T27 |
+| `review-phantom-belt-beyond-window` | actions | - | `agents/coordinator-scan.sh` | IL-T27 |
+| `review-phantom-belt-goal-child` | actions | - | `agents/coordinator-scan.sh` | - |
 | `review-phantom-belt` | actions | - | `agents/coordinator-scan.sh` | IL-T27 |
 | `review-pick/behind-cr-no-content-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/behind-cr-remote-merge-held` | actions | - | `agents/review-reflex.sh` | - |
 | `review-pick/behind-first-review-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `review-pick/blocked-cr-rebased-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `review-pick/moved-cr-body-edited-picked` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `review-pick/moved-cr-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/only-cancelled-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `review-pick/rebased-changed-patch-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `review-pick/rebased-same-patch-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/required-context-absent-held` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/required-contexts-present-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/same-lane-oldest` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/superseded-cancel-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/two-lanes-two-picks` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `reviewer-codex-invoke/codex-missing` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-codex-invoke/flags-mcp-rubric` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-codex-invoke/no-mcp-warn` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-codex-result/log-missing` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-codex-result/turn-completed` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-codex-result/turn-failed` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-create-refusal/already-exists` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-create-refusal/forbidden` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-currency/behind-proceeds` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
 | `reviewer-currency/current-proceeds` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-currency/dirty-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
@@ -489,19 +583,37 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-depth-lane-split` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-epic-container` | actions | - | `agents/reviewer-session.sh` | IL-T15 |
 | `reviewer-exit-contract` | table | - | `agents/reviewer-session.sh` | MP-T03 |
-| `reviewer-go-failover/available` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-go-failover/explicit-model` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-go-failover/limited` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-go-failover/shadow-both-limited` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-go-failover/shadow-go-available` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-gateway-admit` | table | - | `agents/reviewer-session.sh` | - |
+| `reviewer-gateway-outcome` | table | - | `agents/reviewer-session.sh` | - |
 | `reviewer-mcp-prep/absent` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-mcp-prep/present` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-optout/reviewer-optout` | suite | - | `-` | - |
-| `reviewer-rail-label/go` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-own-verdict/approved-then-cr-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/cr-cr-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/cr-edit-approved-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/cr-edit-cr-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/dismissed-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/last-edited-unread-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/merge-after-verdict-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/moved-approval-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/moved-cr-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/moved-cr-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/moved-two-live-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/other-identity-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/own-cr-at-head-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/own-cr-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/own-cr-edited-before-verdict-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/probe-unreadable-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/read-error-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/rebased-changed-patch-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/rebased-same-patch-body-edited-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/rebased-same-patch-skips` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/two-live-own-verdicts-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/verdict-before-new-commit-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-own-verdict/verdict-on-older-commit-changed-patch-dispatches` | actions | - | `agents/reviewer-session.sh` | MP-T03 |
+| `reviewer-rail-label/gateway-codex` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-rail-label/gateway-go` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/subscription` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-route-carrier/rail-not-go` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-route-carrier/resolved-absent` | actions | - | `agents/reviewer-session.sh` | - |
-| `reviewer-route-carrier/resolved-adopted` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-sprout-depth` | actions | - | `agents/reviewer-session.sh` | IL-T15 |
 | `reviewer-touches/block-authored` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-touches/block-malformed` | actions | - | `agents/reviewer-session.sh` | - |
@@ -511,51 +623,70 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-touches/sentinel-exempt` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-touches/unavailable` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-touches/undeclared` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-verdict-pin` | table | - | `agents/reviewer-session.sh` | MP-T03 |
 | `ride-size` | actions | - | `agents/agent-session.sh` | - |
+| `ring-stack/coordinator` | table | stacks | `agents/coordinator-session.sh` | - |
+| `ring-stack/debouncer` | table | claims | `agents/coordinator/fix-debounce-argo.yaml` | - |
+| `ring-stack/reviewer` | table | stacks | `agents/reviewer-session.sh` | - |
 | `route-request/labels` | actions | - | `agents/agent-session.sh` | - |
 | `route-request/workbranch-tight` | actions | - | `agents/agent-session.sh` | - |
 | `router-report-adhoc` | actions | - | `agents/agent-session.sh` | - |
+| `router-report-gateway-served` | table | - | `agents/agent-session.sh` | - |
 | `router-report-no-ref` | actions | - | `agents/agent-session.sh` | - |
 | `router-report-session-ref` | actions | - | `agents/agent-session.sh` | - |
 | `router-report-strike-by-pod` | actions | - | `agents/agent-session.sh` | - |
 | `run-phase-metric/run-phase-metric` | actions | - | `agents/agent-session.sh` | - |
+| `scan-caller` | suite | - | `-` | - |
 | `scan-governance/non-dot-meta` | actions | - | `agents/coordinator-scan.sh` | - |
 | `scan-governance/pre-dispatch` | actions | - | `agents/coordinator-scan.sh` | - |
 | `scan-governance/set-unreadable` | actions | - | `agents/coordinator-scan.sh` | - |
 | `scan-guarded` | table | - | `agents/coordinator-scan.sh` | - |
 | `scan-lane-walk` | table | - | `agents/coordinator-scan.sh` | IL-T05 |
 | `scan-phase-marker/scan-phase-marker` | actions | - | `agents/coordinator-scan.sh` | - |
+| `scan-reads-ok/fallback-board` | actions | - | `agents/coordinator-scan.sh` | - |
+| `scan-reads-ok/new-member` | actions | - | `agents/coordinator-scan.sh` | - |
+| `scan-reads-ok/read-sites` | actions | - | `agents/coordinator-scan.sh` | - |
 | `scan-touches-footprint-hold/scan-touches-footprint-hold` | actions | - | `agents/touches-check.sh` | - |
 | `scan-wedge-alert/scan-wedge-alert` | suite | - | `-` | - |
-| `scout-bench/mcp-error` | actions | - | `agents/model-scout.sh` | - |
-| `scout-bench/ranked-columns` | actions | - | `agents/model-scout.sh` | - |
-| `scout-bench/unkeyed-unbenched` | actions | - | `agents/model-scout.sh` | - |
-| `scout-canary-filing-gate` | table | - | `agents/model-scout.sh` | - |
-| `scout-canary-mint-unbound` | actions | - | `agents/model-scout.sh` | - |
-| `scout-canary-ride-model-prefix` | actions | - | `agents/model-scout.sh` | - |
-| `scout-intake-stateless` | actions | - | `agents/model-scout.sh` | - |
-| `scout-state-unkeyed` | actions | - | `agents/model-scout.sh` | - |
-| `scout-variant/batch-rollout` | actions | - | `agents/model-scout.sh` | - |
-| `scout-variant/known-base` | actions | - | `agents/model-scout.sh` | - |
 | `session-atomic-gate/session-atomic-gate` | actions | - | `agents/coordinator-session.sh` | - |
 | `session-belt/c4c5` | actions | - | `agents/coordinator-scan.sh` | - |
 | `session-belt/fast-path-probe-fail` | actions | - | `agents/coordinator-scan.sh` | - |
 | `session-belt/fast-path` | actions | - | `agents/coordinator-scan.sh` | - |
 | `session-belt/queued` | actions | - | `agents/coordinator-scan.sh` | - |
+| `signals-switch/board` | actions | - | `agents/coordinator-scan.sh` | - |
+| `signals-switch/dispatch` | actions | - | `agents/coordinator-scan.sh` | - |
+| `signals-switch/phase` | actions | - | `agents/coordinator-scan.sh` | - |
 | `sigpipe-lint` | suite | - | `-` | - |
 | `slo-teeth/slo-teeth` | suite | - | `-` | - |
+| `specs-process/extra-and-primary` | actions | - | `agents/agent-session.sh` | - |
+| `specs-process/extra-not-reached` | actions | - | `agents/agent-session.sh` | - |
+| `specs-process/extra-reached` | actions | - | `agents/agent-session.sh` | - |
+| `specs-process/extra-readme-unpinned` | actions | - | `agents/agent-session.sh` | - |
 | `specs-process/field-absent` | actions | - | `agents/agent-session.sh` | - |
 | `specs-process/not-reached` | actions | - | `agents/agent-session.sh` | - |
+| `specs-process/pair-only` | actions | - | `agents/agent-session.sh` | - |
 | `specs-process/pin-missing` | actions | - | `agents/agent-session.sh` | - |
 | `specs-process/pin-unpublished` | actions | - | `agents/agent-session.sh` | - |
 | `specs-process/reached` | actions | - | `agents/agent-session.sh` | - |
+| `specs-review-body-edit` | table | - | `agents/specs-reviewer-session.sh` | - |
 | `sprout-report-skips-buckets/sprout-report-skips-buckets` | actions | - | `agents/coordinator-scan.sh` | IL-T17 |
 | `sprout-report-unbound` | table | normal | `agents/coordinator-scan.sh` | - |
+| `stale-armed-retry/failed-step-left` | actions | homelab-dead-runs-3233-3237 | `agents/coordinator-scan.sh` | - |
+| `stale-armed-retry/fresh-death-held` | actions | homelab-dead-runs-3233-3237 | `agents/coordinator-scan.sh` | - |
+| `stale-armed-retry/live-board` | actions | homelab-dead-runs-3233-3237 | `agents/coordinator-scan.sh` | - |
+| `stale-armed-retry/parked-skipped` | actions | homelab-dead-runs-3233-3237 | `agents/coordinator-scan.sh` | - |
+| `stale-armed-retry/rerun-refused` | actions | homelab-dead-runs-3233-3237 | `agents/coordinator-scan.sh` | - |
+| `stale-armed-retry/retries-exhausted` | actions | homelab-dead-runs-3233-3237 | `agents/coordinator-scan.sh` | - |
+| `stale-armed-retry/runs-unreadable` | actions | homelab-dead-runs-3233-3237 | `agents/coordinator-scan.sh` | - |
+| `stale-stamp-repair-incluster-stamp` | actions | - | `agents/coordinator-scan.sh` | - |
 | `stale-stamp-repair-lens-verdict-untouched` | actions | - | `agents/coordinator-scan.sh` | - |
+| `stale-stamp-repair-prefix-only-untouched` | actions | - | `agents/coordinator-scan.sh` | - |
 | `stale-stamp-repair-stamp-and-label` | actions | - | `agents/coordinator-scan.sh` | - |
 | `state-fp/state-fp` | suite | - | `-` | MP-T11 |
+| `strike-comment-post/strike-comment-post` | table | base | `agents/agent-session.sh` | - |
 | `strike-quota-classifier/strike-quota-classifier` | table | - | `agents/agent-session.sh` | - |
 | `strike-retry` | table | - | `agents/agent-session.sh` | - |
+| `subscription-capacity` | actions | - | `agents/coordinator/reflexes-argo.yaml` | - |
 | `summary-comment` | table | - | `-` | - |
 | `tofu-image-revert-candidate-other-deployment` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tofu-image-revert-candidate` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
@@ -563,20 +694,26 @@ is stale, so it cannot drift the way the prose register did.
 | `tofu-image-revert-coupling-match` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tofu-image-revert-coupling-mismatch` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tofu-image-revert-coupling-second-resource` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
+| `tofu-image-revert-fanout` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tofu-image-revert-merge-lane` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tofu-provider-revert-alert-foreign-root` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tofu-provider-revert-alert` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
+| `tofu-provider-revert-fanout` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tofu-provider-revert-merge-lane` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tofu-provider-revert-ref-pr` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tofu-provider-revert-ref-sha` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `tool-gap-surfaces` | table | - | `agents/reviewer-session.sh` | - |
+| `tool-phonehome-killswitch/allure-deno` | suite | - | `-` | - |
+| `tool-phonehome-killswitch/claude-plugins` | suite | - | `-` | - |
 | `touches-check-predicate/touches-check-predicate` | suite | - | `-` | - |
 | `touches-malformed/touches-malformed` | actions | - | `agents/coordinator-scan.sh` | - |
 | `transcript-mirror-probe` | table | - | `agents/agent-session.sh` | - |
+| `unarmed-major/automerge-active-skips` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/automerge-green-skips` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/automerge-pending-skips` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/automerge-red-emits` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/automerge-red-settling-held` | actions | - | `agents/coordinator-scan.sh` | - |
+| `unarmed-major/automerge-stale-emits` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/blocked-on-human` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/content-push-rearms` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/cr-emits` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -588,6 +725,8 @@ is stale, so it cannot drift the way the prose register did.
 | `unarmed-major/deps-review-rides-reset-after-arbitrate` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/files-unreadable` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/heartbeat-debounced` | actions | - | `agents/coordinator-scan.sh` | - |
+| `unarmed-major/lane-item` | actions | - | `agents/coordinator-scan.sh` | - |
+| `unarmed-major/noop-ride-arbitrates` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/rebase-debounced` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/rejudge-rearms` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unarmed-major/settling-held` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -600,12 +739,17 @@ is stale, so it cannot drift the way the prose register did.
 | `unowned-pr-backstop/deps-review-unarmed-fresh` | actions | - | `agents/coordinator-scan.sh` | - |
 | `unowned-pr-backstop/deps-review-unarmed-old` | actions | - | `agents/coordinator-scan.sh` | - |
 | `updater` | table | - | `-` | MP-T02 |
+| `var-run-argo` | suite | - | `-` | - |
+| `wip-ceiling-default` | actions | - | `agents/coordinator-scan.sh` | - |
+| `worker-bash-timeout/worker-bash-timeout` | suite | - | `-` | - |
 | `workflow-pin-revert-candidate` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `workflow-pin-revert-coupling` | table | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `workflow-pin-revert-exonerate` | table | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
+| `workflow-pin-revert-fanout` | table | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `workflow-pin-revert-lock-candidate` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `workflow-pin-revert-lock-flake-candidate` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `workflow-pin-revert-merge-lane` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
+| `workflow-pin-revert-restore-lane-lock` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `workflow-pin-revert-restore-lane` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 <!-- replay-index:end -->
 
@@ -618,10 +762,10 @@ Nothing is lost: the index above names every family and the FSM transitions it p
 fixture directory carries its own contract prose, and the essays are in git. What the README
 keeps is DOCTRINE — the reusable seam shapes and the rule each one encodes.
 
-- **S1 — Source the helper; redefine only its I/O seams.** `harvest-*` (ADR-102, homelab#207)
-  sources `agents/goal-budget.sh` and shadows `gb_ledger` + `gb_cap`; `summary-comment-*`
+- **S1 — Source the helper; redefine only its I/O seams.** `harvest` (ADR-102, homelab#207)
+  sources `agents/goal-budget.sh` and shadows `gb_ledger` + `gb_cap`; `summary-comment`
   (ADR-103, homelab#210) sources `agents/machine-comment.sh` and shadows only `mc_now`;
-  `goal-budget-refusal-*` (homelab#361) and `goal-ancestor-*` (homelab#367) source and redefine
+  `goal-budget-refusal` (homelab#361) and `goal-ancestor` (homelab#367) source and redefine
   **nothing**, because the helper's own seams already reach the PATH-shim. Everything between the
   seams stays real arithmetic over the recorded world. Do it this way round: stubbing the whole
   helper pins the clause's *branching* and nothing else — and the reason the sum lives in a shared
@@ -631,7 +775,7 @@ keeps is DOCTRINE — the reusable seam shapes and the rule each one encodes.
   that reaches for I/O with no seam gets one added THERE, never a `REPLAY_*` branch in production
   code — a test-only backdoor in a clause is a clause with an untested path.
 
-- **S2 — Bound the MAGNITUDE through a seam, never the branching.** `argv-payload-*`
+- **S2 — Bound the MAGNITUDE through a seam, never the branching.** `argv-payload/*`
   (homelab#242) shrinks `ag_limit` (the kernel's 128KiB `MAX_ARG_STRLEN`) to 512 bytes rather
   than committing a 128KiB payload to assert arithmetic that does not change with scale. The real
   boundary is verified once against `execve()` (`env true` at 131071 OK / 131072 E2BIG, on the PR
@@ -640,7 +784,7 @@ keeps is DOCTRINE — the reusable seam shapes and the rule each one encodes.
   a size check, so "89 % still dispatches" is pinned as behaviour, not trusted to prose.
 
 - **S3 — Record the seam's read as a `CALL` line, and pin the clock loudly.**
-  `fix-debounce-currency-*` (homelab#253) shadows `fc_am_alerts` (the Alertmanager GET, recorded
+  `fix-debounce/currency-*` (homelab#253) shadows `fc_am_alerts` (the Alertmanager GET, recorded
   into `world/alertmanager/alerts.json`) and `fc_now` (the clock the `endsAt > now` split turns
   on). A probe that silently stopped happening is a gate that silently stopped gating, and an
   unrecorded read leaves the stream identical either way — the responder's bridge writes
@@ -650,12 +794,17 @@ keeps is DOCTRINE — the reusable seam shapes and the rule each one encodes.
   looking green. (`fixture.yaml`'s subset takes no inline comments — a trailing `# …` rides into
   the value and reaches `jq --argjson` as garbage.)
 
-- **S4 — Shadow the TRANSPORT under the seam you are asserting.** `retro-key-*` (homelab#270)
+> The `scout-*` fixtures cited in S4–S6 below left with `agents/model-scout.sh` when the model
+> scout retired (2026-11-01, superseded by the agent-gateway's entry canary — `GW-CATALOG-OR`);
+> the patterns stand, and the fixtures are in git history. So is `retro-key/*` (S4), which left with
+> the retro's own key mint (homelab#5386).
+
+- **S4 — Shadow the TRANSPORT under the seam you are asserting.** `retro-key/*` (homelab#270)
   shadows `python3` itself so `estimate_budget.py`'s real pricing, tier choice and `emit_cr`
   rendering all stay under assertion and only the network leaves — prefer this to stubbing the
   mint, since the CR travels `kubectl apply -f -` and the thing worth pinning is the number in it.
   Fields with no fixed value (`expiresAt`) are `scrub:`bed to a shape rather than asserted, the
-  treatment `summary-comment-*` gives its clock. `scout-bench-unkeyed-unbenched` shadows `curl` as
+  treatment `summary-comment` gives its clock. `scout-bench/unkeyed-unbenched` shadows `curl` as
   a **tripwire** — record, then `exit 9` — so a gate that leaked reds instead of reaching the
   network from a cron pod.
 
@@ -666,12 +815,12 @@ keeps is DOCTRINE — the reusable seam shapes and the rule each one encodes.
   mechanism, and it is the reverse of the sourced-helper families: seams, bridge, clause.
 
 - **S6 — Split a world's provenance and say which half is which; add a synthetic sibling when the
-  real world conflates two rules.** `scout-variant-batch-rollout` carries digest #234's real ids
-  with reconstructed price/`supported_parameters` rows around them; `scout-bench-mcp-error` pins a
+  real world conflates two rules.** `scout-variant/batch-rollout` carries digest #234's real ids
+  with reconstructed price/`supported_parameters` rows around them; `scout-bench/mcp-error` pins a
   degrade for an upstream envelope this platform has never probed. A fabricated world is
   legitimate for pinning OUR side of a contract; it must not be presented as a recording of
   THEIRS. And because every suppressed id in #234's world was `:batch` AND had a known base, one
-  rule could have been doing all the work — `scout-variant-known-base` separates them on a six-id
+  rule could have been doing all the work — `scout-variant/known-base` separates them on a six-id
   catalog. (The scout family is also the first where the file changed AFTER the family existed:
   legs 3–4 edited the fixtures in the SAME commit as the digest, the ADR-103 move.)
 
@@ -700,8 +849,8 @@ keeps is DOCTRINE — the reusable seam shapes and the rule each one encodes.
   streams match byte for byte. When a contract is "X must not be observable", the shape that pins
   it is a pair of runs that differ in X, not a comment saying so.
 
-- **S9 — Don't shadow a seam the harness already stubs.** `dispatch-phase-scan` +
-  `dispatch-phase-session` (FU-160, homelab#319) are a pair split across two files because
+- **S9 — Don't shadow a seam the harness already stubs.** `dispatch-phase/scan` +
+  `dispatch-phase/session` (FU-160, homelab#319) are a pair split across two files because
   `agent_dispatch_phase_seconds` is emitted by two processes and a fixture takes one `source:`.
   The bridge leaves `dp_ring` ALONE so the Workflow read goes through the PATH-shim `kubectl` and
   the `creationTimestamp` → epoch conversion stays real arithmetic over a recorded payload;
@@ -715,25 +864,25 @@ keeps is DOCTRINE — the reusable seam shapes and the rule each one encodes.
   that was not newline-TERMINATED and would have 400'd on every real dispatch).
 
 - **S10 — Hold the invocation constant and vary the WORLD; pin the SILENT arms.**
-  `goal-budget-refusal-*` (homelab#361): all five bridges set the same six launcher variables and
+  `goal-budget-refusal` (homelab#361): all five rows set the same six launcher variables and
   differ only in what the goal's timeline already carries — which is where the bug was (the dedup
   read only the LAST comment, so one interleaved `goal-review` re-admitted the refusal). A
   family that varied the CALL would have pinned five call sites and no world. The interesting
   streams are the four that add NO comment (edit-on-move, adoption of a pre-marker refusal, the
   no-op, and the fail-closed on an unreadable timeline via `STUB_GH=fail`) — pin only the
-  first-touch create and every re-spam regression is free to come back. `goal-ancestor-*`
+  first-touch create and every re-spam regression is free to come back. `goal-ancestor`
   (homelab#367) is the same shape pointed at a LOOKUP: the walk is pure shell over `gh`, so the
   hop SEQUENCE is the assertion — the shipped bug computed everything correctly about the WRONG
   issue, no output changed, only the reads moved. Its `post.sh` prints `GATE SUBJECT: #<n>`, the
   value the next clause consumes, which is how a resolution fixture asserts on enforcement it does
-  not run; and `goal-ancestor-unlabelled-budget` exists purely to keep the walk's stop condition
+  not run; and `goal-ancestor/unlabelled-budget` exists purely to keep the walk's stop condition
   (a `task/goal` label, OR a `Budget:` line on a PARENTLESS issue — PR#1398 narrowed the line half) from decaying into an AND — a CONSTRUCTED world, and
   it says so, because a mis-authored goal is exactly what you cannot count on finding live.
 
 ## When the clause lives inside a manifest
 
 - **S11 — A `# >>>REPLAY:<name>>>>` sentinel works inside a YAML block scalar.**
-  `responder-reopen-*` (homelab#228) take their `source:` from
+  `responder-reopen/*` (homelab#228) take their `source:` from
   `agents/coordinator/responder-argo.yaml`, whose `container.args[0]` carries ~300 lines of shell:
   `extract` trims leading whitespace before matching, so the sentinel sits at whatever column the
   manifest indents to and the block composes as ordinary shell. Two supporting rules live in the
@@ -745,7 +894,7 @@ keeps is DOCTRINE — the reusable seam shapes and the rule each one encodes.
   as every label write — a third PATH-shim would work and buy nothing.
 
 - **S12 — Read a DECLARATION out of the file; never transcribe it.**
-  `retro-harvest-cell-errored` (homelab#268) is partly about a manifest FIELD: Argo, not any
+  `retro-harvest/cell-errored` (homelab#268) is partly about a manifest FIELD: Argo, not any
   shell, decides that an OOMKilled cell is `Error` rather than `Failed`, and `continueOn` says
   whether the sibling and the harvest survive it — no clause reads that field and kubeconform
   SKIPs the CronWorkflow kind, so nothing was checking it. The bridge `awk`s the two cells'
@@ -772,7 +921,7 @@ returns 1 instead of dying, and the write path passes it.
 Record a write anyway when the clause CONSUMES its output — `gh issue create` prints the new
 issue's URL and `harvest-disposition` parses the number out of it.
 
-`fixtures/_selftest-*` are PROBE-FAIL fixtures — deliberately broken, `expect: fail`, one per
+`fixtures/_selftest/*` are PROBE-FAIL fixtures — deliberately broken, `expect: fail`, one per
 detector the runner owns. They run first (the glob sorts them there) so the harness proves itself
 before it judges anything else. If one of them ever goes green, the run fails loudly: a check
 nobody has watched fail is not a check.
@@ -790,6 +939,8 @@ Log each instance here, so the next author sees a register rather than a precede
 **by CLASS** — the precedent is the class, the ids are the provenance (collapsed 2026-09-05, the
 S5 heat pass; the per-instance prose is in git and in the cited PRs):
 
+- **Comment-only** — the diff emits no action stream because no executed line changes. **homelab#5492 /
+  PR#5500** (the two `retroKeySecret` comments in `retro-argo.yaml`).
 - **Class A — a DECLARATION to the scheduler/kubelet/controller.** No clause reads the field, no
   branch turns on it, and the diff emits no action stream. Evidence rather than assertion: the
   full suite stays green with every `expected/actions.txt` untouched. Instances: **homelab#103**
@@ -812,7 +963,11 @@ S5 heat pass; the per-instance prose is in git and in the cited PRs):
   endpoints entered the same class earlier, for the same reason. The SAME PR's
   `corpus-dispatch-argo.yaml` is NOT this class: its allowlist gate branches on the ring body and
   emits an action stream, so it ships with the `corpus-dispatch-allowlist` family — see the
-  fixture index above).
+  fixture index above), **FU-328** (the `work` volume as `emptyDir: { medium: Memory,
+  sizeLimit: 256Mi }` on the `switchboard` (`coordinate-argo.yaml`) and `review`
+  (`review-argo.yaml`) WorkflowTemplates, and in the Sensor leg inside the `coordinator` and
+  `review` Sensors' inline per-stack Workflow specs — a volume declaration to the kubelet; the
+  clone and the script it runs are unchanged).
 - **Class B — text OUTSIDE every `>>>REPLAY:` sentinel.** LLM-prompt prose, comments and
   redirections inside the `claude -p` invocations: the extracted clauses are byte-identical
   before and after, and prompt text emits no `gh`/`kubectl` calls. Instances: **homelab#536**
@@ -825,7 +980,7 @@ S5 heat pass; the per-instance prose is in git and in the cited PRs):
   command substitutions — `$(…)` captures stdout alone, so every stream is byte-identical and
   the change only lets the latch's diagnostic stderr reach pod logs), **homelab#1035 / PR#1078**
   (two rationale comments restored inside `>>>REPLAY:config-defaults>>>` in
-  `agents/coordinator-scan.sh`), **homelab#1403 / PR#1409** (reviewer STEP-0's anomaly arm: the update-branch re-point NOTE at `agents/reviewer-session.sh:511`, in the gap between the `lens-posture-handling` close at 493 and the `reviewer-touches-check` open at 571), **PR#1523** (three empty-string initializations — `PF_CM_CREATED`/`PF_CM_MOUNT`/`PF_CM_VOLUME` — placed in `agents/agent-session.sh` between the `fu042-guard-a` close and the `fu042-wip-cap` open, feeding the same inline-rendered pod manifest as the #919 entry; the issue-* arm that every fixture drives re-initializes them unchanged, so every extracted clause and action stream is byte-identical — the diff exists for the task shapes no fixture drives (the retro cells, ad-hoc runs), which died under `set -u` at the manifest), **PR#1522** (the `--model` command substitution inside `responder-argo.yaml`'s `claude -p` invocation now parses the routed id through `model_id.py` — `claude/sonnet` → `sonnet`; the substitution sits between the `responder-reopen-presnap` close and the `responder-reopen-strip` open, the extracted clauses are byte-identical, and the `claude` call itself is not a stubbed action in any responder family; the same one-line parse lands on `fix-debounce-argo.yaml`'s set-pass `--model` substitution, equally outside its sentinels — the fix is the coordinator's FU-127 move, verified by running the substitution locally on both the routed and the fallback path)., **PR#1614** (ADR-130 cutover: the reviewer mint's `permissions.statuses` write→read in `reviewer-git.yaml` — a `GithubAccessToken` DECLARATION consumed by ESO's generator, read by no clause; the harness observes token USE, never the mint's permission set, and the reviewer's clauses only read statuses), **PR#2151** (reviewer STEP-0's anomaly arm: the inline-comment-carrier NOTE beside the #1403 update-branch NOTE — empty COMMENTED reviews each carrying one `/code-review` inline comment are not the pile; prompt prose inside the pod-side `PROMPT`, no sentinel, no action stream)
+  `agents/coordinator-scan.sh`), **homelab#1403 / PR#1409** (reviewer STEP-0's anomaly arm: the update-branch re-point NOTE at `agents/reviewer-session.sh:511`, in the gap between the `lens-posture-handling` close at 493 and the `reviewer-touches-check` open at 571), **PR#1523** (three empty-string initializations — `PF_CM_CREATED`/`PF_CM_MOUNT`/`PF_CM_VOLUME` — placed in `agents/agent-session.sh` between the `fu042-guard-a` close and the `fu042-wip-cap` open, feeding the same inline-rendered pod manifest as the #919 entry; the issue-* arm that every fixture drives re-initializes them unchanged, so every extracted clause and action stream is byte-identical — the diff exists for the task shapes no fixture drives (the retro cells, ad-hoc runs), which died under `set -u` at the manifest), **PR#1522** (the `--model` command substitution inside `responder-argo.yaml`'s `claude -p` invocation now parses the routed id through `model_id.py` — `claude/sonnet` → `sonnet`; the substitution sits between the `responder-reopen-presnap` close and the `responder-reopen-strip` open, the extracted clauses are byte-identical, and the `claude` call itself is not a stubbed action in any responder family; the same one-line parse lands on `fix-debounce-argo.yaml`'s set-pass `--model` substitution, equally outside its sentinels — the fix is the coordinator's FU-127 move, verified by running the substitution locally on both the routed and the fallback path)., **PR#1614** (ADR-130 cutover: the reviewer mint's `permissions.statuses` write→read in `reviewer-git.yaml` — a `GithubAccessToken` DECLARATION consumed by ESO's generator, read by no clause; the harness observes token USE, never the mint's permission set, and the reviewer's clauses only read statuses), **PR#2151** (reviewer STEP-0's anomaly arm: the inline-comment-carrier NOTE beside the #1403 update-branch NOTE — empty COMMENTED reviews each carrying one `/code-review` inline comment are not the pile; prompt prose inside the pod-side `PROMPT`, no sentinel, no action stream), **PR#4557** (the responder brief's kube-reads sentence: the hand-written "kubectl READS may work (degrade gracefully if RBAC-denied)" becomes `$(bash /work/homelab/agents/kube-reads.sh)` — a render-time `kubectl auth can-i --list` inside the `claude -p` prompt string, outside every sentinel; it feeds prompt text only and no clause branches on it)
 - **Class C — the retro lane's STANDING fixture debt** (observable diffs, no family to extend at
   the time). The **FU-058 belt** (2026-08-10, one appended `printf | curl` in `retro-argo.yaml`'s
   harvest step — the RetroReportOverdue success-timestamp push), three more jail-lane clause
@@ -833,11 +988,11 @@ S5 heat pass; the per-instance prose is in git and in the cited PRs):
   bounded worst-K slice + pipefail), and the **guard stderr-fold fix** (homelab#237 — the
   busy-probe read kubectl's stderr "No resources found" as pod output via `2>&1` and refused
   every fire since unsuspend; fixed to a split-stream read, both legs verified live from the
-  jail). **PARTLY PAID** by homelab#248 (`retro-cell-report-*` + `retro-harvest-*`, the first
-  retro-lane family), extended by homelab#268 (`retro-harvest-cell-errored`, the DAG Error phase
-  — §S12 above) and homelab#269 (`retro-harvest-slug-collision`: two cells on one model under
+  jail). **PARTLY PAID** by homelab#248 (`retro-cell-report/*` + `retro-harvest`, the first
+  retro-lane family), extended by homelab#268 (`retro-harvest/cell-errored`, the DAG Error phase
+  — §S12 above) and homelab#269 (`retro-harvest/slug-collision`: two cells on one model under
   different harnesses derive one slug, so the harvest disambiguates ON COLLISION ONLY, with
-  `retro-harvest-slug` as the proof the ordinary names did not move). **Still unpaid, and still
+  `retro-harvest/slug` as the proof the ordinary names did not move). **Still unpaid, and still
   this entry's debt: the guard (busy-probe legs, ledger delta) and the harvest's git/gh half.**
   No FSM models the retro lane at all (dispatch-on-schedule machinery, roles.md; homelab#280
   ruled: correct the wording, do not model the lane yet), so there is no FSM-side

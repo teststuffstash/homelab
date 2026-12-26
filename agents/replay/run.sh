@@ -4,6 +4,7 @@
 #   bash agents/replay/run.sh                                  # every fixture
 #   bash agents/replay/run.sh agents/replay/fixtures/state-fp   # one
 #   bash agents/replay/run.sh -v <fixture>                      # keep the fixture's own output
+#   REPLAY_JOBS=1 bash agents/replay/run.sh                     # every fixture, one at a time
 #
 # WHY THIS EXISTS. Four executed replays now gate the loop's own logic (state-fp, rail-degrade,
 # reviewer-optout, the responder harness) and each hand-rolled the same three things: sentinel
@@ -48,17 +49,25 @@ done
 # repo identifier. These should never leak from the pod's environment into fixture assertions.
 # OPENROUTER_API_KEY is also a credential. Any fixture that genuinely needs these must explicitly
 # pin them via `env:` in its fixture.yaml (homelab#1442, ADR-103 ratchet).
+# ANTHROPIC_* is the gateway ride's session env; its gws_ token leaks into gateway-sessions (homelab#3048).
+# OPENCODE_CONFIG_CONTENT is the opencode cell's session env — same gws_ leak, a different variable
+# (homelab#3048). The opencode rail pulls its own from the gateway's env_keys, so the ambient one is
+# never wanted in a fixture.
 unset PROJECT AGENT_RAIL AGENT_BASE_IMAGE AGENT_BUDGET_REFUSED AGENT_CREDIT_GATE \
       AGENT_CRED_INJECT AGENT_DEVBOX_SEARCH_HOST AGENT_DISPATCH_EPOCH AGENT_EGRESS_PROXY \
       AGENT_ERROR AGENT_INFEASIBLE AGENT_LOOP_WEBHOOK AGENT_MIRROR_DOCKER_IO \
       AGENT_MIRROR_GHCR AGENT_MIRROR_MCR AGENT_MODEL AGENT_NIX_CACHE_URL AGENT_NPM_CACHE_URL \
       AGENT_OPENROUTER_PROXY AGENT_PREFLIGHT AGENT_PUSHGATEWAY_URL AGENT_PYPI_CACHE_URL \
-      AGENT_REPORT_URL AGENT_REPOS AGENT_ROUND AGENT_ROUTER AGENT_RUN_STATS AGENT_SEARCH_URL \
+      AGENT_REPORT_URL AGENT_REPOS AGENT_ROUND AGENT_ROUTER AGENT_RUN_STATS \
       AGENT_SESSION_KEY AGENT_STACK AGENT_STRIKE AGENT_SUBSCRIPTION_FALLBACK \
       AGENT_SUBSCRIPTION_FALLBACK_MODEL AGENT_TASK AGENT_TS_ACCESS_KEY_ID AGENT_TS_BUCKET \
       AGENT_TS_ENDPOINT AGENT_TS_READER_ID AGENT_TS_READER_SECRET AGENT_TS_SECRET_ACCESS_KEY \
       AGENT_TS_WRITER_ID AGENT_TS_WRITER_SECRET AGENT_WIP_LIMIT GH_TOKEN OPENROUTER_API_KEY \
-      AGENT_GATEWAY AGENT_GATEWAY_RAIL AGENT_GATEWAY_URL AGENT_GATEWAY_CALLER_SA AGENT_GATEWAY_CALLER_TOKEN_FILE
+      AGENT_GATEWAY AGENT_GATEWAY_RAIL AGENT_GATEWAY_URL AGENT_GATEWAY_CALLER_SA AGENT_GATEWAY_CALLER_TOKEN_FILE \
+      ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL \
+      OPENCODE_CONFIG_CONTENT \
+      LAUNCH_ISLAND_FALLBACK LAUNCH_ISLAND_SHADOW \
+      REVIEW_VERDICT_FLOOR PR_NUMBER REPO_SLUG
 
 # ── fixture.yaml ────────────────────────────────────────────────────────────────────────────────
 # A deliberately tiny YAML subset — `key: value` and `key:` followed by `- item` lines, no nesting.
@@ -89,7 +98,7 @@ parse_fixture() {   # parse_fixture <file> → "S\tkey\tvalue" / "L\tkey\titem" 
     { printf "E\t%d\t%s\n", NR, $0 }
   ' "$1"
 }
-fx_scalar() { printf '%s\n' "$FXY" | awk -F'\t' -v k="$1" '$1=="S" && $2==k { print $3; exit }'; }
+fx_scalar() { printf '%s\n' "$FXY" | awk -F'\t' -v k="$1" '!f && $1=="S" && $2==k { print $3; f=1 }'; }
 fx_list()   { printf '%s\n' "$FXY" | awk -F'\t' -v k="$1" '$1=="L" && $2==k { print $3 }'; }
 
 # ── reporting ───────────────────────────────────────────────────────────────────────────────────
@@ -301,13 +310,20 @@ run_actions() {   # run_actions <fixture-dir> <name>
   fi
 
   : > "$act"
-  local -a envs=()
+  local -a envs=() tmpscrub=()
+  # Parallel runs only (§parallel): serialize the clauses that name a path directly under /tmp, and
+  # print the worker's private TMPDIR as the `/tmp` a serial run would have printed.
+  if [ -n "$TMP_LOCK" ]; then
+    tmpscrub=(-e "s#${TMPDIR//#/\\#}#/tmp#g")
+    if names_shared_tmp "$comp"; then exec 9> "$TMP_LOCK"; flock 9 || { bad "$name: could not take the shared-/tmp lock"; return 0; }; fi
+  fi
   while IFS= read -r e; do [ -n "$e" ] && envs+=("$e"); done <<< "$(fx_list env)"
   ( cd "$dir" && env "${envs[@]+"${envs[@]}"}" \
       REPLAY_WORLD="$effworld" REPLAY_ACTIONS="$act" REPLAY_STUB_DIR="$STUBS" \
       REPLAY_FIXTURE="$dir" REPLAY_ROOT="$ROOT" PATH="$bin:$PATH" \
-      bash "$comp" ) > "$TMP/$name.out" 2> "$TMP/$name.err"
+      bash "$comp" ) > "$TMP/$name.out" 2> "$TMP/$name.err" 9>&-
   rc=$?
+  exec 9>&-   # releases the lock; a no-op when it was not taken
 
   # The action file is the CALL stream, then the clause's stdout, then its stderr, then the exit
   # code. Each stream is in its own natural order; the INTERLEAVING between them is deliberately
@@ -320,9 +336,10 @@ run_actions() {   # run_actions <fixture-dir> <name>
   # Volatile substrings (mktemp paths, the checkout root) get scrubbed before the diff, or every
   # fixture reds on a machine that is not the one it was recorded on.
   local scrubbed="$TMP/$name.actions.scrubbed"
-  sed -e "s#${TMP//#/\\#}#\$TMP#g" -e "s#${ROOT//#/\\#}#\$ROOT#g" "$act" > "$scrubbed"
+  sed -e "s#${TMP//#/\\#}#\$TMP#g" -e "s#${ROOT//#/\\#}#\$ROOT#g" "${tmpscrub[@]+"${tmpscrub[@]}"}" "$act" > "$scrubbed"
   while IFS= read -r s; do
-    [ -n "$s" ] && { sed "$s" "$scrubbed" > "$scrubbed.n" && mv "$scrubbed.n" "$scrubbed"; }
+    # a new file per rule: renaming over the old one makes ext4 flush it to disk each time
+    [ -n "$s" ] && { sed "$s" "$scrubbed" > "$scrubbed.n" && scrubbed="$scrubbed.n"; }
   done <<< "$(fx_list scrub)"
 
   if [ ! -f "$dir/expected/actions.txt" ]; then
@@ -330,7 +347,10 @@ run_actions() {   # run_actions <fixture-dir> <name>
         "$(cat "$scrubbed")"
     return 0
   fi
-  detail="$(diff -u "$dir/expected/actions.txt" "$scrubbed" 2>&1)"
+  # The expectation takes the same $ROOT scrub: a clause's own literal (review_codex's /work/repo
+  # fallback) equals the checkout root in every ride pod, and would red there and nowhere else.
+  detail="$(diff -u --label expected/actions.txt --label actual \
+    <(sed "s#${ROOT//#/\\#}#\$ROOT#g" "$dir/expected/actions.txt") "$scrubbed" 2>&1)"
   [ -z "$detail" ] && ok "$name (actions) — $(grep -c . "$scrubbed") actions match" \
                    || bad "$name (actions): the action stream moved" "$detail"
   [ "$VERBOSE" = 1 ] && sed 's/^/    /' "$scrubbed"
@@ -388,6 +408,70 @@ $SELFTEST_DETAIL"
     ok "$name (expect: fail) — the harness red-cased it${want:+: $want}"
   fi
   return 0
+}
+
+# ── parallel ────────────────────────────────────────────────────────────────────────────────────
+# A full run uses several workers; each pulls the next unclaimed fixture, runs it with run_fixture
+# unchanged, and leaves its output and tally in $RUN. The parent prints them in discovery order, so
+# a parallel run reads like a serial one. A fixture whose worker died has no tally: that is a red.
+#
+# What two fixtures can share, and what keeps them apart:
+#   $TMP                       one per worker
+#   ${TMPDIR:-/tmp}/<name>     TMPDIR is private to the worker, and scrubbed back to `/tmp`
+#   /tmp/<name> in a clause    one lock, held while such a clause runs. The composed text decides
+#                              (names_shared_tmp), so a new clause needs no declaration.
+#   __pycache__ in the tree    not written (a suite that walks the tree would see it change)
+# NOT covered: a literal /tmp path inside a suite, or in a script a clause calls. No fixture writes
+# one (every fixture traced with strace, 2026-12-23); use ${TMPDIR:-/tmp} or mktemp there.
+TMP_LOCK=''   # the lock file; empty = serial run, no locking and no TMPDIR rewrite
+
+names_shared_tmp() {   # does this composed clause name /tmp itself? (comment lines excluded)
+  awk '/^[[:space:]]*#/ { next }
+       { gsub(/\$\{TMPDIR:-\/tmp\}/, "") }
+       /(^|[^A-Za-z0-9_.}-])\/tmp([^A-Za-z0-9_-]|$)/ { hit = 1; exit }
+       END { exit !hit }' "$1"
+}
+
+replay_worker() {   # replay_worker <harness-tmp> <private-TMPDIR>, in a background subshell
+  local i; TMP="$1"; export TMPDIR="$2" PYTHONDONTWRITEBYTECODE=1
+  for i in "${ORDER[@]}"; do
+    set -C; { : > "$RUN/$i.claim"; } 2>/dev/null || { set +C; continue; }; set +C
+    PASS=0; FAIL=0; FAILED=()
+    run_fixture "${DIRS[$i]}" > "$RUN/$i.out" 2>&1
+    printf '%s\n' "$PASS" "$FAIL" "${FAILED[@]+"${FAILED[@]}"}" > "$RUN/$i.tally" && : > "$RUN/$i.done"
+  done
+}
+
+run_parallel() {   # run_parallel <workers>
+  local i w d rc weight; local -a t pids=()
+  RUN="$TMP/run"; mkdir "$RUN"; TMP_LOCK="$RUN/tmp.lock"
+  # Longest first, or one long fixture started last runs on alone: suites, then tables by row count.
+  mapfile -t ORDER < <(for i in "${!DIRS[@]}"; do
+    d="${DIRS[$i]%/}"; weight=0; t=()
+    if [ -f "$d/rows.psv" ]; then mapfile -t t < "$d/rows.psv"; weight="${#t[@]}"
+    elif grep -qs '^mode:[[:space:]]*suite' "$d/fixture.yaml"; then weight=99999; fi
+    printf '%s\t%s\n' "$weight" "$i"
+  done | sort -k1,1nr -k2,2n | cut -f2)
+  for ((w = 0; w < $1; w++)); do
+    WORKER_DIRS+=("$(mktemp -d)" "$(mktemp -d)")
+    replay_worker "${WORKER_DIRS[@]: -2}" < /dev/null & pids+=("$!")
+  done
+  for i in "${!DIRS[@]}"; do
+    d="${DIRS[$i]%/}"
+    while [ ! -e "$RUN/$i.done" ] && [ -n "$(jobs -rp)" ]; do sleep 0.1; done
+    [ -e "$RUN/$i.out" ] && cat "$RUN/$i.out"
+    t=(); [ -e "$RUN/$i.done" ] && mapfile -t t < "$RUN/$i.tally"
+    if [[ "${t[0]:-}" =~ ^[0-9]+$ && "${t[1]:-}" =~ ^[0-9]+$ ]] && [ "${#t[@]}" -eq $((t[1] + 2)) ]; then
+      PASS=$((PASS + t[0])); FAIL=$((FAIL + t[1])); FAILED+=("${t[@]:2}")
+    else
+      bad "${d#"$FIXROOT"/}: NOT REPORTED — its worker died before the fixture finished"
+    fi
+  done
+  for w in "${!pids[@]}"; do
+    wait "${pids[$w]}"; rc=$?
+    [ "$rc" = 0 ] || bad "worker $((w + 1)) of $1 exited $rc"
+  done
+  TMP_LOCK=''
 }
 
 # ── the generated index (FU-167 cleanup move 3) ────────────────────────────────────────────────
@@ -522,12 +606,29 @@ while [ $# -gt 0 ]; do
     --index) shift; if [ "${1:-}" = "--write" ]; then index_write; else gen_index; fi; exit 0 ;;
     --record) shift; do_record "$@"; exit 0 ;;
     --rerecord) shift; TMPDIR_RR="$(mktemp -d)"; trap 'rm -rf "$TMPDIR_RR"' EXIT; do_rerecord "$@"; exit 0 ;;
-    -h|--help) sed -n '2,8p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,9p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) break ;;
   esac
 done
 
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# Workers (§parallel): a full run defaults to the cpu count, at most 8; named fixtures run one at a
+# time. REPLAY_JOBS overrides both, and 1 is the plain serial loop. Unset so no clause sees it.
+JOBS="${REPLAY_JOBS:-}"; unset REPLAY_JOBS
+if [ -z "$JOBS" ]; then
+  JOBS=1; [ $# -eq 0 ] && JOBS="$(nproc 2>/dev/null || echo 1)"
+  [ "$JOBS" -le 8 ] || JOBS=8
+fi
+[[ "$JOBS" =~ ^[1-9][0-9]?$ ]] || { echo "clause-replay: REPLAY_JOBS must be 1-99, got: $JOBS" >&2; exit 2; }
+if [ "$JOBS" -gt 1 ] && ! command -v flock >/dev/null 2>&1; then
+  echo "clause-replay: no flock here, so the fixtures run one at a time" >&2; JOBS=1
+fi
+
+WORKER_DIRS=()
+cleanup() {
+  local p; for p in $(jobs -rp); do kill "$p" 2>/dev/null; done
+  rm -rf "$TMP" "${WORKER_DIRS[@]+"${WORKER_DIRS[@]}"}"
+}
+TMP="$(mktemp -d)"; trap cleanup EXIT
 
 DIRS=()
 if [ $# -gt 0 ]; then
@@ -556,7 +657,8 @@ _world_sum() { find "$FIXROOT" -path '*/world/*' -type f -exec sha256sum {} + 2>
 WORLDS_BEFORE="$(_world_sum)"
 
 printf '\033[1mclause-replay\033[0m — %s fixture(s) under %s\n' "${#DIRS[@]}" "${FIXROOT#$ROOT/}"
-for d in "${DIRS[@]}"; do run_fixture "$d"; done
+[ "$JOBS" -le "${#DIRS[@]}" ] || JOBS="${#DIRS[@]}"
+if [ "$JOBS" -gt 1 ]; then run_parallel "$JOBS"; else for d in "${DIRS[@]}"; do run_fixture "$d"; done; fi
 
 if [ "$WORLDS_BEFORE" != "$(_world_sum)" ]; then
   printf '\n\033[31m✗ a fixture WROTE INTO ITS RECORDED WORLD\033[0m — the run mutated files it should only read:\n'

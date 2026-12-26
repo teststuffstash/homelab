@@ -10,20 +10,16 @@ groups:
   - name: version-sets
     rules:
       - record: version_set:running_info
-        expr: max by (consumer, tool, version) (version_set_running_info{job="version_set_probe"})
-      - record: version_set:running_info
         expr: |
           max by (consumer, tool, version) (
-            label_replace(label_replace(label_replace(
-              (
-                max by (jail_name, otel_scope_version) (max_over_time(timestamp(max by (jail_name, otel_scope_version) ({__name__=~"claude_code_.+", role="jail", otel_scope_version!=""}))[3d:5m]))
-                  == on (jail_name) group_left
-                max by (jail_name) (max_over_time(timestamp(max by (jail_name, otel_scope_version) ({__name__=~"claude_code_.+", role="jail", otel_scope_version!=""}))[3d:5m]))
-              ) * 0 + 1,
-            "consumer", "jail/$1", "jail_name", "(.*)"),
-            "version", "$1", "otel_scope_version", "(.*)"),
-            "tool", "claude-code", "", "")
-          )
+            label_replace(
+              last_over_time(jail_image_built_timestamp_seconds{job="jail-host-node"}[30d])
+                == on (service, tool) group_left
+              max by (service, tool) (last_over_time(jail_image_built_timestamp_seconds{job="jail-host-node"}[30d])),
+            "consumer", "jail/$1", "service", "(.*)")
+          ) * 0 + 1
+      - record: version_set:running_info
+        expr: max by (consumer, tool, version) (version_set_running_info{job="version_set_probe"})
       - alert: VersionSetMembersDisagree
         expr: count by (tool) (count by (tool, version) (version_set:running_info{tool="claude-code"})) > 1
         for: 1d
@@ -32,7 +28,7 @@ groups:
           triage: none
         annotations:
           summary: 'The {{ $labels.tool }} version set is split: {{ $value }} different versions are running'
-          description: 'Members of the {{ $labels.tool }} set (the worker image, the coordinator+reviewer image, the seat) run {{ $value }} different versions for over a day. Which member runs what: `version_set:running_info{tool="{{ $labels.tool }}"}`. Cluster images re-align when they rebuild from the stamp (homelab#2014, docs/dependency-upgrades.md §Version SETS); a jail/* member is the host-built seat — rebuild claude-jail on the host.'
+          description: 'Members of the {{ $labels.tool }} set (the worker image, the coordinator+reviewer image, the seat) run {{ $value }} different versions for over a day. Which member runs what: `version_set:running_info{tool="{{ $labels.tool }}"}`. Cluster images re-align when they rebuild from the stamp (homelab#2014, docs/dependency-upgrades.md §Version SETS); a jail/* member is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
       - alert: VersionSetBehindPin
         expr: |
           (
@@ -47,7 +43,7 @@ groups:
           triage: none
         annotations:
           summary: '{{ $labels.consumer }} ships {{ $labels.tool }} {{ $labels.version }}, not the stamped version'
-          description: '{{ $labels.consumer }} runs {{ $labels.tool }} {{ $labels.version }} for over two days while homelab master stamps a different version (`version_set_pin_info{tool="{{ $labels.tool }}"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is the host-built seat — rebuild it.'
+          description: '{{ $labels.consumer }} runs {{ $labels.tool }} {{ $labels.version }} for over two days while homelab master stamps a different version (`version_set_pin_info{tool="{{ $labels.tool }}"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
       - alert: VersionSetKubectlSkew
         expr: |
           abs(
@@ -69,7 +65,7 @@ groups:
           triage: dig
         annotations:
           summary: version-set-probe has not pushed consumer={{ $labels.consumer }} for {{ $value | humanizeDuration }}
-          description: 'The 6-hourly CronWorkflow agent-coordinator/version-set-probe stopped refreshing this group, so the version-set verdicts are stale. `kubectl -n agent-coordinator get wf -l workflows.argoproj.io/cron-workflow=version-set-probe` and the newest pod log. A consumer REMOVED from agents/images.env leaves its group behind (the gateway has no TTL) — delete it: `curl -X DELETE http://prometheus-pushgateway.monitoring.svc:9091/metrics/job/version_set_probe/consumer/{{ $labels.consumer }}`.'
+          description: 'The 6-hourly CronWorkflow agent-coordinator/version-set-probe stopped refreshing this group, so the version-set verdicts are stale. `kubectl -n agent-coordinator get wf -l workflows.argoproj.io/cron-workflow=version-set-probe` and the newest pod log. A consumer REMOVED from argocd/components/agent-images/images.env leaves its group behind (the gateway has no TTL) — delete it: `curl -X DELETE http://prometheus-pushgateway.monitoring.svc:9091/metrics/job/version_set_probe/consumer/{{ $labels.consumer }}`.'
       - alert: VersionSetProbeAbsent
         expr: absent(version_set_probe_generated_timestamp_seconds{job="version_set_probe", consumer="pins"})
         for: 1d
@@ -79,3 +75,25 @@ groups:
         annotations:
           summary: version-set-probe has never pushed its pins group
           description: No `pins` group from agent-coordinator/version-set-probe for a day — the belt is blind. Check that the version-sets ArgoCD Application synced and the CronWorkflow ran.
+      - alert: ImagePinDrift
+        expr: |
+          count by (repo, image_spec) (
+            label_replace(
+              max by (namespace, pod, image_spec) (
+                last_over_time(kube_pod_container_info[1d])
+                  unless on (namespace, pod) (time() - kube_pod_completion_time > 86400)
+              )
+                unless on (namespace, pod)
+              max by (namespace, pod) (last_over_time(kube_pod_labels{label_homelab_io_pin_lag="deliberate"}[1d])),
+              "repo", "$1", "image_spec", "^(.*?/[^:/@]+|[^:/@]+)(:[^/@]*)?(@.*)?$"
+            )
+          )
+            unless on (repo, image_spec) version_set_image_pin_info{job="version_set_probe"}
+            and on (repo) version_set_image_pin_info{job="version_set_probe"}
+        for: 3d
+        labels:
+          severity: warning
+          triage: none
+        annotations:
+          summary: '{{ $value }} pod(s) in the last day ran {{ $labels.image_spec }}, not the pinned {{ $labels.repo }} tag'
+          description: 'Pods ran {{ $labels.image_spec }} within the last day, for three days, while homelab master pins a different tag (`version_set_image_pin_info{repo="{{ $labels.repo }}"}`). Find the pinner: `kube_pod_container_info{image_spec="{{ $labels.image_spec }}"}` names namespace/pod. Check what keeps that tag running: the owner''s manifest (a hand-written or forgotten tag, another repo''s manifest included), a rollout that has not completed (the old ReplicaSet still serving), or an ArgoCD app that has not synced. Move the pinner onto the pin, or — when the lag is deliberate — label the pod template `homelab.io/pin-lag: deliberate`.'

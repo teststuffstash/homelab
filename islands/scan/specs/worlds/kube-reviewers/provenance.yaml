@@ -1,0 +1,14 @@
+# Written by scripts/record_kube_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).
+world: "kube-reviewers"
+namespace: "platform-agents"
+recorded_at: "2026-12-05T22:03:34Z"
+recorder: "islands/scan/scripts/record_kube_world.py"
+recorder_commit: "f7687f3d103891bd6f3ff0982fd1d3d966b602a7"
+blanked: ["env[].value", "args[]", "command[]", "metadata.annotations[kubectl.kubernetes.io/last-applied-configuration]"]
+reads:
+  - argv: ["kubectl", "-n", "platform-agents", "get", "pods", "-l", "app=agent-reviewer", "--field-selector=status.phase!=Succeeded,status.phase!=Failed", "-o", "json"]
+    file: "get.pods.platform-agents.agent-reviewer.live.json"
+writes:
+  - op: "reap-finished"
+    argv: ["kubectl", "-n", "platform-agents", "delete", "pod", "-l", "app=agent-reviewer", "--field-selector", "status.phase==Succeeded", "--ignore-not-found"]
+    exit: 0

@@ -1,0 +1,90 @@
+# Behaviour fixture for kube-system-declared.promtool-rules — `devbox run prometheus-rules-lint` runs it.
+# Case 1 rebuilds 2026-09-21 (docs/controlplane-ha.md §CP9), which is past Prometheus retention:
+# t=0 is 05:30Z, 5-minute samples. wk-metal-02 rejoined at 05:50Z without the CP cluster patch and
+# Talos created the kube-flannel DaemonSet (series born t=20m, value = its creationTimestamp
+# 1789969800 = 05:50Z); it was deleted by hand at 16:20Z (t=650m, series ends). The six declared
+# workloads stand throughout — label sets as kube-state-metrics exports them live (12-12).
+# Expected, from the contract (the declared set in prometheusrule.yaml + for: 10m): pending at the
+# first flannel sample (t=20m), firing from t=30m — 06:00Z, ten hours earlier than the seat's read —
+# and gone once the series has been absent past the 5 m lookback (t=660m).
+rule_files:
+  - kube-system-declared.promtool-rules
+evaluation_interval: 1m
+
+tests:
+  - interval: 5m
+    name: "2026-09-21: the Talos-default kube-flannel DaemonSet beside Cilium fires within 10 minutes"
+    input_series:
+      - series: 'kube_daemonset_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",daemonset="cilium"}'
+        values: "1782864000x140"
+      - series: 'kube_daemonset_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",daemonset="cilium-envoy"}'
+        values: "1782864000x140"
+      - series: 'kube_deployment_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",deployment="cilium-operator"}'
+        values: "1782864000x140"
+      - series: 'kube_deployment_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",deployment="hubble-relay"}'
+        values: "1782864000x140"
+      - series: 'kube_deployment_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",deployment="coredns"}'
+        values: "1782864000x140"
+      - series: 'kube_deployment_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",deployment="metrics-server"}'
+        values: "1782864000x140"
+      - series: 'kube_daemonset_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",daemonset="kube-flannel"}'
+        values: "_x4 1789969800x126"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: KubeSystemWorkloadUndeclared
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: KubeSystemWorkloadUndeclared
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: KubeSystemWorkloadUndeclared
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, namespace: kube-system, kind: DaemonSet, name: kube-flannel }
+      - eval_time: 600m
+        alertname: KubeSystemWorkloadUndeclared
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, namespace: kube-system, kind: DaemonSet, name: kube-flannel }
+      - eval_time: 665m
+        alertname: KubeSystemWorkloadUndeclared
+        exp_alerts: []
+
+  - interval: 5m
+    name: "the declared set alone, and declared names outside kube-system, never fire"
+    input_series:
+      - series: 'kube_daemonset_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",daemonset="cilium"}'
+        values: "1782864000x30"
+      - series: 'kube_daemonset_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",daemonset="cilium-envoy"}'
+        values: "1782864000x30"
+      - series: 'kube_deployment_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",deployment="cilium-operator"}'
+        values: "1782864000x30"
+      - series: 'kube_deployment_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",deployment="hubble-relay"}'
+        values: "1782864000x30"
+      - series: 'kube_deployment_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",deployment="coredns"}'
+        values: "1782864000x30"
+      - series: 'kube_deployment_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",deployment="metrics-server"}'
+        values: "1782864000x30"
+      - series: 'kube_deployment_created{container="kube-state-metrics",job="kube-state-metrics",namespace="monitoring",deployment="kube-prometheus-stack-operator"}'
+        values: "1782864000x30"
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: KubeSystemWorkloadUndeclared
+        exp_alerts: []
+
+  # The names are whole-string matches (PromQL anchors =~/!~): a name that merely EXTENDS a
+  # declared one is undeclared. Deployment and StatefulSet legs carry their own kind label.
+  - interval: 5m
+    name: "a prefix of a declared name, an undeclared Deployment and any StatefulSet each fire"
+    input_series:
+      - series: 'kube_daemonset_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",daemonset="cilium-node-init"}'
+        values: "1789969800x30"
+      - series: 'kube_deployment_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",deployment="coredns-autoscaler"}'
+        values: "1789969800x30"
+      - series: 'kube_statefulset_created{container="kube-state-metrics",endpoint="http",instance="10.244.2.52:8080",job="kube-state-metrics",namespace="kube-system",statefulset="snapshot-controller"}'
+        values: "1789969800x30"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: KubeSystemWorkloadUndeclared
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, namespace: kube-system, kind: DaemonSet, name: cilium-node-init }
+          - exp_labels: { severity: warning, triage: dig, namespace: kube-system, kind: Deployment, name: coredns-autoscaler }
+          - exp_labels: { severity: warning, triage: dig, namespace: kube-system, kind: StatefulSet, name: snapshot-controller }

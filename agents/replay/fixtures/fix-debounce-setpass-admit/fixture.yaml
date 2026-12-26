@@ -1,0 +1,31 @@
+# fix-debounce-setpass-admit — the set-pass session's ADMISSION (FU-270 gateway rollout, #1640/#1769):
+# fix-debounce-argo.yaml's `decide` step, the block between the ≥2-pending guard and the set-pass
+# session. The set-pass is an in-cluster LANE that goes through agents/gateway-admit.sh's
+# `gw_admit_lane` (the unbound lane shape — the pod runs its own claude), so this family is also the
+# helper's lane-function table; the launcher-shaped bound path stays gateway-admit / gateway-sessions.
+#
+# THE CONTRACT (operator rulings 2026-11-01, carried by the rollout brief; homelab#5324):
+#   · WHICH STACK (the lane's rule). The set spans every claimed repo; the session is admitted as the
+#     set's one non-platform stack (else platform) when every issue lives in a repo of a stack in the
+#     /sessions set. MIXED-STACK RULE (#4823): two different non-platform stacks in one set (oracle +
+#     circles) = admitted as platform, never as whichever came first. An issue of a repo no stack
+#     claims (or of a stack outside the set) = admitted as platform too.
+#   · DISPATCH → the gateway's model and env: SP_MODEL = the wire model (rail prefix stripped),
+#     GW_LLM_ENV = the dispatch env (the env file is read and removed), the release is the caller's
+#     EXIT trap. Role `coordinator` (dispatch-unit has no gateway role); the task key is the set's
+#     refs, deterministic.
+#   · NOT ADMITTED → WAIT. A defer, a refusal before any request (no caller token) or a fail-closed
+#     (non-200) ends the step with exit 0 and the set stays pending: nothing after the block runs, so
+#     no claude. There is no other path to a session.
+#
+# Seams: `curl` is the gateway (gateway-admit's bridge shape — the POST body IS the asserted request,
+# the DELETE the release); /tmp/set.jsonl + /tmp/stackmap.tsv are the two files the manifest writes
+# above the block (row state in rows/<id>/vars.sh). post.sh fires the EXIT trap's release by hand.
+name: fix-debounce-setpass-admit
+mode: table
+source: agents/coordinator/fix-debounce-argo.yaml
+parts:
+  - file:bridge.sh
+  - block:fix-debounce-setpass-admit
+  - file:post.sh
+rows: rows.psv

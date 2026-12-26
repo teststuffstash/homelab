@@ -12,8 +12,9 @@
 # Helm test-hook pods (`helm.sh/hook: test`) need no entry here: the checker drops them before
 # evaluation (ArgoCD ignores test hooks) and lists them under "Not seen by this check".
 #
-# Two kinds because there are two policy engines in the set: ValidatingPolicy (the PSS `restricted` set from the kyverno-policies chart + the CEL library rules) takes a
-# `policies.kyverno.io/v1beta1` PolicyException; a legacy ClusterPolicy (e.g. restrict-clusterrole-nodesproxy) takes a `kyverno.io/v2` one.
+# Every policy in the set is a ValidatingPolicy (the PSS `restricted` set from the kyverno-policies chart + the CEL library
+# rules), so every entry is a `policies.kyverno.io/v1beta1` PolicyException — v1beta1, not v1: the kyverno 1.19.2 CLI cannot
+# parse a v1 one (kyverno 1.20 stopped loading the legacy `kyverno.io/v2` kind, homelab#3704).
 ---
 # node-fstrim (argocd/resources/node-fstrim/fstrim.yaml, 10 CronJobs: fstrim-<node>, fstrim-guard-<node>):
 # a privileged root pod with the node's /var hostPath'd is the ONLY mechanism that returns guest
@@ -100,23 +101,3 @@ spec:
   matchConditions:
     - name: crossplane-aggregate-roles
       expression: "object.kind == 'ClusterRole' && object.metadata.name in ['crossplane:aggregate-to-admin', 'crossplane:aggregate-to-browse', 'crossplane:aggregate-to-edit', 'crossplane:aggregate-to-view', 'crossplane:system:aggregate-to-crossplane']"
----
-# restrict-clusterrole-nodesproxy is a legacy ClusterPolicy (kyverno.io/v2 exception, matched by name).
-apiVersion: kyverno.io/v2
-kind: PolicyException
-metadata:
-  name: crossplane-aggregate-roles-nodesproxy
-spec:
-  exceptions:
-    - policyName: restrict-clusterrole-nodesproxy
-      ruleNames: [clusterrole-nodesproxy]
-  match:
-    any:
-      - resources:
-          kinds: [ClusterRole]
-          names:
-            - "crossplane:aggregate-to-admin"
-            - "crossplane:aggregate-to-browse"
-            - "crossplane:aggregate-to-edit"
-            - "crossplane:aggregate-to-view"
-            - "crossplane:system:aggregate-to-crossplane"

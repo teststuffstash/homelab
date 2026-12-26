@@ -65,7 +65,12 @@ SUBSTRATE_VARS = {"talos_version_controlplane": "Talos (control planes)",
                   "talos_version_worker": "Talos (workers)",
                   "kubernetes_version": "Kubernetes",
                   "cilium_version": "Cilium"}
-FIRST_PARTY = "ghcr.io/teststuffstash/"
+# First-party image names: the org's ghcr namespace, and the agent images on the LAN push registry
+# (ADR-121, FU-274 — the deploy-pin lane moved there with them). Not all of registry.teststuff.net:
+# the operator's `:main` site images there have no deploy-pin and stay class 2.
+# str.startswith takes the tuple as-is.
+FIRST_PARTY = ("ghcr.io/teststuffstash/", "registry.teststuff.net/agent-")
+IMAGES_ENV = "argocd/components/agent-images/images.env"  # the agent image pins (FU-328)
 IMAGE_GLOBS = ("argocd/resources/**/*.yaml", "agents/coordinator/*.yaml", "agents/fixer/**/*.yaml")
 IMAGE_RE = re.compile(r'^\s*(?:-\s*)?image:\s*"?([^"\s]+)"?\s*(?:#.*)?$')
 REF_RE = re.compile(r"^(?P<name>[^:@\s]+(?::\d+/[^:@\s]+)?)(?::(?P<tag>[^@\s]+))?(?:@(?P<digest>sha256:[0-9a-f]+))?$")
@@ -150,18 +155,36 @@ def kustomize_pins():
     rewrites the tag of every matching `image:` in the resources it renders, so a manifest that names
     the image bare (or with a stale tag) runs the kustomization's newTag — the agent-coordinator
     manifests (FU-152) and agent-gateway pin this way. Until 2026-10-26 the generator read the `image:`
-    literal alone and printed those refs as floating to :latest (the drift audit's class-3 finding)."""
+    literal alone and printed those refs as floating to :latest (the drift audit's class-3 finding).
+    A kustomization's `components:` contribute their `images:` too, recorded with the COMPONENT's file
+    (the agent-images Component, FU-328 — the file a deploy/* PR touches); the dir's own entry wins.
+    Value: {dir: {image name: (newTag, pin file path)}}."""
+    def images_of(path):
+        out = {}
+        for doc in yaml_docs(path):
+            if isinstance(doc, dict):
+                for img in doc.get("images") or []:
+                    if isinstance(img, dict) and img.get("name") and img.get("newTag"):
+                        out[img["name"]] = (str(img["newTag"]), path)
+        return out
+
+    def components_of(path):
+        return [c for doc in yaml_docs(path) if isinstance(doc, dict)
+                for c in (doc.get("components") or []) if isinstance(c, str)]
+
     pins = {}
     for pattern in IMAGE_GLOBS:
         for path in repo_files(pattern):
             if os.path.basename(path) != "kustomization.yaml":
                 continue
-            for doc in yaml_docs(path):
-                if not isinstance(doc, dict):
-                    continue
-                for img in doc.get("images") or []:
-                    if isinstance(img, dict) and img.get("name") and img.get("newTag"):
-                        pins.setdefault(os.path.dirname(path), {})[img["name"]] = str(img["newTag"])
+            merged = {}
+            for comp in components_of(path):
+                cfile = os.path.normpath(os.path.join(os.path.dirname(path), comp, "kustomization.yaml"))
+                if os.path.isfile(cfile):
+                    merged.update(images_of(cfile))
+            merged.update(images_of(path))
+            if merged:
+                pins[os.path.dirname(path)] = merged
     return pins
 
 
@@ -171,7 +194,7 @@ def kustomize_tag(pins, path, name):
     d = os.path.dirname(path)
     while d.startswith(ROOT) and d != ROOT:
         if name in pins.get(d, {}):
-            return pins[d][name], os.path.join(d, "kustomization.yaml")
+            return pins[d][name]
         d = os.path.dirname(d)
     return None, None
 
@@ -242,15 +265,15 @@ def extract_images_gitops(refs):
         if not ref or ref.group("name").startswith(FIRST_PARTY):
             continue
         ver = (ref.group("tag") or "") + ("@" + ref.group("digest")[:19] if ref.group("digest") else "")
-        rows.append({"name": ref.group("name"), "version": ver, "where": ["agents/images.env"],
+        rows.append({"name": ref.group("name"), "version": ver, "where": [IMAGES_ENV],
                      "match": [ref.group("name").rsplit("/", 1)[-1]],
-                     "overrides": {"proposer": {"status": "gap", "text": f"no Renovate manager reads `agents/images.env` (`{var}`)"}}})
+                     "overrides": {"proposer": {"status": "gap", "text": f"no Renovate manager reads `{IMAGES_ENV}` (`{var}`)"}}})
     return rows
 
 
 def images_env():
     out = {}
-    for line in read(os.path.join(ROOT, "agents", "images.env")).splitlines():
+    for line in read(os.path.join(ROOT, IMAGES_ENV)).splitlines():
         m = re.match(r"^([A-Z_]+_IMAGE)=(\S+)", line)
         if m:
             out[m.group(1)] = m.group(2)
@@ -270,11 +293,11 @@ def extract_first_party_images(refs):
         entry = refs.get(name, {"versions": {}, "files": set()})
         versions = dict(entry["versions"])
         where = set(entry["files"])
-        short = name[len(FIRST_PARTY):]
+        short = name[len(next(p for p in FIRST_PARTY if name.startswith(p)).rsplit("/", 1)[0]) + 1:]
         row = {"name": short, "where": sorted(where), "match": [short.rsplit("/", 1)[-1]]}
         if name in pinned:
             var, tag = pinned[name]
-            where.add("agents/images.env")
+            where.add(IMAGES_ENV)
             row["where"] = sorted(where)
             stray = {v: n for v, n in versions.items() if v != tag}
             row["version"] = f"`{var}`={tag}" + (f"; {sum(versions.values())} manifest ref(s)" if versions else "")
@@ -380,8 +403,12 @@ def extract_devbox_lock(lockfile):
                          "match": [f'"{key}"'] + ([rev.group(1)[:12]] if rev else [])})
             continue
         name = key.split("@", 1)[0]
-        rows.append({"name": name, "version": pkg.get("version", "?"), "where": [lockfile],
-                     "match": [f'"{key}"', f"-{name}-{pkg.get('version', '')}"]})
+        match = [f'"{key}"', f"-{name}-{pkg.get('version', '')}"]
+        if pkg.get("source") == "anthropic-releases":
+            # the stamp's claude-code (ADR-179) has no nix store path: a bump's added line is its
+            # `resolved` URL, `…/claude-code-releases/<version>/linux-x64/claude`
+            match.append(f"claude-code-releases/{pkg.get('version', '')}/")
+        rows.append({"name": name, "version": pkg.get("version", "?"), "where": [lockfile], "match": match})
     return rows
 
 
@@ -537,6 +564,20 @@ def extract_renovate_tools():
     return rows
 
 
+def extract_garage_chart():
+    """Class 20 — the in-cluster Garage: the upstream tag argocd/charts/garage is built from,
+    `GARAGE_CHART_TAG=<vX.Y.Z>` + `GARAGE_CHART_SHA=<40-hex>` in scripts/vendor-garage-chart.sh (the
+    gitea-tags manager's pair). The chart's appVersion is the image tag, so this is the one pin."""
+    path = os.path.join(ROOT, "scripts", "vendor-garage-chart.sh")
+    if not os.path.exists(path):
+        return []
+    pins = shell_assignments(read(path), ("GARAGE_CHART_TAG", "GARAGE_CHART_SHA"))
+    if not (pins["GARAGE_CHART_TAG"] and pins["GARAGE_CHART_SHA"]):
+        return []
+    return [{"name": "deuxfleurs/garage (in-cluster chart)", "version": pins["GARAGE_CHART_TAG"],
+             "where": [rel(path)], "match": ["deuxfleurs/garage", "GARAGE_CHART_TAG="]}]
+
+
 def extract_policy_inputs():
     """Class 18: the two check-time pins component-check evaluates against — the kyverno-policies
     chart version in scripts/component-check.sh (`KYVERNO_POLICIES_CHART_VERSION=<x.y.z>`, the helm
@@ -601,6 +642,7 @@ def extract_all(registry):
         "opnsense_firmware": extract_opnsense_firmware,
         "matchbox": extract_matchbox,
         "garage_backup": extract_garage_backup,
+        "garage_chart": extract_garage_chart,
         "arc_runner": extract_arc_runner,
         "deno": extract_deno,
         "renovate_tools": extract_renovate_tools,
@@ -902,7 +944,7 @@ def self_test():
     assert names_dependency("renovate/random-3.9.x-lockfile", ["hashicorp/random", "random"])
     # a store path, an image ref, an action ref, a lock key (the shapes each extractor emits)
     assert names_dependency("/nix/store/abc-age-1.3.1", ["-age-1.3.1"])
-    assert names_dependency("AGENT_COORDINATOR_IMAGE=ghcr.io/teststuffstash/agent-coordinator:2026.9.27-gca94", ["agent-coordinator"])
+    assert names_dependency("AGENT_COORDINATOR_IMAGE=registry.teststuff.net/agent-coordinator:2026.9.27-gca94", ["agent-coordinator"])
     assert names_dependency("uses: actions/checkout@11d5960a # v4", ["actions/checkout"])
     assert names_dependency('  "jq@latest": {', ['"jq@latest"'])
     # case-insensitive, like Renovate's lower-cased branch names vs `Infisical/infisical`

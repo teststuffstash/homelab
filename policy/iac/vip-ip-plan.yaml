@@ -1,33 +1,38 @@
 # IAC-G04 rule 4 — LoadBalancer VIPs come from the plan (ADR-088 / docs/ip-plan.md): cluster LB
 # VIPs live in 192.168.32.0/19 (third octet 32..63) and NEVER inside a real-host range. A VIP
 # outside the block either collides with a host or silently fails BGP advertisement.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Shape (homelab#3704 — kyverno 1.20 stopped loading kyverno.io ClusterPolicy/PolicyException): a
+# policies.kyverno.io/v1 ValidatingPolicy, Deny, no background scan. The match is by KIND in any
+# API group, as the ClusterPolicy it replaces was: wildcard resourceRules (the CLI has no
+# discovery for CRD kinds) + a matchCondition on object.kind. Loads on kyverno 1.19.2 and 1.20.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: iac-vip-ip-plan
   annotations:
     policies.kyverno.io/description: "LoadBalancer VIPs must sit in 192.168.32.0/19 (ADR-088)"
 spec:
-  validationFailureAction: Enforce
-  background: false
-  rules:
-    - name: lb-vip-in-plan-range
-      match:
-        any:
-          - resources:
-              kinds: [Service]
-      celPreconditions:
-        - name: is-lb-with-pinned-ip
-          expression: >-
-            has(object.spec) && has(object.spec.type) && object.spec.type == 'LoadBalancer'
-            && has(object.metadata.annotations)
-            && 'lbipam.cilium.io/ips' in object.metadata.annotations
-      validate:
-        cel:
-          expressions:
-            - expression: >-
-                object.metadata.annotations['lbipam.cilium.io/ips']
-                .matches('^192\\.168\\.(3[2-9]|[45][0-9]|6[0-3])\\.[0-9]{1,3}$')
-              message: >-
-                lbipam.cilium.io/ips is outside 192.168.32.0/19 (ADR-088,
-                docs/ip-plan.md) — a VIP must never live inside a real-host range.
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: ["*"]
+  matchConditions:
+    - name: is-lb-with-pinned-ip
+      expression: >-
+        object.kind == 'Service'
+        && has(object.spec) && has(object.spec.type) && object.spec.type == 'LoadBalancer'
+        && has(object.metadata.annotations)
+        && 'lbipam.cilium.io/ips' in object.metadata.annotations
+  validations:
+    - expression: >-
+        object.metadata.annotations['lbipam.cilium.io/ips']
+        .matches('^192\\.168\\.(3[2-9]|[45][0-9]|6[0-3])\\.[0-9]{1,3}$')
+      message: >-
+        lbipam.cilium.io/ips is outside 192.168.32.0/19 (ADR-088,
+        docs/ip-plan.md) — a VIP must never live inside a real-host range.

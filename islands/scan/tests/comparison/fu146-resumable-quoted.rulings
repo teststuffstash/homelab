@@ -1,0 +1,8 @@
+# Replay comparison rulings for the `fu146-resumable-quoted` family (agents/replay/fixtures/fu146-resumable-quoted/, read-only) — tests/compare_dispatch.py.
+# One line per case whose old-member decision differs from the new component's:
+#   <case> | spec|old|new | <one line of reason>
+# spec = the page is wrong (fix the page) · old = the old member is wrong (the page says so) · new = the component is wrong (fix it).
+# A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
+# a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
+whitespace | old | decision differs: old: return 0, work-branch=fix/issue-42-a b; new: return 0, no work-branch; the page carries a work branch only when it is one token of the schema's token pattern and leaves any other value out with one line on stderr (SCAN-DISPATCH-ITEM, the ⚖ sentence); held by the row whitespace ⚖
+glob | old | decision differs: old: return 0, work-branch=fix/issue-42-*; new: return 0, no work-branch; the page carries a work branch only when it is one token of the schema's token pattern and leaves any other value out with one line on stderr (SCAN-DISPATCH-ITEM, the ⚖ sentence); held by the row glob ⚖

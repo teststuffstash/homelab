@@ -21,6 +21,9 @@
 # (`$3.0 > $1`), so a future fix that over-broadens the exemption reds here before it can ship.
 #
 # ROWS:
+#   long-ledger-within  cross-repo-within with 20000 rows of other projects behind the recorded ones,
+#                       more than a pipe holds: the row lookup reads the ledger to its end, so the
+#                       writer never meets a closed pipe (CI run 51828089250). Same verdict, `RC 0`.
 #   terminal-validated  the defect: #278 carries `goal/validated` (a human verdict, ADR-102), still
 #                       has its `Budget:` line, and its descendants sum ABOVE it. Must NOT refuse:
 #                       ONE `issue view` (the label short-circuits the walk), the `terminal` log arm,

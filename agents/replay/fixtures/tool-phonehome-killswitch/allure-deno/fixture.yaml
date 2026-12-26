@@ -1,0 +1,15 @@
+# the pod env card ships the allure + deno phone-home kill-switches (homelab#4152).
+#
+# CONDITION UNDER REPLAY. A ride's pr-gate runs the allure 2.x CLI (`allure generate`, island
+# specs-site build) and deno (scripts/mermaid-lint.sh). Without their kill-switches allure posts to
+# www.google-analytics.com/mp/collect and deno fetches dl.deno.land's latest release — both
+# DENIED by the egress CNP, both kept AgentWorkerEgressDropped firing daily. Kill at the tool, not
+# the allowlist (PR #503 §2), unconditionally beside the devbox vars.
+#
+# mode: suite — a STATIC property of the launcher's pod env card; the suite reads the vars OUT of
+# agents/agent-session.sh at run time (never a transcription, #166).
+name: allure-deno
+mode: suite
+entrypoint: agents/replay/fixtures/tool-phonehome-killswitch/allure-deno/suite.sh
+requires:
+  - grep

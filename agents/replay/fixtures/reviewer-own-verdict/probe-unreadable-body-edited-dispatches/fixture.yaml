@@ -1,0 +1,17 @@
+# reviewer-own-verdict/probe-unreadable-body-edited-dispatches — FAIL-OPEN still reads lastEditedAt
+# (homelab#4703): the currency probe returns garbage (exit 0, non-JSON) on a PR whose body was
+# edited after an own CHANGES_REQUESTED the launcher cannot see. The gate dispatches as before, and
+# the ONE lastEditedAt GraphQL read is still attempted — STEP 0 is handed the timestamp
+# (handed.sh prints it), never "unread", so the session can re-review instead of standing aside
+# once per tick while the probe stays unreadable. REVIEW_VERDICT_FLOOR stays empty.
+name: reviewer-own-verdict-probe-unreadable-body-edited-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh
+  - file:handed.sh

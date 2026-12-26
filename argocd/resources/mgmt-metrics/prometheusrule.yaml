@@ -1,6 +1,7 @@
 # Belts on the management box itself (FU-252's liveness half). The standing-refusal belt —
 # the AGE of the oldest unapplied residue, the 2026-09-14..18 failure — is `MgmtApplyResidueStanding`
-# in github-exporter, read from master's commit status. These cover the box-side blind spot: a
+# in github-exporter, read from master's commit statuses per subject (a root, `stage 1`, `ansible
+# <group>` — never the box's mgmt_apply_ansible_* self-report). These cover the box-side blind spot: a
 # loop or box that has stopped posting leaves no status for it to read.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -119,7 +120,7 @@ spec:
               192.168.2.53 (it names the record dir: summary.txt + one log per play and phase) and the
               `management-apply` status on the commit. Once the surface is whole:
               `rm /var/lib/mgmt/apply/ansible-stopped`, delete the lease
-              (`kubectl -n agent-coordinator delete cm upgrade-lease-ansible-<group>`), close the window.
+              (`kubectl -n agent-coordinator delete cm upgrade-lease-ansible-<group>`, the group key with `_` → `-`, e.g. `upgrade-lease-ansible-garage-backup`), close the window.
               docs/management-box.md §MB3 "Ansible applies — Matchbox first".
         # FU-300 — the apply loop DEFERS while a declared window holds it (docs/management-box.md §MB3
         # "Declared windows hold the apply loop"). A deferral posts no status and completes its tick,
@@ -260,6 +261,72 @@ spec:
               construction — Talos honours it only at the next install — so only a maintenance window
               (reinstall or upgrade with the declared image) resolves it. The 2026-09-16 case: nx-01
               after #1717, plain schematic and EPHEMERAL on the SATA disk. docs/management-box.md §MB4.
+        # "Unreadable is never drift" (mgmt-probe.sh check_nodes): a per-node Talos read that FAILS
+        # publishes no mgmt_node_drift for its axis, so the three alerts above cannot see it — and an
+        # axis nobody reads is an axis whose drift nobody judges. The probe therefore publishes the
+        # read itself: mgmt_node_read_failed{node,axis} = 1 failed this run, 0 read (axes schematic
+        # and ephemeral_disk; a node that does not answer at all is the `reachable` axis above).
+        # 2h = MgmtNodeMissing's window (a reinstall takes a node's API away for well under an
+        # hour), 8 belt runs in a row; one good read resets it. A fleet-wide cause — a talosctl bump
+        # that changes the `get extensions` table, a broken client cert — fails the read on every
+        # node, and this fires once per node: that is the fleet-wide signal, no separate rule.
+        - alert: MgmtNodeReadFailing
+          expr: |
+            mgmt_node_read_failed == 1
+          for: 2h
+          # triage dig: the node's Talos API state, events and kmsg are readable in-cluster; the failing call's error is in the box journal
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "The box cannot read {{ $labels.axis }} on {{ $labels.node }} — for 2h"
+            description: >-
+              Every run of the management box's node diff for 2 hours failed the Talos read behind
+              the {{ $labels.axis }} axis of {{ $labels.node }}
+              ({{ if eq $labels.axis "schematic" }}`talosctl get extensions`{{ else }}`talosctl get volumestatus EPHEMERAL` / `systemdisk` / `disks`{{ end }}),
+              while the node still answers `talosctl version`. A failed read is not reported as
+              drift, so for as long as this fires nobody is judging {{ $labels.axis }} drift on this
+              node, and the reconciler takes no action on it (a sync waiting for its completion
+              read parks as `unconfirmed` after 1h). The failing call and its error are in the
+              box's belt log: `journalctl -u mgmt-belt | grep '{{ $labels.node }} .*unreadable'` on
+              192.168.2.53; the same read by hand is `talosctl -e <ip> -n <ip> get extensions`. If
+              this fires for every node at once, look at what they share (the box's talosctl, its
+              talosconfig) before any one node. docs/management-box.md §MB2.
+    # The ci-runner LOST TRIGGER (docs/management-box.md §Non-Talos VMs). A runner template edit
+    # re-creates only the snippet file (the VMs ignore user_data_file_id), and the box recreates the
+    # VM on that pending snippet — unless a human apply re-created the snippet first, after which
+    # nothing is pending and the VM keeps its old seed forever. DECLARED =
+    # mgmt_runner_seed_declared_info{vm,sha256}: the snippet the main STATE holds per runner VM
+    # (mgmt-probe.sh check_seeds, the belt every 15 min; an unreadable state publishes no series, so
+    # this stays silent rather than guessing). LIVE = ci_runner_seed_info{vm,sha256} on job
+    # ci-runner-node: the VM's own sha256 of the user-data it booted (the runner cloud-init).
+    # Fires per VM when no live series carries the declared sha — a different one, or none at all
+    # (a consumed trigger is one reading; a down VM or a pre-metric boot are others — the
+    # description lists the checks, it names no cause).
+    # `for: 6h`: on the box path the declared sha moves in the same scoped apply that recreates the
+    # VM, so a healthy gap is one boot; the longest legitimate one is two drained recreates in a
+    # row (each drain waits up to 3600 s for idle slots, then the cloud-init boot), box- or
+    # attended-run. 6h is that with ~2× headroom; past it, no recreate is coming.
+    - name: mgmt-runner-seed
+      rules:
+        - alert: MgmtRunnerSeedDrift
+          expr: |
+            mgmt_runner_seed_declared_info == 1
+              unless on (vm, sha256) ci_runner_seed_info == 1
+          for: 6h
+          # triage none: the remedy is an attended VM recreate; both shas are already in the labels/series
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "{{ $labels.vm }} publishes no seed metric matching the tofu state's snippet — for 6h"
+            description: >-
+              The main tofu state holds runner snippet sha256 {{ $labels.sha256 }} for {{ $labels.vm }},
+              and no ci_runner_seed_info series carries that sha for {{ $labels.vm }} — a symptom, not a
+              cause. Check in order: (1) the VM's exporter is up (CiRunnerNodeExporterDown; a down VM
+              publishes nothing); (2) `ci_runner_seed_info{vm="{{ $labels.vm }}"}` — absent (booted
+              before the seed metric existed, or the write failed) or a different sha (it booted
+              another seed); (3) whether the box's plan still shows a runner snippet change and which
+              recreate mode `apply_vm_recreate.main` is in (docs/management-box.md §Non-Talos VMs).
+              Only when no recreate is coming: plan `-replace` of that VM and run the attended recipe —
+              docs/runbook.md §"Replacing a CI runner VM — drained one at a time"
+              (`devbox run runner-maint -- run <plan-id> <vm>`).
     - name: mgmt-belt
       rules:
         # The drift alerts above are only as live as the belt that writes the series.
@@ -328,55 +395,58 @@ spec:
               is missing, so MgmtBeltStale and the MgmtNode* drift alerts are blind. Check the belt
               has run since the change that publishes it landed (mgmt/scripts/mgmt-probe.sh publish).
     # FU-254 — IS OUR DECLARATION ITSELF STALE? Every other belt here asks "does live match git";
-    # these two ask "does git still match the world". mgmt_substrate_minors_behind{component} counts
-    # the upstream MINOR releases newer than the version tofu/variables.tf declares (0 = current) and
-    # mgmt_substrate_supported{component} is 1 while that minor is inside the project's support
-    # window — written by mgmt/scripts/mgmt-probe.sh check_substrate on the belt (every 15 min,
-    # docs/management-box.md §MB2). A component whose upstream answer could not be fetched publishes
-    # NO series rather than a false "current", so absence here is silence, not a green.
-    # The two alerts are DISJOINT: Behind carries the `supported == 1` guard, so a fleet past the
-    # window is Unsupported's page alone and never both.
+    # this one asks "does git still match the world". mgmt_substrate_minors_behind{component} counts
+    # the upstream MINOR releases newer than the version tofu/variables.tf declares (0 = current),
+    # and mgmt_substrate_newer_minor_released_timestamp_seconds{component} is when the OLDEST of
+    # those newer minors first shipped — written by mgmt/scripts/mgmt-probe.sh check_substrate on
+    # the belt (every 15 min, docs/management-box.md §MB2). A component whose upstream answer could
+    # not be fetched publishes NO series rather than a false "current" — that component is
+    # silent here.
+    # THE CLOCK is ours, not upstream's: 7 days = the floor ADR-166 (as amended) sets for cluster
+    # substrate, class 6 — a newer minor younger than that is one we would not take yet — then
+    # `for: 7d` of nobody taking it: it fires 14 days after the upstream release.
+    # UNKNOWN RELEASE TIME FAILS TOWARD ALERTING: the expr is `unless <known to be young>`, not
+    # `and <known to be old>`. A component that is behind while the probe could not date the newer
+    # minor (no time series) is treated as old and fires after the 7-day `for:`; only a newer
+    # minor KNOWN to be under 7 days old holds the alert back. `unless` keeps the left side's
+    # sample, so the alert's value and labels are mgmt_substrate_minors_behind's.
+    # mgmt_substrate_supported{component} (upstream's own support window) stays a dashboard gauge
+    # and alerts nothing: a project that ends support for the previous minor on the day the next
+    # one ships would page for a release still under the floor.
     - name: mgmt-substrate
       rules:
         - alert: MgmtSubstrateBehind
           expr: |
             mgmt_substrate_minors_behind >= 1
-              and on (component) mgmt_substrate_supported == 1
+              unless on (component)
+            (time() - mgmt_substrate_newer_minor_released_timestamp_seconds) <= 7 * 86400
           for: 7d
           # triage none: audit 2026-10-03: a roadmap version bump, not an in-cluster fault
           labels: { severity: warning, triage: none }
           annotations:
-            summary: "{{ $labels.component }} declares a version {{ $value }} upstream minor(s) old — for 7 days"
+            summary: "{{ $labels.component }} is {{ $value }} upstream minor(s) behind — a newer minor is past its 7-day floor and has not been taken"
             description: >-
               What `tofu/variables.tf` declares for {{ $labels.component }} is {{ $value }} minor
-              release(s) behind the newest upstream release, and has been for a week — long enough
-              that it is nobody's turn rather than a window not yet taken. Still inside the project's
-              support window (`MgmtSubstrateUnsupported` owns the other side). The declared and
-              upstream versions are in the box's belt log: `journalctl -u mgmt-belt | grep substrate`
-              on 192.168.2.53. Bumping it is a maintenance-window act, not an auto-deploy — class 6
-              in docs/dependency-upgrades.md.
-        - alert: MgmtSubstrateUnsupported
-          expr: |
-            mgmt_substrate_supported == 0
-          for: 1h
-          # triage none: support-window fact; the remedy is a planned version bump
-          labels: { severity: warning, triage: none }
-          annotations:
-            summary: "{{ $labels.component }} declares a version outside its project's support window"
-            description: >-
-              The minor `tofu/variables.tf` declares for {{ $labels.component }} is further behind
-              upstream than that project states it supports — no more patches, including security
-              ones, land for it. The support windows are hand-encoded constants in
-              mgmt/scripts/mgmt-probe.sh check_substrate (Talos: the CURRENT minor only — 1.13's end of
-              community support was the 1.14.0 release date; Kubernetes and Cilium: three minors); if upstream changed its policy, that table is what is wrong.
-              The 2026-09-03 case this belt exists for: Talos 1.13 left community support at the
-              1.14.0 release and the fleet learned it from a conversation. `journalctl -u mgmt-belt
-              | grep substrate` on 192.168.2.53.
+              release(s) behind upstream, and for a week no newer minor has been known to be
+              under the 7-day floor for cluster substrate (ADR-166) — old enough that we could and
+              should have taken it. A newer minor whose release time the probe could not read
+              counts as old. Next step:
+              a class-6 bump PR, a maintenance-window act and never an auto-deploy
+              (docs/dependency-upgrades.md). Where bumps of this class are proposed
+              automatically, this alert means the proposed bump did not merge — find that PR and
+              what holds it. This compares the DECLARATION with upstream only: a node not running
+              what is declared is the `MgmtNode*Drift` alerts' job. The declared and upstream
+              versions are in the box's belt log: `journalctl -u mgmt-belt | grep substrate` on
+              192.168.2.53.
     # ADR-132 §MB4 layers 3–5 — the node reconciler (mgmt/scripts/mgmt-reconcile.sh, a box loop every
     # 10 min). mgmt_reconcile_node_state{node,state} is one-hot per `reconcile: auto` node over
     # idle|pending|syncing|parked; mgmt_reconcile_sync_started_timestamp_seconds{node} is the
-    # running sync's start (0 = none). PENDING (a gate refused, nothing touched) has no alert of
-    # its own: a diff that never syncs is already MgmtNodeInstallDrift / TalosFleetVersionSplit at 24h.
+    # running sync's start (0 = none). PENDING has no alert of its own, because each way to stay
+    # pending already has one: a diff that never syncs (a gate keeps refusing) is
+    # MgmtNodeInstallDrift / TalosFleetVersionSplit at 24h; a node the box cannot READ publishes
+    # no drift at all and is MgmtNodeReadFailing at 2h (mgmt_node_read_failed, above); and a sync
+    # whose completion read stays unreadable does not stay pending — after 1h the reconciler
+    # parks it (cause `unconfirmed`), which is MgmtReconcileParked below.
     - name: mgmt-reconcile
       rules:
         - alert: MgmtReconcileParked
@@ -386,11 +456,12 @@ spec:
           # triage dig: parked upgrade often has an in-cluster blocker: PDB, stuck pods, node conditions
           labels: { severity: warning, triage: dig }
           annotations:
-            summary: "The management box's reconciler PARKED {{ $labels.node }} — its one attempt failed"
+            summary: "The management box's reconciler PARKED {{ $labels.node }} — it will not sync this node until a person looks"
             description: >-
               The node reconciler ran `node-maintenance.sh upgrade {{ $labels.node }}` for its
               declared install and it did not end in sync (the verb failed after touching the node,
-              exited 0 with the diff still non-zero, or the loop died mid-sync). One attempt per
+              exited 0 with the diff still non-zero, the loop died mid-sync, or the verb's schematic
+              guard wants a human's flag — the reason says which). One attempt per
               declared target is the rule — a bad disk must never become a reinstall loop — so it
               will NOT retry until the declaration changes or a human clears the state. Read the
               node (cordoned? window open? which image?), then the reason:
@@ -412,6 +483,38 @@ spec:
               unit's hard stop is 5h; the next tick then parks it). The node is likely cordoned,
               draining, or waiting on a floor. `journalctl -fu mgmt-reconcile` on 192.168.2.53;
               `kubectl get node {{ $labels.node }}`.
+        # An exact count: mgmt_reconcile_sync_attempts_total{node,outcome} rises once per REAL sync
+        # attempt (the verb got past its refusals: ok | failed | impossible | interrupted). A gate
+        # refusal (verb exit 2, nothing touched, retried every tick) is not an attempt and cannot
+        # fire this — the first expression, resets() of the sync-start stamp, counted those too.
+        # The reconciler keeps one attempt per node and declared key on record and parks
+        # (`attempt-spent`) rather than sync that key again, so the 2026-12-09 loop (13 syncs of
+        # wk-01 in 12.5h off a failing live read) cannot recur by construction; this alert is the
+        # belt behind that guard. The counter lives in the box's state.json: a human clearing the
+        # file restarts it, which increase() reads as a counter reset and still counts across.
+        - alert: MgmtReconcileSyncLoop
+          expr: |
+            sum by (job, instance, node) (increase(mgmt_reconcile_sync_attempts_total[6h])) >= 3
+          for: 5m
+          # triage none: why a node got a third attempt (keys moved, state cleared, a bypass) is only in the box's journal and state
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "The reconciler made {{ $value | printf \"%.0f\" }} real sync attempts on {{ $labels.node }} in 6h"
+            description: >-
+              `mgmt_reconcile_sync_attempts_total` counted {{ $value | printf "%.0f" }} sync
+              attempts on {{ $labels.node }} within 6 hours — each one `node-maintenance.sh
+              upgrade` past its gates (cordon, drain, usually a reboot); a gate refusal is not
+              counted. The reconciler allows ONE attempt per node and declared key and parks the
+              node (`attempt-spent`) instead of syncing that key again, so three attempts mean one
+              of three things. (1) The declared install of this node changed three times in 6h (a
+              bump, a revert, a re-bump): legitimate, read `git log` for `machines/` and
+              `tofu/variables.tf`. (2) Someone keeps clearing `/var/lib/mgmt/reconcile/state.json`
+              on 192.168.2.53, which drops the attempt record. (3) The one-attempt guard was
+              bypassed — a bug in `mgmt/scripts/mgmt-reconcile.sh`. The journal says which:
+              `journalctl -u mgmt-reconcile --since -6h | grep -E '{{ $labels.node }}: (SYNC|SYNCED|PARKED|the declared key moved)'`
+              (three `SYNC →` lines with the same key are case 2 or 3). In case 2 or 3 stop the
+              loop while you read it: `systemctl stop mgmt-reconcile.timer`. Clears 6h after the
+              third-to-last attempt. docs/management-box.md §MB4.
         # The loop does not tick while a sync runs (a oneshot), so staleness is judged only when
         # no sync is open — the stuck alert above owns the long-sync case.
         - alert: MgmtReconcileLoopStale

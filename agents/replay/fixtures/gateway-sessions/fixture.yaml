@@ -1,9 +1,9 @@
 # gateway-sessions — FU-270 / UC-1: the launcher's admission through the agent-gateway's
 # POST /sessions (gateway/specs/endpoints/sessions.md), as one decision table.
 #
-# THE CONTRACT. `AGENT_GATEWAY=sessions` is an opt-in env knob, honoured for the PLATFORM stack
-# only. Unset → the block does nothing (no request, every GW_* empty — the /route path runs
-# unchanged). Set on another stack → one loud line, no request. Set on platform → ONE request,
+# THE CONTRACT. `AGENT_GATEWAY=sessions` is an opt-in env knob, honoured for the stacks in the
+# /sessions set (agents/gateway-admit.sh). Unset → the block does nothing (no request, every GW_* empty — the /route path runs
+# unchanged). Set on a stack outside the set (or an unresolved one) → one loud line, no request. Set on platform → ONE request,
 # `{stack: platform, role: worker, task, round}` + `harness` only when --harness was explicit +
 # `rail` only from AGENT_GATEWAY_RAIL; an explicit --model or a non-integer round refuses before
 # any request (exit 2), and so does an interactive ride (no --run / --recipe: nothing would pull).
@@ -13,8 +13,9 @@
 # HARNESS / MODEL from the gateway, the harness's invocation model derived from `model` + `rail`
 # (the GW-MODEL-RESOLVE strip; opencode under the `gateway` provider; its env key checked present
 # in `env_keys`), GW_ENV_KEYS + GW_PULL_URL + the in-pod pull prelude set, the skipped /route
-# region's outputs set (AGENT_ROUTER=off, no OpenRouter credit read), and the session RELEASED on
-# exit (the EXIT trap's DELETE). `defer` → the router-defer exit (stderr line, exit 1) with the
+# region's outputs set (AGENT_ROUTER=off, no OpenRouter credit read), and on exit the session RELEASED (the EXIT trap's DELETE) unless this launch's
+# pod may still be riding: once the pod create is sent the exit hook reads the pod, and releases only
+# a Succeeded, Failed or absent one (rows exit-pod-*; homelab#3895). `defer` → the router-defer exit (stderr line, exit 1) with the
 # gateway's reason + retry_after_s. Unreachable / non-200 / an unusable dispatch (a token or env in
 # a bound answer, a hostile env key, a pull_url not for this session) → FAIL CLOSED with that same
 # exit (a dispatch that is refused is released first). No launcher variable ever holds a `gws_`.
@@ -23,6 +24,17 @@
 # canary — a `kubectl create token <sa> --audience agent-gateway --duration 10m` mint for
 # AGENT_GATEWAY_CALLER_SA=<ns>/<sa>. Neither, an unmintable SA, or a malformed one refuses before
 # any request (exit 2).
+#
+# A held key (homelab#4643): the gateway refuses a second admission of a live (stack, task, round,
+# attempt, bind) with HTTP 409 `held` under its write lock, which `gw_admit` reports as rc 3 with
+# GW_DEFER_REASON `gateway-http 409: …`; the launcher prints the FU-092 `PREFLIGHT REFUSED: gateway
+# held — …` line and exits 3, with no DELETE (a held admission minted no session) — rows held,
+# held-fallback-exit. No pod or session-list read is sent before the POST.
+#
+# FU-270 transition fallback: AGENT_GATEWAY_FALLBACK_EXIT=<n> (set by a wrapper that keeps an
+# old-proxy path — retro-session.sh, research-fanout.sh) turns the helper's rc 2 (refused before any
+# request) and rc 3 (fail closed) into ONE loud line + exit <n>; a defer stays exit 1 and the
+# launcher's own --model refusal stays exit 2 (rows fallback-*). A held rc 3 (409) is not a fallback: exit 3, whatever the knob says.
 #
 # GW-CATALOG-OR's entry canary (homelab#2742): AGENT_GATEWAY_ROLE=<role> sets the body's role (default
 # worker) and AGENT_GATEWAY_CANARY=<model>@<provider> adds `canary: {model, provider}` — a prober

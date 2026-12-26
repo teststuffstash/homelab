@@ -1,0 +1,3 @@
+CALL scan_island_signals [phase] [dispatch]
+CALL scan_island_signals [phase] [deterministic]
+RC 0

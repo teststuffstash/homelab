@@ -2,12 +2,12 @@
 # meta-alert-crosscheck — the belt FOR the belts (meta-coordinate heartbeat sweep, 2026-07-27).
 #
 # The responder (FU-103 v2) turns firing alerts into triage sessions; but when the responder
-# MACHINERY is what broke (EventSource down, Sensor dead, subscription latch stuck, ledger RBAC),
+# MACHINERY is what broke (EventSource down, Sensor dead, gateway not admitting, ledger RBAC),
 # no event ever fires — and silence looks like health. This script is level-triggered and reads
 # DIFFERENT surfaces than the event path: Alertmanager's API (what is firing) vs the
 # responder-seen ledger (what got triaged). A firing, triage-eligible alert older than the grace
 # window with NO ledger entry = the responder is stuck → the meta session investigates the
-# machinery (EventSource/Sensor/latch), never hand-triages the alert first.
+# machinery (EventSource/Sensor/gateway admission), never hand-triages the alert first.
 #
 # ⚠ TRIAGE-ELIGIBLE IS A ROUTING FACT, AND THE ROUTE IS ITS HOME. Since 2026-10-04 (ADR-148) the
 # responder's Alertmanager child route carries exactly `triage = "now"`
@@ -73,11 +73,11 @@ while IFS=$'\t' read -r fp name started; do
         *" fp-$fp="*)
           FOUND=1
           MV="$(printf '%s' "$MARKED" | grep -o "fp-$fp=[^ ]*" | cut -d= -f2)"
-          echo "DEFERRED-STUCK: $name (fp $fp) firing since $started, responder marker '$MV' but never triaged — the FU-113(b) Argo retry chain should have re-run it; check the respond workflow retries/latch"
+          echo "DEFERRED-STUCK: $name (fp $fp) firing since $started, responder marker '$MV' but never triaged — the FU-113(b) Argo retry chain should have re-run it; check the respond workflow retries and why the gateway does not admit (the run's 'triage WAITS' line)"
           ;;
         *)
           FOUND=1
-          echo "UNTRIAGED: $name (fp $fp) firing since $started with no responder ledger entry — check the respond Sensor/EventSource/latch chain, NOT the alert itself"
+          echo "UNTRIAGED: $name (fp $fp) firing since $started with no responder ledger entry — check the respond Sensor/EventSource/workflow chain, NOT the alert itself"
           ;;
       esac
       ;;

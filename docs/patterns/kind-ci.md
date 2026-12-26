@@ -17,8 +17,8 @@ a SHARED docker daemon you must assume is dirty.**
 Two environments execute the same script (`devbox run <your-gate>`, same command locally and in
 CI — the OOTB principle):
 
-- **The VM runner** (`ci-runner-01`, `runs-on: [self-hosted, proxmox-vm]`, ADR-082): **two
-  runner slots on ONE docker daemon**. Concurrent runs share everything — names, ports, image
+- **The VM runners** (`ci-runner-01` on pve, `ci-runner-02` on nx-02 — FU-266;
+  `runs-on: [self-hosted, proxmox-vm]`, ADR-082): **two runner slots on ONE docker daemon per VM**. Concurrent runs share everything — names, ports, image
   tags, the inotify budget.
 - **Docker-mode agent rides** (kata + dind, `fixer.docker: true`): egress-enforced — direct
   registry pulls are policy-DENIED; only the mirror path works. ⚠ The two environments can
@@ -55,8 +55,10 @@ CI — the OOTB principle):
    snippet is oracle's `kind_mirror()` (copied by sleep): write a
    `/etc/containerd/certs.d/<registry>/hosts.toml` into the node container per
    `REGISTRY_MIRROR_DOCKER_IO` / `REGISTRY_MIRROR_GHCR` / `REGISTRY_MIRROR_MCR` (the ADR-091
-   env contract — rides export it; on the VM default the LAN VIPs, `SERVICES.md` §Registry
-   mirrors). `kindest/node` preconfigures containerd's `config_path`, so hosts.toml just works.
+   env contract — rides export it; each ci-runner slot's `.env` does from that runner's next
+   attended recreate (FU-306). Default each to its LAN VIP in the script
+   (`${REGISTRY_MIRROR_DOCKER_IO:-http://192.168.40.20}` …, values in `SERVICES.md` §Registry
+   mirrors), so the jail and a not-yet-recreated runner are covered too. `kindest/node` preconfigures containerd's `config_path`, so hosts.toml just works.
 5. **Retry the image *build*, not the cluster create.** Registry manifest HEADs flake
    (docker.io 500s) — a bounded retry on `docker build`/pull is honest (oracle does 3). A
    failing `kind create` is NOT a flake to retry: it means the daemon is sick (inotify, disk)
@@ -72,6 +74,14 @@ CI — the OOTB principle):
    e2e header documents the exact failure).
 8. **Evidence out, cluster gone**: write per-round logs/assertions to an `e2e-evidence/<ts>/`
    dir and publish in a trailing non-required job; the cluster itself is never the artifact.
+9. <a id="platform-component-pins"></a>**Platform components in the test cluster run AT or AHEAD
+   of prod, never behind** (Grafana, Postgres fixtures, …; ADR-166). Pin the image explicitly in
+   the test manifest and let Renovate see it (sleep-tracking#183's `renovate.json`); stable
+   releases only, no cap above prod. Keep your own packaging — the comparison is in the
+   product's compatibility unit (Postgres: major). You get a week's lead by construction: the
+   platform's Renovate holds minors/majors 14 days, yours 7 — merge and fix your
+   dashboards/queries inside it, the platform bump never waits for you. The offset and its
+   gate: [dependency-upgrades.md §Version SETS](../dependency-upgrades.md#version-sets--what-must-move-together-operator-ruling-2026-09-27-owner-2014).
 
 ## Reference implementations
 

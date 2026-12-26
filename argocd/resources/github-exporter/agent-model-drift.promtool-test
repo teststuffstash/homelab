@@ -155,3 +155,50 @@ tests:
             exp_annotations:
               summary: "Claude-harness rides have NO served-side telemetry (oracle/worker)"
               description: "oracle worker has 1 requested claude model(s) whose (project, role) produced NO OTLP claude_code_* telemetry for 30m. The belt is blind to what served them. Absence never reads as agreement (the FU-108/FU-125 silent-success class): check the otel-collector ServiceMonitor for export failures, or assume rides died before exporting. Offending families: agent_model_unverifiable{project=\"oracle\",role=\"worker\"}. Concrete requested≠served mismatch is AgentModelDrift, the sibling alert."
+
+  # ── Case 6 — the `claude/`-prefixed requested id (homelab claude rides push it since 2026-10-23) ──
+  # The launcher's run-stats model label carries `claude/<alias>` on these rides. It is the same
+  # family as the bare alias: requested claude/sonnet served as claude-sonnet-5-5 is not drift.
+  - interval: 1m
+    name: requested claude/sonnet served as claude-sonnet-5-5 — same family, not drift
+    input_series:
+      - series: 'agent_run_total{harness="claude",issue="601",job="agent_run",model="claude/sonnet",project="homelab",role="worker",round="1"}'
+        values: "1+0x10"
+      - series: 'push_time_seconds{job="agent_run",project="homelab",issue="601",role="worker",round="1"}'
+        values: "0+0x10"
+      - series: 'claude_code_token_usage_tokens_total{job="otel-collector",model="claude-sonnet-5-5",project="homelab",role="worker"}'
+        values: "100+10x10"
+    promql_expr_test:
+      - expr: agent_model_drift
+        eval_time: 5m
+        exp_samples: []
+      - expr: agent_model_unverifiable
+        eval_time: 5m
+        exp_samples: []
+
+  # ── Case 7 — a `claude/`-prefixed request is read: drift and unverifiable both see it ─────────
+  # Before the prefix was accepted, both recordings were empty here — the belt never saw the ride.
+  - interval: 1m
+    name: requested claude/haiku served as claude-opus is drift; requested claude/haiku with no telemetry is unverifiable
+    input_series:
+      - series: 'agent_run_total{harness="claude",issue="701",job="agent_run",model="claude/haiku",project="homelab",role="worker",round="1"}'
+        values: "1+0x10"
+      - series: 'push_time_seconds{job="agent_run",project="homelab",issue="701",role="worker",round="1"}'
+        values: "0+0x10"
+      - series: 'claude_code_token_usage_tokens_total{job="otel-collector",model="claude-opus-5-5",project="homelab",role="worker"}'
+        values: "100+10x10"
+      - series: 'agent_run_total{harness="claude",issue="702",job="agent_run",model="claude/haiku",project="homelab",role="reviewer",round="1"}'
+        values: "1+0x10"
+      - series: 'push_time_seconds{job="agent_run",project="homelab",issue="702",role="reviewer",round="1"}'
+        values: "0+0x10"
+    promql_expr_test:
+      - expr: agent_model_drift
+        eval_time: 5m
+        exp_samples:
+          - labels: 'agent_model_drift{family="claude-haiku",project="homelab",role="worker"}'
+            value: 1
+      - expr: agent_model_unverifiable
+        eval_time: 5m
+        exp_samples:
+          - labels: 'agent_model_unverifiable{family="claude-haiku",project="homelab",role="reviewer"}'
+            value: 1

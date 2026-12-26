@@ -53,7 +53,7 @@ variable "longhorn_version" {
   description = "Longhorn Helm chart version."
   type        = string
   # renovate: datasource=helm depName=longhorn registryUrl=https://charts.longhorn.io
-  default = "1.13.0"
+  default = "1.13.1"
 }
 
 # zone per physical box. wk-02 (zone "proxmox") left this map 2026-09-14 (operator): with r=2 a
@@ -161,7 +161,7 @@ resource "helm_release" "longhorn" {
       # wk-02's 15). Enabled only now that the metering exists (argocd/resources/longhorn-alerts).
       replicaAutoBalance = "least-effort"
       # Drains: the default `block-if-contains-last-replica` blocks a maintenance window on any
-      # replica-1 volume (longhorn-single/-fast/-scratch are replica-1 BY DESIGN) even when the
+      # replica-1 volume (longhorn-single/-scratch are replica-1 BY DESIGN) even when the
       # volume is detached and the replica stopped — 2026-09-09, thinkcentre (then a storage node)
       # held two detached coordinator-transcripts volumes. `allow-if-replica-is-stopped` lets the drain proceed when
       # the last replica is stopped (data offline for the window, back with the disk); an
@@ -284,7 +284,11 @@ resource "helm_release" "longhorn" {
     # FU-224 (2026-09-08): manager cpu 150m → 300m (req==limit kept, Guaranteed QoS per FU-112b) — the
     # 150m was sized for memory, and the throttling panel read 9–21 % of CFS periods throttled per
     # manager pod (attach/rebuild/scheduling plane, not the data path — instance-manager is unlimited).
-    longhornManager = { tolerations = [{ key = "homelab.io/ephemeral", operator = "Equal", value = "true", effect = "NoSchedule" }], resources = { requests = { cpu = "300m", memory = "512Mi" }, limits = { cpu = "300m", memory = "512Mi" } } }
+    # 2026-11-22 (homelab#3653): manager memory 512Mi → 768Mi (req==limit kept, Guaranteed). hp-01's
+    # manager (32 replicas, the most of any node) read 466Mi = 91 % of 512Mi, 7 d peak 493Mi.
+    # 768Mi is ~1.56× that peak: the manager now departs from the "~2× observed peaks (manager
+    # ~352Mi" sizing in the FU-112(b) comment above, on purpose (1Gi = 2× was not needed).
+    longhornManager = { tolerations = [{ key = "homelab.io/ephemeral", operator = "Equal", value = "true", effect = "NoSchedule" }], resources = { requests = { cpu = "300m", memory = "768Mi" }, limits = { cpu = "300m", memory = "768Mi" } } }
     # ⚠ Only the toleration on this line reaches anything: `longhornDriver` maps to the chart's
     # longhorn-driver-deployer Deployment (longhorn-1.12.0 templates/deployment-driver.yaml consumes
     # .Values.longhornDriver.{log.format,priorityClass,tolerations,nodeSelector} — and nothing else).
@@ -304,38 +308,6 @@ resource "helm_release" "longhorn" {
     # adopting them is its own change with a monitoring-namespace allow rule (review on homelab#2463).
     networkPolicies = { restrictInternalTraffic = false }
   })]
-}
-
-# ---- Fast (Optane) tier --------------------------------------------------
-# ⚠ NO BACKING DISK SINCE 2026-09-12: the two Intel Optane M10 16GB drives were thinkcentre's,
-# and thinkcentre left cluster duty (→ the R12 pilot). They are queued to move to wk-metal-04 as
-# ride/ARC scratch, physically — until then this class has ZERO schedulable disks and a
-# longhorn-fast PVC stays Pending. Kept declared (not deleted) because the move is planned and a
-# StorageClass delete/recreate would orphan the XRD's `fast` storage-quota key; the class had zero
-# consumers at retirement, which is what makes that safe (FU-159's scratch-only ruling).
-# The drives mount via Talos machine.disks (machines.yaml `longhorn_disks` → metal.tf) at
-# /var/lib/longhorn/optane{0,1} and are registered into Longhorn with the "fast" tag
-# (scripts/longhorn-register-optane.sh — disk registration on an existing Longhorn node isn't
-# cleanly tofu-managed, so it's an idempotent kubectl-patch script, not a resource).
-#
-# This StorageClass targets those disks. replica=1 + strict-local = lowest latency, no
-# redundancy: pure scratch/cache. Both Optane live on ONE node, so a longhorn-fast volume is
-# bound to that node's availability and its consumer pod must be schedulable there. NOT the
-# default class — opt in by setting storageClassName: longhorn-fast.
-resource "kubernetes_storage_class" "longhorn_fast" {
-  metadata { name = "longhorn-fast" }
-  storage_provisioner    = "driver.longhorn.io"
-  reclaim_policy         = "Delete"
-  allow_volume_expansion = true
-  volume_binding_mode    = "Immediate"
-  parameters = {
-    numberOfReplicas    = "1"
-    diskSelector        = "fast"
-    dataLocality        = "strict-local"
-    staleReplicaTimeout = "30"
-    fsType              = "ext4"
-  }
-  depends_on = [helm_release.longhorn]
 }
 
 # ---- Bulk tier (ADR-089) ---------------------------------------------------
@@ -365,12 +337,6 @@ resource "kubernetes_storage_class" "longhorn_bulk" {
   depends_on = [helm_release.longhorn]
 }
 
-# ---- Scratch tier (FU-081, ADR-089 addendum) --------------------------------
-# Throwaway per-ride volumes: the docker-mode agent pods' /var/lib/docker (agent-session.sh
-# mounts one as an ephemeral BLOCK PVC — kata hotplugs it as virtio-blk, the one disk shape
-# where overlay2 works inside the microVM). replica=1 on the bulk disks: scratch data on the
-# roomy pool, and losing a replica just kills a ride that dies with it anyway. No fsType —
-# consumers take volumeMode: Block and mkfs themselves.
 # ---- Single-replica standard tier (homelab#94) ------------------------------
 # For volumes whose durability already lives somewhere else — the coordinator transcript stores
 # are synced to Garage by transcripts-sync, so the second replica buys re-attach convenience, not
@@ -395,6 +361,20 @@ resource "kubernetes_storage_class" "longhorn_single" {
   depends_on = [helm_release.longhorn]
 }
 
+# ---- Scratch (ride scratch) -------------------------------------------------
+# Throwaway per-ride volumes (FU-081, ADR-089 addendum): the docker-mode agent pods'
+# /var/lib/docker (agent-session.sh mounts one as an ephemeral BLOCK PVC — kata hotplugs it as
+# virtio-blk, the one disk shape where overlay2 works inside the microVM). replica=1: losing a
+# replica just kills a ride that dies with it anyway. No fsType — consumers take volumeMode: Block
+# and mkfs themselves. Selects the
+# `scratch` disk tag, its own since 2026-12-25: it selected `bulk` before, which left nx-01 (the
+# biggest ride node, fenced off `bulk`) with no local scratch and charged ride scratch to the
+# registry mirrors' budget. A ride node's disk carries `scratch`; one that also holds replica-2
+# service volumes carries `bulk` beside it (docs/storage-ledger.md, the 2026-12-25 amendment).
+# ⚠ StorageClass parameters are immutable, so a selector change REPLACES the class. Run
+# scripts/longhorn-tag-disks.sh FIRST: with no `scratch`-tagged disk every ride PVC faults.
+# `longhorn-fast` (replica-1 strict-local on the `fast` tag) was retired in the same change: it
+# never had a claim.
 resource "kubernetes_storage_class" "longhorn_scratch" {
   metadata { name = "longhorn-scratch" }
   storage_provisioner    = "driver.longhorn.io"
@@ -403,8 +383,8 @@ resource "kubernetes_storage_class" "longhorn_scratch" {
   volume_binding_mode    = "Immediate"
   parameters = {
     numberOfReplicas    = "1"
-    diskSelector        = "bulk"
-    dataLocality        = "best-effort" # a ride on wk-metal-01 can land next to its replica
+    diskSelector        = "scratch"
+    dataLocality        = "best-effort" # the replica follows the ride onto its own node's scratch disk
     staleReplicaTimeout = "30"
   }
   depends_on = [helm_release.longhorn]
@@ -420,9 +400,9 @@ resource "kubernetes_storage_class" "longhorn_scratch" {
 # an existing volume, so this is a NEW class and consumers migrate by PVC recreation. Binding
 # WAITS for the consumer: with Immediate, Longhorn would place the replica before the scheduler
 # picked a node, and strict-local would then pin the pod to wherever Longhorn guessed. No
-# diskSelector on purpose — the consumer's node affinity is the fence (one disk per zone node),
-# and m70s's disk carries no tier tag (longhorn-tag-disks.sh). Placement rulings + measured
-# engine overhead: docs/storage-ledger.md §2026-09-07.
+# diskSelector on the class YET: the zone disks carry `garage` and the six volume CRs select it
+# (longhorn-tag-disks.sh backfill); the class REPLACE is pending (ledger §2026-12-08/09).
+# Placement rulings + measured engine overhead: docs/storage-ledger.md §2026-09-07.
 resource "kubernetes_storage_class" "longhorn_local_xfs" {
   metadata { name = "longhorn-local-xfs" }
   storage_provisioner    = "driver.longhorn.io"
@@ -441,7 +421,7 @@ resource "kubernetes_storage_class" "longhorn_local_xfs" {
 # ---- Node-local std singles for CNPG (ADR-114: engines replicate, storage stores singles) ------
 # The Postgres sibling of longhorn-local-xfs: replica=1 + strict-local, but FENCED to the std tier.
 # longhorn-local-xfs has no diskSelector (the Garage pods' zone affinity is its fence), which would
-# let a CNPG volume land on m70s's untagged PM961 — the Garage zone's DEDICATED disk. Here the
+# let a CNPG volume land on m70s's PM961 — the Garage zone's DEDICATED disk (tag `garage`). Here the
 # fence is `std`, and the consumer's node affinity must name nodes that have a std disk: a pod
 # scheduled onto a diskless node (wk-01/wk-04 today) gets a volume that can never place. The
 # CNPG Clusters pin `topology.kubernetes.io/zone In [hp-01, m70s]` for exactly that reason —

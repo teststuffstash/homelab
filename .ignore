@@ -1,0 +1,4 @@
+# ripgrep reads this file (git does not): re-include the gitignored live pages (ADR-171) so a
+# ripgrep search — Claude's Grep tool — finds live/<page>.md beside its template. git still never
+# sees live/ (.gitignore), so a `git add -A` cannot commit it.
+!/live/

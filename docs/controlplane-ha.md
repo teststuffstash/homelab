@@ -305,4 +305,46 @@ Structural fix: `local.cp_common_patches` is the one list both configs consume (
 Per-apiserver acceptance, reusable for any admission question: `kubectl --server=https://<cp>:6443
 apply --dry-run=server -f <pod>` against each control plane, not the VIP.
 
-**Tracked by:** FU-268 — the belt for the next divergence (nothing fired for ~10 h this time).
+The flannel half now has a belt: `KubeSystemWorkloadUndeclared` (`argocd/resources/talos-substrate/`,
+group `kube-system-declared`) fires on any kube-system DaemonSet/Deployment/StatefulSet outside the
+declared set — its fixture replays this day, firing 10 min after 05:50Z.
+
+**Tracked by:** FU-268 — the belt for the next divergence (nothing fired for ~10 h this time);
+the per-CP `cluster:` config comparison is still open.
+
+## CP10. Replacing a control plane, and demoting the old one to a worker
+
+First run 2026-12-09: `cp-03` (EliteBook 830 G6) took `wk-metal-02`'s seat (FU-315), and the X250
+went back to ride duty under its own name, IP and zone. Join first, leave second — the cluster
+passes through FOUR etcd members (quorum 3), never two. The whole sequence is one
+[declared window](glossary.md).
+
+1. **Onboard the new box as a control plane** — the onboarding skill's steps 1–6 with
+   `controlplane: true` on its `machines.yaml` entry; a fresh install needs no §CP5 reset. Check
+   `talosctl etcd members` grew by one and `etcd status` shows every member on the same raft index.
+2. **Measure etcd fsync on the new member** (§CP5 step 2's probe, a pod pinned to it). With four
+   members a slow disk costs nothing; at three, its fsync is on the commit path whenever it leads.
+   Run the same probe on an existing CP back to back — the load is part of the number.
+3. **Redeclare the old box** in `machines.yaml`: drop `controlplane`, add the worker tier's flags
+   (`ephemeral`, `kata`, …) — the change lands with the reinstall, never on a running CP.
+4. Flag its MAC (gitignored `flags.local.tf`), then `kubectl cordon` + `drain`.
+5. `talosctl -n <ip> reset --graceful=true --reboot --wipe-mode all` — **graceful** is what makes it
+   leave etcd cleanly (≈ 70 s to `members=3`). ⚠ If it held the VIP, the API endpoint is dark until
+   another CP claims it (< 1 min on 2026-12-09) — a `kubectl` call in that gap times out; retry.
+6. `kubectl delete node <name>` once it is in maintenance mode — the worker join creates a fresh
+   object without the control-plane role and taint.
+7. `mgmt-tf plan -target='talos_machine_configuration_apply.metal["<name>"]'` reads as an
+   **in-place update** (a maintenance node takes it as an install); apply, then **unflag at once**.
+8. After `Ready`: a full plan shows the worker's taint + zone label (and the new CP's zone label) —
+   apply it; re-add the worker to `bgp_node_ips` and run `opnsense-bgp.yml` on BOTH router nodes;
+   `cilium bgp peers` on it must read `established` to both.
+9. **Confirm the scrape followed the swap** — etcd, kube-scheduler and kube-controller-manager
+   are found by node discovery on the control-plane label
+   (`argocd/resources/talos-substrate/scrapeconfig.yaml`, FU-303), so nothing is edited; check
+   `up{job=~"kube-etcd|kube-scheduler|kube-controller-manager"}` lists the new CP and not the old
+   one. A change to `cluster.etcd` args lands in the etcd spec but Talos does not restart etcd for
+   it (and refuses `service etcd restart`) — it takes a reboot per member, one at a time.
+10. **Refresh the jail's `talosconfig`** — `devbox run talosconfig`, after the full apply of step 8
+    (and after any other change to the control-plane set, §CP5 included): its endpoint list is the
+    declared control planes, and the checkout's copy does not follow by itself. The box needs no
+    step ([`management-box.md`](management-box.md) §Credentials).

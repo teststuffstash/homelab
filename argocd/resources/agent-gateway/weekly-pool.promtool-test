@@ -1,0 +1,184 @@
+# Behaviour fixture for GatewayWeeklyPoolLow (prometheusrule.yaml beside this file).
+#
+#   devbox run prometheus-rules-lint      # runs this, and every other *.promtool-test under argocd/
+#
+# LABELS are the real scraped set of gateway_* (container, endpoint, instance, job, namespace, pod,
+# service) plus the family's `rail` and `window`. The reset gauge is unix seconds; promtool's clock
+# starts at 0, so a reset of 172800 is two days away at the start. The roll cases end the old pod's
+# series with promtool's `stale` marker (as a Prometheus scrape does when a target disappears) —
+# a series that merely stops stays readable for 5 minutes and would prove nothing. Both roll cases
+# are red against the same rule without the max_over_time[6m] bridge (see the PR body).
+rule_files:
+  - weekly-pool.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  # ══ W1 — the alert fires after its 30 m
+  - interval: 1m
+    name: W1 above 0.90 with 2 days to the reset — fires after 30 m
+    input_series:
+      - series: 'gateway_subscription_utilization{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "0.92x60"
+      - series: 'gateway_subscription_reset_seconds{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "172800x60"
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts:
+          - exp_labels: {severity: warning, triage: none, rail: anthropic}
+            exp_annotations:
+              summary: 'The Claude subscription weekly pool is above 90 % with more than a day to its reset'
+              description: 'gateway_subscription_utilization for the anthropic rail, window 7d, reads 92% (the gateway''s own reading of the subscription''s weekly pool) and its reset, gateway_subscription_reset_seconds, is more than a day away. The gateway starts to defer the rail at the 7d value of rails.anthropic.admission.utilization_thresholds in argocd/resources/agent-gateway/policy.json; batch agent work will starve toward the reset. A capacity fact the operator reads on Grafana, not a triage target. Panel: Agent gateway → Subscription utilization by rail and window.'
+
+  # ══ W2 — the reset is under a day away
+  - interval: 1m
+    name: W2 reset 20 h away — never fires
+    input_series:
+      - series: 'gateway_subscription_utilization{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "0.92x90"
+      - series: 'gateway_subscription_reset_seconds{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "72000x90"
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+      - eval_time: 89m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+
+  # ══ W3 — the threshold is strict
+  - interval: 1m
+    name: W3 exactly 0.90 — never fires
+    input_series:
+      - series: 'gateway_subscription_utilization{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "0.90x90"
+      - series: 'gateway_subscription_reset_seconds{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "172800x90"
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+      - eval_time: 89m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+
+  # ══ W4 — only the anthropic 7d reading counts
+  - interval: 1m
+    name: W4 other rails and windows full, anthropic 7d at 0.50 — never fires
+    input_series:
+      - series: 'gateway_subscription_utilization{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "0.50x90"
+      - series: 'gateway_subscription_reset_seconds{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "172800x90"
+      - series: 'gateway_subscription_utilization{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="5h"}'
+        values: "0.95x90"
+      - series: 'gateway_subscription_reset_seconds{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="5h"}'
+        values: "172800x90"
+      - series: 'gateway_subscription_utilization{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="codex",window="7d"}'
+        values: "0.95x90"
+      - series: 'gateway_subscription_reset_seconds{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="codex",window="7d"}'
+        values: "172800x90"
+      - series: 'gateway_subscription_utilization{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="opencode",window="weekly"}'
+        values: "0.95x90"
+      - series: 'gateway_subscription_reset_seconds{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="opencode",window="weekly"}'
+        values: "172800x90"
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+      - eval_time: 89m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+
+  # ══ W5 — a roll while firing: old pod last sample 39 m + stale, new pod's first at 44 m
+  - interval: 1m
+    name: W5 roll while firing — the alert stays firing through the gap
+    input_series:
+      - series: 'gateway_subscription_utilization{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "0.92x39 stale"
+      - series: 'gateway_subscription_reset_seconds{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "172800x39 stale"
+      - series: 'gateway_subscription_utilization{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.52:8080",pod="agent-gateway-7f9c5b8d44-x2k9q",rail="anthropic",window="7d"}'
+        values: "_x44 0.92x40"
+      - series: 'gateway_subscription_reset_seconds{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.52:8080",pod="agent-gateway-7f9c5b8d44-x2k9q",rail="anthropic",window="7d"}'
+        values: "_x44 172800x40"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts:
+          - exp_labels: {severity: warning, triage: none, rail: anthropic}
+            exp_annotations:
+              summary: 'The Claude subscription weekly pool is above 90 % with more than a day to its reset'
+              description: 'gateway_subscription_utilization for the anthropic rail, window 7d, reads 92% (the gateway''s own reading of the subscription''s weekly pool) and its reset, gateway_subscription_reset_seconds, is more than a day away. The gateway starts to defer the rail at the 7d value of rails.anthropic.admission.utilization_thresholds in argocd/resources/agent-gateway/policy.json; batch agent work will starve toward the reset. A capacity fact the operator reads on Grafana, not a triage target. Panel: Agent gateway → Subscription utilization by rail and window.'
+      - eval_time: 41m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts:
+          - exp_labels: {severity: warning, triage: none, rail: anthropic}
+            exp_annotations:
+              summary: 'The Claude subscription weekly pool is above 90 % with more than a day to its reset'
+              description: 'gateway_subscription_utilization for the anthropic rail, window 7d, reads 92% (the gateway''s own reading of the subscription''s weekly pool) and its reset, gateway_subscription_reset_seconds, is more than a day away. The gateway starts to defer the rail at the 7d value of rails.anthropic.admission.utilization_thresholds in argocd/resources/agent-gateway/policy.json; batch agent work will starve toward the reset. A capacity fact the operator reads on Grafana, not a triage target. Panel: Agent gateway → Subscription utilization by rail and window.'
+      - eval_time: 43m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts:
+          - exp_labels: {severity: warning, triage: none, rail: anthropic}
+            exp_annotations:
+              summary: 'The Claude subscription weekly pool is above 90 % with more than a day to its reset'
+              description: 'gateway_subscription_utilization for the anthropic rail, window 7d, reads 92% (the gateway''s own reading of the subscription''s weekly pool) and its reset, gateway_subscription_reset_seconds, is more than a day away. The gateway starts to defer the rail at the 7d value of rails.anthropic.admission.utilization_thresholds in argocd/resources/agent-gateway/policy.json; batch agent work will starve toward the reset. A capacity fact the operator reads on Grafana, not a triage target. Panel: Agent gateway → Subscription utilization by rail and window.'
+      - eval_time: 45m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts:
+          - exp_labels: {severity: warning, triage: none, rail: anthropic}
+            exp_annotations:
+              summary: 'The Claude subscription weekly pool is above 90 % with more than a day to its reset'
+              description: 'gateway_subscription_utilization for the anthropic rail, window 7d, reads 92% (the gateway''s own reading of the subscription''s weekly pool) and its reset, gateway_subscription_reset_seconds, is more than a day away. The gateway starts to defer the rail at the 7d value of rails.anthropic.admission.utilization_thresholds in argocd/resources/agent-gateway/policy.json; batch agent work will starve toward the reset. A capacity fact the operator reads on Grafana, not a triage target. Panel: Agent gateway → Subscription utilization by rail and window.'
+      - eval_time: 60m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts:
+          - exp_labels: {severity: warning, triage: none, rail: anthropic}
+            exp_annotations:
+              summary: 'The Claude subscription weekly pool is above 90 % with more than a day to its reset'
+              description: 'gateway_subscription_utilization for the anthropic rail, window 7d, reads 92% (the gateway''s own reading of the subscription''s weekly pool) and its reset, gateway_subscription_reset_seconds, is more than a day away. The gateway starts to defer the rail at the 7d value of rails.anthropic.admission.utilization_thresholds in argocd/resources/agent-gateway/policy.json; batch agent work will starve toward the reset. A capacity fact the operator reads on Grafana, not a triage target. Panel: Agent gateway → Subscription utilization by rail and window.'
+
+  # ══ W6 — a roll while pending: old pod last sample 14 m + stale, new pod's first at 19 m
+  - interval: 1m
+    name: W6 roll while pending — the 30 m is not restarted
+    input_series:
+      - series: 'gateway_subscription_utilization{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "0.92x14 stale"
+      - series: 'gateway_subscription_reset_seconds{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.31:8080",pod="agent-gateway-6d484cdd96-bb87m",rail="anthropic",window="7d"}'
+        values: "172800x14 stale"
+      - series: 'gateway_subscription_utilization{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.52:8080",pod="agent-gateway-7f9c5b8d44-x2k9q",rail="anthropic",window="7d"}'
+        values: "_x19 0.92x40"
+      - series: 'gateway_subscription_reset_seconds{container="gateway",endpoint="http",job="agent-gateway",namespace="agent-egress",service="agent-gateway",instance="10.244.7.52:8080",pod="agent-gateway-7f9c5b8d44-x2k9q",rail="anthropic",window="7d"}'
+        values: "_x19 172800x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+      - eval_time: 29m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: GatewayWeeklyPoolLow
+        exp_alerts:
+          - exp_labels: {severity: warning, triage: none, rail: anthropic}
+            exp_annotations:
+              summary: 'The Claude subscription weekly pool is above 90 % with more than a day to its reset'
+              description: 'gateway_subscription_utilization for the anthropic rail, window 7d, reads 92% (the gateway''s own reading of the subscription''s weekly pool) and its reset, gateway_subscription_reset_seconds, is more than a day away. The gateway starts to defer the rail at the 7d value of rails.anthropic.admission.utilization_thresholds in argocd/resources/agent-gateway/policy.json; batch agent work will starve toward the reset. A capacity fact the operator reads on Grafana, not a triage target. Panel: Agent gateway → Subscription utilization by rail and window.'
+

@@ -50,7 +50,7 @@ spec:
             triage: now
           annotations:
             summary: 'OpenCode Go answers 401/403 to the gateway''s key with no 2xx — if the probe confirms the key is dead, rotate: wallet opencode-go-api-key → Infisical OPENCODE_GO_API_KEY → force-sync ExternalSecret agent-egress/opencode-go-key → restart agent-gateway + openrouter-proxy'
-            description: 'OpenCode Go answered 401/403 (424 upstream-auth) to the gateway''s own key, with no 2xx since; the last sustained burst was at {{ $value | humanizeTimestamp }}. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "upstream-auth opencode" shows the rejections and their upstream status; (2) probe the key the Secret holds against https://opencode.ai/zen/go/v1/models (docs/runbook.md §Rotate the OpenCode Go API key, step 0) — 401 there = the key itself is rejected. If the probe confirms it, the runbook section is the rotation recipe; if the probe answers 200, the key works and the gateway is not sending it (look at the ExternalSecret sync and the pod''s env). Clears on the first 2xx window after the burst, or after 2h with no new burst.'
+            description: 'OpenCode Go answered 401/403 (424 upstream-auth) to the gateway''s own key, with no 2xx since; the last sustained burst was at {{ $value | humanizeTimestamp }}. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "upstream-auth opencode" shows the rejections and their upstream status; (2) probe the key the Secret holds against https://opencode.ai/zen/go/v1/models (docs/runbook.md §Rotate the OpenCode Go API key, step 0) — 401 there = the key itself is rejected. If the probe confirms it, the runbook section is the rotation recipe; if the probe answers 200, the key works and the gateway is not sending it (look at the ExternalSecret sync and the pod''s env). Clears on the first 2xx window after the burst, or after 2h with no new burst. Panel: Agent gateway → Upstream auth rejections per hour by rail.'
     # ── The Go catalog leg (GW-CATALOG-GO, gateway/specs/endpoints/catalog.md) ──────────────────
     # The gateway reads the Go rail's vendor facts on a 6 h schedule from two sources (`config` =
     # the console's V2 config, `docs` = the vendor's Go page) and keeps each source's last good
@@ -80,7 +80,7 @@ spec:
             triage: dig
           annotations:
             summary: 'The gateway''s Go catalog ({{ $labels.source }}) has had no good refresh for 24 h, or has no snapshot'
-            description: 'gateway_go_catalog_age_seconds{source="{{ $labels.source }}"} is past 24 h, or gateway_go_catalog_models is 0 ({{ $value }}); the gateway keeps its last good snapshot. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "catalog: {{ $labels.source }}" names the failing step (fetch answered <status>, fetch failed, parse failed, implausible); (2) gateway_go_catalog_last_outcome{source="{{ $labels.source }}"}; (3) GET /catalog/opencode on the gateway, sources.{{ $labels.source }}. The contract is gateway/specs/endpoints/catalog.md.'
+            description: 'gateway_go_catalog_age_seconds{source="{{ $labels.source }}"} is past 24 h, or gateway_go_catalog_models is 0 ({{ $value }}); the gateway keeps its last good snapshot. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "catalog: {{ $labels.source }}" names the failing step (fetch answered <status>, fetch failed, parse failed, implausible); (2) gateway_go_catalog_last_outcome{source="{{ $labels.source }}"}; (3) GET /catalog/opencode on the gateway, sources.{{ $labels.source }}. The contract is gateway/specs/endpoints/catalog.md. Panel: Agent gateway → Go catalog age by source.'
         - alert: GoCatalogParseFailed
           expr: |
             max by (source, outcome) (gateway_go_catalog_last_outcome{job="agent-gateway",outcome=~"parse-failed|implausible"}) == 1
@@ -90,7 +90,7 @@ spec:
             triage: dig
           annotations:
             summary: 'The latest refresh of the gateway''s Go catalog ({{ $labels.source }}) ended {{ $labels.outcome }} — its last good snapshot is in use'
-            description: 'parse-failed = the answer did not match the shape gateway/src/agent_gateway/catalog.py parses (parse_catalog / parse_config / parse_docs — the log line names the READ: the config source is models.dev''s api.json overlaid by the console''s config); implausible = it carried fewer than half the last good snapshot''s models. Either the vendor source or the parser may be what changed. Check: kubectl -n agent-egress logs deploy/agent-gateway | grep "catalog: {{ $labels.source }}" names the line or count it stopped on; compare it with the vendor source (config: https://models.dev/api.json `opencode-go`, then GET https://opencode.ai/console/api/v2/config — the workspace overrides; docs: anomalyco/opencode services/www/src/docs/content/console/go.mdx). Clears on the next good refresh (every 6 h, or a pod restart); GoCatalogStale follows at 24 h.'
+            description: 'parse-failed = the answer did not match the shape gateway/src/agent_gateway/catalog.py parses (parse_catalog / parse_config / parse_docs — the log line names the READ: the config source is models.dev''s api.json overlaid by the console''s config); implausible = it carried fewer than half the last good snapshot''s models. Either the vendor source or the parser may be what changed. Check: kubectl -n agent-egress logs deploy/agent-gateway | grep "catalog: {{ $labels.source }}" names the line or count it stopped on; compare it with the vendor source (config: https://models.dev/api.json `opencode-go`, then GET https://opencode.ai/console/api/v2/config — the workspace overrides; docs: anomalyco/opencode services/site/src/docs/content/console/go.mdx). Clears on the next good refresh (every 6 h, or a pod restart); GoCatalogStale follows at 24 h. Panel: Agent gateway → Go catalog last outcome by source.'
         - alert: GoCatalogPolicyModelMissing
           expr: |
             max by (source) (gateway_go_catalog_policy_models_missing{job="agent-gateway"}) > 0
@@ -100,7 +100,7 @@ spec:
             triage: now
           annotations:
             summary: '{{ $value }} Go model(s) in the gateway policy are not covered by its Go catalog''s {{ $labels.source }} snapshot'
-            description: 'config = a policy Go model is not listed in the Go catalog snapshot (models.dev''s opencode-go rows under the console''s overrides); docs = it has no monthly-limit row under rails.opencode.plan in the Go page snapshot. Which ids: GET /catalog/opencode on the gateway, policy_models, or kubectl -n agent-egress logs deploy/agent-gateway | grep "policy model(s) not covered". Check the vendor source before acting: a model the vendor no longer lists needs a policy change (argocd/resources/agent-gateway/policy.json rails.opencode.models, by PR); a page or parser change also shows as GoCatalogParseFailed or as a drop in gateway_go_catalog_models.'
+            description: 'config = a policy Go model is not listed in the Go catalog snapshot (models.dev''s opencode-go rows under the console''s overrides); docs = it has no monthly-limit row under rails.opencode.plan in the Go page snapshot. Which ids: GET /catalog/opencode on the gateway, policy_models, or kubectl -n agent-egress logs deploy/agent-gateway | grep "policy model(s) not covered". Check the vendor source before acting: a model the vendor no longer lists needs a policy change (argocd/resources/agent-gateway/policy.json rails.opencode.models, by PR); a page or parser change also shows as GoCatalogParseFailed or as a drop in gateway_go_catalog_models. Panel: Agent gateway → Policy Go models missing by source.'
     # ── The OpenRouter catalog leg (GW-CATALOG-OR, gateway/specs/endpoints/catalog.md) ────────────
     # The gateway reads the openrouter rail's registry on a 6 h schedule (the weekly ranking ∩ the
     # AA-benched set over the MCP, then each candidate's endpoints) and keeps the last good snapshot
@@ -115,13 +115,14 @@ spec:
     #                                   candidate cells wait: entrants stay out of the order until
     #                                   the budget rolls — raise the knob or wait, never a code change.
     # ── The tier evidence (GW-MODEL-TIERS, gateway/specs/endpoints/catalog.md) ─────────────────────
-    # The deployed tier lists and the admission's rail choice are priced from the committed
-    # benchmarks.json (mounted beside the policy); a comparison on a month-old price is a wrong
-    # answer with a confident face (#2718 item 3: the 10-18 snapshot read $0.144/M against a live
-    # $0.080/M a day later). Behaviour fixture: tier-evidence.promtool-{rules,test} beside this file.
-    #   TierEvidenceStale — the mounted snapshot's snapshot_at is older than 7 d (the AA pull behind
-    #                       it is weekly), or no snapshot is mounted at all: re-cut it
-    #                       (gateway/scripts/benchmarks-snapshot.sh → apply → PR).
+    # The tier lists the admission walks and its rail choice are derived by the gateway at each good
+    # catalog refresh, from the benched rows its OpenRouter leg keeps; a comparison on a month-old
+    # price is a wrong answer with a confident face (#2718 item 3: the 10-18 snapshot read $0.144/M
+    # against a live $0.080/M a day later). Behaviour fixture: tier-evidence.promtool-{rules,test}
+    # beside this file.
+    #   TierEvidenceStale — the benched set behind the walked derivation is as of more than 7 d ago,
+    #                       or the gateway serves with no derivation at all. Nothing re-cuts it: read
+    #                       GET /catalog/tiers and GET /catalog/openrouter (the leg, then the feed).
     - name: agent-gateway-tier-evidence
       rules:
         - alert: TierEvidenceStale
@@ -134,8 +135,45 @@ spec:
             severity: warning
             triage: dig
           annotations:
-            summary: 'The gateway''s tier evidence (benchmarks.json) is older than 7 days, or none is mounted'
-            description: 'gateway_tier_evidence_age_seconds is past 7 d ({{ $value }}), or absent while the gateway serves: the deployed tier lists and the rail choice compare on stale prices. Re-cut it: bash gateway/scripts/benchmarks-snapshot.sh, then devbox run tiers -- apply, commit benchmarks.json + policy.json by PR (an undecided tier keeps its deployed list — check names it). Absent = argocd/resources/agent-gateway/kustomization.yaml no longer ships benchmarks.json in the policy ConfigMap, or GATEWAY_BENCHMARKS points elsewhere. The contract is gateway/specs/endpoints/catalog.md#gw-model-tiers.'
+            summary: 'The gateway tier evidence (the benched set behind the runtime derivation) is older than 7 days, or the gateway holds no derivation'
+            description: 'gateway_tier_evidence_age_seconds is past 7 d ({{ $value }}), or absent while the gateway serves: the derived tier lists and the rail choice compare on stale benchmark rows. Nothing re-cuts it by hand: the gateway derives at each good catalog refresh and the gauge is seconds since the benched set as_of. Past 7 d = the OpenRouter leg stopped refreshing (GET /catalog/openrouter: last_outcome, fetched_at) or the benchmark feed stopped moving (GET /catalog/openrouter: sources.benchmarks.as_of; GET /catalog/tiers: benchmarks_as_of). Absent = the gateway holds no derivation (GET /catalog/tiers: derived_at null — no benched rows, no tiers block in the policy, or no OpenRouter leg). The contract is gateway/specs/endpoints/catalog.md#the-evidence-age. Panel: Agent gateway → Tier evidence age.'
+    # ── The store mode (GW-METRICS §The store mode is a gauge, gateway/specs/endpoints/metrics.md) ──
+    # The gateway falls open to its in-memory store when the PVC is missing, read-only or corrupt at
+    # start: it keeps admitting rides, and forgets every session, capacity mark and rotated codex
+    # credential at its next restart. gateway_db_mode is 1 for the mode it opened in. Behaviour
+    # fixture: db-mode.promtool-{rules,test} beside this file.
+    #   GatewayStoreMemoryMode — the memory store has been the mode for 5 m. No absent() leg: an image
+    #                            older than the family is silent, a PVC store is silent.
+    #   GatewayStoreUnreachable — one pod's store-outage flag (gateway_store_outage, GW-STORE-OUTAGE) has been
+    #                            1 for 2 m. A started Postgres-mode pod stays READY through a store outage
+    #                            (it serves its admitted rides from its session cache), so readiness never
+    #                            shows it: this gauge is the only machine signal that the pod defers every
+    #                            admission `store-unavailable`. ⚖ for: 2m — a CNPG switchover's 16–17 s write
+    #                            gap (docs/postgres.md) stays silent; the alternative, 10 m, leaves the loop
+    #                            admitting nothing for that long unannounced. Per pod (by pod): one pod cut
+    #                            off from a store the other reaches is the case worth naming.
+    - name: agent-gateway-db-mode
+      rules:
+        - alert: GatewayStoreMemoryMode
+          expr: |
+            max(gateway_db_mode{job="agent-gateway",mode="memory"}) == 1
+          for: 5m
+          labels:
+            severity: warning
+            triage: now
+          annotations:
+            summary: 'The gateway runs on its fail-open memory store — sessions, caps and rotated credentials do not survive its next restart'
+            description: 'gateway_db_mode{mode="memory"} is 1: the gateway did not open its PVC store at start, so it admits rides from memory and forgets them at the next restart. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "db: memory" names the path and the error (missing, read-only or corrupt); (2) GET /healthz on the gateway answers db: memory; (3) the agent-gateway Deployment mounts its /data PVC. The contract is gateway/specs/endpoints/health.md (GW-HEALTH) and gateway/specs/endpoints/metrics.md (GW-METRICS). Panel: Agent gateway → Store mode.'
+        - alert: GatewayStoreUnreachable
+          expr: |
+            max by (pod) (gateway_store_outage{job="agent-gateway"}) == 1
+          for: 2m
+          labels:
+            severity: warning
+            triage: now
+          annotations:
+            summary: 'A gateway pod cannot reach its store — it serves the rides it admitted, and defers every new admission'
+            description: 'gateway_store_outage is 1 on pod {{ $labels.pod }}: its store (Postgres) has not answered for 2 m. The pod stays ready and serves the rides it already admitted from its session cache, buffering their request rows; every POST /sessions it receives answers defer store-unavailable. Check: (1) the CNPG cluster agent-gateway-pg in agent-egress — kubectl -n agent-egress get cluster agent-gateway-pg and its pods (a primary, ready instances); (2) the pod''s connectivity to it — kubectl -n agent-egress logs {{ $labels.pod }} | grep "store outage" names the first failed call and its error; (3) GET /healthz on the pod answers store: unavailable while it lasts. The contract is gateway/specs/endpoints/anthropic-messages.md (GW-STORE-OUTAGE). Panel: Agent gateway → Store outage by pod (1 = the store does not answer).'
     - name: agent-gateway-openrouter-catalog
       rules:
         - alert: OpenRouterCatalogStale
@@ -149,7 +187,7 @@ spec:
             triage: dig
           annotations:
             summary: 'The gateway''s OpenRouter catalog has had no good refresh for 24 h, or has no snapshot'
-            description: 'gateway_openrouter_catalog_age_seconds is past 24 h, or gateway_openrouter_catalog_models is 0 ({{ $value }}); the gateway keeps its last good snapshot and selection prices from it. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "orcatalog:" names the failing step (the account key, the MCP source, the parse, the endpoints reads, implausible); (2) gateway_openrouter_catalog_last_outcome; (3) GET /catalog/openrouter on the gateway. The contract is gateway/specs/endpoints/catalog.md#gw-catalog-or.'
+            description: 'gateway_openrouter_catalog_age_seconds is past 24 h, or gateway_openrouter_catalog_models is 0 ({{ $value }}); the gateway keeps its last good snapshot and selection prices from it. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "orcatalog:" names the failing step (the account key, the MCP source, the parse, the endpoints reads, implausible); (2) gateway_openrouter_catalog_last_outcome; (3) GET /catalog/openrouter on the gateway. The contract is gateway/specs/endpoints/catalog.md#gw-catalog-or. Panel: Agent gateway → OpenRouter catalog age.'
         - alert: OpenRouterCatalogParseFailed
           expr: |
             max by (outcome) (gateway_openrouter_catalog_last_outcome{job="agent-gateway",outcome=~"parse-failed|implausible"}) == 1
@@ -159,7 +197,7 @@ spec:
             triage: dig
           annotations:
             summary: 'The latest refresh of the gateway''s OpenRouter catalog ended {{ $labels.outcome }} — its last good snapshot is in use'
-            description: 'parse-failed = an MCP answer (list-daily-model-rankings / list-benchmarks) did not match the shape gateway/src/agent_gateway/orcatalog.py parses; implausible = no candidate had readable endpoints, or fewer than half the last good snapshot''s models did. Check: kubectl -n agent-egress logs deploy/agent-gateway | grep "orcatalog:" names the step; compare with the live MCP answer (the jail''s openrouter MCP tools) and GET https://openrouter.ai/api/v1/models/<id>/endpoints. Clears on the next good refresh (every 6 h, or a pod restart); OpenRouterCatalogStale follows at 24 h.'
+            description: 'parse-failed = an MCP answer (list-daily-model-rankings / list-benchmarks) did not match the shape gateway/src/agent_gateway/orcatalog.py parses; implausible = no candidate had readable endpoints, or fewer than half the last good snapshot''s models did. Check: kubectl -n agent-egress logs deploy/agent-gateway | grep "orcatalog:" names the step; compare with the live MCP answer (the jail''s openrouter MCP tools) and GET https://openrouter.ai/api/v1/models/<id>/endpoints. Clears on the next good refresh (every 6 h, or a pod restart); OpenRouterCatalogStale follows at 24 h. Panel: Agent gateway → OpenRouter catalog last outcome.'
         - alert: GatewayCanaryBudgetExhausted
           expr: |
             max(gateway_canary_budget_exhausted{job="agent-gateway"}) == 1
@@ -169,7 +207,7 @@ spec:
             triage: dig
           annotations:
             summary: 'The gateway''s canary budget is spent while candidate OpenRouter cells wait'
-            description: 'gateway_canary_budget_exhausted is 1: the per-refresh cap (rails.openrouter.canary.max_per_refresh) or the day''s metered spend (canary.usd_per_day) is reached and candidate cells stay out of selection until it rolls (the next catalog refresh, or the trailing day). GET /catalog/openrouter on the gateway shows canary.admitted_this_refresh, canary.spend_usd_1d and the candidate cells. Nothing is tried over budget by design (operator 2026-10-19); a higher cap is a policy edit (argocd/resources/agent-gateway/policy.json, by PR), never a code change.'
+            description: 'gateway_canary_budget_exhausted is 1: the per-refresh cap (rails.openrouter.canary.max_per_refresh) or the day''s metered spend (canary.usd_per_day) is reached and candidate cells stay out of selection until it rolls (the next catalog refresh, or the trailing day). GET /catalog/openrouter on the gateway shows canary.admitted_this_refresh, canary.spend_usd_1d and the candidate cells. Nothing is tried over budget by design (operator 2026-10-19); a higher cap is a policy edit (argocd/resources/agent-gateway/policy.json, by PR), never a code change. Panel: Agent gateway → Canary budget exhausted (1 = yes).'
     # ── The codex rail's usage poll (GW-CODEX-HEADROOM §Poll, gateway/specs/endpoints/openai-responses.md) ──
     # The gateway admits the codex rail on ITS OWN account observation: every poll_interval_s it polls
     # the account usage endpoint and the headroom keeps the last ACCEPTED report; past max_age_s the
@@ -196,7 +234,7 @@ spec:
             rail: codex
           annotations:
             summary: 'The gateway''s codex usage poll has accepted nothing for 15 m — the codex rail is deferring (quota-stale)'
-            description: 'gateway_codex_usage_poll_total counts polls but none ended accepted in 15 m, so the headroom report is past rails.codex.headroom.max_age_s and admission answers quota-stale. Check: (1) sum by (outcome) (increase(gateway_codex_usage_poll_total[15m])) names the outcome — upstream-auth = the usage endpoint rejects the credential (not by itself a revocation: see the request log), quota-invalid = the payload no longer matches the profile the poll translates (gateway/src/agent_gateway/codex_usage.py; the shape is docs/spikes/codex-subscription-rail.md §Live usage payload shape), credential-* = the lifecycle (GW-CODEX-OAUTH; credential-recovery-required needs a re-seed: devbox run codex-seed); (2) kubectl -n agent-egress logs deploy/agent-gateway | grep "codex usage poll". Clears on the next accepted poll.'
+            description: 'gateway_codex_usage_poll_total counts polls but none ended accepted in 15 m, so the headroom report is past rails.codex.headroom.max_age_s and admission answers quota-stale. Check: (1) sum by (outcome) (increase(gateway_codex_usage_poll_total[15m])) names the outcome — upstream-auth = the usage endpoint rejects the credential (not by itself a revocation: see the request log), quota-invalid = the payload no longer matches the profile the poll translates (gateway/src/agent_gateway/codex_usage.py; the shape is docs/spikes/codex-subscription-rail.md §Live usage payload shape), credential-* = the lifecycle (GW-CODEX-OAUTH; credential-recovery-required needs a re-seed: devbox run codex-seed); (2) kubectl -n agent-egress logs deploy/agent-gateway | grep "codex usage poll". Clears on the next accepted poll. Panel: Agent gateway → Codex usage polls per hour by outcome.'
         - alert: CodexUsagePollSilent
           expr: |
             sum(increase(gateway_codex_usage_poll_total{job="agent-gateway"}[15m])) == 0
@@ -207,4 +245,172 @@ spec:
             rail: codex
           annotations:
             summary: 'The codex rail is declared but its usage poll has not run for 15 m — the rail sits on quota-unknown'
-            description: 'gateway_codex_usage_poll_total renders (the policy declares the codex rail) but no poll ran in 15 m. The poll runs only with CODEX_USAGE_URL set AND a credential backend (CODEX_UPSTREAM + CODEX_SEED_FILE with a mounted seed — ESO Secret agent-egress/codex-seed): kubectl -n agent-egress logs deploy/agent-gateway | grep "codex usage poll dark" names which is missing; a live schedule that died logs "codex usage poll: one pass failed". Until a poll is accepted every codex admission defers quota-unknown.'
+            description: 'gateway_codex_usage_poll_total renders (the policy declares the codex rail) but no poll ran in 15 m. The poll runs only with CODEX_USAGE_URL set AND a credential backend (CODEX_UPSTREAM + CODEX_SEED_FILE with a mounted seed — ESO Secret agent-egress/codex-seed): kubectl -n agent-egress logs deploy/agent-gateway | grep "codex usage poll dark" names which is missing; a live schedule that died logs "codex usage poll: one pass failed". Until a poll is accepted every codex admission defers quota-unknown. Panel: Agent gateway → Codex usage polls per hour by outcome.'
+    # ── The Go rail's account usage poll ──
+    # The gateway polls Go account usage and retains the last accepted reading for headroom.
+    # gateway_opencode_usage_poll_total is absent without rails.opencode.headroom, so neither
+    # alert fires before the block is configured. Behaviour fixture: go-usage.promtool-{rules,test}.
+    #   GoUsagePollStale  — polls run but none was accepted for 15 m; the rail is deferring.
+    #   GoUsagePollSilent — the block is configured but no poll ran for 15 m.
+    - name: agent-gateway-go-usage
+      rules:
+        - alert: GoUsagePollStale
+          expr: |
+            (sum(increase(gateway_opencode_usage_poll_total{job="agent-gateway",outcome="accepted"}[15m])) == 0)
+            and
+            (sum(increase(gateway_opencode_usage_poll_total{job="agent-gateway"}[15m])) > 0)
+          for: 5m
+          labels:
+            severity: warning
+            triage: now
+            rail: opencode
+          annotations:
+            summary: 'The gateway''s Go usage poll has accepted nothing for 15 m — the opencode rail is deferring (quota-stale; quota-unknown if no reading was ever accepted)'
+            description: 'gateway_opencode_usage_poll_total counts polls but none ended accepted in 15 m, so the Go usage reading is past rails.opencode.headroom.max_age_s, or was never taken, and every admission on the opencode rail answers quota-stale or quota-unknown (the reading fails closed: gateway/specs/endpoints/sessions.md §Go account headroom). Check: (1) sum by (outcome) (increase(gateway_opencode_usage_poll_total[15m])) names the outcome — upstream-auth = the vendor answers 401 or 403 on the usage path (the Go key rejected, or the vendor''s edge refusing the request), upstream-http-error = another status that is not 200, credential-unresolved = the Go key mount is empty (Secret opencode-go-key, optional in deployment.yaml), quota-invalid = the answer no longer carries the three windows rolling / weekly / monthly with a future reset, upstream-content-type = a 200 that is not JSON, upstream-unreachable / upstream-timeout = the network; (2) kubectl -n agent-egress logs deploy/agent-gateway | grep "opencode usage poll". Clears on the next accepted poll. Panel: Agent gateway → Go usage polls per hour by outcome.'
+        - alert: GoUsagePollSilent
+          expr: |
+            sum(increase(gateway_opencode_usage_poll_total{job="agent-gateway"}[15m])) == 0
+          for: 15m
+          labels:
+            severity: warning
+            triage: dig
+            rail: opencode
+          annotations:
+            summary: 'The policy carries the Go headroom block but the Go usage poll has not run for 15 m — the opencode rail sits on quota-unknown'
+            description: 'gateway_opencode_usage_poll_total renders (the policy carries rails.opencode.headroom) but no poll ran in 15 m. The poll runs only with OPENCODE_USAGE_URL set in argocd/resources/agent-gateway/deployment.yaml: kubectl -n agent-egress get deploy agent-gateway -o yaml | grep -A1 OPENCODE_USAGE_URL shows whether it is, and kubectl -n agent-egress logs deploy/agent-gateway | grep "opencode usage poll" shows whether the schedule runs. Until a poll is accepted every admission on the opencode rail defers quota-unknown. Panel: Agent gateway → Go usage polls per hour by outcome.'
+    # ── The gateway's own request outcomes (GW-METRICS, gateway/specs/endpoints/metrics.md) ──
+    # Every other rule here reads catalog, credential or store state; these two read what the gateway
+    # does to its callers. Behaviour fixture: requests.promtool-{rules,test}.
+    #   GatewayAbsent     — no scrape of the gateway answered for 5 m: no ride can be admitted or
+    #                       served. Sizing: over 14 d (read 2026-11-23) `up` had 23 minutes at 0, every
+    #                       gap exactly 1 minute (a pod roll), so for: 5m is five times the longest gap.
+    #   GatewayErrorShare — more than 20 % of the REAL requests (traffic="real"; synthetic probes are
+    #                       left out) answered 5xx over 30 m. 4xx is not counted: 429 and 424 are the
+    #                       upstream's answers passed through. The floor (>= 10 real requests in the
+    #                       window) exists because 59 % of 30-minute windows carry no real request and
+    #                       the thin rails cannot carry a ratio, hence one share over all rails. Replayed
+    #                       over the 14 d: true in no minute (the floor held in 3 005 of them, all since
+    #                       the traffic label went live on 2026-11-17). The numerator `or vector(0)`
+    #                       makes an all-success window read 0 rather than no sample.
+    #   GatewayNoLeader   — every scraped pod renders gateway_leader 0 for 10 m: no pod holds the leader
+    #                       advisory lock, so no background loop runs (catalog refreshes, usage polls, the
+    #                       credential re-probe, the reaper — GW-LEADER, gateway/specs/endpoints/health.md).
+    #                       A pod roll or a CNPG failover hands the lock over within one retry interval
+    #                       (GATEWAY_LEADER_RETRY_S, 10 s), so 10 m is sixty intervals. An image older than the
+    #                       family renders no gateway_leader: max() is empty and the alert is silent.
+    # Two pods (the HA Deployment): the store-derived gauges every other group reads render on the leader
+    # only (GW-METRICS §Store-derived gauges come from the leader), so their max() reads one series; the
+    # counters stay per pod and are read with sum(). Each fixture carries a two-pod scenario.
+    - name: agent-gateway-requests
+      rules:
+        - alert: GatewayAbsent
+          expr: |
+            absent(up{job="agent-gateway"} == 1)
+          for: 5m
+          labels:
+            severity: warning
+            triage: now
+          annotations:
+            summary: 'No agent-gateway pod has answered a scrape for 5 minutes — every ride''s admission and every rail call goes through it'
+            description: 'up{job="agent-gateway"} has had no series at 1 for 5 m: the Deployment has no ready pod, or Prometheus cannot scrape it. Check: (1) kubectl -n agent-egress get deploy,pods -l app=agent-gateway; (2) kubectl -n agent-egress logs deploy/agent-gateway --tail=50; (3) the agent-gateway ServiceMonitor still selects the Service. A pod roll leaves a gap of about one minute and does not fire this. Panel: Agent gateway → Gateway pods ready, and restarts per hour.'
+        - alert: GatewayErrorShare
+          expr: |
+            (
+              (sum(increase(gateway_requests_total{job="agent-gateway",traffic="real",status=~"5.."}[30m])) or vector(0))
+              /
+              (sum(increase(gateway_requests_total{job="agent-gateway",traffic="real"}[30m])) >= 10)
+            ) > 0.2
+          for: 10m
+          labels:
+            severity: warning
+            triage: now
+          annotations:
+            summary: 'More than 20 % of the gateway''s real requests were answered 5xx over the last 30 minutes'
+            description: '{{ $value | humanizePercentage }} of the real-traffic requests (traffic="real", at least 10 in the window) got a 5xx from the gateway. Check: (1) sum by (rail, status) (increase(gateway_requests_total{job="agent-gateway",traffic="real"}[30m])) names the rail and the status — 502 is an unreachable upstream, 503 the gateway''s own refusal; (2) kubectl -n agent-egress logs deploy/agent-gateway --tail=100; (3) GET /healthz on the gateway. A 4xx is not counted: 429 and 424 are the upstream''s answers passed through (a 424 on the opencode rail has its own alert, GoRailCredentialRejected). The contract is gateway/specs/endpoints/metrics.md (GW-METRICS). Panel: Agent gateway → 5xx share of real requests (30 m).'
+        - alert: GatewayNoLeader
+          expr: |
+            max(gateway_leader{job="agent-gateway"}) == 0
+          for: 10m
+          labels:
+            severity: warning
+            triage: now
+          annotations:
+            summary: 'No agent-gateway pod holds the leadership for 10 minutes — the catalog refreshes, usage polls, credential re-probe and session reaper are not running'
+            description: 'Every scraped agent-gateway pod renders gateway_leader 0: none holds the leader advisory lock on the gateway''s Postgres, so none runs the background loops — the codex and Go headroom readings go stale (their admissions defer quota-stale) and the catalogs stop refreshing. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "leader:" names each pod''s attempts (the lock could not be asked for = the database does not answer the lock connection); (2) GET /healthz on each pod answers db: postgres; (3) the agent-gateway-pg cluster has a writable primary (CNPGNoWritablePrimary). The contract is gateway/specs/endpoints/health.md#gw-leader (GW-LEADER). Panel: Agent gateway → Leaders (1 = exactly one).'
+    # ── The gateway's KPIs, each with a target (cut from #3505) ──
+    # Two recorded 7-day ratios and an alert under each; the table is gateway/README.md §KPIs.
+    # Behaviour fixture: kpi.promtool-{rules,test}.
+    #   gateway:real_requests_success:ratio_7d — the share of REAL requests (traffic="real") answered
+    #       without a 5xx. Floor: >= 200 real requests in the 7 d (about 3 % of a week's volume; 7 020
+    #       when named, 2026-11-24), so a gateway that carried almost nothing has no sample. Read 1 when
+    #       named; replayed over 14 d (min_over_time ... [14d:10m]) it was 1 in all 892 steps where the
+    #       floor held. Target 0.99: 70 failed requests in a week at today's volume. The numerator
+    #       `or vector(0)` makes an all-success week read 1 rather than no sample.
+    #   gateway:sessions_dispatched:ratio_7d — the share of session requests (the prober's left out)
+    #       that were dispatched rather than deferred. Floor: >= 50 session requests in the 7 d (about
+    #       9 %; 554 when named). Read 0.963 when named; replayed over 14 d: min 0.922, max 1, under 0.9
+    #       in none of 1 792 steps. The same share over 1 d dips to 0.844, which is why the window is 7 d.
+    #       Target 0.90: below every 7-day value seen, above the worst day.
+    #   The requests share reads slightly high after pod rolls: a gateway_requests_total series is born
+    #   at its first sample and increase() does not count it (23 pods in the 7 d when named). The sessions
+    #   share did too until Goal #4714: gateway_sessions_total renders from 0 (GW-METRICS).
+    #   triage: dig — a 7-day share is slow by construction; the deep dig reads a firing alert and its
+    #   finding is an input of the gateway island's intake sitting. The acute case is GatewayErrorShare.
+    - name: agent-gateway-kpi
+      rules:
+        - record: gateway:real_requests_success:ratio_7d
+          expr: |
+            1 - (
+              (sum(increase(gateway_requests_total{job="agent-gateway",traffic="real",status=~"5.."}[7d])) or vector(0))
+              /
+              (sum(increase(gateway_requests_total{job="agent-gateway",traffic="real"}[7d])) >= 200)
+            )
+        - record: gateway:sessions_dispatched:ratio_7d
+          expr: |
+            (sum(increase(gateway_sessions_total{job="agent-gateway",role!="prober",decision="dispatch"}[7d])) or vector(0))
+            /
+            (sum(increase(gateway_sessions_total{job="agent-gateway",role!="prober"}[7d])) >= 50)
+        - alert: GatewayRequestSuccessBelowTarget
+          expr: |
+            gateway:real_requests_success:ratio_7d < 0.99
+          for: 1h
+          labels:
+            severity: warning
+            triage: dig
+          annotations:
+            summary: 'The gateway answered less than 99 % of its real requests without a 5xx over the last 7 days — below its KPI target'
+            description: 'gateway:real_requests_success:ratio_7d is {{ $value | humanizePercentage }} (target: at least 99 %; at least 200 real requests in the 7 d). Check: (1) sum by (rail, status) (increase(gateway_requests_total{job="agent-gateway",traffic="real",status=~"5.."}[7d])) names the rail and the status — 502 is an unreachable upstream, 503 the gateway''s own refusal; (2) whether GatewayErrorShare fired in the window (the same share over 30 m, above 20 %); (3) gateway_build_info names the release that was serving. The KPI and its target are named in gateway/README.md §KPIs. Panel: Agents — model health → Real requests answered without a 5xx (7 d) — the alert fires below 0.99.'
+        - alert: GatewayDispatchShareBelowTarget
+          expr: |
+            gateway:sessions_dispatched:ratio_7d < 0.9
+          for: 1h
+          labels:
+            severity: warning
+            triage: dig
+          annotations:
+            summary: 'The gateway dispatched less than 90 % of the sessions it was asked for over the last 7 days — below its KPI target'
+            description: 'gateway:sessions_dispatched:ratio_7d is {{ $value | humanizePercentage }} (target: at least 90 %; at least 50 session requests in the 7 d, the prober''s left out). Check: (1) sum by (role, stack) (increase(gateway_sessions_total{job="agent-gateway",decision="defer"}[7d])) names who was deferred; (2) gateway_subscription_utilization and gateway_cells_cooled name the rail that was full or cooled; (3) the policy''s rails for that role in argocd/resources/agent-gateway/policy.json. A defer is the gateway''s designed answer when every listed rail is held; this alert is about the share, not one defer. The KPI and its target are named in gateway/README.md §KPIs. Panel: Agents — model health → Sessions dispatched, share of those asked for (7 d) — the alert fires below 0.90.'
+    # ── The subscription's weekly pool, from the gateway's own gauge (#5026) ──
+    # Replaces the reading of the old proxy's SubscriptionWeeklyPoolLow (its gauge moves only when a
+    # request passes through that proxy; it is deleted with it, #4822). Both may fire until then.
+    # Behaviour fixture: weekly-pool.promtool-{rules,test}.
+    # The gauges render on ONE pod, the leader, so a roll or a change of leader leaves a gap of a
+    # few minutes between the old pod's last sample (ended with a stale marker) and the new pod's
+    # first. max_over_time[6m] bridges a gap of up to 5 m, so neither a firing alert resolves nor a
+    # pending one restarts its 30 m; the price is a clearing that lags by up to 6 m. max() drops the
+    # pod/instance labels. The reset gauge is unix seconds, so "more than a day away" is reset - time().
+    - name: agent-gateway-weekly-pool
+      rules:
+        - alert: GatewayWeeklyPoolLow
+          expr: |
+            (max(max_over_time(gateway_subscription_utilization{job="agent-gateway",rail="anthropic",window="7d"}[6m])) > 0.90)
+            and
+            ((max(max_over_time(gateway_subscription_reset_seconds{job="agent-gateway",rail="anthropic",window="7d"}[6m])) - time()) > 86400)
+          for: 30m
+          labels:
+            severity: warning
+            triage: none
+            rail: anthropic
+          annotations:
+            summary: 'The Claude subscription weekly pool is above 90 % with more than a day to its reset'
+            description: 'gateway_subscription_utilization for the anthropic rail, window 7d, reads {{ $value | humanizePercentage }} (the gateway''s own reading of the subscription''s weekly pool) and its reset, gateway_subscription_reset_seconds, is more than a day away. The gateway starts to defer the rail at the 7d value of rails.anthropic.admission.utilization_thresholds in argocd/resources/agent-gateway/policy.json; batch agent work will starve toward the reset. A capacity fact the operator reads on Grafana, not a triage target. Panel: Agent gateway → Subscription utilization by rail and window.'

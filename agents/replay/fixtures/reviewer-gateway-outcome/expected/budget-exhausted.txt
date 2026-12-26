@@ -1,0 +1,7 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/0123abcd/outcome {"class":"harness-death","subclass":"rc=1"}
+CALL gw_release 0123abcd
+CALL kubectl get pod review-platform-1765706400 -o jsonpath={.status.startTime}
+OUT → gateway(sessions): outcome harness-death (rc=1) reported for 0123abcd (attempt 1) — strike harness-death counted
+OUT → gateway(sessions): strike harness-death at attempt 1 — no automatic re-admission (a whole 900s pass no longer fits the 1740s budget); the level-triggered review path re-dispatches
+OUT GW_OUTCOME='harness-death' GW_STRUCK='harness-death' GW_SESSION_ID=''
+RC 0

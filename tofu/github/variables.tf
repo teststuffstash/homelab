@@ -4,6 +4,12 @@ variable "org" {
   default     = "teststuffstash"
 }
 
+variable "operator_login" {
+  description = "GitHub login of the operator, a direct collaborator on every managed repo (collaborators.tf). Public: CODEOWNERS names it."
+  type        = string
+  default     = "RasmusSoot"
+}
+
 # Rollout. ⚠ "evaluate" (dry-run) AND its Insights are GitHub Enterprise-only — on Team the API accepts
 # evaluate but the ruleset is inert and uninspectable (looks protected, isn't). On Team the only
 # meaningful values are "active" and "disabled"; there is no observe-first mode. Default is "active":
@@ -48,9 +54,10 @@ variable "protected_repos" {
     # identity and a pull_request rule cannot be path-scoped (only require_code_owner_review
     # is), so the count is REPO-WIDE: on a PR touching no `**/specs/**` path the specs identity
     # approves mechanically (no LLM), so deploy pins / Renovate / bookkeeping still auto-merge
-    # on two bot approvals. The goal/** twin keeps 1 — a second gate on the children would
-    # serialise the fan-out exactly like the codeowner flag did (the 2026-08-06 split); the
-    # goal→master assembly PR carries the specs diff and meets the gate there.
+    # on two bot approvals. The goal/** twin carries the SAME count (ADR-155 amended 2026-11-01):
+    # at 1 a specs-touching child merged into goal/** before its specs verdict landed, and the
+    # assembly PR absorbed the whole specs gate as one oversized pack; the gate is a bot tick,
+    # not the human read the 2026-08-06 split kept off the children.
     required_approvals = optional(number, 1)
     # restrict_workflow_pushes=true → a PUSH ruleset rejects any push touching
     # `.github/workflows/**` (iac-lane.md §L0b: the enforcement-grade native version of the
@@ -93,7 +100,8 @@ variable "protected_repos" {
     # needs SOME approving review (the reviewer bot's counts), and PRs touching an OWNED path
     # additionally need a human code owner. Deliberate consequences, both verified against the
     # actual automation before flipping:
-    #   • agents/images.env is UNOWNED — the deploy-pin lane keeps auto-merging on the bot approval.
+    #   • argocd/components/agent-images/{images.env,kustomization.yaml} are UNOWNED (carved out of the
+    #     /argocd/components/ owner) — the deploy-pin lane keeps auto-merging on the bot approval.
     #   • devbox-update touches devbox.lock/json — unowned, unaffected.
     #   • the arc-runner auto-bump commits argocd/platform/ + agents/coordinator/ — OWNED, so it now
     #     waits for a human. That is the intended reading of those tiers, not an accident.
@@ -124,6 +132,16 @@ variable "protected_repos" {
     agent-coordinator   = { required_checks = ["ci"], require_code_owner_review = true }
     agent-runtime       = { required_checks = ["ci"], require_code_owner_review = true }
     openrouter-operator = { required_checks = ["ci"], require_code_owner_review = true }
+    # idp-iac: the oracle-iac shape (private → the push guard can exist). `iac-sentinel` reports only once
+    # the repo is in SENTINEL_REPOS and the sentinel token's list; until then a PR there needs the owner.
+    # idp-system: approval by the reviewer bot, a code owner on /specs/ + /.agents/ (its CODEOWNERS).
+    # `ci` only: the kind e2e joins once a workflow posts it on every PR (a required context nothing
+    # posts blocks every PR).
+    idp-iac    = { required_checks = ["ci", "iac-sentinel"], require_approval = false, restrict_workflow_pushes = true }
+    idp-system = { required_checks = ["ci"], require_code_owner_review = true }
+    # tara-reference: `e2e` = TARA installed in kind and logged into with test cards (job id; no path filter, no `if:`). Required
+    # because a red one did not stop #7 and #8 of idp-system, and the login was broken on master for a day.
+    tara-reference = { required_checks = ["ci", "e2e"], require_code_owner_review = true }
     # `e2e` required since 2026-09-16 (oracle-fleet#369, open since 09-02 as agent/blocked because
     # a ruleset write is outside worker scope). A red e2e did NOT block merge before: only `ci` was
     # required, and `ci` is the gate job that runs local tests with no e2e dependency — so #363's
@@ -166,8 +184,8 @@ variable "merge_gh_app_id" {
   default     = "4207260"
 }
 
-# The homelab-deploy App id — NOT sensitive (the key is). Published as the DEPLOY_APP_ID Actions secret
-# (actions_secrets.tf) the sleep-tracking deploy workflow reads to mint a sleep-iac-scoped token. Empty
+# The homelab-deploy App id — NOT sensitive (the key is). Published as the DEPLOY_APP_ID secret of each
+# deploying repo's master-only `release` environment (actions_secrets.tf), read to mint a deploy-target token. Empty
 # until the App is bootstrapped (scripts/github-deploy-app-bootstrap.sh) — while empty the secrets are
 # skipped, so the github root applies cleanly before the App exists. Injected by scripts/github-tf.sh when
 # the cred dir is present. (It no longer drives a ruleset bypass: sleep-iac has no required-approval — the
@@ -179,8 +197,8 @@ variable "deploy_app_id" {
 }
 
 # The homelab-deploy App private key. SENSITIVE — injected by scripts/github-tf.sh from the cred dir
-# (durable copy: Infisical DEPLOY_GH_APP_PRIVATE_KEY). Published to the DEPLOY_APP_PRIVATE_KEY Actions
-# secret, scoped to sleep-tracking ONLY (it grants contents+PR write on sleep-iac). Empty until bootstrapped.
+# (durable copy: Infisical DEPLOY_GH_APP_PRIVATE_KEY). Published as the DEPLOY_APP_PRIVATE_KEY secret
+# of the master-only `release` environments (actions_secrets.tf) — it grants contents+PR write on the deploy targets. Empty until bootstrapped.
 variable "deploy_app_private_key" {
   description = "homelab-deploy GitHub App PEM private key. Set via TF_VAR_deploy_app_private_key (scripts/github-tf.sh)."
   type        = string
@@ -190,7 +208,7 @@ variable "deploy_app_private_key" {
 
 # homelab-renovate App (FU-014) — the identity the self-hosted Renovate runner (homelab
 # .github/workflows/renovate.yaml) runs as. id → RENOVATE_APP_ID secret, key → RENOVATE_APP_PRIVATE_KEY,
-# both scoped to the HOMELAB repo (where the runner lives). Empty until bootstrapped
+# both secrets of homelab's master-only `release` environment (actions_secrets.tf). Empty until bootstrapped
 # (scripts/github-renovate-app-bootstrap.sh); injected by scripts/github-tf.sh from the cred dir.
 variable "renovate_app_id" {
   description = "homelab-renovate GitHub App id (drives RENOVATE_APP_ID). Empty until bootstrapped."
@@ -205,20 +223,3 @@ variable "renovate_app_private_key" {
   default     = ""
 }
 
-# homelab-reviewer App — REUSED (not a new App) for the reviewer-approves-Renovate reflex
-# (sleep-tracking .github/workflows/renovate-approve.yaml). id → REVIEWER_APP_ID, key →
-# REVIEWER_APP_PRIVATE_KEY, both scoped to sleep-tracking. The reviewer bot posts an approving review on
-# Renovate's automerge PRs, SATISFYING required-approval (distinct identity) so auto-merge completes.
-# Injected by scripts/github-tf.sh from ~/.claude/homelab-github-reviewer.
-variable "reviewer_app_id" {
-  description = "homelab-reviewer GitHub App id (drives REVIEWER_APP_ID for the renovate-approve reflex). Empty until wired."
-  type        = string
-  default     = ""
-}
-
-variable "reviewer_app_private_key" {
-  description = "homelab-reviewer GitHub App PEM private key (durable copy: Infisical REVIEWER_GH_APP_PRIVATE_KEY)."
-  type        = string
-  sensitive   = true
-  default     = ""
-}

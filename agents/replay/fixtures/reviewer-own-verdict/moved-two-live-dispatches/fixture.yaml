@@ -1,0 +1,12 @@
+# reviewer-own-verdict/moved-two-live-dispatches (2026-12-24, #2182) — two own APPROVED both shown on the commit ⇒ the anomaly: dispatch, STEP 0 (b) meets it.
+name: reviewer-own-verdict-moved-two-live-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh
+  - file:../rebased-same-patch-body-edited-dispatches/handed.sh

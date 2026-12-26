@@ -1,0 +1,4 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+# No ruling line: the family's streams are equal (the old launcher's `REPLAY:render_env_card` clause and `card.py` over `card_facts.py` and `ground_rules.py` answer the same stdout lines, stderr line and code).

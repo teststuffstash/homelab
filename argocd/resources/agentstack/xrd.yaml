@@ -122,12 +122,11 @@ spec:
                     goalModel:
                       type: string
                       description: >-
-                        Claude model alias for the ASSEMBLY review only — a PR whose head is
-                        goal/** (the goal→master shape, review-goal.md). Rendered into the
-                        per-stack review reflex as REVIEW_GOAL_MODEL; every other PR keeps
-                        the reviewer default (sonnet). NB must DIFFER from the model that
-                        decomposed the goal (goal-decompose runs GOAL_MODEL, default opus) —
-                        model-routing-history.md §M10.
+                        DEPRECATED — ignored. The ASSEMBLY review (head goal/**) pins no model:
+                        it takes what every review takes, the gateway's pick (FU-270), and no
+                        decorrelation from the decomposing session is enforced. Kept in the
+                        schema only so claims still declaring it are not pruned into a
+                        permanent ArgoCD diff; drop it from your claim.
                 slo:
                   type: object
                   description: >-
@@ -188,7 +187,8 @@ spec:
                     that does not carry it (the 2026-07-16 claudeTier lesson). Absent = no
                     prober rendered. When enabled: a probe-<stack> CronWorkflow in the loop ns
                     runs the brief at <mainRepo>/.agents/probe.md on the SUBSCRIPTION
-                    (claude/<model>, operator direction 2026-08-07) — prod-read, REPORT-ONLY BY
+                    (operator direction 2026-08-07; the parent session is admitted by the
+                    agent-gateway, which picks its model) — prod-read, REPORT-ONLY BY
                     CONSTRUCTION (the pod holds no git/gh credential). Brief LOCATION is the
                     only contract; its content shape deliberately waits for a second stack's
                     probe (the ≥2-projects rule). Requires loop.perStack (renders into the loop
@@ -203,18 +203,30 @@ spec:
                       description: Cron for the scheduled leg (Argo CronWorkflow syntax, UTC).
                     model:
                       type: string
-                      description: Claude model alias for the probe session (subscription rail).
+                      description: >-
+                        No effect on the model of any session: every prober's parent session is
+                        admitted by the agent-gateway, and the gateway picks its model (a claude
+                        child takes the same one). Kept so existing claims stay valid.
                     childRail:
                       type: string
                       enum: [codex]
                       description: >-
                         FU-270 (operator ruling 2026-10-24) — the rail the brief's NESTED client
-                        rides. Absent = the child is `claude` on the probe pod's own env, pinned to
-                        `model`. `codex` = the probe pod admits one unbound prober session through
-                        the agent-gateway (`rail: codex`; the stack's loop SA must be a policy
-                        caller with role `prober`), renders the codex provider block and exports
-                        PROBE_CHILD_HARNESS=codex / PROBE_CHILD_MODEL; a gateway defer falls the
-                        tick back to a claude child. The outer session stays claude either way.
+                        rides. Absent = the child is `claude` on the parent's gateway session and model.
+                        `codex` = the probe pod admits one more unbound prober session through the
+                        agent-gateway (`rail: codex`; the stack's loop SA must be a policy caller with role
+                        `prober`), renders the codex provider block and exports
+                        PROBE_CHILD_HARNESS=codex / PROBE_CHILD_MODEL; a child that is not admitted is a
+                        claude child. The outer session stays claude either way, admitted by the gateway.
+                    gateway:
+                      type: string
+                      enum: [sessions]
+                      description: >-
+                        No effect any more (homelab#5323); still accepted so existing claims stay valid.
+                        Every prober's OUTER (parent) session is admitted by the agent-gateway with the
+                        shared helper (agents/gateway-admit.sh; the stack's loop SA must be a policy caller
+                        with role `prober`), harness claude, and the gateway picks the model. A gateway
+                        defer defers the tick; a refusal or fail-closed fails it, with no probe run.
                 lenses:
                   type: object
                   description: >-
@@ -346,6 +358,7 @@ spec:
                     format as workerModel without the "openrouter/" prefix requirement.
                 repos:
                   type: array
+                  maxItems: 32   # bounds the per-item CEL rule's cost estimate (the API server rejects an unbounded one)
                   description: >-
                     Every repo the stack's coordinator watches (issues/PRs), in scan order.
                     A repo WITH a `fixer` block also gets worker infrastructure rendered into
@@ -356,9 +369,15 @@ spec:
                   items:
                     type: object
                     required: [name]
+                    # repos[].intake renders per-repo names with a `.` suffix (`.src`, `.reader`) whose
+                    # collision-freedom rests on the repo name being a DNS label (no `.`).
+                    x-kubernetes-validations:
+                      - rule: "!has(self.intake) || self.name.matches('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')"
+                        message: "a repo with `intake` must have a DNS-label name (lowercase, digits, `-`; no `.`): it names a namespace and the intake-transcripts resources"
                     properties:
                       name:
                         type: string
+                        maxLength: 100   # GitHub's own repo-name limit; bounds the CEL rule above
                         description: >-
                           GitHub repo name in the teststuffstash org; doubles as the worker
                           namespace name for fixer-enabled repos.
@@ -387,13 +406,13 @@ spec:
                           fast:
                             type: string
                             description: >-
-                              Cap for StorageClass `longhorn-fast` (Optane scratch, replica=1,
-                              pinned to one node), e.g. "5Gi".
+                              INERT since 2026-12-25: `longhorn-fast` is retired, so no PVC can
+                              charge this cap. The key stays so existing claims still validate.
                           scratch:
                             type: string
                             description: >-
                               Cap for StorageClass `longhorn-scratch` (per-ride throwaway
-                              volumes, replica=1 on the bulk disks; the docker-mode dind
+                              volumes, replica=1 on the `scratch`-tagged disks; the docker-mode dind
                               /var/lib/docker block PVC, FU-081), e.g. "40Gi" — size for
                               20Gi × concurrent docker rides.
                       argo:
@@ -514,6 +533,317 @@ spec:
                               `<parent of root>/scripts/lib/snippets.sh` (`gateway/scripts/lib/
                               snippets.sh` for `gateway/specs`, `scripts/lib/snippets.sh` for
                               `specs`). Declare only when the repo keeps its pin elsewhere.
+                      intake:
+                        type: object
+                        required: [facts]
+                        description: >-
+                          Present = island intake holds a daily sitting for this repo (a STACK
+                          island, named `<stack>/<repo>`; homelab#3580). Absent = intake is off
+                          for the repo. Consumed by the island intake LAUNCHER, which reads the
+                          live claims (islands/intake/scripts/claims-read.sh → intake-select.sh
+                          `--claims`; scripts/sitting.sh clones the repo's default branch and
+                          reads the facts file there). The Composition renders the stack's read
+                          path to the sittings: bucket `intake-transcripts-<repo>`, its write-only
+                          key in agent-coordinator, and a read-only key mirrored into ns <repo> as
+                          Secret `intake-transcripts-s3`.
+                        properties:
+                          facts:
+                            type: string
+                            pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$'
+                            description: >-
+                              Repo-relative path of the island's facts file, in THIS repo (ADR-160:
+                              a stack's facts stay in the stack). No leading/trailing slash, no
+                              dot-led segment. Its required parts: islands/intake/README.md
+                              §Stack islands.
+                      provision:
+                        type: array
+                        maxItems: 16
+                        description: >-
+                          Platform-held provisioning (ADR-169): Garage buckets + keys, generated
+                          passwords and their Infisical publication, which a stack used to get by
+                          authoring a tf.upbound.io Workspace itself. Each entry renders ONE
+                          Workspace (`<repo>.<name>`) whose Terraform the Composition writes from
+                          these fields, so a stack chooses names, sizes and grants, never code.
+                          The connection Secret lands in ns <repo>. The Composition holds the
+                          per-stack bounds (bucket alias prefixes, adoptable legacy Workspaces,
+                          publishable Infisical keys, namespaces); an entry outside them fails the
+                          render with the reason. Removing a WHOLE entry orphans what it made (no
+                          Delete in the management policies). Removing one bucket, key, grant or
+                          password from an entry that stays is an ordinary apply: Terraform
+                          destroys it.
+                          Guide: docs/patterns/app-owned-resources.md.
+                        items:
+                          type: object
+                          required: [name]
+                          properties:
+                            name:
+                              type: string
+                              pattern: '^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$'
+                              description: Entry name, unique per repo. The Workspace is `<repo>.<name>`.
+                            secretName:
+                              type: string
+                              pattern: '^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$'
+                              description: >-
+                                Connection Secret name in ns <repo> (every output below is one key).
+                                Omit = the entry name.
+                            adopt:
+                              type: object
+                              required: [workspace, mode]
+                              description: >-
+                                Take over a LEGACY stack-authored Workspace's Terraform state instead
+                                of creating anew (the migration path: docs/stack-workspace-migration.md). The rendered Workspace runs in that state, so the fields
+                                below must describe exactly what the legacy module declares, with the
+                                legacy Terraform names in `tfName`. Allowed only for a Workspace on
+                                the Composition's list for this stack.
+                              properties:
+                                workspace:
+                                  type: string
+                                  pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+                                  description: The legacy Workspace's name (its Terraform workspace).
+                                mode:
+                                  type: string
+                                  enum: [observe, manage]
+                                  description: >-
+                                    observe = management policy Observe only and no connection Secret:
+                                    the Workspace plans against the legacy state and turns Ready only
+                                    when that plan is empty. Never writes state or infrastructure.
+                                    manage = the normal policy (no Delete) plus the connection Secret.
+                            buckets:
+                              type: array
+                              maxItems: 8
+                              items:
+                                type: object
+                                required: [alias, maxSizeMi]
+                                properties:
+                                  alias:
+                                    type: string
+                                    pattern: '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$'
+                                    description: Garage global alias. Must be inside the stack's alias space.
+                                  maxSizeMi:
+                                    type: integer
+                                    minimum: 1
+                                    maximum: 1048576
+                                    description: Quota in MiB (ADR-089 quota-as-contract; the pool math is docs/storage-ledger.md).
+                                  website:
+                                    type: boolean
+                                    description: Serve the bucket on the Garage web endpoint (index.html). Omit = dark.
+                                  tfName:
+                                    type: string
+                                    pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                    description: >-
+                                      Terraform resource name. Omit = derived (alias/name with `-` → `_`;
+                                      a grant: `<key>_<bucket>`). Set it only to match a legacy module (adopt).
+                                  output:
+                                    type: string
+                                    pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                    description: Connection-Secret key carrying the alias. Omit = none.
+                                  idOutput:
+                                    type: string
+                                    pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                    description: Connection-Secret key carrying the Garage bucket id. Omit = none.
+                            readBuckets:
+                              type: array
+                              maxItems: 8
+                              description: >-
+                                Buckets of the stack's alias space this entry does not create but grants
+                                READ on (looked up by alias, never planned here).
+                              items:
+                                type: object
+                                required: [alias]
+                                properties:
+                                  alias:
+                                    type: string
+                                    pattern: '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$'
+                                  tfName:
+                                    type: string
+                                    pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                    description: >-
+                                      Terraform resource name. Omit = derived (alias/name with `-` → `_`;
+                                      a grant: `<key>_<bucket>`). Set it only to match a legacy module (adopt).
+                                  output:
+                                    type: string
+                                    pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                    description: Connection-Secret key carrying the alias. Omit = none.
+                            keys:
+                              type: array
+                              maxItems: 8
+                              items:
+                                type: object
+                                required: [name, grants]
+                                properties:
+                                  name:
+                                    type: string
+                                    pattern: '^[a-z][a-z0-9_]{0,40}$'
+                                  garageName:
+                                    type: string
+                                    pattern: '^[a-z0-9][a-z0-9-]{0,62}$'
+                                    description: The key's Garage name. Omit = `<alias of the first grant>-<name>`.
+                                  tfName:
+                                    type: string
+                                    pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                    description: >-
+                                      Terraform resource name. Omit = derived (alias/name with `-` → `_`;
+                                      a grant: `<key>_<bucket>`). Set it only to match a legacy module (adopt).
+                                  outputs:
+                                    type: boolean
+                                    description: Write the key id + secret to the connection Secret. Omit = true.
+                                  idOutput:
+                                    type: string
+                                    pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                    description: Omit = `<name>_access_key_id`.
+                                  secretOutput:
+                                    type: string
+                                    pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                    description: Omit = `<name>_secret_access_key`.
+                                  grants:
+                                    type: array
+                                    minItems: 1
+                                    maxItems: 8
+                                    items:
+                                      type: object
+                                      required: [bucket, access]
+                                      properties:
+                                        bucket:
+                                          type: string
+                                          pattern: '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$'
+                                          description: An alias of this entry's buckets or readBuckets (readBuckets admit `ro` only).
+                                        access:
+                                          type: string
+                                          enum: [rw, ro, wo]
+                                        tfName:
+                                          type: string
+                                          pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                          description: >-
+                                            Terraform resource name. Omit = derived (alias/name with `-` → `_`;
+                                            a grant: `<key>_<bucket>`). Set it only to match a legacy module (adopt).
+                            externalGrants:
+                              type: array
+                              maxItems: 8
+                              description: >-
+                                Grants on one of THIS entry's buckets to a key made elsewhere (by id),
+                                e.g. a sibling repo's reader. Only ever widens access to the stack's own bucket.
+                              items:
+                                type: object
+                                required: [bucket, accessKeyId, access]
+                                properties:
+                                  bucket:
+                                    type: string
+                                    pattern: '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$'
+                                  accessKeyId:
+                                    type: string
+                                    pattern: '^GK[0-9a-f]{24}$'
+                                  access:
+                                    type: string
+                                    enum: [rw, ro, wo]
+                                  tfName:
+                                    type: string
+                                    pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                    description: >-
+                                      Terraform resource name. Omit = derived (alias/name with `-` → `_`;
+                                      a grant: `<key>_<bucket>`). Set it only to match a legacy module (adopt).
+                            passwords:
+                              type: array
+                              maxItems: 8
+                              items:
+                                type: object
+                                required: [name, length]
+                                properties:
+                                  name:
+                                    type: string
+                                    pattern: '^[a-z][a-z0-9_]{0,40}$'
+                                  length:
+                                    type: integer
+                                    minimum: 16
+                                    maximum: 128
+                                  stable:
+                                    type: boolean
+                                    description: >-
+                                      Never replaced (prevent_destroy, no rotation keeper) — e.g. a data
+                                      encryption key. Omit = rotatable by `generation`.
+                                  generation:
+                                    type: string
+                                    pattern: '^[0-9]{1,6}$'
+                                    description: Bump to rotate (ignored when stable). Omit = "1".
+                                  tfName:
+                                    type: string
+                                    pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                    description: >-
+                                      Terraform resource name. Omit = derived (alias/name with `-` → `_`;
+                                      a grant: `<key>_<bucket>`). Set it only to match a legacy module (adopt).
+                                  outputs:
+                                    type: boolean
+                                    description: Write it to the connection Secret under `name`. Omit = true.
+                            infisical:
+                              type: object
+                              required: [publish]
+                              description: >-
+                                Publish values into the homelab Infisical project (env prod, path /; the
+                                project is the Composition's, not a field) for consumers outside the
+                                cluster or behind an ExternalSecret. Only key names on the Composition's
+                                list for this stack (the ADR-168 allowlist's write-side twin).
+                              properties:
+                                publish:
+                                  type: array
+                                  minItems: 1
+                                  maxItems: 8
+                                  items:
+                                    type: object
+                                    required: [name]
+                                    description: Exactly one of password / keyId / keySecret names the value.
+                                    properties:
+                                      name:
+                                        type: string
+                                        pattern: '^[A-Z][A-Z0-9_]{0,127}$'
+                                      password:
+                                        type: string
+                                        pattern: '^[a-z][a-z0-9_]{0,40}$'
+                                      keyId:
+                                        type: string
+                                        pattern: '^[a-z][a-z0-9_]{0,40}$'
+                                      keySecret:
+                                        type: string
+                                        pattern: '^[a-z][a-z0-9_]{0,40}$'
+                                      tfName:
+                                        type: string
+                                        pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                        description: >-
+                                          Terraform resource name. Omit = derived (alias/name with `-` → `_`;
+                                          a grant: `<key>_<bucket>`). Set it only to match a legacy module (adopt).
+                                      output:
+                                        type: string
+                                        pattern: '^[a-z_][a-z0-9_]{0,62}$'
+                                        description: Connection-Secret key carrying the published NAME. Omit = none.
+                      extraSpecs:
+                        type: array
+                        maxItems: 16
+                        description: >-
+                          The repo's FURTHER spec roots, beside `specs` (a monorepo of islands:
+                          homelab's gateway owns `specs`, each island adds its own root here).
+                          Consumed by the SPECS REVIEWER (specs-reviewer-session.sh
+                          pack_root_pairs): a PR touching a listed root gets that root's own
+                          context pack and rows review instead of the mechanical approval; a PR
+                          touching several roots gets one pass per root and ONE verdict. And by
+                          the worker launcher (agent-session.sh REPLAY:specs-process-volume): a
+                          ride whose footprint reaches a listed root (and not `specs`) gets the
+                          pinned process mount, versioned by that root's README.md
+                          `RULES.md @ v<version>` link (else the primary pin). Never an evidence
+                          source: the repo's evidence bucket belongs to `specs`, so an extra
+                          root's pack states it carries no evidence.
+                        items:
+                          type: object
+                          required: [root]
+                          properties:
+                            root:
+                              type: string
+                              pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$'
+                              description: Repo-relative directory of the spec pages (same grammar as `specs.root`).
+                            tests:
+                              type: string
+                              pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$'
+                              description: >-
+                                Repo-relative directory of the rule tests. Omit when the root has
+                                none yet — the reviewer then reaches rules through the spec pages
+                                alone; it never assumes a default tests root.
                       fixer:
                         type: object
                         description: >-
@@ -545,11 +875,14 @@ spec:
                             type: boolean
                             description: >-
                               true = this repo's workers may run the SUBSCRIPTION
-                              claude-code harness (FU-066): renders the `claude-session`
-                              ExternalSecret into the namespace (Infisical
-                              COORDINATOR_CLAUDE_OAUTH_TOKEN → data key AUTH_TOKEN,
-                              session-key-labeled). A claude ride's pod holds only
-                              ref:<name>/claude-session; the egress proxy's /anthropic
+                              claude-code harness (FU-066): renders the subscription
+                              credential as agent-egress/claude-session-<name> (a
+                              platform-namespace Secret labelled with this namespace as
+                              its identity; Infisical COORDINATOR_CLAUDE_OAUTH_TOKEN →
+                              data key AUTH_TOKEN, session-key-labeled); nothing
+                              renders into the repo's own namespace for it. A
+                              claude ride's pod holds only
+                              ref:agent-egress/claude-session-<name>; the egress proxy's /anthropic
                               upstream resolves it and injects the oauth token + beta
                               header (ADR-087 leg A). Select the tier per dispatch via
                               the workerModel notation "claude/<alias>" (primary or any
@@ -571,6 +904,24 @@ spec:
                               egress allowlist because dockerd's `registry-mirrors` is Hub-only
                               (the docker.io/ghcr pull-through mirrors themselves are BASELINE
                               egress for every ride — homelab#520 — not gated by docker=true).
+                          dockerPaths:
+                            type: array
+                            maxItems: 16
+                            items:
+                              type: string
+                              maxLength: 128
+                              pattern: '^[A-Za-z0-9][A-Za-z0-9._*-]*(/[A-Za-z0-9*][A-Za-z0-9._*-]*)*$'
+                            description: >-
+                              The PATH-SCOPED form of `docker`, for a repo that holds several
+                              projects (homelab: the gateway island under `gateway/**`). Each
+                              entry is a `Touches:` footprint path or glob. The worker launcher
+                              (agent-session.sh REPLAY:docker-paths) makes a dispatch a docker
+                              ride when the issue's declared `Touches:` reaches an entry, or
+                              when the issue declares no `Touches:` at all; every other ride
+                              of the repo stays a plain pod. Ignored when `docker` is true.
+                              Two things are per NAMESPACE and switch on with a non-empty
+                              list: the docker egress legs, and the need for a
+                              `storage.scratch` quota (20Gi × concurrent docker rides).
                           rideSize:
                             type: string
                             enum: [standard, large]

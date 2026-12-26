@@ -1,16 +1,16 @@
 {
   "classes": [
     {
-      "complete": true,
+      "complete": false,
       "gap_cells": [],
-      "gap_rows": 0,
+      "gap_rows": 1,
       "human_cells": [
         "canary"
       ],
       "human_rows": 0,
       "id": 1,
-      "last_proven": "2026-10-26T22:21:44Z",
-      "last_proven_pr": 2944,
+      "last_proven": "2026-12-21T14:14:45Z",
+      "last_proven_pr": 4764,
       "name": "Helm charts, GitOps",
       "owner_may_leave": false,
       "rows": 17
@@ -25,11 +25,11 @@
       ],
       "human_rows": 0,
       "id": 2,
-      "last_proven": "2026-10-26T12:26:35Z",
-      "last_proven_pr": 2921,
+      "last_proven": "2026-12-22T13:28:23Z",
+      "last_proven_pr": 4849,
       "name": "In-cluster images, GitOps",
       "owner_may_leave": false,
-      "rows": 17
+      "rows": 21
     },
     {
       "complete": false,
@@ -40,8 +40,8 @@
       ],
       "human_rows": 0,
       "id": 3,
-      "last_proven": "2026-10-26T22:51:23Z",
-      "last_proven_pr": 2947,
+      "last_proven": "2026-12-22T17:06:04Z",
+      "last_proven_pr": 4875,
       "name": "First-party images",
       "owner_may_leave": false,
       "rows": 5
@@ -56,8 +56,8 @@
       ],
       "human_rows": 0,
       "id": 4,
-      "last_proven": "2026-10-23T21:00:58Z",
-      "last_proven_pr": 2874,
+      "last_proven": "2026-12-22T05:52:41Z",
+      "last_proven_pr": 4810,
       "name": "Helm charts, tofu-managed",
       "owner_may_leave": false,
       "rows": 3
@@ -71,22 +71,23 @@
       ],
       "human_rows": 0,
       "id": 5,
-      "last_proven": "2026-10-25T02:51:44Z",
-      "last_proven_pr": 2907,
+      "last_proven": "2026-12-19T03:41:22Z",
+      "last_proven_pr": 4686,
       "name": "Tofu providers",
       "owner_may_leave": false,
-      "rows": 14
+      "rows": 16
     },
     {
       "complete": true,
       "gap_cells": [],
       "gap_rows": 0,
       "human_cells": [
+        "deploy_edge",
         "merge_gate",
         "proposer",
         "revert"
       ],
-      "human_rows": 0,
+      "human_rows": 1,
       "id": 6,
       "last_proven": "2026-09-22T00:00:00Z",
       "last_proven_pr": null,
@@ -103,11 +104,11 @@
       ],
       "human_rows": 0,
       "id": 7,
-      "last_proven": "2026-10-19T08:40:35Z",
-      "last_proven_pr": 2726,
+      "last_proven": "2026-12-21T10:41:30Z",
+      "last_proven_pr": 4740,
       "name": "devbox/nix toolchain",
       "owner_may_leave": false,
-      "rows": 42
+      "rows": 45
     },
     {
       "complete": true,
@@ -116,8 +117,8 @@
       "human_cells": [],
       "human_rows": 0,
       "id": 8,
-      "last_proven": "2026-10-26T12:11:04Z",
-      "last_proven_pr": 2922,
+      "last_proven": "2026-12-21T03:40:12Z",
+      "last_proven_pr": 4713,
       "name": "GitHub Actions",
       "owner_may_leave": true,
       "rows": 5
@@ -125,7 +126,6 @@
     {
       "complete": false,
       "gap_cells": [
-        "merge_gate",
         "deploy_edge",
         "detector"
       ],
@@ -151,8 +151,8 @@
       ],
       "human_rows": 0,
       "id": 10,
-      "last_proven": "2026-10-26T22:15:41Z",
-      "last_proven_pr": 2945,
+      "last_proven": "2026-11-20T23:40:29Z",
+      "last_proven_pr": 3616,
       "name": "arc-runner image inputs",
       "owner_may_leave": false,
       "rows": 3
@@ -179,8 +179,8 @@
       "human_cells": [],
       "human_rows": 0,
       "id": 12,
-      "last_proven": "2026-10-20T16:20:37Z",
-      "last_proven_pr": 2755,
+      "last_proven": "2026-12-13T03:50:14Z",
+      "last_proven_pr": 4443,
       "name": "JS CI tooling (Deno)",
       "owner_may_leave": true,
       "rows": 2
@@ -203,7 +203,6 @@
     {
       "complete": false,
       "gap_cells": [
-        "detector",
         "revert"
       ],
       "gap_rows": 2,
@@ -213,7 +212,7 @@
         "merge_gate",
         "proposer"
       ],
-      "human_rows": 0,
+      "human_rows": 2,
       "id": 14,
       "last_proven": null,
       "last_proven_pr": null,
@@ -267,14 +266,14 @@
       ],
       "human_rows": 0,
       "id": 17,
-      "last_proven": "2026-10-22T21:11:10Z",
-      "last_proven_pr": 2804,
+      "last_proven": "2026-12-14T12:17:07Z",
+      "last_proven_pr": 4534,
       "name": "Renovate runtime tools",
       "owner_may_leave": false,
       "rows": 1
     },
     {
-      "complete": false,
+      "complete": true,
       "gap_cells": [],
       "gap_rows": 0,
       "human_cells": [
@@ -282,23 +281,19 @@
       ],
       "human_rows": 0,
       "id": 18,
-      "last_proven": null,
-      "last_proven_pr": null,
+      "last_proven": "2026-11-19T01:01:29Z",
+      "last_proven_pr": 3537,
       "name": "Check-time policy inputs",
       "owner_may_leave": false,
       "rows": 2
     },
     {
       "complete": false,
-      "gap_cells": [
-        "deploy_edge",
-        "detector"
-      ],
-      "gap_rows": 1,
+      "gap_cells": [],
+      "gap_rows": 0,
       "human_cells": [
         "canary",
         "merge_gate",
-        "proposer",
         "revert"
       ],
       "human_rows": 0,
@@ -308,6 +303,23 @@
       "name": "Backup Garage LXC (the Longhorn/CNPG backup target)",
       "owner_may_leave": false,
       "rows": 1
+    },
+    {
+      "complete": true,
+      "gap_cells": [],
+      "gap_rows": 0,
+      "human_cells": [
+        "canary",
+        "merge_gate",
+        "revert"
+      ],
+      "human_rows": 0,
+      "id": 20,
+      "last_proven": "2026-12-13T16:17:55Z",
+      "last_proven_pr": 4233,
+      "name": "In-cluster Garage (the vendored chart)",
+      "owner_may_leave": false,
+      "rows": 1
     }
   ],
   "generated_by": "scripts/dependency-coverage.py (devbox run dependency-coverage) — never hand-edit",
@@ -315,44 +327,54 @@
   "proofs": {
     "classes": {
       "1": {
-        "merged_at": "2026-10-26T22:21:44Z",
-        "pr": 2944,
-        "title": "chore(deps): update code.forgejo.org/forgejo-helm/forgejo docker tag to v17.3.2"
+        "merged_at": "2026-12-21T14:14:45Z",
+        "pr": 4764,
+        "title": "Update Helm release argo-workflows to v2.0.22"
       },
       "10": {
-        "merged_at": "2026-10-26T22:15:41Z",
-        "pr": 2945,
-        "title": "chore(deps): update ghcr.io/actions/actions-runner docker tag to v2.338.2"
+        "merged_at": "2026-11-20T23:40:29Z",
+        "pr": 3616,
+        "title": "chore(deps): update dependency jetify-com/devbox to v0.21.0"
       },
       "12": {
-        "merged_at": "2026-10-20T16:20:37Z",
-        "pr": 2755,
-        "title": "chore(deps): update dependency mermaid to v12.2.0"
+        "merged_at": "2026-12-13T03:50:14Z",
+        "pr": 4443,
+        "title": "chore(deps): update dependency mermaid to v12.4.1"
       },
       "17": {
-        "merged_at": "2026-10-22T21:11:10Z",
-        "pr": 2804,
-        "title": "chore(deps): update dependency helm/helm to v4.3.1"
+        "merged_at": "2026-12-14T12:17:07Z",
+        "pr": 4534,
+        "title": "Update dependency helm/helm to v4.3.3"
+      },
+      "18": {
+        "merged_at": "2026-11-19T01:01:29Z",
+        "pr": 3537,
+        "title": "Update Helm release kyverno-policies to v3.10.0"
       },
       "2": {
-        "merged_at": "2026-10-26T12:26:35Z",
-        "pr": 2921,
-        "title": "chore(deps): update cloudflare/cloudflared docker tag to v2026.10.4"
+        "merged_at": "2026-12-22T13:28:23Z",
+        "pr": 4849,
+        "title": "chore(deps): update docker.io/library/busybox:1.38.0 docker digest to 850f8d5"
+      },
+      "20": {
+        "merged_at": "2026-12-13T16:17:55Z",
+        "pr": 4233,
+        "title": "chore(deps): update dependency deuxfleurs/garage to v2.6.0"
       },
       "3": {
-        "merged_at": "2026-10-26T22:51:23Z",
-        "pr": 2947,
-        "title": "arc-runners: pin runner image 2026.10.26-g2ac2a3cff05e"
+        "merged_at": "2026-12-22T17:06:04Z",
+        "pr": 4875,
+        "title": "deploy: agent-gateway 2026.12.22-g0732492705d1"
       },
       "4": {
-        "merged_at": "2026-10-23T21:00:58Z",
-        "pr": 2874,
-        "title": "chore(deps): update helm release argocd-apps to v2.0.7"
+        "merged_at": "2026-12-22T05:52:41Z",
+        "pr": 4810,
+        "title": "chore(deps): update helm release longhorn to v1.13.1"
       },
       "5": {
-        "merged_at": "2026-10-25T02:51:44Z",
-        "pr": 2907,
-        "title": "chore(deps): update terraform proxmox to ~> 0.117"
+        "merged_at": "2026-12-19T03:41:22Z",
+        "pr": 4686,
+        "title": "Update Terraform cloudflare to v5.30.0"
       },
       "6": {
         "merged_at": "2026-09-22T00:00:00Z",
@@ -360,14 +382,14 @@
         "title": "capability ledger — Talos install rollout, workers + CPs (`mgmt-reconcile`): #1879: 13/13 v1.14.1 09:43→13:17Z, canary per type, CPs last"
       },
       "7": {
-        "merged_at": "2026-10-19T08:40:35Z",
-        "pr": 2726,
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
         "title": "chore: devbox update (align toolchain lock)"
       },
       "8": {
-        "merged_at": "2026-10-26T12:11:04Z",
-        "pr": 2922,
-        "title": "chore(deps): update renovatebot/github-action action to v46.3.9"
+        "merged_at": "2026-12-21T03:40:12Z",
+        "pr": 4713,
+        "title": "Update renovatebot/github-action action to v48.0.3"
       },
       "9": {
         "merged_at": "2026-09-29T18:49:44Z",
@@ -382,79 +404,129 @@
         "title": "chore(deps): update ghcr.io/actions/actions-runner docker tag to v2.338.2"
       },
       "10:jetify-com/devbox": {
-        "merged_at": "2026-10-02T21:45:42Z",
-        "pr": 2186,
-        "title": "Update dependency jetify-com/devbox to v0.18.4"
+        "merged_at": "2026-11-20T23:40:29Z",
+        "pr": 3616,
+        "title": "chore(deps): update dependency jetify-com/devbox to v0.21.0"
+      },
+      "12:linkedom": {
+        "merged_at": "2026-11-08T12:42:08Z",
+        "pr": 3215,
+        "title": "Update dependency linkedom to v0.18.15"
       },
       "12:mermaid": {
-        "merged_at": "2026-10-20T16:20:37Z",
-        "pr": 2755,
-        "title": "chore(deps): update dependency mermaid to v12.2.0"
+        "merged_at": "2026-12-13T03:50:14Z",
+        "pr": 4443,
+        "title": "chore(deps): update dependency mermaid to v12.4.1"
       },
       "17:helm/helm": {
-        "merged_at": "2026-10-22T21:11:10Z",
-        "pr": 2804,
-        "title": "chore(deps): update dependency helm/helm to v4.3.1"
+        "merged_at": "2026-12-14T12:17:07Z",
+        "pr": 4534,
+        "title": "Update dependency helm/helm to v4.3.3"
+      },
+      "18:kyverno-policies": {
+        "merged_at": "2026-11-19T01:01:29Z",
+        "pr": 3537,
+        "title": "Update Helm release kyverno-policies to v3.10.0"
+      },
+      "18:kyverno/policies": {
+        "merged_at": "2026-11-16T15:39:36Z",
+        "pr": 3476,
+        "title": "Update kyverno/policies digest to 693ea02"
       },
       "1:argo-events": {
-        "merged_at": "2026-10-04T21:46:07Z",
-        "pr": 2223,
-        "title": "Update Helm release argo-events to v2.4.27"
+        "merged_at": "2026-11-16T04:31:31Z",
+        "pr": 3467,
+        "title": "Update Helm release argo-events to v2.4.28"
+      },
+      "1:argo-rollouts": {
+        "merged_at": "2026-11-16T14:43:45Z",
+        "pr": 3478,
+        "title": "Update Helm release argo-rollouts to v2.43.12"
       },
       "1:argo-workflows": {
-        "merged_at": "2026-10-21T21:26:11Z",
-        "pr": 2800,
-        "title": "chore(deps): update helm release argo-workflows to v2.0.13"
+        "merged_at": "2026-12-21T14:14:45Z",
+        "pr": 4764,
+        "title": "Update Helm release argo-workflows to v2.0.22"
+      },
+      "1:cert-manager": {
+        "merged_at": "2026-10-30T22:03:23Z",
+        "pr": 3046,
+        "title": "chore(deps): update helm release cert-manager to v1.21.3"
       },
       "1:cloudnative-pg": {
-        "merged_at": "2026-10-05T03:59:42Z",
-        "pr": 2239,
-        "title": "chore(deps): update helm release cloudnative-pg to v0.29.1"
+        "merged_at": "2026-11-24T16:57:52Z",
+        "pr": 3742,
+        "title": "Update Helm release cloudnative-pg to v0.29.2"
       },
       "1:crossplane": {
-        "merged_at": "2026-10-24T15:25:17Z",
-        "pr": 2819,
-        "title": "chore(deps): update crossplane to v2.4.3"
+        "merged_at": "2026-12-03T19:40:54Z",
+        "pr": 4061,
+        "title": "chore(deps): update crossplane"
       },
       "1:external-secrets": {
-        "merged_at": "2026-10-23T16:37:15Z",
-        "pr": 2853,
-        "title": "chore(deps): update helm release external-secrets to v2.13.0"
+        "merged_at": "2026-11-18T00:31:12Z",
+        "pr": 3531,
+        "title": "Update Helm release external-secrets to v2.15.0"
       },
       "1:forgejo": {
-        "merged_at": "2026-10-26T22:21:44Z",
-        "pr": 2944,
-        "title": "chore(deps): update code.forgejo.org/forgejo-helm/forgejo docker tag to v17.3.2"
+        "merged_at": "2026-12-18T17:21:27Z",
+        "pr": 4681,
+        "title": "Update code.forgejo.org/forgejo-helm/forgejo Docker tag to v17.3.4"
+      },
+      "1:gateway-api": {
+        "merged_at": "2026-12-14T12:05:10Z",
+        "pr": 4536,
+        "title": "Update dependency https://github.com/kubernetes-sigs/gateway-api to v1.7.0"
       },
       "1:infisical-standalone": {
-        "merged_at": "2026-10-05T07:00:22Z",
-        "pr": 2244,
-        "title": "chore(deps): update helm release infisical-standalone to v1.11.0"
+        "merged_at": "2026-12-19T03:45:54Z",
+        "pr": 4685,
+        "title": "Update Helm release infisical-standalone to v1.12.16"
+      },
+      "1:kargo": {
+        "merged_at": "2026-12-10T21:59:28Z",
+        "pr": 4301,
+        "title": "chore(deps): update ghcr.io/akuity/kargo-charts/kargo docker tag to v1.12.8"
       },
       "1:kube-prometheus-stack": {
-        "merged_at": "2026-10-23T21:10:44Z",
-        "pr": 2875,
-        "title": "chore(deps): update helm release kube-prometheus-stack to v92.10.1"
+        "merged_at": "2026-12-18T17:28:08Z",
+        "pr": 4683,
+        "title": "Update Helm release kube-prometheus-stack to v94.5.0"
       },
       "1:metrics-server": {
         "merged_at": "2026-10-09T05:28:58Z",
         "pr": 2396,
         "title": "Update Helm release metrics-server to v3.14.0"
       },
+      "1:plugin-barman-cloud": {
+        "merged_at": "2026-11-18T00:38:13Z",
+        "pr": 3532,
+        "title": "Update Helm release plugin-barman-cloud to v0.9.0"
+      },
+      "1:prometheus-operator-crds": {
+        "merged_at": "2026-10-30T04:01:34Z",
+        "pr": 3036,
+        "title": "chore(deps): update helm release prometheus-operator-crds to v32.0.2"
+      },
+      "20:deuxfleurs/garage (in-cluster chart)": {
+        "merged_at": "2026-12-13T16:17:55Z",
+        "pr": 4233,
+        "title": "chore(deps): update dependency deuxfleurs/garage to v2.6.0"
+      },
       "2:cloudflare/cloudflared": {
-        "merged_at": "2026-10-26T12:26:35Z",
-        "pr": 2921,
-        "title": "chore(deps): update cloudflare/cloudflared docker tag to v2026.10.4"
+        "merged_at": "2026-12-17T21:50:11Z",
+        "pr": 4667,
+        "title": "Update cloudflare/cloudflared Docker tag to v2026.12.0"
       },
       "2:docker.io/grafana/alloy": {
-        "merged_at": "2026-10-26T12:20:20Z",
-        "pr": 2923,
-        "title": "chore(deps): update docker.io/grafana/alloy docker tag to v1.21.0"
+        "merged_at": "2026-12-16T23:48:25Z",
+        "pr": 4630,
+        "title": "Update docker.io/grafana/alloy Docker tag to v1.22.1"
       },
       "2:docker.io/grafana/loki": {
-        "merged_at": "2026-10-21T03:03:16Z",
-        "pr": 2781,
-        "title": "chore(deps): update grafana/loki docker tag to v3.7.9"
+        "merged_at": "2026-12-04T15:44:51Z",
+        "pr": 4118,
+        "title": "chore(deps): update docker.io/grafana/loki docker tag to v3.7.11"
       },
       "2:docker.io/library/alpine": {
         "merged_at": "2026-10-04T22:50:54Z",
@@ -462,9 +534,9 @@
         "title": "Update alpine Docker tag to v3.24"
       },
       "2:docker.io/library/busybox": {
-        "merged_at": "2026-10-04T22:57:06Z",
-        "pr": 2233,
-        "title": "Update docker.io/library/busybox Docker tag to v1.38.0"
+        "merged_at": "2026-12-22T13:28:23Z",
+        "pr": 4849,
+        "title": "chore(deps): update docker.io/library/busybox:1.38.0 docker digest to 850f8d5"
       },
       "2:docker.io/library/nginx": {
         "merged_at": "2026-10-05T06:48:50Z",
@@ -472,14 +544,14 @@
         "title": "chore(deps): update nginx docker tag to v1.31"
       },
       "2:docker.io/library/python": {
-        "merged_at": "2026-10-22T02:55:46Z",
-        "pr": 2803,
-        "title": "chore(deps): update python:3.15-slim docker digest to b23bb42"
+        "merged_at": "2026-12-09T09:12:32Z",
+        "pr": 4242,
+        "title": "Update docker.io/library/python:3.15-slim Docker digest to fd698d2"
       },
       "2:docker.io/library/registry": {
-        "merged_at": "2026-10-06T04:35:41Z",
-        "pr": 2297,
-        "title": "chore(deps): update registry docker tag to v3.1.2"
+        "merged_at": "2026-12-11T13:27:08Z",
+        "pr": 4352,
+        "title": "Update docker.io/library/registry Docker tag to v3.1.3"
       },
       "2:docker.io/nginxinc/nginx-unprivileged": {
         "merged_at": "2026-10-05T06:34:03Z",
@@ -487,14 +559,14 @@
         "title": "chore(deps): update nginxinc/nginx-unprivileged docker tag to v1.31"
       },
       "2:docker.io/otel/opentelemetry-collector-contrib": {
-        "merged_at": "2026-10-21T21:15:54Z",
-        "pr": 2801,
-        "title": "chore(deps): update otel/opentelemetry-collector-contrib docker tag to v0.163.2"
+        "merged_at": "2026-12-09T09:16:34Z",
+        "pr": 4243,
+        "title": "Update docker.io/otel/opentelemetry-collector-contrib Docker tag to v0.166.0"
       },
       "2:docker.io/prom/pushgateway": {
-        "merged_at": "2026-10-15T16:12:04Z",
-        "pr": 2587,
-        "title": "chore(deps): update prom/pushgateway docker tag to v1.11.4"
+        "merged_at": "2026-10-28T17:59:05Z",
+        "pr": 2999,
+        "title": "chore(deps): update docker.io/prom/pushgateway docker tag to v1.11.5"
       },
       "2:docker.io/prometheuscommunity/smartctl-exporter": {
         "merged_at": "2026-10-13T13:25:57Z",
@@ -507,44 +579,44 @@
         "title": "chore(deps): update quay.io/brancz/kube-rbac-proxy docker tag to v0.23.1"
       },
       "2:quay.io/prometheus/blackbox-exporter": {
-        "merged_at": "2026-10-21T21:20:40Z",
-        "pr": 2802,
-        "title": "chore(deps): update quay.io/prometheus/blackbox-exporter docker tag to v0.29.1"
+        "merged_at": "2026-12-20T03:18:28Z",
+        "pr": 4688,
+        "title": "Update quay.io/prometheus/blackbox-exporter Docker tag to v0.30.0"
       },
       "3:agent-base": {
-        "merged_at": "2026-10-26T13:03:21Z",
-        "pr": 2925,
-        "title": "deploy: agent-base 2026.10.26-gecdaf1344903.120"
+        "merged_at": "2026-12-21T14:49:28Z",
+        "pr": 4774,
+        "title": "deploy: agent-base 2026.12.21-gaa8c70ffd15b.154"
       },
       "3:agent-coordinator": {
-        "merged_at": "2026-10-26T12:45:41Z",
-        "pr": 2924,
-        "title": "deploy: agent-coordinator 2026.10.26-g950b7f0b8201"
+        "merged_at": "2026-12-21T19:05:12Z",
+        "pr": 4762,
+        "title": "deploy: agent-coordinator 2026.12.21-g32a74e77f0b7.57"
       },
       "3:agent-gateway": {
-        "merged_at": "2026-10-24T20:21:13Z",
-        "pr": 2906,
-        "title": "deploy: agent-gateway 2026.10.24-gf51d97c0826f"
+        "merged_at": "2026-12-22T17:06:04Z",
+        "pr": 4875,
+        "title": "deploy: agent-gateway 2026.12.22-g0732492705d1"
       },
       "3:homelab/arc-runner": {
-        "merged_at": "2026-10-26T22:51:23Z",
-        "pr": 2947,
-        "title": "arc-runners: pin runner image 2026.10.26-g2ac2a3cff05e"
+        "merged_at": "2026-12-21T11:10:03Z",
+        "pr": 4743,
+        "title": "arc-runners: pin runner image 2026.12.21-g8825128b6992"
       },
       "4:argo-cd": {
-        "merged_at": "2026-10-22T11:16:35Z",
-        "pr": 2816,
-        "title": "chore(deps): update helm release argo-cd to v10.10.5"
+        "merged_at": "2026-12-22T00:05:49Z",
+        "pr": 4794,
+        "title": "chore(deps): update helm release argo-cd to v10.20.12"
       },
       "4:argocd-apps": {
-        "merged_at": "2026-10-23T21:00:58Z",
-        "pr": 2874,
-        "title": "chore(deps): update helm release argocd-apps to v2.0.7"
+        "merged_at": "2026-12-02T14:54:56Z",
+        "pr": 4051,
+        "title": "chore(deps): update helm release argocd-apps to v2.0.10"
       },
       "4:longhorn": {
-        "merged_at": "2026-10-10T21:13:14Z",
-        "pr": 2487,
-        "title": "Update Helm release longhorn to v1.13.0"
+        "merged_at": "2026-12-22T05:52:41Z",
+        "pr": 4810,
+        "title": "chore(deps): update helm release longhorn to v1.13.1"
       },
       "5:Infisical/infisical@tofu/infisical": {
         "merged_at": "2026-09-27T12:28:32Z",
@@ -552,19 +624,19 @@
         "title": "chore(deps): update terraform infisical to ~> 0.19"
       },
       "5:bpg/proxmox@tofu": {
-        "merged_at": "2026-10-25T02:51:44Z",
-        "pr": 2907,
-        "title": "chore(deps): update terraform proxmox to ~> 0.117"
+        "merged_at": "2026-12-16T16:51:37Z",
+        "pr": 4624,
+        "title": "Update Terraform proxmox to v0.125.2"
       },
       "5:bpg/proxmox@tofu/provisioning": {
-        "merged_at": "2026-10-25T02:51:44Z",
-        "pr": 2907,
-        "title": "chore(deps): update terraform proxmox to ~> 0.117"
+        "merged_at": "2026-12-16T16:51:37Z",
+        "pr": 4624,
+        "title": "Update Terraform proxmox to v0.125.2"
       },
       "5:cloudflare/cloudflare@tofu/cloudflare": {
-        "merged_at": "2026-10-21T02:57:42Z",
-        "pr": 2778,
-        "title": "chore(deps): update terraform cloudflare to v5.28.0"
+        "merged_at": "2026-12-19T03:41:22Z",
+        "pr": 4686,
+        "title": "Update Terraform cloudflare to v5.30.0"
       },
       "5:hashicorp/helm@tofu": {
         "merged_at": "2026-10-02T19:55:23Z",
@@ -572,14 +644,14 @@
         "title": "Update Terraform helm to v3"
       },
       "5:hashicorp/kubernetes@tofu": {
-        "merged_at": "2026-10-24T02:56:47Z",
-        "pr": 2876,
-        "title": "chore(deps): update terraform kubernetes to v3.4.0"
+        "merged_at": "2026-12-13T04:02:08Z",
+        "pr": 4444,
+        "title": "chore(deps): update terraform kubernetes to v3.6.0"
       },
       "5:hashicorp/kubernetes@tofu/cloudflare": {
-        "merged_at": "2026-10-24T02:56:47Z",
-        "pr": 2876,
-        "title": "chore(deps): update terraform kubernetes to v3.4.0"
+        "merged_at": "2026-12-13T04:02:08Z",
+        "pr": 4444,
+        "title": "chore(deps): update terraform kubernetes to v3.6.0"
       },
       "5:hashicorp/random@tofu": {
         "merged_at": "2026-10-04T16:23:38Z",
@@ -587,9 +659,9 @@
         "title": "Update Terraform random to v3.9.1"
       },
       "5:hashicorp/tls@tofu/cloudflare": {
-        "merged_at": "2026-09-27T12:26:36Z",
-        "pr": 1997,
-        "title": "chore(deps): update terraform tls to v4.4.1"
+        "merged_at": "2026-10-28T18:07:01Z",
+        "pr": 3000,
+        "title": "chore(deps): update terraform tls to v4.4.2"
       },
       "5:integrations/github@tofu/github": {
         "merged_at": "2026-09-27T12:29:49Z",
@@ -602,164 +674,174 @@
         "title": "chore(deps): update terraform talos to ~> 0.12"
       },
       "7:age": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:argo-workflows": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:argocd": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:awscli2": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:bind": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:cilium-cli": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:cloudflared": {
-        "merged_at": "2026-10-19T08:40:35Z",
-        "pr": 2726,
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
         "title": "chore: devbox update (align toolchain lock)"
       },
       "7:curl": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:deno": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:gh": {
-        "merged_at": "2026-10-19T08:40:35Z",
-        "pr": 2726,
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
         "title": "chore: devbox update (align toolchain lock)"
       },
       "7:gitleaks": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:hubble": {
-        "merged_at": "2026-10-12T10:14:18Z",
-        "pr": 2513,
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
         "title": "chore: devbox update (align toolchain lock)"
       },
       "7:infisical": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:jq": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:k9s": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:keepassxc": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:kubeconform": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:kubectl": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:kubernetes-helm": {
-        "merged_at": "2026-10-19T08:40:35Z",
-        "pr": 2726,
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
         "title": "chore: devbox update (align toolchain lock)"
       },
       "7:kyverno": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:netcat-gnu": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:nmap": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:openssl": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:opentofu": {
-        "merged_at": "2026-10-19T08:40:35Z",
-        "pr": 2726,
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
         "title": "chore: devbox update (align toolchain lock)"
       },
       "7:prometheus": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
-      "7:python3": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+      "7:python315": {
+        "merged_at": "2026-12-07T12:55:12Z",
+        "pr": 4207,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:qrencode": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:renovate": {
-        "merged_at": "2026-10-19T08:40:35Z",
-        "pr": 2726,
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
+      },
+      "7:shellcheck": {
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
         "title": "chore: devbox update (align toolchain lock)"
       },
       "7:sops": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
+      },
+      "7:talosctl": {
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:tea": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:wireguard-tools": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "7:yq-go": {
-        "merged_at": "2026-10-07T20:11:25Z",
-        "pr": 2362,
-        "title": "chore: devbox update — MAJOR bump, human review (align toolchain lock)"
+        "merged_at": "2026-12-21T10:41:30Z",
+        "pr": 4740,
+        "title": "chore: devbox update (align toolchain lock)"
       },
       "8:actions/checkout": {
         "merged_at": "2026-09-27T17:20:35Z",
@@ -767,14 +849,14 @@
         "title": "Update github-actions (major)"
       },
       "8:actions/create-github-app-token": {
-        "merged_at": "2026-10-20T03:05:45Z",
-        "pr": 2747,
-        "title": "chore(deps): update actions/create-github-app-token digest to 64ab729"
+        "merged_at": "2026-11-25T16:56:01Z",
+        "pr": 3747,
+        "title": "Update actions/create-github-app-token digest to f418cff"
       },
       "8:docker/login-action": {
-        "merged_at": "2026-09-27T17:20:35Z",
-        "pr": 2038,
-        "title": "Update github-actions (major)"
+        "merged_at": "2026-11-12T14:35:31Z",
+        "pr": 3282,
+        "title": "chore(deps): update docker/login-action digest to 8aa5831"
       },
       "8:docker/setup-buildx-action": {
         "merged_at": "2026-09-27T17:20:35Z",
@@ -782,9 +864,9 @@
         "title": "Update github-actions (major)"
       },
       "8:renovatebot/github-action": {
-        "merged_at": "2026-10-26T12:11:04Z",
-        "pr": 2922,
-        "title": "chore(deps): update renovatebot/github-action action to v46.3.9"
+        "merged_at": "2026-12-21T03:40:12Z",
+        "pr": 4713,
+        "title": "Update renovatebot/github-action action to v48.0.3"
       },
       "9:oxlorg.opnsense": {
         "merged_at": "2026-09-29T18:49:44Z",
@@ -796,11 +878,13 @@
   "rows": [
     {
       "class": 1,
-      "gap_columns": [],
+      "gap_columns": [
+        "proposer"
+      ],
       "key": "1:argo-events",
-      "last_proven": "2026-10-04T21:46:07Z",
+      "last_proven": "2026-11-16T04:31:31Z",
       "name": "argo-events",
-      "version": "2.4.27",
+      "version": "2.4.28",
       "where": [
         "argocd/platform/argo-events.yaml"
       ]
@@ -809,9 +893,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:argo-rollouts",
-      "last_proven": null,
+      "last_proven": "2026-11-16T14:43:45Z",
       "name": "argo-rollouts",
-      "version": "2.43.8",
+      "version": "2.44.0",
       "where": [
         "argocd/platform/argo-rollouts.yaml"
       ]
@@ -820,9 +904,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:argo-workflows",
-      "last_proven": "2026-10-21T21:26:11Z",
+      "last_proven": "2026-12-21T14:14:45Z",
       "name": "argo-workflows",
-      "version": "2.0.13",
+      "version": "2.0.22",
       "where": [
         "argocd/platform/argo-workflows.yaml"
       ]
@@ -831,9 +915,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:cert-manager",
-      "last_proven": null,
+      "last_proven": "2026-10-30T22:03:23Z",
       "name": "cert-manager",
-      "version": "v1.21.2",
+      "version": "v1.21.4",
       "where": [
         "argocd/platform/cert-manager.yaml"
       ]
@@ -842,9 +926,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:cloudnative-pg",
-      "last_proven": "2026-10-05T03:59:42Z",
+      "last_proven": "2026-11-24T16:57:52Z",
       "name": "cloudnative-pg",
-      "version": "0.29.1",
+      "version": "0.29.2",
       "where": [
         "argocd/platform/cnpg-operator.yaml"
       ]
@@ -853,9 +937,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:crossplane",
-      "last_proven": "2026-10-24T15:25:17Z",
+      "last_proven": "2026-12-03T19:40:54Z",
       "name": "crossplane",
-      "version": "2.4.3",
+      "version": "2.5.0",
       "where": [
         "argocd/platform/crossplane.yaml"
       ]
@@ -864,9 +948,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:external-secrets",
-      "last_proven": "2026-10-23T16:37:15Z",
+      "last_proven": "2026-11-18T00:31:12Z",
       "name": "external-secrets",
-      "version": "2.13.0",
+      "version": "2.15.0",
       "where": [
         "argocd/platform/eso-operator.yaml"
       ]
@@ -875,9 +959,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:forgejo",
-      "last_proven": "2026-10-26T22:21:44Z",
+      "last_proven": "2026-12-18T17:21:27Z",
       "name": "forgejo",
-      "version": "17.3.2",
+      "version": "17.3.5",
       "where": [
         "argocd/platform/forgejo.yaml"
       ]
@@ -886,9 +970,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:gateway-api",
-      "last_proven": null,
+      "last_proven": "2026-12-14T12:05:10Z",
       "name": "gateway-api",
-      "version": "v1.4.1",
+      "version": "v1.7.1",
       "where": [
         "argocd/platform/gateway-api-crds.yaml"
       ]
@@ -920,9 +1004,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:infisical-standalone",
-      "last_proven": "2026-10-05T07:00:22Z",
+      "last_proven": "2026-12-19T03:45:54Z",
       "name": "infisical-standalone",
-      "version": "1.11.0",
+      "version": "1.12.19",
       "where": [
         "argocd/platform/infisical.yaml"
       ]
@@ -931,9 +1015,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:kargo",
-      "last_proven": null,
+      "last_proven": "2026-12-10T21:59:28Z",
       "name": "kargo",
-      "version": "1.12.4",
+      "version": "1.12.10",
       "where": [
         "argocd/platform/kargo.yaml"
       ]
@@ -942,9 +1026,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:kube-prometheus-stack",
-      "last_proven": "2026-10-23T21:10:44Z",
+      "last_proven": "2026-12-18T17:28:08Z",
       "name": "kube-prometheus-stack",
-      "version": "92.11.0",
+      "version": "96.2.2",
       "where": [
         "argocd/platform/kube-prometheus-stack.yaml"
       ]
@@ -964,9 +1048,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:plugin-barman-cloud",
-      "last_proven": null,
+      "last_proven": "2026-11-18T00:38:13Z",
       "name": "plugin-barman-cloud",
-      "version": "0.8.1",
+      "version": "0.9.0",
       "where": [
         "argocd/platform/plugin-barman-cloud.yaml"
       ]
@@ -975,9 +1059,9 @@
       "class": 1,
       "gap_columns": [],
       "key": "1:prometheus-operator-crds",
-      "last_proven": null,
+      "last_proven": "2026-10-30T04:01:34Z",
       "name": "prometheus-operator-crds",
-      "version": "32.0.1",
+      "version": "33.0.2",
       "where": [
         "argocd/platform/prometheus-operator-crds.yaml"
       ]
@@ -986,9 +1070,9 @@
       "class": 2,
       "gap_columns": [],
       "key": "2:cloudflare/cloudflared",
-      "last_proven": "2026-10-26T12:26:35Z",
+      "last_proven": "2026-12-17T21:50:11Z",
       "name": "cloudflare/cloudflared",
-      "version": "2026.10.5@sha256:1b1d34d0a9c0",
+      "version": "2026.12.2@sha256:1984c699f486",
       "where": [
         "argocd/resources/publicroute/composition.yaml"
       ]
@@ -997,9 +1081,9 @@
       "class": 2,
       "gap_columns": [],
       "key": "2:docker.io/grafana/alloy",
-      "last_proven": "2026-10-26T12:20:20Z",
+      "last_proven": "2026-12-16T23:48:25Z",
       "name": "docker.io/grafana/alloy",
-      "version": "v1.21.0",
+      "version": "v1.22.1",
       "where": [
         "argocd/resources/loki/alloy.yaml"
       ]
@@ -1008,9 +1092,9 @@
       "class": 2,
       "gap_columns": [],
       "key": "2:docker.io/grafana/loki",
-      "last_proven": "2026-10-21T03:03:16Z",
+      "last_proven": "2026-12-04T15:44:51Z",
       "name": "docker.io/grafana/loki",
-      "version": "3.7.9",
+      "version": "3.7.11",
       "where": [
         "argocd/resources/loki/loki.yaml"
       ]
@@ -1021,7 +1105,7 @@
       "key": "2:docker.io/library/alpine",
       "last_proven": "2026-10-04T22:50:54Z",
       "name": "docker.io/library/alpine",
-      "version": "3.24",
+      "version": "3.24@sha256:f59abe656b69",
       "where": [
         "argocd/resources/node-fstrim/fstrim.yaml"
       ]
@@ -1030,9 +1114,9 @@
       "class": 2,
       "gap_columns": [],
       "key": "2:docker.io/library/busybox",
-      "last_proven": "2026-10-04T22:57:06Z",
+      "last_proven": "2026-12-22T13:28:23Z",
       "name": "docker.io/library/busybox",
-      "version": "1.38.0@sha256:fd7dc98638c8",
+      "version": "1.38.0@sha256:850f8d5ddea5",
       "where": [
         "argocd/resources/loki/kmsg-reader.yaml",
         "argocd/resources/runner-image-prepull/daemonset.yaml"
@@ -1053,9 +1137,9 @@
       "class": 2,
       "gap_columns": [],
       "key": "2:docker.io/library/python",
-      "last_proven": "2026-10-22T02:55:46Z",
+      "last_proven": "2026-12-09T09:12:32Z",
       "name": "docker.io/library/python",
-      "version": "3.15-slim, 3.15-slim@sha256:3053ea19f293",
+      "version": "3.15-slim, 3.15-slim@sha256:fd698d23392d",
       "where": [
         "argocd/resources/cloudflare-exporter/credential-expiry-probe-deployment.yaml",
         "argocd/resources/cloudflare-exporter/edge-probe-deployment.yaml",
@@ -1064,6 +1148,7 @@
         "argocd/resources/garage-meta-rotation/rotation.yaml",
         "argocd/resources/garage-write-probe/cronjob.yaml",
         "argocd/resources/github-exporter/deployment.yaml",
+        "argocd/resources/live-pages/deployment.yaml",
         "argocd/resources/openrouter-proxy/deployment.yaml",
         "argocd/resources/opnsense-config-backup/cronjob.yaml",
         "argocd/resources/pg-backup/cronjob.yaml",
@@ -1074,9 +1159,9 @@
       "class": 2,
       "gap_columns": [],
       "key": "2:docker.io/library/registry",
-      "last_proven": "2026-10-06T04:35:41Z",
+      "last_proven": "2026-12-11T13:27:08Z",
       "name": "docker.io/library/registry",
-      "version": "3.1.2",
+      "version": "3.1.4",
       "where": [
         "argocd/resources/registry-cache/mirror-docker-io.yaml",
         "argocd/resources/registry-cache/mirror-ghcr.yaml",
@@ -1104,9 +1189,9 @@
       "class": 2,
       "gap_columns": [],
       "key": "2:docker.io/otel/opentelemetry-collector-contrib",
-      "last_proven": "2026-10-21T21:15:54Z",
+      "last_proven": "2026-12-09T09:16:34Z",
       "name": "docker.io/otel/opentelemetry-collector-contrib",
-      "version": "0.164.0",
+      "version": "0.167.0",
       "where": [
         "argocd/resources/otel-collector/deployment.yaml"
       ]
@@ -1115,7 +1200,7 @@
       "class": 2,
       "gap_columns": [],
       "key": "2:docker.io/prom/pushgateway",
-      "last_proven": "2026-10-15T16:12:04Z",
+      "last_proven": "2026-10-28T17:59:05Z",
       "name": "docker.io/prom/pushgateway",
       "version": "v1.11.5",
       "where": [
@@ -1143,7 +1228,7 @@
       "name": "ghcr.io/k3d-io/k3d",
       "version": "5-dind@sha256:ee3872700ed0",
       "where": [
-        "agents/images.env"
+        "argocd/components/agent-images/images.env"
       ]
     },
     {
@@ -1172,11 +1257,22 @@
       "class": 2,
       "gap_columns": [],
       "key": "2:quay.io/prometheus/blackbox-exporter",
-      "last_proven": "2026-10-21T21:20:40Z",
+      "last_proven": "2026-12-20T03:18:28Z",
       "name": "quay.io/prometheus/blackbox-exporter",
-      "version": "v0.29.1",
+      "version": "v0.30.0",
       "where": [
         "argocd/resources/blackbox/blackbox.yaml"
+      ]
+    },
+    {
+      "class": 2,
+      "gap_columns": [],
+      "key": "2:registry.teststuff.net/cad",
+      "last_proven": null,
+      "name": "registry.teststuff.net/cad",
+      "version": "main",
+      "where": [
+        "argocd/resources/cad/cad.yaml"
       ]
     },
     {
@@ -1191,14 +1287,49 @@
       ]
     },
     {
+      "class": 2,
+      "gap_columns": [],
+      "key": "2:registry.teststuff.net/kindergarten",
+      "last_proven": null,
+      "name": "registry.teststuff.net/kindergarten",
+      "version": "main",
+      "where": [
+        "argocd/resources/kindergarten/kindergarten.yaml"
+      ]
+    },
+    {
+      "class": 2,
+      "gap_columns": [],
+      "key": "2:registry.teststuff.net/school",
+      "last_proven": null,
+      "name": "registry.teststuff.net/school",
+      "version": "main",
+      "where": [
+        "argocd/resources/school/school.yaml"
+      ]
+    },
+    {
+      "class": 2,
+      "gap_columns": [],
+      "key": "2:registry.teststuff.net/teststuff-site",
+      "last_proven": null,
+      "name": "registry.teststuff.net/teststuff-site",
+      "version": "main",
+      "where": [
+        "argocd/resources/teststuff-site/teststuff-site.yaml"
+      ]
+    },
+    {
       "class": 3,
       "gap_columns": [],
       "key": "3:agent-base",
-      "last_proven": "2026-10-26T13:03:21Z",
+      "last_proven": "2026-12-21T14:49:28Z",
       "name": "agent-base",
-      "version": "`AGENT_BASE_IMAGE`=2026.10.28-g2a1ab2455a9c.122; 1 manifest ref(s)",
+      "version": "`AGENT_BASE_IMAGE`=2026.12.25-g56646d873b02; 7 manifest ref(s)",
       "where": [
-        "agents/images.env",
+        "agents/coordinator/island-intake-argo.yaml",
+        "argocd/components/agent-images/images.env",
+        "argocd/components/agent-images/kustomization.yaml",
         "argocd/resources/agentstack/composition.yaml"
       ]
     },
@@ -1208,46 +1339,51 @@
         "deploy_edge"
       ],
       "key": "3:agent-coordinator",
-      "last_proven": "2026-10-26T12:45:41Z",
+      "last_proven": "2026-12-21T19:05:12Z",
       "name": "agent-coordinator",
-      "version": "`AGENT_COORDINATOR_IMAGE`=2026.10.28-g950b7f0b8201; 34 manifest ref(s)",
+      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.25-gfb763492e6f3; 39 manifest ref(s)",
       "where": [
+        "agents/coordinator/automerge-stamp-argo.yaml",
         "agents/coordinator/coordinate-argo.yaml",
         "agents/coordinator/corpus-dispatch-argo.yaml",
         "agents/coordinator/deep-dig-argo.yaml",
         "agents/coordinator/deploy-revert-argo.yaml",
         "agents/coordinator/fix-debounce-argo.yaml",
-        "agents/coordinator/kustomization.yaml",
+        "agents/coordinator/island-rules-digest-argo.yaml",
         "agents/coordinator/reflexes-argo.yaml",
         "agents/coordinator/responder-argo.yaml",
         "agents/coordinator/retro-activity-argo.yaml",
         "agents/coordinator/retro-argo.yaml",
         "agents/coordinator/review-argo.yaml",
         "agents/coordinator/specs-review-argo.yaml",
+        "agents/coordinator/tool-usage-index-argo.yaml",
         "agents/coordinator/transcripts-sync.yaml",
         "agents/coordinator/transcripts-viewer.yaml",
+        "agents/coordinator/triage-outcomes-argo.yaml",
         "agents/coordinator/update-pr-argo.yaml",
-        "agents/images.env",
+        "argocd/components/agent-images/images.env",
+        "argocd/components/agent-images/kustomization.yaml",
+        "argocd/resources/agent-gateway/codex-canary-cron.yaml",
         "argocd/resources/agentstack/composition.yaml",
         "argocd/resources/chart-revert/deployment.yaml",
         "argocd/resources/chart-revert/kustomization.yaml",
-        "argocd/resources/kube-prometheus-stack-lease/hooks/kustomization.yaml",
+        "argocd/resources/github-mirror/cronjob.yaml",
         "argocd/resources/kube-prometheus-stack-lease/hooks/postsync-job.yaml",
         "argocd/resources/kube-prometheus-stack-lease/hooks/presync-job.yaml",
         "argocd/resources/registry-cache/gc-mirrors.yaml",
-        "argocd/resources/upgrade-lease-reader/cronjob.yaml",
-        "argocd/resources/upgrade-lease-reader/kustomization.yaml"
+        "argocd/resources/upgrade-lease-reader/cronjob.yaml"
       ]
     },
     {
       "class": 3,
       "gap_columns": [],
       "key": "3:agent-gateway",
-      "last_proven": "2026-10-24T20:21:13Z",
+      "last_proven": "2026-12-22T17:06:04Z",
       "name": "agent-gateway",
-      "version": "2026.10.28-g2ebea9e33983 (×1)",
+      "version": "2026.12.25-g96250efa42af (×2)",
       "where": [
         "argocd/resources/agent-gateway/deployment.yaml",
+        "argocd/resources/agent-gateway/git-broker.yaml",
         "argocd/resources/agent-gateway/kustomization.yaml"
       ]
     },
@@ -1259,7 +1395,7 @@
       "key": "3:cchv-server",
       "last_proven": null,
       "name": "cchv-server",
-      "version": "v1.18.0 (×1)",
+      "version": "v2.2.6 (×1)",
       "where": [
         "agents/coordinator/transcripts-viewer.yaml"
       ]
@@ -1268,9 +1404,9 @@
       "class": 3,
       "gap_columns": [],
       "key": "3:homelab/arc-runner",
-      "last_proven": "2026-10-26T22:51:23Z",
+      "last_proven": "2026-12-21T11:10:03Z",
       "name": "homelab/arc-runner",
-      "version": "2026.10.28-g171df8266a1c (×3)",
+      "version": "2026.12.26-g663acbe3341c (×3)",
       "where": [
         "agents/coordinator/sentinel-argo.yaml",
         "argocd/resources/runner-image-prepull/daemonset.yaml"
@@ -1280,9 +1416,9 @@
       "class": 4,
       "gap_columns": [],
       "key": "4:argo-cd",
-      "last_proven": "2026-10-22T11:16:35Z",
+      "last_proven": "2026-12-22T00:05:49Z",
       "name": "argo-cd",
-      "version": "10.10.5",
+      "version": "10.20.12",
       "where": [
         "tofu/argocd.tf",
         "tofu/variables.tf"
@@ -1292,9 +1428,9 @@
       "class": 4,
       "gap_columns": [],
       "key": "4:argocd-apps",
-      "last_proven": "2026-10-23T21:00:58Z",
+      "last_proven": "2026-12-02T14:54:56Z",
       "name": "argocd-apps",
-      "version": "2.0.7",
+      "version": "2.0.10",
       "where": [
         "tofu/argocd.tf",
         "tofu/variables.tf"
@@ -1304,9 +1440,9 @@
       "class": 4,
       "gap_columns": [],
       "key": "4:longhorn",
-      "last_proven": "2026-10-10T21:13:14Z",
+      "last_proven": "2026-12-22T05:52:41Z",
       "name": "longhorn",
-      "version": "1.13.0",
+      "version": "1.13.1",
       "where": [
         "tofu/longhorn.tf"
       ]
@@ -1315,9 +1451,9 @@
       "class": 5,
       "gap_columns": [],
       "key": "5:bpg/proxmox@tofu",
-      "last_proven": "2026-10-25T02:51:44Z",
+      "last_proven": "2026-12-16T16:51:37Z",
       "name": "bpg/proxmox",
-      "version": "0.117.0 (`~> 0.117`)",
+      "version": "0.125.2 (`~> 0.125`)",
       "where": [
         "tofu/versions.tf",
         "tofu/.terraform.lock.hcl"
@@ -1327,9 +1463,9 @@
       "class": 5,
       "gap_columns": [],
       "key": "5:bpg/proxmox@tofu/provisioning",
-      "last_proven": "2026-10-25T02:51:44Z",
+      "last_proven": "2026-12-16T16:51:37Z",
       "name": "bpg/proxmox",
-      "version": "0.117.0 (`~> 0.117`)",
+      "version": "0.125.2 (`~> 0.125`)",
       "where": [
         "tofu/provisioning/versions.tf",
         "tofu/provisioning/.terraform.lock.hcl"
@@ -1339,9 +1475,9 @@
       "class": 5,
       "gap_columns": [],
       "key": "5:cloudflare/cloudflare@tofu/cloudflare",
-      "last_proven": "2026-10-21T02:57:42Z",
+      "last_proven": "2026-12-19T03:41:22Z",
       "name": "cloudflare/cloudflare",
-      "version": "5.28.1 (`~> 5.0`)",
+      "version": "5.30.0 (`~> 5.0`)",
       "where": [
         "tofu/cloudflare/versions.tf",
         "tofu/cloudflare/.terraform.lock.hcl"
@@ -1377,9 +1513,9 @@
       "class": 5,
       "gap_columns": [],
       "key": "5:hashicorp/kubernetes@tofu",
-      "last_proven": "2026-10-24T02:56:47Z",
+      "last_proven": "2026-12-13T04:02:08Z",
       "name": "hashicorp/kubernetes",
-      "version": "3.4.0 (`~> 3.0`)",
+      "version": "3.6.0 (`~> 3.0`)",
       "where": [
         "tofu/versions.tf",
         "tofu/.terraform.lock.hcl"
@@ -1389,9 +1525,9 @@
       "class": 5,
       "gap_columns": [],
       "key": "5:hashicorp/kubernetes@tofu/cloudflare",
-      "last_proven": "2026-10-24T02:56:47Z",
+      "last_proven": "2026-12-13T04:02:08Z",
       "name": "hashicorp/kubernetes",
-      "version": "3.4.0 (`~> 3.0`)",
+      "version": "3.6.0 (`~> 3.0`)",
       "where": [
         "tofu/cloudflare/versions.tf",
         "tofu/cloudflare/.terraform.lock.hcl"
@@ -1426,8 +1562,20 @@
     {
       "class": 5,
       "gap_columns": [],
+      "key": "5:hashicorp/random@tofu/forgejo",
+      "last_proven": null,
+      "name": "hashicorp/random",
+      "version": "3.9.1 (`3.9.1`)",
+      "where": [
+        "tofu/forgejo/versions.tf",
+        "tofu/forgejo/.terraform.lock.hcl"
+      ]
+    },
+    {
+      "class": 5,
+      "gap_columns": [],
       "key": "5:hashicorp/tls@tofu/cloudflare",
-      "last_proven": "2026-09-27T12:26:36Z",
+      "last_proven": "2026-10-28T18:07:01Z",
       "name": "hashicorp/tls",
       "version": "4.4.2 (`~> 4.0`)",
       "where": [
@@ -1486,12 +1634,24 @@
       ]
     },
     {
+      "class": 5,
+      "gap_columns": [],
+      "key": "5:svalabs/forgejo@tofu/forgejo",
+      "last_proven": null,
+      "name": "svalabs/forgejo",
+      "version": "1.7.0 (`1.7.0`)",
+      "where": [
+        "tofu/forgejo/versions.tf",
+        "tofu/forgejo/.terraform.lock.hcl"
+      ]
+    },
+    {
       "class": 6,
       "gap_columns": [],
       "key": "6:Cilium",
       "last_proven": "2026-09-22T00:00:00Z",
       "name": "Cilium",
-      "version": "1.19.1",
+      "version": "1.20.4",
       "where": [
         "tofu/variables.tf"
       ]
@@ -1533,9 +1693,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:age",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "age",
-      "version": "1.3.2",
+      "version": "1.4.0",
       "where": [
         "devbox.lock"
       ]
@@ -1546,7 +1706,7 @@
       "key": "7:ansible",
       "last_proven": null,
       "name": "ansible",
-      "version": "2.21.4",
+      "version": "2.22.1",
       "where": [
         "devbox.lock"
       ]
@@ -1555,9 +1715,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:argo-workflows",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "argo-workflows",
-      "version": "4.0.5",
+      "version": "4.1.6",
       "where": [
         "devbox.lock"
       ]
@@ -1566,9 +1726,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:argocd",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "argocd",
-      "version": "3.4.6",
+      "version": "3.6.6",
       "where": [
         "devbox.lock"
       ]
@@ -1577,7 +1737,7 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:awscli2",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "awscli2",
       "version": "2.36.31",
       "where": [
@@ -1588,9 +1748,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:bind",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "bind",
-      "version": "9.20.30",
+      "version": "9.20.31",
       "where": [
         "devbox.lock"
       ]
@@ -1599,9 +1759,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:cilium-cli",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "cilium-cli",
-      "version": "0.19.7",
+      "version": "0.20.3",
       "where": [
         "devbox.lock"
       ]
@@ -1612,7 +1772,7 @@
       "key": "7:claude-code@version-sets",
       "last_proven": null,
       "name": "claude-code",
-      "version": "2.1.309",
+      "version": "2.1.358",
       "where": [
         "version-sets/devbox.lock"
       ]
@@ -1621,9 +1781,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:cloudflared",
-      "last_proven": "2026-10-19T08:40:35Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "cloudflared",
-      "version": "2026.10.1",
+      "version": "2026.11.1",
       "where": [
         "devbox.lock"
       ]
@@ -1643,9 +1803,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:curl",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "curl",
-      "version": "8.22.0",
+      "version": "8.23.0",
       "where": [
         "devbox.lock"
       ]
@@ -1654,9 +1814,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:deno",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "deno",
-      "version": "2.9.7",
+      "version": "2.9.8",
       "where": [
         "devbox.lock"
       ]
@@ -1665,9 +1825,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:gh",
-      "last_proven": "2026-10-19T08:40:35Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "gh",
-      "version": "2.103.2",
+      "version": "2.108.0",
       "where": [
         "devbox.lock"
       ]
@@ -1676,7 +1836,7 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:gitleaks",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "gitleaks",
       "version": "8.30.1",
       "where": [
@@ -1687,9 +1847,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:hubble",
-      "last_proven": "2026-10-12T10:14:18Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "hubble",
-      "version": "1.20.2",
+      "version": "1.20.5",
       "where": [
         "devbox.lock"
       ]
@@ -1698,9 +1858,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:infisical",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "infisical",
-      "version": "0.44.2",
+      "version": "0.45.19",
       "where": [
         "devbox.lock"
       ]
@@ -1709,7 +1869,7 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:jq",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "jq",
       "version": "1.8.2",
       "where": [
@@ -1720,9 +1880,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:k9s",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "k9s",
-      "version": "0.51.0",
+      "version": "0.60.0",
       "where": [
         "devbox.lock"
       ]
@@ -1731,9 +1891,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:keepassxc",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "keepassxc",
-      "version": "2.7.12",
+      "version": "2.8.0",
       "where": [
         "devbox.lock"
       ]
@@ -1753,7 +1913,7 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:kubeconform",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "kubeconform",
       "version": "0.8.0",
       "where": [
@@ -1764,9 +1924,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:kubectl",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "kubectl",
-      "version": "1.37.1",
+      "version": "1.37.4",
       "where": [
         "devbox.lock"
       ]
@@ -1786,9 +1946,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:kubernetes-helm",
-      "last_proven": "2026-10-19T08:40:35Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "kubernetes-helm",
-      "version": "4.3.1",
+      "version": "4.3.3",
       "where": [
         "devbox.lock"
       ]
@@ -1797,9 +1957,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:kyverno",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "kyverno",
-      "version": "1.19.2",
+      "version": "1.20.0",
       "where": [
         "devbox.lock"
       ]
@@ -1808,9 +1968,20 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:netcat-gnu",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "netcat-gnu",
       "version": "0.7.1",
+      "where": [
+        "devbox.lock"
+      ]
+    },
+    {
+      "class": 7,
+      "gap_columns": [],
+      "key": "7:nginx",
+      "last_proven": null,
+      "name": "nginx",
+      "version": "nixpkgs@0239e8531fa8",
       "where": [
         "devbox.lock"
       ]
@@ -1821,7 +1992,7 @@
       "key": "7:nixpkgs-unstable",
       "last_proven": null,
       "name": "nixpkgs-unstable",
-      "version": "nixpkgs@f05535a0efcb",
+      "version": "nixpkgs@1e69be93f906",
       "where": [
         "devbox.lock"
       ]
@@ -1832,7 +2003,7 @@
       "key": "7:nixpkgs-unstable@version-sets",
       "last_proven": null,
       "name": "nixpkgs-unstable",
-      "version": "nixpkgs@f05535a0efcb",
+      "version": "nixpkgs@1e69be93f906",
       "where": [
         "version-sets/devbox.lock"
       ]
@@ -1841,9 +2012,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:nmap",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "nmap",
-      "version": "7.991",
+      "version": "7.993",
       "where": [
         "devbox.lock"
       ]
@@ -1854,7 +2025,7 @@
       "key": "7:nodejs_22",
       "last_proven": null,
       "name": "nodejs_22",
-      "version": "22.23.4",
+      "version": "22.24.0",
       "where": [
         "devbox.lock"
       ]
@@ -1863,7 +2034,7 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:openssl",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "openssl",
       "version": "3.5.9",
       "where": [
@@ -1874,9 +2045,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:opentofu",
-      "last_proven": "2026-10-19T08:40:35Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "opentofu",
-      "version": "1.13.2",
+      "version": "1.13.11",
       "where": [
         "devbox.lock"
       ]
@@ -1885,9 +2056,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:prometheus",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "prometheus",
-      "version": "3.15.0",
+      "version": "3.16.0",
       "where": [
         "devbox.lock"
       ]
@@ -1895,10 +2066,10 @@
     {
       "class": 7,
       "gap_columns": [],
-      "key": "7:python3",
-      "last_proven": "2026-10-07T20:11:25Z",
-      "name": "python3",
-      "version": "3.14.8",
+      "key": "7:python315",
+      "last_proven": "2026-12-07T12:55:12Z",
+      "name": "python315",
+      "version": "nixpkgs@f05535a0efcb",
       "where": [
         "devbox.lock"
       ]
@@ -1907,7 +2078,7 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:qrencode",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "qrencode",
       "version": "4.1.1",
       "where": [
@@ -1918,9 +2089,20 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:renovate",
-      "last_proven": "2026-10-19T08:40:35Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "renovate",
-      "version": "44.151.2",
+      "version": "44.262.1",
+      "where": [
+        "devbox.lock"
+      ]
+    },
+    {
+      "class": 7,
+      "gap_columns": [],
+      "key": "7:shellcheck",
+      "last_proven": "2026-12-21T10:41:30Z",
+      "name": "shellcheck",
+      "version": "0.11.0",
       "where": [
         "devbox.lock"
       ]
@@ -1929,7 +2111,7 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:sops",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "sops",
       "version": "3.13.3",
       "where": [
@@ -1940,9 +2122,9 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:talosctl",
-      "last_proven": null,
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "talosctl",
-      "version": "1.14.3",
+      "version": "1.14.8",
       "where": [
         "devbox.lock"
       ]
@@ -1951,7 +2133,7 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:tea",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "tea",
       "version": "0.16.0",
       "where": [
@@ -1972,8 +2154,19 @@
     {
       "class": 7,
       "gap_columns": [],
+      "key": "7:terraform-providers.hashicorp_http",
+      "last_proven": null,
+      "name": "terraform-providers.hashicorp_http",
+      "version": "3.6.2",
+      "where": [
+        "devbox.lock"
+      ]
+    },
+    {
+      "class": 7,
+      "gap_columns": [],
       "key": "7:wireguard-tools",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "wireguard-tools",
       "version": "1.0.20260223",
       "where": [
@@ -1984,7 +2177,7 @@
       "class": 7,
       "gap_columns": [],
       "key": "7:yq-go",
-      "last_proven": "2026-10-07T20:11:25Z",
+      "last_proven": "2026-12-21T10:41:30Z",
       "name": "yq-go",
       "version": "4.54.1",
       "where": [
@@ -2013,13 +2206,12 @@
       "class": 8,
       "gap_columns": [],
       "key": "8:actions/create-github-app-token",
-      "last_proven": "2026-10-20T03:05:45Z",
+      "last_proven": "2026-11-25T16:56:01Z",
       "name": "actions/create-github-app-token",
-      "version": "64ab729a6294000f5aa4a4bc0b73d1f32bc45510 (v3)",
+      "version": "acaece7d8da19e4b5d04e168913c70a76932682e (v3)",
       "where": [
         ".github/workflows/devbox-update.yaml",
         ".github/workflows/gateway-image.yaml",
-        ".github/workflows/renovate-approve.reusable.yml",
         ".github/workflows/renovate.yaml",
         ".github/workflows/runner-image.yaml",
         ".github/workflows/version-sets-dispatch.yaml"
@@ -2029,9 +2221,9 @@
       "class": 8,
       "gap_columns": [],
       "key": "8:docker/login-action",
-      "last_proven": "2026-09-27T17:20:35Z",
+      "last_proven": "2026-11-12T14:35:31Z",
       "name": "docker/login-action",
-      "version": "dbcb813823bdd20940b903addbd779551569679f (v4)",
+      "version": "8aa5831fb8d48d8f76594c7ddde61ae58019f550 (v4)",
       "where": [
         ".github/workflows/devbox-cache.reusable.yml",
         ".github/workflows/gateway-image.yaml",
@@ -2054,9 +2246,9 @@
       "class": 8,
       "gap_columns": [],
       "key": "8:renovatebot/github-action",
-      "last_proven": "2026-10-26T12:11:04Z",
+      "last_proven": "2026-12-21T03:40:12Z",
       "name": "renovatebot/github-action",
-      "version": "a63d9a7bc606f7336fd20b47f2f32259a35e6213 (v46.3.9)",
+      "version": "cd01a7e29b5091242878d716318b19d554f7ee30 (v48.0.3)",
       "where": [
         ".github/workflows/renovate.yaml"
       ]
@@ -2065,8 +2257,7 @@
       "class": 9,
       "gap_columns": [
         "deploy_edge",
-        "detector",
-        "merge_gate"
+        "detector"
       ],
       "key": "9:oxlorg.opnsense",
       "last_proven": "2026-09-29T18:49:44Z",
@@ -2082,7 +2273,7 @@
       "key": "10:ghcr.io/actions/actions-runner",
       "last_proven": "2026-10-26T22:15:41Z",
       "name": "ghcr.io/actions/actions-runner",
-      "version": "2.338.2",
+      "version": "2.339.1",
       "where": [
         "docker/arc-runner/Dockerfile"
       ]
@@ -2091,9 +2282,9 @@
       "class": 10,
       "gap_columns": [],
       "key": "10:jetify-com/devbox",
-      "last_proven": "2026-10-02T21:45:42Z",
+      "last_proven": "2026-11-20T23:40:29Z",
       "name": "jetify-com/devbox",
-      "version": "0.18.4",
+      "version": "0.23.1",
       "where": [
         "docker/arc-runner/Dockerfile"
       ]
@@ -2115,9 +2306,9 @@
       "class": 12,
       "gap_columns": [],
       "key": "12:linkedom",
-      "last_proven": null,
+      "last_proven": "2026-11-08T12:42:08Z",
       "name": "linkedom",
-      "version": "0.18.14",
+      "version": "0.18.15",
       "where": [
         "scripts/mermaid-lint/deno.json"
       ]
@@ -2126,9 +2317,9 @@
       "class": 12,
       "gap_columns": [],
       "key": "12:mermaid",
-      "last_proven": "2026-10-20T16:20:37Z",
+      "last_proven": "2026-12-13T03:50:14Z",
       "name": "mermaid",
-      "version": "12.2.0",
+      "version": "12.4.1",
       "where": [
         "scripts/mermaid-lint/deno.json"
       ]
@@ -2139,7 +2330,7 @@
       "key": "13:nix-community/disko",
       "last_proven": null,
       "name": "nix-community/disko",
-      "version": "cedd626e11b6",
+      "version": "2e99380b326b",
       "where": [
         "mgmt/nixos/flake.lock"
       ]
@@ -2150,7 +2341,7 @@
       "key": "13:NixOS/nixpkgs",
       "last_proven": null,
       "name": "NixOS/nixpkgs",
-      "version": "nixos-26.05@718f670e8453",
+      "version": "nixos-26.05@d2459b10f99a",
       "where": [
         "mgmt/nixos/flake.lock"
       ]
@@ -2158,13 +2349,12 @@
     {
       "class": 14,
       "gap_columns": [
-        "detector",
         "revert"
       ],
       "key": "14:OPNsense NANO_VERSION (birth image)",
       "last_proven": null,
       "name": "OPNsense NANO_VERSION (birth image)",
-      "version": "26.7",
+      "version": "${OPN_TEST_NANO_VERSION:-26.7}, 26.7",
       "where": [
         "scripts/opnsense-test-vm-bootstrap.sh",
         "tofu/opnsense-test.tf"
@@ -2173,13 +2363,12 @@
     {
       "class": 14,
       "gap_columns": [
-        "detector",
         "revert"
       ],
       "key": "14:OPNsense SERIES (series head)",
       "last_proven": null,
       "name": "OPNsense SERIES (series head)",
-      "version": "26.7",
+      "version": "${OPN_TEST_SERIES:-26.7}",
       "where": [
         "scripts/opnsense-test-vm-bootstrap.sh"
       ]
@@ -2210,9 +2399,9 @@
       "class": 17,
       "gap_columns": [],
       "key": "17:helm/helm",
-      "last_proven": "2026-10-22T21:11:10Z",
+      "last_proven": "2026-12-14T12:17:07Z",
       "name": "helm/helm",
-      "version": "4.3.1",
+      "version": "4.3.3",
       "where": [
         "scripts/upstream-alerts-refresh.sh"
       ]
@@ -2221,9 +2410,9 @@
       "class": 18,
       "gap_columns": [],
       "key": "18:kyverno-policies",
-      "last_proven": null,
+      "last_proven": "2026-11-19T01:01:29Z",
       "name": "kyverno-policies",
-      "version": "3.9.2",
+      "version": "3.10.0",
       "where": [
         "scripts/component-check.sh"
       ]
@@ -2232,25 +2421,33 @@
       "class": 18,
       "gap_columns": [],
       "key": "18:kyverno/policies",
-      "last_proven": null,
+      "last_proven": "2026-11-16T15:39:36Z",
       "name": "kyverno/policies",
-      "version": "release-1.19 @ 282e77f6d54e",
+      "version": "release-1.20 @ 3a7e5e95cb2e",
       "where": [
         "scripts/vendor-kyverno-policies.sh"
       ]
     },
     {
       "class": 19,
-      "gap_columns": [
-        "deploy_edge",
-        "detector"
-      ],
+      "gap_columns": [],
       "key": "19:deuxfleurs/garage (backup LXC)",
       "last_proven": null,
       "name": "deuxfleurs/garage (backup LXC)",
-      "version": "v2.3.0",
+      "version": "v2.6.0",
       "where": [
         "ansible/group_vars/garage_backup.yml"
+      ]
+    },
+    {
+      "class": 20,
+      "gap_columns": [],
+      "key": "20:deuxfleurs/garage (in-cluster chart)",
+      "last_proven": "2026-12-13T16:17:55Z",
+      "name": "deuxfleurs/garage (in-cluster chart)",
+      "version": "v2.6.0",
+      "where": [
+        "scripts/vendor-garage-chart.sh"
       ]
     }
   ]

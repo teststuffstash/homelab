@@ -13,7 +13,7 @@ IP="${1:-}"
 OUT="${2:-}"
 [ -n "$IP" ] && [ -n "$OUT" ] || { echo "usage: $0 <vm-ip> <output-dir>" >&2; exit 64; }
 [ ! -e "$OUT" ] || { echo "FAIL: output path already exists: $OUT" >&2; exit 2; }
-mkdir -m 700 -p "$OUT"
+mkdir -p "$(dirname "$OUT")" && mkdir -m 700 "$OUT"   # -m on the leaf only (with -p it never reached the parents anyway)
 
 OLD_VERSION="${OLD_VERSION:-v1.13.2}"
 KUBERNETES_VERSION="${KUBERNETES_VERSION:-1.36.1}"

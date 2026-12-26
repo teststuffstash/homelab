@@ -26,6 +26,7 @@ diagram: |
       Behind --> Green: branch_updated (MP-T02) — NOT new content
       Behind --> Conflicted: merge_conflict_422 (MP-T06)
       Green --> BotApproved: review dispatch + APPROVE (MP-T03)
+      Open --> BotApproved: automerge lane, trusted producer → deterministic stamp (MP-T15)
       Green --> ChangesRequested: review dispatch + CHANGES (MP-T03)
       ChangesRequested --> Green: content_pushed, re-reviewable (MP-T04/T07)
       BotApproved --> CodeownerPark: spec-gated (MP-T08)
@@ -47,7 +48,7 @@ axes:
   lane: [worker, automerge, deps_review, major, major_awaiting_human, operator]
 
 events:
-  pr_opened: "worker/renovate/operator opens a PR"
+  pr_opened: "worker/renovate/deploy/revert-chain/operator opens a PR"
   ci_completed: "required checks conclude at head (success | failure)"
   master_moved: "any merge/push to master"
   branch_updated: "updater merge commit — brings currency, IS NOT new content"
@@ -130,7 +131,7 @@ transitions:
     name: review dispatch
     owner: exporter edge (POST → Sensor → review WorkflowTemplate) + */15 CronWorkflow backstop
     when: "green ∧ ¬conflicted ∧ armed ∧ bot_review_at_head=none ∧ ¬automerge-lane ∧
-      ¬agent_error ∧ reviewer.enabled ∧ capacity — ONE dispatch per (repo, base) LANE per tick
+      ¬agent_error ∧ ¬agent_blocked ∧ reviewer.enabled ∧ capacity — ONE dispatch per (repo, base) LANE per tick
       (ADR-125 (1)). CURRENCY IS NOT A PRECONDITION (homelab#1422, 2026-09-05): a BEHIND-but-green
       PR that has never been reviewed is admitted to its FIRST review. Re-review on a BEHIND branch
       was already allowed — MP-T04. GREEN requires every REQUIRED context of the base branch to have
@@ -141,6 +142,7 @@ transitions:
     replay:
       - agents/reviewer-optout-replay.sh
       - agents/replay/fixtures/reviewer-exit-contract
+      - agents/replay/fixtures/reviewer-verdict-pin
       - agents/replay/fixtures/review-pick/two-lanes-two-picks
       - agents/replay/fixtures/review-pick/same-lane-oldest
       - agents/replay/fixtures/review-pick/required-context-absent-held
@@ -149,15 +151,43 @@ transitions:
       - agents/replay/fixtures/review-pick/only-cancelled-held
       - agents/replay/fixtures/review-pick/behind-cr-no-content-held
       - agents/replay/fixtures/review-pick/behind-first-review-admitted
+      - agents/replay/fixtures/review-pick/blocked-cr-rebased-held
+      - agents/replay/fixtures/review-pick/rebased-same-patch-held
+      - agents/replay/fixtures/review-pick/moved-cr-held
+      - agents/replay/fixtures/review-pick/moved-cr-body-edited-picked
+      - agents/replay/fixtures/review-pick/rebased-changed-patch-admitted
       - agents/replay/fixtures/reviewer-currency/behind-proceeds
       - agents/replay/fixtures/reviewer-currency/dirty-skips
+      - agents/replay/fixtures/reviewer-own-verdict/own-cr-at-head-skips
+      - agents/replay/fixtures/reviewer-own-verdict/merge-after-verdict-skips
+      - agents/replay/fixtures/reviewer-own-verdict/verdict-before-new-commit-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/dismissed-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/other-identity-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/two-live-own-verdicts-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/read-error-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/own-cr-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/own-cr-edited-before-verdict-skips
+      - agents/replay/fixtures/reviewer-own-verdict/last-edited-unread-skips
+      - agents/replay/fixtures/reviewer-own-verdict/cr-edit-approved-skips
+      - agents/replay/fixtures/reviewer-own-verdict/cr-edit-cr-skips
+      - agents/replay/fixtures/reviewer-own-verdict/probe-unreadable-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/approved-then-cr-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/cr-cr-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/rebased-same-patch-skips
+      - agents/replay/fixtures/reviewer-own-verdict/rebased-changed-patch-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/rebased-same-patch-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/moved-approval-skips
+      - agents/replay/fixtures/reviewer-own-verdict/moved-cr-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/moved-cr-skips
+      - agents/replay/fixtures/reviewer-own-verdict/moved-two-live-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/verdict-on-older-commit-changed-patch-dispatches
     guards:
       - desc: "ONE pick per (repo, base) LANE, oldest first within the lane (ADR-125 (1),
           homelab#1422) — group_by(.baseRefName) over the SAME filtered candidate set. Master-lane
           and goal-lane PRs cannot stale each other approvals (dismiss-on-push only reaches PRs
           sharing a base), so serializing them together bought nothing and cost goal #278 361
-          starved minutes. K (REVIEW_CONCURRENCY) and the FU-088 subscription latch are unchanged
-          and stay the fleet-wide ceiling"
+          starved minutes. K (REVIEW_CONCURRENCY) and the gateway's admission
+          are the fleet-wide ceiling"
         anchor: { file: agents/review-reflex.sh, pattern: "group_by\\(\\.baseRefName" }
       - desc: "bot-approval-at-head over NON-MERGE commits (branch_updated ≠ content_pushed)"
         anchor: { file: agents/review-reflex.sh, pattern: "UPDATER MERGE COMMITS ARE NOT NEW CONTENT" }
@@ -165,8 +195,8 @@ transitions:
         anchor: { file: agents/review-reflex.sh, pattern: 'sub\("\\\\\[bot\\\\\]\$"' }
       - desc: "never reviewDecision (codeowner repos hold it REVIEW_REQUIRED forever)"
         anchor: { file: agents/review-reflex.sh, pattern: "bot_approved_head" }
-      - desc: "capacity gate (429 latch / 80% utilization / session semaphore)"
-        anchor: { file: agents/review-reflex.sh, pattern: "subscription-latch.sh" }
+      - desc: "capacity gate: the agent-gateway's admission answer (POST /sessions, GW-SESSIONS-ADMIT)"
+        anchor: { file: agents/reviewer-session.sh, pattern: ">>>REPLAY:reviewer-gateway-admit>>>" }
       - desc: "deterministic-name key: reviewer pod = (repo, pr, head-sha8), atomic create — was gap MP-G02 (FU-092, 2026-07-27)"
         anchor: { file: agents/reviewer-session.sh, pattern: "pod name IS the .repo, pr, head-sha8. idempotency key" }
       - desc: "per-stack reviewer.enabled knob, honored by ALL THREE dispatch sites from ONE shared
@@ -189,11 +219,27 @@ transitions:
           shipped scripts, no cluster): with reviewer.enabled=false NEITHER the tick NOR the perstack
           path dispatches, and a PROBE-FAILed claims read skips rather than proceeds"
         anchor: { file: agents/reviewer-optout-replay.sh, pattern: "NEITHER PATH DISPATCHES" }
+      - desc: "OWN-VERDICT GATE (PR#4673, 2026-12-18): STEP-0's own-verdict-at-head precondition
+          run in SHELL after the currency gate and before gateway admission, the latch and the pod —
+          a live (APPROVED/CHANGES_REQUESTED, never DISMISSED) verdict of the reviewer's own
+          identity submitted at or after the newest non-merge commit skips the dispatch (one line,
+          exit 0), UNLESS the newest one is CHANGES_REQUESTED and the PR body was edited after it
+          (homelab#4679: the body-edit leg of MP-T04 — then one log line and the dispatch goes
+          through; lastEditedAt is one GraphQL read by agents/pr-last-edited.sh, made only under a
+          live own CHANGES_REQUESTED or an unreadable probe; unread re-opens nothing). An EARLIER live own verdict left
+          unanswered (an APPROVED, or a CHANGES_REQUESTED the body was not edited after) falls
+          through so STEP-0's ANOMALY arm still trips the breaker; an unreadable probe fails OPEN
+          (STEP-0 stays the belt; the one lastEditedAt read is still attempted and handed to STEP-0 —
+          homelab#4703). It reads the currency probe's JSON (widened to reviews,commits).
+          Born of PR#4673: a body-edit re-pick (MP-T04) dispatched 8 sessions in 07:15→09:00Z that
+          all stood aside at STEP-0"
+        anchor: { file: agents/reviewer-session.sh, pattern: "THE OWN-VERDICT GATE" }
     belts:
       - desc: "reviewer STEP-0 self-guard, PRECONDITION arm (homelab#122 / PR #123, master 11c2045,
           2026-08-08): a premise true when the reviewer was QUEUED and false when it EXECUTED —
           mergeStateStatus DIRTY/UNKNOWN, checks not concluded at head, or one LIVE (non-DISMISSED)
-          verdict of its own identity already at this exact commit — is ordinary semaphore
+          verdict of its own identity already at this exact commit (not answered by a later PR
+          body edit when it is CHANGES_REQUESTED — homelab#4679) — is ordinary semaphore
           contention, NOT an anomaly: one standing-aside comment, NO label, NO verdict, and the
           level-triggered path re-dispatches when the state settles. homelab#556 (2026-08-18):
           the at-head count filters on review state APPROVED/CHANGES_REQUESTED exactly as the
@@ -211,7 +257,9 @@ transitions:
         anchor: { file: agents/reviewer-session.sh, pattern: "IDEMPOTENT ASIDE" }
       - desc: "reviewer STEP-0 self-guard, ANOMALY arm — only a state re-dispatch CANNOT resolve
           trips the breaker (agent/error + one AGENT_ERROR: comment): MORE THAN ONE LIVE
-          (non-DISMISSED) verdict at head, a pile of near-identical bot reviews or comments, a review
+          (non-DISMISSED) verdict at head with an earlier one unanswered (an earlier APPROVED, or an
+          earlier CHANGES_REQUESTED the PR body was not edited after — homelab#4679), a pile of
+          near-identical bot reviews or comments, a review
           history irreconcilable with the commit history, contradictory labels; an agent/error already
           present still means touch nothing and stop silently"
         anchor: { file: agents/reviewer-session.sh, pattern: "GENUINE ANOMALY" }
@@ -238,9 +286,19 @@ transitions:
           fail-closed. The trap preserves the pre-trap exit; the launcher propagates the pod's
           terminated exitCode so a dead/terminal-less session reds the Argo workflow. The three
           legitimate quiet exits (standing-aside posted / agent/error already present / opt-out skip
-          before pod creation) stay 0. Pinned by an executed replay (agents/replay/fixtures/
-          reviewer-exit-contract, six rows)"
+          before pod creation) stay 0. On a body-edit re-review (homelab#4679) the verdict terminal
+          counts only a verdict submitted at or after the body edit (pod env REVIEW_VERDICT_FLOOR),
+          so a re-review that posts nothing is FINAL=10, not a green on the earlier verdict. Pinned
+          by an executed replay (agents/replay/fixtures/reviewer-exit-contract)"
         anchor: { file: agents/reviewer-session.sh, pattern: "EXIT CONTRACT" }
+      - desc: "VERDICT PIN (homelab#3444): a verdict is filed on the commit that was REVIEWED. The
+          pod puts a shim first on PATH as `gh`; an --approve/--request-changes re-reads the PR and
+          submits through the REST reviews endpoint with commit_id = the head PREP checked out, only
+          when no non-merge commit follows it; content moved before submit → no verdict + a drop
+          record (an exit-contract terminal, no specs doorbell); moved during submit → the review is
+          dismissed. The specs gate reads a code verdict as live only when it is filed on the content
+          commit or later (specs-reviewer-session.sh reviewed_current, --self-test)"
+        anchor: { file: agents/reviewer-session.sh, pattern: "THE VERDICT PIN" }
     incidents: ["2026-07-12 oracle-fleet#13 (reviewDecision aliasing, 12 approvals)", "2026-07-21 oracle-fleet#57 (merge-commit staleness, 9 reviews, 88% window burn)"]
 
   - id: MP-T04
@@ -259,7 +317,12 @@ transitions:
           agents/pr-last-edited.sh (≤1 one-point query per repo per tick, none without a
           CHANGES_REQUESTED PR) and merged by number; a failed read WARNs and degrades to the
           commit leg, never aborts. The exporter edge does NOT carry this leg — the backstop
-          CronWorkflow owns body-edit re-reviews (≤15 min)"
+          CronWorkflow owns body-edit re-reviews (≤15 min). HONOURED DOWNSTREAM (homelab#4679,
+          the ruling on homelab#4677: STEP-0 moves, the pick keeps the leg): the launcher's
+          OWN-VERDICT GATE (MP-T03) and STEP-0 both re-open an own CHANGES_REQUESTED on a PR body
+          edited after it, so a body-edit pick ends in a re-review. Until homelab#4680 lands, a
+          SECOND body-edit round at one commit (two bot verdicts at head) still trips the reflex
+          breaker to agent/error before the gate runs"
         anchor: { file: agents/review-reflex.sh, pattern: "REPLAY:last-edited-merge" }
       - desc: "the exporter edge carries the SAME arm — the edge must not re-POST a just-verdicted
           head at all. Until homelab#122 / PR #123 (master 11c2045, 2026-08-08) delegating the check
@@ -367,11 +430,16 @@ transitions:
       - agents/replay/fixtures/changes-requested/dispatched
       - agents/replay/fixtures/changes-requested/reviewable-again-held
       - agents/replay/fixtures/changes-requested/body-edit-held
+      - agents/replay/fixtures/changes-requested/body-edit-specs-reviewer-held
     guards:
       - desc: "reflex splits rounds-exhausted (escalation → agent/arbitrate) from impossible-state (anomaly → agent/error)"
         anchor: { file: agents/review-reflex.sh, pattern: "ROUNDS EXHAUSTED" }
       - desc: "reflex pick excludes agent/arbitrate (no re-trip loop)"
         anchor: { file: agents/review-reflex.sh, pattern: 'index\("agent/arbitrate"\)' }
+      - desc: "reflex pick excludes agent/blocked (a PR parked for a human is not re-reviewed when its head moves)"
+        anchor: { file: agents/review-reflex.sh, pattern: 'index\("agent/blocked"\)' }
+      - desc: "exporter review edge excludes agent/blocked (the same premise as the reflex pick)"
+        anchor: { file: argocd/resources/github-exporter/github-exporter.py, pattern: '"agent/blocked" not in labels' }
       - desc: "scan emits arbitrate units; sibling clauses exclude the label"
         anchor: { file: agents/coordinator-scan.sh, pattern: 'arbitrate\|' }
       - desc: "the exclusion set is the PR's OWN terminal labels, and agent/blocked is one of them — the coordinator's own arbitrate/ci-red escalate terminal writes it on the PR, and the BLOCKED-SOURCE hold at :2160 answers a different question (is the SOURCE ISSUE gated), so it cannot cover a PR with no Fixes link (homelab#1097; PR #1094 re-dispatched every tick)"
@@ -382,7 +450,7 @@ transitions:
         anchor: { file: agents/coordinator-scan.sh, pattern: "STATE_FP_JQ" }
       - desc: "the play, exactly one of four: re-dispatch-with-clarification / rule-follow-up-class (terminal = dismiss the superseded reviewer verdict, homelab#141) / close-not-mergeable / escalate (meta-4 doctrine)"
         anchor: { file: agents/coordinator/README.md, pattern: "arbitrate. clause" }
-      - desc: "changes-requested clause holds when newest non-merge commit — or the PR body's lastEditedAt (GraphQL via agents/pr-last-edited.sh, homelab#2168) — post-dates the newest review: the answered round is the reviewer's, and the next bot verdict retires the clause (homelab#975)"
+      - desc: "changes-requested clause holds when newest non-merge commit — or the PR body's lastEditedAt (GraphQL via agents/pr-last-edited.sh, homelab#2168) — post-dates the newest review, whichever reviewer (code or specs) asked: the answered round is the reviewer's, and the next bot verdict retires the clause (homelab#975)"
         anchor: { file: agents/coordinator-scan.sh, pattern: "reviewable_again" }
     belts:
       - desc: "ordinary-path ruling removal (homelab#1507): when a PR armed + green wears agent/arbitrate but the newest coordinator ruling carries NO blocked-on marker (ordinary-path: re-dispatch, follow-up-class, or nothing-to-do), the belt removes the label so the reflex picks it normally (label-first-then-verify, IL-T16)"
@@ -402,9 +470,12 @@ transitions:
       - agents/replay/fixtures/ci-red-rounds-two-channels/ci-red-deferred-then-debounced
       - agents/replay/fixtures/ci-red-rounds-sibling-mention
       - agents/replay/fixtures/ci-red-goal-head-excluded
+      - agents/replay/fixtures/ci-red-fleet-hold
     guards:
       - desc: "content-based: attempts = durable run-stats-comment count (not the old 4h updatedAt timer a no-op comment reset), dispatch cap 2/repo/scan"
         anchor: { file: agents/coordinator-scan.sh, pattern: "ci-red" }
+      - desc: "fleet-class HOLD, read BEFORE the attempt counter (homelab#1909): a red the PR did not cause is ONE fleet fact — master's newest `ci` run failing the SAME <job>/<step>, or a sibling open PR's `ci-cause: <job>/<step> class=infra|environment` marker naming it inside 24 h — emits NO unit, NO `state-fp:` marker and counts NO attempt; one report line + a `who=machine` board row, level-triggered release (master green / window lapses). Both probes fail open (rule #6)"
+        anchor: { file: agents/coordinator-scan.sh, pattern: "ci-red HELD" }
       - desc: "unchanged-state debounce on the dispatch leg (before the per-repo cap, so a frozen PR never spends a slot a live red PR could use) — homelab#198"
         anchor: { file: agents/coordinator-scan.sh, pattern: "pr_state_fp_pair" }
       - desc: "exporter red edge-trigger: POST /coordinate on an armed agent PR going CI-red, deduped per head_sha (a no-op pushes no commit → no re-wake)"
@@ -456,6 +527,56 @@ transitions:
       - desc: "the CAUSE — finalize flips the labels at PR-open beside MP-T01 arming (foreign, agent-runtime); this scan belt is the belt over finalize's failures (MP-T01 arm-guard precedent)"
         anchor: { repo: agent-runtime, file: agent-base/agent-finalize, pattern: "agent/review" }
     incidents: ["homelab#501 origin: #477/#450 PRs sat 9-10h with issues never flipped to agent/review — footprints held, #478/#479 blocked by an UNUSED half of a Touches declaration while every PR codeowner-parked"]
+
+  - id: MP-T15
+    name: automerge stamp (the mechanical lane's approval, in-cluster)
+    owner: exporter stamp edge (POST /automerge-stamp → Sensor → automerge-stamp WorkflowTemplate) + */15 CronWorkflow backstop → agents/automerge-stamp.sh as homelab-reviewer via ESO (ADR-170)
+    when: "labels ⊇ {automerge, dependencies} ∧ ¬major ∧ ¬agent_error ∧ ¬draft ∧ no homelab-reviewer
+      APPROVED with commit_id = head ∧ ONE trust arm: author ∈ {Renovate App, deploy App} (bump) |
+      author = agents App ∧ head `revert-<kind>-<sha8>` ∧ files ⊆ the kind's set ∧ files = <sha8>'s ∧
+      every changed file at head is its <sha8>^ blob,
+      <sha8> merged, default branch still at <sha8>'s blob (restore) | author = sentinel App ∧ head
+      `revert-chart-lease-<sha8>` (lease). Labels select the lane; author + content earn the approval.
+      No CI precondition — CI is the merge gate (MP-T05). The hosted renovate-approve reusable
+      that ran beside it was retired in ADR-170 phase 2"
+    emits: bot_verdict
+    status: guarded
+    replay:
+      - agents/replay/fixtures/automerge-stamp
+    guards:
+      - desc: "the trust anchors are constants in the script that runs from a homelab master clone —
+          no PR edits the code that judges it, and no env var widens who is stamped"
+        anchor: { file: agents/automerge-stamp.sh, pattern: "THE TRUST ANCHORS" }
+      - desc: "the lane pick: both labels, never `major` (the migration lens runs under the same
+          identity — a stamp at head reads to it as already-reviewed, homelab#2037), never agent/error;
+          anything else wearing the labels is logged NOT STAMPED (rows agents-labelled-refused,
+          agents-unknown-kind-refused, sentinel-non-lease-refused, major-never-stamped)"
+        anchor: { file: agents/automerge-stamp.sh, pattern: "REPLAY:stamp-pick" }
+      - desc: "the restore proof: the head ref's kind bounds the files (checked before any blob read
+          — a worker names its own branch, so the prefix proves nothing), the PR's files are exactly
+          the reverted commit's, chart/coord/prov commits must be pin-only in the producer's grammar
+          (read off the commit's patches; a missing patch declines), and each is read by the HEAD SHA
+          the approval pins; a removed file,
+          a second page of files or any failed read declines (rows revert-restore-stamped,
+          restore-file-differs, restore-not-merged, wf-restores-foreign-file, commit-wider-than-pr,
+          coord-restore-stamped, chart-non-pin-refused, coord-non-pin-refused). Refined from 'the
+          iac-sentinel status is green': that status exists in four repos only and is green for any
+          head that touches no CI-gate path, so it proves nothing about a revert"
+        anchor: { file: agents/automerge-stamp.sh, pattern: "restore_verified\\(\\)" }
+      - desc: "once per head: a homelab-reviewer APPROVED whose commit_id is the current head skips;
+          a stale-head approval, a DISMISSED one or a human one does not (rows already-stamped,
+          stale-approval-restamped, human-approval-at-head-stamped); an unreadable review list
+          skips (fail-closed, row reviews-unreadable)"
+        anchor: { file: agents/automerge-stamp.sh, pattern: "Once per head" }
+      - desc: "the approval carries commit_id = the judged head, so a push between judging and
+          posting leaves it on a stale commit for dismiss-on-push, never on unjudged content"
+        anchor: { file: agents/automerge-stamp.sh, pattern: "commit_id=\"\\$head\"" }
+      - desc: "burst serialization: ONE mutex across edge + cron submissions"
+        anchor: { file: agents/coordinator/automerge-stamp-argo.yaml, pattern: "synchronization" }
+      - desc: "the exporter edge is a doorbell on the LANE only (labels + new head); trust is
+          re-derived by the script (self-test pins that an agent PR with the labels still rings)"
+        anchor: { file: argocd/resources/github-exporter/github-exporter.py, pattern: "def maybe_dispatch_stamp" }
+    incidents: ["2026-12-04 operator ruling 'stamp in-cluster': the hosted stamp held the reviewer key in Actions and trusted labels (ADR-170)"]
 
   - id: MP-T09
     name: breaker trip and clear

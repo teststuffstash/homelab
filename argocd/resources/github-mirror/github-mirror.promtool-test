@@ -1,0 +1,216 @@
+# Behaviour fixtures for the GitHub → Forgejo mirror belts. Every expected value below is derived
+# from the rule text in prometheusrule.yaml (thresholds 13 h / 7 h / 24 h, the `for:` of each
+# rule), not from running the rules. promtool evaluates every 1m (evaluation_interval); a 5m input
+# interval stays inside the 5m lookback, so a series is continuous between samples.
+rule_files:
+  - github-mirror.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  # CREDENTIAL MISSING: github 0, forgejo 1 → fires for credential=github only after for: 5m
+  # (silent at 4m, firing at 6m). The same run's run_success 0 must NOT also fire RunFailing.
+  - interval: 1m
+    name: "a missing credential fires CredentialMissing and silences RunFailing"
+    input_series:
+      - series: 'github_mirror_credential_present{job="github_mirror",org="teststuffstash",credential="github"}'
+        values: "0+0x20"
+      - series: 'github_mirror_credential_present{job="github_mirror",org="teststuffstash",credential="forgejo"}'
+        values: "1+0x20"
+      - series: 'github_mirror_run_success{job="github_mirror",org="teststuffstash"}'
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GithubMirrorCredentialMissing
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: GithubMirrorCredentialMissing
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, credential: github }
+      - eval_time: 10m
+        alertname: GithubMirrorRunFailing
+        exp_alerts: []
+
+  # RUN FAILING: both credentials present, run_success 0 → fires after for: 5m (silent 4m, firing 6m).
+  - interval: 1m
+    name: "a failed run with both credentials fires RunFailing"
+    input_series:
+      - series: 'github_mirror_credential_present{credential="github"}'
+        values: "1+0x20"
+      - series: 'github_mirror_credential_present{credential="forgejo"}'
+        values: "1+0x20"
+      - series: 'github_mirror_run_success'
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GithubMirrorRunFailing
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: GithubMirrorRunFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig }
+      - eval_time: 6m
+        alertname: GithubMirrorCredentialMissing
+        exp_alerts: []
+
+  # A successful run keeps RunFailing quiet (control for the case above).
+  - interval: 1m
+    name: "a successful run keeps RunFailing quiet"
+    input_series:
+      - series: 'github_mirror_credential_present{credential="github"}'
+        values: "1+0x20"
+      - series: 'github_mirror_credential_present{credential="forgejo"}'
+        values: "1+0x20"
+      - series: 'github_mirror_run_success'
+        values: "1+0x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GithubMirrorRunFailing
+        exp_alerts: []
+
+  # NOT RUN (stale): the last run pushed at t=0 and never again. 13 h = 780 min; the expr is true
+  # from 781m (strict >) and needs 30 min more → silent at 805m (24 min true), firing at 815m (34).
+  - interval: 5m
+    name: "no run for 13h+30m fires NotRun"
+    input_series:
+      - series: 'github_mirror_run_timestamp_seconds{job="github_mirror",org="teststuffstash"}'
+        values: "0+0x200"
+    alert_rule_test:
+      - eval_time: 805m
+        alertname: GithubMirrorNotRun
+        exp_alerts: []
+      - eval_time: 815m
+        alertname: GithubMirrorNotRun
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig }
+
+  # A run every 6 h (360 min = 21600 s; the series value is the push time) is never 13 h old.
+  - interval: 5m
+    name: "6-hourly runs keep NotRun quiet"
+    input_series:
+      - series: 'github_mirror_run_timestamp_seconds'
+        values: "0+0x71 21600+0x71 43200+0x71 64800+0x71"
+    alert_rule_test:
+      - eval_time: 815m
+        alertname: GithubMirrorNotRun
+        exp_alerts: []
+      - eval_time: 1400m
+        alertname: GithubMirrorNotRun
+        exp_alerts: []
+
+  # NOT RUN (never pushed): CronJob created at t=0 (series value 0), no run series. 7 h = 420 min;
+  # true from 421m, for: 30m → silent at 300m and 445m (24 min true), firing at 455m (34).
+  - interval: 5m
+    name: "a CronJob that never pushed fires NotRun via absent() after 7h+30m"
+    input_series:
+      - series: 'kube_cronjob_created{namespace="github-mirror",cronjob="github-mirror"}'
+        values: "0+0x120"
+    alert_rule_test:
+      - eval_time: 300m
+        alertname: GithubMirrorNotRun
+        exp_alerts: []
+      - eval_time: 445m
+        alertname: GithubMirrorNotRun
+        exp_alerts: []
+      - eval_time: 455m
+        alertname: GithubMirrorNotRun
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig }
+
+  # REPO STALE: runs succeed and report every 5 min (run timestamp = sample time: 0+300 per 5m);
+  # alpha last synced at t=0, beta every run. 24 h = 1440 min; alpha true from 1441m, for: 30m →
+  # silent at 1465m (24 min), firing at 1475m (34), alpha only.
+  - interval: 5m
+    name: "a repo with no sync for 24h+30m fires RepoStale for that repo only"
+    input_series:
+      - series: 'github_mirror_run_success'
+        values: "1+0x310"
+      - series: 'github_mirror_run_timestamp_seconds'
+        values: "0+300x310"
+      - series: 'github_mirror_repo_last_success_timestamp_seconds{job="github_mirror",org="teststuffstash",repo="alpha"}'
+        values: "0+0x310"
+      - series: 'github_mirror_repo_last_success_timestamp_seconds{job="github_mirror",org="teststuffstash",repo="beta"}'
+        values: "0+300x310"
+    alert_rule_test:
+      - eval_time: 1465m
+        alertname: GithubMirrorRepoStale
+        exp_alerts: []
+      - eval_time: 1475m
+        alertname: GithubMirrorRepoStale
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, repo: alpha }
+
+  # Same staleness, but the latest run FAILED → the run-level rule owns it; RepoStale stays quiet.
+  - interval: 5m
+    name: "RepoStale is quiet while the run itself fails"
+    input_series:
+      - series: 'github_mirror_run_success'
+        values: "0+0x310"
+      - series: 'github_mirror_run_timestamp_seconds'
+        values: "0+300x310"
+      - series: 'github_mirror_repo_last_success_timestamp_seconds{repo="alpha"}'
+        values: "0+0x310"
+    alert_rule_test:
+      - eval_time: 1475m
+        alertname: GithubMirrorRepoStale
+        exp_alerts: []
+
+  # Same staleness, runs "succeeded" but the last one reported at t=0 (job stopped) → NotRun owns
+  # it; RepoStale stays quiet (time() - 0 is not < 13 h at 1475m).
+  - interval: 5m
+    name: "RepoStale is quiet when the job stopped reporting"
+    input_series:
+      - series: 'github_mirror_run_success'
+        values: "1+0x310"
+      - series: 'github_mirror_run_timestamp_seconds'
+        values: "0+0x310"
+      - series: 'github_mirror_repo_last_success_timestamp_seconds{repo="alpha"}'
+        values: "0+0x310"
+    alert_rule_test:
+      - eval_time: 1475m
+        alertname: GithubMirrorRepoStale
+        exp_alerts: []
+
+  # DRIFT: newrepo has no Forgejo target from t=0 → for: 30m: silent at 25m, firing at 35m with the
+  # repo label; the series goes stale at 41m (tofu created the target, the next run dropped it) →
+  # cleared at 50m.
+  - interval: 1m
+    name: "a GitHub repo without a Forgejo target fires and clears when the target appears"
+    input_series:
+      - series: 'github_mirror_repo_without_target{job="github_mirror",org="teststuffstash",repo="newrepo"}'
+        values: "1+0x40 stale"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: GithubMirrorRepoWithoutForgejoTarget
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: GithubMirrorRepoWithoutForgejoTarget
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, repo: newrepo }
+      - eval_time: 50m
+        alertname: GithubMirrorRepoWithoutForgejoTarget
+        exp_alerts: []
+
+  # DEFAULT BRANCH: homelab's copy has another default branch than GitHub from t=0 → for: 30m:
+  # silent at 25m, firing at 35m with the repo and both branch names; the series goes stale at 41m
+  # (tofu set the branch, the next run dropped the series) → cleared at 50m. `quiet` is a repo the
+  # job compared and found equal, or one with an empty source: the job pushes no series for it, so
+  # there is nothing to fire on — the alert carries exactly the one repo.
+  - interval: 1m
+    name: "a copy with another default branch than GitHub fires and clears when it is set"
+    input_series:
+      - series: 'github_mirror_repo_default_branch_mismatch{job="github_mirror",org="teststuffstash",repo="homelab",github_default="master",forgejo_default="agent/20261130-130822"}'
+        values: "1+0x40 stale"
+      - series: 'github_mirror_repo_sync_success{job="github_mirror",org="teststuffstash",repo="quiet"}'
+        values: "1+0x60"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: GithubMirrorDefaultBranchMismatch
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: GithubMirrorDefaultBranchMismatch
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, repo: homelab, github_default: master, forgejo_default: agent/20261130-130822 }
+      - eval_time: 50m
+        alertname: GithubMirrorDefaultBranchMismatch
+        exp_alerts: []

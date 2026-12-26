@@ -113,7 +113,7 @@ a port-forward wrapper); keys land in the app's local state (SOPS+age before pub
 to Crossplane is a re-point at the same provider.
 
 ### ADR-076 — App resource provisioning: Crossplane provider-terraform (the "later" landed)
-**Status:** Accepted (2026-06-17, supersedes ADR-075). **Decision:** now that ArgoCD is live (ADR-005),
+**Status:** Accepted (2026-06-17, supersedes ADR-075); for STACKS superseded-in-part by ADR-169 (2026-11-25: the Composition writes their Terraform). **Decision:** now that ArgoCD is live (ADR-005),
 app Garage resources are reconciled **in-cluster** by **Crossplane `provider-terraform`**
 (`xpkg.crossplane.io/crossplane-contrib/provider-terraform`) wrapping the same `jkossis/garage` module —
 declared as a `Workspace` CR in the **app's own repo** (ADR-074) and synced by ArgoCD. The Garage admin
@@ -132,6 +132,76 @@ plaintext `mode 600` files on the device — no sops, ADR-062), since ESO can't 
 `import` blocks + `deletionPolicy: Orphan` (never recreate); their key secrets are published to Infisical
 from the old state instead. Per-app-repo needs an ArgoCD repo credential. Migrated 2026-06-17:
 snore-recorder (`sleep-snore`, created fresh) and sleep-tracking (`sleep-band`/`sleep-db`, adopted).
+
+### ADR-173 — Forgejo repos as code: a `tofu/forgejo` root, and GitHub copies by push into plain repos (2026-12-11)
+**Status:** Accepted (operator, 2026-12-11).
+**Decision:** the Forgejo repo list lives in git as a separate OpenTofu root,
+[`tofu/forgejo/`](../tofu/forgejo/README.md) (svalabs/forgejo provider, encrypted Garage state, run
+from the jail by `devbox run forgejo-tofu`). It holds the Forgejo-only repos and, in org
+`teststuffstash-mirror`, one empty private repo with Actions off per GitHub `teststuffstash` repo. A
+separate push job (`argocd/resources/github-mirror/`) copies GitHub content into those repos.
+**Considered:** Forgejo pull-mirrors declared through the provider (rejected: Forgejo 15 has no API
+to change a pull-mirror's stored source credential, so a mirror of a private repo carries a token
+that cannot be rotated); Crossplane
+provider-forgejo (rejected: two months old, one maintainer); gitea-mirror (rejected: state in a UI
+plus SQLite, the same unrotatable PAT); the Gitea terraform providers (rejected: they target Gitea's
+API, the svalabs provider is CI-tested against Forgejo 15 and 17).
+**Why:** a plain repo plus a push keeps the GitHub credential in one place the sync job owns and can
+rotate; the root gives the private Forgejo-only repos the same "the list is in git" property the
+GitHub ones have in `tofu/github/`.
+**Consequences:** the mirror-target list is parsed from `tofu/github`'s own declarations plus a short list of
+undeclared org repos, so a scaffolded repo needs no second edit. The names this public repo does
+not publish (the Forgejo-only repos, the undeclared and the retired GitHub repos) are a data file in
+the private Forgejo repo `teststuff/homelab-private`, fetched at plan time; editing it is described
+in [`tofu/forgejo/README.md`](../tofu/forgejo/README.md) §The private list. The provider cannot import an
+organization, so `teststuff` and `idp` stay unmanaged. Actions secrets stay out of tofu
+(`scripts/github-secrets-sync.sh`). The frozen `sleep-lab` pull-mirrors and their org were deleted 2026-12-11, after the first sync.
+
+---
+### ADR-174 — Forgejo access by identity: the operator's keys declared, a bot user per scoped jail, no stored tokens (2026-12-11)
+**Status:** Accepted (operator, 2026-12-11).
+**Decision:** every Forgejo credential is declared or minted by code. The operator identity keeps
+its SSH and GPG keys, now resources in `tofu/forgejo`. Everything else is a bot: one restricted user
+per scoped jail (`jail-<scope>`) and per service, a collaborator on exactly its declared repos.
+Scripts and jails hold no stored API token: a script mints one per run, a jail launcher mints one
+per launch and revokes it on exit. Boundary rule: a scoped jail's Forgejo credential reaches only
+its declared repos; only the mono jail holds the operator identity. Mechanism and verbs:
+[`secrets.md`](secrets.md) §Forgejo access, [`tofu/forgejo/README.md`](../tofu/forgejo/README.md).
+**Considered:** one deploy key per repo (rejected: git only, no API for pull requests or Actions;
+one key per repo and a private half to store per jail); a token of the owner identity per jail, as
+the GitHub stack PATs are (rejected: a Forgejo token's scope is per area, not per repo, so it would
+reach every repo the owner has); a stored bot token per jail in the wallet (rejected: a value to
+rotate and to copy to the host, where launch-minting stores nothing); teams (rejected: the provider
+has no team-to-repo resource and user-owned repos have no teams).
+**Why:** Forgejo is a system we run, so the minting doctrine admits no hand-made credential on it;
+a bot user is the only way to get per-repo reach for an API token.
+**Consequences:** a `write` grant also reaches what the repo's CI holds (a pushed workflow reads
+its Actions secrets) — stated in `secrets.md`, not closed here. Bot commits are unsigned in v1. Which bot reaches which repo is private data
+(`jail_access`, `bot_access` in `teststuff/homelab-private`). The launchers call
+`scripts/forgejo-jail-token.sh`; whoever can read the chart admin's Secret can mint for any scope,
+which is the host and the mono jail only. The owner's long-lived tokens are retired as their
+consumers move.
+
+### ADR-175 — The gateway's store moves to Postgres; it runs two replicas (2026-12-13)
+**Status:** Accepted (operator, 2026-12-13 — ordered as Goal #4465). Amends [ADR-139](#adr-139--the-egress-proxys-shape-the-git-broker-leaves-the-gateway-becomes-its-own-project-ha-waits-for-a-measured-store-2026-09-21)'s
+"single-replica on SQLite" and executes its deferred HA step (FU-271).
+**Decision:** the agent-gateway's store is a CloudNativePG cluster, `agent-gateway-pg` in `agent-egress`;
+SQLite stays as the second backend of one store interface (tests, jail runs, the fail-open). Two replicas,
+rolling update: shared state read from the store at decision time, one leader (a Postgres advisory lock) runs
+the background loops, the store fences the codex refresh, a pod drains on shutdown. Pins and measurements:
+[Goal #4465](https://github.com/teststuffstash/homelab/issues/4465).
+**Considered:** Postgres plus Valkey as a faster session store (rejected: ~3 store calls of ~1 ms per request
+against a 2.1 s p10 LLM latency — a second failover system buys nothing measurable); Valkey alone (rejected:
+the ledger is relational, and the rotated codex refresh token must survive a crash); one replica with a
+graceful drain only (kept as the first child, but a node drain still waits for the volume, and every FU-270
+stack sits behind one pod); status quo.
+**Why:** a restart loses almost no state — it cuts the requests in flight, and a node drain waits ~20 s for
+the ReadWriteOnce volume; the caps are counted in the store, so what blocks a second replica is a file only
+one node can mount (not ADR-139's "in-process limiters double every cap").
+**Consequences:** depends on `agent-gateway-pg`; under a Postgres URI no fail-open to memory at start (two
+replicas each counting alone would double every cap) — a pod stays unready through a store outage at start, a
+running one serves admitted sessions from its cache. A fourth platform cluster joins the three on m70s/hp-01;
+the PVC stays 14 days after the switch as the rollback.
 
 ---
 
@@ -1357,6 +1427,9 @@ CODEOWNERS carve-outs each carry their lint; tier-1 ownership is a scaffold that
 IAC-G04 enforces on homelab; queue-time denial anywhere (e.g. the fix-debounce lane) may use only
 the ❌ table. Doctrine + tier table: `docs/agents/iac-lane.md` §"The platform lane"; enforcement:
 `CODEOWNERS`, `scripts/pin-only-lint.sh`, `tofu/github/repo_rulesets.tf`.
+**Consequence (2026-11-22, homelab#3680):** `policy/**` and `CODEOWNERS` joined the ❌ table (`ci`
+reads `policy/` from the branch; governance-lint reds a worker PR on either) — and the table is one
+line, governance-lint's `GOVERNANCE=`, which `classify_touches` reads.
 
 **Addendum (2026-09-25, design sitting — the `.github/workflows` pin carve-out, homelab#1990).
 Decision:** `.github/workflows/*.y(a)ml` is un-owned by owner→rule replacement: a PR may change
@@ -1460,7 +1533,7 @@ corpus-batch filter stops keying jail-lane on ¬agent-fix; `devbox run board` (t
 operator view, platform pilot) renders backlog as aggregates and lists only human-actionable
 classes.
 
-### ADR-110 — The maintenance session: the codeowner gate is the corpus-loaded SESSION, not the per-PR tap
+### ADR-110 — The maintenance session: the codeowner gate is the corpus-loaded SESSION, not the per-PR tap (amended 2026-12-23 — a family slice replaces the corpus)
 
 **Decision** (operator, 2026-08-18, the board-clearing session that proved the shape): for the
 MAINTENANCE stream — no single Goal, reacting to alerts/board items — the human codeowner gate
@@ -1485,6 +1558,19 @@ human" ruling; the gate stays human — the human's unit changed from tap to ses
 verdict-writer AND merge-executor in-session; CLAUDE.md §How changes land gains the
 maintenance-session paragraph in the G01-flip session (unparked same day); double-review
 (subagent → seat → bot) unchanged for seat-authored work.
+
+**Amended 2026-12-23 (operator): the read's context is a family SLICE, not the corpus.** The
+design-agents corpus is operator-typed only since 2026-09-27 and read per island since
+2026-10-26, so no session the seat starts on its own can meet the corpus condition, and parked
+`agents/**` PRs went back to per-PR operator reads. For machine PRs under `agents/**` the gate is
+now executed through the [`codeowner-read`](../.claude/skills/codeowner-read/SKILL.md) skill: an
+Opus reader subagent loads one family's read map once and reads each parked PR of that family
+against it; the seat approves the small and escalates the big by the rubric above. What does
+NOT move: cluster identities approve and merge nothing, the authority is the operator-started
+session, and a path with no family file stays the operator's read. **Considered:** keeping the
+corpus condition (it no longer loads); a standing approval with no read (rejected above, still
+rejected — the slice read is what makes it a codeowner read); un-owning `agents/**` (the
+[census](spikes/codeowner-catches.md) found every outage-class catch there).
 
 ### ADR-111 — The merge-path updater moves in-cluster; "GitHub-hosted by design" is superseded
 
@@ -1574,6 +1660,8 @@ with a fail-open degrade, not window accounting — new designs don't get to cit
 **Consequences:** chunk G (homelab#438) builds the module split + ingest; the ledger sqlite
 stays the single window authority; operator console usage stays unmetered by declared practice
 (operator: paid rides go through claude-go; the opencode TUI is for free-model play only).
+
+**Addendum (2026-12-26, homelab#5565):** the receiver of half (1), the old proxy's ingest listener and window ledger, retires with the old proxy (operator rulings on homelab#4746 and homelab#4822), so from this change the jail's shim meters nothing and pushes nothing. This narrows the scope of half (1) to a meter that exists. Its rule is unchanged: the jail's toolchain depends on nothing in the cluster, and a meter of the jail's usage pushes its rows and is never a route. Half (2) stands.
 
 ### ADR-106 — Goal lane v1.2: single-mode feature goals, origin lineage, the findings store, a demoted fence, a freed mutex
 
@@ -2451,6 +2539,7 @@ freedom — measurement: [change-hotspots §2026-09-21](spikes/change-hotspots.m
 **Consequences:** agent-runtime#144's broker retry stays as defense in depth; the renames sit in
 the glossary's pending list. Tracker: FU-269 (broker), FU-127 (structured ids), FU-270 (gateway
 project), FU-271 (HA measurement).
+**Amended 2026-12-13 ([ADR-175](#adr-175--the-gateways-store-moves-to-postgres-it-runs-two-replicas-2026-12-13)):** the store moves to Postgres and the gateway runs two replicas — the HA step deferred above.
 **Amended 2026-10-16 (P2 ruling, [context-and-autonomy.md](spikes/context-and-autonomy.md) §plan):** step
 (3) executed as an in-monorepo island (`gateway/`, own build/specs/tests, image CI in this repo —
 homelab#2606), not a separate repo, and in PARALLEL to the untouched proxy rather than as a move; the
@@ -2750,7 +2839,7 @@ nothing, which only a heartbeat sees and only an actor outside Argo can answer. 
 so an app-major is the lens's CHANGES_REQUESTED, never an auto-merge; a CRD-carrying chart sync is a
 control-plane memory event (FU-304, GOMEMLIMIT); the receiver is chart-agnostic but argo-workflows is its
 only consumer until a second chart earns the same evidence. Design: [`designs/fu-1990-workflow-pin-revert.md`](designs/fu-1990-workflow-pin-revert.md)
-§Part 4. Tracked: [`dependency-upgrades.md`](dependency-upgrades.md) §Next steps 9.
+§Part 4. Tracked: [`dependency-upgrades.md`](dependency-upgrades.md) §Last proven end to end (the `chart-revert` row).
 **Amended 2026-10-06 (ADR-150):** the "management box as actor — rejected, no PR-writing credential" line is
 REVERSED for one class: the box becomes the revert actor for ⚓ upgrade LEASES (commit-confirm on a
 deadline), never for alerts — `homelab-sentinel` gains `contents: write` + `pull_requests: write` on homelab
@@ -2917,6 +3006,14 @@ weigh (rows vs intent, evidence at head), on a deliberately small surface. **Con
 every homelab PR now waits ≤ one tick for a second bot approval; the goal/** twin stays at 1;
 a dead specs-review plane stalls homelab merges (the exit contract + a missing-approval alert
 are the belts); adoption by another island = install the App + `required_approvals = 2` there.
+**Amended 2026-11-01 (oracle handoff, goal oracle-fleet#950): the goal/** twin carries the SAME
+count as master.** At 1, every specs-touching child (#967/#968/#973) merged into `goal/950-…`
+1–2 min before its specs verdict — the code approval alone satisfied the twin and auto-merge
+fired — so the assembly PR (#977) absorbed the whole specs gate as one oversized pack (four
+rounds, a partial read). The "serialise the fan-out" reason was written for the human codeowner
+read the 2026-08-06 split kept off the children; this gate is a bot tick (edge-rung after the
+code approval, mechanical on a child with no specs path). `tofu/github/repo_rulesets.tf`
+(`required_approval_goal` reads `required_approvals`); the apply is the operator's (admin token).
 
 ### ADR-156 — One portable spec/evidence process, homed in allure-behavior-snippets; one reviewer runs two briefs (2026-10-16)
 **Status:** Accepted (operator, 2026-10-16: "every repo gets the same tests/evidence/requirements
@@ -2958,3 +3055,387 @@ leaves exactly one path.
 **Consequences:** a repo without `pr-gate` cannot open worker PRs (refusal, by design), so every
 recipe repo gains the script before the launcher change lands; `retry:` blocks leave the recipes;
 oracle-fleet's own `scripts/pr-open.sh` retires and its checker moves behind the hook.
+
+### ADR-158 — Stack test pins of platform components run within one minor AHEAD of prod, never behind (2026-10-31)
+**Status:** Superseded-by ADR-166 (2026-11-21: the version window became a time offset). Was Accepted
+(operator, 2026-10-31: stacks bump first and fix their dashboards/logic before the platform bump;
+the platform bump never waits for a stack).
+**Decision:** a stack's kind/e2e pin of a platform component (Grafana, Postgres fixtures, …) sits in
+the window prod ≤ pin ≤ prod + 1 minor, in each product's own versioning; patches free, never a
+major ahead. Stacks' Renovate proposes, the migration lens gates, the platform lane never holds.
+Mechanism: [dependency-upgrades.md §Version SETS](dependency-upgrades.md#version-sets--what-must-move-together-operator-ruling-2026-09-27-owner-2014)
+(the platform-component row); stack side: [kind-ci.md rule 9](patterns/kind-ci.md#platform-component-pins).
+**Considered:** test MUST equal prod (sleep-tracking#184 — rejected: #211 sat blocked 9 days behind
+kps's cooldown, and the rule had already slipped unnoticed at 13.2.5); unbounded ahead (rejected:
+the #176 failure mirrored — tests bless panel options prod lacks); 2–3 minors (deferred: start at 1,
+relax on evidence).
+**Why:** a window ahead lets the stack migrate before prod moves without coupling the platform's
+upgrade cadence to any stack; one minor bounds how much untested-in-prod surface a test can bless.
+**Consequences:** sleep-tracking's equality comment is replaced by a pointer to the rule;
+oracle-fleet's e2e Grafana/Postgres pins (behind prod) are queued for the bump plus Renovate over
+its test manifests.
+
+### ADR-159 — ARC runner memory: a static limit per runner class, no resize controller (2026-11-02)
+**Status:** Accepted (operator, 2026-11-01 the static classes; 2026-11-02 the resize-controller
+question closed on them).
+**Decision:** every ARC runner pod carries a static memory limit set by its class — `normal`
+(runner 3Gi + dind 1Gi) and `large` (12Gi request == limit, nx-01, max 2); self-sizing tools read
+`memory.max` for their budget. No controller budgets nx-01's spare memory onto CI pods, and rides
+get no reserve or PriorityClass until a pending ride is observed. Mechanism, harvest and numbers:
+[`spikes/arc-runner-memory-budget.md`](spikes/arc-runner-memory-budget.md).
+**Considered:** option A, a controller patching `pods/resize` after binding (spiked PR#2185, the
+mechanism holds — rejected: the 20-day CI harvest shows every recurring job but oracle-fleet `ci`
+under 2.7 GiB, and that one grows to fill whatever host it lands on — a speed class, not a need;
+nx-01's 12 free DIMM slots retire the spare-memory question more cheaply than machinery); option
+B, kata runners sized by their limits (rejected: the job sees base + limits so `-n auto` still
+over-sizes, a memory kill reads `Error` not `OOMKilled`, an 8 GB laptop yields ~2.6 GiB); moving
+CI off the 8 GB nodes (the recurring pressure FU-218 existed to refute — the suite fits once
+workers are bounded, oracle-fleet#783).
+**Why:** an unlimited runner thrashed wk-metal-03 NotReady for ~4 h (#3107) without a single OOM
+kill; a limit the job can read is the budget, and overlapping big jobs happen 0.9 % of the time.
+**Consequences:** oracle-fleet `ci` rides `large`; a coincident ride + CI peak leaves a pod Pending
+until capacity frees (visible via `CiDispatchStalled`), accepted as rare; the lever if pending
+rides appear is a PriorityClass ranking rides above retryable CI. FU-218 archived; the spike is
+the record.
+
+### ADR-160 — A stack island's intake facts live in the stack repo; the platform owns only the launch mechanics (2026-11-07)
+**Status:** Accepted (operator, 2026-11-07, on oracle's request to be the second intake island).
+**Decision:** island intake keeps ONE rules home (`gateway/intake.md`). A STACK island's facts, read
+set and unit split (oracle-fleet: its tracks and `docs/process/read-map.yaml`) live in the stack repo
+and are the stack seat's to maintain. Only the general mechanics are platform machinery: when an
+intake sitting launches, its selector source, the outcome grammar. Platform islands keep
+`docs/intake/<island>.md`. Mechanism and open questions:
+[`spikes/island-intake.md`](spikes/island-intake.md) §Open questions 5.
+**Considered:** a homelab `docs/intake/oracle.md` (rejected: oracle's tracks concept predates and
+outruns homelab's island split, so a homelab copy would be the stale one).
+**Why:** one home per fact. The stack owns the knowledge of its own units; the platform owns when a
+sitting starts.
+**Consequences:** the oracle seat writes its facts and read-unit rule in oracle-fleet. Homelab's
+selector and launcher gain a stack-island source when the first stack sitting is wired (FU-320). The
+island/track terms overlap and need rework; that rework is not this ADR.
+
+### ADR-161 — Every rebuildable cache gets oversized storage, an automatic limit, and a sizing signal (2026-11-08)
+**Status:** Accepted (operator, 2026-11-08, after #3216). **Decision:** a rebuildable cache (ADR-080)
+carries all three from the day it exists: **(1)** storage sized to a multiple of its measured working
+set, **(2)** an automatic limit that runs unattended and bounds the cache whatever the workload does,
+and **(3)** a signal when that limit fires regularly. Growing the storage is always the first response;
+a limit that fires regularly means grow again, never tighten it. Application per cache:
+[`storage-ledger.md`](storage-ledger.md) §Rebuildable caches.
+**Considered:** growing alone (rejected: headroom sets how rarely cleanup runs, it does not replace it;
+ci-runner-01's disk went from 33 to 17 GB free baseline in two weeks with nothing to stop it); a tight
+limit on undersized storage (rejected: each cleanup costs a day of slow builds while the cache
+re-warms, homelab#116); replacing long-lived hosts on a schedule instead (rejected: a replace is an
+attended CI-capacity window, FU-306, and it discards the whole warm cache).
+**Why:** the limits that exist were each added after a failure, one surface at a time, and the rule
+was only ever written down for the registry mirrors. Surfaces where the runtime offers no default
+limit (plain dockerd, single-user nix) were left with none.
+**Consequences:** a new cache's PR states all three or says why one does not apply. The `ci-runner`
+VMs and `nix-cache` are brought into line by their own PRs; the remaining gaps are listed in the
+ledger section.
+
+### ADR-162 — A dead workflow run is retried by the scan; a ride that changes nothing ends on a human (2026-11-10)
+**Status:** Accepted (operator, 2026-11-10, after homelab#3233/#3237 sat armed a day with no actor).
+**Decision:** the merge path gets a floor that is keyed on *what did not happen*, under the
+per-state lanes: **(1)** the deterministic scan re-runs a workflow run at an armed PR's head that
+**died rather than failed** — a concluded run in which no step failed — or, for a `startup_failure`
+(which GitHub will not re-run), re-fires its `labeled` event; at most three times per head, one event line each (**CI infra-death retry**); **(2)** an
+`unarmed-major` ride whose dispatch marker is a day old over an unchanged state fingerprint is read
+as "changed nothing" and the PR gets `agent/arbitrate` (**no-op terminal**); **(3)** that unit names
+its class (`bump-class=`) to the session; **(4)** an armed `automerge` bump with no activity for a
+day is **stale** and gets that unit's ride, red or not. Mechanism: [`agents/merge-path.md`](agents/merge-path.md)
+§Dead runs and no-op rides.
+**Considered:** one more state→owner row per stall (rejected: #1896, FU-046, G12b are that series,
+and each new flake shape is a state nobody listed); moving the mechanical approve into the review
+reflex (rejected for now: it fixes one event reader, the retry covers every lost event); blind
+re-runs of every red (rejected: a failed step is a verdict, and a re-run re-arms the `ci-red`
+fingerprint — it buys rides, not merges); a stale ride over EVERY armed PR (rejected for now: a worker's or the seat's
+armed PR already has `ci-red` / `changes-requested` / the reflex / a codeowner park as its owner, and
+a second ride on it is a collision; the mechanical lane has no such owner and no legitimate slow state).
+**Why:** approval and checks are event-fired, so one lost GitHub event parks an armed PR for good,
+and every such park landed on the operator. A death is distinguishable from a red without a model.
+**Consequences:** a run that keeps dying is reported as EXHAUSTED — the runner or the workflow is the
+subject, never the diff. A flaky *step* on a mechanical bump reaches the stale ride after a day, not sooner. A
+stale armed `deps-review`, worker or seat PR is still its own lane's; widen (4) on evidence, per class.
+
+### ADR-163 — Island intake may close and rewrite issues under the operator's login, weighted by age (2026-11-11)
+**Status:** Accepted (operator, 2026-11-11: "if I don't like it I can always push to master").
+**Decision:** an [island intake](glossary.md) sitting may close, fold and rewrite an issue filed
+under the operator's login, weighted by age: old and stale, a free hand on the evidence; recent,
+light editing only, and a would-be close is `seat` — except an input the `goal` outcome absorbed, which
+closes at any age with a pointer to its Goal (2026-12-10: its body is untouched). Any other human's issue stays `seat`. Every such
+write is reversible from the comment and edit history. Re-reading the waits an earlier ruling left
+(`agent/blocked`, `intake: seat`) is part of the sitting. Mechanism:
+[`gateway/intake.md`](../islands/intake/rules/intake.md) §Hard limits and procedure step R; evidence:
+[`spikes/island-intake.md`](spikes/island-intake.md) §Run 3.
+**Considered:** keeping "never close a human-filed issue" (rejected: 18 of 28 gateway issues are
+under the operator's login but nearly all were written by jail sessions, so most of the pile could
+only end as `seat`, and seat rulings then sat for weeks); a separate author marker for
+session-filed issues (rejected for now: a new reader).
+**Why:** the author field does not say who wrote the text, and age is the available signal for how
+much the operator still holds an issue's wording. A wait is a claim about one fact, and nothing
+re-tested it: 3 of 4 rulings a fresh read changed were re-reads of earlier waits.
+**Consequences:** the sitting's token closes and edits issues it previously only commented on. The
+daily cron reads the issue pile and its waits (FU-320). A wrong close is undone by reopening.
+
+### ADR-164 — Island intake asks the operator only for a closed list; everything else it decides and production corrects (2026-11-19)
+**Status:** Accepted (operator, 2026-11-19).
+**Decision:** an [island intake](glossary.md) sitting parks an item on the operator (`intake: seat`,
+`blocked-on: human`) only for an entry of a closed list — access or money the island does not hold,
+an attended or irreversible act, direction (a Goal over the ceiling, what the island is for),
+another owner's gate, a ruling the tracker records as pending on that question, and the ADR-163
+whose-issue limits. With no entry, intake pins the cheaper-to-reverse option ⚖ and queues; the
+island's alerts, the deep dig, the escape read and prober rides correct a wrong pin. "Ruling" means
+the operator's recorded answer, whatever session typed it under the operator's login. Mechanism:
+[`gateway/intake.md`](../islands/intake/rules/intake.md) §The procedure step 3; each island's instances are its
+facts' `Operator-only` lines ([`intake/`](intake/)).
+**Considered:** the open-ended "a human fact is missing" trigger (rejected: a read of ten gateway
+waits found six decidable from what intake already reads); drafting the list and waiting for
+evidence before adopting it (rejected: the build needs the data that adopting it produces).
+**Why:** a wrong queue costs one ride and is caught by the feedback the island already runs; a
+wrong park costs operator time and nothing re-tests it.
+**Consequences:** fewer `seat` outcomes; more queued items, some of them wrong and undone by the
+loop. A re-read whose wait maps to no entry, or whose `blocked-on: issue=|pr=` target closed, is
+decided afresh. The literal `intake: seat` and every receipt key stay as they are.
+
+### ADR-165 — The responder may start a stack's fixed WorkflowTemplate the alert names; the admission guard is the boundary (2026-11-21)
+**Status:** Accepted (operator, 2026-11-21).
+**Decision:** the responder's "no kubectl mutations" breaker gets ONE exception: when the alert names a
+stack's fixed WorkflowTemplate as its remedy, the triage session may start it — a Workflow whose spec
+is only `workflowTemplateRef: {name: <template>}`, no arguments. The template decides and refuses on its
+own; the responder only starts it. The boundary is admission, not the brief: the
+`workflow-template-start-guard` ValidatingAdmissionPolicy admits, per (namespace, starter), only the
+granted templates in that shape (`agents/coordinator/kargo-prod-diagnose-argo.yaml`), on the
+responder's own ServiceAccount (`agents/coordinator/rbac.yaml` §responder). First grant:
+`oracle-fleet/prod-step-back` (oracle-iac#1193, oracle-fleet#1095).
+**Considered:** the #818 graduation dial (rejected for now: it renders core-group verbs only, binds
+`agentstack-loop` rather than the responder's SA, and has no consumer — the larger build); keeping
+step-back a human act (rejected: the stack ruled a fixed, refusing workflow for it).
+**Why:** a start of a fixed, refusing template carries no authority the template's own SA does not
+already bound, and the guard makes any other shape fail at the apiserver whatever the session writes.
+**Consequences:** a new stack template = one guard entry + one Role, written by the platform. Written
+so the dial can absorb it later as its first non-core entry. The responder's report names the started
+Workflow.
+
+### ADR-166 — Stack test pins lead prod by TIME, not version distance: platform minors/majors wait 14 days, stacks 7 (2026-11-21)
+**Status:** Accepted (operator, 2026-11-21). Supersedes ADR-158.
+**Decision:** on homelab (where prod's pins live) a minor or major waits 14 days in Renovate, a
+week past the stacks' 7; patches wait 7 on both sides, security fixes none. A stack's test pin of a
+platform component is never behind prod and has no upper cap — stable releases only. Versions are
+compared only in the unit every packaging agrees on, the product's own compatibility unit
+(Postgres: major; Garage, Grafana, Prometheus: minor); each test keeps its own packaging (a raw
+image, a nix package). The platform warns and polls nobody before a bump: the offset is the notice.
+Mechanism: [dependency-upgrades.md §Version SETS](dependency-upgrades.md#version-sets--what-must-move-together-operator-ruling-2026-09-27-owner-2014).
+**Considered:** ADR-158's prod ≤ pin ≤ prod + 1 minor (rejected: prod jumps more than one version —
+Garage 2.3 → 2.5 in one PR, #3344 — and the "ahead" pin ends behind where prod lands); the test
+runs prod's exact artifact (rejected: the CNPG operand needs the operator, nixpkgs names majors
+only); stacks with no cooldown for the most lead (rejected: the Trivy Docker Hub images were
+overwritten for ~3.5 days in 2026-03 and stack CI is what that payload robs); the offset on
+patches too (rejected: no lead needed, it only delays fixes).
+**Why:** time lines up across Docker, nix and chart sources where version numbers don't; however
+far prod jumps, it lands on a version every stack has run for a week.
+**Consequences:** the migration lens drops its window check and keeps "behind prod" and
+"pre-release" refusals. Manual platform lanes (a Postgres `imageName` major, a Garage attended
+minor, Cilium) are floored by the offset, never faster. Docker has no release time Renovate can
+use, so the platform runs its own first-seen clock ([renovate.md §The image
+clock](renovate.md#the-image-clock)); a prod pin absent from git gives the stacks nothing to read
+(Postgres, FU-323). Revisit: shrink to 10 days if stacks routinely land the bump within a few.
+
+**Amended 2026-12-27 (operator): cluster substrate is exempt from the 14-day offset.** Talos,
+Kubernetes and Cilium (dependency class 6) wait the global 7-day cooldown, not 14: the offset buys
+stacks time to run a platform component in their own test clusters, and no stack runs Talos or
+Cilium there, nor in practice pins the Kubernetes version. The Consequences line naming Cilium
+among the manual lanes floored by the offset is superseded for class 6. No Renovate manager reads
+the substrate pins today; the rule that exempts these packages lands with the class-6 proposer
+(FU-319, homelab#1988). First consumer: `MgmtSubstrateBehind`'s clock
+([management-box.md](management-box.md) §MB2).
+
+### ADR-167 — Jail clusters: a jail's kind/k3d gate runs in a throwaway kata+dind pod on nx-01, never on the jail host (2026-11-22)
+**Status:** Proposed (2026-11-22; cap, priority and egress are defaults for the operator to confirm).
+**Decision:** a jail session or its subagent that needs a Docker daemon runs `scripts/jail-cluster.sh`:
+one pod per run in namespace `jail-clusters` — a kata microVM pinned to nx-01 with the docker-mode
+ride's dind sidecar (extracted from `agents/agent-session.sh`, one home) and an agent-base runner. The
+verb ships the working tree in, runs the gate there, copies evidence out and deletes the pod. Bounds:
+a ResourceQuota cap of 2 pods, a PriorityClass below every workload that never preempts, a mandatory
+admission policy (kata, nx-01, pinned dind, no host access or API token), the docker-ride egress
+legs, and a namespace-scoped ServiceAccount whose ≤4h token subagents hold. Mechanism:
+[`jail-clusters.md`](jail-clusters.md).
+**Considered:** a Docker daemon in the jail (rejected: a 16 GB laptop, several subagents at once);
+waiting for CI after a push (kept as the fallback, too slow as the only loop); runc pods (rejected:
+privileged runc is root on the node); a PriorityClass for rides first (rejected: ADR-159 deferred it;
+one class below the default 0 ranks jail pods last and changes nothing else).
+**Why:** the island test tier needs a pre-merge cluster run from the seat's own loop, and nx-01 has
+the memory the jail host lacks. **The rig is OPTIONAL (ADR-108: the jail must be able to fix the
+cluster, so nothing in its toolchain may require it):** no pre-push gate and no required check may
+depend on a jail cluster; push and wait for CI stays the fallback.
+**Consequences:** that kata contains a privileged container is ASSUMED until the smoke's device probe
+passes — no token before it; ~4 GiB per pod is an estimate; the dind pin lives twice, test-held equal.
+
+### ADR-168 — Stack namespaces read Infisical through a per-namespace key allowlist enforced at admission (2026-11-25)
+**Status:** Accepted (operator, 2026-11-25: "Urgent: ESO/Infisical").
+**Decision:** two ValidatingAdmissionPolicies bound what an ExternalSecret may pull.
+`eso-infisical-guard`: outside a short platform namespace list, an ExternalSecret reads from the
+`infisical` ClusterSecretStore only the keys on its namespace's allowlist (a common list + a
+`perNamespace` map, in the policy file), never via `dataFrom`, and a PushSecret names no
+ClusterSecretStore. Default-deny: an unlisted namespace gets only the common list.
+`eso-clusterstore-scoped`: every other ClusterSecretStore lists its namespaces explicitly in
+`spec.conditions[].namespaces`. Mechanism: [secrets.md §Boundaries](secrets.md#boundaries).
+**Considered:** ESO `conditions` on `infisical` (rejected: stack namespaces legitimately read a few
+keys each, and a condition admits whole namespaces); per-stack Infisical folders + identities + stores
+(the vendor-shaped end state, deferred: it moves keys in Infisical); Kyverno (no controller here).
+**Why:** a stack's workbench token and its ArgoCD app could mirror ANY key of the homelab/prod project
+(proven 2026-11-25: `oracle-workbench` synced `DEMO_PING` into `oracle-fleet`), and four
+kubernetes-provider stores had no `conditions`.
+**Consequences:** a stack's new Infisical key is one allowlist line in a platform PR. A new platform
+namespace that reads arbitrary keys joins the list. A stack's ExternalSecret outside its allowlist
+fails at sync, visibly.
+
+### ADR-169 — Stacks stop authoring Terraform: buckets, keys and generated passwords come from an AgentStack `repos[].provision` entry (2026-11-25)
+**Status:** Accepted (operator ruling 2026-11-25, option (a); the additive half — the whitelist removal follows the migration).
+Supersedes ADR-076's "a `Workspace` CR in the app's own repo" for stacks; platform-authored Workspaces stay.
+**Decision:** a stack declares what it needs as `repos[].provision` entries on its AgentStack (names,
+quotas, grants, password lengths, Infisical key names); the Composition renders one Workspace per
+entry from FIXED Terraform and checks per-stack bounds it holds (alias space, adoptable legacy
+Workspaces, publishable Infisical keys, namespaces). Legacy Workspaces move by adopting their
+Terraform state, observe-mode first. Then `tf.upbound.io/Workspace` leaves the stack AppProjects.
+Mechanism + migration: [patterns/app-owned-resources.md](patterns/app-owned-resources.md#buckets-keys-and-passwords-reposprovision-adr-169),
+[stack-workspace-migration.md](stack-workspace-migration.md).
+**Considered:** a namespaced claim kind per bucket (the PublicRoute shape — rejected for now: a stack's
+claim already lives in AgentStack and #3724 set that shape); a least-privilege ProviderConfig per stack
+(still runs stack-written code in the provider pod, whose SA reads every Secret); recreate-not-adopt
+(rotates every key and password).
+**Why:** a merged stack-repo Workspace runs arbitrary Terraform in provider-terraform, whose SA reads
+`secrets` cluster-wide and whose ProviderConfig carries the Garage admin, Infisical writer and
+Cloudflare-proxy providers — it bypasses ADR-168 (found by the #3768 review, 2026-11-25).
+**Consequences:** a stack's new bucket is a claim edit; a new alias prefix, adoption or Infisical key is a
+line in the Composition (platform PR). Removing a whole entry orphans (no Delete);
+removing one item from an entry that stays destroys that item (an ordinary apply). The Infisical project is the Composition's constant.
+
+### ADR-170 — The automerge stamp runs in-cluster and trusts author + content, never labels (2026-12-04)
+**Status:** Accepted (operator ruling 2026-12-04, "stamp in-cluster"); phase 2 done 2026-12-05 (the hosted reusable, its callers and the `REVIEWER_APP_*` org secrets retired).
+Supersedes the hosted `renovate-approve` reusable as the approver of the `automerge` lane.
+**Decision:** the mechanical lane's approval is a deterministic in-cluster pass
+(`agents/automerge-stamp.sh`, exporter edge + `*/15` CronWorkflow, the `homelab-reviewer` token ESO
+already mints) that approves a labelled PR only on a trust arm — a Renovate/deploy App author, a
+byte-for-byte revert restore by the agents App, or the box's lease revert — pinned to the judged head.
+Predicate, arms and phases: [agents/merge-path.md §The automerge stamp](agents/merge-path.md#the-automerge-stamp-mp-t15-adr-170) (FSM MP-T15).
+**Considered:** keep the hosted reusable and tighten its predicate (rejected — an approver key in the
+Actions plane and a rule a branch can edit are what the merge path keeps in-cluster everywhere else); require the
+`iac-sentinel` status for reverts (rejected — four repos only, and green for any head that touches no
+CI-gate path); stamp on the agents App author alone (rejected — that identity is every worker's).
+**Why:** an approval identity belongs where the other merge-path identities already live (ADR-093,
+ADR-111): in-cluster, behind ESO, judged by code only master carries.
+**Consequences:** phase 2 retires the reusable, its callers and the reviewer org Actions secrets
+(operator admin-merges + a `github-tofu` apply). The trust anchor moves to the producer Apps' keys.
+
+### ADR-171 — Live pages: requirement pages whose numbers come from Prometheus, synced into the checkout (2026-12-05)
+**Status:** Accepted for a POC (operator, 2026-12-05 second-jail session, "go"); first page: storage.
+**Decision:** a page that states requirements about live state is a markdown TEMPLATE in git holding
+each requirement's PromQL and target, never its numbers. A renderer evaluates every block at one
+instant each minute and writes the result to a Garage bucket; agent pods sync it into
+`<checkout>/live/<page>.md` (gitignored; re-included for ripgrep by `.ignore`), so a reader that only
+greps finds the requirement and its live value side by side. Mechanism: [`live-pages.md`](live-pages.md).
+**Considered:** a hand-typed table with a read date (rejected — the storage ledger's went a month
+stale and fed homelab#4034 a wrong total); a generator committing the numbers to git (rejected — a
+master push per minute resets every open PR); a render-on-request URL (rejected — an agent greps
+the filesystem and never fetches a URL it cannot find); a ConfigMap rewritten every minute (rejected —
+an etcd write per minute); an S3 CSI/FUSE mount (rejected — a privileged node driver Garage's own docs
+advise against, cache-window freshness, and a mount inside the clone path breaks `git clone`).
+**Why:** requirements, test evidence and live metrics are the three sources a decision needs; the
+third only helps if the reader meets it where it already looks.
+**Consequences:** the storage ledger's numbers leave the doc (FU-211's generator, done this way);
+each consumer pod gains a small sync sidecar (intake first); a stale page is an alert (`LivePagesStale`).
+
+### ADR-172 — A role's boundary is its permission: a brief's explicit rule binds, silence forbids nothing, and "read-only" means no write to a shared system (2026-11-23)
+**Status:** Accepted (operator, 2026-11-23, oracle jail: "read-only means you dont push. What you do
+in your own pod is your own business … anything not allowed is forbidden. It should be in the
+platform principles.").
+**Decision:** three statements bound how every role reads its brief. An explicit rule in a brief
+binds even where no mechanism enforces it. What neither a mechanism nor an explicit brief rule
+forbids is allowed: the platform blocks what it does not allow, so a step the boundary lets through
+is an allowed step. "Read-only" on a role means no push, merge, label or other write to a shared
+system, and says nothing about the role's own pod. The statement's home:
+[`agents/roles.md`](agents/roles.md) §What a role is (the fourth design rule). First consumer:
+island intake makes a deciding fact by a bounded experiment in its pod
+([`intake.md`](../islands/intake/rules/intake.md) §A fact nothing holds).
+**Considered:** reading a brief's narrow words ("read-only", "every live read is a GET") as a ban on
+anything they do not name (rejected: an intake sitting ruled an item `standing` on a fact ten minutes
+of experiment in its own pod would have made); a mechanism for every rule (rejected: GitHub and
+Kubernetes permissions are too coarse, and a proxy per rule is not wanted).
+**Why:** the boundary (namespace, credentials, egress, write scope) is already built and reviewed per
+role; a second, unwritten boundary inferred from silence makes roles stop where nothing stops them.
+**Consequences:** a role may write in its own pod, install through the pod's egress and fetch what
+it reaches; a refused step is reported, not routed around. Briefs keep their explicit prohibitions.
+A boundary that is wider than intended is fixed at the boundary, not by a reader's caution.
+
+### ADR-176 — Intake pins the outcome and the worker owns implementation (2026-12-21)
+**Status:** Accepted.
+**Decision:** [Island intake](../islands/intake/rules/intake.md) (FU-320) states the problem,
+resolves facts and choices that determine what to build (ADR-164), and supplies observable
+acceptance criteria. The worker designs the implementation, writes tests and runs the checks.
+**Considered:** spelling out a patch for the cheapest worker, or leaving behavioural choices open.
+**Why:** intake used the previous issue as a template for #4785. By #4789 it had built the
+change and made copying 29 edits and a test file a condition of acceptance. This duplicates
+work and lets a reviewer reject a correct solution solely because its implementation differs.
+Leaving behaviour open would also deprive the reviewer of an independent standard.
+**Consequences:** earlier issues supply evidence only. Scratch probes (ADR-172) stop when the
+deciding question is answered. Required spec rows and literal text requirements stay exact.
+
+### ADR-177 — A build island's queued item is one requirement, and a ride may build it with subagents (2026-12-22)
+**Status:** Accepted.
+**Decision:** [Island intake](../islands/intake/rules/intake.md) step 4 queues up to one whole
+requirement per item on a build island — its tables, rows and the code and tests that prove them.
+A cut is taken only where a part could not be built in one ride, must land separately for master
+to stay correct, or belongs to another requirement that can ride in parallel; parallel parts are
+children of one Goal on its own base, never a serial `blockedBy` chain on master. The platform
+worker ([`.agents/fix.yaml`](../.agents/fix.yaml)) may build a deliverable's independent parts with
+subagents inside its ride and lands them as one branch and one PR. Spec-first stays (ADR-176).
+**Considered:** keeping small slices (rejected: cost per line and serial wall clock); dropping
+spec-first and porting by replay comparison (rejected by the operator: it copies the old bugs).
+**Why:** scan-island rides on #4867/#4858/#4844/#4818 took 3–19 min and 14–28 turns for +135..+260
+lines on claude/sonnet — far under a ride's capacity. Cut one slice per hourly tick, the scan
+decision became a multi-week chain, and every ~150-line slice paid an intake sitting, two lens
+reviews, a ride and two PR reviews.
+**Consequences:** fewer, larger PRs and fewer review passes per line. The specs reviewer's pack
+grows (watch `SpecsReviewPartialRead`). A ride that runs out of budget leaves a resumable branch,
+as today.
+
+### ADR-178 — The old launcher takes only changes that cannot wait, and each carries the launch island's page (2026-12-23)
+**Status:** Accepted (operator, 2026-12-23).
+**Decision:** a change to a file the [launch island](../islands/launch/README.md) replaces (§What this
+replaces is the list) needs a reason on the record: an outage, the old proxy's retirement, a
+switch-over step, or an operator ruling, each with its issue. The same change updates the page under
+`islands/launch/specs/` that holds the behaviour, or says why no page does. Anything else is work for
+the island. `scripts/old-launcher-lint.sh` enforces both in `ci` (the pull request description) and in
+`githooks/pre-push` (the commit messages), and `scripts/pr-open-check` tells a worker before its PR opens; [island intake](intake/agent-loop.md) forwards an item with
+no reason; the code reviewer checks that the reason is true.
+**Considered:** an intake rule alone (rejected: 10 of the 15 commits to these files between 2026-12-09
+and 2026-12-23 came from seat sessions, which intake mostly never sees); a full freeze (rejected: the old
+launcher runs every ride until the switch-overs); a second list of files in the lint (rejected: it
+would outlive the switch-overs).
+**Why:** the same behaviour was being built twice. #5099 and #5107 changed the old launcher and left the
+island's pages stating the old rule, which a build from those pages would have brought back.
+**Consequences:** a known fault that can wait stays until the island takes that part over. A fix that edits a page gets a
+specs review, and can conflict with a launch Goal's branch on that page. A member that retires leaves the
+table, and the check with it.
+
+### ADR-179 — The fleet's Claude Code version comes from Anthropic's release pointer, not nixpkgs (2026-12-24)
+**Status:** Accepted (operator, 2026-12-24). Amends the claude-code member of the version sets
+([dependency-upgrades.md §Version SETS](dependency-upgrades.md#version-sets--what-must-move-together-operator-ruling-2026-09-27-owner-2014)).
+**Decision:** the weekly `devbox-update` writes the stamp's `claude-code@latest` entry from
+Anthropic's `latest` pointer and that release's manifest (version + the linux-x64 binary's sha256);
+claude-code leaves `version-sets/devbox.json`. The entry keeps its key and `version` field, so every
+reader of the stamp is unchanged. The worker image downloads that binary and checks the sum; the
+coordinator image and the seat keep installing the stamped version from Anthropic (npm, the
+installer). A model launch mid-week is handled by running the job again. Mechanism:
+`scripts/devbox-update.sh` (`stamp_claude_code`).
+**Considered:** staying on the devbox index (rejected: nixpkgs only re-fetches Anthropic's binary,
+and the unstable channel sat on 2.1.347 for a week while Opus 5.6 and Sonnet 5.6 needed 2.1.354);
+a nixpkgs-master rev pin (rejected: a hand pin someone must remove); Anthropic's `stable` pointer
+(rejected: it trails by about a week, the same gap on every model launch); a separate stamp file
+(rejected: four readers to change for no gain).
+**Why:** the harness has to be at least as new as the models the gateway offers; the only source
+that is never behind is the publisher's.
+**Consequences:** no soak — a bad release reaches the fleet on the next run; the cluster pin
+stays the revert and `version-sets/claude-code.pin` holds a version back. An unreadable pointer
+keeps the committed entry on the schedule and fails a hand run. Nothing yet ties the gateway's
+model list to the stamped version: a model moved before a re-stamp still runs on an old harness.

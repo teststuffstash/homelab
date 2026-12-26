@@ -1,0 +1,6 @@
+CALL gh pr view 199 --repo teststuffstash/agent-runtime --json statusCheckRollup
+CALL gh pr view 200 --repo teststuffstash/agent-runtime --json statusCheckRollup
+OUT ORPHAN [agent-runtime] ⚠ ARMED major PR #198 is CHANGES_REQUESTED and no lane rides it (unarmed-major takes un-armed majors only; homelab#4362, report-only until the scan island) — a human decides: adapt by hand (a pin the scheduled job keeps), re-propose, or abandon
+OUT ORPHAN [agent-runtime] ⚠ ARMED major PR #199 is CI red and no lane rides it (unarmed-major takes un-armed majors only; homelab#4362, report-only until the scan island) — a human decides: adapt by hand (a pin the scheduled job keeps), re-propose, or abandon
+OUT REACHED: end
+RC 0

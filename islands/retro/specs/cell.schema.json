@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/homelab/islands/retro/specs/cell.schema.json",
+  "$comment": "MACHINE half of retro-session.sh + the retro-cell step; the HUMAN half is cell.md.",
+  "x-interface": "cell",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "properties": {
+    "cli": {
+      "description": "retro-session.sh <stack> --cell <harness> (--ledger <bundle.json> | --review <report.md>) [--series <name>] [--deep-dive-k N]",
+      "type": "object",
+      "required": ["stack", "cell"],
+      "properties": {
+        "stack": { "enum": ["platform", "oracle", "sleep"] },
+        "cell": {
+          "type": "string",
+          "pattern": "^[a-z]+$",
+          "description": "a bare harness on every stack",
+          "x-requirements": ["RETRO-CELL-PATH"]
+        },
+        "ledger": { "type": "string", "description": "the frozen bundle (required for the retro and series legs)", "x-requirements": ["RETRO-CELL-RUNID"] },
+        "review": { "type": "string", "description": "a harvested report; must meet the report floor in report mode", "x-requirements": ["RETRO-REPORT-FLOOR"] },
+        "series": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "deep_dive_k": { "type": "integer", "default": 8 }
+      }
+    },
+    "exit": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "a hand-off's own status, 75 included, is the cell's; before any hand-off, 1 refused (argv ceiling, missing/invalid bundle, review under floor) and 2 usage (a named model, a harness not wired, unknown flag/stack).",
+      "x-requirements": ["RETRO-CELL-PATH", "RETRO-CELL-PAYLOAD", "RETRO-CELL-RUNID"]
+    },
+    "cell_run": {
+      "description": "the arguments of python3 -m retro_island.cell",
+      "type": "object",
+      "required": ["stack", "cell", "log"],
+      "properties": {
+        "stack": { "type": "string" },
+        "series": { "type": "string", "pattern": "^([a-z0-9-]+)?$" },
+        "cell": { "type": "string", "pattern": "^([a-z]+(:[^ ]+)?)?$", "description": "empty = nothing rides" },
+        "bundle": { "type": "string", "description": "file path" },
+        "review": { "type": "string", "description": "file path" },
+        "log": { "type": "string", "description": "file path" },
+        "deep_dive_k": { "type": "integer", "minimum": 1, "default": 8 }
+      },
+      "x-requirements": ["RETRO-CELL-RUN"]
+    },
+    "cell_run_exit": {
+      "enum": [0, 1, 2],
+      "description": "0 a report or a review, or an empty cell; 1 a failed run; 2 a refused one",
+      "x-requirements": ["RETRO-CELL-RUN"]
+    }
+  },
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "properties": { "ceiling_bytes": { "const": 131072 } },
+      "x-requirements": ["RETRO-CELL-PAYLOAD", "RETRO-CELL-RUN"]
+    },
+    "run_id": { "type": "string", "pattern": "^r[1-9][0-9]*$", "x-requirements": ["RETRO-CELL-RUNID"] },
+    "task_key": { "type": "string", "pattern": "^retro-([a-z0-9-]+-)?r[1-9][0-9]*(-xrev)?$", "x-requirements": ["RETRO-CELL-RUNID"] },
+    "dispatch_line": {
+      "description": "the ride-log line agents/gateway-admit.sh prints on a dispatch — the served-model record",
+      "type": "string",
+      "pattern": "^→ gateway\\(sessions\\): dispatch [^ ]+ \\[",
+      "x-requirements": ["RETRO-CELL-PATH"]
+    },
+    "gateway_handoff": {
+      "description": "the environment a cell hands agent-session.sh, on every stack",
+      "type": "object",
+      "required": ["AGENT_GATEWAY", "AGENT_GATEWAY_ROLE"],
+      "properties": {
+        "AGENT_GATEWAY": { "const": "sessions" },
+        "AGENT_GATEWAY_ROLE": { "const": "retro" }
+      },
+      "x-requirements": ["RETRO-CELL-PATH", "RETRO-CELL-RUN"]
+    },
+    "report_floor": {
+      "description": "retro-report-floor.sh <in> <out> <log|report>",
+      "type": "object",
+      "properties": {
+        "mode": { "enum": ["log", "report"] },
+        "min_content_lines": { "const": 20 },
+        "markers": { "const": ["BEGIN-RETRO-REPORT", "END-RETRO-REPORT"] },
+        "reason": { "type": "string", "pattern": "^(no-markers|empty|under-floor: [0-9]+ content lines < 20)$" },
+        "exit": { "enum": [0, 1, 2] }
+      },
+      "x-requirements": ["RETRO-REPORT-FLOOR"]
+    },
+    "cell_step": {
+      "description": "the retro-cell template's contract with the DAG",
+      "type": "object",
+      "properties": {
+        "inputs": { "type": "object", "properties": { "cell": { "type": "string", "description": "a harness, or empty (single-cell no-op)" }, "subscription": { "type": "string", "description": "declared, read by nothing" } } },
+        "outputs": { "type": "object", "properties": { "ride-log": { "const": "/work/ride.log" } } },
+        "phase": { "enum": ["Succeeded", "Failed", "Error"] }
+      },
+      "x-requirements": ["RETRO-CELL-SELFCHECK"]
+    }
+  }
+}

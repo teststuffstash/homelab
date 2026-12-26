@@ -20,7 +20,7 @@ A throwaway OPNsense router at prod's version, so a router-config PR (`ansible/o
 | WAN = `vtnet1` = net1 | `vmbr0`, **`192.168.2.67/24`**, gateway `192.168.2.1` — the management path (API `:443` + SSH `:22` from `192.168.2.0/24` only) and the egress for firmware/plugins. "Block private networks" is off (WAN *is* private here) |
 | LAN = `vtnet0` = net0 | **`vmbr1`**, a bridge with **no port and no host address** — `192.168.1.1/24` ([`ip-plan.md`](ip-plan.md) carve). DHCP, HAProxy VIPs and Unbound on this side serve nobody |
 | BGP | a floating rule blocks **outbound TCP 179 on WAN**, so the box's FRR can never peer with the real Cilium nodes, whatever a playbook configures |
-| Version | the **26.7 series head** the mirror serves at build time (`SERIES=26.7` in the bootstrap — a series, never a point; 26.7.6_3 on 2026-10-11 with prod on 26.7.5) + `os-frr`, `os-haproxy`, `os-acme-client`, `os-ddclient` (the plugins the plays drive — they ASSERT them, installing is root's, FU-013) — prod's series since 2026-09-29. Rebaselined 2026-10-26 to add `os-ddclient`: **26.7.7, `os-frr` 2.0_2** (prod: 26.7.5, `os-frr` 1.55) |
+| Version | the **26.7 series head** the mirror serves at build time (`SERIES=26.7` in the bootstrap — a series, never a point; 26.7.6_3 on 2026-10-11 with prod on 26.7.5) + `os-frr`, `os-haproxy`, `os-acme-client`, `os-ddclient` (the plugins the plays drive — they ASSERT them, installing is root's, FU-013) — prod's series since 2026-09-29. Rebaselined 2026-10-26 to add `os-ddclient`: 26.7.7, `os-frr` 2.0_2; promoted 2026-12-02 after a harness PASS: **26.7.10p1, `os-frr` 2.1_1** (prod: 26.7.5, `os-frr` 1.55) |
 | Baseline | snapshot **`baseline`** (the harness's default `OPN_TEST_SNAPSHOT`) — after firmware + plugins + API/SSH, before any homelab playbook |
 | Secrets | wallet only: `opnsense-test-root-password`, `opnsense-test-api-key`, `opnsense-test-api-secret`. Root SSH = key login with the pve seed key (`~/.claude/homelab-pve-ssh/id_ed25519`); no password auth |
 
@@ -31,7 +31,9 @@ so `baseline` took the official check → update (12 packages, no reboot), and p
 path the same morning in window seat-1790760478-4482 (14 packages, 16 s, no reboot). On 2026-10-11 the
 head moved again (`26.7.6_3`) and the hand-started drill failed its build the same way — the bootstrap
 now declares the SERIES and runs `update` passes until the version stops moving, so a head move is
-never a build failure again; prod (26.7.5) follows on its own attended window. Prod's other
+never a build failure again; prod (26.7.5) follows on its own attended window. (Only `latest` is
+head-only: each release also keeps a frozen `MINT/<release>` repo, which the rebuild drill builds
+from — §What the drill builds.) Prod's other
 plugins (`os-isc-dhcp`, `os-tftp`) are not installed: no play touches them.
 
 **`os-frr` 2.0 (26.7.7, met on the 2026-10-26 rebaseline):** the neighbour model dropped
@@ -88,7 +90,7 @@ ssh -i ~/.claude/homelab-pve-ssh/id_ed25519 root@192.168.2.59 qm rollback 9110 b
    [maintenance window](../.claude/skills/maintenance-window/SKILL.md) — the bridge is a host
    network change on the hypervisor that carries `cp-02`.
 2. `bash scripts/opnsense-test-vm-bootstrap.sh bootstrap` — wallet entries (created if missing) →
-   seed ISO → first boot through the importer → firmware update to `SERIES` (26.7.5) → plugins → clean
+   seed ISO → first boot through the importer → firmware update to the `SERIES` head → plugins → clean
    shutdown → seed CD removed → snapshot `baseline` → started.
 
 **Recovery — a bootstrap that died after the import** (VM up, API answering with the wallet key,
@@ -105,7 +107,26 @@ VM (`qm destroy 9110` on nx-02) and let the next `mgmt-tf` plan/apply recreate i
 (a plugin install refuses an out-of-date base, so the update is not optional), installs what is
 missing, replaces the snapshot. ⚠ It moves the VM PAST prod whenever the mirror's head did — the old
 baseline is gone, the mirror serves no older point (2026-10-26: 26.7.5 → 26.7.7). A new SERIES is
-also a `SERIES` bump in the script.
+also a `SERIES` bump in the script. Replacing the snapshot moves its `snaptime`, which is in the box's
+verdict content key — so no PASS earned on the old baseline carries to a later head
+([`management-box.md`](management-box.md) §MB3 "The router surface").
+
+**Moving the baseline only after a PASS** — what the box's daily firmware leg runs
+([`management-box.md`](management-box.md) §MB3 "Router firmware — the test-VM leg"); `rebaseline` split
+in four so master's harness judges the new firmware before the baseline moves:
+
+```bash
+bash scripts/opnsense-test-vm-bootstrap.sh offer       # roll back, the router's own check → one JSON line
+bash scripts/opnsense-test-vm-bootstrap.sh candidate   # series head + PLUGINS → snapshot `candidate` (baseline untouched)
+OPN_TEST_SNAPSHOT=candidate OPN_TEST_HOST=192.168.2.67 OPN_TEST_VMID=9110 \
+  bash scripts/opnsense-test-vm.sh --ref origin/master --steps "1 2 4 5 all"
+bash scripts/opnsense-test-vm-bootstrap.sh promote     # PASS: candidate → baseline
+bash scripts/opnsense-test-vm-bootstrap.sh discard     # otherwise: back on baseline, candidate dropped
+```
+
+By hand from the jail, hold the box's VM flock first (a PR verdict would roll the VM back under you):
+on the box `systemd-run --unit=seat-hold-testvm --collect $(command -v flock) -n /var/lib/mgmt-router/.lock $(command -v sleep) 7200`,
+`systemctl stop seat-hold-testvm` after.
 
 ## The official update path — observed on this VM (2026-09-29)
 
@@ -120,7 +141,8 @@ declares is the **series**: the bootstrap's `SERIES` (prod's series head = this 
 Inside a series the policy is latest, and the live build is a reading, not a pin — the same
 pattern as devbox `@latest` plus the lock. Majors are **attended** "until the router is a VM
 pair" — a condition met 2026-10-09 ([`router-move.md`](router-move.md) §Status); re-reading it is
-the spike's decision D3, not this doc's. The class row is 14 in
+the spike's decision D3, not this doc's. A major is TRIED, report-only, on the drill VM before
+anyone takes it (§The major trial). The class row is 14 in
 [`dependency-upgrades.md`](dependency-upgrades.md) §The dependency inventory.
 
 The firmware path the GUI drives ([upstream: major upgrades](https://docs.opnsense.org/manual/updates.html#major-upgrades)),
@@ -172,7 +194,8 @@ build → probe-setup → converge → probe → compare → destroy) and the en
 
 - **build** reuses the test VM's bootstrap: its `create`/`destroy` verbs make the tofu-shaped VM
   by `qm` (and refuse vmid `9110` and the name `opnsense-test`), then `bootstrap` as above — with a
-  throwaway root password + API pair minted in memory per run instead of wallet entries.
+  throwaway root password + API pair minted in memory per run instead of wallet entries — at
+  **prod's release**, not the series head (below).
 - **converge** is the harness's step `all` (`--ref <rev> --steps "1 all"`): every
   `ansible/opnsense-*.yml` play plus every `opnsense/*.py` (the two DHCP scripts — `OPN_DHCP_SERVER`
   picks dnsmasq or Kea, the other converges off, ADR-145 — and `tuya-egress.py`),
@@ -183,6 +206,48 @@ build → probe-setup → converge → probe → compare → destroy) and the en
 - **preflight** reads nx-02's `nvme-thin` and free memory before anything writes and refuses above
   70 % / below 4 GiB (read the pool before writing GBs to a VM node); a leftover `opnsense-drill` from a
   crashed run is destroyed by name.
+
+### What the drill builds — prod's release, never a newer one
+
+**The drill builds at the firmware release prod's CARP MASTER runs** (operator, 2026-12-13: "put
+the drill on prod"). It answers "can prod be rebuilt from git, and does prod hold what git doesn't
+explain?" A build at a newer release answers neither: every field the newer release adds to
+`config.xml` counts as a click-ops row. The score went 17 → 18 → 21 → 25 over three weeks with the
+drill on 26.7.11p1 and the MASTER on 26.7.5, and about 21 of the 25 rows were fields only the drill
+had (16 `AcmeClient/actions/action[*]/acme_*` defaults, 4 `monit/service[*]/invertpolltime`,
+`IDS/general/eveLog/quic/enable`, `IPsec/charon/retry_initiate_interval`). **Whether a NEWER release
+works is the test-VM leg's question** (candidate → harness → promote,
+[`management-box.md`](management-box.md) §MB3 "Router firmware — the test-VM leg"); the major trial
+below is the one drill run that builds the series head.
+
+- **Where the version comes from**: preflight reads the box belt's
+  `mgmt_router_firmware_info{node=<MASTER>,version}` with `read_ok` 1 (`mgmt/scripts/mgmt-probe.sh`
+  `check_firmware`, the one reader of the routers' running firmware) from the box's node_exporter
+  (`OPN_DRILL_FW_METRICS`, default `http://192.168.2.53:9100/metrics`; the same URL from the box and
+  the jail). The MASTER is the compare target already (the lowest `router_carp_advskew`). A live read
+  and not a declared value: prod's release moves by an attended window or the BACKUP leg, never by a
+  commit, so a declaration would lag the thing it describes. No reading → the preflight stage
+  FAILS: the drill never builds at a guessed version.
+- **How the build gets there**: the mirror's `<ABI>/<SERIES>/latest` serves only the head, but
+  `pkg.opnsense.org` keeps a frozen repo per release, **`<ABI>/<SERIES>/MINT/<release>/latest`**.
+  It holds that release's last hotfix (MINT/26.7.6 = `26.7.6_3`, MINT/26.7.10 = `26.7.10p2`), its
+  plugins (MINT/26.7.5: `os-frr` 1.55, prod's), and the kernel/base sets of every point under
+  `<SERIES>/sets/`. The drill passes `OPN_TEST_POINT=<release>` to the bootstrap (ephemeral VMs
+  only, never `9110`), which sets `firmware.flavour` = `<SERIES>/MINT/<release>/latest` before the
+  first update (opnsense-update writes it into the repo URL). The `update` passes and the plugin
+  installs then read that repo. The box's mirror is a pull-through cache of the same tree, so it
+  serves the MINT paths too (read 2026-12-13: `MINT/26.7.1` … `MINT/26.7.11`, and 26.1's).
+  `opnsense/drill/compare-map.txt` holds the flavour as `env` while prod's is empty.
+- **A mismatch fails, loudly**: a build that ends at any other version than prod's FAILS the build
+  stage, and no score is written. That covers a mirror that does not serve the MINT repo (the
+  update cannot move off the nano's base) and prod sitting on an intermediate hotfix the MINT repo
+  has already moved past. A prod whose version changes during the run fails the compare stage (an unreadable second
+  reading is a report warning, not a failure).
+  The report's header names both versions (`firmware: built X, prod's MASTER … runs Y — match`), and
+  the metrics carry `mgmt_opnsense_drill_version_info{built,prod,prod_node}` and
+  `mgmt_opnsense_drill_version_match`. A prod release outside the declared `SERIES` fails the build
+  too, because the birth image is per series. `bash opnsense/drill/fw-version-test.sh` is the version reader's
+  self-test. The drill runs it before it trusts a reading.
 
 ### The behaviour probes — proven by what it does, not what it saved
 
@@ -272,7 +337,9 @@ prod's config.xml (the MASTER, `.70`) and the test VM's code-built one:
   own bootstrap, so that thing is gone, not moved. Against the test VM's config, the new map
   moved only the 8 pair rows (clickops → env) and exposed nothing.
 
-Expected next Sunday: **1** (the hwaddr row), 0 once that MAC is applied.
+Expected next Sunday: **1** (the hwaddr row), 0 once that MAC is applied. (The score rose again
+afterwards — prod's 26.7.5 trailing the drill's newer builds — until the drill moved to prod's
+release, §What the drill builds.)
 
 ### The router rehearsal — the drill in the future router's shape
 
@@ -303,8 +370,9 @@ splices identity into the seed:
 - `trust`: every `<cert>` + `<ca>` with its refids, plus the GUI's `ssl-certref`;
 - `acme`: `OPNsense/AcmeClient` whole — the registered account and the certificate rows bound to
   those refids;
-- `api-users`: the FU-013 users with their hashed keys, plus root's prod key line appended to the
-  seed's throwaway one;
+- `api-users`: the FU-013 users (`opnsense_api_users`, read from group_vars) with their hashed keys,
+  plus root's prod key line appended to the seed's throwaway one; a listed user prod does not have
+  yet is skipped and named in the `seed-shape:` line (the drill report carries it);
 - `wireguard`: `OPNsense/wireguard` whole — the server keypair and its peers, so the laptop and
   phone configs survive the move unchanged (operator, 2026-09-30: option (a) of
   [`router-move.md`](router-move.md) §The identity).
@@ -382,3 +450,42 @@ box-side in `/var/lib/mgmt/opnsense-drill/`, so "regressed" is run over run) and
 (box scraped, file never written, 9 days), **`MgmtOpnsenseDrillScoreRegressed`** (score above the
 previous run's). Run it now, by hand: `systemctl start --no-block mgmt-opnsense-drill` on the box,
 `journalctl -u mgmt-opnsense-drill -f` for the report.
+
+### The major trial — the next major, judged on the drill VM
+
+A firmware MAJOR (26.7 → 27.1) never moves test VM 9110: its `baseline` is prod's series, so a major
+there would judge every router PR on firmware prod does not run. The major is tried on the drill's
+throwaway VM instead — `bash scripts/opnsense-drill.sh --major <X.Y> [--ref <rev>]`:
+
+- **build** at the series head (unlike the plain drill, which builds prod's release — §What the drill builds), then a stage **upgrade** — the bootstrap's
+  `upgrade-major` (`OPN_TEST_MAJOR`, ephemeral VMs only): the router's own check must offer exactly
+  that major (`status: upgrade`), then `firmware/upgrade` by the official path (§The official update
+  path: ~3 reboots, API down for minutes), judged by outcome (`firmware/info` names the new series),
+  then the new series' head + `PLUGINS`, and `baseline` RE-TAKEN on the result — the harness's step 1
+  rolls back to it, so a `baseline` left at the build converges on the OLD series (the first two runs
+  did exactly that and read 25.7's missing endpoints as a major's regression). Built at 26.7 and
+  UPGRADED — the path prod will walk — never born from the new series' nano image.
+- `--from X.Y` (with `--major X.Y[,X.Y…]`): born on an OLDER series, majors taken in order — a real
+  major to prove the path on before the next one exists. Needs that series' nano image on nx-02
+  (`local:iso/OPNsense-<X.Y>-nano-amd64.img` — a one-off download, deleted after; tofu holds only the
+  current one). A timeout prints the router's own job log tail (download vs install).
+- then the plain drill's **converge** (every play + script at `<rev>`), **behaviour probes**, and
+  **compare** (the score vs prod — the old major, so it reads as information, not a regression).
+- report-only: it never writes the weekly `mgmt_opnsense_drill_*` metrics or score state.
+
+**Who runs it:** the box's firmware leg, when the router offers 9110's `baseline` a major and the leg's
+mode is `on` ([`management-box.md`](management-box.md) §Router firmware — the test-VM leg: cadence,
+the `mgmt_router_firmware_major_trial_result` verdict). Or by hand from the jail. Both the weekly drill and
+the trial build vm 9199, so the script holds a lock per vmid (`OPN_DRILL_LOCK`; the box sets one path
+for both units) — preflight's destroy-by-name would otherwise kill a running drill.
+
+**What a PASS means:** master's router code converges, reruns clean and serves (DHCP, DNS, HAProxy TLS,
+BGP) on the major, reached by the in-place upgrade. It does not take the major anywhere: prod stays
+attended until ADR-152's one drill along the path — the trial is that drill's rehearsal, the BACKUP
+under real load its canary. Box-run trial: the next major (27.1); none yet.
+
+**Proven 2026-12-04 from the jail** (`--from 25.7 --major 26.1,26.7`, master `e96617f9`): 25.7.11_9 →
+26.1.11_10 → 26.7.10p2 in 19 min (each major automatic, ~3 reboots; the upgraded box carries
+`os-isc-dhcp`, a fresh 26.7 does not), converge PASS on every play + script, all six probes pass,
+realism score 21 vs the same-night fresh-26.7 control's 18. One of four runs stalled on 26.1 → 26.7 with the
+job `running` at 26.1.11_10 for 45 min (log lost — hence the job-log dump); the retry passed.

@@ -192,7 +192,7 @@ if [ -n "$FROM" ]; then
     }
     SURFACES_REQ=".github/workflows/ci.yaml .github/workflows/deploy.yaml devbox.json devbox.lock .gitignore"
     SURFACES_OPT=".github/workflows/devbox-cache.yml .github/workflows/ghcr-cleanup.yaml
-      .github/workflows/renovate-approve.yaml .github/workflows/update-pr-branch.yml
+      .github/workflows/update-pr-branch.yml
       .pre-commit-config.yaml .dockerignore
       .agents/fix.yaml .agents/review.md .agents/research.yaml .agents/build.yaml
       scripts/ci.sh scripts/test-chart.sh scripts/validate-chart.sh scripts/package-chart.sh
@@ -347,11 +347,17 @@ Codifiable scaffolding done. The remainder, in order (then loop the lint):
          credential; skip the block and the ArgoCD PAT list entry entirely)
        - the root '$STACK' app-of-apps Application over $IAC//apps
   C. OUT-OF-JAIL applies:
-       devbox run github-tofu apply       (repos + rulesets + labels; untaint recipe in new-agent-repo output)
-       devbox run tf-apply                (argocd.tf credential + root app)
-  D. CLICK-ONLY — App installs on $MAIN (+$IAC for homelab-deploy/merge), then regenerate the matrix:
+       devbox run github-tofu apply       (repos; then step D; then again for the rulesets — see the
+                                           ⚠ and the untaint recipe in the new-agent-repo output)
+       devbox run mgmt-tf -- plan         (argocd.tf; then: apply <plan-id> — main's state is on the box)
+     ORDER (docs/oracle-iac.md §Bring-up record): the credential, the -iac content and the App installs
+     come BEFORE the homelab merge that carries the root app, the agent-fixer generator, stacks.json and
+     the token lists. The box applies a root-app change by itself on merge, a generator that cannot read
+     its repo stops the whole ApplicationSet from reconciling, and a token list naming a repo its App is
+     not installed on 422s the token for EVERY repo.
+  D. CLICK-ONLY — App installs on $MAIN (+$IAC for homelab-deploy/merge), then read them back:
        https://github.com/organizations/$ORG/settings/installations
-       devbox run github-apps
+       https://apps.teststuff.net/apps    (the live matrix, refreshed per exporter poll)
   E. Main-repo content ($MAIN): if you ran --from <donor>, the surfaces are copied and the
        LLM-ADAPTATION WORKLIST above is the remaining judgment half (homelab session).
        Without --from: copy by hand from the freshest graduated stack.

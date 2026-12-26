@@ -1,0 +1,8 @@
+# Replay comparison rulings for the `assembly-review-dispatch` family (agents/replay/fixtures/assembly-review-dispatch/, read-only) — tests/compare_reflex_pick.py.
+# One line per case whose old-member stream differs from the new component's:
+#   <case directory name> | spec|old|new | <one line of reason>
+# spec = the page is wrong (fix the page) · old = the old member is wrong (the page says so) · new = the component is wrong (fix it).
+# A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
+# a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
+child-head | old | old: no rubric, no model named; new: no rubric, no model named. the old stream is the block's log line and the variable `extra`; the new stream is the component's `pick` and `dispatch` lines — a difference in form only, the rubric decision is the same on both sides
+goal-head | old | old: rubric review-goal.md, no model named; new: rubric review-goal.md, no model named. the old stream is the block's log line and the variable `extra`; the new stream is the component's `pick` and `dispatch` lines — a difference in form only, the rubric decision is the same on both sides

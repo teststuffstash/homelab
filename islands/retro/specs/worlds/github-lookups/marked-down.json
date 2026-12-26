@@ -1,0 +1,15 @@
+{
+  "surface": "github",
+  "request": {
+    "method": "GET",
+    "path": "/search/issues",
+    "query": {
+      "q": "repo:teststuffstash/homelab is:issue in:body \"retro-finding:rf-0000000000000000\"",
+      "per_page": "100"
+    }
+  },
+  "recorded_at": "2026-12-15T07:30:00Z",
+  "recorded_by": "declared by island intake: an unreachable GitHub gives no answer to record",
+  "status": null,
+  "body": null
+}

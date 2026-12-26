@@ -25,3 +25,20 @@ no-caller-token                |       |       | AGENT_GATEWAY=sessions AGENT_GA
 dispatch-attempt-2             |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_RAIL=opencode AGENT_GATEWAY_ATTEMPT=2 | dispatch-attempt-2           |
 attempt-refused                |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_ATTEMPT=0 | attempt-refused              |
 dispatch-canary                |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_ROLE=prober AGENT_GATEWAY_CANARY=deepseek/deepseek-v4.1-flash@deepinfra | dispatch-canary              |
+fallback-unreachable           |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_FALLBACK_EXIT=75 | fallback-unreachable |
+fallback-no-caller-token       |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_FALLBACK_EXIT=75 AGENT_GATEWAY_CALLER_TOKEN_FILE=/nonexistent/agent-gateway/token | fallback-no-caller-token |
+fallback-defer                 |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_FALLBACK_EXIT=75 | defer                        |
+fallback-model-refused         |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_FALLBACK_EXIT=75 | model-refused                |
+exit-pod-running               |       |       | AGENT_GATEWAY=sessions                    | exit-pod-running |
+exit-pod-pending               |       |       | AGENT_GATEWAY=sessions                    | exit-pod-pending |
+exit-pod-succeeded             |       |       | AGENT_GATEWAY=sessions                    | exit-pod-succeeded |
+exit-pod-failed                |       |       | AGENT_GATEWAY=sessions                    | exit-pod-failed |
+exit-pod-gone                  |       |       | AGENT_GATEWAY=sessions                    | exit-pod-gone |
+exit-pod-unreadable            |       |       | AGENT_GATEWAY=sessions                    | exit-pod-unreadable |
+dispatch-oracle                |       |       | AGENT_GATEWAY=sessions | dispatch-oracle |
+oracle-refused-fail-closed     |       |       | AGENT_GATEWAY=sessions | oracle-refused-fail-closed |
+dispatch-circles              |       |       | AGENT_GATEWAY=sessions | dispatch-circles |
+dispatch-sleep                |       |       | AGENT_GATEWAY=sessions | dispatch-sleep |
+dispatch-idp              |       |       | AGENT_GATEWAY=sessions | dispatch-idp |
+held                           |       |       | AGENT_GATEWAY=sessions                    | held |
+held-fallback-exit             |       |       | AGENT_GATEWAY=sessions AGENT_GATEWAY_FALLBACK_EXIT=7 | held-fallback-exit |

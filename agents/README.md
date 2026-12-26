@@ -14,7 +14,7 @@ The two other pieces live elsewhere, by design:
 
 | Piece | Repo | Why |
 |---|---|---|
-| **Harness image** (`agent-base`: goose + opencode) | [`agent-runtime`](https://github.com/teststuffstash/agent-runtime) | Artifact-producing; one-job CI (push→build→ghcr), own versioning/Renovate. Kept out of this IaC monorepo so the build rules stay trivial. |
+| **Harness image** (`agent-base`: goose + opencode) | [`agent-runtime`](https://github.com/teststuffstash/agent-runtime) | Artifact-producing; one-job CI (push→build→`registry.teststuff.net`; never ghcr, the image carries the Claude Code binary), own versioning/Renovate. Kept out of this IaC monorepo so the build rules stay trivial. |
 | **Per-app recipes** (`.agents/fix.yaml`) | each app repo | They know `parser.py`, `devbox run ci`, the coverage gate. |
 
 ## The one-image, two-modes model
@@ -101,7 +101,7 @@ used to carry its own "Known gaps" and "Follow-ups" lists, and by 2026-08-01 eig
 in them had shipped and been archived while the text still called them open).
 
 - **opencode needs AVX2; goose runs anywhere.** opencode's Bun runtime SIGILLs (`Illegal
-  instruction`) on the non-AVX2 nodes (`hp-01`, `wk-metal-04` — the AVX2 label set, not this list, is the authority). The launcher pins the **opencode**
+  instruction`) on the non-AVX2 nodes (`hp-01`, `m70s`, `wk-metal-04` — the AVX2 label set, not this list, is the authority). The launcher pins the **opencode**
   harness to nodes labelled `homelab.io/cpu-avx2=true` (the Xeon VMs + the Haswell/Broadwell
   ThinkPads); the label is codified in Talos `machine.nodeLabels` (`tofu/locals.tf` `avx2_nodes`).
 - **Run observability.** Agent pods are Loki-labelled `app=agent-session` + `pod`/`node`. Review any

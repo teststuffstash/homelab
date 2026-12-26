@@ -15,7 +15,7 @@ The Anthropic path is the working reference:
 ```text
 Claude Code pod
   -> ANTHROPIC_BASE_URL=openrouter-proxy/.../anthropic
-  -> Authorization: Bearer ref:<namespace>/claude-session
+  -> Authorization: Bearer ref:agent-egress/claude-session-<namespace>
   -> proxy resolves the reference and injects the real subscription credential
   -> Anthropic
 ```
@@ -592,7 +592,7 @@ rendering the provider block from the dispatch env, and the live canary in a dec
 window (step 4 above). The mint and the window are the operator's.
 
 **Built 2026-10-22/23 (seat, unattended):** leg D's poll half — the gateway polls the usage
-endpoint itself (`GW-CODEX-HEADROOM §Poll`, two alerts; #2828); the policy block, prober-only,
+endpoint itself (`GW-CODEX-USAGE-POLL`, two alerts; #2828); the policy block, prober-only,
 with the codex list derived from the enrolled account's one model (`CODEX_CANDIDATES`, the
 usage probe's `model_usage`; stacked on #2828); the launcher's `codex` cell (`--harness codex` →
 `agent-codex --dangerously-bypass-approvals-and-sandbox …`, the key-ref / subscription-arm
@@ -655,7 +655,7 @@ carries the account's headroom as response headers — `x-codex-primary-used-per
 `x-codex-primary-window-minutes`, `x-codex-primary-reset-at` / `-reset-after-seconds`, the
 `secondary` set, `x-codex-primary-over-secondary-limit-percent`, `x-codex-active-limit`,
 `x-codex-plan-type`, `x-codex-credits-*` — the "upstream headers" headroom source
-(`GW-CODEX-HEADROOM`'s `source: upstream`; a ⚑ gap until 2026-10-23, now §Upstream headers — the
+(`GW-CODEX-HEADROOM`'s `source: upstream`; a ⚑ gap until 2026-10-23, now `GW-CODEX-UPSTREAM-HEADERS` — the
 relayed answer's windows feed the same snapshot the poll does, strictly by time) exists on the wire; and
 `x-codex-turn-state` is issued on the very first turn (leg B's round trip has something to
 carry). Also `x-codex-safety-buffering-enabled` / `-faster-model` and `x-models-etag`. Values
@@ -688,10 +688,10 @@ What remains under FU-270 after step 4: MCP for the codex harness (the shape bel
 now that a codex ride can carry a recipe), the second-login revocation watch's refresh half (first
 reading below), and the recorded-protocol experiment proper (the four-boundary capture — this
 slice's refusal capture is its first piece). Landed 2026-10-23: the `x-codex-*` response headers
-as a second headroom source (GW-CODEX-HEADROOM §Upstream headers) and the role-routing ruling
+as a second headroom source (GW-CODEX-UPSTREAM-HEADERS) and the role-routing ruling
 ([§Role routing](#role-routing--ruled-2026-10-23-fu-270) — every role lists the rail).
 
-### MCP for the codex harness — the shape, verified 2026-10-23 (FU-270, not built)
+### MCP for the codex harness — the shape, verified 2026-10-23 (FU-270, built the same day)
 
 The pinned CLI (rust-v0.163.0, `codex-rs/config/src/mcp_types.rs`) takes a remote MCP server as
 `[mcp_servers.<name>]` with `url = "…"` (its `StreamableHttp` transport; optional
@@ -707,7 +707,7 @@ same day: every role lists the rail, so a reviewer or worker ride CAN land on co
 Built the same day: the runtime half (agent-runtime#180 — `agent-codex` appends the block from
 `CODEX_MCP_URL`, inert until exported) and the launcher's export (homelab#2844 — the codex arm
 prefixes `CODEX_MCP_URL='<endpoint>'` to the seam, replay row `harness-run-cmd-codex-mcp`); live
-once the runtime image carrying #180 is pinned. Until it lands the env card's "feedback tool:
+since the runtime image carrying #180 was pinned (`agents/images.env`). Until then the env card's "feedback tool:
 available on any harness with the knob" line would be false for a codex ride on a stack that
 declares `spec.mcp.endpoint` — none of the stacks on `/sessions` does today (the platform stack
 declares no MCP knob), so the claim is unreachable rather than wrong.
@@ -740,7 +740,7 @@ automatically; and the system keeps some variation — always the same reviewer 
 blind to certain classes of problem. The "initial eligibility" row above (the explicit canary cell
 first) is therefore closed: the cell proved the rail (step 4), and the ruling opens it.
 
-What it changed (homelab PR, the GW-SESSIONS-ADMIT §The harness follows the rail rows):
+What it changed (homelab PR, the GW-SESSIONS-ADMIT §The harness follows the cell rows):
 
 - **The walk crosses the dialect boundary on its own.** Before, `roles.<role>.harness` filtered the
   walk to the rails its dialect could speak, so a claude-harness reviewer could never reach codex
@@ -1004,13 +1004,23 @@ the 2026-10-29 snapshot (`CODEX_CANDIDATES`). AA scores (the 2026-10-25 pull): a
 appears ("unbenched never tiers") and needs no edit when it does. What it does not settle:
 `model_usage` in the usage payload still names one key, so that field is not a catalog.
 
+**Re-read 2026-12-17 (homelab#4656 fallout).** The account's filter had moved: at `0.155.0` (the
+`codex-models` wire probe's `client_version`) the list no longer held `gpt-6.1-*` at all, and at
+`0.175.0` (the ride image's codex) it adds `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol` (each
+`minimal_client_version` `0.166.0`). One `store:false` turn each on the three: 200,
+`response.completed`, served model = asked, 18 in / 5 out. AA (the gateway's feed that day):
+6.3-astra 64, 6.2-astra 62, 6.2-sol 57, 6-astra 57, 6.1-sol 55, 6.1-terra 51. Candidates = the
+newest of each family: `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-terra` (luna 28 falls below the
+light band). The probe now sends the ride image's version; a hand pin drifts again on the next
+image bump until #3145 reads the catalog view.
+
 ### Build order and acceptance
 
 Under FU-270: specify the capture/export contract and prove sanitization offline; implement
 the scoped observer and coded enrollment recipe; run the baseline and gateway scenarios in the
 maintenance window; review the bundle; then derive requirement rows and deterministic offline
-replay fixtures. Leg D's gauges landed in #2786; the real usage poll is still part of this work.
-Do not inject fake healthy headroom into a live run to bypass the missing poll. Establish the
+replay fixtures. Leg D's gauges landed in #2786; the real usage poll landed as
+GW-CODEX-USAGE-POLL (#2828). Do not inject fake healthy headroom into a live run. Establish the
 account-bound observation path before claiming production admission has been exercised.
 
 Acceptance is an **evidence bundle linked to requirement rows**, not a successful CLI exit.

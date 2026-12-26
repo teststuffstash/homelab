@@ -16,6 +16,13 @@
         "none"
       ]
     },
+    "traffic": {
+      "enum": [
+        "real",
+        "synthetic",
+        "none"
+      ]
+    },
     "role": {
       "enum": [
         "worker",
@@ -30,6 +37,22 @@
     "stack": {
       "type": "string",
       "description": "a key of policy.stacks"
+    },
+    "request_role": {
+      "enum": [
+        "worker",
+        "reviewer",
+        "coordinator",
+        "responder",
+        "retro",
+        "prober",
+        "researcher",
+        "none"
+      ]
+    },
+    "request_stack": {
+      "type": "string",
+      "description": "the session's stack — a key of policy.stacks, else other; none on a request no live session owns"
     },
     "decision": {
       "enum": [
@@ -56,13 +79,21 @@
         "out"
       ]
     },
+    "scope": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "description": "the vendor's opaque id of a usage scope, bounded by the pattern, by eight scopes to a header and by the scope's reset - never by a task or a session (GW-METRICS)"
+    },
     "window": {
       "enum": [
         "5h",
         "7d",
+        "rolling",
+        "weekly",
+        "monthly",
         "other"
       ],
-      "description": "the subscription windows; `other` = a codex headroom profile minute outside the vocabulary (GW-CODEX-HEADROOM §Gauges)"
+      "description": "the subscription windows: `5h`, `7d` (the header rails and the codex profile); `rolling`, `weekly`, `monthly` = the Go usage reading's vendor-named windows (GW-SESSIONS-CAPACITY §Go account headroom); `other` = a codex headroom profile minute outside the vocabulary (GW-CODEX-HEADROOM §Gauges)"
     },
     "outcome": {
       "enum": [
@@ -192,14 +223,35 @@
         "clean-rate",
         "headroom",
         "not-in-catalog",
-        "no-eligible-endpoint"
+        "no-eligible-endpoint",
+        "order"
       ],
       "description": "why one rail's twin cell went first (sessions.schema.json $defs.rail_choice.reason)"
+    },
+    "routed_model": {
+      "type": "string",
+      "description": "an id the stored derivation lists or the policy names on that rail, else other"
+    },
+    "cell_provider": {
+      "type": "string",
+      "description": "the cooled cell's provider slug, none where the cell names no provider"
+    },
+    "tier": {
+      "enum": [
+        "light",
+        "standard",
+        "heavy"
+      ]
+    },
+    "position": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
     }
   },
   "families": {
     "gateway_sessions_active": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "rail": {
           "$ref": "#/$defs/rail"
@@ -241,6 +293,15 @@
         },
         "status": {
           "$ref": "#/$defs/status"
+        },
+        "traffic": {
+          "$ref": "#/$defs/traffic"
+        },
+        "role": {
+          "$ref": "#/$defs/request_role"
+        },
+        "stack": {
+          "$ref": "#/$defs/request_stack"
         }
       },
       "x-requirements": [
@@ -252,6 +313,9 @@
       "labels": {
         "rail": {
           "$ref": "#/$defs/rail"
+        },
+        "traffic": {
+          "$ref": "#/$defs/traffic"
         }
       },
       "x-requirements": [
@@ -266,6 +330,15 @@
         },
         "class": {
           "$ref": "#/$defs/class"
+        },
+        "traffic": {
+          "$ref": "#/$defs/traffic"
+        },
+        "role": {
+          "$ref": "#/$defs/request_role"
+        },
+        "stack": {
+          "$ref": "#/$defs/request_stack"
         }
       },
       "x-requirements": [
@@ -274,6 +347,7 @@
     },
     "gateway_subscription_utilization": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "rail": {
           "$ref": "#/$defs/rail"
@@ -284,11 +358,13 @@
       },
       "x-requirements": [
         "GW-METRICS",
-        "GW-CODEX-HEADROOM"
+        "GW-CODEX-HEADROOM",
+        "GW-SESSIONS-CAPACITY"
       ]
     },
     "gateway_subscription_reset_seconds": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "rail": {
           "$ref": "#/$defs/rail"
@@ -299,7 +375,8 @@
       },
       "x-requirements": [
         "GW-METRICS",
-        "GW-CODEX-HEADROOM"
+        "GW-CODEX-HEADROOM",
+        "GW-SESSIONS-CAPACITY"
       ]
     },
     "gateway_credential_resolve_total": {
@@ -344,8 +421,76 @@
         "GW-SESSIONS-AUTH"
       ]
     },
+    "gateway_subscription_scope_utilization": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        }
+      },
+      "description": "the store's latest utilization (0-1) of a usage scope, read from a relayed answer's anthropic-ratelimit-unified-usage-scopes header; a series only while the scope's reset is ahead (GW-METRICS)",
+      "x-requirements": [
+        "GW-METRICS"
+      ]
+    },
+    "gateway_subscription_scope_reset_seconds": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        }
+      },
+      "description": "that scope's resets_at (unix seconds) (GW-METRICS)",
+      "x-requirements": [
+        "GW-METRICS"
+      ]
+    },
+    "gateway_subscription_scope_at_limit": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        }
+      },
+      "description": "1 while that scope's latest reading says at_limit, else 0 (GW-METRICS)",
+      "x-requirements": [
+        "GW-METRICS"
+      ]
+    },
+    "gateway_subscription_scope_claimed": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "model": {
+          "$ref": "#/$defs/routed_model"
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        }
+      },
+      "description": "1 for the scope the model's latest answer claimed - the scope that model draws on; a series only while that scope has one (GW-METRICS)",
+      "x-requirements": [
+        "GW-METRICS"
+      ]
+    },
     "gateway_cells_cooled": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "rail": {
           "$ref": "#/$defs/rail"
@@ -356,8 +501,52 @@
         "GW-SESSIONS-ADMIT"
       ]
     },
+    "gateway_cell_cooled_until_seconds": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "model": {
+          "$ref": "#/$defs/routed_model"
+        },
+        "provider": {
+          "$ref": "#/$defs/cell_provider"
+        }
+      },
+      "description": "unix seconds at which a cooled (rail, model, provider) cell's cooldown ends; a series only while the cell is cooled (GW-SESSIONS-CAPACITY)",
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-SESSIONS-CAPACITY"
+      ]
+    },
+    "gateway_tier_cell": {
+      "type": "gauge",
+      "x-scope": "leader",
+      "labels": {
+        "rail": {
+          "$ref": "#/$defs/rail"
+        },
+        "tier": {
+          "$ref": "#/$defs/tier"
+        },
+        "model": {
+          "$ref": "#/$defs/routed_model"
+        },
+        "position": {
+          "$ref": "#/$defs/position"
+        }
+      },
+      "description": "1 for each model of the stored derivation's list for (rail, tier) - the list the admission walks -, position 1 = the list's first id; no series for a rail with no stored derivation (GW-MODEL-TIERS)",
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-MODEL-TIERS"
+      ]
+    },
     "gateway_credentials_rejected": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "rail": {
           "$ref": "#/$defs/rail"
@@ -415,6 +604,26 @@
         "GW-SESSIONS-ADMIT"
       ]
     },
+    "gateway_wire_probe_total": {
+      "type": "counter",
+      "labels": {
+        "source": {
+          "type": "string",
+          "description": "a probe name the declarations file declares (GW-WIRE-PROBE) — never a free value"
+        },
+        "outcome": {
+          "enum": [
+            "ok",
+            "no-credential",
+            "fetch-failed"
+          ]
+        }
+      },
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-WIRE-PROBE"
+      ]
+    },
     "gateway_codex_usage_poll_total": {
       "type": "counter",
       "labels": {
@@ -437,6 +646,29 @@
       "x-requirements": [
         "GW-METRICS",
         "GW-CODEX-HEADROOM"
+      ]
+    },
+    "gateway_opencode_usage_poll_total": {
+      "type": "counter",
+      "labels": {
+        "outcome": {
+          "enum": [
+            "accepted",
+            "quota-invalid",
+            "quota-time-invalid",
+            "quota-out-of-order",
+            "credential-unresolved",
+            "upstream-auth",
+            "upstream-http-error",
+            "upstream-content-type",
+            "upstream-unreachable",
+            "upstream-timeout"
+          ]
+        }
+      },
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-SESSIONS-CAPACITY"
       ]
     },
     "gateway_codex_upstream_headroom_total": {
@@ -468,6 +700,9 @@
         },
         "reason": {
           "$ref": "#/$defs/incomplete_reason"
+        },
+        "traffic": {
+          "$ref": "#/$defs/traffic"
         }
       },
       "x-requirements": [
@@ -478,6 +713,7 @@
     },
     "gateway_go_catalog_age_seconds": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "source": {
           "$ref": "#/$defs/catalog_source"
@@ -491,6 +727,7 @@
     },
     "gateway_go_catalog_models": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "source": {
           "$ref": "#/$defs/catalog_source"
@@ -518,6 +755,7 @@
     },
     "gateway_go_catalog_last_outcome": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "source": {
           "$ref": "#/$defs/catalog_source"
@@ -533,6 +771,7 @@
     },
     "gateway_go_catalog_policy_models_missing": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "source": {
           "$ref": "#/$defs/catalog_source"
@@ -584,6 +823,7 @@
     },
     "gateway_openrouter_catalog_age_seconds": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {},
       "description": "seconds since the last good OpenRouter catalog refresh; absent until one exists (GW-CATALOG-OR)",
       "x-requirements": [
@@ -593,6 +833,7 @@
     },
     "gateway_openrouter_catalog_models": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {},
       "x-requirements": [
         "GW-METRICS",
@@ -613,6 +854,7 @@
     },
     "gateway_openrouter_catalog_last_outcome": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "outcome": {
           "$ref": "#/$defs/catalog_outcome"
@@ -625,6 +867,7 @@
     },
     "gateway_openrouter_cells": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {
         "state": {
           "$ref": "#/$defs/cell_state"
@@ -638,6 +881,7 @@
     },
     "gateway_canary_spend_usd": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {},
       "description": "metered canary spend over the trailing day at the cell's endpoint price",
       "x-requirements": [
@@ -647,6 +891,7 @@
     },
     "gateway_canary_budget_exhausted": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {},
       "description": "1 while the canary budget is spent and candidate cells wait — the GatewayCanaryBudgetExhausted alert's signal",
       "x-requirements": [
@@ -718,20 +963,74 @@
     },
     "gateway_tier_evidence_age_seconds": {
       "type": "gauge",
+      "x-scope": "leader",
       "labels": {},
-      "description": "seconds since the mounted tier-evidence snapshot's snapshot_at; absent when none is mounted — TierEvidenceStale reads it (GW-MODEL-TIERS)",
+      "description": "seconds since the benched set's as_of behind the walked tier derivation (the OpenRouter snapshot's fetched_at when the feed names none); absent while there is no derivation — TierEvidenceStale reads it (GW-MODEL-TIERS)",
       "x-requirements": [
         "GW-METRICS",
         "GW-MODEL-TIERS"
       ]
+    },
+    "gateway_build_info": {
+      "type": "gauge",
+      "labels": {
+        "release": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$"
+        }
+      },
+      "description": "1 for the release the process started as (the value /healthz answers) — set once per process; GATEWAY_RELEASE, or unknown (GW-METRICS)",
+      "x-requirements": [
+        "GW-METRICS"
+      ]
+    },
+    "gateway_leader": {
+      "type": "gauge",
+      "labels": {},
+      "description": "1 while this process holds the leadership and runs the background loops, 0 otherwise — every pod renders it (GW-LEADER)",
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-LEADER"
+      ]
+    },
+    "gateway_db_mode": {
+      "type": "gauge",
+      "labels": {
+        "mode": {
+          "enum": ["pvc", "memory", "postgres"]
+        }
+      },
+      "description": "1 for the store mode the gateway opened at start, 0 for the others — set once per process; GatewayStoreMemoryMode reads it (GW-METRICS)",
+      "x-requirements": [
+        "GW-METRICS"
+      ]
+    },
+    "gateway_store_outage": {
+      "type": "gauge",
+      "labels": {},
+      "description": "1 while this pod's store does not answer (its store-outage flag is set), else 0 \u2014 readiness stays green through an outage, so this is what an alert reads (GW-STORE-OUTAGE)",
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-STORE-OUTAGE"
+      ]
+    },
+    "gateway_store_buffer_dropped_total": {
+      "type": "counter",
+      "labels": {},
+      "description": "request rows dropped from the full request buffer during a store outage \u2014 the oldest, past the bound (10 000); no labels (GW-STORE-OUTAGE)",
+      "x-requirements": [
+        "GW-METRICS",
+        "GW-STORE-OUTAGE"
+      ]
     }
   },
+  "$comment_scope": "x-scope leader = a STORE-DERIVED gauge: it renders on the leader only, so sum() and max() over pods both read one value (GW-LEADER; metrics.md §Store-derived gauges come from the leader); every family without it renders on every pod",
   "forbidden_labels": [
     "task",
     "session",
     "id",
     "token"
   ],
-  "$comment_model_label": "`model` is permitted ONLY on the two provider families and the rail choice, bounded to the policy's openrouter ids (GW-RAIL-OPENROUTER, GW-MODEL-TIERS); every other family stays without it",
+  "$comment_model_label": "`model` is permitted ONLY on the two provider families and the rail choice, bounded to the policy's openrouter ids (GW-RAIL-OPENROUTER, GW-MODEL-TIERS), and on the two routing-state gauges `gateway_cell_cooled_until_seconds` and `gateway_tier_cell`, and on `gateway_subscription_scope_claimed` (the scope a model's answer claimed), bounded to the ids the stored derivation lists or the policy names (GW-METRICS); every other family stays without it",
   "errors": {}
 }

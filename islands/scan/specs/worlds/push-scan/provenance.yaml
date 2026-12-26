@@ -1,0 +1,19 @@
+# Written by scripts/record_push_world.py — re-record, never hand-edit. Every value is JSON (valid YAML).
+world: "push-scan"
+gateway: "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091"
+recorded_at: "2026-11-30T00:53:40Z"
+recorder: "islands/scan/scripts/record_push_world.py"
+recorder_commit: "dcb2b2b871ef527ade93db5b721c269045ef746f"
+lines_read: 26952
+lines_kept: 541
+kept: {"job": ["agent_scan_phase", "agent_board", "agent_dispatch_phase"], "stack": {"namespace": "platform-agents", "project": "homelab"}, "repo": "homelab"}
+reads:
+  - method: "GET"
+    path: "/metrics"
+    file: "metrics.txt"
+writes:
+  - op: "push"
+    methods: ["POST", "PUT"]
+    path: "/metrics/job/{job}"
+    jobs: ["agent_scan_phase", "agent_board", "agent_dispatch_phase"]
+    statuses: ["200"]

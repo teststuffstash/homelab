@@ -22,6 +22,7 @@ detector (FU-063), Issues:read feeds collect_agent_issues / collect_issue_lifecy
 POLL_INTERVAL_SECONDS (120), RUN_WINDOW_HOURS (24 — also bounds series cardinality: one series per run in window).
 """
 
+import base64
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,13 +53,19 @@ def _urlopen_with_retry(req, timeout=30, max_retries=3, backoff_base=0.1):
     """Wrapper around urllib.request.urlopen that retries on transient 5xx errors.
 
     Retries up to `max_retries` times with exponential backoff (base^attempt seconds).
-    Transient errors (502, 504, etc.) are retried; other errors propagate immediately."""
+    Transient errors (502, 504, etc.) are retried; other errors propagate immediately.
+
+    Every 5xx answer is counted in `_api_5xx` BEFORE the retry decision, so the counter is the
+    rate GitHub answered 5xx at, where `_errors` only sees what outlived the retries. Its only
+    callers are gh() and graphql(), so it counts api.github.com and nothing else."""
+    global _api_5xx
     for attempt in range(max_retries):
         try:
             return urllib.request.urlopen(req, timeout=timeout)
         except urllib.error.HTTPError as exc:
             if not _is_transient_http_error(exc):
                 raise
+            _api_5xx += 1
             if attempt < max_retries - 1:
                 wait = backoff_base * (2 ** attempt)
                 print(f"HTTP {exc.code} (transient) on attempt {attempt + 1}/{max_retries}; "
@@ -72,8 +80,10 @@ _run_runner = {}
 # the cached lines while the run is still in the window). Caches the computed exposition lines
 # (with run_id label for disambiguation) and re-emits them every scrape so series stay visible.
 _job_timings = {}
-# Completed runs whose jobs have been fetched (delta-only API call: one per new completed run).
-_jobs_fetched = set()
+# Completed runs whose jobs have been fetched → the run_attempt fetched (delta-only API call: one per
+# new completed run ATTEMPT — a re-run reuses the run id, so a set of ids froze attempt 1's lines
+# and never saw the re-run's jobs; FU-283).
+_jobs_fetched = {}
 ORG = os.environ.get("GITHUB_ORG", "teststuffstash")
 # Absent token = fatal, but raised in __main__ rather than at import, so `--self-test` (the CI
 # gate for the goal walk, #209) can import this module without inventing a fake credential. The
@@ -118,17 +128,32 @@ SENTINEL_WEBHOOK_URL = os.environ.get("SENTINEL_WEBHOOK_URL", "").strip()
 # Sensor lands a POST connection-refuses, carried by the dispatcher's best-effort try/except —
 # the same ride-ahead-of-its-Sensor contract the sentinel edge shipped under.
 UPDATE_PR_WEBHOOK_URL = os.environ.get("UPDATE_PR_WEBHOOK_URL", "").strip()
+# ADR-170 (MP-T15) stamp edge: /automerge-stamp doorbell — the in-cluster automerge stamp
+# (agents/automerge-stamp.sh via its Sensor) approves the mechanical lane. Empty = disabled (the
+# stamp's */15 cron backstop still serves).
+STAMP_WEBHOOK_URL = os.environ.get("STAMP_WEBHOOK_URL", "").strip()
 # The tofu `protected_repos` four that actually carry the required `iac-sentinel` status check
 # (repo_rulesets.tf, mirrored by scripts/iac-sentinel.sh's own SENTINEL_REPOS) — POSTing for a
 # repo outside this set would wake a Sensor evaluation whose merge wait doesn't depend on it.
-SENTINEL_REPOS = frozenset({"homelab", "sleep-iac", "oracle-iac", "circles-iac"})
+SENTINEL_REPOS = frozenset({"homelab", "sleep-iac", "oracle-iac", "circles-iac", "idp-iac"})
 # The reviewer App's login (GraphQL bare; REST appends "[bot]" — stripped where compared). Feeds
 # the bot_approved_head arm of the review edge-trigger, mirroring review-reflex.sh's $bot.
 REVIEWER_BOT = os.environ.get("REVIEWER_BOT", "homelab-reviewer").strip()
-# FU-100 per-stack review edge routing: repo → loop_ns for GRADUATED stacks, read from
+# The SECOND review identity (ADR-155): on the repos the specs reviewer covers, the master ruleset
+# requires 2 approvals and homelab-specs-reviewer approves EVERY PR there (a fixed-body mechanical
+# approval when no specs/rule-test path is touched — agents/specs-reviewer-session.sh header), always
+# AFTER homelab-reviewer. Until it has approved, a PR waits on a bot, not on the human codeowner.
+# Mirrors SPECS_REVIEW_REPOS in agents/coordinator/specs-review-argo.yaml.
+SPECS_REVIEWER_BOT = os.environ.get("SPECS_REVIEWER_BOT", "homelab-specs-reviewer").strip()
+SPECS_REVIEW_REPOS = frozenset(os.environ.get("SPECS_REVIEW_REPOS", "homelab oracle-fleet").split())
+# CODEOWNERS read for the codeowner-park predicate: public repos raw (rate-limit-free, the STACKS_URL
+# precedent), private ones via the contents API (unreadable under today's PAT → None = legacy verdict).
+RAW_BASE = os.environ.get("RAW_BASE", "https://raw.githubusercontent.com").rstrip("/")
+CODEOWNERS_TTL = int(os.environ.get("CODEOWNERS_TTL_SECONDS", "600"))
+# FU-100 per-stack review edge routing: repo → loop_ns for a repo of any stack, read from
 # agents/stacks.json (the committed mirror — fetched raw from the public repo, the same source
 # the shell emitters read from their homelab clone; this pod has no clone, and the raw fetch is
-# rate-limit-free). A graduated repo's POST carries {stack, loop_ns} so the review Sensor's
+# rate-limit-free). A stack repo's POST carries {stack, loop_ns} so the review Sensor's
 # per-stack trigger inlines the review INTO <loop_ns>; a failed/absent lookup fails SOFT to a
 # plain {repo} POST = the global trigger, which DEFERS graduated repos to their */15 cron
 # (latency, never a wrong review). Empty STACKS_URL disables the routing entirely.
@@ -137,7 +162,7 @@ STACKS_URL = os.environ.get(
     "https://raw.githubusercontent.com/teststuffstash/homelab/master/agents/stacks.json",
 ).strip()
 STACKS_TTL = int(os.environ.get("STACKS_TTL_SECONDS", "600"))
-# "map": GRADUATED repos only → {"stack", "loop_ns"} (the review/coordinate edge routing).
+# "map": every stack repo → {"stack", "loop_ns"} (the review/coordinate edge routing).
 # "stack_of": EVERY repo → stack name, from the same one fetch — the goal series carry a `stack`
 # label so the convergence tile is `sum by (stack) (…)` (#209) instead of a label_replace chain
 # duplicating stacks.json inside dashboard JSON.
@@ -167,6 +192,7 @@ RENOVATE_PR_WINDOW = int(os.environ.get("RENOVATE_PR_WINDOW", "30"))
 _lock = threading.Lock()
 _body = "# poller has not completed a cycle yet\n"
 _errors = 0
+_api_5xx = 0  # 5xx answers from api.github.com, counted before the retry (_urlopen_with_retry)
 _last_success = 0
 _dupes = 0  # duplicate sample lines collapsed by dedupe_exposition (#153) — 0 in a healthy poller
 _graphql_partial_total = {}  # error class -> count: resource-limit, not-accessible, other
@@ -179,6 +205,7 @@ _cired_dispatched = set()   # (repo, number, head_sha, run_attempt) already red-
 _conflict_dispatched = set()  # (repo, number, head_sha) already conflict-doorbelled this lifetime (FU-144)
 _sentinel_dispatched = set()  # (repo, number, head_sha) already sentinel-doorbelled this lifetime (homelab#650)
 _behind_dispatched = set()    # (repo, number, head_sha) already updater-doorbelled this lifetime (ADR-111 #743)
+_stamp_dispatched = set()     # (repo, number, head_sha) already stamp-doorbelled this lifetime (ADR-170)
 _merged_rung = set()          # (repo, number) already merge-doorbelled this lifetime (ADR-106 (6))
 _queued_prev = {}             # repo -> {dispatchable-queued issue numbers last poll} (#459: the appearance-edge's only memory)
 _open_prs_prev = {}           # repo -> open PR numbers last poll; a vanished number is a merge candidate
@@ -342,9 +369,9 @@ def collect_workflow_runs(lines):
         "# TYPE github_workflow_run_queued_since_timestamp gauge",
         "# HELP github_workflow_run_queued_since_timestamp Creation epoch of a run still waiting for a runner (status=queued ONLY) — queued-age = time() - this. Absent once the run starts, so the alert self-resolves (FU-150).",
         "# TYPE github_ci_job_queue_seconds gauge",
-        "# HELP github_ci_job_queue_seconds Job-level queue time (created_at to started_at) per (repo, workflow, job, runner_pool). Delta-only: one /jobs call per new completed run.",
+        "# HELP github_ci_job_queue_seconds Job-level queue time (created_at to started_at) per (repo, workflow, ci_job, run_id, run_attempt, runner_pool) — every attempt's jobs (filter=all), each execution once. Delta-only: one /jobs call per new completed run attempt.",
         "# TYPE github_ci_job_duration_seconds gauge",
-        "# HELP github_ci_job_duration_seconds Job-level execution time (started_at to completed_at) per (repo, workflow, job, runner_pool).",
+        "# HELP github_ci_job_duration_seconds Job-level execution time (started_at to completed_at) per (repo, workflow, ci_job, run_id, run_attempt, runner_pool) — every attempt (filter=all), each execution once.",
         "# TYPE github_ci_job_completed_timestamp gauge",
         "# HELP github_ci_job_completed_timestamp Completion epoch of each finished job, with the runner that ran it (runner_name = the ARC runner POD name) and the job's conclusion — the rollout's ARC exercise evidence joins it to kube_pod_info's node (mgmt/scripts/mgmt-rollout-evidence.sh, FU-273). Same series budget as the timings: one per job in the window.",
         "# TYPE github_ci_runner_busy_jobs gauge",
@@ -478,34 +505,55 @@ def collect_job_timings(repo, run):
 
     Returns lines to be added to the exposition. Caches computed lines and re-emits them on every
     poll while the run is in the window, so job-level series stay visible across scrapes.
-    One API call per new completed run, ~dozens/day. Job timings: queue_seconds (created_at to
+    One API call per new completed run attempt, ~dozens/day. Job timings: queue_seconds (created_at to
     started_at) and duration_seconds (started_at to completed_at). Emits per (repo, workflow,
-    job_name, run_id) to support load analysis across runs (run_id disambiguates multiple runs
-    of the same workflow in the window)."""
+    job_name, run_id, run_attempt) to support load analysis across runs (run_id disambiguates multiple runs
+    of the same workflow in the window).
+
+    Every ATTEMPT's jobs, not just the latest (FU-283): `/runs/{id}/jobs` defaults to
+    filter=latest, so a job whose attempt was re-run before this poll saw the run completed was
+    never emitted — runner lh5df's failed attempt-2 job (homelab run 48351943848, 2026-12-09) left
+    no completion series, and the stuck pod went unseen by ArcRunnerAliveAfterJobDone. filter=all
+    lists every attempt in the same one call; the `run_attempt` label keeps the attempts' series
+    apart. A partial re-run ("re-run failed jobs") COPIES the jobs it did not re-run into the new
+    attempt — new job id, same runner and identical timestamps (oracle-fleet run 44942917578) —
+    so a copy is dropped and the original execution (lowest attempt) counted once."""
     lines = []
     rid = run.get("id")
     done = (run.get("status") == "completed")
-    if not rid or not done:
+    if not rid:
         return lines
-    if rid in _job_timings:
-        return _job_timings[rid]
-    if rid in _jobs_fetched:
-        return lines
+    if not done:
+        # A re-run in progress keeps the earlier attempts' series (the stuck-runner alert joins
+        # on them) until the new attempt completes and the run is re-fetched.
+        return _job_timings.get(rid, lines)
+    attempt = run.get("run_attempt") or 0
+    if _jobs_fetched.get(rid) == attempt:
+        return _job_timings.get(rid, lines)
     try:
-        jobs = gh(f"/repos/{ORG}/{repo}/actions/runs/{rid}/jobs?per_page=100").get("jobs") or []
-        for job in jobs:
+        jobs = gh(f"/repos/{ORG}/{repo}/actions/runs/{rid}/jobs?per_page=100&filter=all").get("jobs") or []
+        seen = set()
+        for job in sorted(jobs, key=lambda j: j.get("run_attempt") or 0):
             job_name = job.get("name") or ""
             created_at = job.get("created_at")
             started_at = job.get("started_at")
             completed_at = job.get("completed_at")
             if not (job_name and created_at and started_at and completed_at):
                 continue
+            execution = (job_name, job.get("runner_name") or "", started_at, completed_at)
+            if execution in seen:
+                continue  # a partial re-run's copy of an earlier attempt's job (docstring)
+            seen.add(execution)
             labels = {
                 "owner": ORG,
                 "repo": repo,
                 "workflow": run.get("name") or "",
-                "job": job_name,
+                # `ci_job`, never `job`: Prometheus owns the `job` label (the scrape job) and renames a
+                # target's own to `exported_job`, so a query on job="ci" silently read the scrape job
+                # (the box's rollout evidence grouped by it — second jail's harvest, 2026-11-01).
+                "ci_job": job_name,
                 "run_id": rid,
+                "run_attempt": job.get("run_attempt") or attempt,
                 "runner_pool": _pool_of(job.get("labels")),
             }
             queue_seconds = epoch(started_at) - epoch(created_at)
@@ -521,9 +569,11 @@ def collect_job_timings(repo, run):
                                      "conclusion": job.get("conclusion") or ""},
                                     epoch(completed_at)))
         _job_timings[rid] = lines
-        _jobs_fetched.add(rid)
+        _jobs_fetched[rid] = attempt
     except Exception:
-        pass  # failed to fetch jobs for this run; will retry if run re-appears in window
+        # failed to fetch jobs for this run; will retry if run re-appears in window. A failed
+        # re-fetch for a NEW attempt keeps the previous attempt's lines meanwhile.
+        return _job_timings.get(rid, [])
     return lines
 
 
@@ -586,10 +636,10 @@ def newest_nonmerge_commit_at_rest(repo, number):
         return ""
 
 
-def graduated_loop_ns(repo):
-    """repo → {"stack", "loop_ns"} when it belongs to a GRADUATED stack, else None (FU-100).
+def stack_loop_ns(repo):
+    """repo → {"stack", "loop_ns"} when it belongs to a stack of stacks.json, else None (FU-100).
     stacks.json is cached STACKS_TTL seconds; a failed refresh keeps the last-good map and
-    retries next TTL (stale beats absent — graduation flips are rare, and the */15 per-stack
+    retries next TTL (stale beats absent — membership changes are rare, and the */15 per-stack
     cron backstops any routing miss). Poll-loop-only caller, so no lock needed."""
     if not STACKS_URL:
         return None
@@ -604,7 +654,6 @@ def graduated_loop_ns(repo):
             _stacks_cache["map"] = {
                 r: {"stack": s["name"], "loop_ns": f"{s['name']}-agents"}
                 for s in data.get("stacks", [])
-                if s.get("graduated")
                 for r in s.get("repos", [])
             }
             _stacks_cache["stack_of"] = {
@@ -617,12 +666,12 @@ def graduated_loop_ns(repo):
 
 
 def stack_of(repo):
-    """repo → stack name for ANY stack in stacks.json, graduated or not ("unknown" if absent).
+    """repo → stack name for ANY stack in stacks.json ("unknown" if absent).
 
-    Rides graduated_loop_ns' TTL-cached fetch — one stacks.json read serves both. "unknown" is
+    Rides stack_loop_ns' TTL-cached fetch — one stacks.json read serves both. "unknown" is
     deliberate: a repo the mirror doesn't know is honestly unattributed rather than silently
     folded into some other stack's convergence number."""
-    graduated_loop_ns(repo)  # refreshes both maps under the shared TTL
+    stack_loop_ns(repo)  # refreshes both maps under the shared TTL
     return _stacks_cache["stack_of"].get(repo, "unknown")
 
 
@@ -652,9 +701,9 @@ def maybe_dispatch_cired(repo, number, head_sha, *, ci_state, armed, draft, labe
     if key in _cired_dispatched:
         return
     payload = {"repo": repo, "number": str(number), "head_sha": head_sha}
-    grad = graduated_loop_ns(repo)   # graduated stack → {stack, loop_ns} so it routes to the per-stack coordinate
-    if grad:
-        payload.update(grad)
+    pair = stack_loop_ns(repo)   # a stack repo → {stack, loop_ns} so it routes to the per-stack coordinate
+    if pair:
+        payload.update(pair)
     body = json.dumps(payload).encode()
     try:
         req = urllib.request.Request(
@@ -709,14 +758,14 @@ def maybe_dispatch_conflict(repo, number, head_sha, *, review_decision, labels):
     if key in _conflict_dispatched:
         return
     payload = {"repo": repo, "number": str(number), "head_sha": head_sha}
-    # FU-144: a graduated stack's POST carries {stack, loop_ns} so the coordinator Sensor's
+    # FU-144: a stack repo's POST carries {stack, loop_ns} so the coordinator Sensor's
     # per-stack trigger scans INSIDE <loop_ns> — a plain {repo} POST takes the global trigger,
     # which SKIPS graduated stacks entirely and would leave the wake doing nothing at all (the
     # `coordinate-now` sting, workflow.md §Triggers ⚠). A failed/absent lookup fails SOFT to the
     # plain payload = today's behaviour, i.e. the cron backstop.
-    grad = graduated_loop_ns(repo)
-    if grad:
-        payload.update(grad)
+    pair = stack_loop_ns(repo)
+    if pair:
+        payload.update(pair)
     body = json.dumps(payload).encode()
     try:
         req = urllib.request.Request(
@@ -727,7 +776,7 @@ def maybe_dispatch_conflict(repo, number, head_sha, *, review_decision, labels):
             resp.read()
         _conflict_dispatched.add(key)
         print(f"conflict-edge: POST /coordinate for {repo}#{number} @ {head_sha[:8]}"
-              f"{' (loop_ns ' + grad['loop_ns'] + ')' if grad else ''}", flush=True)
+              f"{' (loop_ns ' + pair['loop_ns'] + ')' if pair else ''}", flush=True)
     except Exception as e:
         print(f"conflict-edge: POST failed for {repo}#{number}: {e}", flush=True)
 
@@ -818,6 +867,41 @@ def maybe_dispatch_behind(repo, number, head_sha, *, merge_state, ci_state, arme
         print(f"behind-edge: POST failed for {repo}#{number}: {e}", flush=True)
 
 
+def maybe_dispatch_stamp(repo, number, head_sha, *, labels):
+    """ADR-170 (MP-T15) stamp edge: POST /automerge-stamp when a head not seen before appears on a
+    PR in the mechanical lane — labelled `automerge` AND `dependencies`, not `major` — so the
+    in-cluster stamp (agents/automerge-stamp.sh) approves it within a poll instead of the */15
+    cron.
+
+    A DOORBELL, never a verdict: the payload is {repo} (number/head ride along for the log), and
+    the predicate here is the LANE only. Who authored the PR, whether a revert restores, whether
+    the head is already approved — the script re-derives all of it from GitHub with the reviewer
+    token, so an over-ring costs one pr-list read and can never earn an approval. Deduped per
+    (repo, number, head_sha): a new push re-rings (its approval was dismissed with the old head),
+    a quiet poll stays quiet. Best-effort, sibling contract: a POST failure never disturbs the
+    metrics poll, and is NOT remembered, so the next poll retries."""
+    if not STAMP_WEBHOOK_URL or not head_sha:
+        return
+    if not ("automerge" in labels and "dependencies" in labels and "major" not in labels):
+        return
+    key = (repo, str(number), head_sha)
+    if key in _stamp_dispatched:
+        return
+    payload = {"repo": repo, "number": str(number), "head_sha": head_sha}
+    body = json.dumps(payload).encode()
+    try:
+        req = urllib.request.Request(
+            STAMP_WEBHOOK_URL, data=body,
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            resp.read()
+        _stamp_dispatched.add(key)
+        print(f"stamp-edge: POST /automerge-stamp for {repo}#{number} @ {head_sha[:8]}", flush=True)
+    except Exception as e:
+        print(f"stamp-edge: POST failed for {repo}#{number}: {e}", flush=True)
+
+
 def maybe_dispatch_merged(repo, vanished):
     """ADR-106 (6) merge doorbell: a MERGE previously woke nothing anywhere — reviewer rings at
     verdict, the ride at its own exit, but auto-merge completes minutes later and the
@@ -825,7 +909,7 @@ def maybe_dispatch_merged(repo, vanished):
     sibling platform repos, where this was the ONLY missing edge; the gap was in fact
     fleet-wide). The poll sees OPEN PRs, so the edge is a DISAPPEARANCE diff: a number gone from
     the repo's open set is read once via REST (`merged` is authoritative; closed-unmerged rings
-    nothing and is remembered), and a merge POSTs /coordinate with the graduated pair so the
+    nothing and is remembered), and a merge POSTs /coordinate with the stack pair so the
     stack's own loop takes it. In-memory prev-set: a pod restart forgets one window and misses
     merges during the outage — the cron backstop owns those, same best-effort contract as the
     sibling dispatchers; over-ringing is legal (a doorbell costs a scan, and the receiver-side
@@ -851,9 +935,9 @@ def maybe_dispatch_merged(repo, vanished):
             continue
         payload = {"repo": repo, "number": str(number),
                    "merged_sha": (pr.get("merge_commit_sha") or "")}
-        grad = graduated_loop_ns(repo)
-        if grad:
-            payload.update(grad)
+        pair = stack_loop_ns(repo)
+        if pair:
+            payload.update(pair)
         body = json.dumps(payload).encode()
         try:
             req = urllib.request.Request(
@@ -864,7 +948,7 @@ def maybe_dispatch_merged(repo, vanished):
                 resp.read()
             _merged_rung.add(key)
             print(f"merge-edge: POST /coordinate for merged {repo}#{number}"
-                  f"{' (loop_ns ' + grad['loop_ns'] + ')' if grad else ''}", flush=True)
+                  f"{' (loop_ns ' + pair['loop_ns'] + ')' if pair else ''}", flush=True)
         except Exception as e:
             print(f"merge-edge: POST failed for {repo}#{number}: {e} — retrying next poll", flush=True)
             unresolved.add(number)
@@ -969,6 +1053,7 @@ def maybe_dispatch_review(repo, number, head_sha, *, ci_state, review_decision, 
         and not draft
         and "automerge" not in labels
         and "agent/error" not in labels
+        and "agent/blocked" not in labels
     )
     if not reviewable or not head_sha:
         return
@@ -976,12 +1061,12 @@ def maybe_dispatch_review(repo, number, head_sha, *, ci_state, review_decision, 
     if key in _review_dispatched:
         return
     payload = {"repo": repo, "number": str(number), "head_sha": head_sha}
-    # FU-100: a graduated repo's event carries {stack, loop_ns} so the review Sensor's per-stack
+    # FU-100: a stack repo's event carries {stack, loop_ns} so the review Sensor's per-stack
     # trigger routes it INTO <loop_ns>; plain payloads take the global trigger alone (which
     # defers graduated repos to their */15 cron — the belt when this lookup degrades).
-    grad = graduated_loop_ns(repo)
-    if grad:
-        payload.update(grad)
+    pair = stack_loop_ns(repo)
+    if pair:
+        payload.update(pair)
     body = json.dumps(payload).encode()
     try:
         req = urllib.request.Request(
@@ -992,7 +1077,7 @@ def maybe_dispatch_review(repo, number, head_sha, *, ci_state, review_decision, 
             pass
         _review_dispatched.add(key)
         print(f"review dispatch: {repo}#{number} @{head_sha[:8]} → webhook"
-              f"{' (loop_ns ' + grad['loop_ns'] + ')' if grad else ''}", flush=True)
+              f"{' (loop_ns ' + pair['loop_ns'] + ')' if pair else ''}", flush=True)
     except Exception as exc:
         print(f"review dispatch FAILED for {repo}#{number}: {exc}", flush=True)
 
@@ -1022,7 +1107,7 @@ query($org:String!, $cursor:String, $goals:Int!, $issues:Int!) {
     repositories(first:__PAGE__, after:$cursor, orderBy:{field:NAME, direction:ASC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        name
+        name isPrivate
         agentIssues: issues(states:OPEN, first:50,
                             labels:["agent/queued","agent/in-progress","agent/blocked","agent/error"]) {
           nodes { number labels(first:10){ nodes { name } } }
@@ -1094,6 +1179,160 @@ def armed_behind_no_approval(pr):
         and (pr.get("reviewDecision") or "") == "" and not pr.get("isDraft")
 
 
+# ── codeowner-park precision (2026-12-22): "bot-approved + REVIEW_REQUIRED" alone read every island
+# PR as parked in the window between the two bot approvals and while it re-checked BEHIND (#4882,
+# #4905, #4913, #4918, #4922; BlockingCodeownerParkWaiting on #4894/#4902, both merged on bot
+# approvals alone). A park now needs a CODEOWNERS-owned changed file AND every required bot's live
+# approval (dismiss_stale_reviews_on_push = true on the master rulesets, so state APPROVED is live).
+_codeowners_cache = {}   # (repo, base) -> (monotonic at, rules list | None)
+_pr_files_cache = {}     # (repo, number, head_sha) -> [paths]
+CODEOWNERS_LOCATIONS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")  # GitHub's search order
+
+
+def _codeowners_glob_re(pattern):
+    """One CODEOWNERS pattern → compiled regex over repo-relative paths (gitignore-style, GitHub's
+    subset: no `!`, no `[]`). A leading or inner `/` anchors to the root, else any depth; a trailing
+    `/` = everything beneath; a pattern naming a directory also owns its contents, except `dir/*`,
+    which GitHub documents as NOT matching nested files; `*`/`?` stop at `/`, `**` crosses it."""
+    anchored = pattern.startswith("/") or "/" in pattern.strip("/")
+    dir_only = pattern.endswith("/")
+    core = pattern.strip("/")
+    out, i = [], 0
+    while i < len(core):
+        if core.startswith("**/", i):
+            out.append("(?:.*/)?"); i += 3
+        elif core.startswith("**", i):
+            out.append(".*"); i += 2
+        elif core[i] == "*":
+            out.append("[^/]*"); i += 1
+        elif core[i] == "?":
+            out.append("[^/]"); i += 1
+        else:
+            out.append(re.escape(core[i])); i += 1
+    if dir_only:
+        tail = "/.*"
+    elif core.endswith("/*"):
+        tail = ""
+    else:
+        tail = "(?:/.*)?"
+    return re.compile(("^" if anchored else "^(?:.*/)?") + "".join(out) + tail + "$")
+
+
+def parse_codeowners(text):
+    """CODEOWNERS text → [(regex, owned)] in file order. A pattern with no owners REMOVES ownership
+    (the carve-out rows), so `owned` is part of the rule, not a filter."""
+    rules = []
+    for raw in (text or "").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        rules.append((_codeowners_glob_re(parts[0]), len(parts) > 1))
+    return rules
+
+
+def codeowned_paths(rules, paths):
+    """The subset of `paths` a CODEOWNERS rule owns — LAST matching pattern wins (GitHub)."""
+    owned = []
+    for path in paths:
+        verdict = False
+        for rx, has_owner in rules:
+            if rx.match(path):
+                verdict = has_owner
+        if verdict:
+            owned.append(path)
+    return owned
+
+
+def fetch_codeowners(repo, base, private):
+    """repo@base → parsed CODEOWNERS rules; [] = the repo has none (no codeowner gate at all); None =
+    unreadable (the caller keeps the legacy verdict). TTL-cached per (repo, base)."""
+    key = (repo, base)
+    now = time.monotonic()
+    hit = _codeowners_cache.get(key)
+    if hit and now - hit[0] < CODEOWNERS_TTL:
+        return hit[1]
+    rules = None
+    try:
+        for loc in CODEOWNERS_LOCATIONS:
+            try:
+                if private:
+                    obj = gh(f"/repos/{ORG}/{repo}/contents/{loc}?ref={urllib.parse.quote(base, safe='')}")
+                    text = base64.b64decode(obj.get("content") or "").decode("utf-8", "replace")
+                else:
+                    req = urllib.request.Request(
+                        f"{RAW_BASE}/{ORG}/{repo}/{urllib.parse.quote(base)}/{loc}",
+                        headers={"User-Agent": "homelab-github-exporter"})
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        text = resp.read().decode("utf-8", "replace")
+                rules = parse_codeowners(text)
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+        else:
+            # Every location 404s: on a public repo that IS "no CODEOWNERS"; on a private one a 404
+            # can equally be a permission answer, so it stays unknown.
+            rules = None if private else []
+    except Exception as exc:
+        print(f"codeowners read FAILED for {repo}@{base} (park verdict falls back to legacy): {exc}",
+              flush=True)
+        rules = None
+    _codeowners_cache[key] = (now, rules)
+    return rules
+
+
+def fetch_pr_files(repo, number, head_sha):
+    """Changed paths of one PR (renames count both sides); None = unreadable. Cached per head."""
+    key = (repo, number, head_sha)
+    if key in _pr_files_cache:
+        return _pr_files_cache[key]
+    paths = []
+    try:
+        for page in range(1, 31):  # GitHub serves at most 3000 files
+            batch = gh(f"/repos/{ORG}/{repo}/pulls/{number}/files?per_page=100&page={page}")
+            if not isinstance(batch, list):
+                return None
+            for f in batch:
+                for k in ("filename", "previous_filename"):
+                    if f.get(k):
+                        paths.append(f[k])
+            if len(batch) < 100:
+                break
+    except Exception as exc:
+        print(f"pr files read FAILED for {repo}#{number}: {exc}", flush=True)
+        return None
+    if head_sha:
+        _pr_files_cache[key] = paths
+    return paths
+
+
+def required_bots_approved(repo, reviews):
+    """Every review identity the repo's ruleset waits on has a live APPROVED (pure)."""
+    approved = {((rv.get("author") or {}).get("login") or "").removesuffix("[bot]")
+                for rv in reviews if rv and rv.get("state") == "APPROVED"}
+    need = {REVIEWER_BOT} | ({SPECS_REVIEWER_BOT} if repo in SPECS_REVIEW_REPOS else set())
+    return need <= approved
+
+
+def codeowner_park_verdict(repo, pr, private=False):
+    """True when a REVIEW_REQUIRED PR waits on the HUMAN codeowner and nothing else: every required
+    bot approved live AND a changed file is CODEOWNERS-owned at the base branch. An unreadable
+    CODEOWNERS or file list keeps the legacy verdict (parked) — a missed real park is the worse error."""
+    reviews = (pr.get("reviews") or {}).get("nodes") or []
+    if not required_bots_approved(repo, reviews):
+        return False
+    rules = fetch_codeowners(repo, pr.get("baseRefName") or "", private)
+    if rules is None:
+        return True
+    if not rules:
+        return False
+    paths = fetch_pr_files(repo, pr["number"], pr.get("headRefOid") or "")
+    if paths is None:
+        return True
+    return bool(codeowned_paths(rules, paths))
+
+
 def collect_open_prs(lines):
     """Emit per-open-PR review + CI state — the input the running-agents dashboard's stall detector
     needs (a green, unapproved PR with no reviewer acting on it = the 2.5h silent stall measured
@@ -1111,7 +1350,7 @@ def collect_open_prs(lines):
     global _errors
     lines += [
         "# TYPE github_pull_request_codeowner_park gauge",
-        "# HELP github_pull_request_codeowner_park One row per green undrafted PR the bot APPROVED while GitHub still says REVIEW_REQUIRED — only the delegated codeowner read moves it (FU-166(a): the needs-meta clause-4 predicate on the one-poller; reviews[], never latestReviews[] — the PR#235 aside trap).",
+        "# HELP github_pull_request_codeowner_park One row per green undrafted REVIEW_REQUIRED PR every required review bot APPROVED that changes a CODEOWNERS-owned path — only the delegated codeowner read moves it (FU-166(a): the needs-meta clause-4 predicate on the one-poller; reviews[], never latestReviews[] — the PR#235 aside trap).",
         "# TYPE github_pull_request_reflex_wait gauge",
         "# HELP github_pull_request_reflex_wait One row per green undrafted REVIEW_REQUIRED PR with NO bot approval yet — the review reflex's own queue (the dashboard split's other half). Labels armed/merge_state say WHY a row is not progressing: armed=false is invisible to the reflex (FU-079), merge_state=dirty is skipped.",
         "# TYPE github_pull_request_open gauge",
@@ -1296,6 +1535,10 @@ def collect_open_prs(lines):
                     ci_state=ci_state,
                     armed=pr.get("autoMergeRequest") is not None,
                 )
+                # ADR-170 (MP-T15) stamp edge: POST /automerge-stamp on a new head of a PR in the
+                # mechanical lane — labels + headRefOid already ride this walk, zero extra calls.
+                maybe_dispatch_stamp(repo["name"], pr["number"], pr.get("headRefOid") or "",
+                                     labels=label_names)
                 # FU-166(a): the codeowner-park vs reflex-wait split, first-class series (was a
                 # 600s direct-gh poll in meta-needs-attention.sh clause 4 — against the one-poller
                 # doctrine and FU-084's API pool). ci green folds INTO the predicate here, so the
@@ -1310,7 +1553,13 @@ def collect_open_prs(lines):
                     why = dict(ident,
                                armed="true" if pr.get("autoMergeRequest") is not None else "false",
                                merge_state=(pr.get("mergeStateStatus") or "unknown").lower())
-                    if bot_approved_at:
+                    if bot_approved_at and not codeowner_park_verdict(
+                            repo["name"], pr, private=bool(repo.get("isPrivate"))):
+                        # Bot-approved but NOT a human park: the second bot's approval is still due
+                        # or no changed file is CODEOWNERS-owned (GitHub flips the decision on the
+                        # next re-check). Neither queue's row — the reflex refuses an approved head.
+                        pass
+                    elif bot_approved_at:
                         lines.append(metric("github_pull_request_codeowner_park", why, 1))
                         # #1115: blocking-edge read for PARKED PRs only — resolve the closing issue
                         # and read its blocking dependencies. One REST call per parked PR (parks are
@@ -2015,94 +2264,213 @@ def collect_anthropic_status(lines):
 
 
 # ── FU-252: the management box's apply loop, seen from the only signal that leaves it ──────────
+# THE STATE MODEL — which verdict ends which standing refusal (docs/management-box.md §"A standing
+# refusal is a third verdict shape" holds the same table; the self-test walks every row):
+#
+#   kind       subject (the description's `<subject>:` prefix)          ends when
+#   ---------  -------------------------------------------------------  ----------------------------------------
+#   restated   a root (`main`), `stage 1` (incl. the security boundary   a box status on a NEWER commit (the loop
+#              and its legacy `ansible <g>: security-boundary` text),    got past it); a newer commit left WITHOUT
+#              `policy` (an ansible row the box cannot run as written)   a status for MGMT_APPLY_GRACE_S (stamped
+#              — every refuse(): it writes refused-rev, so the box       silently); a later span-scoped verdict on
+#              restates it on each new master commit until resolved     the SAME commit (the `baseline:` stamp)
+#   stamped    a root failure posted AFTER an apply, then stamped       a later success of the SAME subject, or the
+#              (`<root>: … applied, POST-CHECK regressed` / `… applied, `baseline:` stamp — never another root, never
+#              STOPPED on the verdict`) — never restated                 a group's event
+#   group      `ansible <group>` — live state or the box's means to     a later success of the SAME group (the
+#              read it (drift, check-failed, unreachable, pair,         bracket's clean/confirmed branch, or the
+#              runner, toolchain, STOPPED); re-posted by the box every  hourly re-read); nothing else. A re-post
+#              7 days while it stands (`… refused since <epoch> …`)     continues the run: `since` = the epoch
+#
+# Group events never end restated/stamped refusals except as a status on a NEWER commit (the loop
+# only reaches a group after the roots of that span passed; the re-read posts only on the refused sha
+# or on an idle master).
 MGMT_APPLY_REPO = os.environ.get("MGMT_APPLY_REPO", "homelab")
 MGMT_APPLY_CONTEXT = os.environ.get("MGMT_APPLY_CONTEXT", "management-apply")
-MGMT_APPLY_WALK = int(os.environ.get("MGMT_APPLY_WALK", "40"))
-# Module state, deliberately: once the oldest refused commit is known it does not move until a
-# SUCCESS clears it, so a HEAD change during a standing refusal costs ONE status read, not a
-# re-walk. Without this the 2026-09-14 condition would have re-walked 40 commits per master push
-# for four days — the poll-loop rate-limit shape homelab has been bitten by twice.
-_mgmt_since_ts = None
-_mgmt_since_sha = ""
-_mgmt_floored = False
+# Cold start reads at most MGMT_APPLY_WALK_PAGES × 100 master commits (once per process); every later
+# cycle reads ONE page (the newest 100). A sha whose newest status changed since the last read gets its
+# FULL status list over REST (the box posts several statuses on one sha; GraphQL shows only the latest).
+MGMT_APPLY_WALK_PAGES = int(os.environ.get("MGMT_APPLY_WALK_PAGES", "5"))
+MGMT_APPLY_KEEP_DAYS = int(os.environ.get("MGMT_APPLY_KEEP_DAYS", "45"))
+MGMT_APPLY_GRACE_S = int(os.environ.get("MGMT_APPLY_GRACE_S", "1800"))
+_MGMT_HISTORY_QUERY = """
+query($owner:String!, $name:String!, $ctx:String!, $after:String) {
+  repository(owner:$owner, name:$name) {
+    ref(qualifiedName:"refs/heads/master") {
+      target { ... on Commit {
+        history(first:100, after:$after) {
+          pageInfo { hasNextPage endCursor }
+          nodes { oid committedDate status { context(name:$ctx) { state createdAt } } }
+        }
+      } }
+    }
+  }
+}
+"""
+# Module state: _mgmt_commits sha -> commit epoch (every walked commit, status or not); _mgmt_statuses
+# sha -> [(createdAt epoch, state, description)] — the FULL list, re-read when the newest changes;
+# _mgmt_seen_latest sha -> the newest createdAt read; _mgmt_walk_floor = set when the cold walk stopped at
+# its cap with older history unread; _mgmt_floored {subject: (first_at, floored)} — decided when a run is
+# first seen (a prune never loses a standing run, so only the cold walk's cap can hide its start).
+_mgmt_commits = {}
+_mgmt_statuses = {}
+_mgmt_seen_latest = {}
+_mgmt_cold = True
+_mgmt_walk_floor = False
+_mgmt_floored = {}
 
 
-def _mgmt_status_of(sha):
-    """The management-apply status state + description for one commit, or (None, "")."""
-    st = gh(f"/repos/{ORG}/{MGMT_APPLY_REPO}/commits/{sha}/status")
-    for entry in st.get("statuses") or []:
-        if entry.get("context") == MGMT_APPLY_CONTEXT:
-            return entry.get("state"), entry.get("description") or ""
-    return None, ""
+def mgmt_subject(desc):
+    """The status description's SUBJECT. Every description the box posts starts `<subject>: `
+    (mgmt/scripts/mgmt-apply.sh, mgmt-ansible.sh, mgmt-runner.sh, mgmt-lib.sh): a root, `stage 1`,
+    `policy`, `baseline`, or `ansible <group>`. Derived, never enumerated. The LEGACY security-boundary
+    text (`ansible <g>: security-boundary — …`, posted before the box moved it under `stage 1`) is the
+    same span verdict, so it reads as `stage 1`."""
+    head, sep, rest = (desc or "").partition(": ")
+    head = head.strip()
+    if not sep or not head:
+        return "-"
+    if head.startswith("ansible ") and rest.startswith("security-boundary"):
+        return "stage 1"
+    return head
+
+
+def mgmt_kind(subject, desc):
+    """restated | stamped | group — the state model's rows (the table above)."""
+    if subject.startswith("ansible "):
+        return "group"
+    if " applied, " in (desc or ""):
+        return "stamped"
+    return "restated"
+
+
+def mgmt_standing(events, commits=None, now=None, grace=None):
+    """Per-subject standing refusals. `events` = [(at, committed, sha, state, desc)] — EVERY status, any
+    order; `commits` = {sha: commit epoch} of every walked commit (for the status-less-newer-commit end);
+    `now`/`grace` for that end. Returns ({subject: row}, known) with row = {kind, since (commit epoch of
+    the run's first failure), sha, first_at, addresses}."""
+    commits = commits or {}
+    now = time.time() if now is None else now
+    grace = MGMT_APPLY_GRACE_S if grace is None else grace
+    standing, known = {}, set()
+    for at, committed, sha, state, desc in sorted(events, key=lambda e: (e[0], e[1])):
+        s = mgmt_subject(desc)
+        kind = mgmt_kind(s, desc)
+        known.add(s)
+        for k in [k for k in standing if k != s]:
+            row = standing[k]
+            if row["kind"] == "restated" and (committed > row["last_committed"]
+                                              or (sha == row["last_sha"] and kind != "group")):
+                standing.pop(k)
+            elif row["kind"] == "stamped" and s == "baseline":
+                standing.pop(k)
+        if state == "success":
+            standing.pop(s, None)
+            continue
+        if state not in ("failure", "error"):
+            continue
+        row = standing.get(s)
+        if row is None:
+            row = standing[s] = {"since": committed, "sha": sha, "first_at": at}
+        row.update(kind=kind, last_committed=max(committed, row.get("last_committed", committed)), last_sha=sha)
+        m = re.search(r"(\d+) address", desc or "")
+        row["addresses"] = int(m.group(1)) if m else 0
+        # the box's periodic re-post of a standing group refusal carries the run's first epoch, so the
+        # age survives a cold walk that no longer reaches the original refusal (mgmt-ansible.sh ans_reread)
+        m = re.search(r"refused since (\d{9,})", desc or "")
+        if m:
+            row["since"] = min(row["since"], int(m.group(1)))
+            row["since_known"] = True
+    # restated: a newer commit the box left without a status past the grace was taken silently
+    with_status = {e[2] for e in events}
+    for k in [k for k, r in standing.items() if r["kind"] == "restated"]:
+        lc = standing[k]["last_committed"]
+        if any(c > lc and c < now - grace and sha not in with_status for sha, c in commits.items()):
+            standing.pop(k)
+    return standing, known
 
 
 def collect_mgmt_apply(lines):
     """FU-252 — the management box refuses an apply by posting a COMMIT STATUS on master
-    (`mgmt/scripts/mgmt-apply.sh` → `mgmt_post_status`), and until this collector nothing watched it:
-    no `mgmt_*` series exists, nothing scrapes 192.168.2.53, and a commit STATUS is not a
-    check-run, so `/commits/<sha>/check-runs` reads green while master carries a failure.
+    (`mgmt/scripts/mgmt-apply.sh` → `mgmt_post_status`), and a commit STATUS is not a check-run, so
+    `/commits/<sha>/check-runs` reads green while master carries a failure. What needs alerting is not
+    liveness but the AGE of a standing refusal — `..._refused_since_timestamp`, read by
+    MgmtApplyResidueStanding as `time() -` it.
 
-    What needs alerting is NOT liveness. Measured 2026-09-18: the loop ran perfectly every five
-    minutes and correctly refused the same residue from Sep 14 11:42Z to Sep 18, restating itself
-    1101 times, while the address count ratcheted 2 → 8 (a refusal does not stamp the baseline, so
-    every later master commit joins its residue to the same pending apply). A verdict +
-    `_last_run_timestamp` shape stays GREEN through all of that. So the series here is the AGE of
-    the oldest unapplied residue — `..._refused_since_timestamp`, the commit that first carried the
-    standing refusal — and the alert reads `time() -` it.
+    PER SUBJECT over EVERY status (2026-10-31 → 11-17: the router's `ansible opnsense` refusal stood on
+    the box for 17 days while a newest-commit reader went 0 on unrelated clean applies and blank on
+    status-less heads). The state model above says which verdict ends which refusal.
 
-    `_floored=1` says the walk hit MGMT_APPLY_WALK without finding a success, i.e. the real age is
-    at least this: an under-report, never an over-report."""
-    global _mgmt_since_ts, _mgmt_since_sha, _mgmt_floored
-    labels = {"repo": MGMT_APPLY_REPO, "context": MGMT_APPLY_CONTEXT}
+    Budget per cycle: ONE GraphQL query (the newest 100 master commits + each one's newest status) plus
+    ONE REST `commits/<sha>/statuses` per sha whose newest status changed since the last cycle (0 on a
+    quiet cycle, ~1 per box post). Cold start: ≤ MGMT_APPLY_WALK_PAGES queries + one REST read per
+    status-bearing commit in the walk, once per process. Retention never drops a standing refusal's run;
+    `_floored=1` = the cold walk's cap may hide the run's real start."""
+    global _mgmt_cold, _mgmt_walk_floor
+    base = {"repo": MGMT_APPLY_REPO, "context": MGMT_APPLY_CONTEXT}
     lines += [
-        "# HELP github_mgmt_apply_refused 1 while the management box is refusing to apply master (FU-252).",
+        "# HELP github_mgmt_apply_refused 1 while the management box's refusal of <subject> stands on master (FU-252), 0 for a subject seen and not refused.",
         "# TYPE github_mgmt_apply_refused gauge",
-        "# HELP github_mgmt_apply_refused_since_timestamp Commit time of the OLDEST commit carrying the standing refusal.",
+        "# HELP github_mgmt_apply_refused_since_timestamp Commit time of the OLDEST commit carrying the subject's standing refusal.",
         "# TYPE github_mgmt_apply_refused_since_timestamp gauge",
-        "# HELP github_mgmt_apply_outside_addresses Addresses outside the apply allowlist, parsed from the status description.",
+        "# HELP github_mgmt_apply_outside_addresses Addresses outside the apply allowlist, parsed from the subject's latest refusal.",
         "# TYPE github_mgmt_apply_outside_addresses gauge",
-        "# HELP github_mgmt_apply_since_floored 1 when the walk found no success within MGMT_APPLY_WALK — the age is a LOWER bound.",
+        "# HELP github_mgmt_apply_since_floored 1 when the cold walk's cap may hide the start of the subject's refusal — the age is a LOWER bound.",
         "# TYPE github_mgmt_apply_since_floored gauge",
     ]
-    head = gh(f"/repos/{ORG}/{MGMT_APPLY_REPO}/commits/master")
-    head_sha = head.get("sha") or ""
-    state, desc = _mgmt_status_of(head_sha)
-    if state is None:
-        # No verdict on HEAD yet (the loop has not reached this commit). Absent != zero: publish
-        # nothing rather than a green sample the alert would read as "applied".
-        return
-    if state == "success":
-        _mgmt_since_ts, _mgmt_since_sha, _mgmt_floored = None, "", False
-        lines.append(metric("github_mgmt_apply_refused", labels, 0))
-        lines.append(metric("github_mgmt_apply_outside_addresses", labels, 0))
-        return
-    lines.append(metric("github_mgmt_apply_refused", labels, 1))
-    count = 0
-    m = re.search(r"(\d+) address", desc)
-    if m:
-        count = int(m.group(1))
-    lines.append(metric("github_mgmt_apply_outside_addresses", labels, count))
-    if _mgmt_since_ts is None:
-        # First refusal seen this process: walk master back to the newest success. The commit
-        # AFTER it is the oldest refused one — that is the age the operator cares about.
-        commits = gh(f"/repos/{ORG}/{MGMT_APPLY_REPO}/commits"
-                     f"?sha=master&per_page={min(MGMT_APPLY_WALK, 100)}")
-        prev = None
-        _mgmt_floored = True
-        for c in commits:
-            sha = c.get("sha") or ""
-            st, _ = _mgmt_status_of(sha)
-            if st == "success":
-                _mgmt_floored = False
-                break
-            prev = c
-        if prev is not None:
-            _mgmt_since_sha = prev.get("sha") or ""
-            _mgmt_since_ts = epoch(prev["commit"]["committer"]["date"])
-    if _mgmt_since_ts is not None:
-        lines.append(metric("github_mgmt_apply_refused_since_timestamp",
-                            dict(labels, since_sha=_mgmt_since_sha[:8]), _mgmt_since_ts))
-    lines.append(metric("github_mgmt_apply_since_floored", labels, 1 if _mgmt_floored else 0))
+    after, pages, oldest = None, (MGMT_APPLY_WALK_PAGES if _mgmt_cold else 1), None
+    for page in range(pages):
+        data = graphql(_MGMT_HISTORY_QUERY, {"owner": ORG, "name": MGMT_APPLY_REPO,
+                                             "ctx": MGMT_APPLY_CONTEXT, "after": after})
+        hist = ((((data or {}).get("repository") or {}).get("ref") or {}).get("target") or {}).get("history")
+        if hist is None:
+            raise RuntimeError("mgmt-apply: master history unreadable")   # never a green sample
+        for node in hist.get("nodes") or []:
+            sha, committed = node["oid"], epoch(node["committedDate"])
+            _mgmt_commits[sha] = committed
+            oldest = committed if oldest is None else min(oldest, committed)
+            ctx = (node.get("status") or {}).get("context")
+            if ctx and _mgmt_seen_latest.get(sha) != ctx.get("createdAt"):
+                full = gh(f"/repos/{ORG}/{MGMT_APPLY_REPO}/commits/{sha}/statuses?per_page=100")
+                _mgmt_statuses[sha] = sorted({(epoch(st["created_at"]), (st.get("state") or "").lower(),
+                                               st.get("description") or "")
+                                              for st in full if st.get("context") == MGMT_APPLY_CONTEXT})
+                _mgmt_seen_latest[sha] = ctx.get("createdAt")
+        info = hist.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            break
+        after = info.get("endCursor")
+        if _mgmt_cold and page == pages - 1 and oldest is not None:
+            _mgmt_walk_floor = True   # older history left unread
+    _mgmt_cold = False
+
+    def _events():
+        return [(at, _mgmt_commits.get(sha, at), sha, st, d)
+                for sha, sts in _mgmt_statuses.items() for at, st, d in sts]
+    standing, known = mgmt_standing(_events(), _mgmt_commits)
+    # retention: drop what is past the horizon, but NEVER a standing refusal's run (a group refusal is
+    # not restated, so its first failure may be the only record of it)
+    horizon = time.time() - MGMT_APPLY_KEEP_DAYS * 86400
+    keep_from = min([r["since"] for r in standing.values()] + [horizon])
+    for sha in [s for s, c in _mgmt_commits.items() if c < keep_from]:
+        _mgmt_commits.pop(sha); _mgmt_statuses.pop(sha, None); _mgmt_seen_latest.pop(sha, None)
+    events = _events()
+    for s in [s for s in _mgmt_floored if s not in standing]:
+        del _mgmt_floored[s]
+    for s in sorted(known | set(standing)):
+        labels = dict(base, subject=s)
+        row = standing.get(s)
+        lines.append(metric("github_mgmt_apply_refused", labels, 1 if row else 0))
+        lines.append(metric("github_mgmt_apply_outside_addresses", labels, row["addresses"] if row else 0))
+        if row:
+            lines.append(metric("github_mgmt_apply_refused_since_timestamp",
+                                dict(labels, since_sha=row["sha"][:8]), row["since"]))
+            # floored per SUBJECT, decided once per run: the cold walk was capped and nothing read is
+            # older than the run's first failure (its real start may lie in the unread history)
+            if _mgmt_floored.get(s, (None,))[0] != row["first_at"]:
+                _mgmt_floored[s] = (row["first_at"], _mgmt_walk_floor and not row.get("since_known")
+                                    and not any(e[0] < row["first_at"] for e in events))
+            lines.append(metric("github_mgmt_apply_since_floored", labels, 1 if _mgmt_floored[s][1] else 0))
 
 
 _RENOVATE_QUERY = """
@@ -2272,6 +2640,9 @@ def _publish_with_self_metrics(published):
     self_metrics = [
         "# TYPE github_exporter_errors_total counter",
         f"github_exporter_errors_total {_errors}",
+        "# TYPE github_exporter_api_5xx_total counter",
+        "# HELP github_exporter_api_5xx_total 5xx answers from api.github.com (REST and GraphQL) seen by this poller, counted before its retry. Report-only: the background rate of lone 5xx errors outside declared incidents.",
+        f"github_exporter_api_5xx_total {_api_5xx}",
         "# TYPE github_exporter_last_success_timestamp gauge",
         "# HELP github_exporter_last_success_timestamp Epoch of the last fully successful poll (stale ⇒ token expired/revoked or API down).",
         f"github_exporter_last_success_timestamp {_last_success}",
@@ -2677,6 +3048,22 @@ def self_test():
     assert stack_of("oracle-fleet") == "oracle"
     assert stack_of("some-unclaimed-repo") == "unknown", "unattributed, not folded into a stack"
 
+    # #5543: the pair follows membership alone. The lookup reads a real stacks file (file://), so
+    # the flag's three states (false, absent, true — stacks off, bare, on) go through its own read
+    # rather than a hand-set map.
+    global STACKS_URL
+    saved_stacks_url, saved_cache = STACKS_URL, dict(_stacks_cache)
+    STACKS_URL = "file://" + os.path.abspath(os.path.join(
+        _HERE, "..", "..", "..", "agents", "replay", "fixtures", "ring-stack", "exporter-stacks.json"))
+    _stacks_cache["at"] = None
+    try:
+        for name in ("off", "bare", "on"):
+            assert stack_loop_ns(f"{name}-repo") == {"stack": name, "loop_ns": f"{name}-agents"}, name
+        assert stack_loop_ns("some-unclaimed-repo") is None
+    finally:
+        STACKS_URL = saved_stacks_url
+        _stacks_cache.update(saved_cache)
+
     _GOAL_TREES.clear()
     ingest_goal_tree("oracle-fleet", _FIXTURE)
     tree = _GOAL_TREES["oracle-fleet"]
@@ -2832,6 +3219,7 @@ def self_test():
         return _mock_request
 
     saved_urlopen_for_retry = urllib.request.urlopen
+    _5xx_before = globals()["_api_5xx"]
     try:
         # Test: 502 error on first attempt, success on retry
         _retry_attempt_count[0] = 0
@@ -2840,6 +3228,8 @@ def self_test():
         resp = _urlopen_with_retry(req, timeout=5, max_retries=3, backoff_base=0.01)
         assert resp is not None, "should succeed after retry"
         assert _retry_attempt_count[0] == 2, f"should retry once (2 attempts total), got {_retry_attempt_count[0]}"
+        # One 502 then success: the retry hid it from the caller, the counter still saw it.
+        assert globals()["_api_5xx"] == _5xx_before + 1, "one 502 answer = one count"
 
         # Test: permanent error (400) fails immediately without retry
         _retry_attempt_count[0] = 0
@@ -2851,6 +3241,8 @@ def self_test():
         except urllib.error.HTTPError as e:
             assert e.code == 400
             assert _retry_attempt_count[0] == 0, "should not retry on 400"
+            # A 4xx is the caller's error, not GitHub's: the counter does not move.
+            assert globals()["_api_5xx"] == _5xx_before + 1, "a 400 must not count as a 5xx"
 
         # Test: exhausts max retries on persistent 503
         _retry_attempt_count[0] = 0
@@ -2861,9 +3253,18 @@ def self_test():
         except urllib.error.HTTPError as e:
             assert e.code == 503
             assert _retry_attempt_count[0] == 2, f"should exhaust max_retries (2), got {_retry_attempt_count[0]}"
+            # max_retries=2 against a persistent 503 = two 503 answers: 1 (above) + 2 = 3.
+            assert globals()["_api_5xx"] == _5xx_before + 3, "each 503 answer counts"
+        # The count reaches the exposition through the publish path every scrape reads.
+        _saved_body_5xx = globals()["_body"]
+        _publish_with_self_metrics([])
+        assert f"github_exporter_api_5xx_total {_5xx_before + 3}\n" in globals()["_body"], \
+            "the 5xx counter is not in the exposition"
+        globals()["_body"] = _saved_body_5xx
 
     finally:
         urllib.request.urlopen = saved_urlopen_for_retry
+        globals()["_api_5xx"] = _5xx_before
 
     # ── job-level timing (#636): job queue and duration per (repo, workflow, job) ────────────────
     # Recorded runs+jobs fixture: a completed run with 3 sample jobs.
@@ -2972,6 +3373,90 @@ def self_test():
 
     finally:
         globals()['gh'] = saved_gh
+        _job_timings.clear()
+        _jobs_fetched.clear()
+
+    # ── FU-283: every attempt's jobs (filter=all), each execution once, re-fetched per attempt ──────
+    # Recorded shapes (gh api …/jobs?filter=all, 2026-12-13). Full re-run: homelab run 48351943848 —
+    # attempt 2's job ran on lh5df (the pod that then hung 3 days) and attempt 3 was created 73 s
+    # after it failed, before the 120 s poll saw the run completed; filter=latest returned only
+    # attempt 3 (vmjml), so lh5df never had a completion series. Partial re-run: oracle-fleet run
+    # 44942917578 — attempt 2 re-ran `ci` only and COPIED `e2e` (new id, same runner, identical
+    # started/completed) into attempt 2.
+    _RERUN_RUN = {"id": 48351943848, "status": "completed", "name": "CI", "run_attempt": 3}
+    _RERUN_JOBS = [
+        {"id": 148484772983, "name": "ci", "run_attempt": 3, "runner_name": "homelab-ephemeral-runner-vmjml",
+         "conclusion": "success", "labels": ["homelab-ephemeral"], "created_at": "2026-12-09T16:53:32Z",
+         "started_at": "2026-12-09T16:53:35Z", "completed_at": "2026-12-09T16:54:58Z"},
+        {"id": 148476209495, "name": "ci", "run_attempt": 2, "runner_name": "homelab-ephemeral-runner-lh5df",
+         "conclusion": "failure", "labels": ["homelab-ephemeral"], "created_at": "2026-12-09T16:42:16Z",
+         "started_at": "2026-12-09T16:42:19Z", "completed_at": "2026-12-09T16:52:19Z"},
+        {"id": 148474609498, "name": "ci", "run_attempt": 1, "runner_name": "homelab-ephemeral-runner-vb86j",
+         "conclusion": "failure", "labels": ["homelab-ephemeral"], "created_at": "2026-12-09T16:40:08Z",
+         "started_at": "2026-12-09T16:40:11Z", "completed_at": "2026-12-09T16:41:18Z"},
+    ]
+    _PARTIAL_RUN = {"id": 44942917578, "status": "completed", "name": "CI", "run_attempt": 2}
+    _PARTIAL_JOBS = [
+        {"id": 136963847325, "name": "e2e", "run_attempt": 1, "runner_name": "ci-runner-02-2",
+         "conclusion": "success", "labels": ["self-hosted", "proxmox-vm"], "created_at": "2026-11-21T19:48:41Z",
+         "started_at": "2026-11-21T19:48:43Z", "completed_at": "2026-11-21T19:58:41Z"},
+        {"id": 136963846998, "name": "ci", "run_attempt": 1, "runner_name": "homelab-ephemeral-large-runner-k4fgm",
+         "conclusion": "failure", "labels": ["homelab-ephemeral-large"], "created_at": "2026-11-21T19:48:41Z",
+         "started_at": "2026-11-21T19:49:08Z", "completed_at": "2026-11-21T19:54:35Z"},
+        {"id": 136967471812, "name": "ci", "run_attempt": 2, "runner_name": "homelab-ephemeral-large-runner-d5rbh",
+         "conclusion": "success", "labels": ["homelab-ephemeral-large"], "created_at": "2026-11-21T20:02:10Z",
+         "started_at": "2026-11-21T20:02:38Z", "completed_at": "2026-11-21T20:08:48Z"},
+        # the copy: created at re-run time, but the runner and both timestamps are attempt 1's
+        {"id": 136967472966, "name": "e2e", "run_attempt": 2, "runner_name": "ci-runner-02-2",
+         "conclusion": "success", "labels": ["self-hosted", "proxmox-vm"], "created_at": "2026-11-21T20:02:10Z",
+         "started_at": "2026-11-21T19:48:43Z", "completed_at": "2026-11-21T19:58:41Z"},
+    ]
+    _job_timings.clear()
+    _jobs_fetched.clear()
+    saved_gh_rerun = globals()['gh']
+    jobs_paths = []
+
+    def _mock_gh_rerun(path, token=None):
+        jobs_paths.append(path)
+        rid = int(path.split("/runs/")[1].split("/")[0])
+        return {"jobs": {48351943848: _RERUN_JOBS, 44942917578: _PARTIAL_JOBS}[rid]}
+
+    globals()['gh'] = _mock_gh_rerun
+    try:
+        rr = collect_job_timings("homelab", _RERUN_RUN)
+        assert jobs_paths and all("filter=all" in p for p in jobs_paths), \
+            f"the jobs fetch must ask for every attempt (filter=all): {jobs_paths}"
+        done = [l for l in rr if l.startswith("github_ci_job_completed_timestamp{")]
+        # three attempts, three executions, three runners — lh5df's attempt-2 job is now visible
+        assert len(done) == 3, done
+        lh = [l for l in done if 'runner_name="homelab-ephemeral-runner-lh5df"' in l]
+        assert len(lh) == 1 and 'run_attempt="2"' in lh[0] and 'conclusion="failure"' in lh[0], lh
+        assert lh[0].endswith(" " + str(epoch("2026-12-09T16:52:19Z"))), lh[0]
+        # the attempts' series do not collide: three distinct queue series for the one `ci` job
+        q = [l.rsplit(" ", 1)[0] for l in rr if l.startswith("github_ci_job_queue_seconds{")]
+        assert len(q) == 3 and len(set(q)) == 3, q
+
+        pr = collect_job_timings("oracle-fleet", _PARTIAL_RUN)
+        pq = [l for l in pr if l.startswith("github_ci_job_queue_seconds{")]
+        # 4 listed, 3 executions: ci@1, ci@2, e2e@1 — the copied e2e@2 is dropped
+        assert len(pq) == 3, pq
+        e2e = [l for l in pq if 'ci_job="e2e"' in l]
+        assert len(e2e) == 1 and 'run_attempt="1"' in e2e[0], e2e
+        # its queue is the ORIGINAL's (19:48:41 → 19:48:43 = 2 s), not the copy's 20:02:10 →
+        # 19:48:43 = -807 s that filter=latest used to put in the queue-time panel
+        assert e2e[0].endswith(" 2"), e2e[0]
+
+        # same attempt again: cached, no call
+        n = len(jobs_paths)
+        assert collect_job_timings("homelab", _RERUN_RUN) == rr and len(jobs_paths) == n
+        # a 4th attempt in progress: the earlier attempts' series stay, no call
+        running = dict(_RERUN_RUN, status="in_progress", run_attempt=4)
+        assert collect_job_timings("homelab", running) == rr and len(jobs_paths) == n
+        # the 4th attempt completes: exactly one re-fetch (a run-id-only memo never re-fetched)
+        collect_job_timings("homelab", dict(_RERUN_RUN, run_attempt=4))
+        assert len(jobs_paths) == n + 1, jobs_paths
+    finally:
+        globals()['gh'] = saved_gh_rerun
         _job_timings.clear()
         _jobs_fetched.clear()
 
@@ -3117,7 +3602,7 @@ def self_test():
     # pinned here.
     global COORDINATE_WEBHOOK_URL
     _stacks_cache.update({
-        "at": time.monotonic(),  # fresh ⇒ graduated_loop_ns never refreshes over the network
+        "at": time.monotonic(),  # fresh ⇒ stack_loop_ns never refreshes over the network
         "map": {"circles": {"stack": "circles", "loop_ns": "circles-agents"}},
         "stack_of": {"oracle-fleet": "oracle", "circles": "circles"},
     })
@@ -3163,10 +3648,10 @@ def self_test():
             "a changes-requested PR belongs to that clause, which resolves the conflict itself"
         # No head SHA ⇒ nothing to dedup on, so nothing is sent (the poll retries next cycle).
         assert conflict("some-repo", 280, {"merge-conflict"}, head_sha="") == []
-        # A GRADUATED repo routes into its own loop_ns; an unknown one falls SOFT to {repo} (the
+        # A stack repo routes into its own loop_ns; an unknown one falls SOFT to {repo} (the
         # global trigger + its cron backstop) rather than inventing a namespace.
-        grad = conflict("circles", 281, {"merge-conflict"})[0][1]
-        assert grad["stack"] == "circles" and grad["loop_ns"] == "circles-agents", grad
+        routed = conflict("circles", 281, {"merge-conflict"})[0][1]
+        assert routed["stack"] == "circles" and routed["loop_ns"] == "circles-agents", routed
         assert "stack" not in conflict("some-repo", 282, {"merge-conflict"})[0][1]
         # Dedup per (repo, number, head_sha): one wake per conflicted head — a resolution round
         # that pushes NO commit keeps the same head and must not re-ring…
@@ -3433,6 +3918,39 @@ def self_test():
     finally:
         urllib.request.urlopen, SENTINEL_WEBHOOK_URL = saved_urlopen, saved_url
 
+    # ── ADR-170 (MP-T15) stamp edge ───────────────────────────────────────────────────────────────
+    # The lane predicate (both labels, never `major`), the {repo, number, head_sha} payload and the
+    # per-head dedup, on the same recorded-urlopen seam. The edge never decides trust: an
+    # agent-authored PR wearing the labels still rings (the script refuses it) — pinned below so a
+    # later "optimization" that reads the author here is a visible change of contract.
+    global STAMP_WEBHOOK_URL
+    saved_urlopen, saved_url = urllib.request.urlopen, STAMP_WEBHOOK_URL
+    urllib.request.urlopen = _record
+    STAMP_WEBHOOK_URL = "http://agent-loop.invalid/automerge-stamp"
+    try:
+        def stamp(repo, number, head_sha, labels):
+            del posted[:]
+            maybe_dispatch_stamp(repo, number, head_sha, labels=set(labels))
+            return list(posted)
+
+        lane = {"automerge", "dependencies"}
+        fired = stamp("homelab", 4100, "a1" * 20, lane)
+        assert len(fired) == 1, fired
+        assert fired[0][0] == STAMP_WEBHOOK_URL
+        assert fired[0][1] == {"repo": "homelab", "number": "4100", "head_sha": "a1" * 20}, fired[0][1]
+        assert stamp("homelab", 4100, "a1" * 20, lane) == [], "repeat head must not re-ring"
+        assert stamp("homelab", 4100, "b2" * 20, lane), "a new head must re-ring (its approval was dismissed)"
+        assert stamp("homelab", 4101, "c3" * 20, {"automerge"}) == [], "one label is not the lane"
+        assert stamp("homelab", 4102, "d4" * 20, {"dependencies"}) == [], "one label is not the lane"
+        assert stamp("homelab", 4103, "e5" * 20, lane | {"major"}) == [], "a major is never stamped"
+        assert stamp("homelab", 4104, "", lane) == [], "no head sha, nothing to dedup on"
+        assert stamp("oracle-fleet", 7, "f6" * 20, lane | {"agent/queued"}), \
+            "the edge rings on the lane alone; trust is the script's call"
+        STAMP_WEBHOOK_URL = ""
+        assert stamp("homelab", 4105, "a7" * 20, lane) == [], "empty URL = the edge is off"
+    finally:
+        urllib.request.urlopen, STAMP_WEBHOOK_URL = saved_urlopen, saved_url
+
     # ── homelab#648: first-poll job-timings skip and flag clearing ────────────────────────────────
     # Test that the _first_successful_poll branch gates job-timing collection and that the flag
     # clears once collect_workflow_runs succeeds, not when all collectors do.
@@ -3627,6 +4145,8 @@ def self_test():
         # Assert full path format to catch org-less URL regressions (FU-108, #1469)
         assert path.startswith(f"/repos/{ORG}/"), \
             f"All /repos/ paths must include org segment; got: {path}"
+        if "/pulls/" in path and "/files" in path:
+            return [{"filename": "src/owned.py"}]
         if "/pulls/" in path and "/dependencies" not in path and "/issues/" not in path:
             return {"body": "This PR fixes #456"}
         if "/dependencies/blocking" in path:
@@ -3638,6 +4158,9 @@ def self_test():
 
     globals()['graphql'] = _mock_graphql_park_blocking
     globals()['gh'] = _mock_gh_park_blocking
+    saved_fetch_codeowners = globals()['fetch_codeowners']
+    globals()['fetch_codeowners'] = lambda repo, base, private: parse_codeowners("/src/ @owner")
+    _pr_files_cache.clear()
     try:
         park_lines = []
         collect_open_prs(park_lines)
@@ -3667,10 +4190,104 @@ def self_test():
         else:
             globals().pop('graphql', None)
         globals()['gh'] = saved_gh_for_park
+        globals()['fetch_codeowners'] = saved_fetch_codeowners
+        _pr_files_cache.clear()
         _open_prs_prev.clear()
         _open_prs_prev.update(saved_open_prs_prev)
         _AGENT_ISSUE_NUMBERS.clear()
         _GOAL_TREES.clear()
+
+    # ── codeowner-park precision (2026-12-22): a park is a CODEOWNERS-owned changed file + EVERY
+    # required bot's live approval. Driven through collect_open_prs against the COMMITTED root
+    # CODEOWNERS (the contract source), so the expectations below follow from that file:
+    # no `*` row and no `islands/` row → islands/** is unowned; `/.agents/ @RasmusSoot` and
+    # `/agents/ @RasmusSoot` own those trees, `/.github/workflows/` (owner-less) un-owns the
+    # workflows under `/.github/`; `/argocd/components/  @RasmusSoot` then the
+    # owner-less carve-out `/argocd/components/agent-images/images.env` (last match wins → unowned).
+    # homelab ∈ SPECS_REVIEW_REPOS → homelab-specs-reviewer's approval is required too (ADR-155).
+    assert not codeowned_paths(parse_codeowners("docs/* @o"), ["docs/a/b.md"]), "docs/* is not recursive"
+    assert codeowned_paths(parse_codeowners("docs/* @o"), ["docs/a.md"]), "docs/* owns its direct files"
+    assert codeowned_paths(parse_codeowners("*.js @o"), ["a/b/c.js"]), "*.js matches at any depth"
+    assert codeowned_paths(parse_codeowners("apps/ @o"), ["x/apps/y.txt"]), "apps/ matches any apps dir"
+    assert not codeowned_paths(parse_codeowners("/apps/ @o"), ["x/apps/y.txt"]), "/apps/ is root-anchored"
+    assert codeowned_paths(parse_codeowners("* @o\n/islands/"), ["a.md"]) == ["a.md"]
+    assert not codeowned_paths(parse_codeowners("* @o\n/islands/"), ["islands/x.py"]), "owner-less row un-owns"
+    _co_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "CODEOWNERS")
+    with open(_co_path) as fh:
+        _real_rules = parse_codeowners(fh.read())
+    _rv = lambda login: {"author": {"login": login}, "state": "APPROVED", "submittedAt": "2026-12-22T20:00:00Z"}
+    _one_bot = [_rv("homelab-reviewer")]
+    _both = [_rv("homelab-reviewer"), _rv("homelab-specs-reviewer")]
+    # number → (reviews, changed files, expected park)
+    _cases = {
+        1: (_one_bot, ["islands/scan/run.py"], False),            # island PR, one bot approval
+        2: (_both, ["islands/scan/run.py", "islands/scan/specs/s.md"], False),  # both bots, no CODEOWNERS match
+        3: (_both, [".agents/review.md"], True),                  # owned path, both bots → the human read
+        4: (_both, ["agents/meta-events.sh", "islands/x.py"], True),  # one owned file is enough
+        8: (_both, [".github/workflows/ci.yml"], False),          # owner-less /.github/workflows/ after /.github/
+        5: (_one_bot, [".agents/review.md"], False),              # owned, but the specs reviewer is still due
+        6: (_both, ["argocd/components/agent-images/images.env"], False),  # carve-out wins (last match)
+        7: (_both, ["argocd/components/agent-images/image-paths.yaml"], True),  # the owned rest of it
+    }
+
+    def _pr_node(n, reviews):
+        return {"number": n, "isDraft": False, "createdAt": "2026-12-22T19:00:00Z",
+                "updatedAt": "2026-12-22T20:00:00Z", "reviewDecision": "REVIEW_REQUIRED",
+                "baseRefName": "master", "headRefName": f"fix/case-{n}", "mergeStateStatus": "BEHIND",
+                "labels": {"nodes": []}, "reviews": {"nodes": reviews}, "headRefOid": f"sha{n}",
+                "autoMergeRequest": {"enabledAt": "2026-12-22T19:00:00Z"},
+                "commits": {"nodes": [{"commit": {"committedDate": "2026-12-22T19:00:00Z",
+                                                  "messageHeadline": "x",
+                                                  "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+
+    def _mock_graphql_precision(query, variables):
+        return {"organization": {"repositories": {
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+            "nodes": [{"name": "homelab", "isPrivate": False, "agentIssues": {"nodes": []},
+                       "pullRequests": {"nodes": [_pr_node(n, c[0]) for n, c in _cases.items()]}}]}}}
+
+    def _mock_gh_precision(path, token=None):
+        m = re.match(rf"^/repos/{ORG}/homelab/pulls/(\d+)/files", path)
+        if m:
+            return [{"filename": f} for f in _cases[int(m.group(1))][1]]
+        if "/pulls/" in path and "/issues/" not in path:
+            return {"body": ""}
+        return {}
+
+    saved_open_prs_prev = dict(_open_prs_prev)
+    saved_fetch_codeowners = globals()['fetch_codeowners']
+    globals()['graphql'] = _mock_graphql_precision
+    globals()['gh'] = _mock_gh_precision
+    globals()['fetch_codeowners'] = lambda repo, base, private: _real_rules
+    _pr_files_cache.clear()
+    try:
+        prec_lines = []
+        collect_open_prs(prec_lines)
+        parked = {int(m) for m in re.findall(
+            r'^github_pull_request_codeowner_park\{[^}]*number="(\d+)"', "\n".join(prec_lines), re.M)}
+        want = {n for n, c in _cases.items() if c[2]}
+        assert parked == want, f"codeowner park set: got {sorted(parked)}, want {sorted(want)}"
+        # an unreadable CODEOWNERS keeps the legacy verdict: a missed real park is the worse error
+        globals()['fetch_codeowners'] = lambda repo, base, private: None
+        _pr_files_cache.clear()
+        assert codeowner_park_verdict("homelab", _pr_node(2, _both)) is True
+        assert codeowner_park_verdict("homelab", _pr_node(1, _one_bot)) is False
+        # a public repo with no CODEOWNERS at all has no codeowner gate
+        globals()['fetch_codeowners'] = lambda repo, base, private: []
+        assert codeowner_park_verdict("homelab", _pr_node(3, _both)) is False
+    finally:
+        if saved_graphql:
+            globals()['graphql'] = saved_graphql
+        else:
+            globals().pop('graphql', None)
+        globals()['gh'] = saved_gh_for_park
+        globals()['fetch_codeowners'] = saved_fetch_codeowners
+        _pr_files_cache.clear()
+        _open_prs_prev.clear()
+        _open_prs_prev.update(saved_open_prs_prev)
+        _AGENT_ISSUE_NUMBERS.clear()
+        _GOAL_TREES.clear()
+
     # ── #1187: cired edge-trigger coverage — real run_attempt on rollup + REST-fallback paths ──
     # The rollup path (statusCheckRollup readable, ci_state == "failure") calls ci_state_from_runs
     # to fetch the real run_attempt so a same-head rerun re-rings the doorbell (homelab#1166).
@@ -4130,6 +4747,143 @@ def self_test():
     _stale_expr = " ".join(ln for ln in alert_rule(RULE_FILE, "DependencyClassProofStale") if "86400" in ln)
     assert isinstance(_days, int) and f"> {_days} * 86400" in _stale_expr, (
         f"DependencyClassProofStale must compare against proof_recent_days={_days!r} × 86400; expr: {_stale_expr!r}")
+    # ── FU-252 per-subject refusal tracking — the STATE MODEL (collector header), row by row ──────
+    # Every expected value follows from the model table: restated ends at a status on a NEWER commit, a
+    # newer commit left status-less past the grace, or a later span-scoped verdict on the SAME commit;
+    # stamped ends at a same-subject success or `baseline:`; group ends only at a same-group success.
+    _drift = ("ansible opnsense: ansible-live-drift — live differs from ce90ef49 before this span "
+              "(opnsense/kea-dhcp.py:192.168.2.71=2) — hum")
+    _deny = ("stage 1: security-boundary (ansible opnsense) — the span touches 1 denied path(s) (WAN "
+             "firewall/port forwards/WireGuard/ACME-DNS creds) — a human applies")
+    _deny_legacy = ("ansible opnsense: security-boundary — the span touches 1 denied path(s) (WAN firewall/port "
+                    "forwards/WireGuard/ACME-DNS creds) — a human applies")
+    _stamp = "baseline: stamped by a human apply (mgmt-tf plan 20261117T200000Z-abc12345) — the span is accounted for"
+    _postcheck = "main: applied, POST-CHECK regressed: x"
+    _conv = "ansible opnsense: live matches master (--check changed=0) — nothing to apply"
+    _mbx = "ansible matchbox: live matches master (--check changed=0) — nothing to apply"
+    _mainok = "main: +1 ~0 -0 applied by the management box"
+    _allow = "main: 2 address(es) outside the apply allowlist — human apply"
+    # (at, commit-time, sha, state, desc); commit times 100, 200, 300 … = commits c1, c2, c3 …
+    _e = lambda at, c, st, d: (at, c, f"c{c}", st, d)
+    def _std(evs, commits=None, now=10**6):
+        return set(mgmt_standing(evs, commits or {f"c{e[1]}": e[1] for e in evs}, now=now, grace=1800)[0])
+    assert mgmt_subject(_deny_legacy) == "stage 1", "legacy security-boundary text is the span verdict (finding 5)"
+    assert mgmt_subject("x") == "-" and mgmt_kind("main", _postcheck) == "stamped" and mgmt_kind("ansible g", _drift) == "group"
+    # restated
+    assert _std([_e(1, 100, "failure", _allow), _e(2, 200, "failure", _allow)]) == {"main"}, "restated on each commit: stands"
+    assert _std([_e(1, 100, "failure", _allow), _e(2, 200, "failure", _drift)]) == {"ansible opnsense"}, "a status on a newer commit ends restated"
+    assert _std([_e(1, 100, "failure", _allow), _e(2, 100, "success", _stamp)]) == set(), "the stamp on the SAME commit ends restated"
+    assert _std([_e(1, 100, "failure", _allow), _e(2, 100, "success", _conv)]) == {"main"}, "a group event on the same commit never does (finding 4)"
+    assert _std([_e(1, 100, "failure", _allow)], {"c100": 100, "c200": 200}, now=200 + 1801) == set(), "a newer commit status-less past the grace: taken silently"
+    assert _std([_e(1, 100, "failure", _allow)], {"c100": 100, "c200": 200}, now=200 + 60) == {"main"}, "inside the grace (the box has not ticked): stands"
+    assert _std([_e(1, 100, "failure", _deny_legacy), _e(5, 100, "success", _stamp)]) == set(), "legacy boundary ends at the stamp (finding 5)"
+    assert _std([_e(1, 100, "failure", "policy: ansible opnsense row names no plays — human"),
+                 _e(2, 200, "success", _mainok)]) == set(), "a policy refusal is restated: a newer commit's verdict ends it (finding 2)"
+    # stamped
+    assert _std([_e(1, 100, "failure", _postcheck), _e(2, 100, "success", _mbx)]) == {"main"}, \
+        "finding 4: a group success (the re-read) on the same sha does not end a stamped root failure"
+    assert _std([_e(1, 100, "failure", _postcheck), _e(2, 200, "success", _mbx)]) == {"main"}, "nor on a newer commit"
+    assert _std([_e(1, 100, "failure", _postcheck), _e(2, 200, "success", "provisioning: +1 ~0 -0 applied by the management box")]) == {"main"}, "nor another root"
+    assert _std([_e(1, 100, "failure", _postcheck), _e(2, 300, "success", _mainok)]) == set(), "a same-root success ends it"
+    assert _std([_e(1, 100, "failure", _postcheck), _e(2, 300, "success", _stamp)]) == set(), "the stamp ends it"
+    # group
+    assert _std([_e(1, 100, "failure", _drift), _e(2, 200, "success", _mainok), _e(3, 300, "success", _stamp)]) == {"ansible opnsense"}, \
+        "neither an unrelated success nor the stamp ends a group refusal"
+    assert _std([_e(1, 100, "failure", _drift), _e(2, 100, "success", _stamp)]) == {"ansible opnsense"}, \
+        "finding 1's scenario: the stamp on the refused sha does not erase the group refusal"
+    assert _std([_e(1, 100, "failure", _drift), _e(9, 900, "success", _conv)]) == set(), "the group's own success (bracket or hourly re-read) ends it"
+    assert _std([_e(1, 100, "failure", _drift)], {"c100": 100, "c200": 200}, now=10**6) == {"ansible opnsense"}, "a group refusal survives status-less commits"
+    _rp = mgmt_standing([_e(1793500000, 1793500000, "failure", _drift),
+                         _e(1793900000, 1793900000, "failure", "ansible opnsense: ansible-live-drift still stands (re-read: live differs from master) — refused since 1793469849 — human")])[0]
+    assert _rp["ansible opnsense"]["since"] == 1793469849, f"a re-post continues the run; its epoch can only move since EARLIER: {_rp}"
+
+    # ── the collector end to end: EVERY status per sha (finding 1), retention (3), floored per subject (6)
+    def _node(c, latest=None):
+        st = {"context": {"state": "X", "createdAt": latest}} if latest else {"context": None}
+        return {"oid": f"c{c}", "committedDate": datetime.fromtimestamp(c, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "status": st}
+    _iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _T0 = 1793469849   # 2026-10-31T18:04:09Z, f50222b1's commit time
+    _statuses = {}     # sha -> [(createdAt, state, desc)] — the REST answer, newest first like GitHub
+    def _page(cs):
+        return [_node(c, _iso(max(t for t, _, _ in _statuses[f"c{c}"])) if f"c{c}" in _statuses else None)
+                for c in sorted(cs, reverse=True)]
+    _mgmt_pages = {}
+    _calls = {"gql": 0, "rest": 0}
+    def _fake_graphql(query, variables):
+        _calls["gql"] += 1
+        nodes, more, cur = _mgmt_pages[variables.get("after")]
+        return {"repository": {"ref": {"target": {"history": {"pageInfo": {"hasNextPage": more, "endCursor": cur}, "nodes": nodes}}}}}
+    def _fake_gh(path, token=None):
+        _calls["rest"] += 1
+        sha = path.split("/commits/")[1].split("/")[0]
+        return [{"context": "management-apply", "state": st, "description": d, "created_at": _iso(t)}
+                for t, st, d in sorted(_statuses.get(sha, []), reverse=True)] + [{"context": "ci", "state": "failure", "description": "x", "created_at": _iso(_T0)}]
+    _saved_mgmt = {k: globals()[k] for k in ("graphql", "gh", "MGMT_APPLY_KEEP_DAYS", "MGMT_APPLY_WALK_PAGES", "_mgmt_commits",
+                                             "_mgmt_statuses", "_mgmt_seen_latest", "_mgmt_cold", "_mgmt_walk_floor", "_mgmt_floored")}
+    def _reset(walk=5, keep=100000):
+        globals().update(graphql=_fake_graphql, gh=_fake_gh, MGMT_APPLY_KEEP_DAYS=keep, MGMT_APPLY_WALK_PAGES=walk,
+                         _mgmt_commits={}, _mgmt_statuses={}, _mgmt_seen_latest={}, _mgmt_cold=True,
+                         _mgmt_walk_floor=False, _mgmt_floored={})
+    def _run():
+        _l = []; collect_mgmt_apply(_l); return "\n".join(_l)
+    _op = 'context="management-apply",repo="homelab",subject="ansible opnsense"'
+    try:
+        # finding 1: the router refuses at c1, a human stamps master = c1 → two statuses on ONE sha
+        _statuses.update({"c%d" % _T0: [(_T0 + 600, "failure", _drift), (_T0 + 9000, "success", _stamp)]})
+        _mgmt_pages.update({None: (_page([_T0, _T0 + 3600]), False, None)})
+        _reset(); _b = _run()
+        assert f'github_mgmt_apply_refused{{{_op}}} 1' in _b, "finding 1: the earlier group refusal on the stamped sha stands\n" + _b
+        assert ('github_mgmt_apply_refused_since_timestamp{context="management-apply",repo="homelab",'
+                f'since_sha="{("c%d" % _T0)[:8]}",subject="ansible opnsense"}} {_T0}') in _b, _b
+        assert 'subject="baseline"} 0' in _b, _b
+        assert _calls["gql"] == 1 and _calls["rest"] == 1, f"cold: one query, one REST per status-bearing sha: {_calls}"
+        # a quiet cycle: one query, no REST; the converge (re-read) posts on a NEW sha → REST for it only
+        _calls.update(gql=0, rest=0); _run(); assert _calls == {"gql": 1, "rest": 0}, _calls
+        _statuses["c%d" % (_T0 + 7200)] = [(_T0 + 7300, "success", _conv)]
+        _mgmt_pages[None] = (_page([_T0, _T0 + 3600, _T0 + 7200]), False, None)
+        _calls.update(gql=0, rest=0); _b = _run()
+        assert _calls == {"gql": 1, "rest": 1}, _calls
+        assert f'github_mgmt_apply_refused{{{_op}}} 0' in _b, _b
+        # finding 3: a standing group refusal older than the retention horizon is KEPT
+        del _statuses["c%d" % (_T0 + 7200)]
+        _mgmt_pages[None] = (_page([_T0, _T0 + 3600]), False, None)
+        _reset(keep=1); _run(); _b = _run()   # keep 1 day: c0 is weeks old by the wall clock
+        assert f'github_mgmt_apply_refused{{{_op}}} 1' in _b, "finding 3: retention never drops a standing run\n" + _b
+        assert f'github_mgmt_apply_since_floored{{{_op}}} 0' in _b, "its start was read: not floored\n" + _b
+        # finding 6: a capped cold walk floors only the run whose start may be unread
+        _statuses.clear()
+        _statuses["c%d" % (_T0 + 3600)] = [(_T0 + 3700, "failure", _drift)]                 # oldest read → floored
+        _statuses["c%d" % (_T0 + 7200)] = [(_T0 + 7300, "success", _mainok)]
+        _statuses["c%d" % (_T0 + 10800)] = [(_T0 + 10900, "failure", _postcheck)]          # older events read → not
+        _mgmt_pages.update({None: (_page([_T0 + 3600, _T0 + 7200, _T0 + 10800]), True, "p2")})
+        _reset(walk=1); _b = _run()
+        assert f'github_mgmt_apply_since_floored{{{_op}}} 1' in _b, _b
+        assert 'github_mgmt_apply_since_floored{context="management-apply",repo="homelab",subject="main"} 0' in _b, \
+            "finding 6: a subject whose run starts after read history is not floored\n" + _b
+        # round 2, the cold-walk half of finding 3: a group refusal whose ONLY record lies beyond a capped
+        # walk is invisible (no series at all) — which is why the box re-posts a standing one every 7 days
+        _statuses.clear()
+        _statuses["c%d" % _T0] = [(_T0 + 600, "failure", _drift)]
+        _mgmt_pages.update({None: (_page([_T0 + 30 * 86400, _T0 + 31 * 86400]), True, "p2"),
+                            "p2": (_page([_T0]), False, None)})
+        _reset(walk=1); _b = _run()
+        assert 'subject="ansible opnsense"' not in _b, "beyond the walk: unseen (the limit the re-post covers)\n" + _b
+        # … and with the box's re-post inside the walk, the refusal stands with its ORIGINAL age, not floored
+        _repost = f"ansible opnsense: ansible-live-drift still stands (re-read: live differs from master) — refused since {_T0} — human"
+        _statuses["c%d" % (_T0 + 30 * 86400)] = [(_T0 + 30 * 86400 + 60, "failure", _repost)]
+        _mgmt_pages[None] = (_page([_T0 + 30 * 86400, _T0 + 31 * 86400]), True, "p2")
+        _reset(walk=1); _b = _run()
+        assert f'github_mgmt_apply_refused{{{_op}}} 1' in _b, _b
+        assert f'subject="ansible opnsense"}} {_T0}' in _b, "the re-post carries the run's first epoch: age kept\n" + _b
+        assert f'github_mgmt_apply_since_floored{{{_op}}} 0' in _b, "its start is known: not floored\n" + _b
+        # an unreadable history raises (the collector fails, its last lines carry over) — never a green sample
+        globals()["graphql"] = lambda q, v: {"repository": None}
+        try:
+            collect_mgmt_apply([]); raise AssertionError("unreadable history must raise")
+        except RuntimeError:
+            pass
+    finally:
+        globals().update(_saved_mgmt)
     # The promtool copies of the two alerts cannot drift from the CR (the mgmt-apply pin's shape).
     for _alert in ("RenovateSilent", "DependencyClassProofStale"):
         _shipped_cov = alert_rule(RULE_FILE, _alert)
@@ -4140,21 +4894,46 @@ def self_test():
             "re-extract it (the yq one-liner is in dependency-coverage.promtool-rules)\n"
             + "\n".join(_shipped_cov) + "\n--- fixture ---\n" + "\n".join(_fixture_cov))
 
+    # review edge: a PR parked agent/blocked is not POSTed; the same PR without the label is.
+    _rv_saved, _rv_posts = (REVIEW_WEBHOOK_URL, urllib.request.urlopen), []
+
+    class _RvResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+    def _rv_open(req, timeout=None):
+        _rv_posts.append(json.loads(req.data)["number"])
+        return _RvResp()
+
+    globals()["REVIEW_WEBHOOK_URL"], urllib.request.urlopen = "http://review.invalid/review", _rv_open
+    try:
+        for _rv_n, _rv_labels in ((201, {"deps-review", "agent/blocked"}), (202, {"deps-review"})):
+            maybe_dispatch_review(
+                "selftest-review-edge", _rv_n, "a" * 40, ci_state="success",
+                review_decision="changes_requested", armed=True, draft=False, labels=_rv_labels,
+                newest_commit_at="2026-08-19T12:00:00Z", newest_review_at="2026-08-19T10:00:00Z")
+    finally:
+        globals()["REVIEW_WEBHOOK_URL"], urllib.request.urlopen = _rv_saved
+    assert _rv_posts == ["202"], (
+        f"review edge: expected one POST, for the PR without agent/blocked — got {_rv_posts}")
     print("github-exporter self-test: OK (graphql rate-limit pool source (2026-09-25), closing-keyword regex coverage, goal walk, budget parse, verdict, membership, "
           "fallback query, queued-age series + alert wiring, agent-goals record pins + join "
           "shape, conflict edge-trigger, queued label-transition edge-trigger, vendor status "
-          "scale, job-level queue/duration metrics + caching + retry on API failure, "
+          "scale, job-level queue/duration metrics + caching + retry on API failure, every-attempt jobs + partial-re-run dedup (FU-283), "
           "runner-pool split + busy-slot gauge (ask-D instrument), issue "
           "lifecycle series with re-queue first-epoch rule, first-poll job-timings skip when "
           "_first_successful_poll flag is set, sentinel head-changed edge-trigger, "
-          "updater behind edge-trigger (ADR-111 #743), armed+BEHIND no-approval detector (homelab#1896), "
+          "automerge-stamp edge-trigger (ADR-170), updater behind edge-trigger (ADR-111 #743), armed+BEHIND no-approval detector (homelab#1896), "
           "cired edge-trigger direct coverage with real run_attempt dedup (homelab#1187), "
           "rollup-path run_attempt propagation through collect_open_prs, "
           "REST-fallback-path run_attempt propagation through collect_open_prs, "
           "GraphQL partial-data error classification and counter metrics (homelab#1405), "
           "poll_forever incremental-cycle behavior with monotonic _body growth, dedup counter "
           "per cycle, and _last_success-only-on-full-success, dependency coverage gauges + "
-          "Renovate liveness + their alert-copy pins (homelab#1992))")
+          "Renovate liveness + their alert-copy pins (homelab#1992), per-subject mgmt-apply refusals (FU-252), codeowner-park precision (CODEOWNERS match + every required bot))")
     return 0
 
 

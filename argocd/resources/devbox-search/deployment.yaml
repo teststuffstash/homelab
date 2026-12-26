@@ -17,7 +17,7 @@ spec:
       # REQUIRES recomputing this hash in the same commit:
       #   sha256sum argocd/resources/devbox-search/configmap.yaml
       annotations:
-        checksum/config: d6c52487d54c6bded488ab8aae9a5dcbb381ac45cbacfb562092e078e3fbb8f7
+        checksum/config: 03c266b5872bcbf66b815505525b2e77b32aba6b84e45a59112afe7af8e10a86
     spec:
       securityContext:
         runAsNonRoot: true

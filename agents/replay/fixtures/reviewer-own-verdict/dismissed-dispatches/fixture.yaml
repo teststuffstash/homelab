@@ -1,0 +1,13 @@
+# reviewer-own-verdict/dismissed-dispatches — a DISMISSED review of this identity at head is an
+# ENDED round (an arbitration ruling or a human dismissed it), never a verdict: counting it would
+# refuse the re-review forever (homelab#556). The gate must dispatch.
+name: reviewer-own-verdict-dismissed-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh

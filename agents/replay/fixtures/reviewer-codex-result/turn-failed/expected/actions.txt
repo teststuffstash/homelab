@@ -1,0 +1,4 @@
+OUT RESULT {"type":"result","subtype":"error_during_execution","is_error":true,"harness":"codex","model":"gpt-6.1-sol","session_id":"0199a213-0000-7800-8aa1-000000000002","result":"stream error: 429 Too Many Requests; usage limit reached","num_turns":0,"total_cost_usd":null,"usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0},"codex_usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0,"reasoning_output_tokens":0}}
+OUT → reviewer error_during_execution: in=0 out=0 cache_read=0 turns=0 cost=$0
+OUT stream error: 429 Too Many Requests; usage limit reached
+RC 0

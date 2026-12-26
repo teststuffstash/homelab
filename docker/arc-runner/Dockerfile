@@ -13,7 +13,7 @@
 # image before a pod asks — a first pull cost 429–909 s and failed a sentinel run, 2026-09-03).
 # Phase 2 (FU-015): a warm /nix store layer per devbox.lock closure.
 # The baked lock (FU-305, 2026-10-10): /opt/baked/<repo>/devbox.{json,lock} = the pair that realised.
-FROM ghcr.io/actions/actions-runner:2.338.2
+FROM ghcr.io/actions/actions-runner:2.339.1
 
 USER root
 RUN apt-get update \
@@ -33,12 +33,18 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 # ONE version for every runner that touches a devbox.lock (FU-240): each devbox release bakes its own
 # plugin versions and rewrites them into the lock on ANY `devbox run` (nodejs plugin 0.0.4 up to
 # 0.18.1, 0.0.5 from 0.18.2), and THIS binary writes the committed locks (the Monday devbox-update).
-# Paired with claude-jail's `ENV DEVBOX_USE_VERSION` and the operator host — bump them together, and
-# commit the lock the new version writes in the same PR.
-ARG DEVBOX_VERSION=0.18.4
+# How the version moves on every surface: the `devbox CLI` rule's description in
+# .github/renovate-global.json (one home).
+# Since 0.19.0 the release binary IS its own launcher: it runs DEVBOX_USE_VERSION, else the version
+# in ~/.cache/devbox/current-version, and with neither it fetches the LATEST release and makes that
+# current. The first `devbox` call in this build (warm-one) did exactly that — the image pinned
+# 0.21.0 but every job ran whatever was latest at build time (0.23.0 on 2026.11.30; some layers
+# cached 0.22.0 too, which broke agent-runtime's devbox-install-action). The ENV makes the pin real.
+ARG DEVBOX_VERSION=0.23.1
 RUN curl -fsSL "https://github.com/jetify-com/devbox/releases/download/${DEVBOX_VERSION}/devbox_${DEVBOX_VERSION}_linux_amd64.tar.gz" \
       | tar -xz -C /usr/local/bin devbox \
  && chmod 0755 /usr/local/bin/devbox
+ENV DEVBOX_USE_VERSION=${DEVBOX_VERSION}
 
 # /nix owned by runner (uid 1001) — required for the single-user install below; /opt/baked holds
 # each warmed closure's realised devbox.{json,lock} (warm-one — the baked lock, see the homelab layer)

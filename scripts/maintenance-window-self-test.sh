@@ -57,12 +57,13 @@ JSON
   *"get pod -l k8s-app=cilium"*)
     [ "${FAKE_CILIUM_LIST_FAIL:-0}" = 1 ] && exit 1
     # `partial` needs two agents: one answers, one does not.
-    [ "${FAKE_CILIUM_EXEC_FAIL:-0}" = partial ] && { printf 'pod/cilium-aaa\npod/cilium-bbb\n'; exit 0; }
+    case "${FAKE_CILIUM_EXEC_FAIL:-0}" in partial|hang) printf 'pod/cilium-aaa\npod/cilium-bbb\n'; exit 0 ;; esac
     printf 'pod/cilium-aaa\n' ;;
   *"exec"*cilium-dbg*)
     case "${FAKE_CILIUM_EXEC_FAIL:-0}" in
       all) exit 1 ;;
       partial) case "$*" in *cilium-bbb*) exit 1 ;; esac ;;
+      hang) case "$*" in *cilium-bbb*) exec sleep 600 ;; esac ;;
     esac
     # Unreadable only AFTER the reboot: the post-rejoin read failing is a different case from
     # the pre-flight one, and the CP verb must not roll the DaemonSet on either.
@@ -164,7 +165,7 @@ grep -qE "hard-failed pods|pods UNREADABLE" <<<"$out" && ok "check still reports
                 || bad "check died before the later probes on zero nodes: $out"
 
 # 3f. Same condition through `open`: a zero-node baseline is never banked.
-rm -rf "$MAINT_STATE_DIR"/*
+rm -rf "${MAINT_STATE_DIR:?}"/*
 out="$(PROM_URL="$DEAD_PROM" FAKE_NODES_FAIL=1 bash "$SUT" open --reason "self-test" 2>&1)"; rc=$?
 [ "$rc" -ne 0 ] && ok "open refuses a zero-node baseline (rc=$rc)" \
                 || bad "open banked a baseline with 0 nodes — rc=$rc"
@@ -194,8 +195,19 @@ grep -q "ok  cilium apiserver backend: have=1 missing=0 unknown=1" <<<"$out" \
 grep -q "unknown = exec did not answer twice" <<<"$out" && ok "the partial case keeps its footnote" \
                 || bad "the partial case lost its footnote: $out"
 
+# 3h2. An agent whose exec HANGS (node accepts, kubelet never answers — #3107) is bounded: it
+# reads as unknown within the timeout instead of wedging check (and every caller holding a lock).
+t0=$(date +%s)
+out="$(PROM_URL="$DEAD_PROM" FAKE_CILIUM_EXEC_FAIL=hang MAINT_EXEC_TIMEOUT=1 timeout 60 bash "$SUT" check 2>&1)"; rc=$?
+el=$(( $(date +%s) - t0 ))
+[ "$rc" -ne 124 ] && [ "$el" -lt 30 ] && ok "a hung agent exec is bounded (${el}s, rc=$rc)" \
+                || bad "a hung agent exec wedged check (${el}s, rc=$rc)"
+grep -q "ok  cilium apiserver backend: have=1 missing=0 unknown=1" <<<"$out" \
+                && ok "the hung agent reads as unknown, not missing" \
+                || bad "a hung agent was not counted as unknown: $out"
+
 # 3i. And open never banks a baseline the cilium read could not fill.
-rm -rf "$MAINT_STATE_DIR"/*
+rm -rf "${MAINT_STATE_DIR:?}"/*
 out="$(PROM_URL="$DEAD_PROM" FAKE_CILIUM_EXEC_FAIL=all bash "$SUT" open --reason "self-test" 2>&1)"; rc=$?
 [ "$rc" -ne 0 ] && ok "open refuses a wholly-unread cilium baseline (rc=$rc)" \
                 || bad "open banked a baseline with have=0 unknown>0 — rc=$rc"
@@ -359,6 +371,42 @@ grep -q "CI runs" <<<"$out" && bad "compare ran the CI probe (the box has no gh)
 out="$(FAKE_PROM=1 FAKE_ALERTS="Watchdog KubeAPIDown" FAKE_UP=100 bash "$SUT" compare "$TMP/base.json" 2>&1)"; rc=$?
 [ "$rc" -eq 2 ] && grep -q "NEW firing alerts: KubeAPIDown" <<<"$out" && ok "compare exits 2 naming a new firing alert" \
   || bad "compare rc=$rc on a new alert: $out"
+# `compare --expect`: the unattended pair's declared bin — the named alert prints EXPECTED and passes,
+# any other new name still blocks, and a malformed list is a usage error, never a silent pass.
+out="$(FAKE_PROM=1 FAKE_ALERTS="Watchdog GithubWorkflowRunFailed" FAKE_UP=100 bash "$SUT" compare "$TMP/base.json" --expect GithubWorkflowRunFailed 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && grep -q "EXPECTED GithubWorkflowRunFailed (declared)" <<<"$out" && ok "compare --expect passes a declared new alert" \
+  || bad "compare --expect rc=$rc on a declared alert: $out"
+out="$(FAKE_PROM=1 FAKE_ALERTS="Watchdog GithubWorkflowRunFailed KubeAPIDown" FAKE_UP=100 bash "$SUT" compare "$TMP/base.json" --expect GithubWorkflowRunFailed 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && grep -q "NEW firing alerts: KubeAPIDown$" <<<"$out" && ok "…and still blocks on an undeclared one, named alone" \
+  || bad "compare --expect rc=$rc with an undeclared alert beside: $out"
+out="$(FAKE_PROM=1 FAKE_ALERTS="Watchdog GithubWorkflowRunFailed" FAKE_UP=100 bash "$SUT" compare "$TMP/base.json" 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && ok "…without --expect the same alert is NEW (the default stays strict)" || bad "compare rc=$rc without --expect: $out"
+FAKE_PROM=1 FAKE_ALERTS="Watchdog" FAKE_UP=100 bash "$SUT" compare "$TMP/base.json" --expect 'a b' >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 64 ] && ok "compare --expect rejects a malformed list (rc 64)" || bad "compare --expect malformed rc=$rc"
+# One-machine SCOPE: a new alert about another target passes as OUT OF SCOPE; one on the VM's instance, its
+# `vm` label, or a prefixed name still blocks; a scope without an ip is a usage error (fail closed).
+FAKE_PROM=1 FAKE_ALERTS="Watchdog" FAKE_UP=100 bash "$SUT" snapshot > "$TMP/base-sc.json"
+sc() { FAKE_PROM=1 FAKE_ALERTS="$1" FAKE_UP=100 bash "$SUT" compare "$TMP/base-sc.json" --scope-ip 10.9.9.9 --scope-vm vm-a --scope-prefix CiRunner 2>&1; }
+out="$(sc "Watchdog BlockingCodeownerParkWaiting{repo=x}")"; rc=$?
+[ "$rc" -eq 0 ] && grep -q "OUT OF SCOPE (not about vm-a): BlockingCodeownerParkWaiting" <<<"$out" && ok "scoped compare passes an alert about something else" || bad "scope other rc=$rc: $out"
+out="$(sc "Watchdog TargetDown{instance=10.9.9.9:9100}")"; rc=$?
+[ "$rc" -eq 2 ] && grep -q "NEW firing alerts: TargetDown" <<<"$out" && ok "…blocks on one about the VM's instance" || bad "scope instance rc=$rc: $out"
+out="$(sc "Watchdog MgmtRunnerSeedDrift{vm=vm-a}")"; rc=$?
+[ "$rc" -eq 2 ] && ok "…blocks on one carrying the VM's vm label" || bad "scope vm rc=$rc: $out"
+out="$(sc "Watchdog PveVmIoError{name=vm-a,instance=10.0.0.5:9221}")"; rc=$?
+[ "$rc" -eq 2 ] && ok "…blocks on a pve guest alert naming the VM by name= (hypervisor instance)" || bad "scope pve name rc=$rc: $out"
+out="$(sc "Watchdog SomeHostAlert{host=vm-a,instance=10.0.0.6:1}")"; rc=$?
+[ "$rc" -eq 2 ] && ok "…blocks on one carrying the VM as host=" || bad "scope host rc=$rc: $out"
+out="$(sc "Watchdog PveVmIoError{name=vm-b,instance=10.0.0.5:9221}")"; rc=$?
+[ "$rc" -eq 0 ] && ok "…passes the same alert about ANOTHER guest" || bad "scope pve other rc=$rc: $out"
+out="$(FAKE_PROM=1 FAKE_ALERTS="Watchdog Foo{repo=x}" FAKE_UP=100 bash "$SUT" compare "$TMP/base-sc.json" --scope-ip 10.9.9.9 2>&1)"
+grep -q "OUT OF SCOPE (not about 10.9.9.9): Foo" <<<"$out" && ok "an ip-only scope names the ip in the out-of-scope line" || bad "ip-only display: $out"
+out="$(sc "Watchdog CiRunnerRootFsFillingUp{instance=10.0.0.1:9100}")"; rc=$?
+[ "$rc" -eq 2 ] && ok "…blocks on a prefixed name whatever its instance" || bad "scope prefix rc=$rc: $out"
+out="$(sc "Watchdog TargetDown{instance=10.0.0.1:9100} TargetDown{instance=10.9.9.9:9100}")"; rc=$?
+[ "$rc" -eq 2 ] && ok "…blocks when ANY instance of a name is the VM's" || bad "scope mixed rc=$rc: $out"
+FAKE_PROM=1 FAKE_ALERTS="Watchdog" FAKE_UP=100 bash "$SUT" compare "$TMP/base-sc.json" --scope-vm vm-a >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 64 ] && ok "a scope without --scope-ip is a usage error (rc 64)" || bad "scope without ip rc=$rc"
 # The stock meta-alerts are never NEW (GAPS maintenance-window-G4): InfoInhibitor flaps with any
 # `info` alert and landed between open and check in window after window; the route drops it, so does the diff.
 jq '.alerts=[]' "$TMP/base.json" > "$TMP/base-nometa.json"
@@ -575,7 +623,7 @@ u2="$(rec "$W" | jq -r .until)"
   && ok "renew extends the lease and the claims' endsAt together" || bad "renew rc=$rc until=$u2: $out / $(claims "$W")"
 out="$(sw renew --id "$W" --minutes 5)"
 [ "$(rec "$W" | jq -r .until)" = "$u2" ] && ok "renew never shortens a longer lease" || bad "renew --minutes 5 shortened: $out"
-SEAT_WINDOW_BY=nm sw open --reason "node w" --alerts X --node n1 --minutes 30 >/dev/null
+SEAT_WINDOW_BY="nm" sw open --reason "node w" --alerts X --node n1 --minutes 30 >/dev/null
 sw has --node n1 --by nm >/dev/null && ok "has sees a live window" || bad "has missed the live window"
 
 # 8d. close: mutex released NOW (every `until > now` reader), tail for the responder, claims tail.
@@ -682,6 +730,16 @@ case " $* " in
   *" get pods -A --field-selector spec.nodeName=n1 -o json "*)
     [ "${FAKE_NODECTX_FAIL:-0}" = 1 ] && exit 1
     printf '{"items":[{"metadata":{"name":"cilium-n1x","ownerReferences":[{"kind":"DaemonSet","name":"cilium"}]}},{"metadata":{"name":"web-1","ownerReferences":[{"kind":"ReplicaSet","name":"web-abc"}]}}]}\n' ;;
+  # §9e's node SETS: n2 beside n1, and the two nodes of the replayed 2026-12-10 apply (hp-01, cp-03 —
+  # cp-03 also runs a static pod, owned by its Node, which is NOT a DaemonSet pod). FAKE_NODECTX_FAIL_NODE
+  # fails the reads of ONE named node only.
+  *" get node n2 -o jsonpath={.status.addresses"*|*" get node hp-01 -o jsonpath={.status.addresses"*|*" get node cp-03 -o jsonpath={.status.addresses"*)
+    [ "${FAKE_NODECTX_FAIL:-0}" = 1 ] && exit 1; [ "${FAKE_NODECTX_FAIL_NODE:-}" = "$3" ] && exit 1
+    case "$3" in n2) printf '10.0.0.2\n' ;; hp-01) printf '192.168.2.54\n' ;; cp-03) printf '192.168.2.57\n' ;; esac ;;
+  *" get pods -A --field-selector spec.nodeName=n2 -o json "*|*" get pods -A --field-selector spec.nodeName=hp-01 -o json "*|*" get pods -A --field-selector spec.nodeName=cp-03 -o json "*)
+    n="${5#spec.nodeName=}"
+    [ "${FAKE_NODECTX_FAIL:-0}" = 1 ] && exit 1; [ "${FAKE_NODECTX_FAIL_NODE:-}" = "$n" ] && exit 1
+    printf '{"items":[{"metadata":{"name":"cilium-%sx","ownerReferences":[{"kind":"DaemonSet","name":"cilium"}]}},{"metadata":{"name":"kube-scheduler-%s","ownerReferences":[{"kind":"Node","name":"%s"}]}}]}\n' "$n" "$n" "$n" ;;
   # node-maintenance `up` on v1/v2 (VMs), m1 (metal), x1 (neither): the node is Ready once the fake
   # ssh has been reached (qm start or the WoL packet) — 127.0.0.1 so host_up's /dev/tcp probe
   # is refused locally and never leaves the box.
@@ -750,11 +808,11 @@ out="$(FAKE_ALERTS="Watchdog Foo" mw9 watch --id w1 --tick 0 --ticks 1 --replace
 wait "$spid" 2>/dev/null
 # The watch ends when the window does: a background watch sees `close` remove the slot and exits.
 FAKE_ALERTS="Watchdog Foo" mw9 watch --id w1 --tick 1 > "$S9/watch.out" 2>&1 & wpid=$!
-sleep 1; FAKE_ALERTS="Watchdog Foo" mw9 close --id w1 >/dev/null
+sleep 1; closed="$(FAKE_ALERTS="Watchdog Foo" mw9 close --id w1)"; crc=$?
 i=0; while kill -0 "$wpid" 2>/dev/null && [ $i -lt 60 ]; do sleep 0.1; i=$((i+1)); done
 if ! kill -0 "$wpid" 2>/dev/null; then wait "$wpid"; rc=$?; grep -q "window w1 closed — exiting" "$S9/watch.out" && [ "$rc" -eq 0 ] \
   && ok "watch exits (rc 0) when close removes the window's slot" || bad "watch exit rc=$rc: $(cat "$S9/watch.out")"
-else kill "$wpid" 2>/dev/null; bad "watch kept running 6s after close: $(cat "$S9/watch.out")"; fi
+else kill "$wpid" 2>/dev/null; bad "watch kept running 6s after close (rc=$crc, slot $([ -d "$S9/state/w1" ] && echo still there || echo gone)): $(cat "$S9/watch.out") — close said: $closed"; fi
 
 # 9b. EXPECTED (node consequence): a window `--node n1`; a consequence-class name whose EVERY firing
 # instance is pinned to n1 passes and is named; one instance elsewhere, a non-DaemonSet pod, another
@@ -805,6 +863,115 @@ out="$(FAKE_ALERTS="Watchdog Det Other" mw9 close --id w4)"; rc=$?
 [ "$rc" -eq 0 ] && [ ! -e "$S9/state/w4" ] && ok "close succeeds with only declared alerts off baseline" || bad "declared close rc=$rc: $out"
 out="$(FAKE_ALERTS="Watchdog" mw9 open --reason "bad" --expect 'Det Other')"; rc=$?
 [ "$rc" -eq 64 ] && ok "open --expect refuses anything but comma-separated names" || bad "bad --expect rc=$rc: $out"
+# 9c'. `open --no-ci`: check/close skip the stranded-CI probe — a failing gh (the box has none) neither
+# blocks nor prints UNREADABLE; a window opened without it still reads CI (and blocks on a dead gh).
+out="$(FAKE_ALERTS="Watchdog" mw9 open --reason "no-ci" --no-ci)"; rc=$?
+nid="$(sed -n 's/^  maintenance-window slot: \([^ ]*\) .*/\1/p' <<<"$out" | head -1)"
+[ "$rc" -eq 0 ] && [ -n "$nid" ] && [ "$(jq -r .no_ci "$S9/state/$nid/meta.json")" = true ] && ok "open --no-ci records it in the slot" || bad "open --no-ci rc=$rc id=$nid: $out"
+out="$(FAKE_GH_FAIL=1 FAKE_ALERTS="Watchdog" mw9 close --id "$nid")"; rc=$?
+[ "$rc" -eq 0 ] && grep -q "CI probe skipped" <<<"$out" && ! grep -q "CI status UNREADABLE" <<<"$out" && [ ! -e "$S9/state/$nid" ] \
+  && ok "close of a --no-ci window succeeds with gh failing" || bad "no-ci close rc=$rc: $out"
+out="$(FAKE_ALERTS="Watchdog" mw9 open --reason "with-ci")"; nid="$(sed -n 's/^  maintenance-window slot: \([^ ]*\) .*/\1/p' <<<"$out" | head -1)"
+out="$(FAKE_GH_FAIL=1 FAKE_ALERTS="Watchdog" mw9 check --id "$nid")"; rc=$?
+[ "$rc" -eq 2 ] && grep -q "CI status UNREADABLE" <<<"$out" && ok "…without --no-ci a dead gh still blocks (strict by default)" || bad "with-ci check rc=$rc: $out"
+FAKE_ALERTS="Watchdog" mw9 close --id "$nid" --force >/dev/null
+# the same one-machine SCOPE recorded on `open` holds for check/close (the runner verb's window)
+out="$(FAKE_ALERTS="Watchdog" mw9 open --reason "scoped" --scope-ip 10.9.9.9 --scope-vm vm-a --scope-prefix CiRunner)"
+nid="$(sed -n 's/^  maintenance-window slot: \([^ ]*\) .*/\1/p' <<<"$out" | head -1)"
+[ "$(jq -c .scope "$S9/state/$nid/meta.json")" = '{"ip":"10.9.9.9","vm":"vm-a","prefix":"CiRunner"}' ] && ok "open --scope-* records the scope in the slot" || bad "open scope: $(cat "$S9/state/$nid/meta.json")"
+out="$(FAKE_ALERTS="Watchdog TargetDown{instance=10.9.9.9:9100}" mw9 check --id "$nid")"; rc=$?
+[ "$rc" -eq 2 ] && ok "a scoped window's check blocks on the VM's own alert" || bad "scoped check own rc=$rc: $out"
+out="$(FAKE_ALERTS="Watchdog BlockingCodeownerParkWaiting{repo=x}" mw9 close --id "$nid")"; rc=$?
+[ "$rc" -eq 0 ] && grep -q "OUT OF SCOPE" <<<"$out" && ok "…and closes past an alert about something else" || bad "scoped close rc=$rc: $out"
+
+# 9e. THE UNATTENDED GATE'S TWO BINS (operator ruling 2026-12-10). `compare --node n1,n2`: the
+# node-consequence bin over a SET — the management box names every node its Talos config apply
+# configured — and `scope: vendor`: a rule about a vendor's own status is OUTSIDE the cluster for
+# check, close, watch and compare alike. Every expectation below is derived from the header's §EXPECTED
+# ALERTS contract and the label shapes of the rules themselves, not from running the code:
+#   ControlPlaneComponentRestarted (argocd/resources/talos-substrate/prometheusrule.yaml) reads
+#     kube-state-metrics' restart counter: labels namespace/pod/container, `instance` = the KSM pod,
+#     NO node label — so it pins by `kube-system` + the static-pod name `<component>-<node>`;
+#   GithubVendorOutage (argocd/resources/github-exporter/prometheusrule.yaml): component + the rule's
+#     own labels, `scope: vendor` among them.
+FAKE_ALERTS="Watchdog" mw9 snapshot > "$S9/base-e.json"
+cmp9() { # <label> <compare args> <alerts> <want-rc> <grep> [<grep that must NOT match>]
+  local out rc; out="$(FAKE_ALERTS="Watchdog $3" mw9 compare "$S9/base-e.json" $2)"; rc=$?
+  if [ "$rc" -eq "$4" ] && grep -q -- "$5" <<<"$out" && { [ -z "${6:-}" ] || ! grep -q -- "$6" <<<"$out"; }; then ok "$1"
+  else bad "$1 — rc=$rc (want $4), want '$5'${6:+, not '$6'}: $out"; fi; }
+TWO='NodeRebooted{instance=10.0.0.1:9100} NodeRebooted{instance=10.0.0.2:9100} KubeNodeNotReady{node=n2} PodSigkilled{namespace=kube-system,pod=cilium-n2x} CronJobNotSucceeding{namespace=kube-system,cronjob=fstrim-guard-n2}'
+cmp9 "compare --node n1,n2: a consequence on EACH node is EXPECTED (instance, node label, DaemonSet pod, CronJob)" "--node n1,n2" "$TWO" 0 "EXPECTED NodeRebooted (node consequence)" "NEW firing"
+out="$(FAKE_ALERTS="Watchdog $TWO" mw9 compare "$S9/base-e.json" --node n1,n2)"
+[ "$(grep -c "(node consequence)" <<<"$out")" -eq 4 ] && ok "…all four names print as node consequences (4 lines)" || bad "two-node bin lines: $out"
+cmp9 "…the same alerts with only n1 named are NEW (n2 was not configured)" "--node n1" "$TWO" 2 "NEW firing alerts: CronJobNotSucceeding, KubeNodeNotReady, NodeRebooted, PodSigkilled"
+cmp9 "…and with no --node every one is NEW (the bare compare stays strict)" "" "$TWO" 2 "NEW firing alerts: CronJobNotSucceeding, KubeNodeNotReady, NodeRebooted, PodSigkilled" "node consequence"
+cmp9 "a third node's instance beside the two named ones makes the name NEW" "--node n1,n2" 'NodeRebooted{instance=10.0.0.1:9100} NodeRebooted{instance=10.0.0.3:9100}' 2 "NEW firing alerts: NodeRebooted"
+CPR='ControlPlaneComponentRestarted{namespace=kube-system,pod=kube-scheduler-cp-03,container=kube-scheduler,instance=10.244.3.20:8080}'
+cmp9 "ControlPlaneComponentRestarted on a NAMED control plane's static pod is EXPECTED" "--node hp-01,cp-03" "$CPR" 0 "EXPECTED ControlPlaneComponentRestarted (node consequence)" "NEW firing"
+cmp9 "…on a control plane that was NOT configured it is NEW" "--node hp-01,cp-03" 'ControlPlaneComponentRestarted{namespace=kube-system,pod=kube-scheduler-cp-01,container=kube-scheduler}' 2 "NEW firing alerts: ControlPlaneComponentRestarted"
+cmp9 "…one instance on each (cp-03 named, cp-01 not) is NEW — every instance must be pinned" "--node hp-01,cp-03" "$CPR ControlPlaneComponentRestarted{namespace=kube-system,pod=kube-apiserver-cp-01,container=kube-apiserver}" 2 "NEW firing alerts: ControlPlaneComponentRestarted"
+cmp9 "…a same-named pod outside kube-system is NEW" "--node hp-01,cp-03" 'ControlPlaneComponentRestarted{namespace=other,pod=kube-scheduler-cp-03}' 2 "NEW firing alerts: ControlPlaneComponentRestarted"
+cmp9 "…a pod that merely CONTAINS the node name (no -<node> suffix) is NEW" "--node hp-01,cp-03" 'ControlPlaneComponentRestarted{namespace=kube-system,pod=cp-03-helper}' 2 "NEW firing alerts: ControlPlaneComponentRestarted"
+cmp9 "…and without --node it is NEW" "" "$CPR" 2 "NEW firing alerts: ControlPlaneComponentRestarted"
+VEN='GithubVendorOutage{component=Pull_Requests,severity=warning,triage=none,scope=vendor}'
+cmp9 "a vendor-labelled alert is OUTSIDE the cluster, not NEW" "" "$VEN" 0 "ok  firing but OUTSIDE the cluster (vendor): GithubVendorOutage" "NEW firing"
+cmp9 "…the same name WITHOUT the label is NEW (the label is the only thing that moves it)" "" 'GithubVendorOutage{component=Pull_Requests,severity=warning,triage=none}' 2 "NEW firing alerts: GithubVendorOutage"
+cmp9 "…one labelled and one unlabelled instance of a name is NEW" "" "$VEN GithubVendorOutage{component=Actions,severity=warning,triage=none}" 2 "NEW firing alerts: GithubVendorOutage" "OUTSIDE"
+cmp9 "…another value under the same key is not the vendor bin" "" 'Foo{scope=cluster}' 2 "NEW firing alerts: Foo" "OUTSIDE"
+cmp9 "…and a vendor alert beside a real one still fails on the real one" "" "$VEN KubeAPIDown" 2 "NEW firing alerts: KubeAPIDown"
+# Node context unreadable: said, and what it would have pinned is NEW (fail closed) — for the whole
+# set, and for ONE node of two (the readable node's instance still pins, so the name is NEW on the
+# unread node's instance alone).
+out="$(FAKE_NODECTX_FAIL=1 FAKE_ALERTS="Watchdog NodeRebooted{instance=10.0.0.1:9100} NodeRebooted{instance=10.0.0.2:9100}" mw9 compare "$S9/base-e.json" --node n1,n2)"; rc=$?
+[ "$rc" -eq 2 ] && grep -q "node context for n1,n2 UNREADABLE" <<<"$out" && grep -q "NEW firing alerts: NodeRebooted" <<<"$out" \
+  && ok "compare --node: an unreadable node context is said and the instance-pinned consequence is NEW" || bad "compare ctx-fail rc=$rc: $out"
+out="$(FAKE_NODECTX_FAIL_NODE=n2 FAKE_ALERTS="Watchdog NodeRebooted{instance=10.0.0.1:9100} NodeRebooted{instance=10.0.0.2:9100}" mw9 compare "$S9/base-e.json" --node n1,n2)"; rc=$?
+[ "$rc" -eq 2 ] && grep -q "node context for n1,n2 UNREADABLE" <<<"$out" && grep -q "NEW firing alerts: NodeRebooted" <<<"$out" \
+  && ok "…one node of two unreadable: still said, still NEW" || bad "compare one-node ctx-fail rc=$rc: $out"
+out="$(FAKE_NODECTX_FAIL_NODE=n2 FAKE_ALERTS="Watchdog NodeRebooted{instance=10.0.0.1:9100}" mw9 compare "$S9/base-e.json" --node n1,n2)"; rc=$?
+[ "$rc" -eq 0 ] && grep -q "node context for n1,n2 UNREADABLE" <<<"$out" && grep -q "EXPECTED NodeRebooted (node consequence)" <<<"$out" \
+  && ok "…while the READ node's own consequence still pins (only the unread half is lost)" || bad "compare half-read rc=$rc: $out"
+for badn in 'a b' 'n1,,n2' ',n1' 'n1,' 'n1;rm' '-n1' ''; do
+  FAKE_ALERTS="Watchdog" mw9 compare "$S9/base-e.json" --node "$badn" >/dev/null; rc=$?
+  [ "$rc" -eq 64 ] && ok "compare --node rejects '$badn' (rc 64)" || bad "compare --node '$badn' rc=$rc (want 64)"
+done
+# THE REPLAY — the management box's post-check of 2026-12-10 17:23Z (kubelet config to hp-01 and
+# cp-03): kube-scheduler-cp-03 restarted once with its kubelet, and GitHub had a Pull Requests
+# incident. BEFORE = what the box ran (no node list, no vendor label): both names NEW, rc 2 — the
+# REGRESSED it ended on. AFTER = the node list the plan carried + the rule's label: clean.
+# (The fake's token grammar splits on spaces, so the component reads Pull_Requests; no bin reads it.)
+cmp9 "REPLAY 2026-12-10, before: bare compare, unlabelled rule → both names NEW (rc 2)" "" \
+  "$CPR GithubVendorOutage{component=Pull_Requests,severity=warning,triage=none}" 2 "NEW firing alerts: ControlPlaneComponentRestarted, GithubVendorOutage"
+out="$(FAKE_ALERTS="Watchdog $CPR $VEN" mw9 compare "$S9/base-e.json" --node hp-01,cp-03)"; rc=$?
+[ "$rc" -eq 0 ] && grep -q "EXPECTED ControlPlaneComponentRestarted (node consequence)" <<<"$out" \
+  && grep -q "OUTSIDE the cluster (vendor): GithubVendorOutage" <<<"$out" && grep -q "ok  no new firing alerts" <<<"$out" && ! grep -q "⚠" <<<"$out" \
+  && ok "REPLAY 2026-12-10, after: --node hp-01,cp-03 + scope: vendor → clean (rc 0, no ⚠ line)" || bad "replay after rc=$rc: $out"
+# The window readers share the classifier: check, watch and close handle the vendor bin, and a
+# single-node window (`open --node n1`) gets the control-plane clause through the same predicate.
+wid9="$(FAKE_ALERTS="Watchdog" mw9 open --reason "bins" --node n1 | sed -n 's/.*maintenance-window slot: \([^ ]*\) .*/\1/p')"
+WB="$VEN ControlPlaneComponentRestarted{namespace=kube-system,pod=kube-apiserver-n1,container=kube-apiserver}"
+out="$(FAKE_ALERTS="Watchdog $WB" mw9 check --id "$wid9")"; rc=$?
+[ -n "$wid9" ] && [ "$rc" -eq 0 ] && grep -q "OUTSIDE the cluster (vendor): GithubVendorOutage" <<<"$out" && grep -q "EXPECTED ControlPlaneComponentRestarted (node consequence)" <<<"$out" \
+  && ok "check: the vendor bin and the control-plane consequence print and pass in a window" || bad "window check rc=$rc (id '$wid9'): $out"
+out="$(FAKE_ALERTS="Watchdog ControlPlaneComponentRestarted{namespace=kube-system,pod=kube-apiserver-n2}" mw9 check --id "$wid9")"; rc=$?
+[ "$rc" -eq 2 ] && grep -q "NEW firing alerts: ControlPlaneComponentRestarted" <<<"$out" && ok "check: a control plane other than the window's node is NEW" || bad "window check other-cp rc=$rc: $out"
+printf '%s\n' "Watchdog $WB" "Watchdog $WB Bar" > "$S9/seq-e"
+out="$(FAKE_ALERTS_SEQ="$S9/seq-e" mw9 watch --id "$wid9" --tick 0 --ticks 2)"
+[ "$(grep -c "OUTSIDE GithubVendorOutage (vendor)" <<<"$out")" -eq 1 ] && [ "$(grep -c "EXPECTED ControlPlaneComponentRestarted (node consequence)" <<<"$out")" -eq 1 ] \
+  && [ "$(grep -c "NEW Bar" <<<"$out")" -eq 1 ] && ! grep -q "NEW GithubVendorOutage\|NEW ControlPlaneComponentRestarted" <<<"$out" \
+  && ok "watch: the vendor name prints once as OUTSIDE, the consequence once as EXPECTED, neither as NEW" || bad "watch bins: $out"
+out="$(FAKE_ALERTS="Watchdog $WB" mw9 close --id "$wid9")"; rc=$?
+[ "$rc" -eq 0 ] && [ ! -e "$S9/state/$wid9" ] && ok "close succeeds with only a vendor alert and a node consequence off baseline" || bad "close on bins rc=$rc: $out"
+# The join the vendor bin rides: the label the tool reads is the label the rules carry. Read from
+# the committed rule manifest, so dropping the label there reds here (the bin would silently empty).
+if command -v yq >/dev/null 2>&1; then
+  for vr in GithubVendorOutage AnthropicVendorDegraded; do
+    v="$(A="$vr" yq -r '.spec.groups[].rules[] | select(.alert == strenv(A)) | .labels.scope // "unset"' "$ROOT/argocd/resources/github-exporter/prometheusrule.yaml" 2>/dev/null | head -1)"
+    [ "$v" = vendor ] && ok "$vr declares scope: vendor in its rule" || bad "$vr does not declare scope: vendor (got '${v:-alert not found}')"
+  done
+  v="$(yq -r '[.spec.groups[].rules[] | select(.labels.scope == "vendor") | .alert] | sort | join(",")' "$ROOT/argocd/resources/github-exporter/prometheusrule.yaml" 2>/dev/null)"
+  [ "$v" = "AnthropicVendorDegraded,GithubVendorOutage" ] && ok "…and no other rule in that file carries it" || bad "scope: vendor carriers: '$v'"
+else bad "yq not on PATH — the rule-label join was not checked (run through 'devbox run maint-self-test')"; fi
 
 # 9d. node-maintenance `up` on a VM: no MAC in the DHCP source, so the node is STARTED on the
 # hypervisor var.nodes declares (`qm start <vmid>` over ssh, as host-maintenance.sh's hv()), then the
@@ -824,6 +991,15 @@ out="$(nm9 m1)"; rc=$?
   && ok "metal keeps WoL (magic packet for its MAC, no qm start)" || bad "up m1 rc=$rc: $out / $(cat "$S9/nm-m1/ssh.log" 2>/dev/null)"
 out="$(nm9 x1)"; rc=$?
 [ "$rc" -ne 0 ] && grep -q "no VM declaration" <<<"$out" && [ ! -e "$S9/nm-x1/ssh.log" ] && ok "a node with neither MAC nor VM declaration waits as before (nothing sent, times out)" || bad "up x1 rc=$rc: $out"
+
+# A delete that loses to the watch's own write (rm: Directory not empty) must not keep the slot: the
+# fake rm deletes nothing under the state dir, and the slot's path is gone all the same.
+printf '#!/usr/bin/env bash\ncase "$*" in *"$MAINT_STATE_DIR"*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v rm)" > "$S9/bin/rm"; chmod +x "$S9/bin/rm"
+FAKE_ALERTS="Watchdog Foo" mw9 open --reason "rm loses" >/dev/null; slot="$(ls -t "$S9/state" | sed -n 1p)"
+out="$(FAKE_ALERTS="Watchdog Foo" mw9 close --id "$slot")"; rc=$?; rm -f "$S9/bin/rm"
+[ -n "$slot" ] && [ "$rc" -eq 0 ] && [ ! -d "$S9/state/$slot" ] && grep -q "was not deleted — the window IS closed" <<<"$out" \
+  && ok "a delete that fails still closes the slot, and says so" || bad "slot '$slot' rc=$rc after a failed delete: $out"
+rm -rf "${S9:?}/state"/.closed-*
 
 echo
 [ "$fails" -eq 0 ] && { echo "self-test: PASS"; exit 0; }

@@ -1,0 +1,27 @@
+# pop-os' node-exporter over mutual TLS (kustomization.yaml has the trust contract). Own job, like
+# ci-runner-node / mgmt-node: no stock node rule selects it, and the generic TargetDown excludes it —
+# a laptop that sleeps and roams is down by design; only a day without a scrape says so
+# (JailHostNotScraped, prometheusrule.yaml). One more series feeds an alert: the textfile sample
+# jail_image_built_timestamp_seconds (the jail image's claude-code, version-sets/prometheusrule.yaml),
+# read through a 30 d last_over_time so sleep does not drop it. `release` label: the chart's scrapeConfigSelector.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: jail-host-node
+  labels:
+    app: jail-host-metrics
+    release: kube-prometheus-stack
+spec:
+  jobName: jail-host-node
+  scrapeInterval: 60s
+  metricsPath: /metrics
+  scheme: HTTPS
+  tlsConfig:
+    ca: { configMap: { name: jail-host-scrape-server, key: server.crt } }
+    cert: { secret: { name: jail-host-scrape-client, key: tls.crt } }
+    keySecret: { name: jail-host-scrape-client, key: tls.key }
+    serverName: jail-node-exporter
+    minVersion: TLS13
+  staticConfigs:
+    - targets: ["192.168.2.165:9100"]
+      labels: { host: pop-os }

@@ -3,7 +3,7 @@
 #      CNAME on the platform zone; tunnel token → connection secret (claim ns, never git)
 #   2. a cloudflared Deployment (claim ns) consuming that token
 #   3. profile-specific Cloudflare resources (v1alpha2+):
-#      - consumer: edge caching rule (respect-origin at edge AND browser; Cloudflare default edge TTL when the origin sends none) + RUM/client telemetry
+#      - consumer: edge caching rule (respect-origin at edge AND browser; Cloudflare default edge TTL when the origin sends none) + a read-only RUM drift Workspace (.spec.rum declared; set by hand — FU-250)
 #      - api: per-IP rate-limit rule (10 s windows — Free-plan entitlement) + never-challenge Skip (custom phase)
 #   4. the operational-path block (ADR-123, both profiles): /metrics + /healthz are non-public
 #      by default — refused at the connector on EVERY claim, and additionally at the edge for
@@ -110,7 +110,17 @@ spec:
                  explicit values, never by a schema default (G4). */}}
             {{- $mtls := and (hasKey $xr.spec "mtls") (eq (toString (get $xr.spec.mtls "enforce")) "true") }}
             {{- $cacheRule := not (and (hasKey $xr.spec "cacheRule") (eq (toString $xr.spec.cacheRule) "false")) }}
-            {{- $rum := not (and (hasKey $xr.spec "rum") (eq (toString $xr.spec.rum) "false")) }}
+            {{- /* RUM is managed by hand in the Cloudflare dashboard (operator ruling 2026-11-30,
+                 FU-250): .spec.rum only DECLARES the zone's Web Analytics mode, a read-only drift
+                 Workspace compares it with the live site. Absent = auto-excluding-eu (today's live
+                 default). A boolean is the pre-enum shape still stored on an object until its next
+                 write (false → off, true → the default). */}}
+            {{- $rumMode := "auto-excluding-eu" }}
+            {{- if hasKey $xr.spec "rum" }}{{ $rumMode = toString $xr.spec.rum }}{{ end }}
+            {{- if eq $rumMode "false" }}{{ $rumMode = "off" }}{{ else if eq $rumMode "true" }}{{ $rumMode = "auto-excluding-eu" }}{{ end }}
+            {{- if not (has $rumMode (list "auto" "auto-excluding-eu" "off")) }}
+              {{- fail (printf "PublicRoute %s/%s: .spec.rum %q is not one of auto, auto-excluding-eu, off" $ns $claim $rumMode) }}
+            {{- end }}
             {{- /* The zone's http_request_firewall_custom entry point: the api profile's Skip lives
                  there, and so does the mTLS block — one ruleset either way (20217). */}}
             {{- $ownsCustom := or (eq $profile "api") $mtls }}
@@ -418,33 +428,6 @@ spec:
                     }]
                   }
                   {{- end }}
-                  {{- if $rum }}
-                  # --- consumer profile: RUM/client telemetry (.spec.rum: false renders none) ---
-                  # ⚠ FU-250: no token we hold can create these (403) — a claim rendering them
-                  # stays Workspace Synced=False; the other resources still apply.
-                  # Web Analytics (RUM) for the consumer route. The site is associated with the
-                  # zone (auto_install injects the JS snippet for orange-clouded sites). A
-                  # catch-all rule includes all traffic under the hostname.
-                  # ⚠ Requires account-level API paths in cf-api-proxy allowlist:
-                  #   /client/v4/accounts/{account_id}/rum/site_info  (site CRUD)
-                  #   /client/v4/accounts/{account_id}/rum/v2/        (rules CRUD)
-                  # The zone-scoped web_analytics/rules entry does NOT cover these.
-                  resource "cloudflare_web_analytics_site" "rum" {
-                    account_id  = local.account_id
-                    zone_tag    = local.zone_id
-                    auto_install = true
-                    enabled     = true
-                    host        = "{{ $host }}"
-                  }
-                  resource "cloudflare_web_analytics_rule" "rum" {
-                    account_id  = local.account_id
-                    ruleset_id  = cloudflare_web_analytics_site.rum.ruleset.id
-                    host        = "{{ $host }}"
-                    inclusive   = true
-                    is_paused   = false
-                    paths       = ["*"]
-                  }
-                  {{- end }}
                   {{- end }}
                   {{- if $xr.spec.originMark }}
                   {{- $markHeader := $xr.spec.originMark.header }}
@@ -532,6 +515,65 @@ spec:
                     value     = data.cloudflare_zero_trust_tunnel_cloudflared_token.this.token
                     sensitive = true
                   }
+            {{- if eq $profile "consumer" }}
+            ---
+            # RUM drift check (consumer profile) — READ-ONLY, its own Workspace so a drift fails
+            # only this one: a failed precondition fails the whole plan, and in the route's
+            # Workspace it would hold back every DNS/tunnel/ruleset change. Web Analytics is set by
+            # hand in the dashboard (FU-250 ruling); nothing here writes a site or rule.
+            apiVersion: tf.upbound.io/v1beta1
+            kind: Workspace
+            metadata:
+              name: {{ $res }}-rum
+              namespace: {{ $ns }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: rum-drift
+            spec:
+              providerConfigRef:
+                name: default
+              forProvider:
+                source: Inline
+                module: |
+                  # The zone's Web Analytics site, read through cf-api-proxy (it injects the token;
+                  # the ingress token's Account Settings Read). hashicorp/http, not the cloudflare
+                  # provider: the provider's data sources drop `lite` (ruleset.lite in the API),
+                  # the one field that tells auto from auto-excluding-eu.
+                  data "http" "rum_sites" {
+                    url = "http://cf-api-proxy.cf-api-proxy.svc.cluster.local/client/v4/accounts/07b08646b26bb43cd3073826f43b73da/rum/site_info/list?per_page=100"
+                    lifecycle {
+                      # an errored read is not "no site" (it would read as off)
+                      postcondition {
+                        condition     = self.status_code == 200 && try(jsondecode(self.response_body).success, false) && try(jsondecode(self.response_body).result_info.total_pages, 1) <= 1
+                        error_message = "PublicRoute {{ $ns }}/{{ $claim }}: the Web Analytics site list read failed (HTTP ${self.status_code}) or spans more than one page — the drift check cannot answer."
+                      }
+                    }
+                  }
+                  locals {
+                    zone_id  = "{{ $zone.id }}" # {{ $zoneName }}
+                    rum_site = try([for s in jsondecode(data.http.rum_sites.response_body).result : s if try(s.ruleset.zone_tag, "") == local.zone_id][0], null)
+                    # live → mode (FU-250 ruling): no site, or a disabled one = off; lite = auto-excluding-eu;
+                    # else auto. The dashboard's Disable, as read live on minutark.ee 2026-11-30: the site
+                    # and its rules stay, auto_install stays true, ruleset.enabled → false (and
+                    # ruleset.lite → false) — so `enabled` is tested before `lite`. auto_install = false
+                    # is manual snippet install — not offered, so it never matches a declared mode.
+                    rum_live = (local.rum_site == null ? "off"
+                      : !try(local.rum_site.ruleset.enabled, true) ? "off"
+                      : !try(local.rum_site.auto_install, true) ? "manual"
+                      : try(local.rum_site.ruleset.lite, false) ? "auto-excluding-eu" : "auto")
+                  }
+                  resource "terraform_data" "rum_mode" {
+                    input = local.rum_live
+                    lifecycle {
+                      precondition {
+                        condition     = local.rum_live == "{{ $rumMode }}"
+                        error_message = "PublicRoute {{ $ns }}/{{ $claim }}: Web Analytics drift on {{ $zoneName }} — declared {{ $rumMode }}, live ${local.rum_live}. operator: set Web Analytics for {{ $zoneName }} to {{ $rumMode }} in the Cloudflare dashboard (or change the claim's .spec.rum)."
+                      }
+                    }
+                  }
+                  output "rum_live" {
+                    value = local.rum_live
+                  }
+            {{- end }}
             ---
             apiVersion: apps/v1
             kind: Deployment
@@ -571,7 +613,7 @@ spec:
                         matchLabels: { app: {{ $res }}-cloudflared }
                   containers:
                     - name: cloudflared
-                      image: cloudflare/cloudflared:2026.10.7@sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba
+                      image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
                       args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run", "--token", "$(TUNNEL_TOKEN)"]
                       env:
                         - name: TUNNEL_TOKEN

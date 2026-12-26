@@ -1,0 +1,31 @@
+# Scrape the backup Garage's admin /metrics (CT 220 @ .73 — ansible/roles/garage-backup's garage.toml
+# leaves :3903 /metrics open, no token) for ONE family: garage_build_info, the version it runs. Read by
+# GarageBackupVersionSkew / GarageBackupMetricsAbsent (argocd/resources/garage-alerts) — the
+# git-versus-live detector for the lockstep with the in-cluster Garage (docs/garage.md §Upgrading).
+# The target's liveness stays probe.yaml's (LonghornBackupTargetDown).
+#
+# KEEP-ONLY, deliberately: the in-cluster Garage's rules and records read unselected families
+# (table_size, cluster_healthy, block_resync_queue_length, api_s3_* — garage:disruption_allowed and
+# the SLO records among them); the backup's copies of those would fold a single-node store into the
+# rf=3 cluster's belts. A new family from here is a new keep entry plus a job selector on its reader.
+#
+# Label: the chart's scrapeConfigSelector is the Helm release label (see pve-metrics/scrapeconfig.yaml).
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: garage-backup
+  namespace: monitoring
+  labels:
+    app: longhorn-backup
+    release: kube-prometheus-stack
+spec:
+  jobName: garage-backup
+  scrapeInterval: 60s
+  metricsPath: /metrics
+  staticConfigs:
+    - targets: ["192.168.2.73:3903"]
+      labels: { host: backup-garage }
+  metricRelabelings:
+    - sourceLabels: [__name__]
+      regex: garage_build_info
+      action: keep

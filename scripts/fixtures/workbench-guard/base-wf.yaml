@@ -1,0 +1,12 @@
+# A stack jail's hand-driven Workflow in its loop home — the shape workbench-workflow-guard admits.
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: wb-x7k2p
+  namespace: oracle-agents
+spec:
+  serviceAccountName: agentstack-workbench-run
+  entrypoint: main
+  templates:
+    - name: main
+      container: { image: registry.teststuff.net/agent-base:2026.12.1-gabc1234 }

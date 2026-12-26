@@ -1,0 +1,11 @@
+# Replay comparison rulings for the `ci-red` families (agents/replay/fixtures/ci-red-*, and the `arbitrate` family's `no-op-after-directive-cired-*` cases, read-only), the old member against the `ci-red` entry and the escalation — tests/compare_scan_pr_ci_red.py.
+# One line per case whose old-member decision differs from the new component's:
+#   <case> | spec|old|new | <one line of reason>
+# spec = the page is wrong (fix the page) · old = the old member is wrong (the page says so) · new = the component is wrong (fix it).
+# A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
+# a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
+ci-red-arbitrate-belt/red-outside-footprint-unapproved | old | decision differs: old: nothing; new: escalate — SCAN-CLAUSE-PR escalates every rounds-exhausted line with no test of where the red comes from (#4877's ruling); the old member holds a red whose failing paths lie outside the source issue's Touches (FU-115 belt, homelab#1627)
+ci-red-arbitrate-belt/red-in-footprint-approved | old | decision differs: old: nothing; new: escalate — SCAN-CLAUSE-PR escalates every rounds-exhausted line with no test of where the red comes from (#4877's ruling); the old member holds a red later than a head that was green and approved (FU-115 belt, homelab#1627)
+ci-red-arbitrate-belt/red-outside-footprint-approved | old | decision differs: old: nothing; new: escalate — SCAN-CLAUSE-PR escalates every rounds-exhausted line with no test of where the red comes from (#4877's ruling); the old member holds on the footprint belt and on the approved head (FU-115 belt, homelab#1627)
+ci-red-human-ruling-hold/held | old | decision differs: old: nothing; new: escalate — SCAN-CLAUSE-PR gives a human's removal of agent/arbitrate no hold: the entry reads no pull request events, and the escalation sets the label again (#4877's ruling); the old member holds until a commit is newer than the removal (homelab#1544)
+ci-red-human-ruling-hold/probe-fail | old | decision differs: old: nothing; new: escalate — SCAN-CLAUSE-PR reads no pull request events, so an unreadable events read is no fault of the entry's; the old member holds on it (rule #6, homelab#1544)

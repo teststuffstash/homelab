@@ -2,50 +2,23 @@
   "lockfile_version": "1",
   "packages": {
     "claude-code@latest": {
-      "last_modified": "2026-10-24T11:44:37Z",
-      "resolved": "github:NixOS/nixpkgs/d3b13ad75cc492690728f9307e443dec9ef9a20e#claude-code",
-      "source": "devbox-search",
-      "version": "2.1.309",
+      "last_modified": "2026-12-24T02:07:36Z",
+      "resolved": "https://downloads.claude.ai/claude-code-releases/2.1.358/linux-x64/claude",
+      "source": "anthropic-releases",
+      "version": "2.1.358",
       "systems": {
-        "aarch64-darwin": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/9x8w4lrkd50im6niwh5n0m8jknm1nkqj-claude-code-2.1.309",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/9x8w4lrkd50im6niwh5n0m8jknm1nkqj-claude-code-2.1.309"
-        },
-        "aarch64-linux": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/q8h86mjfkvzhikx5hixak49qnl2csh8l-claude-code-2.1.309",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/q8h86mjfkvzhikx5hixak49qnl2csh8l-claude-code-2.1.309"
-        },
         "x86_64-linux": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/j6lkh874ly3wamxblr0zprppscql6f2h-claude-code-2.1.309",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/j6lkh874ly3wamxblr0zprppscql6f2h-claude-code-2.1.309"
+          "sha256": "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5"
         }
       }
     },
     "github:NixOS/nixpkgs/nixpkgs-unstable": {
-      "last_modified": "2026-10-27T21:33:45Z",
-      "resolved": "github:NixOS/nixpkgs/f05535a0efcb2134c478d1e88434fadf486d42b5?lastModified=1793136825&narHash=sha256-2pkE69JpFRInaARSczZytcfPw83IL82E2KdhbWGwdMs%3D"
+      "last_modified": "2026-12-17T07:46:21Z",
+      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575?lastModified=1797493581&narHash=sha256-HMxPvn%2BE8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A%3D"
     },
     "kind@latest": {
-      "last_modified": "2026-10-24T11:44:37Z",
-      "resolved": "github:NixOS/nixpkgs/d3b13ad75cc492690728f9307e443dec9ef9a20e#kind",
+      "last_modified": "2026-12-17T07:46:21Z",
+      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575#kind",
       "source": "devbox-search",
       "version": "0.33.0",
       "systems": {
@@ -53,31 +26,31 @@
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/mdjc40gwimfiaxgxsyfbnl2abrd6zplz-kind-0.33.0",
+              "path": "/nix/store/clkpw17jz1nbmk8jh9rv6v6l7hv6gqm9-kind-0.33.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/mdjc40gwimfiaxgxsyfbnl2abrd6zplz-kind-0.33.0"
+          "store_path": "/nix/store/clkpw17jz1nbmk8jh9rv6v6l7hv6gqm9-kind-0.33.0"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/brv8i0am9d0ibizipzk45a0lk7cnxqqh-kind-0.33.0",
+              "path": "/nix/store/q4x4l0z0rhpnl0fwjrypd8ijgdi91pd9-kind-0.33.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/brv8i0am9d0ibizipzk45a0lk7cnxqqh-kind-0.33.0"
+          "store_path": "/nix/store/q4x4l0z0rhpnl0fwjrypd8ijgdi91pd9-kind-0.33.0"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/frggqlpvn9ckaa65062jx59vpmdmjgc1-kind-0.33.0",
+              "path": "/nix/store/fjhswjcjfgavc7djqhr1qv9yglwi4al2-kind-0.33.0",
               "default": true
             }
           ],
-          "store_path": "/nix/store/frggqlpvn9ckaa65062jx59vpmdmjgc1-kind-0.33.0"
+          "store_path": "/nix/store/fjhswjcjfgavc7djqhr1qv9yglwi4al2-kind-0.33.0"
         }
       }
     },

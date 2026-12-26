@@ -10,7 +10,7 @@ The fix that was taken instead is a single exact-id deny in the stack's own clai
 
 Owning doc for the rules this questions: [`../agents/model-routing.md`](../agents/model-routing.md)
 (mechanism) and its archaeology [`model-routing-history.md`](model-routing-history.md) (§M1–§M14).
-Tracker: FU-201 (c) for the strike half; the routing build itself is Goal homelab#1640.
+Tracker: FU-201 (c) for the strike half — archived 2026-11-25, its open points moved to homelab#3772; the routing build itself was Goal homelab#1640 (closed 2026-11-01).
 
 ## What happened
 
@@ -133,4 +133,4 @@ The strike half is a different defect with its own home: `error_class=repetition
 the router's `strike_classes`, so the 12:20Z strike was never recorded, no cooldown formed, and the
 same cell was re-picked `[free+half-open]` at 13:05:01Z. That is the **third** instance of
 FU-201 (c)'s built-but-dead-in-production class (after `#1268` and the 2026-09-13 `no-output` one)
-→ Goal homelab#1640 acceptances 1+3.
+→ Goal homelab#1640 (closed 2026-11-01) acceptances 1+3.

@@ -1,0 +1,21 @@
+# reviewer-own-verdict/rebased-same-patch-skips (2026-12-21, #4687) — THE SAME-PATCH CASE: a
+# Renovate behind-base-branch rebase re-makes the PR's one commit with the SAME patch, so no own
+# verdict is live by commit time — yet the content was already reviewed. #4687's 12-20 11:38Z
+# dispatch: own CHANGES_REQUESTED filed on fd3da0d0 (12-19), content commit now 1d860ca4.
+# World: #4687's commits/reviews (ids and times recorded 2026-12-21 via gh api); compare-<V>.diff is
+# the recorded #4687 diff; compare-<C>.diff is CONSTRUCTED from it with the hunk offset and blob ids
+# moved (a rebase onto a master that changed above the hunk) — equal under `git patch-id --stable`,
+# not byte-equal, so the row fails if the gate compares bytes instead of patches.
+# THE CONTRACT: probe; base ref (pulls/42); one compare diff per commit (verdict commit, content
+# commit); equal patch-ids ⇒ the verdict counts as live at the content commit through the existing
+# predicate ⇒ the lastEditedAt read (an own CHANGES_REQUESTED is live), body never edited ⇒ ONE skip
+# line naming the same-patch match, exit 0, nothing past the gate.
+name: reviewer-own-verdict-rebased-same-patch-skips
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate

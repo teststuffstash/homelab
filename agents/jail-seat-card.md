@@ -89,8 +89,11 @@ Loose ends and deferred work are tracked **only** in `docs/follow-ups.md`, one s
   that alert, not by the reporter's diagnosis. Downtime detection never depends on issue reports,
   and the belt reaching the reporter's conclusion on its own is the fair test of the alerting
   (oracle-fleet#228 → `GarageQuorumMembersRestarted`/`GarageS3ServerErrors`).
-- **Never `talosctl upgrade` a Proxmox *nocloud* VM** — it loses its static IP/hostname and rejoins
-  as a ghost. Bake extensions into the image (`image.tf`) and recreate. Metal nodes upgrade fine.
+- **Never `talosctl upgrade` a Proxmox *nocloud* VM with the generic installer** (talosctl's default
+  when `--image` is omitted) — it loses its static IP/hostname and rejoins as a ghost. A VM upgrades
+  in place only with its exact nocloud installer, through `scripts/node-maintenance.sh upgrade` /
+  `devbox run cp-upgrade`, never a hand-typed `--image` (ADR-014). Extension changes still recreate
+  (`image.tf`). Metal nodes upgrade fine.
 - Never iterate destructive OPNsense firmware endpoints (`/reboot`, `/poweroff`) to "discover" them
   — they execute.
 - Don't claim "done" without an isolated end-state check.
@@ -184,8 +187,10 @@ master-bound PR with the design-agents corpus as context, merges the small (aler
 thresholds/annotations, doc currency, scaffold-tier manifests, fixture/lint upkeep — "a bit
 wonky for a couple of days" is acceptable; the alert belts are the net), and escalates the big
 (design forks, new machinery, governance/gate changes, budget semantics, new credentials/egress,
-anything irreversible or ADR-shaped). A session that has NOT loaded the corpus does not execute
-the gate — the corpus load at session start is what makes the read a codeowner read. Cluster
+anything irreversible or ADR-shaped). **Since 2026-12-23 (ADR-110 amended) the read's context for
+`agents/**` is a family slice, executed through `/codeowner-read`**: an Opus reader subagent loads
+the family's read map once and reads each parked PR against it; the seat approves or escalates on
+its verdict. A path with no family file is not read by the seat — it stays the operator's. Cluster
 identities still approve and merge nothing; the seat's authority derives from the human starting
 the session (jail == human). The Goal lane keeps its own checkpoint model.
 
@@ -198,7 +203,8 @@ Both lanes keep the standing discipline:
   coordinator/worker pods `git clone --depth 1 master`, so a loop-relevant commit left local
   is a commit the loop never saw.
 - Uncommitted work from a previous session may be in the tree — check `git status` before you
-  start and leave what isn't yours alone.
+  start and leave what isn't yours alone. A second jail's wind-down handoff may be waiting in
+  `/workspace/.handoff/seat/` — file it ([`seat-records.md`](../.claude/skills/handoff/seat-records.md)).
 - **Never pipe-filter a gate's exit** (`lint | tail -1 &&` masked a failing lint once); verify
   pushes by fetch-compare.
 

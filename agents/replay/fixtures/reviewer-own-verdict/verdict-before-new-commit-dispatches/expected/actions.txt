@@ -1,0 +1,4 @@
+CALL gh pr view 42 --repo teststuffstash/test-project --json headRefOid,state,mergeStateStatus,reviews,commits
+CALL gh api repos/teststuffstash/test-project/pulls/42
+OUT REACHED: past-own-verdict-gate
+RC 0

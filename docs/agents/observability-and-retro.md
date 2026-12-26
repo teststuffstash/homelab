@@ -35,6 +35,11 @@ Two needs, one substrate:
 | deep dig (2026-10-04) | per daily run: `digest.json` + `brief.md` + `dig.log` + the `*.jsonl` + an A1 manifest + one `finding-N.json` (`dig-finding/v1`) PER GROUP, under `homelab/dig-<date>/dig-r1-<ts>/` (ADR-148, `agents/coordinator/deep-dig-argo.yaml`) | **yes** (bucket) — and, unlike the responder, the pod READS the bucket back with the reader key: a finding for the same (alert, subject) within 7 d is what stops a daily re-dig |
 | jail seat (2026-08-19) | Claude Code JSONL on the host bind-mount (`.claude-data/`), pushed by `scripts/jail-transcripts-sync.sh` (heartbeat + wind-down) to the **separate `jail-transcripts` bucket** | host + bucket — and the bucket is deliberately OUTSIDE the viewer/retro read set: jail transcripts can carry wallet VALUES, so no cluster role reads them (`agents/coordinator/jail-transcripts-workspace.yaml`) |
 
+The responder, deep-dig and contract-probe records are joined hourly into what each finding became
+(intake ruling → issue → merged PR) by [`triage-outcomes-argo.yaml`](../../agents/coordinator/triage-outcomes-argo.yaml)
+— the Responder dashboard (uid `responder-budget`, folder `agent-loop`). The bucket stays the store; the
+Pushgateway job `triage_outcomes` is only its view, re-derived whole every run.
+
 The irreplaceable artifact is the transcript. Everything else (dashboards, retros) can be built
 *later* over captured data — **capture is the only blocker before firing more coordinators.**
 
@@ -342,9 +347,9 @@ printing 0% for a state the gate may price at maximum would put the two in contr
 screen. The goal still appears in the registry **table** (that reads `goal_budget_usd`
 directly); it is only the derived gauge that has nothing to say.
 
-**Panel:** `agent-goals` (Grafana uid `agent-goals`), shipped as a ConfigMap beside the collector
-in `argocd/resources/github-exporter/` — not in `tofu/dashboards/`, which needs a `for_each` entry
-and an operator `tofu apply` per dashboard. Registry table → the goal issue; tree table → the
+**Panel:** `agent-goals` (Grafana uid `agent-goals`), shipped as an ArgoCD ConfigMap with the
+other agent-loop dashboards in [`agents/coordinator/`](../../agents/coordinator/kustomization.yaml)
+(Grafana folder `agent-loop`; grouped by owner 2026-12-14, it began beside the collector). Registry table → the goal issue; tree table → the
 existing per-issue `$` drill-down.
 
 **Two honesty signals, on the panel by design.** `goal_tree_truncated=1` means that repo has more
@@ -420,7 +425,14 @@ guard's `minWindowTasks` floor counts these window tasks; a refused window is no
 rolls into the next. Its intended statistics include:
 cost vs estimator band (**calibration error**), rounds used, retry storms (the 812×-403 class),
 CI red/green sequence, review flip-flops, wall time, cache-hit %, requests, tokens/request.
-Grafana dashboard over the ledger = the long-promised stats v2 (**FU-057**). These numbers are also
+Grafana dashboard over the ledger = the long-promised stats v2 (**FU-057**). Its first slice is the **CI Health**
+dashboard (`argocd/resources/github-exporter/dashboard-ci-health.json`, uid `ci-health`): every
+ledger-reflex run republishes the WHOLE ledger as windowed gauges (`agent_ledger_tasks`,
+`agent_ledger_rounds{ci}`, `agent_ledger_ci_causes{class,basis,job_step}`, each with
+`window=7d|30d|all`; `ledger.py` `ledger_metrics`) to the pushgateway group
+`job/agent_ledger/bucket/agent-transcripts`, under the GitHub Actions run panels. The push is
+best-effort, so its freshness gauge (`agent_ledger_generated_timestamp_seconds`) is the belt:
+`AgentLedgerStale` / `AgentLedgerAbsent` (github-exporter `prometheusrule.yaml`, group `agent-ledger`). These numbers are also
 the KPI set the retro measures itself against: cost/issue, rounds/issue, blocked rate, estimator
 error.
 
@@ -501,7 +513,9 @@ pending findings without dispatching another full-model retro or silently accept
 The round container remains a `retro-batch` stint (below), never an automatically launched Goal.
 Report publication, findings disposition and execution are separate completion signals.
 
-**Operating the cadence.** `agents/retro_pipeline.py` owns bucket persistence and the cutoff.
+**Operating the cadence.** `agents/retro_pipeline.py` owns bucket persistence and the cutoff, except
+for two actions the retro island runs: `publish` (the publication and the checkpoint) and `reconcile`
+([switch-over.md](../../islands/retro/specs/switch-over.md)).
 `agents/coordinator/retro-activity-argo.yaml` collects at `*/30` and reconciles daily at
 07:30 UTC; `retro-argo.yaml` prepares one artifact at 05:00 Monday, passes it to both cells,
 and advances the checkpoint after publishing the report PR. A retry reuses the same bundle.
@@ -540,7 +554,7 @@ requires renewed substance checking; a closed issue does not prove a fix. Receip
 finding markers prevent retry duplicates. Existing lifecycle holds are preserved.
 
 
-Guardrails: own budget-capped OpenRouterKey; read-only everywhere + PR-only writes; max-K
+Guardrails: gateway-admitted, no key of its own; read-only everywhere + PR-only writes; max-K
 transcripts per run; may touch **process files only** — never product repos' `specs/` (spec
 evolution belongs to the fixer/human loop, not the retro).
 
@@ -579,13 +593,15 @@ PLATFORM retro and per-stack retros — built in that order.**
 2. **Stack retros SECOND, their briefs authored AGAINST the platform retro's coverage** —
    deliberately non-overlapping: stack-local concerns only (recipe quality, spec adherence,
    the stack's own model cells); the cross-cutting classes the platform retro owns are
-   ESCALATED from a stack retro (ADR-146), never fixed there. Every stack runs one by default
-   since ADR-146 (the claim knob is an opt-out, not a graduation gate); the escalation contract
+   ESCALATED from a stack retro (ADR-146), never fixed there. ADR-146 makes it default-on for every
+   stack (the claim knob is an opt-out, not a graduation gate) — unbuilt: only the platform series
+   runs (homelab#3715); the escalation contract
    is authored INTO the stack brief template with the platform reports in hand.
    **Stack series (ADR-146, accepted 2026-10-04).** The same workflow with `stack=<name>`:
    ride ns = the stack's fixer ns (`agents/retro-project.sh`), git identity = the stack's own
    worker token (its repos + the public platform repos — the platform series alone mounts
-   `retro-git`, #2215), bundle + ledger guard scoped to the claim's repos, its own weekly slot
+   `retro-git`, #2215; a NAMED series (#3140) holds only the stack repo's worker token, since it writes its
+   rules PR and issues there — `retro-session.sh` `retro-series-identity`), bundle + ledger guard scoped to the claim's repos, its own weekly slot
    (platform Mon 05:00Z; stacks on later days — the subscription semaphore and the ride-ns
    busy-probe serialize them); the guard's event floor gates every fire, which is what makes
    default-on safe. Context = `BRIEF.md` rendered for the stack + whatever the stack repo gives
@@ -597,7 +613,30 @@ PLATFORM retro and per-stack retros — built in that order.**
    takes a per-finding repo; the seat adds the cross-repo `blockedBy` edge; board intake, or
    INTO a covering platform Goal per ADR-122 (4)). The platform series keeps the bundle's
    fleet-wide population counters and narrows its deep-dive set to the platform claim's repos.
-   Build = FU-058's next; oracle first, hand-fired after platform r7.
+   Build = homelab#3715 (the retro island; FU-058 archived 2026-11-23 — only the platform series runs).
+   **Named series (homelab#3140, operator ruling 2026-11-02).** A stack may run MORE than its
+   loop retro on this mechanism: `retro-argo.yaml` is one WorkflowTemplate and one CronWorkflow
+   per *(stack, series)* — the platform series (`retro-session`, Mondays) and the first named
+   series, oracle's `feedback-triage` (`retro-feedback-triage`, Wednesdays; born suspended, unsuspended 2026-11-07, homelab#3140): the
+   batched read of the `give_feedback` rows no FB-RULES rule decides, ending in one rules PR on
+   oracle-fleet. What a named series owns and what it reuses: its **brief** is the stack repo's
+   `.agents/<series>.md`, reached through the platform's pointer
+   [`retros/SERIES-BRIEF.md`](retros/SERIES-BRIEF.md) (which fixes the run's coordinates and the
+   report contract — markers, content floor, one `retro-findings-json` block, usually empty); its
+   **guard** is a PromQL instant query (`guardExpr`, parsed by `agents/retro_guard_expr.py`: > 0
+   fires, 0 is a quiet week, an EMPTY result or a dead Prometheus FAILS the run — an absent gauge
+   is a broken exporter, never a quiet week), with `retro_pipeline.py prepare --no-ledger`
+   freezing the run's coordinates and no ledger read; its **state** is `_retro/<series>/`, its
+   reports `<date>-<series>-rN-<model>.md` filed by the harvest as a PR in the series' STACK repo
+   (`reportRepo`/`reportDir` — oracle's land in oracle-fleet `docs/retros/`, where the stack reads
+   them; numbering continues from the `_retro/<series>/` checkpoint), its belt group
+   `series=<series>` (RetroReportOverdue reads `max by (series)`, so a fresh platform push never
+   hides a stale sibling); its **cell** is ONE (`harnessB` empty — two cells would open two PRs),
+   carries `pr-open` on PATH (ADR-157; agent-session.sh's `AGENT_PR_OPEN`) and, when the brief
+   reads a database, the basic-auth Secret `cellPgSecret` as `PGUSER`/`PGPASSWORD` — a NAME
+   rendered to in-namespace secretKeyRefs, the RETRO_GH_SECRET shape; reach is the stack's
+   (`fixer.egress.ownServices`). Data a series reads is caller text: counts and rule predicates
+   travel, row text never does — not into the report, the PR or an issue.
    **⚖ PRIORITY FLIPPED (operator, 2026-09-01): stack retros are wanted MORE than further
    platform rounds** — stack goals carry the deeper business logic and kind-e2e testing
    complexity, and their dynamic differs from the platform's machinery-defect stream. The
@@ -658,9 +697,10 @@ cell pipeline runs `pipefail`. **The platform-series build wave landed 2026-08-1
 stint: rename + ride-ns guard #623, fleet read token + KPI drop #619, content floor #620,
 RetroReportOverdue restart-gap hardening #623). The first unattended platform fire (Mon
 2026-08-24) FAILED (the 529 storm + the #861 cell-model collapse, fixed PR#864); the re-fire
-DELIVERED platform r1 2026-08-25 (PR#918; batch #927–#932) — the clean unattended acceptance
-is the Mon 2026-08-31 cron (FU-058). Remaining FU-058 legs: ledger emitter gaps (brief-v2(b) +
-r4's three blind spots), MCP transcript slices, stack retros second (§The split point 2).
+DELIVERED platform r1 2026-08-25 (PR#918; batch #927–#932); the series has run weekly since —
+r2 2026-08-31 through r15 2026-12-07, both cells each round ([`retros/`](retros/)). FU-058 was
+archived 2026-11-23; the per-stack series is homelab#3715. Its other legs (ledger emitter gaps —
+brief-v2(b) + r4's three blind spots — and MCP transcript slices) have no tracker home now.
 
 #### The multi-model pilot — what runs 1–3 taught
 
@@ -697,13 +737,20 @@ on the FU-057 ledger axes (which doubles as FU-095(b) evidence). Tooling parity 
 agent-base ships every harness plus the full toolkit, so retro-er and reviewer are freely mixable.
 Standing guardrails: outside the fixer namespace and WIP slot, bounded output tokens, reports land
 in `docs/agents/retros/` via PR, the retro token is the stack jail's read-only REPOS boundary, and
-**each OpenRouter cell rides an ephemeral key it mints itself** — `retro-session.sh` applies an
-`xs`/$0.50 `OpenRouterKey` per (run, cell) and refuses the ride if the operator does not stamp it
-(homelab#270). The cap is the lane's own measurement (an audit cell costs $0.02–0.08) × the
-estimator's ×2.0 buffer, NOT `estimate_budget.py`'s band — that band models a fixer round and would
-cap nothing at ~$0.54. Before #270 the key was an operator step with a warning behind it, and the
-ride fell back to the stack FIXER's standing budget key — which is what run 3's dead cell-b spent
-a provider retry against.
+a retro cell holds no key: the gateway holds the credentials and the budget.
+
+**On the gateway (FU-270, operator ruling 2026-11-01): the cells stop naming models.** A cell is a
+harness (`retro-argo.yaml` `harnessA=claude`, `harnessB=goose` — the ride command is
+harness-literal, so the harness narrows each admission to its dialect); on the platform stack each
+is ONE `POST /sessions` admission for role `retro` (caller `agent-coordinator:agent-coordinator`,
+bound into the ride namespace), and the gateway picks the model per role/tier. The harvest names
+each report after the model its session was SERVED — read off the cell's ride log, from the
+admission's dispatch line — so the report filename and the published ledger key carry it. The
+controlled two-model comparison above is given up: two admissions may be served one model, and the
+report names record that instead of forcing them apart. This holds for every stack
+`agents/retro-project.sh` maps, and there is no other path: a cell whose admission is refused or
+deferred does not run and fails with the hand-off's exit status.
+
 
 ## Part C — the attention layer v1: derived-class export, board --machine, standing belt (#892)
 
@@ -724,21 +771,23 @@ health signal.
 | class | who | meaning |
 |---|---|---|
 | `riding` | machine | A worker pod is actively riding this issue |
-| `phantom` | operator | `agent/in-progress` with no live pod — reconciliation pending |
-| `strike-held` | operator | C4/C5 goal-child held on strike evidence — undecidable state |
-| `parked-blocked` | operator | `agent/blocked` — human-gated |
-| `parked-infeasible` | operator | `AGENT_INFEASIBLE` — re-scope needed |
+| `phantom` | machine or operator | `agent/in-progress` with no live ride (`machine`: the scan sends it again), or `agent/review` with no open pull request (`operator`) |
+| `strike-held` | machine or operator | C4/C5 goal-child held: on strike evidence, undecidable state (`operator`), or because its machine block does not parse (`machine`, the old script only) |
+| `parked-blocked` | machine or operator | `agent/queued`, held by an open native blocker. `machine`: the scan's reads show that the loop moves every blocker next, its open pull requests included; `operator`: anything else (SCAN-SIGNAL-CLASS, `islands/scan/specs/signals.md`). A stack the old script scans gets `operator` for every wait |
+| `parked-infeasible` | machine or operator | `AGENT_INFEASIBLE` — re-scope needed (`operator`), or a pull request with a merge conflict the scan queued a session for (`machine`) |
 | `arbitrate-standing` | operator | Escalated to human — `agent/arbitrate` |
 | `queued-held` | machine | Held by in-progress footprint |
 | `queued-held-by-ghost` | operator | Held by a phantom/infeasible blocker — the blocker's liveness is the question |
+| `queued-held-malformed-block` | operator | Queued issue whose machine block does not parse — repair the body |
 | `queued-ready` | machine | Dispatchable — next tick |
 | `deferred-capacity` | machine | Held by WIP ceiling |
 | `footprint-held` | operator | Queued issue held by an in-progress issue's `Touches` (ADR-097 intersection) |
 | `cap-held` | operator | Queued issue held by the per-base PR budget cap (`REPO_PR_CAP`, machine-flowing PRs only) |
 | `blockpark` | operator | Queued issue held by the codeowner-parked PR budget (`REPO_BLOCKPARK_CAP`) |
+| `ci-red-held` | machine | Armed red PR held by the ci-red clause's fleet-class hold — the red is master's or a sibling-ruled infra/environment fault (homelab#1909); releases when master greens / the 24 h window lapses |
 | `guarded-path` | operator | Pin-only guarded path — operator push needed |
-| `orphan-unarmed` | operator | Open PR not on merge path — arm or park |
-| `container` | none | Post-launch bucket, container issue |
+| `orphan-unarmed` | machine or operator | Open PR that does not move by itself: the scan queued a session (`machine`: an un-armed major, or an armed one of the `deps-review` and `automerge` lanes), or arm or park it (`operator`; no writer gives this today) |
+| `container` | machine | Goal container: its decomposition or a checkpoint is due |
 | `backlog-aggregate` | operator | Suitable-unqueued backlog (ADR-109: count + oldest, never per-issue) |
 
 **Hold-chain propagation rule:** a `queued-held` item whose blocking item is itself
@@ -755,17 +804,27 @@ board v1 scope=stack:platform ts=<iso> sources=labels:live pods:live derived:tic
 who=operator class=strike-held id=homelab#833 pod=none since=7h30m next="verify goal branch, then close or re-queue"
 who=operator class=queued-held-by-ghost id=homelab#834 since=7h30m note="held by phantom/infeasible blocker"
 who=machine  class=riding id=homelab#889 age=6m
-who=none     class=container id=homelab#840 note="post-launch bucket, container"
+who=operator class=phantom id=homelab#issue-835 since=7h30m note="agent/review with no open pull request — check for a merged one, then close or re-queue"
+who=machine  class=phantom id=homelab#issue-836 since=7h30m note="agent/in-progress with no live ride — the scan sends it again"
+who=operator class=parked-blocked id=homelab#issue-837 since=7h30m note="agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker"
+who=machine  class=parked-blocked id=homelab#issue-838 since=7h30m note="agent/queued, waits on an open blocker the loop is moving — nothing to do"
+who=machine  class=container id=homelab#issue-840 note="goal container — its decomposition or a checkpoint is due"
 who=operator class=backlog-aggregate id=homelab/aggregate note="suitable-unqueued backlog"
 ```
 
 **Rules:**
 - One line per item; anchored key=value tokens (the `AGENT_STRIKE:` culture)
 - Rows carry the join verdict + next action so no follow-up query is needed
+- Every row prints the `who` its series carries: the scan decides whose move an item is, the board
+  never decides it a second time. The note belongs to the class and its `who` (the one `case` in
+  `agents/board.sh`); a pair the table there does not know prints with no note
 - Stable sort: who, class, repo, item
 - Freshness header is line 1
 - `--scope goal:<n>` resolves tree membership from the exporter's `goal_descendant_info`
-  series — never a fresh recursive API walk
+  series — never a fresh recursive API walk. It lists the issues of the goal's own
+  repository only: the series holds no pull request and no member in another repository; both are
+  on the stack's board, and the output says so. A query that failed, or a scan that has pushed
+  nothing, is named, never shown as a goal with nothing waiting
 
 **Prometheus endpoint:** in-cluster `http://kube-prometheus-stack-prometheus.monitoring.svc:9090`;
 from the jail `https://prometheus.teststuff.net` — the script must work in both (env-picked,
@@ -793,6 +852,49 @@ Two fixtures commit the behaviour:
 - **`board-machine`** (suite mode): pins the `--machine` output grammar against a synthetic
   Prometheus response carrying the same five classes. Asserts the stable sort, the header
   line, and the absence of human board sections.
+
+## Part D — the loop's own KPIs (homelab#3728)
+
+The loop's own numbers, each with a target. Each is a recorded series in the `agent-loop-kpi`
+group of `argocd/resources/pushgateway/prometheusrule.yaml`, one sample per project (the
+repo a ride works on). An alert (`triage: dig`) fires when a series has missed its target for
+the alert's hold time; the [deep dig](roles.md) reads it, and a `cause-found` finding that
+names the alert is an input of the agent-loop island's intake sitting (the alert names match
+the island's pattern `Agent[A-Z]` in `islands/intake/scripts/intake-select.sh`).
+
+| KPI | series | target | when named (7 d to 2026-11-24T06:39Z) | alert |
+|---|---|---|---|---|
+| worker rides that ended without a run record | `agent_loop:rides_unrecorded:count_7d` | at most 1 | homelab 0 of 57, oracle-fleet 0 of 23 | `AgentRidesUnrecorded` |
+| issues done within two worker rounds | `agent_loop:issues_within_two_rounds:ratio_7d` | at least 0.60 | homelab 0.838 (31 of 37), oracle-fleet 0.833 (10 of 12) | `AgentLoopRoundsBelowTarget` |
+| queued issues that left the queue within 4 hours | `agent_loop:queued_within_4h:ratio_7d` | at least 0.60 | homelab 0.907 (39 of 43); oracle-fleet under the floor (7 of 9) | `AgentLoopQueueWaitBelowTarget` |
+
+`agent_loop:rides_ended:count_7d` is the denominator of the first row. A share has no sample
+while its floor is not met (10 issues in the 7 d). A target moves in the rule and in this
+table in one PR.
+
+What the series do not see:
+- A round is a worker round. A round after the first is a PR that came back — changes
+  requested, or a red check — so the share is the closest series to "review rounds per PR"
+  that exists: reviewer runs push no `agent_run_total`.
+- The rounds share does not ask whether an issue is done. Every issue with a worker run
+  pushed in the 7 d counts, and one still on its first or second round reads as within two
+  rounds until a third is pushed.
+- The rounds share has no sample for an hourly evaluation that lands on a Pushgateway roll
+  (one scrape without `agent_run_total`), and `AgentLoopRoundsBelowTarget` then starts its
+  6 hours again. The unrecorded count is bridged over that scrape; the share is not.
+- An issue still queued and under 4 hours counts as within target: the numerator checks how long
+  it has carried `agent/queued` so far (`<= 48` five-minute steps), not whether the label has
+  gone, so `agent_loop:queued_within_4h:ratio_7d` reads optimistic for the trailing 4 hours.
+- A ride is matched to its record by project, issue and round. A round that is dispatched
+  twice (a strike, then a re-dispatch) shares one pod name and one record key, so a second
+  death behind a first record is not counted.
+- Queue time is every 5 minutes an issue carries `agent/queued`, whatever holds it (the WIP
+  cap, a footprint hold, a `blockedBy` edge). A poll of the exporter that fails leaves those
+  minutes uncounted.
+- The exporter lists the first 50 open issues per repo that carry an `agent/*` lifecycle
+  label (`argocd/resources/github-exporter/github-exporter.py`, `agentIssues`). A queued issue
+  past that page has no `github_agent_issue` series and its wait is not counted (open at
+  naming: homelab 37, oracle-fleet 2).
 
 ## Rollout
 

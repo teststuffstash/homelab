@@ -1,0 +1,8 @@
+OUT guest-kmsg: 6,10,100,-;EXT4-fs (vdb): mounted filesystem
+OUT guest-kmsg: 3,11,200,-;overlayfs: failed to resolve lowerdir
+OUT guest-kmsg: 4,12,300,-;I/O error, dev vdb
+OUT file:
+OUT 6,10,100,-;EXT4-fs (vdb): mounted filesystem
+OUT 3,11,200,-;overlayfs: failed to resolve lowerdir
+OUT 4,12,300,-;I/O error, dev vdb
+RC 0

@@ -1,0 +1,6 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+# Both sides warn and go on with exit 0; only the words of the one line differ.
+argv-payload/warn-band	spec	LAUNCH-MANIFEST-WHOLE, the ⚖ beside the two lines: not taken, the old launcher's wording, which names the kernel's constant	^-ERR ⚠ the pod command for agent-oracle-fleet-issue-77-r1 is 460 bytes — 89% of the MAX_ARG_STRLEN ceiling
+argv-payload/warn-band	spec	LAUNCH-MANIFEST-WHOLE: the warning names the same pod, size and percent (the ceiling is the fixture's 512)	^\+ERR ⚠ the pod command for agent-oracle-fleet-issue-77-r1 is 460 bytes — 89% of the 512-byte limit of one argument$

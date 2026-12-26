@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The GitHub → Forgejo mirror (docs/runbook.md §GitHub → Forgejo mirror). The App token's mint site
+# (github-mirror-git.yaml) was placed and listed here by
+# `scripts/github-app-bootstrap.sh homelab-mirror register` once the homelab-mirror App existed.
+resources:
+  - pvc.yaml
+  - externalsecret.yaml
+  - cronjob.yaml
+  - networkpolicy.yaml
+  - prometheusrule.yaml
+  - github-mirror-git.yaml
+
+# mirror.sh is ONE file shipped as a generated ConfigMap (hash-suffixed; kustomize rewrites the
+# CronJob's volume reference) — the opnsense-config-backup shape. mirror-test.sh is not shipped.
+configMapGenerator:
+  - name: github-mirror
+    namespace: github-mirror
+    files:
+      - mirror.sh
+
+# The tool image (cronjob.yaml) rides the agent-coordinator pin through the agent-images Component
+# (FU-328): the manifest names it untagged, the Component supplies the tag. A tagged literal here
+# would be a pin the deploy-pin never writes (it sweeps only the Composition and gc-mirrors).
+components:
+  - ../../components/agent-images

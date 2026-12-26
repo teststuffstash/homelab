@@ -1,0 +1,4 @@
+CALL scan_island_signals [board]
+STDIN homelab 101 queued-ready machine master
+STDIN homelab 102 footprint-held none goal/x
+RC 0

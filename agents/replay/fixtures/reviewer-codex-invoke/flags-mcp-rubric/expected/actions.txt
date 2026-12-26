@@ -1,0 +1,21 @@
+OUT → codex arm: agent-codex in /work/repo (model gpt-6.1-sol; mcp https://mcp.example.test/mcp)
+OUT → agent-codex: provider block rendered (stub)
+OUT review_codex rc=0
+OUT CALL agent-codex argc=6
+OUT ARG1 -c
+OUT ARG2 allow_login_shell=false
+OUT ARG3 -c
+OUT ARG4 model_reasoning_effort=medium
+OUT ARG5 --dangerously-bypass-approvals-and-sandbox
+OUT ARG6 SYSTEM INSTRUCTIONS — the project review rubric and the attached lenses. Follow them as system-level rules for this whole session.
+OUT 
+OUT RUBRIC: block on an unpinned clause.
+OUT 
+OUT ---
+OUT 
+OUT Review PR #42. read the whole diff (gh pr diff 42) and the code around each change to find correctness bugs, and post each one as an inline PR comment (gh api repos/teststuffstash/demo/pulls/42/comments -f commit_id="$(cat /tmp/reviewed-head)" -f path=<file> -F line=<line> -f side=RIGHT -f body=<finding>). Then submit the verdict.
+OUT ENV WORKDIR=/work/repo
+OUT ENV RUN_LOG=/tmp/codex-run.jsonl
+OUT ENV CODEX_MCP_URL=https://mcp.example.test/mcp
+OUT RESULT {"type":"result","subtype":"success","is_error":false,"harness":"codex","model":"gpt-6.1-sol","session_id":"stub-thread","result":"stub verdict","num_turns":1,"total_cost_usd":null,"usage":{"input_tokens":60,"output_tokens":7,"cache_read_input_tokens":40},"codex_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":7,"reasoning_output_tokens":3}}
+RC 0

@@ -1,7 +1,8 @@
-# chart-revert — the chart-pin revert receiver (docs/designs/fu-1990-workflow-pin-revert.md Part 4).
+# chart-revert — the chart-pin revert receiver (docs/designs/fu-1990-workflow-pin-revert.md Part 4),
+# and since 2026-10-31 the coordinator-image revert actor (Part 7: AgentLoopWorkflowsFailing).
 # A plain Deployment OUTSIDE Argo Workflows' dependency cone: Alertmanager POSTs ArgoControllerSilent
 # straight here, and the revert runs in this pod on the chain's own image (git + gh + python3 —
-# ghcr.io/teststuffstash/agent-coordinator, tag pinned in kustomization.yaml) and credential (the
+# registry.teststuff.net/agent-coordinator, tag pinned in kustomization.yaml) and credential (the
 # coordinator-git Secret of THIS namespace, mounted as a file: ESO refreshes the ~1h App token and
 # the image's `gh` wrapper + the script re-read $GH_TOKEN_FILE per run, never an env snapshot).
 # Root filesystem read-only; the clone, HOME and TMPDIR live on the emptyDir at /work.
@@ -27,6 +28,9 @@ spec:
     metadata:
       labels:
         app: chart-revert
+        # ImagePinDrift (argocd/resources/version-sets/prometheusrule.yaml) skips this pod: its
+        # coordinator tag lags the pin ON PURPOSE (kustomization.yaml — it reverts that pin).
+        homelab.io/pin-lag: deliberate
     spec:
       automountServiceAccountToken: false # no kubectl: the ledger is the branch name, not a ConfigMap
       securityContext:
@@ -36,13 +40,17 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: receiver
-          image: ghcr.io/teststuffstash/agent-coordinator
+          image: registry.teststuff.net/agent-coordinator
           command: ["python3", "-u", "/app/chart_revert.py"]
           env:
             - { name: REPO_SLUG, value: "teststuffstash/homelab" }
             # Only bumps merged within this window are revert candidates — the same window as the
             # chain's workflow-pin-revert; a controller silent a day after a merge is an incident.
             - { name: REVERT_WINDOW_MIN, value: "120" }
+            # The image target's onset read (Part 7, 2026-12-21): the alert namespace's workflow list
+            # from the Argo server's API — `server` auth mode (argocd/platform/argo-workflows.yaml),
+            # so no credential and no kubectl; an unreadable list fails closed (no revert).
+            - { name: ARGO_SERVER, value: "http://argo-workflows-server.argo.svc:2746" }
             - { name: GH_TOKEN_FILE, value: "/var/run/coordinator-git/GH_TOKEN" }
             - { name: WORKDIR, value: "/work" }
             - { name: HOME, value: "/work/home" }

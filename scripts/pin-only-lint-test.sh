@@ -54,6 +54,9 @@ reverts_img_() { mkdir -p "$STUB/repos/$PIN_ONLY_SLUG"; printf '[{"merged_at":"%
 reverts_chart_() { mkdir -p "$STUB/repos/$PIN_ONLY_SLUG"; printf '[{"merged_at":"%s","head":{"ref":"revert-chart-abcd1234"},"body":"FU-304 rollback\\n\\nreverted-charts: %s"}]\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >"$STUB/repos/$PIN_ONLY_SLUG/$CLOSED"; }
 # reverts_lock_ <name@version …>: ONE merged revert-lock-* PR naming those lock versions (check (i),
 # the lock shape of workflow-pin-revert — class 7 majors armed 2026-10-07).
+# reverts_coord_ <tag …>: ONE merged revert-coord-* PR naming those coordinator tags (check (k), the
+# chart-revert receiver's image target — homelab#1988's base-image post-merge half).
+reverts_coord_() { mkdir -p "$STUB/repos/$PIN_ONLY_SLUG"; printf '[{"merged_at":"%s","head":{"ref":"revert-coord-df99ff4a"},"body":"coordinator rollback\\n\\nreverted-coordinator: %s"}]\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >"$STUB/repos/$PIN_ONLY_SLUG/$CLOSED"; }
 reverts_lock_() { mkdir -p "$STUB/repos/$PIN_ONLY_SLUG"; printf '[{"merged_at":"%s","head":{"ref":"revert-lock-abcd1234"},"body":"lock rollback\\n\\nreverted-locks: %s"}]\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >"$STUB/repos/$PIN_ONLY_SLUG/$CLOSED"; }
 
 # 40-hex SHAs with a readable first byte; the values only need to be distinct and well-formed.
@@ -66,7 +69,7 @@ FP_NEW=6666666666666666666666666666666666666666
 
 # ── the synthetic repo: one workflow with two pinned actions (checkout twice, buildx once), a
 # first-party workflow, and the two older guarded files.
-R="$T/repo"; mkdir -p "$R/.github/workflows" "$R/argocd/platform" "$R/agents/coordinator"
+R="$T/repo"; mkdir -p "$R/.github/workflows" "$R/argocd/platform" "$R/agents/coordinator" "$R/argocd/components/agent-images"
 git -C "$R" init -q -b master
 cat >"$R/.github/workflows/ci.yaml" <<EOF
 name: CI
@@ -125,6 +128,11 @@ cat >"$R/mgmt/nixos/flake.lock" <<'EOF2'
   "version": 7
 }
 EOF2
+# check (k)'s home: the agent-images Component's two pin files, in the deploy-pins' own shapes
+# (#3040's base, laid out as FU-328 has it: one flow-style line per image, a comment between them).
+AI="argocd/components/agent-images"
+printf '# agent-base\nAGENT_BASE_IMAGE=registry.teststuff.net/agent-base:2026.10.28-g2a1ab2455a9c.122\n# agent-coordinator\nAGENT_COORDINATOR_IMAGE=registry.teststuff.net/agent-coordinator:2026.10.28-g950b7f0b8201\n' >"$R/$AI/images.env"
+printf 'kind: Component\nconfigurations:\n  - image-paths.yaml\nimages:\n  # agent-coordinator\n  - { name: registry.teststuff.net/agent-coordinator, newTag: 2026.10.28-g950b7f0b8201 }\n  # agent-base\n  - { name: registry.teststuff.net/agent-base, newTag: 2026.10.28-g2a1ab2455a9c.122 }\n' >"$R/$AI/kustomization.yaml"
 git -C "$R" add -A && git -C "$R" commit -q -m base
 BASE="$(git -C "$R" rev-parse HEAD)"
 
@@ -276,6 +284,13 @@ case_ lock-reverted-refused 'is a REVERTED lock version' "reverts_lock_ curl@8.2
   "sed -i 's/8.17.0/8.22.0/' devbox.lock"
 case_ lock-other-name-same-version ok "reverts_lock_ jq@8.22.0" \
   "sed -i 's/8.17.0/8.22.0/' devbox.lock"
+# … and an EXONERATED lock revert releases its memory: the chain's control (the revert-lock merge's own
+# run of the same workflow failed too) appends `exonerated-locks:` to the body, and header (e)'s skip
+# is keyed on the `exonerated-` prefix for every memory, (i) included → the same re-resolve is OK
+# (homelab#1985 residual 1; red before it: (i) read the body with no skip).
+exonerate_closed_() { local f="$STUB/repos/$PIN_ONLY_SLUG/$CLOSED"; jq --arg k "$1" 'map(.body += "\n\nexonerated-\($k): x")' "$f" >"$f.x" && mv "$f.x" "$f"; }
+case_ lock-reverted-exonerated ok "reverts_lock_ curl@8.22.0; exonerate_closed_ locks" \
+  "sed -i 's/8.17.0/8.22.0/' devbox.lock"
 case_ lock-memory-unreadable 'cannot read the merged revert-lock-* PRs' "rm -f \"\$STUB/repos/\$PIN_ONLY_SLUG/\$CLOSED\"" \
   "sed -i 's/8.17.0/8.22.0/' devbox.lock"
 # (i)'s 30-day window, in the 2026-10-10 drill's own terms (#2480 reverted qrencode 4.1.99, the
@@ -287,6 +302,24 @@ case_ lock-reproposal-day29-refused 'qrencode@4.1.99 is a REVERTED lock version'
   "sed -i 's/\"4.1.1\"/\"4.1.99\"/' devbox.lock"
 case_ lock-reproposal-day31-expired ok "reverts_lock_aged_ 31 qrencode@4.1.99" \
   "sed -i 's/\"4.1.1\"/\"4.1.99\"/' devbox.lock"
+# (k) the reverted-coordinator memory (header (k)): a deploy-pin (both files, one tag) passes on an
+# empty memory; is REFUSED when a merged revert-coord-* PR names a tag of the SAME `-g<hex>` source —
+# the reverted tag itself, and a later rebuild of that source under a new date (the weekly-rebuild
+# re-proposal the full-tag key would miss); passes when the memory names another source; a non-pin
+# edit of the kustomization never reads the memory (unreadable stub); an unreadable memory is a FAIL.
+CPIN="sed -i 's/2026.10.28-g950b7f0b8201/2026.10.30-g4944d7039514/' $AI/images.env $AI/kustomization.yaml"
+case_ coord-pin ok "" "$CPIN"
+case_ coord-pin-reverted-refused 'is a REVERTED coordinator source (g4944d7039514)' "reverts_coord_ 2026.10.30-g4944d7039514" "$CPIN"
+case_ coord-pin-rebuild-same-source-refused 'is a REVERTED coordinator source (g4944d7039514)' "reverts_coord_ 2026.10.23-g4944d7039514" "$CPIN"
+case_ coord-pin-other-source ok "reverts_coord_ 2026.10.30-g950b7f0b8201.7" "$CPIN"
+# … and an exonerated coord revert releases its memory (header (e)'s `exonerated-` skip covers every memory).
+case_ coord-pin-reverted-exonerated ok "reverts_coord_ 2026.10.30-g4944d7039514; exonerate_closed_ coordinator" "$CPIN"
+case_ coord-non-pin-edit ok "rm -f \"\$STUB/repos/\$PIN_ONLY_SLUG/\$CLOSED\"" "sed -i 's/  - image-paths.yaml/  - image-paths.yaml\\n  - b.yaml/' $AI/kustomization.yaml"
+# … the agent-base pin beside it is NOT a coordinator pin: an agent-base deploy-pin (both files)
+# never reads the coordinator memory (unreadable stub → still ok) — a regex that matched any
+# `newTag:` in the file would make it FAIL here.
+case_ coord-base-pin-not-coord ok "rm -f \"\$STUB/repos/\$PIN_ONLY_SLUG/\$CLOSED\"" "sed -i 's/2026.10.28-g2a1ab2455a9c.122/2026.10.30-g4944d7039514.9/' $AI/images.env $AI/kustomization.yaml"
+case_ coord-memory-unreadable 'cannot read the merged revert-coord-* PRs' "rm -f \"\$STUB/repos/\$PIN_ONLY_SLUG/\$CLOSED\"" "$CPIN"
 # (j) the box flake lock — the owner replacement (pin-only-lint.sh header (j)). Expected verdicts from
 # the header's rules: the devbox-update App's re-resolve to a rev its branch CONTAINS passes; a rev the
 # compare API cannot place (404 — a fork commit served under the parent's URL), an off-branch rev

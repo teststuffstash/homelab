@@ -1,0 +1,250 @@
+[
+  {
+    "requirement": "RETRO-CELL-RUNID",
+    "case": "⚖ the frozen run id wins",
+    "old": "r99 retro-r6",
+    "new": "r99 retro-r99",
+    "ruling": "old",
+    "why": "The page says the task key carries the cell's run id (specs/cell.md RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before the frozen run id replaces RUN_ID (agents/retro-session.sh), so a retry whose counted id has moved on stores the frozen run's transcripts under the counted run's prefix."
+  },
+  {
+    "requirement": "RETRO-CELL-RUNID",
+    "case": "⚖ a named series has its own key",
+    "old": "r99 retro-feedback-triage-r6",
+    "new": "r99 retro-feedback-triage-r99",
+    "ruling": "old",
+    "why": "The page says the task key carries the cell's run id (specs/cell.md RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before the frozen run id replaces RUN_ID (agents/retro-session.sh), so a retry whose counted id has moved on stores the frozen run's transcripts under the counted run's prefix."
+  },
+  {
+    "requirement": "RETRO-RECONCILE-RUN",
+    "case": "a later publication adds a finding and an occurrence",
+    "old": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 2, 1; work open, open; defects none; reads 2",
+    "new": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 2, 1; work open, open; defects none; reads 1",
+    "ruling": "old",
+    "why": "The page says each distinct URL is read from GitHub once per run and every finding that names it gets that answer (specs/reconcile.md RETRO-RECONCILE-RUN). The old command reads once per finding and URL (agents/retro_findings.py reconcile), so a URL two findings name is read twice."
+  },
+  {
+    "requirement": "RETRO-RECONCILE-RUN",
+    "case": "a held finding no publication names is kept",
+    "old": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 1, 1; work open, open; defects none; reads 2",
+    "new": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 1, 1; work open, open; defects none; reads 1",
+    "ruling": "old",
+    "why": "The page says each distinct URL is read from GitHub once per run and every finding that names it gets that answer (specs/reconcile.md RETRO-RECONCILE-RUN). The old command reads once per finding and URL (agents/retro_findings.py reconcile), so a URL two findings name is read twice."
+  },
+  {
+    "requirement": "RETRO-RECONCILE-RUN",
+    "case": "⚖ a URL two findings name is read once",
+    "old": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 1, 1; work open, open; defects none; reads 2",
+    "new": "exit 0; written True; findings a, b; dispositions insufficient_evidence, insufficient_evidence; occurrences 1, 1; work open, open; defects none; reads 1",
+    "ruling": "old",
+    "why": "The page says each distinct URL is read from GitHub once per run and every finding that names it gets that answer (specs/reconcile.md RETRO-RECONCILE-RUN). The old command reads once per finding and URL (agents/retro_findings.py reconcile), so a URL two findings name is read twice."
+  },
+  {
+    "requirement": "RETRO-RECONCILE-RUN",
+    "case": "⚖ a decision the seat removed is gone",
+    "old": "exit 0; written True; findings a; dispositions verified; occurrences 1; work open; defects none; reads 1",
+    "new": "exit 0; written True; findings a; dispositions insufficient_evidence; occurrences 1; work open; defects none; reads 1",
+    "ruling": "old",
+    "why": "The page says decisions.json is the one place a decision is read from, so a finding whose held decision decisions.json no longer holds gets {} (specs/reconcile.md RETRO-RECONCILE-RUN). The old command keeps the decision the finding held (agents/retro_findings.py reconcile: decisions.get(id, finding.get('decision', {}))), so a decision the seat removes stays in force."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-PRUNE",
+    "case": "⚖ a late lifecycle event holds its item's other lifecycle events",
+    "old": "{\"dropped\": 1, \"events\": [{\"id\": \"o/r:1:closed:1\", \"item\": 1, \"kind\": \"closed\", \"observed_at\": \"2026-09-28T06:00:00Z\", \"occurred_at\": \"2026-09-20T12:00:00Z\", \"payload\": {}, \"repo\": \"o/r\", \"url\": \"https://github.com/o/r/issues/1\"}], \"items\": [\"o/r#1\"]}",
+    "new": "{\"dropped\": 0, \"events\": [{\"id\": \"o/r:1:closed:1\", \"item\": 1, \"kind\": \"closed\", \"observed_at\": \"2026-09-28T06:00:00Z\", \"occurred_at\": \"2026-09-20T12:00:00Z\", \"payload\": {}, \"repo\": \"o/r\", \"url\": \"https://github.com/o/r/issues/1\"}, {\"id\": \"o/r:1:opened:1\", \"item\": 1, \"kind\": \"opened\", \"observed_at\": \"2026-09-20T12:30:00Z\", \"occurred_at\": \"2026-09-20T12:00:00Z\", \"payload\": {}, \"repo\": \"o/r\", \"url\": \"https://github.com/o/r/issues/1\"}], \"items\": [\"o/r#1\"]}",
+    "ruling": "old",
+    "why": "The page says a lifecycle event that is not accounted holds its item, and a held item keeps all its lifecycle events (specs/activity.md RETRO-ACTIVITY-PRUNE). The old prune decides the lifecycle events in the order the state holds them and keeps an accounted one of a retired item only when an event before it was kept, so given opened before a late closed it keeps the closed alone and forgets the opened."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "a first pass reads every item of both lists whole",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 4, \"closed\": 1, \"labeled\": 10, \"merged\": 1, \"opened\": 3, \"review\": 2, \"unlabeled\": 7}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 4, \"closed\": 1, \"committed\": 4, \"labeled\": 10, \"merged\": 1, \"opened\": 3, \"review\": 2, \"unlabeled\": 7}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads. The page makes a `committed` timeline entry an event at its `committer.date`, named by its `sha` (specs/activity.md RETRO-ACTIVITY-COLLECT, ⚖); the old collector reads a `created_at` the entry does not have and drops it."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "⚖ an item that did not change is not read whole again",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 2, \"merged\": 1, \"opened\": 3}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 2, \"merged\": 1, \"opened\": 3}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "⚖ an item updated at or after the last pass's `until` is read whole again",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 2, \"closed\": 1, \"labeled\": 2, \"merged\": 1, \"opened\": 3, \"review\": 1}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 2, \"closed\": 1, \"committed\": 1, \"labeled\": 2, \"merged\": 1, \"opened\": 3, \"review\": 1}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads. The page makes a `committed` timeline entry an event at its `committer.date`, named by its `sha` (specs/activity.md RETRO-ACTIVITY-COLLECT, ⚖); the old collector reads a `created_at` the entry does not have and drops it."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "the pending checks of a pull request are read again",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "⚖ a transient 5xx is retried",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 4, \"closed\": 1, \"labeled\": 10, \"merged\": 1, \"opened\": 3, \"review\": 2, \"unlabeled\": 7}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 4, \"closed\": 1, \"committed\": 4, \"labeled\": 10, \"merged\": 1, \"opened\": 3, \"review\": 2, \"unlabeled\": 7}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads. The page makes a `committed` timeline entry an event at its `committer.date`, named by its `sha` (specs/activity.md RETRO-ACTIVITY-COLLECT, ⚖); the old collector reads a `created_at` the entry does not have and drops it."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "a list row gives the item's `opened`",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"is_pr\", \"item\", \"labels\", \"observed_at\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\"], \"kinds\": {\"opened\": 1}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"is_pr\", \"item\", \"labels\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#119\"], \"kinds\": {\"opened\": 1}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "a timeline entry of another kind is no event",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#186\"], \"kinds\": {\"check\": 1, \"closed\": 1, \"labeled\": 2, \"merged\": 1, \"opened\": 1, \"review\": 1}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"items\": [\"teststuffstash/sleep-iac#186\"], \"kinds\": {\"check\": 1, \"closed\": 1, \"committed\": 1, \"labeled\": 2, \"merged\": 1, \"opened\": 1, \"review\": 1}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads. The page makes a `committed` timeline entry an event at its `committer.date`, named by its `sha` (specs/activity.md RETRO-ACTIVITY-COLLECT, ⚖); the old collector reads a `created_at` the entry does not have and drops it."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "a check completing corrects its event",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"held\": [[\"2026-08-30T19:51:53Z\", \"2026-12-24T00:35:00Z\", {\"conclusion\": \"success\", \"name\": \"ci\", \"sha\": \"495b80a21540ec3d498be8b95f8267c875f2bfab\"}]], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"held\": [[\"2026-08-30T19:51:53Z\", \"2026-12-24T00:35:00Z\", {\"conclusion\": \"success\", \"name\": \"ci\", \"sha\": \"495b80a21540ec3d498be8b95f8267c875f2bfab\"}]], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
+  },
+  {
+    "requirement": "RETRO-ACTIVITY-COLLECT",
+    "case": "an event read again with an equal payload keeps its `observed_at`",
+    "old": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"observed_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"held\": [[\"2026-08-30T19:51:53Z\", \"2026-12-24T00:00:00Z\", {\"conclusion\": \"success\", \"name\": \"ci\", \"sha\": \"495b80a21540ec3d498be8b95f8267c875f2bfab\"}]], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "new": "{\"fields\": [\"closed_at\", \"created_at\", \"head_sha\", \"is_pr\", \"item\", \"labels\", \"merged_at\", \"pending_check_shas\", \"repo\", \"state\", \"title\", \"updated_at\", \"url\"], \"held\": [[\"2026-08-30T19:51:53Z\", \"2026-12-24T00:00:00Z\", {\"conclusion\": \"success\", \"name\": \"ci\", \"sha\": \"495b80a21540ec3d498be8b95f8267c875f2bfab\"}]], \"items\": [\"teststuffstash/sleep-iac#119\", \"teststuffstash/sleep-iac#186\", \"teststuffstash/sleep-iac#80\"], \"kinds\": {\"check\": 3, \"merged\": 1, \"opened\": 3}}",
+    "ruling": "spec",
+    "why": "The page gives an item record no `observed_at` (specs/activity.md RETRO-ACTIVITY-COLLECT, the record of an item and its ⚖ row); the old collector writes the pass time on every record, which nothing reads."
+  },
+  {
+    "requirement": "RETRO-COLLECT-RUN",
+    "case": "⚖ a held state without a `collected_until` is never a first run",
+    "old": "exit 0; stdout activity collection persisted through 2026-12-24T08:00:00Z; since 2026-12-17T08:00:00Z; collected_until 2026-12-24T08:00:00Z; events none; error False",
+    "new": "exit 1; stdout —; since —; collected_until —; events —; error True",
+    "ruling": "old",
+    "why": "The page says a held state that is not an object with a `collected_until` refuses the run (specs/collect.md RETRO-COLLECT-RUN). The old member takes it as a run of the seven days before `--now` (agents/retro_activity.py, `since = args.since or state.get('collected_until') or …`) and writes over the held state."
+  },
+  {
+    "requirement": "RETRO-COLLECT-RUN",
+    "case": "⚖ a checkpoint without a `covered_at` refuses the run",
+    "old": "exit 0; stdout activity collection persisted through 2026-12-24T08:00:00Z; since 2026-12-24T07:30:00Z; collected_until 2026-12-24T08:00:00Z; events new; error False",
+    "new": "exit 1; stdout —; since —; collected_until —; events —; error True",
+    "ruling": "old",
+    "why": "The page says a checkpoint that is not an object with an `until` and a `covered_at` refuses the run (specs/collect.md RETRO-COLLECT-RUN). The old member leaves such a checkpoint out of the floor (agents/retro_pipeline.py `collect`), so the prune forgets events the series behind it has not published."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-push/new-pr published under",
+    "old": "<empty>",
+    "new": "https://github.com/teststuffstash/homelab/pull/9",
+    "ruling": "spec",
+    "why": "The page says the new PR's URL is the `html_url` of GitHub's answer (specs/harvest.md RETRO-HARVEST-RUN step 4), and the run is published under it. The family's `gh pr create` stand-in answers no URL, so the old clause's `REPORT_PR` is empty there."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-push/series-repo published under",
+    "old": "<empty>",
+    "new": "https://github.com/teststuffstash/oracle-fleet/pull/9",
+    "ruling": "spec",
+    "why": "The page says the new PR's URL is the `html_url` of GitHub's answer (specs/harvest.md RETRO-HARVEST-RUN step 4), and the run is published under it. The family's `gh pr create` stand-in answers no URL, so the old clause's `REPORT_PR` is empty there."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/two-cells --bundle",
+    "old": "/work/bundle.json",
+    "new": "<bundle>",
+    "ruling": "spec",
+    "why": "The page says `--bundle` is an argument of the command and the entry point is started with it (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives the fixed path /work/bundle.json, which is no file in a test."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/two-cells --report",
+    "old": "2026-12-21-platform-r17-minimax-m4.md=docs/agents/retros/2026-12-21-platform-r17-minimax-m4.md 2026-12-21-platform-r17-opus.md=docs/agents/retros/2026-12-21-platform-r17-opus.md",
+    "new": "2026-12-21-platform-r17-minimax-m4.md=<checkout>/docs/agents/retros/2026-12-21-platform-r17-minimax-m4.md 2026-12-21-platform-r17-opus.md=<checkout>/docs/agents/retros/2026-12-21-platform-r17-opus.md",
+    "ruling": "spec",
+    "why": "The page says the command gives each report by its full path (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives a path relative to the checkout it stands in."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/series-repo --bundle",
+    "old": "/work/bundle.json",
+    "new": "<bundle>",
+    "ruling": "spec",
+    "why": "The page says `--bundle` is an argument of the command and the entry point is started with it (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives the fixed path /work/bundle.json, which is no file in a test."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/series-repo --report",
+    "old": "2026-12-21-feedback-triage-r6-opus.md=docs/retros/2026-12-21-feedback-triage-r6-opus.md",
+    "new": "2026-12-21-feedback-triage-r6-opus.md=<checkout>/docs/retros/2026-12-21-feedback-triage-r6-opus.md",
+    "ruling": "spec",
+    "why": "The page says the command gives each report by its full path (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives a path relative to the checkout it stands in."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/refused --bundle",
+    "old": "/work/bundle.json",
+    "new": "<bundle>",
+    "ruling": "spec",
+    "why": "The page says `--bundle` is an argument of the command and the entry point is started with it (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives the fixed path /work/bundle.json, which is no file in a test."
+  },
+  {
+    "requirement": "RETRO-HARVEST-RUN",
+    "case": "retro-harvest-publish/refused --report",
+    "old": "2026-12-21-platform-r17-opus.md=docs/agents/retros/2026-12-21-platform-r17-opus.md",
+    "new": "2026-12-21-platform-r17-opus.md=<checkout>/docs/agents/retros/2026-12-21-platform-r17-opus.md",
+    "ruling": "spec",
+    "why": "The page says the command gives each report by its full path (specs/harvest.md RETRO-HARVEST-RUN, step 5). The old step gives a path relative to the checkout it stands in."
+  },
+  {
+    "requirement": "RETRO-CELL-RUN",
+    "case": "platform claude: task keys",
+    "old": "retro-r10",
+    "new": "retro-r1",
+    "ruling": "spec",
+    "why": "The page says the task key carries the cell's run id, so the frozen run id wins (specs/cell.md RETRO-CELL-RUN step 6, RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before it reads the frozen one (agents/retro-session.sh)."
+  },
+  {
+    "requirement": "RETRO-CELL-RUN",
+    "case": "platform goose: task keys",
+    "old": "retro-r10",
+    "new": "retro-r1",
+    "ruling": "spec",
+    "why": "The page says the task key carries the cell's run id, so the frozen run id wins (specs/cell.md RETRO-CELL-RUN step 6, RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before it reads the frozen one (agents/retro-session.sh)."
+  },
+  {
+    "requirement": "RETRO-CELL-RUN",
+    "case": "platform claude refused: task keys",
+    "old": "retro-r10",
+    "new": "retro-r1",
+    "ruling": "spec",
+    "why": "The page says the task key carries the cell's run id, so the frozen run id wins (specs/cell.md RETRO-CELL-RUN step 6, RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before it reads the frozen one (agents/retro-session.sh)."
+  },
+  {
+    "requirement": "RETRO-CELL-RUN",
+    "case": "oracle feedback-triage: task keys",
+    "old": "retro-feedback-triage-r4",
+    "new": "retro-feedback-triage-r9",
+    "ruling": "spec",
+    "why": "The page says the task key carries the cell's run id, so the frozen run id wins (specs/cell.md RETRO-CELL-RUN step 6, RETRO-CELL-RUNID). The old launcher builds TASK_KEY from the counted run id before it reads the frozen one (agents/retro-session.sh)."
+  },
+  {
+    "requirement": "RETRO-CELL-RUN",
+    "case": "platform cross-review: brief",
+    "old": "header kept, report 2 time(s)",
+    "new": "header left out, report 1 time(s)",
+    "ruling": "spec",
+    "why": "The page says the header of all three templates is left out (specs/cell.md RETRO-CELL-RUN step 4). The old launcher keeps CROSS-REVIEW.md's header, which names {{REPORT}}, so the report travels twice."
+  }
+]

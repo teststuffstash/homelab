@@ -1,0 +1,11 @@
+# reviewer-own-verdict/cr-cr-body-edited-dispatches — A PIN OF TODAY (homelab#4703 row 4, no ruling yet): two own CHANGES_REQUESTED at the same content commit with no body edit between them, then a body edit after both. The one lastEditedAt is later than both, so the earlier one reads as answered and the newest is re-opened — the gate logs the re-review and dispatches (an answered round, not the STEP 0(b) anomaly).
+name: reviewer-own-verdict-cr-cr-body-edited-dispatches
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate
+  - file:../own-cr-at-head-skips/post.sh

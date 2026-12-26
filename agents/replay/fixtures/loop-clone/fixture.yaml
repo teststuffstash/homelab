@@ -1,0 +1,12 @@
+# loop-clone — a clone made while holding a loop mutex gives up on a stalled transfer and retries once.
+#
+# CONDITION UNDER REPLAY. 2026-12-22 22:53Z: coordinate-perstack-9wbmv sat 10 minutes in a bare
+# `git clone` (socket ESTABLISHED, no bytes) holding `coordinator-scan`, 8 scans queued behind it.
+#
+# mode: suite — the clause is inline pod shell whose outcome is time, not a gh/kubectl action stream.
+name: loop-clone
+mode: suite
+entrypoint: agents/loop-clone-test.sh
+requires:
+  - python3
+  - git

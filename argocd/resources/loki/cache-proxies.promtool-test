@@ -1,0 +1,102 @@
+# Behaviour fixture for cache-proxies.promtool-rules (FU-158 shape): `devbox run prometheus-rules-lint`
+# runs it. Series are the Alloy-side counters from alloy-config.yaml (cache-proxies stage) as Prometheus
+# sees them: `cache`/`cache_status`/`status_class` are the stage's own labels; `exported_namespace` is
+# the collision rename of the stream label. 1 sample/min.
+#   1. CacheServingErrors: a quiet cache with 1 stray 5xx stays silent (below the 5-error floor);
+#      a sustained error burst on pypi-cache fires for pypi-cache only; `none` rows (devbox-search
+#      limit_req 503s) never count; a busy cache with 5 errors in a flood of 2xx (<5 %) stays silent.
+#   2. CacheAccessLogSilent: fires for a cache whose deployment is available but whose probe counter
+#      went flat; a healthy one (probe counter rising) and a scaled-to-zero one stay silent; a cache
+#      with NO series at all (pipeline never started) fires too.
+rule_files:
+  - cache-proxies.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: error floor, error ratio and the none-row exclusion
+    input_series:
+      # pypi-cache: 10 req/min of 2xx; 5xx starts at minute 20 at 2 per minute (~17 %)
+      - series: 'loki_process_custom_cache_requests_total{cache="pypi-cache",cache_status="HIT",status_class="2xx"}'
+        values: '0+10x80'
+      - series: 'loki_process_custom_cache_requests_total{cache="pypi-cache",cache_status="MISS",status_class="5xx"}'
+        values: '0x20 0+2x60'
+      # npm-cache: ONE stray 5xx among normal traffic: below the floor
+      - series: 'loki_process_custom_cache_requests_total{cache="npm-cache",cache_status="HIT",status_class="2xx"}'
+        values: '0+60x80'
+      - series: 'loki_process_custom_cache_requests_total{cache="npm-cache",cache_status="MISS",status_class="5xx"}'
+        values: '0x30 1x50'
+      # devbox-search: a flood of limit_req 503s with cache_status none: not the cache failing
+      - series: 'loki_process_custom_cache_requests_total{cache="devbox-search",cache_status="HIT",status_class="2xx"}'
+        values: '0+10x80'
+      - series: 'loki_process_custom_cache_requests_total{cache="devbox-search",cache_status="none",status_class="5xx"}'
+        values: '0+30x80'
+      # nix-cache: 5 errors per 15 m but ~900 requests/min: under 5 %
+      - series: 'loki_process_custom_cache_requests_total{cache="nix-cache",cache_status="HIT",status_class="2xx"}'
+        values: '0+900x80'
+      - series: 'loki_process_custom_cache_requests_total{cache="nix-cache",cache_status="HIT",status_class="5xx"}'
+        values: '0+0.4x80'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CacheServingErrors
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: CacheServingErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              cache: pypi-cache
+            exp_annotations:
+              summary: "pypi-cache is answering 5xx to more than 5 % of its requests"
+  - interval: 1m
+    name: heartbeat belt
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="pypi-cache",deployment="pypi-cache"}'
+        values: '1x80'
+      - series: 'kube_deployment_status_replicas_available{namespace="npm-cache",deployment="npm-cache"}'
+        values: '1x80'
+      - series: 'kube_deployment_status_replicas_available{namespace="nix-cache",deployment="nixcache"}'
+        values: '0x80'
+      - series: 'kube_deployment_status_replicas_available{namespace="devbox-search",deployment="devbox-search"}'
+        values: '1x80'
+      # pypi-cache: probes counted for 20 m, then the counter goes flat (pipeline broke)
+      - series: 'loki_process_custom_cache_requests_total{cache="pypi-cache",cache_status="probe",status_class="2xx"}'
+        values: '0+6x20 120x60'
+      # npm-cache: healthy throughout
+      - series: 'loki_process_custom_cache_requests_total{cache="npm-cache",cache_status="probe",status_class="2xx"}'
+        values: '0+6x80'
+      # nix-cache: scaled to zero, no series: silent (nothing is supposed to log)
+      # devbox-search: no series at all
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CacheAccessLogSilent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              cache: devbox-search
+              namespace: devbox-search
+              deployment: devbox-search
+            exp_annotations:
+              summary: "devbox-search is running but its access-log metrics stopped"
+      - eval_time: 70m
+        alertname: CacheAccessLogSilent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              cache: pypi-cache
+              namespace: pypi-cache
+              deployment: pypi-cache
+            exp_annotations:
+              summary: "pypi-cache is running but its access-log metrics stopped"
+          - exp_labels:
+              severity: warning
+              triage: dig
+              cache: devbox-search
+              namespace: devbox-search
+              deployment: devbox-search
+            exp_annotations:
+              summary: "devbox-search is running but its access-log metrics stopped"

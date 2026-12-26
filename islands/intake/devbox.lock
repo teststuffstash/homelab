@@ -1,0 +1,109 @@
+{
+  "lockfile_version": "1",
+  "packages": {
+    "github:NixOS/nixpkgs/nixpkgs-unstable": {
+      "last_modified": "2026-12-17T07:46:21Z",
+      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575?lastModified=1797493581&narHash=sha256-HMxPvn%2BE8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A%3D"
+    },
+    "prometheus@latest": {
+      "last_modified": "2026-12-17T07:46:21Z",
+      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575#prometheus",
+      "source": "devbox-search",
+      "version": "3.16.0",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/adqbfvw5pq8ak5gjxw99nrw41rr5j3p6-prometheus-3.16.0",
+              "default": true
+            },
+            {
+              "name": "cli",
+              "path": "/nix/store/b9032skhp98qpm5p5yms6v3897b8r1yp-prometheus-3.16.0-cli"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/5ygin0p96y1d3f15xh11dimypv892gai-prometheus-3.16.0-doc"
+            }
+          ],
+          "store_path": "/nix/store/adqbfvw5pq8ak5gjxw99nrw41rr5j3p6-prometheus-3.16.0"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/xm5qsvr31ambcz7c3sfcy8758zap4c21-prometheus-3.16.0",
+              "default": true
+            },
+            {
+              "name": "cli",
+              "path": "/nix/store/zc79w9sfb5rr147m2ck3zxn3hs5ipvlq-prometheus-3.16.0-cli"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/r7r127124svafnpjw95vb48vrwpiniqy-prometheus-3.16.0-doc"
+            }
+          ],
+          "store_path": "/nix/store/xm5qsvr31ambcz7c3sfcy8758zap4c21-prometheus-3.16.0"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/dp6c4ii1fck7fis9h2gvc1sd8apvg8hp-prometheus-3.16.0",
+              "default": true
+            },
+            {
+              "name": "cli",
+              "path": "/nix/store/7xma4f79s4j0vjd3dp1z6nv31khwh8b5-prometheus-3.16.0-cli"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/acgy9sz01g8cklzbjm22fkh58aywp91k-prometheus-3.16.0-doc"
+            }
+          ],
+          "store_path": "/nix/store/dp6c4ii1fck7fis9h2gvc1sd8apvg8hp-prometheus-3.16.0"
+        }
+      }
+    },
+    "yq-go@latest": {
+      "last_modified": "2026-12-17T07:46:21Z",
+      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575#yq-go",
+      "source": "devbox-search",
+      "version": "4.54.1",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/a6311lx1rzr2npssl3x38qd9znl1dzhg-yq-go-4.54.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/a6311lx1rzr2npssl3x38qd9znl1dzhg-yq-go-4.54.1"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/winjz67in1xy8gnxb270qcnjj504ly59-yq-go-4.54.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/winjz67in1xy8gnxb270qcnjj504ly59-yq-go-4.54.1"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/298wpm91scdfazz9y9jrx55frri27sdc-yq-go-4.54.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/298wpm91scdfazz9y9jrx55frri27sdc-yq-go-4.54.1"
+        }
+      }
+    }
+  }
+}

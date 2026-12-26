@@ -1,0 +1,7 @@
+=== control: two repos, every read ok, final flush -> board --reads-ok ===
+CALL scan_island_signals [board] [--reads-ok]
+=== (i-a) first repo's gh issue list fails ===
+=== (i-b) first repo's gh pr list fails ===
+=== (ii) no repo read ===
+=== (iii) early flush after every read succeeded ===
+RC 7

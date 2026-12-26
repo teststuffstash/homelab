@@ -124,7 +124,7 @@ v_talos() {
             | [.name, .ip, ((.controlplane == true) or ((.role // "") | test("^k8s control plane")))] | @tsv' <<<"$mj" 2>/dev/null)"
   [ -n "$rows" ] || { add talos unreadable unreadable "machines.yaml declares no Talos node (or did not parse)"; return; }
   while IFS=$'\t' read -r name ip cp; do
-    ( timeout "$((V_TO + 5))" talosctl --talosconfig "$TALOSCONFIG" -n "$ip" version --short >"$W/talos.$name" 2>&1
+    ( timeout "$((V_TO + 5))" talosctl --talosconfig "$TALOSCONFIG" -e "$ip" -n "$ip" version --short >"$W/talos.$name" 2>&1
       echo $? >"$W/talos.$name.rc" ) &
   done <<<"$rows"
   wait

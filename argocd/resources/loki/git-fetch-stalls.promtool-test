@@ -1,0 +1,171 @@
+# Behaviour fixture for git-fetch-stalls.promtool-rules (FU-158 shape): `devbox run prometheus-rules-lint`
+# runs it. The series is the Alloy-side counter from alloy-config.yaml (the git-fetch stage) as
+# Prometheus sees it after podmonitor-alloy.yaml: namespace/pod/node are the TARGET labels (the Alloy
+# pod), and the stream's own labels arrive renamed exported_* — measured on a live cache counter,
+# 2026-12-21. ONE SERIES PER STALLED POD, born at 1 and flat: the shape of every 12-21 stall (21 pods,
+# one line each, from the Loki replay).
+#
+# WHAT IS PINNED:
+#   1. MUST FIRE at the 12-21 burst rate — one stalled pod every 15 min (the replay's peak was 13 in
+#      3 h; this is 12). Fires at the 6th stall in the window, not the 5th; the value is the count of
+#      stalls born in the last 3 h; it self-clears 3 h after the last one.
+#   2. MUST NOT FIRE at 5 per 3 h — the highest background window before 12-21 (12-14 21:15–23:45Z):
+#      one stall every 40 min for 12 h keeps every 3 h window at <= 5.
+#   3. The witness GitFetchStallsPlainIncrease (`sum(increase(…[3h])) >= 6`, not in the CR) stays
+#      silent through case 1's burst: increase() of a born-at-1 series is 0. That is why the CR
+#      counts born series, and this is the case that fails if the counter's shape ever changes.
+#
+# The clock: 5 min per sample; `_xN` = the series does not exist yet (the pod has not stalled).
+# Window arithmetic: a series counts iff it was born in (t-3h, t] — at t-3h it already has a sample, so
+# `unless … offset 3h` drops it.
+rule_files:
+  - git-fetch-stalls.promtool-rules
+
+evaluation_interval: 5m
+
+tests:
+  # ── 1. The 12-21 burst: 14 stalled pods, one every 15 min from t=1h (the last at t=4h15m) ─────────
+  - interval: 5m
+    name: the 12-21 burst rate fires at the sixth stall in three hours and self-clears three hours after the last
+    input_series:
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b0",exported_container="main"}'
+        values: '_x12 1x108'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b1",exported_container="main"}'
+        values: '_x15 1x105'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b2",exported_container="main"}'
+        values: '_x18 1x102'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b3",exported_container="main"}'
+        values: '_x21 1x99'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b4",exported_container="main"}'
+        values: '_x24 1x96'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b5",exported_container="main"}'
+        values: '_x27 1x93'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b6",exported_container="main"}'
+        values: '_x30 1x90'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b7",exported_container="main"}'
+        values: '_x33 1x87'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b8",exported_container="main"}'
+        values: '_x36 1x84'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b9",exported_container="main"}'
+        values: '_x39 1x81'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b10",exported_container="main"}'
+        values: '_x42 1x78'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b11",exported_container="main"}'
+        values: '_x45 1x75'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b12",exported_container="main"}'
+        values: '_x48 1x72'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="platform-agents",exported_pod="review-perstack-b13",exported_container="main"}'
+        values: '_x51 1x69'
+    alert_rule_test:
+      # t=2h: stalls at 1h,1h15,1h30,1h45,2h = 5 → one below the threshold, quiet.
+      - eval_time: 2h
+        alertname: GitFetchStalls
+        exp_alerts: []
+      # t=2h15m: the 6th stall → 6 series born in (−45m, 2h15m] → fires, value 6.
+      - eval_time: 2h15m
+        alertname: GitFetchStalls
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig }
+            exp_annotations:
+              summary: "6 agent-loop git fetches from GitHub stalled at the tail in the last 3 h"
+      # t=4h15m: all 14 born; 1h and 1h15m are at/before t-3h = 1h15m → dropped → 12.
+      - eval_time: 4h15m
+        alertname: GitFetchStalls
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig }
+            exp_annotations:
+              summary: "12 agent-loop git fetches from GitHub stalled at the tail in the last 3 h"
+      # t=6h50m: window (3h50m, 6h50m] holds 4h, 4h15m → 2 → quiet (the burst aged out).
+      - eval_time: 6h50m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      # 3. the plain-increase witness never sees the burst (every series is one flat value).
+      - eval_time: 2h15m
+        alertname: GitFetchStallsPlainIncrease
+        exp_alerts: []
+      - eval_time: 4h15m
+        alertname: GitFetchStallsPlainIncrease
+        exp_alerts: []
+  # ── 2. The background maximum: one stall every 40 min for 12 h (18 pods) ─────────────────────────
+  - interval: 5m
+    name: five stalls per three hours never fires
+    input_series:
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-0",exported_container="main"}'
+        values: '1x150'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-1",exported_container="main"}'
+        values: '_x8 1x142'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-2",exported_container="main"}'
+        values: '_x16 1x134'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-3",exported_container="main"}'
+        values: '_x24 1x126'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-4",exported_container="main"}'
+        values: '_x32 1x118'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-5",exported_container="main"}'
+        values: '_x40 1x110'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-6",exported_container="main"}'
+        values: '_x48 1x102'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-7",exported_container="main"}'
+        values: '_x56 1x94'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-8",exported_container="main"}'
+        values: '_x64 1x86'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-9",exported_container="main"}'
+        values: '_x72 1x78'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-10",exported_container="main"}'
+        values: '_x80 1x70'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-11",exported_container="main"}'
+        values: '_x88 1x62'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-12",exported_container="main"}'
+        values: '_x96 1x54'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-13",exported_container="main"}'
+        values: '_x104 1x46'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-14",exported_container="main"}'
+        values: '_x112 1x38'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-15",exported_container="main"}'
+        values: '_x120 1x30'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-16",exported_container="main"}'
+        values: '_x128 1x22'
+      - series: 'loki_process_custom_git_fetch_tail_stall_lines_total{job="loki/alloy",namespace="loki",pod="alloy-tvbwq",node="wk-04",exported_namespace="agent-coordinator",exported_pod="retro-activity-collect-17",exported_container="main"}'
+        values: '_x136 1x14'
+    alert_rule_test:
+      - eval_time: 2h40m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 3h20m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 4h0m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 4h40m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 5h20m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 6h0m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 6h40m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 7h20m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 8h0m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 8h40m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 9h20m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 10h0m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 10h40m
+        alertname: GitFetchStalls
+        exp_alerts: []
+      - eval_time: 11h20m
+        alertname: GitFetchStalls
+        exp_alerts: []

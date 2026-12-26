@@ -1,0 +1,29 @@
+# research-gateway-arms — FU-270: the research fan-out's arms admit through the agent-gateway, for
+# every stack (operator rulings 2026-11-01, 2026-12-21: the researcher names no model and every
+# stack's LLM consumer rides /sessions).
+#
+# THE CONTRACT. Each arm is ONE agent-session.sh hand-off under `AGENT_GATEWAY=sessions
+# AGENT_GATEWAY_ROLE=researcher`, task `research-<issue>-arm<slot>`, the recipe, NO --model /
+# --harness / key (the admission itself is agent-session.sh's gateway-sessions block over
+# agents/gateway-admit.sh — pinned there, never re-copied here), the caller SA defaulting to the loop
+# account of the stack that claims the project (<stack>-agents/agentstack-loop). The closing arm
+# table names each arm's SERVED model from its own log (the helper's `→ gateway(sessions): dispatch
+# <model> [` line) — two arms served one model are both shown, never forced apart. A refused or
+# deferred admission is the arm's end: `no ride (<cause>)`, no second hand-off. --dry-run dispatches
+# nothing. A project no stack claims is refused before any arm (exit 2). An arm that exited non-zero never
+# reads as a plain `served <model>` (a PREFLIGHT REFUSED line = `no ride`, else the status beside the
+# model), and the block exits 3 when no arm exited 0.
+#
+# Seams: `bash` (the hand-off, recorded with the gateway env it carries; it answers the row's
+# recorded arm output + exit from rows/<id>/vars.sh), `sleep` (= wait for the previous arm, so the
+# concurrent arms record in slot order; by pid, so the block's own wait still reads the status), `mktemp` (a fixed arm-log dir under the row).
+name: research-gateway-arms
+mode: table
+source: agents/research-fanout.sh
+parts:
+  - file:bridge.sh
+  - block:research-gateway-arms
+env:
+  - STACK=platform
+  - DRY=0
+rows: rows.psv

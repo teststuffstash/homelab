@@ -1,12 +1,13 @@
 # The agent-coordinator subsystem, rendered through kustomize so the IMAGE TAG lives in exactly
-# ONE place (FU-152, operator design 2026-08-07).
+# ONE place (FU-152, operator design 2026-08-07; since FU-328 that place is the agent-images
+# Component, shared with every other in-cluster consumer of the agent images).
 #
 # WHY: the deploy-pin used to `git grep` the tag and rewrite every manifest carrying it — 8 files
 # and growing silently as manifests are added. That made a one-line first-party bump (homelab#113)
 # BOTH unmergeable (7 of those files are CODEOWNERS-owned) and structurally red (it wrote an
 # agent-coordinator tag into reflexes-argo.yaml, which pin-only-lint only permits arc-runner pins
 # into). Extending the lint would have meant teaching a regex about every guarded file AND every
-# image that may legitimately appear in it. One tag, one file, one carve-out removes the category.
+# image that may legitimately appear in it. One tag, one place removes the category.
 #
 # ⚠ NO `namespace:` FIELD, deliberately. This app spans namespaces — the responder budget rule and
 # dashboard render into `monitoring`, the rest into `agent-coordinator`. A kustomize `namespace:`
@@ -21,6 +22,7 @@ kind: Kustomization
 
 resources:
   - agent-read-rbac.yaml
+  - automerge-stamp-argo.yaml
   - claude-token.yaml
   - coordinate-argo.yaml
   - corpus-dispatch-argo.yaml
@@ -33,19 +35,22 @@ resources:
   - rbac.yaml
   - reflexes-argo.yaml
   - responder-argo.yaml
+  - responder-git.yaml
   - deep-dig-argo.yaml
   - island-intake-argo.yaml
+  - island-rules-digest-argo.yaml
+  - kargo-prod-diagnose-argo.yaml
   - sentinel-argo.yaml
   - specs-review-argo.yaml
   - responder-budget-alerts.yaml
-  - responder-budget-dashboard.yaml
   - retro-argo.yaml
   - retro-activity-argo.yaml
+  - tool-usage-index-argo.yaml
+  - triage-outcomes-argo.yaml
   - retro-git.yaml
   - review-argo.yaml
   - reviewer-git.yaml
   - sentinel-git.yaml
-  - scout-account-key.yaml
   - transcripts-pvc.yaml
   - transcripts-sync-script.yaml
   - transcripts-sync.yaml
@@ -53,15 +58,55 @@ resources:
   - update-pr-argo.yaml
   - updater-git.yaml
   - specs-reviewer-git.yaml
+  - intake-git.yaml
+  - intake-read-git.yaml
+  - oracle-prod-git.yaml
 
-# THE PIN. This is the only line the deploy-pin writes, and the only path CODEOWNERS carves out for
-# it. The manifests reference the image WITHOUT a tag; kustomize supplies it here.
-# ⚠ arc-runner and cchv-server tags are deliberately NOT here — they have their own bump lanes and
-# stay inline (the arc-runner auto-bump writes reflexes-argo.yaml + argocd/platform/arc-runners.yaml
-# and is guarded by pin-only-lint; moving it is a separate change).
-configurations:
-  - image-paths.yaml
+# THE PIN lives in the agent-images Component (argocd/components/agent-images/ — FU-328): its
+# `images:` supplies the agent-coordinator tag (and the agent-base tag the island intake sitting's
+# pods run, island-intake-argo.yaml) and its `configurations:` the image paths, Argo shapes
+# included. The manifests here reference both images WITHOUT a tag; a tag literal here or an
+# `images:` entry for either image would fork the pin. The deploy-pins never write this file.
+# The agent-loop dashboards (2026-12-14, grouped by owner rather than by the exporter that feeds
+# them): agent-running + agent-issue + agent-goals, from tofu/dashboards/, pushgateway/ and
+# github-exporter/ — same uids, same queries. Grafana folder `agent-loop` (the sidecar's
+# folderAnnotation, docs/patterns/observability.md §2). Namespace = this app's own
+# (agent-coordinator), as the gateway's dashboards sit in agent-egress: the generated names then
+# never collide with the old CMs in `monitoring` (kustomize's hash covers name + data only, so the
+# same name there would be the SAME object claimed by two apps). The folder annotation also puts
+# each file under its own folder path, so the old CMs' deletion cannot remove the new files.
+configMapGenerator:
+  - name: grafana-dashboard-agent-running
+    namespace: agent-coordinator
+    files:
+      - agent-running.json=dashboards/agent-running.json
+    options: &loop-dashboard
+      labels:
+        grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces
+        app: agent-coordinator
+      annotations:
+        grafana_folder: agent-loop
+  - name: grafana-dashboard-agent-issue
+    namespace: agent-coordinator
+    files:
+      - agent-issue.json=dashboards/agent-issue.json
+    options: *loop-dashboard
+  - name: grafana-dashboard-agent-goals
+    namespace: agent-coordinator
+    files:
+      - agent-goals.json=dashboards/agent-goals.json
+    options: *loop-dashboard
+  # The Responder dashboard (uid responder-budget, kept so old links resolve): the budget tiles that
+  # used to be the inline responder-budget-dashboard.yaml in `monitoring`, plus what every triage and
+  # probe finding became (job triage_outcomes, triage-outcomes-argo.yaml).
+  - name: grafana-dashboard-responder
+    namespace: agent-coordinator
+    files:
+      - responder.json=dashboards/responder.json
+    options: *loop-dashboard
 
-images:
-  - name: ghcr.io/teststuffstash/agent-coordinator
-    newTag: 2026.10.30-g4944d7039514
+# ⚠ arc-runner and cchv-server tags are deliberately NOT in the Component — they have their own
+# bump lanes and stay inline (the arc-runner auto-bump writes reflexes-argo.yaml +
+# argocd/platform/arc-runners.yaml and is guarded by pin-only-lint).
+components:
+  - ../../argocd/components/agent-images

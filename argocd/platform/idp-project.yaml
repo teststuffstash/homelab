@@ -1,0 +1,32 @@
+# The `idp` AppProject — the tenancy boundary for the idp stack (same shape as `oracle`,
+# docs/oracle-iac.md; reference: docs/sleep-iac.md). Every child Application in the idp-iac repo
+# (apps/) sets `project: idp`. Applied by the `platform` app-of-apps so it exists before the root
+# `idp` Application (tofu/argocd.tf) points its children here. idp-iac is PRIVATE: ArgoCD reads it
+# via the `repo-idp-iac-github` credential.
+#
+# What it allows — deliberately narrow:
+#  - sourceRepos: ONLY idp-iac + the ghcr OCI chart registry. idp-system is never an ArgoCD source.
+#  - destinations: idp-system, and idp-reference (the living reference, idp-reference.yaml).
+#  - clusterResourceWhitelist: ONLY the Crossplane `Workspace` (Garage buckets, ADR-076). `Namespace`
+#    intentionally absent → namespaces are platform-precreated (idp-namespaces.yaml) and child apps
+#    run CreateNamespace=false.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: idp
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # before the child apps that reference it
+spec:
+  description: IdP stack tenant (idp-system, idp-reference), deployed from the private idp-iac repo.
+  sourceRepos:
+    - https://github.com/teststuffstash/idp-iac.git
+    - ghcr.io/teststuffstash/charts
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: idp-system
+    - server: https://kubernetes.default.svc
+      namespace: idp-reference
+  clusterResourceWhitelist:
+    - group: tf.upbound.io
+      kind: Workspace

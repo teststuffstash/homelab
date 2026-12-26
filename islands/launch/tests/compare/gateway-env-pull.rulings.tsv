@@ -1,0 +1,9 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+# gateway-env-pull/off is a launch without a dispatch — a ride of the old path, which the island does not build (pod.md LAUNCH-POD-ENV-PULL: the whole of a ride's LLM env is the pull slot). The island answers no env slot for it.
+gateway-env-pull/off	old	LAUNCH-POD-ENV-PULL "The whole of its LLM env is two plain values": the old launcher's goose lines GOOSE_PROVIDER and GOOSE_MODEL have no counterpart, the pod's LLM env is the pull slot alone	^-OUT LLM_ENV\|
+gateway-env-pull/off	spec	LAUNCH-POD-ENV-PULL names no env for a ride without a dispatch, so the island answers none and the adapter prints the empty slot as one bare line	^\+OUT LLM_ENV\|$
+gateway-env-pull/on	spec	LAUNCH-POD-ENV-PULL does not pin a launcher log line: the old launcher's "→ gateway(sessions): pod LLM env = pulled in-pod" has no counterpart	^-OUT → gateway\(sessions\): pod LLM env = pulled in-pod 
+gateway-env-pull/on	old	LAUNCH-POD-IDENTITY "There is no other label": the pod's labels are the four of the page, so the old launcher's rail label (homelab.teststuff.net/rail) is not passed through	^-OUT SUB_LABEL=.*homelab.teststuff.net/rail
+gateway-env-pull/on	spec	the same line as the island's component prints it: the gateway-session label alone, without the rail label (LAUNCH-POD-IDENTITY labels)	^\+OUT SUB_LABEL=', "homelab.teststuff.net/gateway-session": "0123abcd"'$

@@ -123,8 +123,8 @@ pod events while they exist.
 
 ## Second specimen (2026-09-05): a TEST-HEAVY ride — where the time goes when the model runs the suite
 
-**Tracked by:** FU-216 (memory-backed `/tmp`), FU-217 (goose tool timeout vs suite), FU-218 (ARC
-capacity honesty). Ideas parked 2026-09-05 for a slower day — nothing here is built.
+**Tracked by:** FU-216 (memory-backed `/tmp`), FU-217 (goose tool timeout vs suite); ARC capacity
+honesty closed on ADR-159 ([arc-runner-memory-budget.md](arc-runner-memory-budget.md)). Ideas parked 2026-09-05 for a slower day — nothing here is built.
 
 The floor specimen above is a two-line diff on a lint-only lane. The other shape is a ride whose
 model runs the project's full `devbox run ci` inside the pod, and it is bounded by different

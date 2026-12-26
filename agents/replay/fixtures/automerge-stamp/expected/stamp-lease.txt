@@ -1,0 +1,5 @@
+CALL gh pr list --repo teststuffstash/testrepo --state open --limit 100 --json number,isDraft,labels,author,headRefName,headRefOid
+CALL gh api repos/teststuffstash/testrepo/pulls/101/reviews?per_page=100 --jq [.[] | select(.state == "APPROVED" and .commit_id == "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" and .user.login == "homelab-reviewer[bot]")] | length
+CALL gh api -X POST repos/teststuffstash/testrepo/pulls/101/reviews -f event=APPROVE -f commit_id=a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 -f body=Auto-approved: Renovate automerge dep bump lane — the management box's upgrade-lease revert (revert-chart-lease-f699f8a9); CI is the gate (in-cluster automerge stamp, docs/agents/merge-path.md MP-T15).
+OUT automerge-stamp[testrepo]: #101 STAMPED at a1a1a1a1 (lease)
+RC 0

@@ -1,0 +1,29 @@
+# cr-merge-conflict-deadlock/changes-requested-side — the changes-requested half of the merge-conflict ×
+# CHANGES_REQUESTED deadlock stopgap (operator ruling 2026-12-13; island rule homelab#3846).
+#
+# CONDITION UNDER REPLAY. The #4382 shape seen from this clause: a worker PR, CHANGES_REQUESTED,
+# labelled `merge-conflict`. Before the stopgap #1110 printed "held (re-review pending — round
+# pushed …)" forever: the reflex does not pick a DIRTY PR, so the re-review never came.
+#
+# THE CONTRACT (from pr_reviewable_again's definition, the state-fp-jq block):
+#   1. #1110 — non-merge commit 03:10Z > verdict 02:00Z → reviewable again AND `merge-conflict` →
+#      NO line here (no hold, no unit): the merge-conflict clause owns it (cr-merge-conflict-deadlock/merge-conflict-side).
+#      Its reads stay (the view; the one GraphQL lastEditedAt read for both CR PRs).
+#   2. #1111 — nothing newer than the verdict → the fix round is owed → the `changes-requested`
+#      UNIT, `merge-conflict` or not (the round is this clause's alone; #3846).
+#   The no-label control (reviewable again → held) is changes-requested/reviewable-again-held.
+name: cr-merge-conflict-deadlock-changes-requested-side
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - block:blocked-on-jq
+  - block:blocked-on-check
+  - block:state-fp-jq
+  - block:state-fp-pair
+  - block:round-evidence
+  - file:bridge.sh
+  - block:changes-requested-gate
+  - file:post.sh
+env:
+  - IN_SLUG=teststuffstash/homelab
+  - IN_REPO=homelab

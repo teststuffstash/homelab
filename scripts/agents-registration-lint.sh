@@ -2,7 +2,7 @@
 # agents-registration-lint — the stale-registration gate (TICK-LOG meta-session 1: FIVE of six
 # reflex gaps in one day were this class — a repo in the stack registry missing from some
 # per-identity token list). Deterministic check: every repo in agents/stacks.json appears in the
-# coordinator-git AND reviewer-git `repositories:` lists. stacks.json is the committed MIRROR of
+# coordinator-git, reviewer-git AND responder-git `repositories:` lists. stacks.json is the committed MIRROR of
 # the AgentStack claims (FU-048; CI has no cluster access — the ADR-085 build-time question), so
 # this lint doubles as the mirror's freshness incentive; runs in CI next to argocd-validate-pins.
 #
@@ -21,17 +21,19 @@ list_repos() { # <file>
   local buf extracted raw n_ex n_raw
   buf="$(cat "$1")"
   extracted="$(printf '%s\n' "$buf" | awk '
+    done { next }
     /^[[:space:]]+repositories:/ { f=1; next }
     f && /^[[:space:]]+-[[:space:]]/ {
       line=$0; sub(/#.*/,"",line); sub(/^[[:space:]]+-[[:space:]]*/,"",line)
       gsub(/[[:space:]]/,"",line); if (line != "") print line; next
     }
-    f { exit }
+    f { done=1 }
   ')"
   raw="$(printf '%s\n' "$buf" | awk '
+    done { next }
     /^[[:space:]]+repositories:/ { f=1; next }
     f && /^[[:space:]]+-[[:space:]]/ { n++; next }
-    f { exit }
+    f { done=1 }
     END { print n+0 }
   ')"
   n_ex="$(printf '%s\n' "$extracted" | grep -c . || true)"
@@ -70,7 +72,7 @@ fail=0
 # every repo. Each entry is a pending OPERATOR install click; remove the entry (and add the repo
 # to both lists) the moment the install lands (the exporter /apps page confirms). Empty today.
 TOKEN_EXEMPT=""
-for target in agents/coordinator/git-token.yaml agents/coordinator/reviewer-git.yaml; do
+for target in agents/coordinator/git-token.yaml agents/coordinator/reviewer-git.yaml agents/coordinator/responder-git.yaml; do
   have="$(list_repos "$HERE/$target")"
   for repo in $stack_repos; do
     case " $TOKEN_EXEMPT " in *" $repo "*)
@@ -83,43 +85,29 @@ for target in agents/coordinator/git-token.yaml agents/coordinator/reviewer-git.
     fi
   done
 done
-# v2 (2026-07-10): merge-path CALLERS check — oracle-fleet ran with no update-pr-branch caller and
-# an armed PR deadlocked BEHIND (TICK-LOG meta-3). Every stack repo must carry the caller.
-# v3 (2026-08-26): the update-pr-branch caller REQUIREMENT RETIRED with the callers themselves —
-# ADR-111 moved the updater in-cluster (homelab#745), so only renovate-approve remains checkable.
-# (ci's homelab-scoped token SKIPs this whole block on foreign repos, so the stale requirement
-# only ever redded authenticated jail runs — found at the oracle-chainless mirror edit.)
-# Requires gh (CI has it); skipped loudly when absent so the lint stays runnable offline.
-# -iac repos are CI-gated deploy TARGETS (require_approval=false; FU-052 excludes them from the
-# fixer flow) — their pin PRs merge on CI alone, so the armed-PR-stall class doesn't apply.
-CALLERS_EXEMPT="oracle-iac sleep-iac circles-iac"
-if command -v gh >/dev/null 2>&1; then
-  for repo in $stack_repos; do
-    case " $CALLERS_EXEMPT " in *" $repo "*) continue;; esac
-    # PROBE first, per rule #6: in homelab CI the Actions token is HOMELAB-scoped, so reads of the
-    # other (private) repos 404 — that is "cannot see", never "missing" (it failed INTO six false
-    # MISSINGs and blocked the deploy-pin auto-merge on PR #21, 2026-07-10). Authenticated contexts
-    # (jail, coordinator) still enforce the real check.
-    if ! gh api "repos/${ORG:-teststuffstash}/${repo}" --jq .name >/dev/null 2>&1; then
-      echo "agents-registration-lint: cannot read ${repo} with this token — callers check SKIPPED for it (probe failure ≠ missing)" >&2
-      continue
+# The git broker's grant (#5040): its Role names each Secret, and a ride on a healthy broker has no second
+# address, so a stack the Role lacks cannot clone. The other fixer repos' names come from the claims,
+# which this mirror does not carry: GitBrokerTokenAbsent reports those.
+BROKER_RBAC=argocd/resources/agent-gateway/git-broker-rbac.yaml
+granted="$(sed -n 's/^ *- \([a-z0-9-]*git-[a-z0-9-]*\) *$/\1/p' "$HERE/$BROKER_RBAC")"
+[ -n "$granted" ] || { echo "agents-registration-lint: PROBE-FAIL — no Secret name read from $BROKER_RBAC" >&2; exit 3; }
+while read -r stack main; do
+  for s in "loop-git-$stack" "loop-reviewer-git-$stack" "loop-intake-git-$stack" "agent-git-$main"; do
+    if ! grep -qx "$s" <<< "$granted"; then
+      echo "MISSING: $s (stack $stack in agents/stacks.json) not in $BROKER_RBAC resourceNames" >&2
+      fail=1
     fi
-    for wf in renovate-approve; do
-      if ! gh api "repos/${ORG:-teststuffstash}/${repo}/contents/.github/workflows/${wf}.yml" --jq .name >/dev/null 2>&1 \
-         && ! gh api "repos/${ORG:-teststuffstash}/${repo}/contents/.github/workflows/${wf}.yaml" --jq .name >/dev/null 2>&1; then
-        echo "MISSING: ${repo} has no .github/workflows/${wf}.y(a)ml (merge-path caller — armed PRs stall without it)" >&2
-        fail=1
-      fi
-    done
   done
-else
-  echo "agents-registration-lint: gh unavailable — merge-path callers check SKIPPED (not a pass)" >&2
-fi
+done < <(jq -r '.stacks[] | "\(.name) \(.mainRepo)"' "$HERE/agents/stacks.json")
+# The merge-path CALLERS check (v2 2026-07-10 → retired in two steps): the update-pr-branch caller
+# went with ADR-111 (in-cluster updater), the renovate-approve caller with ADR-170 phase 2 — the
+# in-cluster automerge stamp serves every repo in the stacks.json universe, so a stack repo needs no
+# per-repo workflow for the merge path. Nothing per-repo is left to check.
 
 if [ "$fail" -ne 0 ]; then
-  echo "agents-registration-lint: FAILED — a stack repo is invisible to the coordinator/reviewer" >&2
-  echo "token (the stale-registration class; add it to the list AND verify the exporter /apps page" >&2
+  echo "agents-registration-lint: FAILED — a stack is missing above: from the git broker's Role (add the name)" >&2
+  echo "or from a coordinator/reviewer/responder token (the stale-registration class; add it to the list AND verify the exporter /apps page" >&2
   echo "covers it, or ESO token generation 422s)." >&2
   exit 1
 fi
-echo "agents-registration-lint: ok ($(printf '%s\n' "$stack_repos" | wc -l | tr -d ' ') stack repos covered in both token lists)"
+echo "agents-registration-lint: ok ($(printf '%s\n' "$stack_repos" | wc -l | tr -d ' ') stack repos covered in every token list)"

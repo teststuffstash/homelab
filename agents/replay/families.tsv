@@ -1,4 +1,4 @@
-# Tables (fix-debounce, fu088-ladder, go-rail-latch, goal-ancestor, goal-budget-refusal, retro-harvest, scout-canary-filing-gate, summary-comment) stay at depth 1 and are NOT listed.
+# Tables (fix-debounce, fu088-ladder, go-rail-latch, goal-ancestor, goal-budget-refusal, retro-harvest, summary-comment) stay at depth 1 and are NOT listed.
 # fixture-dir -> family  (FU-167 cleanup move 5; agents/replay/README.md §The cleanup contract)
 _selftest-missing-sentinel	_selftest
 _selftest-unrecorded-read	_selftest
@@ -40,11 +40,18 @@ context-prefetch	context-prefetch
 context-prefetch/ci-red	context-prefetch
 context-prefetch/ci-red-unreadable	context-prefetch
 context-prefetch/fix-round	context-prefetch
+context-prefetch/fix-round-cm-forbidden	context-prefetch
+context-prefetch/fix-round-cm-live-pod	context-prefetch
+context-prefetch/fix-round-cm-stale-failed-pod	context-prefetch
+context-prefetch/fix-round-cm-stale-no-owner	context-prefetch
+context-prefetch/fix-round-cm-stale-no-pod	context-prefetch
 context-prefetch/fix-round-unreadable	context-prefetch
+context-prefetch/untrusted-comments	context-prefetch
 coordinator-pick-rail-anthropic	coordinator-pick-rail
 coordinator-pick-rail-both	coordinator-pick-rail
 coordinator-pick-rail-go	coordinator-pick-rail
 coordinator-pick-rail-go-goal-lane	coordinator-pick-rail
+dead-ride-record	dead-ride-record
 depends-on-retired-format	depends-on-retired-format
 deploy-revert-candidate	deploy-revert-candidate
 deploy-revert-judge	deploy-revert-judge
@@ -64,6 +71,9 @@ env-card-mcp-present/opencode	env-card-mcp-present
 fleet-fault-unlatch-cause-closed-green	fleet-fault-unlatch
 fleet-fault-unlatch-cause-open	fleet-fault-unlatch
 fleet-fault-unlatch-issue-cause-closed-green	fleet-fault-unlatch
+fleet-fault-unlatch-issue-no-pr	fleet-fault-unlatch
+fleet-fault-unlatch-issue-no-pr-cause-open	fleet-fault-unlatch
+fleet-fault-unlatch-issue-no-pr-list-unreadable	fleet-fault-unlatch
 fleet-fault-unlatch-no-marker	fleet-fault-unlatch
 fleet-fault-unlatch-probe-fail	fleet-fault-unlatch
 footprint-conflict-predicate	footprint-conflict-predicate
@@ -98,9 +108,7 @@ ledger-emitter-rounds	ledger-emitter-rounds
 lens-posture	lens-posture
 model-id-parse-drift	model-id-parse-drift
 opencode-phonehome-killswitch	opencode-phonehome-killswitch
-pick-rail-both	pick-rail
 pick-rail-clear	pick-rail
-pick-rail-go	pick-rail
 pr-cap-per-base	pr-cap-per-base
 pr-cap-per-base-collision	pr-cap-per-base
 pr-cap-per-base-counts	pr-cap-per-base
@@ -108,7 +116,6 @@ pr-cap-per-base-jq-extraction	pr-cap-per-base
 rail-degrade	rail-degrade
 reflex-tick-proceed	reflex-tick
 reflex-tick-skip	reflex-tick
-research-draw-roster	research-draw-roster
 responder-cause-line-absent	responder-cause-line
 responder-cause-line-already-bound	responder-cause-line
 responder-cause-line-malformed	responder-cause-line
@@ -121,21 +128,16 @@ responder-selfref-unlabelled	responder-selfref
 retro-cell-report-missing	retro-cell-report
 retro-cell-report-multi-block	retro-cell-report
 retro-cell-report-present	retro-cell-report
-retro-key-minted	retro-key
-retro-key-minted-block-style	retro-key
-retro-key-minted-labels-first	retro-key
-retro-key-pinned	retro-key
-retro-key-subscription	retro-key
 retro-rank-snapshot-exclusion	retro-rank-snapshot-exclusion
+retro-series-identity/loop	retro-series-identity
+retro-series-identity/series	retro-series-identity
 review-flip-belt	review-flip-belt
 review-flip-belt-probe-fail	review-flip-belt
 review-phantom-belt	review-phantom-belt
+review-phantom-belt-goal-child	review-phantom-belt
 reviewer-currency-behind-skips	reviewer-currency
 reviewer-currency-current-proceeds	reviewer-currency
 reviewer-currency-probe-fail-proceeds	reviewer-currency
-reviewer-go-failover-available	reviewer-go-failover
-reviewer-go-failover-explicit-model	reviewer-go-failover
-reviewer-go-failover-limited	reviewer-go-failover
 reviewer-mcp-prep-absent	reviewer-mcp-prep
 reviewer-mcp-prep-present	reviewer-mcp-prep
 reviewer-optout	reviewer-optout
@@ -143,18 +145,15 @@ reviewer-touches-escapes-computed	reviewer-touches
 reviewer-touches-escapes-none	reviewer-touches
 reviewer-touches-unavailable	reviewer-touches
 reviewer-touches-undeclared	reviewer-touches
+ring-stack/coordinator	ring-stack
+ring-stack/debouncer	ring-stack
+ring-stack/reviewer	ring-stack
 route-request-labels	route-request
 route-request-workbranch-tight	route-request
 run-phase-metric	run-phase-metric
 scan-phase-marker	scan-phase-marker
 scan-touches-footprint-hold	scan-touches-footprint-hold
 scan-wedge-alert	scan-wedge-alert
-scout-bench-mcp-error	scout-bench
-scout-bench-ranked-columns	scout-bench
-scout-bench-unkeyed-unbenched	scout-bench
-scout-intake-stateless	scout-intake-stateless
-scout-variant-batch-rollout	scout-variant
-scout-variant-known-base	scout-variant
 session-atomic-gate	session-atomic-gate
 session-belt-c4c5	session-belt
 session-belt-fast-path	session-belt
@@ -164,13 +163,16 @@ slo-teeth	slo-teeth
 sprout-report-skips-buckets	sprout-report-skips-buckets
 sprout-report-unbound	sprout-report-unbound
 state-fp	state-fp
+strike-comment-post	strike-comment-post
 strike-quota-classifier	strike-quota-classifier
 touches-check-predicate	touches-check-predicate
 unblocked-unlabeled-blocker-open	unblocked-unlabeled
 unblocked-unlabeled-surfaces	unblocked-unlabeled
 unit-fast-path-author	unit-fast-path-author
+worker-bash-timeout	worker-bash-timeout
 workflow-pin-revert-candidate	workflow-pin-revert-candidate
 workflow-pin-revert-lock-candidate	workflow-pin-revert-lock-candidate
 workflow-pin-revert-lock-flake-candidate	workflow-pin-revert-lock-flake-candidate
 workflow-pin-revert-merge-lane	workflow-pin-revert-merge-lane
 workflow-pin-revert-restore-lane	workflow-pin-revert-restore-lane
+workflow-pin-revert-restore-lane-lock	workflow-pin-revert-restore-lane-lock

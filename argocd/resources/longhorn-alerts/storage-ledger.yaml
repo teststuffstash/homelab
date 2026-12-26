@@ -1,0 +1,260 @@
+# The storage ledger's numbers, as recording rules (ADR-171): what docs/storage-ledger.md
+# §Current shape used to hand-type (FU-211), read from CLUSTER truth every minute. The live page
+# argocd/resources/live-pages/pages/storage.md renders these next to its requirements; a reader
+# greps it as live/storage.md in its checkout.
+#
+# Sources:
+#   kube_longhorn_node_disk_{reserved,maximum,scheduled,available}_bytes{node,disk,disk_path[,tags,allow_scheduling]}
+#     — kube-state-metrics customResourceState over the Longhorn Node CR
+#       (argocd/platform/values/kube-prometheus-stack.yaml). `tags` arrives as "[std]" / "[]".
+#   longhorn_replica_info{node,disk_path,volume}, longhorn_volume_{capacity,actual_size}_bytes{volume}
+#     — Longhorn's own exporter. Its disk metrics name a disk by NAME, replica_info by PATH; the
+#       KSM series carry both, which is what joins them.
+# Every source is collapsed with max by (...) first: the exporters' job/instance/pod labels differ,
+# and a scrape duplicate during a roll must not double a sum.
+#
+# Tier = the disk's FIRST tag (every disk carries one today; machines.yaml longhorn_disks). Totals
+# count only disks with allowScheduling=true — an unschedulable disk holds nothing new, so its
+# space is not capacity (the 2026-12-01 #4034 body divided by a total that included one).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: storage-ledger
+  namespace: monitoring
+  labels:
+    app: longhorn-alerts
+spec:
+  groups:
+    - name: storage-ledger
+      rules:
+        # 1 per disk, labelled with its tier and whether Longhorn may schedule onto it.
+        - record: storage:disk_info
+          expr: |
+            label_replace(
+              label_replace(
+                max by (node, disk, disk_path, tags, allow_scheduling) (kube_longhorn_node_disk_reserved_bytes) * 0 + 1,
+                "tier", "$1", "tags", "\\[([a-z0-9-]+).*"),
+              "tier", "untagged", "tags", "\\[\\]")
+        # Filesystem size minus Longhorn's reservation: what replicas may be scheduled against.
+        - record: storage:disk_allocatable_bytes
+          expr: |
+            max by (node, disk, disk_path) (kube_longhorn_node_disk_maximum_bytes)
+            - on (node, disk) group_left ()
+            max by (node, disk) (kube_longhorn_node_disk_reserved_bytes)
+        # Bytes the replicas on a disk may still write before every volume on it reaches its cap
+        # (capacity − actual size, floored at 0: snapshots can push actual above capacity).
+        - record: storage:disk_unwritten_cap_bytes
+          expr: |
+            sum by (node, disk_path) (
+              max by (node, disk_path, volume) (longhorn_replica_info)
+              * on (volume) group_left ()
+              clamp_min(
+                max by (volume) (longhorn_volume_capacity_bytes)
+                - max by (volume) (longhorn_volume_actual_size_bytes),
+                0)
+            )
+        # Free space left on the disk if every volume on it grew to its cap. Negative = the disk
+        # cannot hold what is already promised on it (thin provisioning has spent it). A disk
+        # with no replicas has no unwritten series — the `or` gives it 0.
+        - record: storage:disk_headroom_at_caps_bytes
+          expr: |
+            max by (node, disk, disk_path) (kube_longhorn_node_disk_available_bytes)
+            - on (node, disk_path) group_left ()
+            (
+              storage:disk_unwritten_cap_bytes
+              or on (node, disk_path)
+              max by (node, disk_path) (kube_longhorn_node_disk_available_bytes) * 0
+            )
+        # Per-tier sums over SCHEDULABLE disks.
+        - record: storage:tier_raw_bytes
+          expr: |
+            sum by (tier) (
+              max by (node, disk) (kube_longhorn_node_disk_maximum_bytes)
+              * on (node, disk) group_left (tier) storage:disk_info{allow_scheduling="true"}
+            )
+        - record: storage:tier_allocatable_bytes
+          expr: |
+            sum by (tier) (
+              max by (node, disk) (storage:disk_allocatable_bytes)
+              * on (node, disk) group_left (tier) storage:disk_info{allow_scheduling="true"}
+            )
+        - record: storage:tier_committed_bytes
+          expr: |
+            sum by (tier) (
+              max by (node, disk) (kube_longhorn_node_disk_scheduled_bytes)
+              * on (node, disk) group_left (tier) storage:disk_info{allow_scheduling="true"}
+            )
+        - record: storage:tier_used_bytes
+          expr: |
+            sum by (tier) (
+              (
+                max by (node, disk) (kube_longhorn_node_disk_maximum_bytes)
+                - max by (node, disk) (kube_longhorn_node_disk_available_bytes)
+              )
+              * on (node, disk) group_left (tier) storage:disk_info{allow_scheduling="true"}
+            )
+        # Per volume: its tier (from the disks its replicas sit on), its replica count, and how
+        # many DISTINCT nodes those replicas span.
+        - record: storage:volume_tier:info
+          expr: |
+            max by (volume, tier) (
+              max by (volume, node, disk_path) (longhorn_replica_info)
+              * on (node, disk_path) group_left (tier) storage:disk_info
+            )
+        - record: storage:volume_replicas:count
+          expr: |
+            count by (volume) (max by (volume, node, disk_path) (longhorn_replica_info))
+        - record: storage:volume_nodes:count
+          expr: |
+            count by (volume) (max by (volume, node) (longhorn_replica_info))
+    # DEMAND — what the platform needs next to what the tiers hold (the storage page's STOR-PROM-*
+    # and STOR-GARAGE-* rows). Each need is derived from live metrics; the only typed numbers are
+    # the planned additions' parameters, named where they stand.
+    - name: storage-demand
+      rules:
+        # ── Prometheus: bytes for 30 days at today's ingest ──────────────────────────────────
+        # Block bytes per day over the span the persisted blocks cover (oldest sample → head start).
+        # The span is whatever retention holds now, so this is the average ingest over that span.
+        - record: storage:prometheus_block_bytes_per_day
+          expr: |
+            max by (namespace, pod) (prometheus_tsdb_storage_blocks_bytes{job="kube-prometheus-stack-prometheus"})
+            /
+            (
+              (
+                max by (namespace, pod) (prometheus_tsdb_head_min_time_seconds{job="kube-prometheus-stack-prometheus"})
+                - max by (namespace, pod) (prometheus_tsdb_lowest_timestamp_seconds{job="kube-prometheus-stack-prometheus"})
+              ) / 86400
+            )
+        # Days of samples held now (the size cap, not the 31d time cap, is what binds).
+        - record: storage:prometheus_days_held
+          expr: |
+            (time() - max by (namespace, pod) (prometheus_tsdb_lowest_timestamp_seconds{job="kube-prometheus-stack-prometheus"})) / 86400
+        # WAL + head chunks: what lives outside the blocks (counted by retentionSize too).
+        - record: storage:prometheus_wal_head_bytes
+          expr: |
+            max by (namespace, pod) (prometheus_tsdb_wal_storage_size_bytes{job="kube-prometheus-stack-prometheus"})
+            + max by (namespace, pod) (prometheus_tsdb_head_chunks_storage_size_bytes{job="kube-prometheus-stack-prometheus"})
+        - record: storage:prometheus_on_disk_bytes
+          expr: |
+            max by (namespace, pod) (prometheus_tsdb_storage_blocks_bytes{job="kube-prometheus-stack-prometheus"})
+            + storage:prometheus_wal_head_bytes
+        # 30 days of blocks at today's rate, +10 % for compaction (the largest block is ~10 % of
+        # the retention window and its sources sit beside it until the compaction finishes),
+        # plus WAL + head.
+        - record: storage:prometheus_need_30d_bytes
+          expr: |
+            storage:prometheus_block_bytes_per_day * 30 * 1.1
+            + on (namespace, pod) storage:prometheus_wal_head_bytes
+        # The Longhorn volume behind each Prometheus pod: StatefulSet PVC `<template>-<pod>`.
+        - record: storage:prometheus_volume_capacity_bytes
+          expr: |
+            max by (namespace, pod, volume) (
+              label_replace(
+                label_replace(
+                  max by (pvc_namespace, pvc, volume) (longhorn_volume_capacity_bytes{pvc=~"prometheus-.+-db-prometheus-.+"}),
+                  "pod", "$1", "pvc", "prometheus-.+-db-(prometheus-.+)"),
+                "namespace", "$1", "pvc_namespace", "(.+)")
+            )
+        # The grow 30 days needs (0 when the volume already holds it).
+        - record: storage:prometheus_grow_30d_bytes
+          expr: |
+            clamp_min(
+              storage:prometheus_need_30d_bytes
+              - on (namespace, pod) group_right ()
+              storage:prometheus_volume_capacity_bytes,
+              0)
+        # Per disk holding a Prometheus replica: headroom at caps once the volume is grown by
+        # that grow. Every replica grows (r=2 on std: both disks pay it).
+        - record: storage:prometheus_replica_disk_headroom_after_grow_bytes
+          expr: |
+            storage:disk_headroom_at_caps_bytes
+            - on (node, disk_path) group_left ()
+            sum by (node, disk_path) (
+              max by (node, disk_path, volume) (longhorn_replica_info)
+              * on (volume) group_left ()
+              storage:prometheus_grow_30d_bytes
+            )
+
+        # ── Garage: per-zone room for a planned addition ─────────────────────────────────────
+        # zone = the node the Garage pod runs on: a zone is a physical box named after its node
+        # (machines.yaml `zone`; one pod per zone by required anti-affinity; the layout's
+        # role_zone values are those node names).
+        - record: storage:garage_zone:info
+          expr: |
+            label_replace(
+              max by (pod, node) (kube_pod_info{namespace="garage", created_by_kind="StatefulSet", created_by_name="garage"}),
+              "zone", "$1", "node", "(.+)")
+        - record: storage:garage_zone_data_size_bytes
+          expr: |
+            max by (zone) (
+              max by (pod) (garage_local_disk_total{volume="data"})
+              * on (pod) group_left (zone) storage:garage_zone:info
+            )
+        - record: storage:garage_zone_data_free_bytes
+          expr: |
+            max by (zone) (
+              max by (pod) (garage_local_disk_avail{volume="data"})
+              * on (pod) group_left (zone) storage:garage_zone:info
+            )
+        # The planned oracle addition (operator, 2026-12-06), a PARAMETER: two 42 GB zips
+        # (stored as-is — zips do not compress) ...
+        - record: storage:garage_planned_zips_bytes
+          expr: vector(2 * 42e9)
+        # ... plus every oracle-owned bucket filled to the quota its claim declares (ADR-089:
+        # oracle-iac's Workspace claims; bucket names ert-*, allure-reports, oracle-*, *-oracle-fleet
+        # per storage-ledger.md §Garage bucket quotas). Logical bytes, so an upper bound on disk.
+        - record: storage:garage_oracle_quota_unused_bytes
+          expr: |
+            sum (
+              clamp_min(
+                max by (bucket) (garage_bucket_quota_bytes{bucket=~"ert-.+|allure-reports|oracle-.+|.+-oracle-fleet"})
+                - max by (bucket) (garage_bucket_bytes{bucket=~"ert-.+|allure-reports|oracle-.+|.+-oracle-fleet"}),
+                0)
+            )
+        - record: storage:garage_planned_addition_bytes
+          expr: |
+            storage:garage_planned_zips_bytes + on () storage:garage_oracle_quota_unused_bytes
+        # rf=3 over three zones: every zone stores every block, so the whole addition lands on each.
+        - record: storage:garage_zone_free_after_addition_bytes
+          expr: |
+            storage:garage_zone_data_free_bytes - on () group_left () storage:garage_planned_addition_bytes
+        # What the data volume must grow by to take the addition (0 when it already fits).
+        - record: storage:garage_zone_volume_grow_bytes
+          expr: |
+            clamp_min(- storage:garage_zone_free_after_addition_bytes, 0)
+        # The Longhorn replica under each zone's data volume (replica-1, strict-local: node = zone).
+        - record: storage:garage_data_replica:info
+          expr: |
+            max by (node, disk_path, volume) (longhorn_replica_info)
+            * on (volume) group_left ()
+            (max by (volume) (longhorn_volume_capacity_bytes{pvc_namespace="garage", pvc=~"data-garage-.+"}) * 0 + 1)
+        # Promise view: the disk's headroom at caps once the data volume is grown to take the
+        # addition. On a bulk disk this is negative by design (the registry mirrors' caps are
+        # oversized on purpose), so read it beside the physical view below.
+        - record: storage:garage_data_disk_headroom_after_grow_bytes
+          expr: |
+            storage:disk_headroom_at_caps_bytes
+            - on (node, disk_path) group_left ()
+            max by (node, disk_path) (
+              storage:garage_data_replica:info
+              * on (node) group_left ()
+              label_replace(storage:garage_zone_volume_grow_bytes, "node", "$1", "zone", "(.+)")
+            )
+        # Physical view: the disk's free space once the addition is written. The volume's
+        # actual size grows by what the filesystem then uses beyond today's actual (a thin
+        # volume's actual already counts freed-but-untrimmed blocks, which get reused first).
+        - record: storage:garage_data_disk_free_after_addition_bytes
+          expr: |
+            max by (node, disk, disk_path) (kube_longhorn_node_disk_available_bytes)
+            - on (node, disk_path) group_left ()
+            max by (node, disk_path) (
+              clamp_min(
+                storage:garage_data_replica:info
+                * on (node) group_left ()
+                label_replace(
+                  storage:garage_zone_data_size_bytes - storage:garage_zone_free_after_addition_bytes,
+                  "node", "$1", "zone", "(.+)")
+                - on (volume) group_left ()
+                max by (volume) (longhorn_volume_actual_size_bytes),
+                0)
+            )

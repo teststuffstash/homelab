@@ -1,0 +1,3 @@
+# id | world | patch | env | expect | params
+cluster-read | | | | cluster |
+file-fallback | | | STUB_KUBECTL=fail | fallback |

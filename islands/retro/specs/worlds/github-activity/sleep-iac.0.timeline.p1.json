@@ -1,0 +1,15 @@
+{
+  "surface": "github",
+  "request": {
+    "method": "GET",
+    "path": "/repos/teststuffstash/sleep-iac/issues/0/timeline",
+    "query": {
+      "per_page": "100",
+      "page": "1"
+    }
+  },
+  "recorded_at": "2026-12-24T02:51:18Z",
+  "recorded_by": "island recorder, ride for #5177",
+  "status": 404,
+  "body": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/issues/timeline#list-timeline-events-for-an-issue\",\"status\":\"404\"}"
+}

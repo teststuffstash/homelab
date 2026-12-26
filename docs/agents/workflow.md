@@ -30,7 +30,11 @@ The most important distinction (a real run conflated them and shipped red CI):
   a repo without `pr-gate` cannot open worker PRs). A green run stamps HEAD + the tree under the git
   dir, so the early `pr-open --check-only` and the final call pay for the gate once. Next comes the
   repo's optional body hook (`scripts/pr-open-check`, e.g. oracle-fleet's acceptance-block re-run),
-  then `gh pr create` with an explicit base and head. The gate runs *in-session* and the agent reads
+  then `gh pr create` with an explicit base and head. Before the push check and again before the
+  create it reads the branch's own PRs: a MERGED one whose head is HEAD ends the call with exit 0
+  (a PR that merges during a fix round deletes its branch, so the absent branch is the merge and
+  must not be pushed again), and an OPEN one means the push already updated it, so nothing is
+  created. The gate runs *in-session* and the agent reads
   its refusal, so a red never becomes a PR. No recipe names a gate command of its own: a gate named
   in prose ends up run never, or twice. goose's `retry.checks` is **not** this gate (it runs after
   the push and restarts the agent from its initial prompt, without the failure), and recipes do not
@@ -87,7 +91,7 @@ transitions run as deterministic reflexes without an LLM turn
 ([`merge-path.md`](merge-path.md) §Reflexes vs judgment).
 
 The state machine itself is maintained in ONE place — **[`merge-path-fsm.md`](merge-path-fsm.md)**
-(generated, lint-anchored; transitions MP-T01…T13 + gap register). The coordinator's two
+(generated, lint-anchored; transitions MP-T01…T14 + gap register). The coordinator's two
 entry/exit arcs around it: `triaged` (labelled, repro + synthetic data table) → spawn worker
 round 1; `cant-repro | max-rounds | flip-flop` → tie-break/escalate to a human. Spawning a
 round = `agents/agent-session.sh` (→ an `agent-sandbox` `Sandbox` CR once that lands,
@@ -95,36 +99,25 @@ ADR-078/081).
 
 ### Capacity gates — a tick vs a hot subscription (FU-088, 2026-07-17)
 
-Every subscription spawn is preceded by a deterministic probe (`agents/subscription-latch.sh` →
-the egress proxy's `GET /anthropic-limit`). **Schedules always fire; capacity only turns the
-spawn into a report-only line.** Concretely — the coordinator cron fires while the 5h window sits
-at 85%:
+A session's capacity is the agent-gateway's admission answer (`POST /sessions`,
+[GW-SESSIONS-ADMIT](https://github.com/teststuffstash/homelab/blob/master/gateway/specs/endpoints/sessions.md#gw-sessions-admit)),
+and the latch script (`agents/subscription-latch.sh`) answers clear to the callers that still ask
+it. **Schedules always fire; capacity only turns the spawn into a report-only line.** Concretely —
+the coordinator cron fires while the subscription window is hot:
 
 1. The `*/30` CronWorkflow runs the deterministic scan normally (`gh` reads — no LLM, no
    subscription traffic, so the scan itself can never worsen the situation).
-2. When the scan decides a stack needs an LLM tick, `coordinator-session.sh` probes the proxy
-   *before* creating the pod. 85% ≥ the 80% threshold (`ANTHROPIC_UTIL_THRESHOLD`) →
-   `{limited: true, reason: "utilization-5h"}` → the launcher prints
-   `→ coordinator tick deferred — subscription rate-limited (FU-088)` and exits 0. No pod, no
-   session burned, nothing to clean up.
-3. There is no state to unwind: the verdict is recomputed on every probe from the last-harvested
-   `anthropic-ratelimit-unified-*` headers, and a window whose reset epoch has passed is dead
-   data by construction. The next cron firing re-probes; once the 5h window resets (or usage
-   drops back under the threshold) dispatch resumes by itself — level-triggered, no human step.
-4. The review path gates harder: the reflex tick exits at its step 0a *before any GraphQL
-   spend*, and the Sensor (edge-trigger) path defers inside `reviewer-session.sh` via the same
-   probe — a parked review loses nothing, the `*/15` backstop re-lists the PR later.
-5. In-flight sessions are never killed by the gates. If one drives the window over the top
-   anyway, the proxy's 429 latch (Retry-After or 900s, any 2xx clears early) catches the next
-   dispatch — and on this account overage is org-disabled, so a hot window hard-429s rather
-   than spilling to paid.
+2. When the scan decides a stack needs an LLM tick, the session asks the gateway for admission.
+   The gateway answers `defer` when the rail or the cell is held back
+   ([GW-SESSIONS-CAPACITY](https://github.com/teststuffstash/homelab/blob/master/gateway/specs/endpoints/sessions.md#gw-sessions-capacity)),
+   and the deferred session does not run.
+3. There is no state to unwind: the next cron firing asks again, and once the gateway admits,
+   dispatch resumes by itself — level-triggered, no human step.
+4. The review path asks the same way: `reviewer-session.sh` defers when the agent-gateway does not
+   admit the review — a parked review loses nothing, the `*/15` backstop re-lists the PR later.
+5. In-flight sessions are never killed by admission; it holds back the next dispatch.
 
-Two more gates ride the same probe script: the **concurrency semaphore** (≥
-`SUBSCRIPTION_MAX_RUNNING` — the script default is 3 but the AUTHORITY is the proxy
-Deployment's explicit env, **5 since 2026-08-08** (the Max 5x→20x upgrade; the Argo
-`subscription-capacity` ConfigMap mirrors it and says so) — Running pods labelled
-`homelab.teststuff.net/subscription-session=claude` → defer — the proactive half that prevents
-the burst which *causes* a 429) and, for OpenRouter workers, the **account-credit floor** in
+For OpenRouter workers there is also the **account-credit floor** in
 `agent-session.sh` (FU-088b, `OPENROUTER_MIN_CREDIT`, default $0.25). That floor reads the balance
 from the proxy's `GET /router-status` → `.openrouter_capacity.credit_usd` (unauthenticated,
 in-cluster; sourced operator-gauge → proxy → launcher), **not** from OpenRouter's `/api/v1/credits`,
@@ -145,10 +138,10 @@ the session's whole duration) also declare a native Argo `synchronization` semap
 — work waits in line rather than relying on the next level-triggered pass. Deliberate layering,
 not redundancy: Argo counts only Argo-run *workflows* (interactive rides and jail launches are
 invisible to it, and one reflex tick can hold two reviewer pods on a single slot), while the
-probe script's proxy verdict + pod-label count see all subscription traffic — Argo provides
-queueing semantics, the latch provides ground truth. ConfigMap semaphores are namespace-scoped,
-so per-stack workflows carry the latch only (decided with FU-080: per-stack capacity =
-subscription-latch, no cross-ns semaphore — the Composition's rendered crons rely on the probe).
+gateway's admission is asked for each session the callers start — Argo provides queueing
+semantics, admission decides capacity. ConfigMap semaphores are namespace-scoped, so per-stack
+workflows carry no Argo semaphore (decided with FU-080: per-stack capacity = the gateway's
+admission, no cross-ns semaphore — the Composition's rendered crons rely on it).
 Never suspend a schedule for capacity — `suspend: true` is state that rots.
 **The [Go rail](chainless-redesign.md) runs the same pattern (ADR-107/FU-170, 2026-08-17).** Go-rail rides
 (`rail=opencode-go` pods) gate on `GET /opencode-limit`: self-metered usage-value windows
@@ -156,11 +149,9 @@ Never suspend a schedule for capacity — `suspend: true` is state that rots.
 tokens, badge-halved) plus the FU-088-pattern **concurrency semaphore** — the proxy counts
 Running `rail=opencode-go` pods cluster-wide, `OPENCODE_MAX_RUNNING` (explicit 5 in the
 deployment, mirroring the anthropic bound), composed into the endpoint's top-level `limited`
-so every consumer (worker gate, reviewer failover) inherits it with zero launcher changes
-(PR#484). Fail-open on an unreadable count, like every capacity gate here. Jail Go burn
-self-meters into the same ledger via the shim's token-gated ingest (ADR-108) — ⚠ the metering
-code rides the RUNNING shim process, so a shim started before a metering fix keeps under-counting
-until relaunched (the 2026-08-17 drift: six hours at ~7% of true draw).
+so every consumer (the worker gate) inherits it with zero launcher changes
+(PR#484). Fail-open on an unreadable count, like every capacity gate here. The jail's shim meters and pushes
+nothing (ADR-108 addendum, homelab#5565), so the window does not include jail usage.
 
 **This section is the ONE home of the FU-088 capacity story** — README/merge-path link here.
 
@@ -198,9 +189,9 @@ transitions out, never a board scan. The design, as built:
   individually defensible and their SUM was the goal-#278 famine — 14.5h of wall clock for ~4.5h
   of work, 361 minutes of a non-empty queue with zero pods, assembled one tolerated dead edge at
   a time. The cron is a FAILURE DETECTOR, not a coverage mechanism: a dispatch the cron serviced
-  is a defect with an id, full stop (Part A″'s accounting rule, now universal). Enforcement is
-  MEASURED, not promised: the scan states its wake source per dispatch (a ring-to-scan phase row
-  exists ⇔ edge-woken), so "% of dispatches edge-woken" is a number and a recurring cron-woken
+  with no ring waiting is a defect with an id, full stop (Part A″'s accounting rule, now universal). Enforcement is
+  MEASURED, not promised: the scan states its wake source per dispatch (the edge or the cron wake stamp;
+  a cron pass that a ring was waiting for counts as edge-woken, SCAN-SIGNAL-DISPATCH), so "% of dispatches edge-woken" is a number and a recurring cron-woken
   dispatch is an alert, not an anecdote — the A2 chunk's acceptance criterion.
 - **Pick emitters per transition** — the review-path insight generalizes: *almost every actor that
   CAUSES a scan-actionable transition already runs in-cluster*, so the sharpest emitter is one curl
@@ -219,6 +210,7 @@ transitions out, never a board scan. The design, as built:
   |---|---|---|---|
   | C4/C5: worker terminal, no PR (incl. `AGENT_STRIKE`) | `agent-session.sh` launcher — it *posts* the strike comment | launcher curls `/coordinate` right after | instant — the #29 case |
   | PR → `CHANGES_REQUESTED` (round N+1) | reviewer pod (`reviewer-session.sh` verdict) | reviewer curls after posting the verdict | instant |
+  | PR → `CHANGES_REQUESTED` by the specs reviewer (round N+1; on a goal-assembly PR the scan's `assembly-cr` checkpoint) | the `specs-review` tick ([`agents/specs-reviewer-session.sh`](../../agents/specs-reviewer-session.sh)) | the tick curls `/coordinate` with a repo-dumb `{repo}` right after the verdict is submitted (`ring_coordinate`); its approvals ring nothing | instant (one resolver hop) |
   | `merge-conflict` label appears | the in-cluster updater (`agents/update-pr-branch.sh` armed∧DIRTY labeler, leg 3 — ADR-111, cutover 2026-08-26; the 422 leg stopped labeling at homelab#986/PR#1005, so a conflict surfaces one pass later as DIRTY rather than immediately) | exporter piggyback, BUILT 2026-08-11 (#285): `maybe_dispatch_conflict` rings `/coordinate` with `{stack, loop_ns}` — the label was already in the 120 s poll, nothing read it (PR#275 waited out the cron) | ≤2 min |
   | un-armed `major` PR appears | Renovate + `devbox-update.yaml` — **both self-hosted on ARC**, centralized in homelab `.github/workflows/` (not N repos) | one curl at the end of the `devbox-update.yaml` run (Renovate's ring REMOVED 2026-09-25 — FU-290: under PR churn its org-wide ring drained the shared GraphQL pool; the per-stack crons pick Renovate's PRs up on schedule) — `{repo}`-only, which is now ENOUGH: the switchboard (ADR-120; was the global scan) resolves repo → {stack, loop_ns} and re-rings the stack's own loop (FU-144 receiver-side fan-out, built with A2) | instant (one resolver hop) |
   | issue gains `agent/queued` | whoever applies the label — a **jail LLM session** authoring issues from specs, or a hand-labelling human | **two emitters.** The authoring session rings the doorbell itself: mono jail → `bash scripts/reflex-now.sh coordinate-<stack> <stack>-agents`; stack jails → curl `/coordinate` once it exists — the webhook needs **no RBAC into `agent-coordinator`**, exactly the FU-080 airlock shape. **Plus** exporter piggyback, BUILT 2026-08-18 (#505): `maybe_dispatch_queued` rings `/coordinate` with a repo-dumb `{repo, number}` on the appearance edge of `agent/queued` ∧ ¬`direction-change` ∧ ¬`agent/error` (ADR-122 (2), S8 #1432 — `agent-fix` dropped off the JOIN; `queued_dispatchable` mirrors the scan clause label for label) — a hand-applied label rings too (the #459 gap: sleep-tracking#121; homelab#478/479/491) | instant, author-fired; exporter piggyback ≤2 min |
@@ -231,24 +223,26 @@ for the `*/30` per-stack cron: **8m35s**, measured on circles#29. **CLOSED by FU
 built 2026-08-12, the A2 chunk): the receiver resolves.** An edge-woken global scan maps a
 repo-dumb ring to {stack, loop_ns} off `stacks_json()` (the claims merged over the mirror — the
 one stack source it already trusts) and re-rings `/coordinate` with the resolved pair, so the
-per-stack trigger fires (`coordinator-scan.sh` §doorbell-fanout; latch-gated like every ring,
+per-stack trigger fires (`coordinator-scan.sh` §doorbell-fanout;
 cron wakes never fan out, and the re-ring's own `loop_ns` is the loop-break). Emitters stay
 repo-dumb by design — that is the honest payload for anything that edits a repo. The lesson the
 old warning carried stands: a table row naming a mechanism that cannot reach the stack is worse
 than an empty row, because it stops anyone looking.
 
 **Emitter inventory (2026-08-18, checked against `master`).** Everything that rings `/coordinate`
-from this repo's own code now carries `{stack, loop_ns}` for a graduated repo:
+from this repo's own code now carries `{stack, loop_ns}` for a repository of any stack (one emitter,
+`agents/agent-session.sh`, still tests the `graduated` key, until
+[#5536](https://github.com/teststuffstash/homelab/issues/5536)):
 [`agents/agent-session.sh`](../../agents/agent-session.sh),
 [`agents/reviewer-session.sh`](../../agents/reviewer-session.sh),
 [`scripts/coordinate-ring.sh`](../../scripts/coordinate-ring.sh) (`devbox run ring <stack>`),
 `fix-debounce-argo.yaml` (from birth, `83907ea`), `.github/workflows/coordinate-doorbell.yaml`,
 and the github-exporter's five dispatchers — review (FU-100), CI-red (FU-115), `merge-conflict`
 (#285), since 2026-08-12 PR-merge (ADR-106 (6)) and, since 2026-08-18, the queued-label edge
-(#505; repo-dumb, grouped below). The `{repo}`-only emitters — `.github/workflows/renovate.yaml`
-(`{"repo":"all"}`), `.github/workflows/devbox-update.yaml` (`{"repo":"<matrix.repo>"}`) and
-`maybe_dispatch_queued` (`{repo, number}`) — are **served by the FU-144 receiver-side fan-out
-since 2026-08-12** (the ⚠ block above): repo-dumb payloads are the SUPPORTED shape now, and new
+(#505; repo-dumb, grouped below). The `{repo}`-only emitters — `.github/workflows/devbox-update.yaml` (`{"repo":"<matrix.repo>"}`) and
+`maybe_dispatch_queued` (`{repo, number}`) and the specs reviewer's CHANGES_REQUESTED ring (`agents/specs-reviewer-session.sh`, `{repo}`) — are **served by the FU-144 receiver-side fan-out
+since 2026-08-12** (the ⚠ block above; `.github/workflows/renovate.yaml`'s `{"repo":"all"}` ring
+was REMOVED 2026-09-25, FU-290 — the table row above): repo-dumb payloads are the SUPPORTED shape now, and new
 emitters should prefer them over learning stack mechanics. The operator-lane note stands for the
 files themselves (`.github/**` executes from a PR's own branch, so the fixer lane may not edit
 them). `devbox run coordinate-now` retired with the global cron (ADR-120) — wake a stack via
@@ -278,7 +272,7 @@ Composition's own naming and moves only if the Composition's does.
   scan emits `(clause, repo, item)` units and the session judges ONE unit via
   `coordinator-session.sh --item`. **Since ADR-125 the scan's clause priority walk runs once per
   LANE — a (repo, base) pair — so up to one unit per lane is dispatched per pass** (the fleet
-  ceiling is still the subscription latch, probed before every spawn; per-lane slots were
+  ceiling is the gateway's admission, asked for every session; per-lane slots were
   rejected). Within a lane the priority is a preference rather than an absolute: a `queued-dispatch`
   or `goal-decompose` unit that has lost `SCAN_AGING_N` (3) consecutive lane dispatches escalates
   to the front of that lane's walk, with the loss count DERIVED from GitHub state — the newest
@@ -320,7 +314,7 @@ predicate gains footprint intersection in place of `lane-free`:
   belt matches); hard per-repo max (default 3) and the ≤3-open-PR bound — counted per
   **(repo, base) lane** since homelab#849 (ADR-125 (4): master-based PRs never hold a `goal/**`-based
   issue and vice versa; updater churn is O(open PRs × merges) — oracle TRACKS rule 1) hold regardless of
-  footprints; FU-088 capacity semaphore caps globally.
+  footprints; the gateway's admission caps globally.
 - **The COMPELLED-COUNTERPART classes are EXEMPT from footprint semantics on both sides** —
   `agents/replay/**`, top-level `agents/*-test.sh`/`*-replay.sh` suite pins, and
   `docs/agents/*-fsm.{yaml,md}` (ADR-097 addendum 2, 2026-08-19/homelab#601 widening the

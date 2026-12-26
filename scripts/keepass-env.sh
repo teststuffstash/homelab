@@ -46,17 +46,24 @@ export TF_VAR_proxmox_api_token="${TF_VAR_proxmox_api_token:-$(_kp_get pve-api-t
 # a checkout that has no tfvars work at all.
 export TF_VAR_nx02_api_token="${TF_VAR_nx02_api_token:-$(_kp_get nx-02-api-token-tofu)}"
 
-export TF_VAR_grafana_admin_password="$(_kp_get grafana-admin-password)"
-export TF_VAR_ha_prometheus_token="$(_kp_get ha-prometheus-token)"
-export TF_VAR_infisical_encryption_key="$(_kp_get infisical-encryption-key)"
-export TF_VAR_infisical_auth_secret="$(_kp_get infisical-auth-secret)"
-export TF_VAR_infisical_db_password="$(_kp_get infisical-db-password)"
-export TF_VAR_argocd_github_pat="$(_kp_get argocd-github-pat)"
-export TF_VAR_ghcr_read_packages_token="$(_kp_get homelab-github-actions-runner-read-packages)"
-export TF_VAR_infisical_admin_email="$(_kp_get infisical-admin-email)"
-export TF_VAR_infisical_admin_password="$(_kp_get infisical-admin-password)"
-export TF_VAR_forgejo_runner_token="$(_kp_get forgejo-runner-token)"
+# _kp_export <VAR> <entry-title> — a failed wallet read is LOUD: the var is still exported (empty, as
+# before), but an unread entry no longer passes as a set one until tofu trips over it later.
+_kp_export() {
+  local _v
+  _v="$(_kp_get "$2")" || echo "keepass-env: WARNING — wallet entry '$2' unreadable, $1 exported EMPTY" >&2
+  export "$1=$_v"
+}
+_kp_export TF_VAR_grafana_admin_password grafana-admin-password
+_kp_export TF_VAR_ha_prometheus_token ha-prometheus-token
+_kp_export TF_VAR_infisical_encryption_key infisical-encryption-key
+_kp_export TF_VAR_infisical_auth_secret infisical-auth-secret
+_kp_export TF_VAR_infisical_db_password infisical-db-password
+_kp_export TF_VAR_argocd_github_pat argocd-github-pat
+_kp_export TF_VAR_ghcr_read_packages_token homelab-github-actions-runner-read-packages
+_kp_export TF_VAR_infisical_admin_email infisical-admin-email
+_kp_export TF_VAR_infisical_admin_password infisical-admin-password
+_kp_export TF_VAR_forgejo_runner_token forgejo-runner-token
 
 echo "keepass-env: exported TF_VAR_{grafana_admin_password,ha_prometheus_token,infisical_*,argocd_github_pat,ghcr_read_packages_token,infisical_admin_*,forgejo_runner_token,nx02_api_token} from $_kp_db" >&2
-unset -f _kp _kp_get
+unset -f _kp _kp_get _kp_export
 unset _kp_dir _kp_db _kp_key _d

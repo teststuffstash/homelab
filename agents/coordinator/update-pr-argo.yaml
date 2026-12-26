@@ -43,6 +43,8 @@ spec:
                   operator: NotIn
                   values:
                     - "true"
+    volumes:
+      - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
   synchronization:
     mutexes:
       - name: update-pr-branch
@@ -55,18 +57,21 @@ spec:
       - { name: wake, value: "cron" }
       # one repo short name (edge) or "" = the whole stacks.json universe (cron).
       - { name: repo, value: "" }
+      # "" = the scan island's default member; any value but "" or "0" runs agents/update-pr-branch.sh for this run (islands/scan/specs/switch-over.md).
+      - { name: fallback, value: "" }
   volumes:
-    - { name: work, emptyDir: {} }
+    - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
   templates:
     - name: main
       inputs:
         parameters:
           - { name: wake, value: "{{workflow.parameters.wake}}" }
           - { name: repo, value: "{{workflow.parameters.repo}}" }
+          - { name: fallback, value: "{{workflow.parameters.fallback}}" }
       metadata:
         labels: { app: update-pr-workflow }
       container:
-        image: ghcr.io/teststuffstash/agent-coordinator
+        image: registry.teststuff.net/agent-coordinator
         command: ["bash", "-lc"]
         args:
           - |
@@ -82,7 +87,10 @@ spec:
             # upload-pack → 401 → authenticated retry) — ~700 anonymous hits/day on GitHub's per-IP throttle
             # from an "authenticated" loop. `clone -c` persists it for later fetch/push. Empty = anonymous.
             _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+            export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+            _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+            _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
             cd /work/homelab
             # Bring-up guard: these manifests and the script (#742) merge as separate PRs — a run
             # landing in the gap no-ops loudly instead of redding every */15 tick. Harmless
@@ -96,7 +104,7 @@ spec:
             fi
             rc=0
             for r in $REPOS; do
-              out="$(bash agents/update-pr-branch.sh "teststuffstash/${r}" 2>&1)" || rc=1
+              out="$(bash islands/scan/bin/update-pr-branch.sh "teststuffstash/${r}" 2>&1)" || rc=1
               printf '%s\n' "$out"
               # The CRON-SERVICED detector (#702, from day one): an UPDATE the cron performed is
               # an update the behind edge missed — a dead-edge finding with a name, not coverage
@@ -111,6 +119,8 @@ spec:
         env:
           - { name: HOME, value: "/home/node" }
           - { name: ORG, value: "teststuffstash" }
+          # The scan island's one switch (SCAN-SWITCH-SELECT): empty = the default in islands/scan/bin/member.sh.
+          - { name: SCAN_ISLAND_FALLBACK, value: "{{inputs.parameters.fallback}}" }
           # The homelab-merge App token (updater-git.yaml). NOT optional: no token = no updater —
           # the pod parks in CreateContainerConfigError until ESO materialises the Secret, which
           # is louder and safer than a pass that 401s per repo.
@@ -125,7 +135,7 @@ spec:
           - { name: work, mountPath: /work }
         resources:
           requests: { cpu: "50m", memory: "128Mi" }
-          limits: { memory: "256Mi" }
+          limits: { memory: "512Mi" } # +256Mi: the tmpfs work volume is charged here
 ---
 # Sensor — on an /update-pr doorbell (the exporter's maybe_dispatch_behind, #743), run one
 # repo-scoped pass. rateLimit is the dumb outer belt; the exporter dedupes per

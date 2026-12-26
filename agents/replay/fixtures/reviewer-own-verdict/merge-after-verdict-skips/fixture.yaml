@@ -1,0 +1,12 @@
+# reviewer-own-verdict/merge-after-verdict-skips — an update-branch merge after the verdict is not
+# new content (homelab#1422: GitHub re-points the review onto the merge commit). The anchor is the
+# newest NON-MERGE commit, so the own APPROVED is still live at head and the gate skips.
+name: reviewer-own-verdict-merge-after-verdict-skips
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate

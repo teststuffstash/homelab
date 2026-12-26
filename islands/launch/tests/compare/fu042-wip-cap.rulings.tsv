@@ -1,0 +1,5 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+fu042-wip-cap	spec	LAUNCH-PREFLIGHT-DUPLICATE "the namespace carries the repo's name, so `project=<ns>`": the old launcher's read labels `project=test-project`, the fixture's PROJECT, not its NS	^-CALL kubectl -n agent-runs get pods -l app=agent-session,project=test-project -o json$
+fu042-wip-cap	spec	LAUNCH-PREFLIGHT-DUPLICATE "the namespace carries the repo's name, so `project=<ns>`": the island's read takes its `project` label from the namespace, `agent-runs`	^\+CALL kubectl -n agent-runs get pods -l app=agent-session,project=agent-runs -o json$

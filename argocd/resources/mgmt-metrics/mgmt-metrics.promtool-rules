@@ -98,6 +98,23 @@ groups:
         labels:
           severity: warning
           triage: dig
+      - alert: MgmtNodeReadFailing
+        expr: |
+          mgmt_node_read_failed == 1
+        for: 2h
+        labels:
+          severity: warning
+          triage: dig
+  - name: mgmt-runner-seed
+    rules:
+      - alert: MgmtRunnerSeedDrift
+        expr: |
+          mgmt_runner_seed_declared_info == 1
+            unless on (vm, sha256) ci_runner_seed_info == 1
+        for: 6h
+        labels:
+          severity: warning
+          triage: none
   - name: mgmt-belt
     rules:
       - alert: MgmtBeltStale
@@ -127,15 +144,9 @@ groups:
       - alert: MgmtSubstrateBehind
         expr: |
           mgmt_substrate_minors_behind >= 1
-            and on (component) mgmt_substrate_supported == 1
+            unless on (component)
+          (time() - mgmt_substrate_newer_minor_released_timestamp_seconds) <= 7 * 86400
         for: 7d
-        labels:
-          severity: warning
-          triage: none
-      - alert: MgmtSubstrateUnsupported
-        expr: |
-          mgmt_substrate_supported == 0
-        for: 1h
         labels:
           severity: warning
           triage: none
@@ -156,6 +167,13 @@ groups:
         labels:
           severity: warning
           triage: dig
+      - alert: MgmtReconcileSyncLoop
+        expr: |
+          sum by (job, instance, node) (increase(mgmt_reconcile_sync_attempts_total[6h])) >= 3
+        for: 5m
+        labels:
+          severity: warning
+          triage: none
       - alert: MgmtReconcileLoopStale
         expr: |
           (time() - mgmt_reconcile_last_run_timestamp_seconds) > 3600

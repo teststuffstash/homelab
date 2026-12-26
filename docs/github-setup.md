@@ -72,15 +72,14 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
   outside collaborators".** Because the self-hosted runners are inside the cluster, this stops a
   **fork PR** from running untrusted code on a homelab node without an explicit click.
 - **Actions enabled** per repo (usually on by default; the bootstrap `access` step asserts it).
-- **Org Actions secrets** — the workflow-visible App credentials (the `MERGE_GH_APP_*` pair
-  RETIRED 2026-08-26 with the ADR-111 in-cluster updater cutover — the merge App key now reaches
-  its consumer via ESO, never the CI plane):
+- **Org Actions secrets** — none left: the `MERGE_GH_APP_*` pair retired 2026-08-26 (ADR-111,
+  in-cluster updater) and the `REVIEWER_APP_*` pair 2026-12 (ADR-170 phase 2, in-cluster automerge
+  stamp); both keys reach their consumers via ESO, never the CI plane.
 
-  | secret | value |
-  |---|---|
-  | `DEPLOY_APP_ID` / `DEPLOY_APP_PRIVATE_KEY` | the `homelab-deploy` App (deploy-pin PRs) — ⚠ visibility SELECTED, not `all` |
-  | `RENOVATE_APP_ID` / `RENOVATE_APP_PRIVATE_KEY` | the Renovate App |
-  | `REVIEWER_APP_ID` / `REVIEWER_APP_PRIVATE_KEY` | the `homelab-reviewer` App |
+  The **merge-path trust anchors are NOT org secrets**: `DEPLOY_APP_*` (the `homelab-deploy` App,
+  deploy-pin PRs) and `RENOVATE_APP_*` (the Renovate App) are **environment secrets** of a per-repo
+  `release` environment whose deployment-branch policy admits `master` only — a consuming job
+  declares `environment: release` (same file below; the consuming repos are its `release_repos`).
 
   **Managed as code** in [`tofu/github/actions_secrets.tf`](../tofu/github/actions_secrets.tf) (same root
   as the rulesets/repos/labels), and applied via **one wrapper** that loads the org admin token + both
@@ -88,14 +87,15 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
   ```sh
   devbox run github-tofu plan     # then: devbox run github-tofu apply   (OUTSIDE the jail)
   ```
-  `scripts/github-tf.sh` sources the `TF_VAR_{deploy,renovate,reviewer}_app_*` pairs (the merge
-  App retired from this root 2026-08-26, ADR-111) and
+  `scripts/github-tf.sh` sources the `TF_VAR_{deploy,renovate}_app_*` pairs (the merge
+  App retired from this root 2026-08-26, ADR-111; the reviewer App's 2026-12, ADR-170 phase 2) and
   `GITHUB_TOKEN` from the dedicated org-admin wallet (`~/Documents/homelab-admin.kdbx`, entry
   `github-homelab-admin`, keyfile `~/Documents/homelab-admin.keyx` — override via `GH_ADMIN_KP_DB`/`GH_ADMIN_KP_KEY`/`GH_ADMIN_KP_ENTRY`).
   This is the one spot those App keys are
   deliberately *copied* out of Infisical into GitHub (Actions can't read Infisical; the merge
   key left this class at the ADR-111 cutover — ESO delivers it in-cluster). ⚠ The github
-  provider stores the value in this root's **state** (local + gitignored) — a second at-rest copy of a
+  provider stores the value in this root's **state** (encrypted Garage backend since 2026-09-13,
+  [`tofu-state.md`](tofu-state.md)) — a second at-rest copy of a
   Tier secret, kept minimal by using the dedicated least-privilege App; see the file header.
 
 ## 5. Per-repo settings
@@ -116,8 +116,9 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
   (approval + CI) are met; auto-delete cleans up the worker's branch. The agent state labels are code
   too, but **not tofu's** — `labels.tf` was retired 2026-08-04 (FU-068); they are claim-owned
   (AgentStack `labels:` → IssueLabels, [`docs/agents/agentstack.md`](agents/agentstack.md)). The admin
-  PAT still needs **Issues: R/W** for other repo state and **Organization → Secrets: R/W** for the
-  `DEPLOY_APP_*`/`RENOVATE_APP_*`/`REVIEWER_APP_*` org Actions secrets (`actions_secrets.tf`) — see the scope list in
+  PAT still needs **Issues: R/W** for other repo state, **Organization → Secrets: R/W** for the
+  org Actions secrets (none left; destroying them needs it) and **Repository → Environments: R/W** for the `release`
+  environment secrets (`actions_secrets.tf`) — see the scope list in
   [`tofu/github/README.md`](../tofu/github/README.md).
 - **Default runner** — repos using homelab CI set `runs-on: homelab-ephemeral`; the rest use
   `ubuntu-latest`.
@@ -139,9 +140,13 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
 6. **Fork-PR approval** = require approval for outside collaborators.
 7. Create + install the **homelab-agents**, **homelab-reviewer**, **homelab-sentinel** and **homelab-specs-reviewer**
    Apps — `scripts/github-app-bootstrap.sh <slug>` `manifest` → `catch` → Install → `secrets` → `register` (§2's chain;
-   one App per writing role, ADR-130/ADR-155).
+   one App per writing role, ADR-130/ADR-155) — and every other App [`github-apps.yaml`](github-apps.yaml)
+   declares (`homelab-merge`, `-renovate`, `-labels`, `-deploy`, `-mirror`, `-intake`), by the same chain.
    Install each as **"Only select repositories"** and pick the agent repos — the install's repo scope
-   is click-only (fine-grained PATs 403 on the `/user/installations` API; see §2).
+   is click-only (fine-grained PATs 403 on the `/user/installations` API; see §2). The exceptions are
+   the Apps declared `installs: all` — `homelab-mirror` (the GitHub → Forgejo copy,
+   [`runbook.md`](runbook.md) §GitHub → Forgejo mirror) is installed on **All repositories** so a
+   new repo is covered without a click.
 8. **Branch protection** is code in [`tofu/github/`](../tofu/github/) (org ruleset targets `~ALL`, so
    future repos are auto-covered). For the agentic gate: add the repo to `var.protected_repos` (with its
    PR `ci` check) and a per-repo `pull_request` approval rule in `repo_rulesets.tf`, then
@@ -156,6 +161,11 @@ These are pure UI toggles — the source of several "queued forever / 403" myste
 Not GitHub, but same class of unavoidable manual step: the **OpenRouter provisioning key** (Settings
 → Provisioning Keys → create) feeding the Crossplane key-minting (see `docs/agents/` + the OpenRouter
 key Workspace). Tracked here so the full "manual bootstrap" surface is in one place.
+
+**Forgejo repos are code too, with no clicks:** [`tofu/forgejo/`](../tofu/forgejo/README.md) (ADR-173)
+declares the Forgejo-only repos and one empty push target per repo of this org (Forgejo org
+`teststuffstash-mirror`), and runs from the jail (`devbox run forgejo-tofu plan`). A repo added to
+`tofu/github/repos.tf` gets its Forgejo target on the next apply of that root.
 
 ## ghcr — the one rule: pushes happen ONLY in Actions
 
@@ -187,7 +197,10 @@ devbox run github-secrets-sync -- --check   # inventory + source probe (jail-saf
 ```
 
 A stack that grows a publish/release workflow adds its ROW to the script's mapping in the same
-change (new-stack.sh step G says so). After any Garage metadata restore, run the sync — copies
+change (new-stack.sh step G says so). **Forgejo Actions copies ride the same table**: a row whose
+repo is `forgejo:<owner>/<repo>` is written through the Forgejo API with a per-run token of the
+owner identity ([`secrets.md`](secrets.md) §Forgejo access), so those rows run from the jail
+(`devbox run github-secrets-sync -- --forge forgejo`), and `--check` lists their secret names as proof the copy exists. After any Garage metadata restore, run the sync — copies
 are the one consumer class no reconcile heals (docs/garage.md §metadata-restore sweep).
 
 The jail PAT deliberately lacks the Secrets permission (verified 403 again 2026-08-04, on both

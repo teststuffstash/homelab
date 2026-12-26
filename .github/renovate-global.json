@@ -23,7 +23,7 @@
   "separateMinorPatch": true,
   "platformAutomerge": true,
   "rebaseWhen": "behind-base-branch",
-  "allowedCommands": ["^bash scripts/upstream-alerts-refresh\\.sh$", "^bash scripts/vendor-kyverno-policies\\.sh$"],
+  "allowedCommands": ["^bash scripts/upstream-alerts-refresh\\.sh$", "^bash scripts/vendor-kyverno-policies\\.sh$", "^bash scripts/vendor-garage-chart\\.sh$"],
   "prHourlyLimit": 3,
 
   "argocd": {
@@ -37,7 +37,7 @@
 
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "description": "Security fixes are the exception to the cooldown — get them in fast (CI still gates). `automerge` label → the renovate-approve reflex approves; auto-merged so exposure is minimal. A security fix that is ALSO a major keeps the `major` label from the catch-all rule (this block cannot filter by update type): the reflex refuses `major` and the un-armed major rides the coordinator's lane — the cooldown exception still applies. `labels` REPLACES the global label set here, so `dependencies` is listed explicitly — renovate-approve.reusable.yml gates on automerge AND dependencies, and without it the first security PR (circles#134, 2026-10-22) sat un-approved; `security` is in the AgentStack label taxonomy (composition.yaml) or label-sync deletes it.",
+    "description": "Security fixes are the exception to the cooldown — get them in fast (CI still gates). `automerge` label → the automerge stamp approves; auto-merged so exposure is minimal. A security fix that is ALSO a major keeps the `major` label from the catch-all rule (this block cannot filter by update type): the automerge stamp refuses `major` and the un-armed major rides the coordinator's lane — the cooldown exception still applies. `labels` REPLACES the global label set here, so `dependencies` is listed explicitly — the automerge stamp gates on automerge AND dependencies, and without it the first security PR (circles#134, 2026-10-22) sat un-approved; `security` is in the AgentStack label taxonomy (composition.yaml) or label-sync deletes it.",
     "minimumReleaseAge": null,
     "labels": ["security", "automerge", "dependencies"],
     "addLabels": ["automerge"],
@@ -46,7 +46,13 @@
 
   "packageRules": [
     {
-      "description": "Digest / pin bumps (any manager) — a human can't review a hash → mechanical `automerge` lane (org cooldown + CI gate + renovate-approve reflex).",
+      "description": "The platform's LEAD OFFSET (ADR-166, superseding ADR-158's version window): on homelab — where prod's pins live — a minor or major waits 14 days, a week past the stacks' 7, so every stack's test pin has run a version for a week before the platform can propose it, however far prod jumps. Patches keep the 7 (they rarely break a consumer). Security fixes bypass it (vulnerabilityAlerts). Later rules that null the cooldown (the crossplane chart) still win; docker has no usable release timestamp (timestamp-optional below) — its 7/14 days come from scripts/image-clock.py's allowedVersions rules, appended to this file at run time (docs/renovate.md §The image clock).",
+      "matchRepositories": ["teststuffstash/homelab"],
+      "matchUpdateTypes": ["minor", "major"],
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Digest / pin bumps (any manager) — a human can't review a hash → mechanical `automerge` lane (org cooldown + CI gate + the automerge stamp).",
       "matchUpdateTypes": ["digest", "pin", "pinDigest"],
       "addLabels": ["automerge"],
       "automerge": true
@@ -100,21 +106,22 @@
       "automerge": true
     },
     {
-      "description": "Terraform providers (lockfile + version constraints) — the MANAGEMENT BOX is the gate, mechanically (ADR-131 amended 2026-09-27, homelab#2026, S9 #1988): stage 1 of the sentinel admits the `provider-pin` diff shape (only version / constraints / hash lines, every provider source unchanged), stage 2 plans the head with the new provider (registry-signed, hash-verified by tofu) and a pin head must plan EMPTY — `management-sentinel` is green on +0 ~0 -0 and red (`provider bump changes the plan: <root>(…) — human read`) otherwise. With ci + the sentinels green the renovate-approve reflex approves and auto-merge lands it; the red ones are the only provider PRs a human sees. Six such PRs (2026-09-25..27) all planned +0 under human orders — the human added nothing (operator: 'I don't want to see these PRs for years to come'). Roots the box does NOT plan (policy foreign_roots) are excluded by the rule after this one rather than merged unplanned (#1984 merged that way, reconciled from the jail after the fact). NON-MAJOR ONLY (2026-09-28, homelab#2037/#2046/#2047): without a matchUpdateTypes restriction this rule's `addLabels` leaked `automerge` onto terraform MAJORS — the major catch-all below flips automerge to false but addLabels MERGE and nothing removes a label — so a major was born un-armed AND wearing the mechanical lane's marker; the renovate-approve reflex rubber-stamped it as the reviewer's own identity and the migration lens refused on own-verdict-at-head forever. Majors here take the catch-all (un-armed, `major`, the coordinator's lane); the reflex additionally refuses any `major`-labelled PR and the scan strips a leaked label (coordinator-scan.sh stale-stamp repair).",
+      "description": "Terraform providers (lockfile + version constraints) — the MANAGEMENT BOX is the gate, mechanically (ADR-131 amended 2026-09-27, homelab#2026, S9 #1988): stage 1 of the sentinel admits the `provider-pin` diff shape (only version / constraints / hash lines, every provider source unchanged), stage 2 plans the head with the new provider (registry-signed, hash-verified by tofu) and a pin head must plan EMPTY — `management-sentinel` is green on +0 ~0 -0 and red (`provider bump changes the plan: <root>(…) — human read`) otherwise. With ci + the sentinels green the automerge stamp approves and auto-merge lands it; the red ones are the only provider PRs a human sees. Six such PRs (2026-09-25..27) all planned +0 under human orders — the human added nothing (operator: 'I don't want to see these PRs for years to come'). Roots the box does NOT plan (policy foreign_roots) are excluded by the rule after this one rather than merged unplanned (#1984 merged that way, reconciled from the jail after the fact). NON-MAJOR ONLY (2026-09-28, homelab#2037/#2046/#2047): without a matchUpdateTypes restriction this rule's `addLabels` leaked `automerge` onto terraform MAJORS — the major catch-all below flips automerge to false but addLabels MERGE and nothing removes a label — so a major was born un-armed AND wearing the mechanical lane's marker; the renovate-approve reflex rubber-stamped it as the reviewer's own identity and the migration lens refused on own-verdict-at-head forever. Majors here take the catch-all (un-armed, `major`, the coordinator's lane); the reflex additionally refuses any `major`-labelled PR and the scan strips a leaked label (coordinator-scan.sh stale-stamp repair).",
       "matchManagers": ["terraform"],
       "matchUpdateTypes": ["patch", "minor", "pin", "pinDigest", "digest"],
       "addLabels": ["automerge"],
       "automerge": true
     },
     {
-      "description": "Terraform roots the management box does not plan (policy/mgmt/plan-input.yaml foreign_roots: tofu/infisical port-forwards into the live cluster; tofu/cloudflare-token is the one-shot admin-token root) — no sentinel plan exists for them, so a provider bump there has no gate. Disabled: their providers move by hand with a jail plan (docs/management-box.md §MB3), and tofu/infisical is slated to leave tofu (docs/dependency-upgrades.md).",
+      "description": "Terraform roots the management box does not plan (policy/mgmt/plan-input.yaml foreign_roots: tofu/infisical port-forwards into the live cluster; tofu/cloudflare-token is the one-shot admin-token root; tofu/forgejo is applied from the jail with a private repo list, ADR-173) — no sentinel plan exists for them, so a provider bump there has no gate. Disabled: their providers move by hand with a jail plan (docs/management-box.md §MB3), and tofu/infisical is slated to leave tofu (docs/dependency-upgrades.md).",
       "matchManagers": ["terraform"],
-      "matchFileNames": ["tofu/infisical/**", "tofu/cloudflare-token/**"],
+      "matchFileNames": ["tofu/infisical/**", "tofu/cloudflare-token/**", "tofu/forgejo/**"],
       "enabled": false
     },
     {
-      "description": "Dockerfile base-image VERSION minor (e.g. python 3.11→3.12) — behavior change → `deps-review`.",
+      "description": "Dockerfile base-image VERSION minor (e.g. python 3.11→3.12) — behavior change → `deps-review`. `jetpackio/devbox` (agent-base) is excluded: it rides the `devbox CLI` rule's mechanical lane with the runner ARG — one member, one lane (labels union; both would be born `automerge` + `deps-review`).",
       "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["!jetpackio/devbox"],
       "matchUpdateTypes": ["minor"],
       "addLabels": ["deps-review"],
       "automerge": true
@@ -130,10 +137,24 @@
       "description": "Regex-managed pins (the customManagers below: devbox/nix in the arc-runner image, s5cmd in the coordinator image) patch/minor — a pinned download the image build exercises in `ci` (push: false), so CI is the gate → mechanical automerge; the cluster image pin is the revert. Until 2026-09-27 these bumps had NO lane (an un-armed `dependencies` PR nobody owned — the #1988 unlabelled class). Majors → the catch-all (human lane). The VERSION-SET partner (the crossplane engine digest) is excluded so its grouped PR rides the argocd lane's labels (cloudflared in tofu/cloudflare was the second until 2026-10-26: the ha retrofit moved that connector into the PublicRoute composition, and the root carries no pin). Operator ruling the same day: pin only what Renovate updates — a pin Renovate cannot bump is worse than a weekly float. Two later members: (1) the helm the G12 refresh script installs at runtime (`HELM_VERSION` in `scripts/upstream-alerts-refresh.sh`, helm/helm, one customManager below — class 17): no CI exercises it and the next kube-prometheus-stack branch's postUpgradeTasks run is its proof; `scripts/` carries no codeowner row, so THIS lane is its gate (2026-10-22 — until then the pin lived in this file under the `/.github/` row and #2804 parked on a patch); (2) `matchDatasources: !helm` keeps the class-4 tofu charts (the `# renovate:` annotation manager below) OUT of this lane — they ride the `deps-review` rule after the next one.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["!helm"],
-      "matchPackageNames": ["!crossplane/crossplane"],
+      "matchPackageNames": ["!crossplane/crossplane", "!deuxfleurs/garage"],
       "matchUpdateTypes": ["patch", "minor", "digest", "pin"],
       "addLabels": ["automerge"],
       "automerge": true
+    },
+    {
+      "description": "The devbox CLI is ONE version across every surface that runs a devbox.lock (FU-240): each release bakes its own plugin versions into the lock entries it resolves, so runners that disagree flip-flop the lock. Renovate-tracked members: `ARG DEVBOX_VERSION` in docker/arc-runner/Dockerfile (homelab, the customManager below — the ENV beside it makes the native launcher run exactly that version) and agent-runtime's `FROM jetpackio/devbox:<version>` (agent-base, dockerfile manager). Renovate groups within ONE repo only, so this is two PRs, one per repo, each with one member — what keeps them in step is ONE lane (this rule: patch/minor mechanical, each repo's image build in `ci` is the gate; the dockerfile minor rule excludes the tag) and ONE release-age clock (the next rule gives the agent-base tag homelab's ADR-166 14-day minor offset; patches keep the org 7), so both open in the same Renovate run. Not Renovate-reachable, bumped by hand the same week: claude-jail's `ENV DEVBOX_USE_VERSION` + the `export DEVBOX_USE_VERSION` in its `.aliases` (the operator host's shell sources the jail-pin-reviewed copy; one claude-jail commit moves both; the homelab-renovate App is not installed there; live on the jail rebuild / the next `jail-pin`), and the management box (an overlay in mgmt/nixos/hosts/mgmt/default.nix: version + src hash + vendorHash, Go 1.27 builder). The committed locks follow via the Monday devbox-update, which runs on the runner image's pinned CLI.",
+      "matchPackageNames": ["jetify-com/devbox", "jetpackio/devbox"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": "devbox CLI",
+      "addLabels": ["automerge"],
+      "automerge": true
+    },
+    {
+      "description": "The `devbox CLI` group's release-age clock: agent-base's `jetpackio/devbox` minor/major waits homelab's ADR-166 14 days (rule 0 gives that to homelab only), so it opens in the same run as the runner ARG instead of a week ahead of it. Patches keep the org 7 on both.",
+      "matchPackageNames": ["jetpackio/devbox"],
+      "matchUpdateTypes": ["minor", "major"],
+      "minimumReleaseAge": "14 days"
     },
     {
       "description": "The VERSION-SET partner's regex member (the crossplane engine digest; cloudflared in tofu/cloudflare was the second until the 2026-10-26 ha retrofit retired that pin) rides the `deps-review` lane WITH automerge, exactly like the chart/image member they are grouped with. Renovate arms a grouped branch only when EVERY upgrade in it has `automerge: true` — the exclusion above alone left these members at the default (false), so the first PR BORN as a group (#2295, cloudflared 2026.10.0, 2026-10-05) came out `Automerge: Disabled by config`, un-armed, and parked on nobody: the review reflex reads armed PRs only, the coordinator's un-armed clause reads `major` only (gap register G15). #2228/#2240 looked proven only because the crossplane branch had been armed by GitHub while it was still a single-member PR and the group rewrite force-pushed onto it. Majors are untouched: the catch-all below sets `automerge: false` on them, so a grouped major stays un-armed as intended.",
@@ -147,6 +168,7 @@
       "description": "Class 4 — Helm charts, TOFU-managed (docs/dependency-upgrades.md §The dependency inventory; S9 #1988, 2026-10-10): the `helm_release` charts whose version is a `var.*` default (argo-cd, argocd-apps, longhorn — the `# renovate:` annotation manager below; Cilium is class 6 and carries no annotation, human-proposed by ruling). patch/minor → `deps-review`, armed: the merge-path reviewer + migration lens read the changelog and the management sentinel's plan-on-PR posts the changed addresses — and since FU-301 (2026-10-10) a MERGE IS THE DEPLOY for the policy/mgmt/plan-input.yaml apply_helm rows: the management box applies them under its evidence bracket (docs/management-box.md §Helm release applies — forward only, STOP + MgmtHelmApplyStopped on a bad verdict), `MgmtApplyResidueStanding` if a merge sits unapplied 24 h. Majors: argo-cd + argocd-apps ARMED behind the lens (the rule after the chart-major rules below, 2026-10-11); longhorn → the un-armed catch-all (human lane, no downgrade).",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["helm"],
+      "matchPackageNames": ["!kyverno-policies"],
       "matchUpdateTypes": ["patch", "minor"],
       "addLabels": ["deps-review"],
       "automerge": true
@@ -163,9 +185,9 @@
       "enabled": false
     },
     {
-      "description": "First-party IMAGES and CHARTS (ghcr.io/teststuffstash/**) are NOT Renovate's — class 3 (docs/dependency-upgrades.md): the image repo's deploy-pin PR moves them (ADR-084) and a `2026.<m>.<d>-g<sha>` tag does not order. Same rule as the first-party Actions one above. Datasource-scoped (not manager-scoped) so it holds wherever such a ref appears — the `kubernetes` manager's manifests, the `argocd` manager's openrouter-operator OCI chart (ghcr.io/teststuffstash/charts), a tofu Deployment image.",
+      "description": "First-party IMAGES and CHARTS (ghcr.io/teststuffstash/**) are NOT Renovate's — class 3 (docs/dependency-upgrades.md): the image repo's deploy-pin PR moves them (ADR-084) and a `2026.<m>.<d>-g<sha>` tag does not order. Same rule as the first-party Actions one above. Datasource-scoped (not manager-scoped) so it holds wherever such a ref appears — the `kubernetes` manager's manifests, the `argocd` manager's openrouter-operator OCI chart (ghcr.io/teststuffstash/charts), a tofu Deployment image. registry.teststuff.net/** is covered whole, on purpose: it is a push-only registry, so everything on it is ours and nothing on it has an upstream for Renovate to read.",
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/teststuffstash/**"],
+      "matchPackageNames": ["ghcr.io/teststuffstash/**", "registry.teststuff.net/**"],
       "enabled": false
     },
     {
@@ -175,9 +197,11 @@
       "groupName": "arc"
     },
     {
-      "description": "Crossplane is a VERSION SET (docs/dependency-upgrades.md §Version SETS): the chart pin in argocd/platform/crossplane.yaml AND the `crossplane.io/engine-image-digest.<version>` annotation next to it, which publicroute-tf-validate keys by chart version to render the composition with the engine pulled BY DIGEST (homelab#1779). A chart bump alone is CI-red forever — #2224 (2.3.2 → 2.3.6, 2026-10-04) was the first Renovate crossplane PR and proved it. The regex customManager below moves the annotation (version in the KEY, digest in the VALUE — crossplane's chart version equals its engine tag v<version>); this group puts both in ONE PR. Labels come from the argocd rule only (the custom.regex automerge rule excludes this dep) so the grouped PR rides `deps-review`, never the mechanical lane.",
+      "description": "Crossplane is a VERSION SET (docs/dependency-upgrades.md §Version SETS): the chart pin in argocd/platform/crossplane.yaml AND the `crossplane.io/engine-image-digest.<version>` annotation next to it, which publicroute-tf-validate keys by chart version to render the composition with the engine pulled BY DIGEST (homelab#1779). A chart bump alone is CI-red forever — #2224 (2.3.2 → 2.3.6, 2026-10-04) was the first Renovate crossplane PR and proved it. The regex customManager below moves the annotation (version in the KEY, digest in the VALUE — crossplane's chart version equals its engine tag v<version>); this group puts both in ONE PR. Labels come from the argocd rule only (the custom.regex automerge rule excludes this dep) so the grouped PR rides `deps-review`, never the mechanical lane. The two version-set keys (gap G16, docs/dependency-upgrades.md §Version SETS): `separateMinorPatch: false` — Renovate's `patch-` branch prefix is applied per member AFTER grouping (branch-name.ts), so the global `true` would deal a patch member and a minor member of one set into two PRs (docs: separateMajorMinor 'has priority over package groups … set this option to false within the packageRule'; separateMinorPatch splits the same way); `minimumGroupSize: 2` — Renovate postpones creating the branch until both updates are in it (docs: minimumGroupSize, 'always wait until both upgrades are available'), so one member that clears its lookup before the other never opens a PR alone. Both members are invalid alone here, so both carry it.",
       "matchPackageNames": ["crossplane", "crossplane/crossplane"],
-      "groupName": "crossplane"
+      "groupName": "crossplane",
+      "separateMinorPatch": false,
+      "minimumGroupSize": 2
     },
     {
       "description": "Crossplane chart: NO cooldown (operator 2026-10-24, #2821). charts.crossplane.io/stable/index.yaml re-stamps EVERY entry's `created` on each publish (2026-10-22T15:41:36Z on 2.4.3 down to 1.0.0), so the 7-day minimumReleaseAge never measures a release's real age — it withheld the chart while the cooldown-exempt engine digest (docker, timestamp-optional) went out alone: a half version set, CI-red by construction (#2819). Exempt, the `crossplane` group moves together at release, like its engine image already does; the deps-review lens still reads it before merge. Scoped to the one chart served from that index (argocd manager, helm datasource, package `crossplane` — repoURL https://charts.crossplane.io/stable), so every other chart keeps the floor.",
@@ -187,10 +211,17 @@
       "minimumReleaseAge": null
     },
     {
-      "description": "kube-prometheus-stack is a VERSION SET (ADR-151, gap G16 — docs/dependency-upgrades.md §Version SETS): the stack chart in argocd/platform/kube-prometheus-stack.yaml (`skipCrds: true` since the 2026-08-04 adoption) AND upstream's `prometheus-operator-crds` chart in argocd/platform/prometheus-operator-crds.yaml, which owns the ten monitoring.coreos.com CRDs the stack chart never applies (Helm's crds/ is install-only; they sat at operator v0.91.0 owned by nobody). The CRD chart cuts one major per operator minor (29.0.0 = v0.91.0, 32.0.1 = v0.94.1), so a stack major that crosses an operator minor MUST carry the CRD bump in the same PR — one group, one PR; labels come from the argocd rules (deps-review for patch/minor, the major catch-all for majors). `devbox run renovate-lane-lint` asserts the group arms as one. The first CRD sync is the FU-304 control-plane memory event — the seat merges a crossing inside a window.",
+      "description": "kube-prometheus-stack is a VERSION SET (ADR-151, gap G16 — docs/dependency-upgrades.md §Version SETS): the stack chart in argocd/platform/kube-prometheus-stack.yaml (`skipCrds: true` since the 2026-08-04 adoption) AND upstream's `prometheus-operator-crds` chart in argocd/platform/prometheus-operator-crds.yaml, which owns the ten monitoring.coreos.com CRDs the stack chart never applies (Helm's crds/ is install-only; they sat at operator v0.91.0 owned by nobody). The CRD chart cuts one major per operator minor (29.0.0 = v0.91.0, 32.0.1 = v0.94.1), so a stack major that crosses an operator minor MUST carry the CRD bump in the same PR — one group, one PR; labels come from the argocd rules (deps-review for patch/minor, the major catch-all for majors). `devbox run renovate-lane-lint` asserts the group arms as one. The first CRD sync is the FU-304 control-plane memory event — the seat merges a crossing inside a window. `separateMinorPatch: false` is the first version-set key (see the crossplane group): without it a CRD-chart patch and a stack minor land on two branches (#3036, 2026-10-30).",
       "matchManagers": ["argocd"],
       "matchPackageNames": ["kube-prometheus-stack", "prometheus-operator-crds"],
-      "groupName": "kube-prometheus-stack"
+      "groupName": "kube-prometheus-stack",
+      "separateMinorPatch": false
+    },
+    {
+      "description": "The second version-set key for kube-prometheus-stack, on the PARTNER only: the CRD chart never opens a branch alone (`minimumGroupSize: 2` — Renovate takes the highest value among a branch's upgrades, generate.ts getMinimumGroupSize). minimumReleaseAge ages each version on its own (docs: 'Renovate will wait for the set duration to pass for each separate version'), and the CRD chart is cut at the operator release, days before the stack chart that ships it: CRD 33.0.0 (v0.95.0) cleared the 7 days while kps 93.0.0 (v0.95.1) was still pending, and the group opened as the CRD bump alone (#3280, 2026-11-12). The stack chart keeps `1`: most stack releases leave the operator alone and must still flow. What this cannot do is match patch versions (Renovate picks each member's newest, not the pair with equal appVersions) — the PR-time leg of `argocd-validate-pins` (the `homelab.teststuff.net/app-version-of` annotation) fails a branch whose two appVersions differ. Only gates branch CREATION: an already-open branch keeps being maintained (lib/workers/repository/update/branch/index.ts, `!branchExists`).",
+      "matchManagers": ["argocd"],
+      "matchPackageNames": ["prometheus-operator-crds"],
+      "minimumGroupSize": 2
     },
     {
       "description": "Class 1/2 (charts in argocd/platform, images in argocd/resources) patch/minor → the LLM `deps-review` lane (FU-046): armed, the merge-path review reflex reviews, APPROVED merges, ArgoCD auto-sync is the deploy edge. Not `automerge`: a chart minor re-renders manifests and an image minor runs in prod — there is something to read. Digest bumps take the mechanical rule at the top; majors take the catch-all below (un-armed, `major` — the CRD-carrying charts Argo/Crossplane/cert-manager/ESO/CNPG reach the human lane by update type, IAC-G09).",
@@ -236,7 +267,7 @@
       "automerge": true
     },
     {
-      "description": "mermaid MAJORS (class 12, the `deno` manager — docs/dependency-upgrades.md) ride the mechanical `automerge` lane, no `major` label, no lens (operator 2026-10-11 on homelab#2100, mermaid 11→12: 'should merge without me — here CI is the only gate needed'). The Actions reasoning (ADR-141 amended) holds verbatim: mermaid is CI-only dev tooling with no runtime consumer, and the required `ci` check's `Mermaid parse lint (devbox run mermaid-lint)` step — selected by scripts/diff-ci.sh whenever `scripts/mermaid-lint/**` or any .md changes, so on EVERY Renovate PR of this dependency — parses every tracked ```mermaid block with the BUMPED parser on the PR head; `lock-intake-lint` (ADR-143) judges the regenerated deno.lock in the same run. A red major is the migration finding itself, in the PR, with nothing a human adds to a green one (#2100 sat two days APPROVED on a human-only label). The catch-all above excludes `!deno` so this rule's branch is born without `major` (the renovate-approve reflex refuses that label; addLabels union and nothing removes one). GRADUATES like an Action: the first evidence a human should care (a red mermaid major whose fix is not a parser-input adaptation, a review filing a follow-up) moves it to the lens-reviewed shape by deleting this rule — the residue rule below then catches it. `behind-base-branch` so an armed major that fell behind master is rebased by Renovate, not left to a human (#2100 sat BEHIND under the org default `conflicted`).",
+      "description": "mermaid MAJORS (class 12, the `deno` manager — docs/dependency-upgrades.md) ride the mechanical `automerge` lane, no `major` label, no lens (operator 2026-10-11 on homelab#2100, mermaid 11→12: 'should merge without me — here CI is the only gate needed'). The Actions reasoning (ADR-141 amended) holds verbatim: mermaid is CI-only dev tooling with no runtime consumer, and the required `ci` check's `Mermaid parse lint (devbox run mermaid-lint)` step — selected by scripts/diff-ci.sh whenever `scripts/mermaid-lint/**` or any .md changes, so on EVERY Renovate PR of this dependency — parses every tracked ```mermaid block with the BUMPED parser on the PR head; `lock-intake-lint` (ADR-143) judges the regenerated deno.lock in the same run. A red major is the migration finding itself, in the PR, with nothing a human adds to a green one (#2100 sat two days APPROVED on a human-only label). The catch-all above excludes `!deno` so this rule's branch is born without `major` (the automerge stamp refuses that label; addLabels union and nothing removes one). GRADUATES like an Action: the first evidence a human should care (a red mermaid major whose fix is not a parser-input adaptation, a review filing a follow-up) moves it to the lens-reviewed shape by deleting this rule — the residue rule below then catches it. `behind-base-branch` so an armed major that fell behind master is rebased by Renovate, not left to a human (#2100 sat BEHIND under the org default `conflicted`).",
       "matchManagers": ["deno"],
       "matchPackageNames": ["mermaid"],
       "matchUpdateTypes": ["major"],
@@ -259,14 +290,14 @@
       "automerge": true
     },
     {
-      "description": "Terraform PROVIDER majors — ARMED (operator 2026-10-04, S9 #1988; ADR-131 as amended 2026-10-04). Same shape as the Deployment-image rule above: the major keeps `major` from the catch-all and gets NO `automerge` label, so the renovate-approve reflex refuses it and the migration lens (agents/lenses/migration.md) is the merge gate — its APPROVED completes the merge. What stands behind that merge, all built and drilled before this rule: the box sentinel's provider-pin gate (a pin head must plan EMPTY relative to master's own pending plan, or be a default backfill, and may not raise any stored schema/identity version — PR#2205), the empty plan IS the deploy, `MgmtApplyErroredOnNewProvider` names the provider when its first CHANGING apply errors (PR#2206), and the `tofu-provider-revert` chain reverts the introducing pin on that alert (PR#2207; drilled 2026-10-04, #2209: alert → merged + applied revert, no human). A major whose plan is not empty or whose plan ERRORS (helm 3, #2046: the `kubernetes {}` block) is red on the sentinel and never auto-merges — the worker adapts in-PR and the adaptation is no longer a pin-only diff. The two humans this lane still has: a red sentinel (`mgmt-human-plan`) and a lens that requests changes. The residual accepted here is the same as for Actions and Deployment images: a change that plans empty, applies clean and is still wrong later — the lens's upstream read is the only defence. First real acceptance: the first `MgmtApplyErroredOnNewProvider` firing on a real apply (the detector is fixture- and drill-proven only). `behind-base-branch` so an armed major that fell behind master is rebased by Renovate, not left to a human.",
+      "description": "Terraform PROVIDER majors — ARMED (operator 2026-10-04, S9 #1988; ADR-131 as amended 2026-10-04). Same shape as the Deployment-image rule above: the major keeps `major` from the catch-all and gets NO `automerge` label, so the automerge stamp refuses it and the migration lens (agents/lenses/migration.md) is the merge gate — its APPROVED completes the merge. What stands behind that merge, all built and drilled before this rule: the box sentinel's provider-pin gate (a pin head must plan EMPTY relative to master's own pending plan, or be a default backfill, and may not raise any stored schema/identity version — PR#2205), the empty plan IS the deploy, `MgmtApplyErroredOnNewProvider` names the provider when its first CHANGING apply errors (PR#2206), and the `tofu-provider-revert` chain reverts the introducing pin on that alert (PR#2207; drilled 2026-10-04, #2209: alert → merged + applied revert, no human). A major whose plan is not empty or whose plan ERRORS (helm 3, #2046: the `kubernetes {}` block) is red on the sentinel and never auto-merges — the worker adapts in-PR and the adaptation is no longer a pin-only diff. The two humans this lane still has: a red sentinel (`mgmt-human-plan`) and a lens that requests changes. The residual accepted here is the same as for Actions and Deployment images: a change that plans empty, applies clean and is still wrong later — the lens's upstream read is the only defence. First real acceptance: the first `MgmtApplyErroredOnNewProvider` firing on a real apply (the detector is fixture- and drill-proven only). `behind-base-branch` so an armed major that fell behind master is rebased by Renovate, not left to a human.",
       "matchManagers": ["terraform"],
       "matchDatasources": ["terraform-provider"],
       "matchUpdateTypes": ["major"],
       "automerge": true
     },
     {
-      "description": "argo-workflows chart MAJORS — ARMED (operator 2026-10-05, ADR-149; the chain was drilled the same day: #2276 bump → synthetic ArgoControllerSilent → #2279 revert merged + synced in 10 min, no human). Same shape as the provider-major rule above: the major keeps `major` from the catch-all and gets NO `automerge` label, so the renovate-approve reflex refuses it and the migration lens (agents/lenses/migration.md) is the merge gate — its APPROVED completes the merge. The lens READS APPVERSION FROM THE CHART INDEX: chart semver is not app semver (1.0.24→1.1.1 was the app major 4.0→4.1 and rode deps-review unlensed, #2238; #2254, two lens rounds, was packaging). Behind the merge: ArgoControllerSilent (triage now, fails closed) is the post-deploy verdict; the chart-revert webhook receiver (argocd/resources/chart-revert/, OUTSIDE Argo Workflows' cone) reverts the pin-only merge as revert-chart-<sha8> with a `reverted-charts:` line; scripts/pin-only-lint.sh check (h) refuses the re-proposal for 30 days. A chart joins only on its own evidence (a drilled chain for the thing it breaks): kube-prometheus-stack + its CRD group partner prometheus-operator-crds joined 2026-10-10 (ADR-150 step (5)) after the upgrade-lease REVERT half was drilled on #2423 — its chain is the lease (PreSync arm / PostSync confirm / the box reverts revert-chart-lease-<sha8>), never ArgoControllerSilent; the CRD partner is armed with it so the version-set group arms as one (G15), and a lease revert never downgrades CRDs (ADR-151). `behind-base-branch` so an armed major that fell behind master is rebased by Renovate, not left to a human.",
+      "description": "argo-workflows chart MAJORS — ARMED (operator 2026-10-05, ADR-149; the chain was drilled the same day: #2276 bump → synthetic ArgoControllerSilent → #2279 revert merged + synced in 10 min, no human). Same shape as the provider-major rule above: the major keeps `major` from the catch-all and gets NO `automerge` label, so the automerge stamp refuses it and the migration lens (agents/lenses/migration.md) is the merge gate — its APPROVED completes the merge. The lens READS APPVERSION FROM THE CHART INDEX: chart semver is not app semver (1.0.24→1.1.1 was the app major 4.0→4.1 and rode deps-review unlensed, #2238; #2254, two lens rounds, was packaging). Behind the merge: ArgoControllerSilent (triage now, fails closed) is the post-deploy verdict; the chart-revert webhook receiver (argocd/resources/chart-revert/, OUTSIDE Argo Workflows' cone) reverts the pin-only merge as revert-chart-<sha8> with a `reverted-charts:` line; scripts/pin-only-lint.sh check (h) refuses the re-proposal for 30 days. A chart joins only on its own evidence (a drilled chain for the thing it breaks): kube-prometheus-stack + its CRD group partner prometheus-operator-crds joined 2026-10-10 (ADR-150 step (5)) after the upgrade-lease REVERT half was drilled on #2423 — its chain is the lease (PreSync arm / PostSync confirm / the box reverts revert-chart-lease-<sha8>), never ArgoControllerSilent; the CRD partner is armed with it so the version-set group arms as one (G15), and a lease revert never downgrades CRDs (ADR-151). `behind-base-branch` so an armed major that fell behind master is rebased by Renovate, not left to a human.",
       "matchManagers": ["argocd"],
       "matchDatasources": ["helm"],
       "matchPackageNames": ["argo-workflows", "kube-prometheus-stack", "prometheus-operator-crds"],
@@ -274,7 +305,7 @@
       "automerge": true
     },
     {
-      "description": "argo-cd + argocd-apps chart MAJORS (class 4, tofu-managed — docs/dependency-upgrades.md §The dependency inventory) — ARMED (operator 2026-10-11, \"next time it works without me\": #2488, argo-cd 9.7.1 → 10.9.6 / ArgoCD v3.4.4 → v3.5.3, rode the whole chain with a human only on the rebase — lens APPROVED, Renovate-rebased, merged, the box's FU-301 bracket CONFIRMED). Same shape as the chart-major rule above: the major keeps `major` from the catch-all and gets NO `automerge` label, so the renovate-approve reflex refuses it and the migration lens (agents/lenses/migration.md) is the merge gate — its APPROVED completes the merge (the lens reads appVersion from the chart index: an argo-cd chart major usually carries an ArgoCD app MINOR, as 10.x did). Behind the merge the management box's helm bracket is the deploy edge (docs/management-box.md §Helm release applies: the policy/mgmt/plan-input.yaml apply_helm rows, a declared window + ⚓ lease, evidence + box verdict) — FORWARD ONLY: a bad verdict STOPs with MgmtHelmApplyStopped and leaves lease/window/marker for a human; the box never reverts or retries (operator 2026-10-02/10-10), and the revert stays a human git revert + apply. `longhorn` majors stay on the un-armed human lane ON PURPOSE: Longhorn cannot downgrade and its majors carry migrations (engine images, CRDs), so the preflight restore point (docs/longhorn-backup.md) is the only rollback — a human reads that apply. `behind-base-branch` so an armed major that fell behind master is rebased by Renovate, not left to a human (#2488 needed three hand-ticked rebases on a moving master).",
+      "description": "argo-cd + argocd-apps chart MAJORS (class 4, tofu-managed — docs/dependency-upgrades.md §The dependency inventory) — ARMED (operator 2026-10-11, \"next time it works without me\": #2488, argo-cd 9.7.1 → 10.9.6 / ArgoCD v3.4.4 → v3.5.3, rode the whole chain with a human only on the rebase — lens APPROVED, Renovate-rebased, merged, the box's FU-301 bracket CONFIRMED). Same shape as the chart-major rule above: the major keeps `major` from the catch-all and gets NO `automerge` label, so the automerge stamp refuses it and the migration lens (agents/lenses/migration.md) is the merge gate — its APPROVED completes the merge (the lens reads appVersion from the chart index: an argo-cd chart major usually carries an ArgoCD app MINOR, as 10.x did). Behind the merge the management box's helm bracket is the deploy edge (docs/management-box.md §Helm release applies: the policy/mgmt/plan-input.yaml apply_helm rows, a declared window + ⚓ lease, evidence + box verdict) — FORWARD ONLY: a bad verdict STOPs with MgmtHelmApplyStopped and leaves lease/window/marker for a human; the box never reverts or retries (operator 2026-10-02/10-10), and the revert stays a human git revert + apply. `longhorn` majors stay on the un-armed human lane ON PURPOSE: Longhorn cannot downgrade and its majors carry migrations (engine images, CRDs), so the preflight restore point (docs/longhorn-backup.md) is the only rollback — a human reads that apply. `behind-base-branch` so an armed major that fell behind master is rebased by Renovate, not left to a human (#2488 needed three hand-ticked rebases on a moving master).",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["helm"],
       "matchPackageNames": ["argo-cd", "argocd-apps"],
@@ -303,13 +334,46 @@
       }
     },
     {
-      "description": "kyverno-policies chart pin in scripts/component-check.sh (component-check, homelab#2911): patch/minor automerge — the chart only renders the Pod Security policies the checker REPORTS on (nothing deploys), so a bump can only change a report; majors keep the human lane like every chart. Named because the generic custom.regex automerge rule above excludes the helm datasource.",
+      "description": "In-cluster Garage, the vendored chart (class 20 — docs/dependency-upgrades.md §The dependency inventory): a bump of the tag pin in scripts/vendor-garage-chart.sh RIDES WITH the rebuilt chart AND the backup LXC's pin (ansible/group_vars/garage_backup.yml garage_version + garage_sha256, the class-19 lockstep, #4464 — hence its second fileFilters entry) — the script re-fetches `script/helm/garage` at the new tag and re-applies the local patches on the Renovate branch (the G12 shape, third consumer; the kyverno rule above is the sibling). A patch anchor that no longer exists upstream fails the command, the branch is born without the rebuilt chart, and `argocd-validate-pins` (its `--verify` leg) reds it. The command string must match `allowedCommands` exactly.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["deuxfleurs/garage"],
+      "postUpgradeTasks": {
+        "commands": ["bash scripts/vendor-garage-chart.sh"],
+        "fileFilters": ["argocd/charts/garage/**", "ansible/group_vars/garage_backup.yml"],
+        "executionMode": "branch"
+      }
+    },
+    {
+      "description": "Garage PATCH → the `deps-review` lane, armed — the class-1 chart shape (the merge is the deploy: ArgoCD auto-sync rolls the StatefulSet one zone at a time behind `minReadySeconds`). Excluded by name from the generic custom.regex automerge rule above: this pin deploys a stateful service, CI alone is not its gate.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["deuxfleurs/garage"],
+      "matchUpdateTypes": ["patch"],
+      "addLabels": ["deps-review"],
+      "automerge": true
+    },
+    {
+      "description": "Garage MINOR (and a re-pointed tag: `digest`/`pin`) is `major`-labelled and NOT armed: the migration lens reads the notes of every release crossed and a human merges. Upstream promises that nodes of one major work together in a running cluster — NOT that a minor can be downgraded: a release can be one-way and says so in its notes (v2.5.0 did), and then `git revert` is not a rollback. So there is no automatic revert behind this lane and none is planned: a one-way release stops and escalates to a person (operator ruling 2026-11-13, on homelab#3344), merged in an attended window with scripts/garage-upgrade.sh `preflight` before and `verify` after (docs/garage.md §Upgrading). A real major (v2 → v3) stays human by the same ruling, through the `major` catch-all.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["deuxfleurs/garage"],
+      "matchUpdateTypes": ["minor", "digest", "pin"],
+      "addLabels": ["major"],
+      "automerge": false
+    },
+    {
+      "description": "kyverno-policies chart pin in scripts/component-check.sh (component-check, homelab#2911): patch/minor automerge — the chart only renders the Pod Security policies the checker REPORTS on (nothing deploys), so a bump can only change a report; majors keep the human lane like every chart. Named because the generic custom.regex automerge rule above excludes the helm datasource; the class-4 helm rule above excludes it by name (`addLabels` accumulates — matching both put automerge AND deps-review on one PR, the lane lint's `two-lanes`).",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["helm"],
       "matchPackageNames": ["kyverno-policies"],
       "matchUpdateTypes": ["patch", "minor"],
       "addLabels": ["automerge"],
       "automerge": true
+    },
+    {
+      "description": "HOLD — argo-events chart stays below 2.4.29 (operator, 2026-12-20, homelab#4687). A STOPGAP: REMOVE THIS RULE when argoproj/argo-events#4313 is fixed in a released app version AND a chart ships it — both halves of that issue: the EventBus TLS-status race (fix PR argoproj/argo-events#4314) and the JetStream consumer stores that fail to load after the v1.9.12 store-key change (`cipher: message authentication failed`, the 2026-12-13 comment — the exact 2.4.28 → 2.4.29 upgrade on a persistent 3-replica bus, which is our shape: agents/coordinator/review-argo.yaml). Chart 2.4.29 moves the app v1.9.11 → v1.9.13 inside a chart patch; 2.4.30 still ships v1.9.13, so closing the PR would only hold one version (docs/renovate.md §Closing a Renovate PR is not done) and the next chart would re-open the same question. The merge is the deploy (ArgoCD auto-sync) and that bus carries the review trigger itself. The other way out is an attended upgrade window with the bus volumes backed up — then this rule goes in the same change. While it stands Renovate proposes NO argo-events chart at all.",
+      "matchManagers": ["argocd"],
+      "matchDatasources": ["helm"],
+      "matchPackageNames": ["argo-events"],
+      "allowedVersions": "<2.4.29"
     }
   ],
 
@@ -372,13 +436,24 @@
       "extractVersionTemplate": "^v(?<version>.*)$"
     },
     {
-      "description": "component-check (homelab#2911): the kyverno/policies vendored set is pinned to the engine's RELEASE BRANCH (`KYVERNO_POLICIES_REF=release-1.19`) at a commit (`KYVERNO_POLICIES_SHA`) in scripts/vendor-kyverno-policies.sh — the git-refs digest of that branch head. A digest bump runs the script via the postUpgradeTasks rule above, so the branch is BORN with the files re-fetched. The REF moves only with the kyverno CLI minor (devbox) — a hand edit in the same commit as that bump.",
+      "description": "component-check (homelab#2911): the kyverno/policies vendored set is pinned to the engine's RELEASE BRANCH (`KYVERNO_POLICIES_REF=release-1.20`) at a commit (`KYVERNO_POLICIES_SHA`) in scripts/vendor-kyverno-policies.sh — the git-refs digest of that branch head. A digest bump runs the script via the postUpgradeTasks rule above, so the branch is BORN with the files re-fetched. The REF moves only with the kyverno CLI minor (devbox) — a hand edit in the same commit as that bump.",
       "customType": "regex",
       "managerFilePatterns": ["/^scripts\\/vendor-kyverno-policies\\.sh$/"],
       "matchStrings": ["KYVERNO_POLICIES_REF=(?<currentValue>[^\\s]+)\\s*\\n\\s*KYVERNO_POLICIES_SHA=(?<currentDigest>[0-9a-f]{40})"],
       "depNameTemplate": "kyverno/policies",
       "packageNameTemplate": "https://github.com/kyverno/policies",
       "datasourceTemplate": "git-refs"
+    },
+    {
+      "description": "In-cluster Garage (class 20): the vendored chart at argocd/charts/garage is BUILT from the upstream tag pinned in scripts/vendor-garage-chart.sh — `GARAGE_CHART_TAG=vX.Y.Z` and, on the next line, `GARAGE_CHART_SHA=<the commit that tag points at>`. Upstream is a Forgejo instance, so the datasource is `gitea-tags` (release timestamps for the cooldown, the tag's commit as the digest). The chart's own `appVersion` is the image tag, so this one pin moves chart and image together.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^scripts\\/vendor-garage-chart\\.sh$/"],
+      "matchStrings": ["GARAGE_CHART_TAG=(?<currentValue>v[0-9.]+)\\s*\\n\\s*GARAGE_CHART_SHA=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "deuxfleurs/garage",
+      "packageNameTemplate": "Deuxfleurs/garage",
+      "datasourceTemplate": "gitea-tags",
+      "registryUrlTemplate": "https://git.deuxfleurs.fr",
+      "versioningTemplate": "semver"
     },
     {
       "description": "component-check (homelab#2911): the kyverno-policies Helm chart the checker renders at run time for Pod Security `restricted` — `KYVERNO_POLICIES_CHART_VERSION` in scripts/component-check.sh, annotated with the class-4 `# renovate:` comment one line above (same comment grammar as class 4, different file).",

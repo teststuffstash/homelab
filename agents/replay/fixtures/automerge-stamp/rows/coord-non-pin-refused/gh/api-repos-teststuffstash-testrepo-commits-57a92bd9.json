@@ -1,0 +1,2 @@
+{"sha":"57a92bd900000000000000000000000000000000","parents":[{"sha":"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"}],"files":[
+ {"filename":"argocd/components/agent-images/kustomization.yaml","patch":"@@ -25,3 +25,2 @@\n configurations:\n-  - image-paths.yaml\n images:"}]}

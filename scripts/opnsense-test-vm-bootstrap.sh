@@ -9,15 +9,27 @@
 #   bash scripts/opnsense-test-vm-bootstrap.sh status      # power, snapshots, version, plugins
 #   bash scripts/opnsense-test-vm-bootstrap.sh rebaseline  # MOVE the baseline: roll back, update to the
 #                                                          #   SERIES head, install missing PLUGINS, re-snapshot
+#   bash scripts/opnsense-test-vm-bootstrap.sh offer       # the box's firmware leg (ADR-152 step 4), in order:
+#   bash scripts/opnsense-test-vm-bootstrap.sh candidate   #   offer = roll back, run the router's own check,
+#   bash scripts/opnsense-test-vm-bootstrap.sh promote     #   print one JSON line; candidate = update + PLUGINS
+#   bash scripts/opnsense-test-vm-bootstrap.sh discard     #   on top, snapshot `candidate` (baseline untouched);
+#                                                          #   promote = candidate becomes `baseline`; discard =
+#                                                          #   back to `baseline`, candidate dropped
 #   bash scripts/opnsense-test-vm-bootstrap.sh render F    # the seed config.xml to F (debug; mode 600)
 #   bash scripts/opnsense-test-vm-bootstrap.sh create      # EPHEMERAL VMs only (the rebuild drill):
 #   bash scripts/opnsense-test-vm-bootstrap.sh destroy     #   the hardware tofu gives 9110, by qm
+#   bash scripts/opnsense-test-vm-bootstrap.sh upgrade-major  # EPHEMERAL only (the drill's --major trial):
+#                                                          #   the running VM takes the offered MAJOR
+#                                                          #   (OPN_TEST_MAJOR, e.g. 27.1) by the official
+#                                                          #   path, then that series' head + PLUGINS
 #
 # Same env names as the harness: OPN_TEST_VMID (9110), OPN_TEST_HOST (192.168.2.67),
 # OPN_TEST_SNAPSHOT (baseline), OPN_TEST_VM_NAME (opnsense-test), OPN_TEST_PVE (nx-02),
 # OPN_TEST_PVE_KEY — the harness's own defaults/expectations, so what this builds is what it
 # rolls back to. OPN_TEST_LAN_BRIDGE (vmbr1) and OPN_TEST_NANO_IMG (the tofu-downloaded nano) matter
-# to `create` only.
+# to `create` only. OPN_TEST_POINT (EPHEMERAL only — the rebuild drill passes prod's release, e.g.
+# 26.7.5): build at that release instead of the SERIES head, from pkg.opnsense.org's frozen
+# MINT/<point> repo (firmware.flavour; docs/opnsense-test-vm.md §The rebuild drill).
 #
 # Secrets live in the wallet (created on first bootstrap if missing):
 #   opnsense-test-root-password  opnsense-test-api-key  opnsense-test-api-secret
@@ -28,6 +40,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."   # repo root
+HV_KH="$PWD/machines/hypervisor_known_hosts"   # the hypervisors' pinned host keys (nx() below)
 
 VMID="${OPN_TEST_VMID:-9110}"                       # = tofu var.opnsense_test_vm_id
 VMNAME="${OPN_TEST_VM_NAME:-opnsense-test}"         # what `qm config` must say (create/destroy guard)
@@ -41,8 +54,21 @@ LAN_IP=192.168.1.1                                 # docs/ip-plan.md: 1.0/24, is
 LAN_BITS=24
 LAN_DHCP_START=192.168.1.100
 LAN_DHCP_END=192.168.1.199
-SERIES=26.7                                        # prod's SERIES (docs/opnsense-test-vm.md §Version): the build converges on whatever head the mirror serves today, never an exact point (26.7.5 → 26.7.6_3 broke every build twice)
-NANO_VERSION=26.7                                  # = tofu var.opnsense_test_nano_version (the birth image)
+SERIES="${OPN_TEST_SERIES:-26.7}"                  # prod's SERIES (docs/opnsense-test-vm.md §Version): the build converges on whatever head the mirror serves today, never an exact point (26.7.5 → 26.7.6_3 broke every build twice)
+NANO_VERSION="${OPN_TEST_NANO_VERSION:-26.7}"      # = tofu var.opnsense_test_nano_version (the birth image)
+# An OLDER birth series (the major trial's `--from`, docs/opnsense-test-vm.md §The major trial) is for
+# EPHEMERAL VMs only: 9110's baseline is prod's series by definition.
+[ -z "${OPN_TEST_SERIES:-}${OPN_TEST_NANO_VERSION:-}${OPN_TEST_POINT:-}" ] || [ "${OPN_TEST_VMID:-9110}" != 9110 ] \
+  || { echo "OPN_TEST_SERIES/OPN_TEST_NANO_VERSION/OPN_TEST_POINT are for ephemeral VMs, never 9110" >&2; exit 2; }
+# shellcheck source=../opnsense/drill/fw-version.sh
+. "$PWD/opnsense/drill/fw-version.sh"
+# POINT: the rebuild drill builds at PROD's release, not the head (operator 2026-12-13; new releases are
+# the test-VM leg's to judge). The mirror's `latest` serves only the head, but every release keeps a
+# frozen repo, <ABI>/<SERIES>/MINT/<point>/latest (its last hotfix; the kernel/base sets stay in
+# <SERIES>/sets) — selected by firmware.flavour, which opnsense-update writes into the repo URL.
+POINT="${OPN_TEST_POINT:-}"
+[ -z "$POINT" ] || { [ "$(fw_point "$POINT" || true)" = "$POINT" ] && [ "$(fw_series "$POINT")" = "$SERIES" ]; } \
+  || { echo "OPN_TEST_POINT '$POINT' is not a release (X.Y[.Z]) of the declared SERIES $SERIES" >&2; exit 2; }
 PLUGINS="os-frr os-haproxy os-acme-client os-ddclient"   # what the ansible/opnsense-*.yml plays drive — the plays ASSERT them, installing is root's (FU-013)
 SNAP="${OPN_TEST_SNAPSHOT:-baseline}"      # the harness default (OPN_TEST_SNAPSHOT)
 # The ROUTER REHEARSAL shape (docs/opnsense-test-vm.md §The router rehearsal; ephemeral VMs only):
@@ -64,7 +90,11 @@ SEED_ISO="opnsense-seed-$VMID.iso"                 # on nx-02 local:iso, only du
 
 log() { printf '[opnsense-test] %s\n' "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
-nx() { ssh "${SSH_OPTS[@]}" "$NX02" "$@"; }
+# The hypervisor's host key is PINNED (machines/hypervisor_known_hosts; the jail's ~/.ssh/known_hosts
+# dies with the container). On nx() only, never in SSH_OPTS: ssh takes the FIRST value of an option,
+# so vm_ssh's /dev/null (the fresh VM) would lose to it.
+nx() { ssh "${SSH_OPTS[@]}" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HV_KH" \
+         "$NX02" "$@"; }
 vm_ssh() { ssh "${SSH_OPTS[@]}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
              -o LogLevel=ERROR "root@$WAN_IP" "$@"; }
 
@@ -296,15 +326,35 @@ wait_firmware_job() {
   done
 }
 
-firmware_update() {  # the official path: `update` passes until the version stops moving = the series head
-  # The mirror serves only a series' HEAD, so an exact target point here is a build that breaks the
-  # day the head moves (26.7.4_1 → 26.7.5 on 2026-09-30, 26.7.5 → 26.7.6_3 on 2026-10-11 — both took
-  # every bootstrap + the weekly drill down). Git declares the SERIES; the head is a reading.
+# set_flavour — with POINT, firmware.flavour = <SERIES>/MINT/<POINT>/latest before the first update, so
+# every update pass and plugin install reads that release's frozen repo; read back, a failed set fails.
+set_flavour() {
+  [ -n "$POINT" ] || return 0
+  local want="$SERIES/MINT/$POINT/latest" cur
+  cur="$(api GET core/firmware/get)" || die "firmware/get unreadable"
+  [ "$(jq -r '.firmware.flavour' <<<"$cur")" = "$want" ] && return 0
+  api POST core/firmware/set "$(jq -c --arg f "$want" '.firmware.flavour = $f' <<<"$cur")" >/dev/null ||
+    die "firmware/set flavour refused"
+  [ "$(api GET core/firmware/get | jq -r '.firmware.flavour')" = "$want" ] || die "flavour did not read back"
+  log "firmware.flavour → $want (build at $POINT, not the $SERIES head)"
+}
+firmware_update() {  # the official path: `update` passes until the version stops moving = the series head (or POINT)
+  # The mirror's `latest` serves only a series' HEAD, so an exact target point there is a build that
+  # breaks the day the head moves (26.7.4_1 → 26.7.5 on 2026-09-30, 26.7.5 → 26.7.6_3 on 2026-10-11 —
+  # both took every bootstrap + the weekly drill down). Git declares the SERIES; the head is a reading.
+  # A POINT build reads MINT/<POINT> instead and must END at that release, or it fails (never a silent
+  # build at another version).
   local v prev="" i
+  set_flavour
   for i in 1 2 3 4; do
     v="$(api GET core/firmware/info | jq -r .product.product_version)"
     case "$v" in "$SERIES"|"$SERIES".*) ;; *) die "at $v — not the $SERIES series (NANO_VERSION birth image vs SERIES, doc §Version)";; esac
-    if [ "$v" = "$prev" ]; then log "at $v — the $SERIES head, nothing further to update"; return 0; fi
+    if [ "$v" = "$prev" ]; then
+      if [ -n "$POINT" ] && [ "$(fw_point "$v" || true)" != "$POINT" ]; then
+        die "stopped at $v, not release $POINT — does the mirror serve <ABI>/$SERIES/MINT/$POINT/latest? (doc §The rebuild drill)"
+      fi
+      log "at $v — the ${POINT:-$SERIES head}, nothing further to update"; return 0
+    fi
     prev="$v"
     log "update pass $i from $v"
     api POST core/firmware/update >/dev/null
@@ -433,15 +483,63 @@ cmd_destroy() {
   log "destroyed $VMNAME ($VMID)"
 }
 
+# The MAJOR TRIAL's step (docs/opnsense-test-vm.md §The major trial): on a RUNNING ephemeral VM at the
+# SERIES head, the router's own check must offer exactly OPN_TEST_MAJOR (`status: upgrade`), then
+# `firmware/upgrade` — the official path's major: ~3 reboots, API and SSH down for minutes, no prompt
+# (§The official update path). Judged by OUTCOME: firmware/info naming the new series. Then the new
+# series' head + PLUGINS, as `finish` does, and SNAP re-taken on the result (the harness rolls back to
+# it). Never 9110: its baseline is prod's series (ephemeral_guard).
+cmd_upgrade_major() {
+  ephemeral_guard
+  local want="${OPN_TEST_MAJOR:-}" st offered v u deadline
+  [[ "$want" =~ ^[0-9]+\.[0-9]+$ ]] || die "OPN_TEST_MAJOR must be a series (X.Y), got '$want'"
+  [ "$(vm_status)" = running ] || die "VM $VMID is not running"
+  wait_api 300
+  api POST core/firmware/check >/dev/null || die "firmware/check refused"
+  wait_firmware_job || die "firmware/check job reported error"
+  st="$(api GET core/firmware/status | tr -d '\000-\037')" || die "firmware/status unreadable"
+  [ "$(jq -r '.status // ""' <<<"$st")" = upgrade ] || die "no major offered (status '$(jq -r '.status // ""' <<<"$st")') — the series head comes first"
+  offered="$(jq -r '.upgrade_major_version // ""' <<<"$st")"
+  [ "$offered" = "$want" ] || die "the router offers major '$offered', the trial is for '$want'"
+  log "major $(jq -r '.product_version // "?"' <<<"$st") → $want: firmware/upgrade (offline, ~3 reboots)"
+  api POST core/firmware/upgrade >/dev/null || die "firmware/upgrade refused"
+  deadline=$(( $(date +%s) + 2700 ))
+  while :; do
+    sleep 20
+    v="$(api GET core/firmware/info 2>/dev/null | jq -r '.product.product_version // empty' 2>/dev/null || true)"
+    case "$v" in "$want"|"$want".*) break ;; esac
+    # upgradestatus carries raw progress control characters mid-download — strip before parsing
+    u="$(api GET core/firmware/upgradestatus 2>/dev/null | tr -d '\000-\037' | jq -r '.status // empty' 2>/dev/null || true)"
+    [ "$u" != reboot ] || { log "upgrade job asks for a reboot"; api POST core/firmware/reboot >/dev/null || true; sleep 60; }
+    if [ "$(date +%s)" -ge "$deadline" ]; then   # the router's own job log says where it stuck (download vs install)
+      api GET core/firmware/upgradestatus 2>/dev/null | tr -d '\000-\011\013-\037' | jq -r '.log // empty' 2>/dev/null | tail -25 >&2 || true
+      die "not on $want after 45 min (firmware/info: ${v:-no answer}, job: ${u:-no answer}) — job log tail above"
+    fi
+  done
+  log "on $v — the major landed; settling before the in-series passes"
+  sleep 60; wait_api 900
+  SERIES="$want"
+  update_and_plugins
+  # Re-snapshot SNAP on the upgraded state: the harness's step 1 ROLLS BACK to SNAP, so a SNAP left at
+  # the pre-major build would converge on the OLD series (2026-12-03: both 25.7 → 26.7 runs converged
+  # on 25.7 and read its missing endpoints as the major's). Ephemeral VMs only (the guard above).
+  log "clean shutdown → replace snapshot $SNAP with the upgraded state"
+  nx "qm shutdown $VMID --timeout 180"
+  ! has_snap "$SNAP" || nx "qm delsnapshot $VMID $SNAP"
+  nx "qm snapshot $VMID $SNAP --description 'major trial: $SERIES + $PLUGINS, upgraded in place ($(date -u +%FT%TZ))'"
+  nx "qm start $VMID"
+  wait_api 600
+  api GET core/firmware/info | jq -r '"version: \(.product.product_version)", (.plugin[] | select(.installed=="1") | "plugin: \(.name) \(.version)")'
+}
+
 # Moving the baseline (docs/opnsense-test-vm.md §Recipes): a new series head, or a plugin added to
 # PLUGINS. Same outcome-judged steps as `finish`, on top of the current baseline; the old snapshot
 # is replaced only after the new state is in hand (VM stopped, plugins verified).
-cmd_rebaseline() {
+guard_tofu_vm() {
   nx "qm listsnapshot $VMID" | grep -qw -- "$SNAP" || die "no snapshot $SNAP — bootstrap builds the first one"
   [ "$(nx "qm config $VMID" | sed -n 's/^name: //p')" = "$VMNAME" ] || die "vmid $VMID is not $VMNAME"
-  log "roll back to $SNAP and start"
-  nx "qm rollback $VMID $SNAP --start 1"
-  wait_api 600
+}
+update_and_plugins() {  # on the running VM: the series head, then every PLUGINS entry present
   firmware_update
   local p
   for p in $PLUGINS; do
@@ -451,6 +549,14 @@ cmd_rebaseline() {
     wait_firmware_job || true
     installed_plugin "$p" || die "$p not installed after the firmware job — the old $SNAP is untouched"
   done
+}
+has_snap() { nx "qm listsnapshot $VMID" | awk '{print $2}' | grep -qx -- "$1"; }
+cmd_rebaseline() {
+  guard_tofu_vm
+  log "roll back to $SNAP and start"
+  nx "qm rollback $VMID $SNAP --start 1"
+  wait_api 600
+  update_and_plugins
   log "clean shutdown → replace snapshot $SNAP"
   nx "qm shutdown $VMID --timeout 180"
   nx "qm delsnapshot $VMID $SNAP"
@@ -460,13 +566,95 @@ cmd_rebaseline() {
   cmd_status
 }
 
+# ---- the box's firmware leg (ADR-152 program step 4, the test-VM leg; docs/management-box.md
+# §MB3 "Router firmware — the test-VM leg"). `rebaseline` split so the harness can judge the new
+# firmware BEFORE the baseline moves: offer → candidate → (harness on `candidate`) → promote | discard.
+# The baseline is never touched until promote, so every failure path leaves the VM's revert intact.
+CAND="${OPN_TEST_CANDIDATE:-candidate}"
+# set_mirror — OPN_FW_MIRROR (the leg passes policy `router_firmware.mirror` in mode on) as the VM's
+# firmware.mirror, before its check: the test VM is the mirror's daily canary, and candidate/promote
+# carry the setting into the baseline. Unset = the VM's own setting. A failed set fails the verb.
+set_mirror() {
+  [ -n "${OPN_FW_MIRROR:-}" ] || return 0
+  local cur; cur="$(api GET core/firmware/get)" || die "firmware/get unreadable"
+  [ "$(jq -r '.firmware.mirror' <<<"$cur")" = "$OPN_FW_MIRROR" ] && return 0
+  api POST core/firmware/set "$(jq -c --arg m "$OPN_FW_MIRROR" '.firmware.mirror = $m' <<<"$cur")" >/dev/null ||
+    die "firmware/set mirror refused"
+  [ "$(api GET core/firmware/get | jq -r '.firmware.mirror')" = "$OPN_FW_MIRROR" ] || die "mirror did not read back"
+  log "firmware.mirror → $OPN_FW_MIRROR"
+}
+# offer: roll back to the baseline, run the router's OWN check (the official path's authority), print
+# ONE JSON line on stdout: {status: none|update|upgrade|<other>, from, to, major, missing: [plugins]}.
+# `to` = the `opnsense` package's new version (26.7.10p1), else product_latest; "" when none.
+cmd_offer() {
+  guard_tofu_vm
+  log "roll back to $SNAP and start"
+  nx "qm rollback $VMID $SNAP --start 1"
+  wait_api 600
+  set_mirror
+  api POST core/firmware/check >/dev/null || die "firmware/check refused"
+  wait_firmware_job || die "firmware/check job reported error"
+  local st p missing=""
+  st="$(api GET core/firmware/status | tr -d '\000-\037')" || die "firmware/status unreadable"
+  for p in $PLUGINS; do installed_plugin "$p" || missing="$missing $p"; done
+  jq -c --arg m "$missing" '{status: (.status // "" | tostring), from: (.product_version // ""),
+         to: ((([.upgrade_packages[]? | select(.name == "opnsense") | .new_version][0]) // .product.product_latest // "") as $t
+              | if (.status // "") == "none" then "" else $t end),
+         major: (.upgrade_major_version // ""),
+         missing: ($m | split(" ") | map(select(. != "")))}' <<<"$st"
+}
+# candidate: from the rolled-back baseline (offer's state, or a fresh rollback), the series head +
+# PLUGINS, clean shutdown, snapshot CAND (an old one replaced), started. `baseline` is untouched.
+cmd_candidate() {
+  guard_tofu_vm
+  [ "$CAND" != "$SNAP" ] || die "candidate name = baseline name"
+  log "roll back to $SNAP and start"
+  nx "qm rollback $VMID $SNAP --start 1"
+  wait_api 600
+  update_and_plugins
+  log "clean shutdown → snapshot $CAND"
+  nx "qm shutdown $VMID --timeout 180"
+  ! has_snap "$CAND" || nx "qm delsnapshot $VMID $CAND"
+  nx "qm snapshot $VMID $CAND --description 'firmware candidate: $SERIES head + $PLUGINS, not yet judged ($(date -u +%FT%TZ))'"
+  nx "qm start $VMID"
+  wait_api 600
+  cmd_status
+}
+# promote: the judged candidate becomes the baseline (proxmox has no snapshot rename: roll back to
+# CAND, drop the old baseline, snapshot the same stopped state as baseline, drop CAND).
+cmd_promote() {
+  guard_tofu_vm
+  has_snap "$CAND" || die "no snapshot $CAND to promote"
+  log "promote $CAND → $SNAP"
+  nx "qm rollback $VMID $CAND"
+  nx "qm delsnapshot $VMID $SNAP"
+  nx "qm snapshot $VMID $SNAP --description 'FU-297 baseline: $SERIES + $PLUGINS, API+SSH, before any homelab playbook (promoted by the firmware leg $(date -u +%F))'"
+  nx "qm delsnapshot $VMID $CAND"
+  nx "qm start $VMID"
+  wait_api 600
+  cmd_status
+}
+# discard: back to the baseline, CAND dropped (idempotent: no CAND is fine).
+cmd_discard() {
+  guard_tofu_vm
+  nx "qm rollback $VMID $SNAP --start 1"
+  ! has_snap "$CAND" || nx "qm delsnapshot $VMID $CAND"
+  wait_api 600
+  log "back on $SNAP; $CAND dropped"
+}
+
 case "${1:-}" in
   rebaseline) cmd_rebaseline ;;
+  offer)     cmd_offer ;;
+  candidate) cmd_candidate ;;
+  promote)   cmd_promote ;;
+  discard)   cmd_discard ;;
   create)    cmd_create ;;
   destroy)   cmd_destroy ;;
+  upgrade-major) cmd_upgrade_major ;;
   bootstrap) cmd_bootstrap ;;
   finish)    cmd_finish ;;
   status)    cmd_status ;;
   render)    [ -n "${2:-}" ] || die "usage: render <out-file>"; ensure_secrets; render "$2" ;;
-  *) sed -n '2,24p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,34p' "$0" >&2; exit 2 ;;
 esac

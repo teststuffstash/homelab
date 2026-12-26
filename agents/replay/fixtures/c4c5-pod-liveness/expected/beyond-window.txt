@@ -1,0 +1,12 @@
+CALL gh pr list --repo teststuffstash/homelab --state open --limit 200 --json body --jq [.[].body]
+CALL kubectl -n homelab get pods -l app=agent-session,project=homelab --field-selector=status.phase!=Succeeded,status.phase!=Failed --no-headers
+CALL gh api repos/teststuffstash/homelab/issues/101/comments?per_page=100
+CALL kubectl -n homelab get pods -l app=agent-session,project=homelab -o json
+CALL gh pr list --repo teststuffstash/homelab --state merged --search "#101" in:body --limit 100 --json body --jq [.[].body // ""]
+CALL gh pr list --repo teststuffstash/homelab --state open --limit 200 --json number,reviewDecision,autoMergeRequest,mergeStateStatus,statusCheckRollup,updatedAt,body
+OUT CANDIDATES: 101
+OUT ORPHANS: [homelab] ⚠ PROBE_FAILED reading issue #101's comments — the infeasible-terminal check was SKIPPED for it this tick; it keeps today's C4/C5 behaviour (rule #6)
+OUT [homelab] ⛔ phantom-label belt HELD — issue #101 is mentioned by a MERGED PR: this may be finished work whose reference did not close it, not an abandoned ride. Re-queueing it would re-ride merged work — verify by hand (the c4c5-redispatch unit still carries it to the tick).
+OUT 
+OUT REACHED: end
+RC 0

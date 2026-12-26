@@ -1,0 +1,13 @@
+# gateway-sessions-island — the decision table (family contract in fixture.yaml). Row state lives in rows/<id>/vars.sh.
+# id | world | patch | env | expect | params
+old-launcher-compared | | | | old-launcher-compared |
+end-refused | | | | end-refused |
+end-deferred-through-prefetch-trap | | | | end-deferred-through-prefetch-trap |
+end-refused-through-prefetch-trap | | | | end-refused-through-prefetch-trap |
+end-by-signal | | | | end-by-signal |
+end-by-signal-through-prefetch-trap | | | | end-by-signal-through-prefetch-trap |
+end-by-crash | | | | end-by-crash |
+create-refused | | | | create-refused |
+island-takes-the-ride | | | | island-takes-the-ride |
+no-glue | | | | no-glue |
+no-glue-end | | | | no-glue-end |

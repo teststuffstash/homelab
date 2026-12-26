@@ -142,8 +142,8 @@ resource "github_repository" "sleep_iac" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -188,8 +188,8 @@ resource "github_repository" "openrouter_operator" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -234,8 +234,8 @@ resource "github_repository" "agent_runtime" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -280,8 +280,8 @@ resource "github_repository" "agent_coordinator" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -345,8 +345,8 @@ resource "github_repository" "homelab" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -391,8 +391,8 @@ resource "github_repository" "allure_behavior_snippets" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -514,8 +514,8 @@ resource "github_repository" "circles" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -555,8 +555,8 @@ resource "github_repository" "circles_iac" {
   archive_on_destroy = true
 
   security_and_analysis {
-    secret_scanning { status = "disabled" }
-    secret_scanning_push_protection { status = "disabled" }
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
   }
 
   lifecycle {
@@ -593,6 +593,129 @@ resource "github_repository" "rasmus_soot_cv" {
   allow_update_branch         = false
   allow_forking               = true # PUBLIC repos are always forkable — GitHub ignores false, so match it (no perpetual diff)
   delete_branch_on_merge      = true
+  web_commit_signoff_required = false
+
+  merge_commit_title          = "MERGE_MESSAGE"
+  merge_commit_message        = "PR_TITLE"
+  squash_merge_commit_title   = "COMMIT_OR_PR_TITLE"
+  squash_merge_commit_message = "COMMIT_MESSAGES"
+
+  archive_on_destroy = true
+
+  security_and_analysis {
+    secret_scanning { status = "enabled" }
+    secret_scanning_push_protection { status = "enabled" }
+  }
+
+  lifecycle {
+    # has_downloads is a deprecated no-op attribute: declaring it warns, omitting it perpetually
+    # diffs true->false. So we neither set nor reconcile it (see the header repos in this file).
+    ignore_changes = [has_downloads]
+  }
+}
+
+resource "github_repository" "idp_system" {
+  name         = "idp-system"
+  description  = "IdP composition: lockfile, black-box specs, TARA-Login living reference"
+  homepage_url = ""
+  topics       = []
+  visibility   = "private"
+
+  has_issues      = true
+  has_projects    = true
+  has_wiki        = false
+  has_discussions = false
+  is_template     = false
+
+  allow_merge_commit          = true
+  allow_squash_merge          = true
+  allow_rebase_merge          = true
+  allow_auto_merge            = true # GitHub completes the PR once approval + CI pass
+  allow_update_branch         = false
+  allow_forking               = false
+  delete_branch_on_merge      = true
+  web_commit_signoff_required = false
+
+  merge_commit_title          = "MERGE_MESSAGE"
+  merge_commit_message        = "PR_TITLE"
+  squash_merge_commit_title   = "COMMIT_OR_PR_TITLE"
+  squash_merge_commit_message = "COMMIT_MESSAGES"
+
+  archive_on_destroy = true
+
+  security_and_analysis {
+    secret_scanning { status = "disabled" }
+    secret_scanning_push_protection { status = "disabled" }
+  }
+
+  lifecycle {
+    # has_downloads is a deprecated no-op attribute: declaring it warns, omitting it perpetually
+    # diffs true->false. So we neither set nor reconcile it (see the header repos in this file).
+    ignore_changes = [has_downloads]
+  }
+}
+
+resource "github_repository" "idp_iac" {
+  name         = "idp-iac"
+  description  = "IaC/deploy for the idp stack"
+  homepage_url = ""
+  topics       = []
+  visibility   = "private"
+
+  has_issues      = true
+  has_projects    = true
+  has_wiki        = false
+  has_discussions = false
+  is_template     = false
+
+  allow_merge_commit          = true
+  allow_squash_merge          = true
+  allow_rebase_merge          = true
+  allow_auto_merge            = true # GitHub completes the PR once approval + CI pass
+  allow_update_branch         = false
+  allow_forking               = false
+  delete_branch_on_merge      = true # clean up the worker's agent/* branch after merge
+  web_commit_signoff_required = false
+
+  merge_commit_title          = "MERGE_MESSAGE"
+  merge_commit_message        = "PR_TITLE"
+  squash_merge_commit_title   = "COMMIT_OR_PR_TITLE"
+  squash_merge_commit_message = "COMMIT_MESSAGES"
+
+  archive_on_destroy = true
+
+  security_and_analysis {
+    secret_scanning { status = "disabled" }
+    secret_scanning_push_protection { status = "disabled" }
+  }
+
+  lifecycle {
+    # has_downloads is a deprecated no-op attribute: declaring it warns, omitting it perpetually
+    # diffs true->false. So we neither set nor reconcile it (see the header repos in this file).
+    ignore_changes = [has_downloads]
+  }
+}
+
+resource "github_repository" "tara_reference" {
+  name         = "tara-reference"
+  description  = "Unmodified TARA-Login as a living reference for the IdP: image, chart, login test"
+  homepage_url = ""
+  topics       = []
+  visibility   = "private"
+
+  has_issues      = true
+  has_projects    = true
+  has_wiki        = false
+  has_discussions = false
+  is_template     = false
+
+  allow_merge_commit          = true
+  allow_squash_merge          = true
+  allow_rebase_merge          = true
+  allow_auto_merge            = true # GitHub completes the PR once approval + CI pass
+  allow_update_branch         = false
+  allow_forking               = false
+  delete_branch_on_merge      = true # clean up the worker's agent/* branch after merge
   web_commit_signoff_required = false
 
   merge_commit_title          = "MERGE_MESSAGE"

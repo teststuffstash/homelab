@@ -95,7 +95,7 @@ class KubeTokenReviews:
 
     async def review(self, token: str, audiences: list[str]) -> Review:
         body = {"apiVersion": "authentication.k8s.io/v1", "kind": "TokenReview",
-                "spec": {"token": token, "audiences": audiences}}
+                "spec": {"token": token, **({"audiences": audiences} if audiences else {})}}  # none = the API server's own audience
         try:
             with open(f"{self.sa_dir}/token", encoding="utf-8") as fh:
                 own = fh.read().strip()

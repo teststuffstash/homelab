@@ -36,13 +36,13 @@ data:
     | Resource | Name | What it is |
     |---|---|---|
     | GithubAccessToken (ESO generator, in agent-coordinator) | `agent-git-<repo>-gen` | ~1h installation token, scoped to that ONE repo — minted CENTRALLY (FU-089: the App private key never enters a stack namespace) |
-    | ExternalSecret (in agent-coordinator) | `agent-git-<repo>` | the token Secret; broker- and ns-labeled — the egress proxy's `/git-token` serves it to that repo's worker pods |
+    | ExternalSecret (in agent-coordinator) | `agent-git-<repo>` | the token Secret; broker- and ns-labeled — the git broker's `/git-token` (`git-broker.agent-egress`) serves it to that repo's worker pods, the old egress proxy's `/git-token` being the fallback. Add a new stack's or repo's Secret BY NAME to Role `git-broker-tokens` (`resourceNames`, in `argocd/resources/agent-gateway/`) or the broker answers 404: a loop fetch then fails (the loop and review pods stop with `FATAL`; the prober clones anonymously), a ride's git operations fail (a ride falls back only when the broker is down at dispatch) |
     | GithubAccessToken + ExternalSecret (only with `fixer.readOnlyGrants`) | `agent-git-readonly-<repo>-<i>-gen` / `agent-git-readonly-<i>` | downscoped READ-ONLY installation token for a stack workload that is NOT a worker pod (e.g. a CronWorkflow); minted centrally, mirrored in-namespace as Secret `agent-git-readonly-<i>` (key `token`) |
     | ServiceAccount | `agentstack-worker` | the worker pod's identity for the proxy's TokenReview (no RBAC grants) |
     | OpenRouterKey | `<repo>` | standing budget key; the operator writes Secret `<repo>-openrouter` |
     | CiliumNetworkPolicy | `agent-worker-egress` | worker egress lockdown with a monitor→enforce dial |
     | Role + RoleBinding | `agentstack-proxy-session-keys` | lets the egress proxy resolve opaque-ref session keys here |
-    | ExternalSecret (only with `fixer.claudeTier: true`) | `claude-session` | subscription oauth token for the claude worker tier, session-key-labeled — pods carry only `ref:<ns>/claude-session` |
+    | ExternalSecret (only with `fixer.claudeTier: true`; in agent-egress) | `claude-session-<repo>` | subscription oauth token for the claude worker tier, session-key-labeled, its `identity-namespace` label naming the repo namespace — pods carry only `ref:agent-egress/claude-session-<repo>` |
     | IssueLabels (only with a `labels:` block; cluster-scoped) | `<repo>-labels` | the repo's ENTIRE GitHub label set (platform taxonomy + `labels.extra`) — AUTHORITATIVE: unlisted labels get deleted (FU-068) |
 
     A repo entry WITHOUT `fixer` is context-only (the coordinator watches it; agents never run
@@ -95,8 +95,10 @@ data:
 
     ## The subscription claude tier (`fixer.claudeTier: true`)
 
-    Enables `claude-code` workers on the operator subscription (FU-066): renders the
-    `claude-session` ExternalSecret into the namespace. Dispatch selects the tier via the
+    Enables `claude-code` workers on the operator subscription (FU-066): renders the credential
+    as `agent-egress/claude-session-<repo>`, a platform-namespace Secret the egress proxy / gateway
+    resolves; pods carry only the `ref:`. Nothing renders into the repo's own namespace for
+    it. Dispatch selects the tier via the
     workerModel notation `claude/<alias>` (e.g. `claude/haiku` as primary, or anywhere in
     `workerModelFallbacks` — its designed chain position is the reliable rung before
     `agent/blocked`). Rides run on agent-base like every other harness: project devbox
@@ -104,8 +106,8 @@ data:
 
     ## Read-only tokens for stack workloads (`fixer.readOnlyGrants`)
 
-    A stack workload that is NOT a worker pod — a CronWorkflow, a Job — cannot use the egress
-    proxy's `/git-token` (that path TokenReviews an `agent-session` pod). Give it its own
+    A stack workload that is NOT a worker pod — a CronWorkflow, a Job — cannot use the git
+    broker's `/git-token` (that path TokenReviews an `agent-session` pod). Give it its own
     DOWNSCONED, READ-ONLY installation token instead:
 
         repos:
@@ -154,6 +156,13 @@ data:
       0–40 % of runc (homelab#1807). Two versions sit on disk around a roll.
     - Max 4 per repo. Worker rides only in v1 — reviewer/coordinator pods do not mount it yet.
 
+    ### Docker for part of a repo (`fixer.dockerPaths`)
+
+    A repo that holds several projects sets `fixer.dockerPaths: ["<dir>/**"]` instead of
+    `docker: true`. A worker ride is then a docker ride only when its issue's `Touches:` reaches
+    one of the paths, or when the issue declares no `Touches:`; every other ride stays a plain
+    pod. Set `storage.scratch` as for `docker: true` (20Gi × concurrent docker rides).
+
     ## The spec process rides with the worker (`repos[].specs`, ADR-156)
 
     A repo that keeps `specs/` pages under the portable spec process (the rules, conventions and
@@ -181,6 +190,10 @@ data:
       reach the roots, or a repo without this field, gets neither mount nor card line.
     - **One home for the roots.** The specs reviewer reads the same field for its trigger paths and
       its context pack (`pack_roots`), falling back to its per-repo table when the claim has none.
+    - **Several roots in one repo** (`extraSpecs: [{root, tests?}]`, beside `specs`): the specs
+      reviewer gives a PR touching a listed root a pack over that root (one pass per root, one
+      verdict). The worker launcher mounts the pinned process for a ride reaching one (pinned by
+      that root's README `RULES.md @ v<version>` link, else the primary pin); no evidence yet.
     - Nothing is rendered by the Composition for this field. No schema defaults (the `pin` default
       lives in the launcher, where it is read).
 

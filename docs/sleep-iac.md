@@ -28,8 +28,8 @@ Three layers, so app repos know nothing about homelab and a deploy is a reviewab
   to ghcr on a `v*` tag. Standard Kubernetes; zero homelab knowledge.
 - **`sleep-iac`** (new): the stack's deployment truth — ArgoCD child Applications + values +
   version pins **+ the apps' infra CRs** (Garage Workspaces, ExternalSecrets, OpenRouterKeys,
-  agent git-token). Own CI gates; **a deploy = a version-bump PR here** (Renovate — see
-  [`renovate.md`](renovate.md) — and the coordinator's step-7a automation both plug in at this seam).
+  agent git-token). Own CI gates; **a deploy = a version-bump PR here**, opened by the app repo's deploy-pin
+  flow (§Deploy pipeline); Renovate ([`renovate.md`](renovate.md)) moves only this repo's third-party pins.
 - **homelab**: the platform — operators, SERVICES.md, the `sleep` **AppProject** (tenancy
   boundary), and one root Application pointing at sleep-iac. **sleep-iac is public** (it's
   deployment config with no secret material — the CRs carry Garage *key ids* and Infisical
@@ -72,7 +72,8 @@ sleep-iac/
   snore-recorder/            # the CRs formerly in snore-recorder/infra/
   devbox.json                # ci seam: yamllint + kubeconform + helm-template-with-pinned-values
   .github/workflows/ci.yaml  # thin: devbox run ci; runs-on homelab-ephemeral
-  renovate.json              # watches the ghcr chart/image pins (see renovate.md / FU-125)
+  renovate.json              # extraction overrides for third-party pins only (Actions, the deploy runner
+                             # image — renovate.md §Scope); first-party chart/image pins move by deploy-pin PRs
 ```
 
 ## Grafana dashboard migration
@@ -169,7 +170,7 @@ the data buckets).
    ("deployment + infra CRs live in sleep-iac"); update `argocd/README.md`, the pattern doc ("today
    argocd/sleep plays the role" note), SERVICES.md ArgoCD row if worded around it.
 6. **Wire the gates** — Renovate on sleep-iac (chart `targetRevision` + image `tag` pins → bump
-   PRs); the reviewer/auto-merge gate applies as on the app repos. Later the full-stack k3d gate
+   PRs; as built, the first-party pins move by the deploy-pin flow instead — §"Why not Renovate for this"); the reviewer/auto-merge gate applies as on the app repos. Later the full-stack k3d gate
    (ADR-082) becomes a required check here — that's the "deploy verify" of agent P2.
 
 ## Deploy pipeline (build → PR → sync)
@@ -223,9 +224,9 @@ app-repo build drives the bump PR instead. Renovate stays in its lane (app deps,
   `install` on **sleep-iac** → `secrets` → `devbox run github-tofu apply`). Minimal grant
   (`contents:write` + `pull_requests:write` on sleep-iac). The workflow mints a short-lived,
   sleep-iac-scoped token with `actions/create-github-app-token` — no static PAT. tofu then publishes
-  `DEPLOY_APP_ID` + `DEPLOY_APP_PRIVATE_KEY` as org Actions secrets **scoped to sleep-tracking only**
-  (`tofu/github/actions_secrets.tf`) — this key can deploy anything, so it's *not* readable by the
-  whole org's CI plane.
+  `DEPLOY_APP_ID` + `DEPLOY_APP_PRIVATE_KEY` as secrets of sleep-tracking's master-only `release`
+  environment (`tofu/github/actions_secrets.tf`; the deploy job declares `environment: release`) —
+  this key can deploy anything, so only default-branch jobs of the repos that deploy read it.
   - *Owner question:* the App is org-owned (create needs an org owner once). To avoid the owner
     day-to-day, either delegate it to a non-owner "sleep admin" via **GitHub App managers**, or create
     it under a **machine-user account** (`OWNER_KIND=user`) — details in the script header. Create +
@@ -245,17 +246,17 @@ app-repo build drives the bump PR instead. Renovate stays in its lane (app deps,
   keep-N-most-recent + a `cut-off`, `latest` skipped — tuned so the pinned tag is never pruned; run
   `workflow_dispatch` with `dry-run` first).
 
-**Post-deploy health / auto-rollback** (watch ArgoCD app health, revert or dispatch a fixer on a
-broken sync) is **FU-044** — half-wired since 2026-08-04 (deterministic pin-only revert,
-`deploy-revert-argo.yaml`; scoped to the reversible class — iac-lane IAC-G09); harden app CI so
-it stays the safety net, not the control.
+**Post-deploy health / auto-rollback**: the deterministic pin-only revert is LIVE
+(argocd-notifications → `deploy-revert`, `agents/coordinator/deploy-revert-argo.yaml`; scoped to the
+reversible class — iac-lane IAC-G09); the remaining roll-FORWARD half (dispatch a fixer on a broken
+deploy) is **FU-044**. Harden app CI so it stays the safety net, not the control.
 
 ## Decisions to record when built
 
 - **New ADR: three-layer repo topology** (app → stack-iac → platform), refining ADR-004/ADR-074 —
   the app still *owns* its resources, but the declarations live in the stack's iac repo, not the
   app repo (the app repo stays a pure artifact producer).
-- Coordinator step 7a flips from "flag and stop" to: worker/Renovate opens the version-bump PR in
+- Coordinator step 7a flips from "flag and stop" to: the app repo's deploy workflow opens the version-bump PR in
   sleep-iac → gates → auto-merge → ArgoCD syncs (`agents/coordinator/README.md`).
 - **Dashboard body moves to GitOps** (`sleep-iac/sleep-tracking/`) while the datasource + sqlite-sync
   sidecar + reader secret stay platform-owned (§"Grafana dashboard migration"); datasource **uid `sleep-data`**

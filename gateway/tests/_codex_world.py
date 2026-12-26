@@ -103,7 +103,13 @@ class FakeCodexUpstream:
         # of the recorded call (per-turn issuance for the ordering row).
         self.response_headers: dict[str, str] | Callable[[dict], dict[str, str]] = {}
         self.hold_first: asyncio.Event | None = None  # the turn-state ordering row: the FIRST call answers only once set
-        self.app = Starlette(routes=[Route("/responses", self._responses, methods=["POST"])])
+        self.models_requests: list[dict] = []  # `GET /models` — the account's list, which only the declared wire probe reads
+        self.app = Starlette(routes=[Route("/responses", self._responses, methods=["POST"]),
+                                     Route("/models", self._models, methods=["GET"])])
+
+    async def _models(self, request: Request) -> Response:
+        self.models_requests.append({"path": request.url.path, "query": str(request.url.query)})
+        return Response(b'{"models": []}', media_type="application/json")
 
     async def _responses(self, request: Request) -> Response:
         raw = await request.body()
@@ -223,6 +229,17 @@ async def codex_app(settings, codex_policy, secrets, store, codex_transport, clo
                    codex_backend=CodexBackend(codex_store, exchange))
     yield a
     await client.aclose()
+
+
+@pytest.fixture
+def codex_replicas(settings, codex_policy, secrets, codex_transport, clock, reviews, pods, codex_store, exchange):
+    """`async with codex_replicas() as ((app A, client A), (app B, client B))` — the `policy-codex` world on two
+    replicas (tests/_replicas.py): one fake backend, one credential record, one Postgres database."""
+    from ._replicas import two_replicas
+
+    s = dataclasses.replace(settings, upstreams={**settings.upstreams, "codex": CODEX_BASE})
+    return lambda: two_replicas(s, codex_transport, policy=codex_policy, secrets=secrets, clock=clock, reviews=reviews, pods=pods,
+                                codex_backend=CodexBackend(codex_store, exchange))
 
 
 @pytest.fixture

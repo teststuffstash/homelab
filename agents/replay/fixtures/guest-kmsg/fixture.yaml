@@ -1,0 +1,11 @@
+# The dind sidecar's guest kernel log reader (agents/agent-session.sh, REPLAY:guest-kmsg;
+# homelab#3831). A kata guest's kmsg reaches no host, so the sidecar copies each record to its
+# stdout (prefixed, for Loki) and to the file pr-open reads on a red gate. One stream over the
+# cases the reader must hold: a record passes once, a dictionary continuation line is dropped,
+# and the replay a re-open after a ring overrun causes is dropped by sequence number.
+name: guest-kmsg
+mode: actions
+source: agents/agent-session.sh
+parts:
+  - block:guest-kmsg
+  - file:post.sh

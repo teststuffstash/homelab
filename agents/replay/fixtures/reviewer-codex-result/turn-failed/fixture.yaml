@@ -1,0 +1,16 @@
+# reviewer-codex-result/turn-failed — the codex arm's result synthesis (reviewer-session.sh RUNPART,
+# codex_result_json): a failed codex turn → is_error, the failure messages (error + turn.failed) as the result, non-JSON lines skipped.
+#
+# THE CONTRACT. Every reader of the reviewer's result — the pod's final `cat /tmp/result.json`, the
+# launcher's "JSON = from the first ^{ line" reduction, the transcript upload's result.json — was
+# written for claude's `--output-format json` object. The codex arm writes ONE line with the same
+# fields (subtype, is_error, result, num_turns, usage{input_tokens, output_tokens,
+# cache_read_input_tokens}, total_cost_usd) so those readers stay harness-blind. The event names are
+# codex-rs exec/src/exec_events.rs at rust-v0.175.0 (the codex the reviewer image pins).
+name: reviewer-codex-result-turn-failed
+mode: actions
+source: agents/reviewer-session.sh
+parts:
+  - file:bridge.sh
+  - block:reviewer-codex-result
+  - file:post.sh

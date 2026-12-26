@@ -13,14 +13,20 @@
 # ansible/matchbox-talos-assets.yml so USB-onboarded nodes match PXE-onboarded ones.
 set -euo pipefail
 
-TALOS_VERSION="${TALOS_VERSION:-v1.14.1}"
+TALOS_VERSION="${TALOS_VERSION:-v1.14.8}"
 TALOS_SCHEMATIC="${TALOS_SCHEMATIC:-613e1592b2da41ae5e265e8789429f22e121aab91cb4deb6bc3c0b6262961245}"
 ISO_URL="https://factory.talos.dev/image/${TALOS_SCHEMATIC}/${TALOS_VERSION}/metal-amd64.iso"
 OUT="${TALOS_ISO_OUT:-/tmp/talos-${TALOS_VERSION}-metal-amd64.iso}"
 
 echo "Talos metal ISO (${TALOS_VERSION}, schematic ${TALOS_SCHEMATIC:0:12}…)"
 echo "  $ISO_URL"
-curl -fSL --progress-bar "$ISO_URL" -o "$OUT"
+if [ -s "$OUT" ]; then
+  echo "  already downloaded — reusing (delete it to re-fetch)"
+else
+  # .part + mv: an interrupted download never passes for a complete ISO on the next run.
+  curl -fSL --progress-bar "$ISO_URL" -o "$OUT.part"
+  mv "$OUT.part" "$OUT"
+fi
 echo "  -> $OUT ($(du -h "$OUT" | cut -f1))"
 
 if [ -z "${TALOS_USB_DEV:-}" ]; then

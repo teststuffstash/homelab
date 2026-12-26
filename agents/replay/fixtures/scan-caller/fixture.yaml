@@ -1,0 +1,9 @@
+# scan-caller — which scan the doorbell's Workflow and the per-stack cron start, per stack and with the switch set.
+#
+# CONDITION UNDER REPLAY. Every stack's scan starts at islands/scan/bin/scan.sh; a stack that its list
+# (SCAN_ISLAND_STACKS) does not name, a janitor call and SCAN_ISLAND_FALLBACK=1 keep agents/coordinator-scan.sh.
+#
+# mode: suite — the clause is inline pod shell in two manifests, whose outcome is which program starts.
+name: scan-caller
+mode: suite
+entrypoint: agents/scan-caller-test.sh

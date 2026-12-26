@@ -313,7 +313,8 @@ grammar is skipped; the branch is `revert-lock-<sha8>`; the memory line is `reve
 their package) — consumed by `pin-only-lint` check (i). Outside the class, by the same file test: a
 worker-adapted lock PR (lock + a fixture, the #2262/#2362 shape) — the responder lane owns that. The
 one consumer the chain can fire on today is `runner-image.yaml` (push to master, `devbox.lock` in its
-paths); `ci.yaml` on master re-runs what the PR already proved. Drill pending (§Next steps 10 there).
+paths); `ci.yaml` on master re-runs what the PR already proved. DRILLED 2026-10-10 (#2478 → #2480) and rerun hands-off 2026-10-11 (#2503 → #2504) — §Last
+proven end to end there.
 Replay: `workflow-pin-revert-candidate` (the widened call line) + `workflow-pin-revert-lock-candidate`
 (a lock-only merge is the candidate).
 
@@ -356,10 +357,81 @@ seen `wx-` key, and a RESTORE (`restored-pins:`) — a restore is never exonerat
 ping-pong; the restore's own failure falls to the walk, whose candidate (the original bump) is
 already ledgered. A restore whose `git revert` conflicts is aborted, never forced.
 
-**Not covered:** the lock shape (`revert-lock-*`, check (i)) and the image/provider/chart chains
-have no control leg yet. Replay: `workflow-pin-revert-exonerate` (the decision table, base world =
-the snore-recorder record) + `workflow-pin-revert-restore-lane`; the memory half is
-`scripts/pin-only-lint-test.sh` `reverted-pin-exonerated`.
+**Chain-agnostic since 2026-10-31 (homelab#1985 residual 1).** The leg keys on what every chain
+revert shares, never on a list: a merged `revert-<kind>-<sha8>` head, the `**Failed workflow:**`
+line (only the two workflow-triggered shapes write one, so an img/prov/chart revert never matches),
+and the memory line's own name `reverted-<kind>:` — the lock shape (`revert-lock-*`,
+`reverted-locks:`) gets `exonerated-locks:` and a restore on `revert-lock-<revert-sha8>` with an empty
+`reverted-locks:` + `restored-locks:` (the lock arm of governance-lint and pin-only-lint (j) key on
+that prefix). The memory half is keyed the same way: pin-only-lint skips every revert body carrying
+an `exonerated-` line, in every memory ((e)–(i) and the coordinator-image one). One limit, fail-closed: a flake-only lock
+revert has an empty `reverted-locks:` (the flake lock has no package key), so it is never exonerated.
+
+**One pass per alert (homelab#1985 residual 2).** Alertmanager groups by alertname; the walk read
+`… | head -1`, so a second repo's failure in the same delivery was dropped. Each revert template now
+re-runs its own script (`bash -lc "$BASH_EXECUTION_STRING"`) once per admitted alert; the parent's
+exit is red iff any pass was. Replay: `workflow-pin-revert-fanout`, `tofu-image-revert-fanout`,
+`tofu-provider-revert-fanout`.
+
+**Not covered:** the image/provider/chart/coordinator chains have no control leg — their trigger is not a
+workflow run, so "the revert's own run" has no direct analogue (an open design fork, homelab#1985).
+Replay: `workflow-pin-revert-exonerate` (the decision table, base world = the snore-recorder record;
+rows `lock-revert`, `foreign-revert`) + `workflow-pin-revert-restore-lane` (+ `-lock`); the memory
+half is `scripts/pin-only-lint-test.sh` `reverted-pin-exonerated` + `lock-reverted-exonerated`.
+
+## Part 7 — the coordinator image: previous-tag revert on `AgentLoopWorkflowsFailing` (2026-10-31, homelab#1988)
+
+The base-image post-merge half of homelab#1988. A base-image major on agent-coordinator (node
+22 → 24 was agent-coordinator#23) passes `ci` and `build-image`'s runtime smoke, deploy-pin
+auto-merges the homelab bump, and ArgoCD rolls every coordinator/reviewer/reflex pod — and every
+loop CronWorkflow — onto the new tag. If the image dies at runtime, ArgoCD never goes Degraded (a
+CronWorkflow has no health), so FU-044's `deploy-revert` never fires; and Parts 1–3 run ON this very
+image, so a revert hosted on the chain would ride the broken tag. Until this part base-image majors
+parked on `major/awaiting-human` for that reason (§Last proven in
+[`dependency-upgrades.md`](../dependency-upgrades.md)).
+
+**Actor: Part 4's receiver, second target kind.** The `chart-revert` Deployment already sits outside
+the chain's cone, and its image tag lives in `argocd/resources/chart-revert/kustomization.yaml`,
+which the deploy-pin never writes — so it keeps running the tag it ran before the bump (the
+kustomization's header carries the hand-bump rule that keeps it so). No new Deployment, credential
+or route receiver: one more `TARGETS` row (`kind: image`) and one more Alertmanager matcher.
+
+| leg | chart target (Part 4) | image target (this part) |
+|---|---|---|
+| detector | `ArgoControllerSilent` | `AgentLoopWorkflowsFailing` — ≥3 loop workflows Failed/Error in 1 h per loop namespace (`agent-coordinator`, `<stack>-agents`), `for: 10m` (`argocd/resources/argo-workflows-alerts/`); the per-loop-namespace sibling of the fleet `ArgoWorkflowsFailing` (40/6 h, too slow and stack-DAG-polluted). Its labels name a namespace, never an image — the image comes from the CORRELATION, the provider chain's stance |
+| candidate | newest merge ≤120 m touching `argo-workflows.yaml` | newest merge ≤120 m touching `argocd/components/agent-images/kustomization.yaml` (the FU-152 pin file — the agent-images Component since FU-328; it holds the agent-base pin too, so a merge that moved ONLY another image's pin line there is passed over for the next older one); `revert-*` heads never; and the two onset legs below — a counted failure STARTED after the merge, and the tag's `-g<hex>` source changed — else passed over the same way |
+| predicate | only `targetRevision:` in that file | every changed non-comment line, in every file, is an agent-coordinator pin — the `- { name: …agent-coordinator, newTag: <tag> }` line (the pin file only), `AGENT_COORDINATOR_IMAGE=…`, `image: …agent-coordinator:<tag>` — and exactly one tag moved (#3040 touched four files). An agent-base pin, another app's `newTag`, a `resources:` edit → `not_pin_only` |
+| previous tag | the removed `targetRevision` | the removed tag: `git revert` of the deploy-pin restores exactly what the bump replaced, in every file it swept |
+| stale guard / ledger | master's `targetRevision`; `revert-chart-<sha8>` | master's agent-coordinator `newTag` line; `revert-coord-<sha8>` |
+| memory | `reverted-charts:` → check (h) | `reverted-coordinator: <tag>` → `pin-only-lint` check (k), keyed on the tag's `-g<hex>` SOURCE: a weekly rebuild of the same agent-coordinator commit is the same version under a new date; a new commit passes. Lever out early: edit the line out of the merged revert's body |
+
+**A correlation, by design — bounded by onset (operator ruling 2026-12-21).** A loop failing within
+120 m of an unrelated pin reverted a good pin and held that source for 30 d: twice, both times on
+failures that had all run the PREVIOUS tag — #4558 reverted #4553 (merged 2026-12-14 21:11:16Z;
+every counted failure finished 21:01–21:10Z) and #4744 reverted #4742 (merged 2026-12-21 10:50:13Z;
+the alert's condition held from 10:41Z, it fired at 10:51:02Z), and in both the removed and added
+tags were rebuilds of ONE source (`gbefda72bb36c`, `g32a74e77f0b7`). So the candidate predicate
+(`pick_image_candidate`) carries two more legs, no separate guard: **(1) onset** — at least one
+Failed/Error workflow the alert counted (its `exported_namespace`, finished inside the rule's 1 h
+range) STARTED after the pin merged; the receiver reads the namespace's workflow list from the Argo
+server's API (`server` auth mode — no credential, no kubectl; `ARGO_SERVER`), read once per alert and
+only when a pin is in the window, fail closed. **(2) source** — the removed and added tags differ in
+`-g<hex>` source (pin-only-lint's `coord_source`): a same-source rebuild cannot be the cause. A pin
+that fails either leg is passed over for the next older one, so the usual end is `no_candidate`
+(an older pin that passes meets the stale guard → `already`). Drills name their PR and skip the
+predicate, as before. Still no control leg after the revert (Part 6's exoneration covers
+`revert-wf-*` only): a revert whose loop stays red on the previous tag says the image was not the
+cause, and the release is a human edit of the memory line. Replayed over Prometheus retention
+(2026-10-12 → 10-31): one episode (2026-10-17 17:31–19:16Z), no pin in the 120 m before it.
+
+**Drill.** Unit tests on #3040's real squash commit (`devbox run chart-revert-self-test`, the image
+classes; the onset legs on #4744's and #4558's timestamps and tags, each leg also alone) + `pin-only-lint-test` `coord-*` (both red on the pre-change code). Dry run 2026-10-31: the
+receiver's `handle_alert` with a drill alert naming #3040, every GitHub/git READ live and every
+write (`push`, `pr create/edit/merge`) intercepted — `revert-coord-df99ff4a`, the clone's
+`git revert` restoring `2026.10.28-g950b7f0b8201` in all four files, the body ending
+`reverted-coordinator: 2026.10.30-g4944d7039514`, and `pin-only-lint` OK on that revert commit. A
+live drill (a synthetic alert POSTed to the pod) opens and merges a real revert — the seat's call,
+and its memory line must be edited out afterwards (the #2209 precedent).
 
 ## Future Work
 
@@ -373,4 +445,5 @@ the snore-recorder record) + `workflow-pin-revert-restore-lane`; the memory half
 - FU-1990: the major-bump review lens (part 1)
 - `scripts/pin-only-lint.sh`: the pin-only predicate (third shape)
 - ADR-084: the CI-only lane (no approval gate by design)
-- ADR-100: Renovate action pin doctrine
+- ADR-100: owner → rule replacement (`pin-only-lint` stands in for the codeowner); ADR-141: the
+  Actions lane (majors on the mechanical lane, the revert chain as the second gate)

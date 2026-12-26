@@ -13,7 +13,7 @@ description: >
 > **Glance first**: [`../GAPS.md`](../GAPS.md) §docs-cleanup — unpromoted sightings apply
 > until closed (contract: [`../README.md`](../README.md)).
 
-Pipeline position: LAST — [`board-sweep`](../board-sweep/SKILL.md) (machine truth) →
+Pipeline position: LAST — [`board-sweep`](../board-sweep/SKILL.md) (machine truth) → [`intake`](../intake/SKILL.md) (admission) →
 [`fu-sweep`](../fu-sweep/SKILL.md) (tracker truth) → this pass (doc truth propagates both).
 
 The docs are the platform's memory; this pass keeps them TRUE, not just tidy. The failure class

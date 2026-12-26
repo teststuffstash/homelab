@@ -3,7 +3,9 @@
 # PrometheusRules cluster-wide (ruleSelectorNilUsesHelmValues=false).
 #
 # Only master/main run failures alert: PR-branch CI red is the agent breaker/fixer loop's
-# domain (docs/agents/), and armed PRs can't merge red anyway (require_passed_checks).
+# domain (docs/agents/), and armed PRs can't merge red anyway (require_passed_checks). The one
+# exception is GithubWorkflowStartupFailing: a `startup_failure` is a workflow-file or policy
+# fault, not a test result, so it alerts from any branch (its comment says why).
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -192,8 +194,8 @@ spec:
         #      now reach a `for:` of ≤10m. Priced per alert, asserted per alert.
         # (v) NOT PORTED, deliberately: GithubExporterDown (`up == 0` needs a live target, and a
         #      replaced target restarting the window is a genuinely new attempt at being scraped),
-        #      GithubWorkflowRunFailed / AgentReviewLoop / AgentErrorFlagged (no `for:` — no
-        #      window to restart), GithubStorageHeldHigh (`increase(…[24h])` already spans any
+        #      GithubWorkflowRunFailed / GithubWorkflowStartupFailing / AgentReviewLoop /
+        #      AgentErrorFlagged (no `for:` — no window to restart), GithubStorageHeldHigh (`increase(…[24h])` already spans any
         #      hole this class is about) and AgentQueueStalled (#330 — bridged per conjunct, and
         #      deliberately not wholesale).
         # (vi) PORTED AT A DIFFERENT SIZE: CiDispatchStalled (homelab#335) takes the hole half at
@@ -283,6 +285,51 @@ spec:
             summary: "GitHub workflow {{ $labels.repo }}/{{ $labels.workflow }} failed"
             description: "Run #{{ $labels.number }} ({{ $labels.event }} on {{ $labels.branch }}) concluded {{ $labels.conclusion }}: https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/actions/runs/{{ $labels.id }} — auto-resolves 1h after the run, or as soon as a newer run on the same branch succeeds (vendor blip)."
 
+        # A `startup_failure` (zero jobs: the workflow never started) is a workflow-file or policy
+        # fault, not a test result: invalid YAML, a missing reusable workflow, a disallowed action
+        # or event. It can be the PR's own doing (pull_request/push runs use the head's workflow
+        # copy), so the description lists checks rather than a cause. Unlike a red test it is
+        # actionable on ANY branch, and GithubWorkflowRunFailed's `branch=~"master|main"` cannot see the
+        # class: a `pull_request_target` run carries the PR HEAD branch (fix/*, renovate/*).
+        # Witness: from 2026-12-02 GitHub blocks `pull_request_target` by default in public repos,
+        # and every renovate-approve run in homelab and allure-behavior-snippets ended
+        # startup_failure from 2026-12-03 05:44Z with no alert at all. Its 2026-11-09 brownout
+        # (16:00–18:00Z) had already left homelab PR #3237 unapproved for a day, equally silent.
+        # Master/main is left to GithubWorkflowRunFailed (its behaviour unchanged), so no run
+        # alerts from two rules. Latest-run semantics as there (homelab#508), keyed on
+        # (owner, repo, workflow) instead of the branch triple, because each PR branch has its own
+        # runs and the evidence that the workflow starts again can come from any branch:
+        #   - fires on ≥2 startup_failures of one workflow in the exporter's run window (24h,
+        #     RUN_WINDOW_HOURS) whose newest has NO newer run of that workflow that started;
+        #   - "started" = any concluded run that is not startup_failure, newer by updated_at (a long
+        #     run begun before the failures and finished after them also clears it; self-correcting
+        #     on the next failure). `skipped` counts: callers
+        #     whose job `if:` does not match conclude skipped, and that proves the file parsed and
+        #     the event was allowed. `failure` counts too: jobs ran, so the red is the PR's code.
+        # The floor counts RUNS, not PR events: one event fanning out into three runs (the
+        # brownout: 16:13:33Z, 16:13:37Z ×2) is three refused starts, and no label folds them.
+        # Sizing: one stray startup_failure stays quiet (count 1), and so do several once a newer
+        # run concludes. A standing break keeps firing while its runs keep failing; it resolves when a
+        # run concludes again or when the failures age out of the 24h window. One alert per workflow,
+        # not per run, so a burst of PR events is one page.
+        - alert: GithubWorkflowStartupFailing
+          expr: >-
+            count by (owner, repo, workflow) (github_workflow_run_updated_timestamp{conclusion="startup_failure", branch!~"master|main"}) >= 2
+            unless on (owner, repo, workflow)
+            (max by (owner, repo, workflow) (github_workflow_run_updated_timestamp{conclusion!~"|startup_failure"})
+            > on (owner, repo, workflow) max by (owner, repo, workflow) (github_workflow_run_updated_timestamp{conclusion="startup_failure", branch!~"master|main"}))
+          labels:
+            severity: warning
+            # triage: dig, not now: nothing is damaged in real time (the workflow's job is just not
+            # done), and the break stands until someone edits a workflow or a repo setting, so the
+            # daily dig reads it. The run page's startup error names the cause; a session can tell
+            # config from platform policy, which decides who fixes it (.github/workflows/** is
+            # operator-direct).
+            triage: dig
+          annotations:
+            summary: "GitHub workflow {{ $labels.repo }}/{{ $labels.workflow }} fails to start"
+            description: "{{ $value }} run(s) of {{ $labels.workflow }} in {{ $labels.repo }} ended startup_failure (zero jobs: the workflow never started) in the last 24h on non-default branches, and no run of it has concluded any other way since. Check: (1) the newest run under https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/actions shows the startup error; (2) whether the failing branches edit the workflow file (pull_request and push runs use the head's copy, so a PR can break its own run); (3) otherwise the default-branch workflow, the reusable it calls, or repo/org Actions policy (a disallowed action or event). Resolves when a run of this workflow concludes other than startup_failure (skipped included), or when the failures age out of the 24h run window."
+
         # FU-150 (vendor half): GitHub's OWN status page as an alert, because during the
         # 2026-08-07 Actions outage every in-cluster signal looked like ours (idle runners,
         # frozen queues, ZERO failures — a queued run never fails) and the operator had to
@@ -310,6 +357,10 @@ spec:
           labels:
             severity: warning
             triage: none
+            # scope: vendor — the rule reads a vendor's status page, nothing of this cluster: the
+            # maintenance-window diff does not count it as a new alert (scripts/maintenance-window.sh
+            # §EXPECTED ALERTS, `outside`). Routing and the responder do not read the label.
+            scope: vendor
           annotations:
             summary: "GitHub-side outage: {{ $labels.component }}"
             description: "githubstatus.com reports {{ $labels.component }} at status index {{ $value }} (2=partial_outage, 3=major_outage). Vendor-side — in-cluster CI signals will LOOK broken (idle runners, frozen queues, no failures). Do NOT re-run queued work (re-runs deepen a dead queue) and do NOT change capacity settings off this state. https://www.githubstatus.com"
@@ -348,6 +399,8 @@ spec:
           labels:
             severity: warning
             triage: none
+            # scope: vendor — as on GithubVendorOutage above.
+            scope: vendor
           annotations:
             summary: "Anthropic-side degraded: {{ $labels.component }}"
             description: "status.claude.com reports {{ $labels.component }} at status index {{ $value }} (1=degraded_performance). Vendor-side — subscription sessions will be slow or failing while our own windows (FU-088 latch, utilization headers) look fine. Do NOT change dispatch/capacity settings off this state; it is triage context, not a gate input. https://status.claude.com"
@@ -792,6 +845,71 @@ spec:
             summary: "Armed+BEHIND PR {{ $labels.repo }}#{{ $labels.number }} stranded on a no-approval repo"
             description: "PR {{ $labels.repo }}#{{ $labels.number }} is armed and BEHIND on a repo whose ruleset requires no approval, and is over an hour old — the updater should have brought it current within a pass (the */15 cron plus the /update-pr edge). This is never a legitimate steady state. Check: (1) the updater's last pass for this repo (agents/update-pr-branch.sh, the updater-git token); (2) whether the PR carries the `automerge` label (the review reflex's skip class) or a bot approval at head — the two merge-ready arms; (3) the /update-pr edge (github-exporter UPDATE_PR_WEBHOOK_URL). https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/pull/{{ $labels.number }}"
 
+        # homelab#3845: a worker PR nobody touches. `github_pull_request_updated_timestamp` moves on
+        # every push, review, comment and label, so an idle one means no lane acted: #3841 sat DIRTY x
+        # CHANGES_REQUESTED for 10 h with a round already pushed. The head pattern stands in for
+        # "armed, on a loop lane" (the exporter publishes no armed label on this series). Quiet on
+        # human parks: the codeowner park, agent/blocked|error|arbitrate on the PR, agent/blocked on
+        # the issue the head names. `max_over_time` bridges an exporter roll, as on the rule above.
+        - alert: WorkerPrNoActorStalled
+          expr: >-
+            (time() - max by (owner, repo, number, issue) (label_replace(max_over_time(github_pull_request_updated_timestamp{head=~"fix/issue-[0-9]+-.+",draft="false"}[5m]), "issue", "$1", "head", "fix/issue-([0-9]+)-.+")) > 10800)
+            unless on (owner, repo, number) max_over_time(github_pull_request_codeowner_park[10m])
+            unless on (owner, repo, number) max_over_time(github_pull_request_label{label=~"agent/blocked|agent/error|agent/arbitrate"}[10m])
+            unless on (owner, repo, issue) label_replace(max_over_time(github_agent_issue{label="agent/blocked"}[10m]), "issue", "$1", "number", "(.+)")
+          for: 10m
+          labels:
+            severity: warning
+            triage: dig
+          annotations:
+            summary: "Worker PR {{ $labels.repo }}#{{ $labels.number }} has had no event from any actor for 3h+"
+            description: "PR {{ $labels.repo }}#{{ $labels.number }} (issue #{{ $labels.issue }}) is an open, undrafted worker PR that nothing has touched for {{ $value | humanizeDuration }}: no push, review, comment or label, and neither the PR nor its issue is parked for a human (no codeowner park, no agent/blocked, agent/error or agent/arbitrate). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/pull/{{ $labels.number }}"
+
+        # The event that never arrived. GitHub's 2026-12-02 incident (16:26-20:51Z) did not
+        # process some push and pull_request events, and its own advice was to push a new commit.
+        # A PR head whose event was lost has NO workflow run: nothing is queued (CiDispatchStalled
+        # reads queued runs), nothing failed (the ci-red lane), and the ADR-162 retry has no run
+        # to re-run. `ci_state="none"` is what the exporter already publishes for exactly that:
+        # no run at the head.
+        # Cause-agnostic on purpose: it reads our own PRs, not the vendor's status page. On
+        # 2026-12-02 Webhooks never left degraded_performance while events were being dropped, so
+        # a rule keyed on the vendor's reading would have been wrong for the whole incident. The
+        # description only QUOTES that reading as context (the `with query` below) and attributes
+        # nothing to it: a trigger filter or a broken workflow file leaves the same state.
+        # Sizing, measured 2026-11-10 -> 12-10 over every repo: on repos with CI a head read
+        # `none` for under 20 minutes at most (the gap between a push and the run appearing),
+        # four PRs in the month. `for: 1h` is 3x that, so the honest gap cannot ring.
+        # The `and on (owner, repo)` half keeps repos that run no CI on PRs silent without a list
+        # of them: a repo is in scope when one of its PRs showed a run in the last 14 days
+        # (claude-jail has no workflows and its PRs read `none` for days). The price: a repo with
+        # no PR at all for 14 days is out of scope for its next one.
+        # Not covered: a head where one workflow's event arrived and another's did not (the state
+        # is then whatever the arrived one says), and a dropped `push` on a default branch.
+        # `max_over_time([5m])` bridges an exporter roll, as on the rules above; a run that does
+        # appear resolves the alert up to 7m late.
+        - alert: PrHeadWithoutCiRun
+          expr: >-
+            max by (owner, repo, number) (max_over_time(github_pull_request_open{ci_state="none",draft="false"}[5m]))
+            and on (owner, repo) max by (owner, repo) (max_over_time(github_pull_request_open{ci_state!="none"}[14d]))
+          for: 1h
+          labels:
+            severity: warning
+            triage: dig
+          annotations:
+            summary: "PR {{ $labels.repo }}#{{ $labels.number }} has had no workflow run at its head for 1h+"
+            description: >-
+              PR {{ $labels.repo }}#{{ $labels.number }} is open and undrafted, and no workflow run
+              exists at its head commit after an hour, on a repo whose PRs normally get one. The
+              alert reads the PR only and names no cause.{{ with query `max(max_over_time(github_vendor_component_status{component=~"Actions|Webhooks|Pull Requests"}[6h]))` }}{{ if gt (. | first | value) 0.0 }}
+              githubstatus.com reported Actions, Webhooks or Pull Requests at status index {{ . | first | value }} within the last 6h (1=degraded_performance, 2=partial_outage, 3=major_outage).{{ end }}{{ end }}
+              Check: (1) whether the PR matches a workflow's triggers at all: its base branch
+              against `on.pull_request.branches` (a stacked PR on another base gets no run by
+              design), any `paths` filter, and that the workflow file parses and Actions is enabled
+              on the repo; (2) if it does match, the event may not have arrived, and nothing
+              retries it because there is no run to re-run: close and reopen the PR or push an
+              empty commit to fire a new one.
+              https://github.com/{{ $labels.owner }}/{{ $labels.repo }}/pull/{{ $labels.number }}
+
     # ── ADR-107 flip-acceptance 1: the requested≠served model drift belt (homelab#515) ──────────
     # PR#407's class — every claude/haiku worker ride silently running the CLI default
     # (opus-5[1m]) for 23 days — was visible in data already collected, and nothing joined the two
@@ -833,7 +951,7 @@ spec:
     - name: agent-model-drift
       rules:
         # The claude-harness arm. REQUESTED family: the launcher's run-stats model label, which
-        # for claude rides is the bare alias (haiku/sonnet/opus) — normalised by label_replace to
+        # for claude rides is the bare alias (haiku/sonnet/opus) or the same alias with a claude/ prefix (claude/sonnet) — normalised by label_replace to
         # the family it serves as (claude-haiku). SERVED family: the OTLP claude_code_* model
         # label (claude-opus-5[1m] → claude-opus, claude-haiku-4-5 → claude-haiku,
         # claude-3-5-sonnet → claude-sonnet — the (haiku|sonnet|opus) alternation is what makes
@@ -848,10 +966,10 @@ spec:
           expr: |-
             count by (project, role, family) (
               label_replace(
-                agent_run_total{harness="claude", model=~"(haiku|sonnet|opus)"}
+                agent_run_total{harness="claude", model=~"(?:claude/)?(haiku|sonnet|opus)"}
                   and on (project, issue, round, role)
                     (time() - push_time_seconds{job="agent_run"}) < 3600,
-                "family", "claude-$1", "model", "(haiku|sonnet|opus)")
+                "family", "claude-$1", "model", "(?:claude/)?(haiku|sonnet|opus)")
             )
             unless on (project, role, family) (
               label_replace(
@@ -869,10 +987,10 @@ spec:
           expr: |-
             count by (project, role, family) (
               label_replace(
-                agent_run_total{harness="claude", model=~"(haiku|sonnet|opus)"}
+                agent_run_total{harness="claude", model=~"(?:claude/)?(haiku|sonnet|opus)"}
                   and on (project, issue, round, role)
                     (time() - push_time_seconds{job="agent_run"}) < 3600,
-                "family", "claude-$1", "model", "(haiku|sonnet|opus)")
+                "family", "claude-$1", "model", "(?:claude/)?(haiku|sonnet|opus)")
             )
             unless on (project, role) (
               count by (project, role) (increase(claude_code_token_usage_tokens_total[1h]) > 0)
@@ -894,13 +1012,19 @@ spec:
         # 24h, not shorter: a refusal is the DESIGNED outcome for a non-allowlisted address, so it
         # is normal for the hours between a merge and the operator's next session. A day of it is
         # the thing nobody noticed for four.
+        #
+        # PER SUBJECT (2026-11-17): the router's `ansible opnsense` refusal stood 2026-10-31 → 11-17
+        # while a newest-commit reading went 0 on every unrelated clean apply (11-11, 11-14) and blank on
+        # every status-less head. The exporter now reads the verdict stream of the last master commits
+        # and labels each standing refusal by its `subject` (the description's `<subject>:` prefix); an
+        # `ansible <group>` refusal ends only with a success for that group (collect_mgmt_apply).
         # platform_machinery: a human applies this by construction (docs/management-box.md §The
         # test surface) — the responder investigates, it never dispatches a fixer.
         - alert: MgmtApplyResidueStanding
           expr: |-
             (github_mgmt_apply_refused == 1)
-              and on (repo, context)
-            (time() - max by (repo, context) (github_mgmt_apply_refused_since_timestamp)) > 86400
+              and on (repo, context, subject)
+            (time() - max by (repo, context, subject) (github_mgmt_apply_refused_since_timestamp)) > 86400
           for: 1h
           labels:
             severity: warning
@@ -908,8 +1032,8 @@ spec:
             # triage: residue is a pending human apply; addresses are in the box journal and GitHub status
             triage: none
           annotations:
-            summary: "The management box has been refusing to apply {{ $labels.repo }} master for over a day"
-            description: 'mgmt-apply has held a `{{ $labels.context }}` failure on {{ $labels.repo }} master for more than 24h. The count is github_mgmt_apply_outside_addresses{repo="{{ $labels.repo }}"} — addresses outside the apply allowlist. It RATCHETS: a refusal does not stamp the baseline, so every later master commit adds its residue to the same pending apply and the eventual human apply keeps growing. Read the addresses with `journalctl -u mgmt-apply -n50` on 192.168.2.53, or `gh api repos/teststuffstash/{{ $labels.repo }}/commits/master/status` (a STATUS, not a check-run). Apply with `devbox run mgmt-tf -- plan` then `apply` — never `-target` on the main root (FU-248). If github_mgmt_apply_since_floored is 1 the age is a LOWER bound: the walk found no success within its window.'
+            summary: "The management box has been refusing {{ $labels.subject }} on {{ $labels.repo }} master for over a day"
+            description: 'mgmt-apply has held a `{{ $labels.context }}` failure for `{{ $labels.subject }}` on {{ $labels.repo }} master for more than 24h. What ends one: a root, `stage 1` (the security boundary included) or `policy` refusal ends at the next span the box evaluates, or when a human `mgmt-tf apply` stamps the baseline (the box then posts `baseline: stamped by a human apply`); a root failure posted after an apply (`applied, POST-CHECK regressed` / `applied, STOPPED`) ends at the next clean apply of that root or the stamp; an `ansible <group>` refusal ends when that group reads clean — at the next span touching it, or the hourly re-read the box runs after a hand converge. Check: the refused commit (since_sha) and its status text (`gh api repos/teststuffstash/{{ $labels.repo }}/commits/<sha>/status` — a STATUS, not a check-run); `journalctl -u mgmt-apply -n50` on 192.168.2.53 (the re-read lines name the group and what still differs); github_mgmt_apply_outside_addresses for a root. A root refusal RATCHETS: it does not stamp the baseline, so every later master commit adds its residue to the same pending apply. A human apply is `devbox run mgmt-tf -- plan` then `apply` — never `-target` on the main root (FU-248). If github_mgmt_apply_since_floored is 1 the age is a LOWER bound: the retained history holds no clearing verdict for the subject.'
         # ── homelab#1992 / FU-125: Renovate liveness + the dependency coverage table ─────────
         # 2026-08-01: 115 GREEN renovate.yaml runs and ZERO PRs org-wide (every repo aborted after
         # extraction on a missing `statuses` permission). The workflow verdict is not a liveness
@@ -936,11 +1060,14 @@ spec:
         # end-to-end proof is older than proof_recent_days (90) has silently re-opened — the owner
         # left and nothing has exercised the chain since. Incomplete classes are the table's
         # business (github_dependency_coverage_gap_rows), not this alert's.
+        # homelab#5529: an exporter rollout must not restart `for: 1d`. `max by (class, class_name)`
+        # drops the pod identity (newest proof wins; complete if either pod says so) and the 1h
+        # look-back bridges the 3-13 min scrape hole between two pods. Both halves are needed.
         - alert: DependencyClassProofStale
           expr: |-
-            (github_dependency_coverage_complete == 1)
+            (max by (class, class_name) (last_over_time(github_dependency_coverage_complete[1h])) == 1)
               and on (class, class_name)
-            (time() - github_dependency_coverage_last_proven_timestamp) > 90 * 86400
+            (time() - max by (class, class_name) (last_over_time(github_dependency_coverage_last_proven_timestamp[1h]))) > 90 * 86400
           for: 1d
           labels:
             severity: warning
@@ -949,7 +1076,7 @@ spec:
             triage: dig
           annotations:
             summary: "Dependency class {{ $labels.class }} ({{ $labels.class_name }}) is complete but its proof is over 90 days old"
-            description: 'docs/dependency-upgrades.md §The dependency inventory marks class {{ $labels.class }} ({{ $labels.class_name }}) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml.'
+            description: 'docs/dependency-upgrades.md §The dependency inventory marks class {{ $labels.class }} ({{ $labels.class_name }}) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml. A class whose proof is a capability-ledger row (ledger_row in docs/dependency-classes.yaml — class 6) moves only when that row''s date in docs/management-box.md §The capability ledger moves: the next rollout of that surface, not a regeneration.'
         - alert: AgentModelDrift
           expr: max by (project, role) (max_over_time(agent_model_drift[10m])) > 0
           for: 30m
@@ -991,11 +1118,15 @@ spec:
     #    failed/cancelled run's wall says nothing about how long a green run takes.
     #  - grouped by event: push runs execute the full suite; pull_request runs are diff-scoped since
     #    2026-10-09 (homelab#2408) — they drift (and drop) separately, never as one blended median.
-    #  - baseline = the 7-day window 21–28 days ago (`offset 21d`) — inside the 31d retention
-    #    (kube-prometheus-stack values), and three weeks back so a creep has had time to show.
-    #  - 1.5× the baseline median: a real step (a new job, a cold cache) is ≥1.5× within weeks;
-    #    week-to-week jitter on a 7-day median is far below it. A MEDIAN, not avg_over_time: one
-    #    hung run must not move it (the fixture's outlier case).
+    #  - baseline = the PREVIOUS 7-day window (`offset 7d`): 14 days of lookback. Retention is
+    #    size-capped (`retentionSize` binds long before `retention: 31d` — ~19 days held on
+    #    2026-11-13), and an offset past the oldest sample reads NOTHING: the first version's
+    #    28-day lookback went silently blind ~10-22 while homelab's push CI grew 1.46× in 11 days.
+    #    GithubCiWallTimeDriftBlind below holds the lookback inside what is held.
+    #  - 1.25× the baseline median, week over week: sized on the live table at the change
+    #    (docs/spikes/ci-runtime-2026-11.md) — homelab push sat at 1.18–1.33 through the creep,
+    #    every other (repo, workflow, event) at 0.82–1.16. A MEDIAN, not avg_over_time: one hung
+    #    run must not move it (the fixture's outlier case).
     #  - floor 120 s on the current median: a 40 s → 80 s workflow is 2× and nobody's problem.
     #  - ≥20 runs in BOTH windows, counted per run id (the same per-id collapse): a quiet repo's
     #    median of three runs is noise, so quiet repos stay silent by design.
@@ -1003,10 +1134,10 @@ spec:
     #    [7d] range over every run series is the most expensive read in this file — 1/60th of the
     #    default cadence. for: 6h = six consecutive hourly reads (a bad-scrape filter, no more).
     #
-    # Fixture: loop-health-ci-drift.promtool-{rules,test} beside this file (creep fires at the
-    # exact hour the run-count guard is met + 6h; flat, failed-run storm, single outlier, 1.4×,
+    # Fixture: loop-health-ci-drift.promtool-{rules,test} beside this file (a creep fires at the
+    # first hour its condition holds + 6h; flat, failed-run storm, single outlier, 1.2×,
     # under-floor and 10-run/two-pod shapes all silent, each with the contrast that shows it is
-    # its guard — not chance — holding it quiet).
+    # its guard — not chance — holding it quiet; the blind belt fires on short history).
     - name: github-ci-drift
       interval: 1h
       rules:
@@ -1015,14 +1146,14 @@ spec:
             (
               quantile by (repo, workflow, event) (0.5,
                 max by (repo, workflow, event, id) (max_over_time(github_workflow_run_duration_seconds{status="completed", conclusion="success"}[7d])))
-              > 1.5 *
+              > 1.25 *
               quantile by (repo, workflow, event) (0.5,
-                max by (repo, workflow, event, id) (max_over_time(github_workflow_run_duration_seconds{status="completed", conclusion="success"}[7d] offset 21d)))
+                max by (repo, workflow, event, id) (max_over_time(github_workflow_run_duration_seconds{status="completed", conclusion="success"}[7d] offset 7d)))
             ) > 120
             and on (repo, workflow, event)
               count by (repo, workflow, event) (max by (repo, workflow, event, id) (max_over_time(github_workflow_run_duration_seconds{status="completed", conclusion="success"}[7d]))) >= 20
             and on (repo, workflow, event)
-              count by (repo, workflow, event) (max by (repo, workflow, event, id) (max_over_time(github_workflow_run_duration_seconds{status="completed", conclusion="success"}[7d] offset 21d))) >= 20
+              count by (repo, workflow, event) (max by (repo, workflow, event, id) (max_over_time(github_workflow_run_duration_seconds{status="completed", conclusion="success"}[7d] offset 7d))) >= 20
           for: 6h
           labels:
             severity: warning
@@ -1031,4 +1162,45 @@ spec:
             triage: dig
           annotations:
             summary: "CI wall time drifting up: {{ $labels.repo }} {{ $labels.workflow }} ({{ $labels.event }})"
-            description: 'The median successful {{ $labels.workflow }} run on {{ $labels.repo }} ({{ $labels.event }} events) took {{ $value | humanizeDuration }} over the last 7 days — more than 1.5× the median of the 7-day window 21–28 days ago (both windows ≥20 runs; floor 2m). Slow creep, not an outage: the 2026-08/10 homelab `ci` creep (1.7 → 4.8 min PR median) went unseen for six weeks. Find which job grew: github_ci_job_duration_seconds{repo="{{ $labels.repo }}",workflow="{{ $labels.workflow }}"} week over week, then the workflow/script history for what joined that job. Baseline: quantile by (repo, workflow, event) (0.5, max by (repo, workflow, event, id) (max_over_time(github_workflow_run_duration_seconds{repo="{{ $labels.repo }}",workflow="{{ $labels.workflow }}",event="{{ $labels.event }}",status="completed",conclusion="success"}[7d] offset 21d))).'
+            description: 'The median successful {{ $labels.workflow }} run on {{ $labels.repo }} ({{ $labels.event }} events) took {{ $value | humanizeDuration }} over the last 7 days — more than 1.25× the median of the 7 days before that (both windows ≥20 runs; floor 2m). Slow creep, not an outage: the 2026-08/10 homelab `ci` creep (1.7 → 4.8 min PR median) went unseen for six weeks. Find which job grew: github_ci_job_duration_seconds{repo="{{ $labels.repo }}",workflow="{{ $labels.workflow }}"} week over week, then the workflow/script history for what joined that job. Baseline: quantile by (repo, workflow, event) (0.5, max by (repo, workflow, event, id) (max_over_time(github_workflow_run_duration_seconds{repo="{{ $labels.repo }}",workflow="{{ $labels.workflow }}",event="{{ $labels.event }}",status="completed",conclusion="success"}[7d] offset 7d))).'
+        # The belt for the rule above: its baseline is the window 7–14 days back, and an offset past
+        # the oldest sample Prometheus holds reads NOTHING — a silent, permanent blind spot, not an
+        # error. Fires while Prometheus holds under 15 days (the 14-day lookback + a day's margin).
+        # A deeper offset anywhere in this file raises this threshold with it.
+        - alert: GithubCiWallTimeDriftBlind
+          expr: (time() - min(prometheus_tsdb_lowest_timestamp_seconds)) < 15 * 86400
+          for: 6h
+          labels:
+            severity: warning
+            platform_machinery: "true"
+            # triage: a sizing fact (retentionSize vs series count), read off one number; a daily dig
+            triage: dig
+          annotations:
+            summary: "Prometheus holds {{ $value | humanizeDuration }} of history — GithubCiWallTimeDrift's 14-day lookback is blind"
+            description: 'The oldest sample Prometheus holds is {{ $value | humanizeDuration }} old. GithubCiWallTimeDrift compares the last 7 days against the 7 days before them, so under 14 days of history its baseline reads nothing and it can never fire. Grow `retentionSize` (argocd/platform/values/kube-prometheus-stack.yaml) or cut series count; shortening the alert''s windows is the last resort. Check: (time() - min(prometheus_tsdb_lowest_timestamp_seconds)) / 86400.'
+
+    # The ledger reflex's pushgateway group (agents/ledger.py push_metrics — the CI Health
+    # dashboard's agent half). The gateway re-serves the last push forever, so freshness is the
+    # only signal the panels are current (docs/patterns/observability.md §Batch jobs push). The
+    # push is best-effort and silent by design — a reflex that runs but cannot push is ONLY seen here.
+    - name: agent-ledger
+      rules:
+        - alert: AgentLedgerStale
+          expr: time() - max(agent_ledger_generated_timestamp_seconds{job="agent_ledger"}) > 7200
+          for: 30m
+          labels:
+            severity: warning
+            # triage: one CronWorkflow's log names the step; nothing acute rides on a dashboard
+            triage: dig
+          annotations:
+            summary: 'ledger-reflex has not refreshed the agent_ledger group for {{ $value | humanizeDuration }}'
+            description: 'The */30 CronWorkflow agent-coordinator/ledger-reflex stopped publishing `agent_ledger_*`, so the CI Health dashboard''s agent-lane panels show old numbers as current. `kubectl -n agent-coordinator get wf -l workflows.argoproj.io/cron-workflow=ledger-reflex` and the newest pod log: `ledger: pushgateway push failed` = the sink or egress (agents/coordinator/egress-cnp.yaml → monitoring); `reader/writer S3 keys absent` = the reflex exits before the push; no recent workflow = the cron itself.'
+        - alert: AgentLedgerAbsent
+          expr: absent(agent_ledger_generated_timestamp_seconds{job="agent_ledger"})
+          for: 1d
+          labels:
+            severity: warning
+            triage: dig
+          annotations:
+            summary: ledger-reflex has never pushed its agent_ledger group
+            description: 'No `agent_ledger` group in the pushgateway for a day — the CI Health dashboard''s agent lane is blind. Check that ledger-reflex (agents/coordinator/reflexes-argo.yaml) carries AGENT_PUSHGATEWAY_URL and ran; its log says whether the push was attempted.'

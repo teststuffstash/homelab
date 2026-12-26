@@ -1,0 +1,4 @@
+CALL gw_release 0123abcd
+OUT → gateway(sessions): no outcome reported for 0123abcd (pod Failed, exit 97) — this end is no verdict on the ride
+OUT GW_OUTCOME='' GW_STRUCK='' GW_SESSION_ID=''
+RC 0

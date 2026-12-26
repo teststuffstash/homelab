@@ -31,14 +31,17 @@ configMapGenerator:
     options:
       labels:
         grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces
-  # ADR-102 goal registry + convergence panel (#209). Lives HERE, beside the collector that emits
-  # its series, rather than in tofu/dashboards/ — the three aggregate agent dashboards there each
-  # need a `for_each` entry in tofu/monitoring.tf and an operator `tofu apply` to move, while the
-  # sidecar picks this ConfigMap up on ArgoCD sync. Same pattern as pushgateway's agent-issue
-  # drill-down, which this dashboard's tree table links into.
-  - name: grafana-dashboard-agent-goals
+      annotations:
+        grafana_folder: agent-loop # the island that owns it (docs/patterns/observability.md §2)
+  # CI Health: the run-level panels (this exporter) over the agent fix lane's per-round CI and
+  # ci-cause rulings (agent_ledger_*, pushed by agents/ledger.py from the ledger reflex).
+  - name: grafana-dashboard-ci-health
     files:
-      - agent-goals.json=dashboard-agent-goals.json
+      - ci-health.json=dashboard-ci-health.json
     options:
       labels:
         grafana_dashboard: "1"
+      annotations:
+        grafana_folder: agent-loop # the island that owns it (docs/patterns/observability.md §2)
+  # The agent-goals dashboard (ADR-102 goal registry) moved 2026-12-14 to agents/coordinator/
+  # (the agent-loop dashboards, grouped by owner) — same uid, same queries.

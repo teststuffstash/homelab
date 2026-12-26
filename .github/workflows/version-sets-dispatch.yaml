@@ -24,6 +24,9 @@ permissions: {}
 jobs:
   dispatch:
     runs-on: homelab-ephemeral
+    # Master-only: the App key pair is a secret of this repo's `release` environment
+    # (homelab tofu/github/actions_secrets.tf).
+    environment: release
     strategy:
       fail-fast: false
       matrix:
@@ -31,7 +34,7 @@ jobs:
     steps:
       - name: Mint homelab-renovate token for ${{ matrix.repo }}
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           app-id: ${{ secrets.RENOVATE_APP_ID }}
           private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}

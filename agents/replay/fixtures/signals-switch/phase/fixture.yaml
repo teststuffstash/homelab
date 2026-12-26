@@ -1,0 +1,12 @@
+# Goal #4141 / #4148 — the scan island's switch in the old scan: with scan_island_impl printing
+# `new`, the phase signal calls scan_island_signals (the entry point's seam) and pushes nothing itself.
+name: signals-switch-phase
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - block:scan-phase
+  - file:bridge.sh
+env:
+  - AGENT_PUSHGATEWAY_URL=http://prometheus-pushgateway.monitoring.svc.cluster.local:9091
+  - SCAN_PHASE_POD=coordinate-circles-1
+  - SCAN_PHASE_NS=circles-agents

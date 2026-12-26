@@ -1,0 +1,12 @@
+{
+  "surface": "github",
+  "request": {
+    "method": "GET",
+    "path": "/repos/teststuffstash/homelab/issues/3730",
+    "query": {}
+  },
+  "recorded_at": "2026-12-11T22:22:01Z",
+  "recorded_by": "declared by island intake: an unreachable GitHub gives no answer to record",
+  "status": null,
+  "body": null
+}

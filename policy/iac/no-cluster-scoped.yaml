@@ -3,38 +3,40 @@
 # cluster grain, CRDs, webhooks, namespaces themselves) are platform-owned and arrive via the
 # homelab repo, never a stack -iac PR. This is the privilege-escalation fence: a worker that
 # can merge a ClusterRoleBinding owns the cluster.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Shape (homelab#3704 — kyverno 1.20 stopped loading kyverno.io ClusterPolicy/PolicyException): a
+# policies.kyverno.io/v1 ValidatingPolicy, Deny, no background scan. The match is by KIND in any
+# API group, as the ClusterPolicy it replaces was: wildcard resourceRules (the CLI has no
+# discovery for CRD kinds) + a matchCondition on object.kind. Loads on kyverno 1.19.2 and 1.20.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: iac-no-cluster-scoped
   annotations:
     policies.kyverno.io/description: "-iac repos ship namespaced resources only — cluster-scoped power objects are platform-owned"
 spec:
-  validationFailureAction: Enforce
-  background: false
-  rules:
-    - name: no-cluster-scoped-power-kinds
-      match:
-        any:
-          - resources:
-              kinds:
-                - ClusterRole
-                - ClusterRoleBinding
-                - CustomResourceDefinition
-                - Namespace
-                - MutatingWebhookConfiguration
-                - ValidatingWebhookConfiguration
-                # The native admission-policy kinds are the same power as a webhook (ADR-147 shipped
-                # the first one, 2026-10-03, and found them missing here).
-                - MutatingAdmissionPolicy
-                - MutatingAdmissionPolicyBinding
-                - ValidatingAdmissionPolicy
-                - ValidatingAdmissionPolicyBinding
-                - APIService
-                - PriorityClass
-      validate:
-        message: >-
-          Cluster-scoped power object in an -iac repo — CRDs, cluster RBAC, webhooks,
-          namespaces and priority classes are platform-owned (homelab repo); a stack wrapper
-          ships namespaced resources only (tenancy fence, iac-lane.md L0).
-        deny: {}
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: ["*"]
+  matchConditions:
+    - name: cluster-scoped-power-kinds
+      expression: >-
+        object.kind in [
+          'ClusterRole', 'ClusterRoleBinding', 'CustomResourceDefinition', 'Namespace',
+          'MutatingWebhookConfiguration', 'ValidatingWebhookConfiguration',
+          'MutatingAdmissionPolicy', 'MutatingAdmissionPolicyBinding',
+          'ValidatingAdmissionPolicy', 'ValidatingAdmissionPolicyBinding',
+          'APIService', 'PriorityClass'
+        ]
+  validations:
+    - expression: "false"
+      message: >-
+        Cluster-scoped power object in an -iac repo — CRDs, cluster RBAC, webhooks,
+        namespaces and priority classes are platform-owned (homelab repo); a stack wrapper
+        ships namespaced resources only (tenancy fence, iac-lane.md L0).

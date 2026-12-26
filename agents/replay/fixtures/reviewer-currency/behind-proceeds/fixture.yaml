@@ -25,7 +25,7 @@
 #      `abc1234d`, the FU-092 pod name key.
 #
 # EXPECTED STREAM (computed from the world + the shipped block):
-#   CALL — gh pr view 42 --repo teststuffstash/test-project --json headRefOid,state,mergeStateStatus
+#   CALL — gh pr view 42 --repo teststuffstash/test-project --json headRefOid,state,mergeStateStatus,reviews,commits
 #   OUT  — "REACHED: past-currency-gate"   ← post.sh observation; its presence IS the admission
 #   OUT  — "POD KEY: abc1234d"             ← 8-char headRefOid prefix, computed FROM the input
 #   RC   — 0

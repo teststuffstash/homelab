@@ -7,8 +7,8 @@ groups:
     rules:
       - alert: NodeNetworkReceiveDropStorm
         expr: |
-          rate(node_network_receive_drop_total{device=~"en.*|eth.*|nic.*"}[30m]) > 1000
-        for: 15m
+          rate(node_network_receive_drop_total{device=~"en.*|eth.*|nic.*"}[10m]) > 1000
+        for: 90m
         labels: { severity: warning, triage: dig }
       - alert: NodeLinkSpeedDegraded
         expr: |

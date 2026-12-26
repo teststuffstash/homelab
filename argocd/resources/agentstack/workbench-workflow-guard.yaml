@@ -1,0 +1,77 @@
+# workbench-workflow-guard — MANDATORY companion of the composed `agentstack-workbench` Role
+# (composition.yaml, platform-and-stacks.md §credential-airlock). That Role lets a stack jail create
+# Workflows in its <stack>-agents loop home, and a Workflow names its own serviceAccountName. Without
+# this guard the jail could run pods as <stack>-agents:agentstack-loop, the caller the proxy's
+# /loop-git-token serves the reviewer and coordinator App tokens to — a stack approving its own PRs.
+# Two policies close it at the identity, not at the many Workflow fields that steer a pod's SA
+# (serviceAccountName per template, podSpecPatch, templateRef into a WorkflowTemplate, hooks):
+#   (a) workbench-workflow-name — a Workflow a `*-workbench` SA creates in a `*-agents` namespace is
+#       named wb-* (generateName is resolved before admission, so `generateName: wb-` passes)
+#   (b) workbench-pod-identity  — every pod of a wb-* Workflow in a `*-agents` namespace runs as
+#       agentstack-workbench-run (Argo names a workflow's pods after it and labels them with it;
+#       either one starting wb- selects the pod). That SA's only grant is workflowtaskresults; the
+#       gateway admits it as the stack's prober only; the proxy refuses it (not agentstack-loop).
+# Native ValidatingAdmissionPolicy (the repo's in-cluster admission shape — jail-clusters-pod-guard,
+# eso-guard). failurePolicy Fail: a broken policy blocks only workbench Workflows / wb-* pods.
+# Fixtures: scripts/fixtures/workbench-guard/ (run by scripts/workbench-guard-test.sh).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: workbench-workflow-name
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [argoproj.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [workflows]
+  matchConditions:
+    - name: loop-home-namespace
+      expression: "request.namespace.endsWith('-agents')"
+    - name: workbench-submitter
+      expression: "request.userInfo.username.matches('^system:serviceaccount:[^:]+:[^:]+-workbench$')"
+  validations:
+    - expression: "object.metadata.name.startsWith('wb-')"
+      message: "workbench-workflow-name (a): a stack workbench's Workflow in its loop home must be named wb-* (generateName: wb-) — its pods then run only as agentstack-workbench-run (workbench-pod-identity)"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: workbench-workflow-name
+spec:
+  policyName: workbench-workflow-name
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: workbench-pod-identity
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchConditions:
+    - name: loop-home-namespace
+      expression: "request.namespace.endsWith('-agents')"
+    - name: workbench-workflow-pod
+      expression: >-
+        object.metadata.name.startsWith('wb-') ||
+        (has(object.metadata.labels) &&
+         object.metadata.labels.exists(k, k == 'workflows.argoproj.io/workflow' &&
+           object.metadata.labels[k].startsWith('wb-')))
+  validations:
+    - expression: "has(object.spec.serviceAccountName) && object.spec.serviceAccountName == 'agentstack-workbench-run'"
+      message: "workbench-pod-identity (b): a pod of a wb-* (workbench) Workflow in a loop home runs only as agentstack-workbench-run — set spec.serviceAccountName on the Workflow"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: workbench-pod-identity
+spec:
+  policyName: workbench-pod-identity
+  validationActions: [Deny]

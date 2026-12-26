@@ -1,0 +1,51 @@
+# The `homelab-live` bucket: the rendered live pages (ADR-171). Same CREATE pattern as
+# argocd/resources/agent-gateway/garage-workspace.yaml: Terraform holds the keys, Crossplane writes
+# the WRITER pair into the `homelab-live-s3` Secret beside the renderer. No reader key: readers use
+# the Garage web endpoint anonymously (`website_enabled`, alias == hostname under the
+# .teststuff.net rootDomain — docs/garage.md §Static-website serving), so an agent pod that syncs
+# the pages carries no Garage credential. The pages are capacity numbers and requirement text —
+# nothing secret; reachable in-cluster on garage-s3:3902 only (no HTTPRoute, no public name).
+#
+# Sizing (ADR-089: every bucket states max_size): one page is ~10 KB and is overwritten in place
+# each minute; 64Mi is thousands of pages of headroom. The renderer reads each write back, so a
+# bucket over quota fails LOUD (live_pages_write_ok 0 → LivePagesStale), never silently stale.
+apiVersion: tf.upbound.io/v1beta1
+kind: Workspace
+metadata:
+  name: homelab-live-garage
+spec:
+  providerConfigRef:
+    name: default
+  forProvider:
+    source: Inline
+    module: |
+      resource "garage_bucket" "live" {
+        global_alias           = "homelab-live"
+        max_size               = 67108864 # 64Mi — sizing note above
+        website_enabled        = true
+        website_index_document = "index.txt"
+      }
+
+      resource "garage_key" "writer" { name = "homelab-live-writer" }
+
+      resource "garage_bucket_permission" "writer_rw" {
+        bucket_id     = garage_bucket.live.id
+        access_key_id = garage_key.writer.id
+        read  = true
+        write = true
+        owner = false
+      }
+
+      output "bucket" {
+        value = garage_bucket.live.global_alias
+      }
+      output "writer_access_key_id" {
+        value = garage_key.writer.id
+      }
+      output "writer_secret_access_key" {
+        value     = garage_key.writer.secret_access_key
+        sensitive = true
+      }
+  writeConnectionSecretToRef:
+    namespace: monitoring
+    name: homelab-live-s3

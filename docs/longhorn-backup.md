@@ -10,7 +10,7 @@ downgraded, so **restore is the only rollback** a bad Longhorn upgrade has.
 
 ## The target
 
-A **single-node Garage v2.3.0** in an unprivileged LXC, **CT 220 `backup-garage` @ `192.168.2.73`
+A **single-node Garage, the in-cluster release** (lockstep — below) in an unprivileged LXC, **CT 220 `backup-garage` @ `192.168.2.73`
 on nx-02**. Its rootfs is 400 G thin on nx-02's 700 G SA400 `local-lvm` pool. S3 is on `:3900`,
 `/health` and `/metrics` are on `:3903`. One bucket + one key of the same name per consumer
 (`ansible/group_vars/garage_backup.yml`): `longhorn-backup`, the `cnpg-<ns>` stores, and
@@ -20,12 +20,13 @@ on nx-02**. Its rootfs is 400 G thin on nx-02's 700 G SA400 `local-lvm` pool. S3
 | Piece | Home |
 |---|---|
 | the LXC | `tofu/provisioning/backup-target.tf` — the root that survives a cluster wipe, like Matchbox |
-| Garage (binary, config, layout, bucket, key) | `ansible/garage-backup.yml` → `roles/garage-backup` (idempotent; re-run converges) |
+| Garage (binary, config, layout, bucket, key) | `ansible/garage-backup.yml` → `roles/garage-backup` (idempotent; re-run converges), applied by the management box on merge (`apply_ansible.garage_backup`, [`management-box.md`](management-box.md) §"Ansible applies — Matchbox first") |
+| the version | `garage_version` + `garage_sha256` in the group_vars, held to the in-cluster pin: `scripts/vendor-garage-chart.sh` rewrites both on every Garage bump and its `--verify` (`ci`) reds a split; the role snapshots the metadata into `/var/lib/garage/pre-upgrade/` before a binary change (a minor can be one-way) — [`dependency-upgrades.md`](dependency-upgrades.md) class 19 |
 | BackupTarget `default` | `tofu/longhorn.tf` chart values `defaultBackupStore` (`s3://longhorn-backup@garage/`) |
 | credential Secret `longhorn-system/longhorn-backup-target` | ExternalSecret in `argocd/resources/longhorn-backup/` ← Infisical `LONGHORN_BACKUP_{KEY_ID,SECRET}` |
 | canonical key | wallet `longhorn-backup-key-id` / `longhorn-backup-secret` |
 | the daily job | RecurringJob `daily-backup` (02:00Z, retain 14, concurrency 2) — same dir; a volume joins via labels on its PVC (below) |
-| belts | `LonghornBackupTargetDown` (blackbox `/health`), `LonghornBackupStale` (newest backup > 36 h) — same dir, promtool-pinned |
+| belts | `LonghornBackupTargetDown` (blackbox `/health`), `LonghornBackupStale` (newest backup > 36 h) — same dir, promtool-pinned; the version belt `GarageBackupVersionSkew` + `GarageBackupMetricsAbsent` (`argocd/resources/garage-alerts/`) reads `garage_build_info` from this dir's `scrapeconfig.yaml` |
 
 **Why outside Longhorn.** The in-cluster Garage rides `longhorn-local-xfs`. A Longhorn failure
 would take the copies along with the originals.
@@ -40,7 +41,9 @@ replica inside the same LXC.
 **Same failure domain, accepted for now.** nx-02 is one chassis with nx-01 (storage-ledger's
 "ONE failure domain" row), and it carries no Longhorn replica. So a disk or Longhorn failure on the
 std/bulk tiers cannot reach the target. Losing the nx-02 box loses only the backups, never the
-originals. The off-site copy is what closes the gap for a whole-site loss.
+originals — but a dead target stalls CNPG's WAL archiving, and unarchived WAL filled Postgres volumes
+on 2026-11-20 ([incident](incidents/2026-11-20-nx-02-boot-disk.md); `CNPGWALArchivingFailing` since #3625,
+[`postgres.md`](postgres.md) §Backups). The off-site copy is what closes the gap for a whole-site loss.
 
 ## Classes — which volumes are backed up
 
@@ -52,7 +55,7 @@ volume carries no recurring-job label and is backed up by nothing.
 
 | Class | Volumes | Why | Actual size |
 |---|---|---|---|
-| **daily** | `home-assistant-config`, `unifi-config` (with the UniFi `.unf`, §UniFi), `forgejo/gitea-shared-storage` | irreplaceable state | ≈ 2 G |
+| **daily** | `home-assistant-config`, `unifi-config` (with the UniFi `.unf`, §UniFi), `forgejo/gitea-shared-storage`, `cad/cad-data` (labels on the PVC in `argocd/resources/cad/cad.yaml`) | irreplaceable state | ≈ 2 G |
 | **none — the .unf covers it** | `unifi-mongo` | the settings-only `.unf` on `unifi-config` restores the controller; what Mongo adds is statistics (§UniFi) | — |
 | **none — the record is Garage** | `coordinator-transcripts` (×5) | a working mirror: the session exit trap uploads every file to `s3://agent-transcripts` (`agents/coordinator/transcripts-pvc.yaml`) | — |
 | **none — CNPG backs itself up** | the CNPG instance volumes (`infisical-pg-*`, `forgejo-pg-*`, `grafana-pg-*`, `oracle-pg-*`) | the Barman Cloud plugin into `cnpg-<ns>` buckets on this same Garage: WAL + daily base backups, consistent, one copy per database instead of two (ADR-147, [`postgres.md`](postgres.md) §Backups). A block backup of these is ~full every day (2 MiB amplification) | — |

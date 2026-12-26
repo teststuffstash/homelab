@@ -9,7 +9,8 @@ Day-to-day operational recipes and the hard-won gotchas behind them. Companion t
 All CLI tools come from `devbox.json` (Nix, shared host `/nix`) — nothing is on the bare `$PATH`.
 
 ```bash
-devbox run -- tofu -chdir=tofu plan          # tofu always with -chdir=tofu
+devbox run mgmt-tf -- plan                   # the main root plans ON the management box (gotcha below)
+devbox run -- tofu -chdir=tofu/provisioning plan   # other roots: always -chdir=<root>
 devbox run -- kubectl --kubeconfig tofu/kubeconfig get pods -A
 devbox run -- talosctl --talosconfig tofu/talosconfig -n <ip> <cmd>
 devbox run nodes        # kubectl get nodes -o wide
@@ -23,16 +24,12 @@ Gotchas:
   not hypothetical: on 2026-08-05 a python-plugin line ended up welded into a minted kube token
   (`Directoryexistsbutisnotavalid…eyJhbGciOi…`), and the resulting kubeconfig answered a bare 401,
   which reads exactly like an expired token. Fixed at both ends —
-  `tools/stack-jail.sh` filters + shape-gates the JWT, and the plugin no longer talks (below).
-- **The python venv must NOT live in the shared workspace.** `devbox.json` sets
-  `VENV_DIR=$HOME/.cache/devbox-venv/homelab`, because `/workspace` is the same directory as the
-  host's `~/Projects` and a venv's `bin/python` is an **absolute** symlink into whichever project
-  root created it. Sharing one `.venv` made the two sides invalidate each other on every single
-  run — devbox's `venvShellHook.sh` checks `bin/python` exists, sees a dangling link, prints
-  *"Directory exists but is not a valid virtual environment. Creating a new one…"* and rebuilds it,
-  forever. `$HOME` differs (`/home/node` in the jail, `/home/rasmus` on the host), so each side
-  keeps its own and neither touches the repo. Nothing here uses that venv (ESPHome has its own
-  `esphome/.flash-venv`); it exists only because devbox auto-creates one for `python3`.
+  `tools/stack-jail.sh` filters + shape-gates the JWT, and the python plugin is gone (below).
+- **No python venv.** python rides a nixpkgs flake ref (`#python315`, the gateway/islands shape,
+  homelab#2610), which devbox's python plugin does not attach to, so `devbox run` creates no venv
+  and sets no `VENV_DIR`. (Under the old `python3@latest` pin the plugin auto-created one; it had to
+  live under `$HOME/.cache` because `/workspace` is the host's `~/Projects` and a shared venv's
+  absolute `bin/python` symlink flipped between the two sides on every run.)
 - `devbox run` runs scripts under **dash** and from the **repo root** regardless of `cwd` →
   use `tofu -chdir=...` / absolute paths, and avoid `bash -c '<multiline>'` (mangles newlines).
   Don't put `source <(... completion)` in `init_hook` — it parse-errors under dash and breaks
@@ -89,8 +86,8 @@ curl -s -o /dev/null -w '%{http_code}\n' https://opencode.ai/zen/go/v1/models \
 #    2026-10-17 — the models list authenticates a bearer when one is sent):
 curl -s -o /dev/null -w '%{http_code}\n' https://opencode.ai/zen/go/v1/models \
   -H "Authorization: Bearer $($W opencode-go-api-key -a Password)"
-# 2. wallet → Infisical (no `$` in the value — scripts/infisical-secret.sh header)
-devbox run infisical-secret OPENCODE_GO_API_KEY="$($W opencode-go-api-key -a Password)"
+# 2. wallet → Infisical (value on stdin: `$` survives, the script reads it back — its header)
+$W opencode-go-api-key -a Password | devbox run infisical-secret OPENCODE_GO_API_KEY=-
 # 3. Infisical → the k8s Secret now, not at the 1h refresh
 $K annotate externalsecret opencode-go-key force-sync=$(date +%s) --overwrite
 $K get externalsecret opencode-go-key   # SecretSynced / Ready=True
@@ -142,9 +139,8 @@ devbox run codex-seed                 # = login + store
 devbox run codex-seed verify          # later: the Secret's structure (names, expiry, lengths — never a value)
 ```
 
-Nothing to restart: the gateway imports the seed on the codex rail's first use, and the deployed
-policy still omits the codex rail — the policy block is the step after this one (the spike's list
-after leg E). **Unverified, watch for it:** whether a second device login on the same account
+Nothing to restart: the gateway imports the seed on the codex rail's first use, and the codex rail
+is in the deployed policy since 2026-10-22 (FU-270). **Unverified, watch for it:** whether a second device login on the same account
 invalidates the first (the jail's). If the homelab-codex jail asks to log in again in the days
 after the mint, that settles it — record the observation in the spike either way.
 
@@ -182,8 +178,9 @@ Why the wrapper exists (the non-obvious bits):
   localhost anyway → the interpreter must be passed as **`-e ansible_python_interpreter=...`**.
 - The collection isn't preinstalled in a fresh jail (`ansible-galaxy collection install -r
   ansible/collections/requirements.yml`).
-- Collection pin must track os-frr / OPNsense version (currently `oxlorg.opnsense==26.1.11` for
-  OPNsense 26.1.x). ⚠ **26.x flipped the collection's global `reload` module-argument default
+- Collection pin must track os-frr / OPNsense version (currently `oxlorg.opnsense==26.1.11`, chosen
+  for OPNsense 26.1.x — the nodes now run 26.7.x and the pin has not moved with them;
+  `ansible/collections/requirements.yml`). ⚠ **26.x flipped the collection's global `reload` module-argument default
   `true` → `false`**: a reload-capable module call without `reload: true` writes *saved* config
   only — it still reports `changed` while the running service never learns the change. Every
   reload-capable call site in `ansible/roles/opnsense-*/` sets it explicitly via a role-scoped
@@ -333,6 +330,16 @@ K="devbox run -- kubectl --kubeconfig tofu/kubeconfig -n opnsense-config-backup"
 $K annotate externalsecret opnsense-backup-puller force-sync=$(date +%s) --overwrite
 ```
 
+**One user = one key pair on every router node.** The CARP nodes share no config, and each node's
+`add_api_key` would generate its own secret — so the play mints a missing key ONCE (on the first node
+in inventory order), installs that same stored line on the other node (`auth/user/set`, the user
+model's `apikeys` setter), and proves the minted secret authenticates on both. It refuses before any
+write when the nodes hold different keys, one node holds two, or a node's key is not the wallet's
+(`--check` prints the per-node plan: `opnsense-pve: … firmware install (from opnsense-nx02)`).
+Mechanism + tests: [`opn_user_keys.py`](../ansible/roles/opnsense-users/filter_plugins/opn_user_keys.py)
+(`devbox run opnsense-users-self-test`). **Rotate** a key by deleting it on EVERY node
+(`GET auth/user/search_api_key` → `POST auth/user/del_api_key/<id>`), then re-run.
+
 The mint is itself a root-key write, so the next backup run reports it as `OpnsenseConfigUnattributedRevision` (`user "…" created`, `add_api_key`, a privilege change). Every playbook and API script runs as `automation` since 2026-10-26, so they no longer do — a root revision outside a users run is a click (or a firmware/plugin act: those are root by design).
 Then set `suspend: false` in `cronjob.yaml` (its own PR), and once ArgoCD has synced run it once
 by hand so the first backup does not wait for 04:23 UTC:
@@ -371,14 +378,14 @@ only LAN DHCP.
 
 ## Storage (Longhorn)
 
-`tofu/longhorn.tf` — Helm 1.12.0, `longhorn` is the **default StorageClass** (replica=2, zone
+`tofu/longhorn.tf` — Helm 1.13.0 (`var.longhorn_version`), `longhorn` is the **default StorageClass** (replica=2, zone
 soft-anti-affinity). All stateful services use Longhorn PVCs (not node-pinned). ⚠ **Since
 2026-09-12 the `std` tier has exactly TWO schedulable nodes** (m70s + hp-01; wk-02 left the tier
 for good on 2026-09-14 and thinkcentre left cluster duty), so every r=2 std volume must hold
 one copy on each — soft anti-affinity means a capacity squeeze surfaces as SILENT co-location,
-not a Pending volume. The `longhorn-fast` SC (replica=1, node-local; SCRATCH for disk-write-heavy
-pods — eligibility ruling in `docs/storage-ledger.md`) is backed by nx-01's Intel 7600p since
-2026-09-24 (the Optane pair is shelved, FU-234); registration is `scripts/longhorn-register-optane.sh <node>`,
+not a Pending volume. Ride scratch (`longhorn-scratch`, replica=1, throwaway) lands on disks tagged `scratch` — nx-01's Intel 7600p and
+wk-metal-01's MX500 ([`storage-ledger.md`](storage-ledger.md), the 2026-12-25 amendment); tags are set by
+`scripts/longhorn-tag-disks.sh`,
 the mounts come from that node's `longhorn_disks` in `machines/machines.yaml` (`tofu/metal.tf`
 only consumes it).
 
@@ -402,7 +409,7 @@ only consumes it).
      s.sendto(p,(\"255.255.255.255\",9))"'
   ```
   Physical NIC MACs (from `opnsense/dnsmasq-dhcp.py` reservations): hp-01 `b4:b5:2f:df:01:bc`,
-  wk-metal-01 `50:7b:9d:01:b3:54`, wk-metal-02 `68:f7:28:80:84:09`,
+  wk-metal-01 `50:7b:9d:01:b3:54`, wk-metal-02 `68:f7:28:80:84:09`, cp-03 `84:2a:fd:3a:e4:a6` (⚠ WoL untested),
   m70s `e0:be:03:3d:8a:d1` (⚠ WoL **untested** on this box; its BIOS is PXE-first, so a wake that
   does reach it netboots — which is the console-free reinstall path, not a fault).
   (NB: a plain `talosctl reboot` keeps the node powered → it returns on its own; WoL is only for an
@@ -467,7 +474,10 @@ somewhere else or refuses to land on the tainted node you wanted to read.
 every node and a textfile collector on both hypervisors, so wear, defect growth, CRC errors and
 SATA link speed are in Prometheus and alerted on — reach for the pod above when you need a field the
 exporter does not carry (Opal/PSID state, `nvme id-ctrl` `hmpre`, a full attribute dump), or when
-reading a drive that is not yet in a node.
+reading a drive that is not yet in a node. Wear has two belts: `DiskWearHigh` (≥80 % used) and
+`DiskWearRateHigh` (the 7 d slope reaches 80 % within 60 days — a write-volume question; the hypervisors'
+textfile collector exports bytes written for NVMe only, SATA having no standard counter; to find the
+writer on pve/nx-02, use `node_disk_written_bytes_total` / per-VM Proxmox disk-write metrics).
 
 #### After fitting an NVMe on a PCIe adapter: check the negotiated WIDTH
 
@@ -590,7 +600,7 @@ fails when you skip it" property applies, so it is a checklist. First run: `thin
    `longhorn_disks`, `pin_hostname`, `zone`) — keep the entry itself if the box still exists; it
    is the machine inventory, not a cluster list — then `devbox run -- python3 machines/generate.py`
    and drop the node from `local.longhorn_zones` (`tofu/longhorn.tf`) if it was a storage node.
-   `devbox run tf-plan` must show exactly the node's own destroys (its
+   `devbox run mgmt-tf -- plan` must show exactly the node's own destroys (its
    `talos_machine_configuration_apply` + `kubernetes_labels`); the label destroy PATCHes the live
    node, so run it while the node object still exists.
    ⚠ **Read the plan for OTHER nodes' updates**: a parked, already-applied declaration PR makes a
@@ -634,6 +644,33 @@ recreated (a pending `proxmox_virtual_environment_vm` replace — a new seed `fi
 change), do it one VM at a time, and **apply exactly the plan you read**: `mgmt-tf apply` takes a
 plan id only (#1827), so the scope rides inside the plan.
 
+**A worker VM goes through the verb** (attended, since 2026-12-09; its status is in
+[`management-box.md` §The capability ledger](management-box.md#the-capability-ledger--what-the-box-has-been-tested-doing-on-its-own-fu-097)):
+
+```bash
+# 1. plan it (either shape below), READ it, keep the id
+devbox run mgmt-tf -- plan '-replace=proxmox_virtual_environment_vm.node["wk-02"]' \
+                           '-replace=talos_machine_configuration_apply.node["wk-02"]'
+# 2. every refusal check, nothing touched
+DRY=1 devbox run node-maintenance -- recreate wk-02 <plan-id>
+# 3. the run: window → down → apply → config → up → verify → close
+devbox run node-maintenance -- recreate wk-02 <plan-id>
+# 4. afterwards: `No changes`, or only in-place no_reboot config updates; its apply restamps the box
+devbox run mgmt-tf -- plan
+```
+
+The plan shapes it accepts, what it refuses, its exit codes and env are in the verb's own comment
+([`scripts/node-maintenance.sh`](../scripts/node-maintenance.sh) §recreate). Two shapes: **`-replace`
+on the VM and on its config apply** when nothing else is pending in the root (an nx-02 VM's address
+is `.nx02_node["<vm>"]`), or the **`-exclude` shape of step 2 below** when the VM's replace is
+already pending beside other changes — then also exclude the VM's own
+`talos_machine_configuration_apply`, and the verb finishes the fresh VM out of maintenance mode
+itself. A control plane is refused: its recreate is an etcd membership change and has no verb. A
+run that stops after acting leaves its window open and prints the hand step that is left;
+`node-maintenance -- recreate-config <vm>` is step 5 below as code.
+
+**By hand** — what the verb does, and the fallback when it stops:
+
 1. **Read placement first** — Longhorn replicas and CNPG instances on the VM (the
    `node-maintenance.sh preflight <vm>` output), and the hypervisor's thin pool
    (`pve_lvm_thin_pool_data_percent`, §Reclaiming thin-pool space below). Open a window
@@ -650,7 +687,8 @@ plan id only (#1827), so the scope rides inside the plan.
    `-replace` beside `-exclude` is ignored silently.
 4. `MGMT_YES=1 devbox run mgmt-tf -- apply <plan-id>`.
 5. **If the fresh VM sits in maintenance mode** (the config apply did not land): finish it outside
-   the tofu graph. Render its config on the box —
+   the tofu graph — `devbox run node-maintenance -- recreate-config <vm>`, or by hand: render its
+   config on the box —
    `echo 'nonsensitive(data.talos_machine_configuration.node["<vm>"].machine_configuration)' | devbox run mgmt-tf -- console > <scratch>/<vm>.yaml`
    (0600; strip the console's `<<EOT`/`EOT` lines; never print it: it carries the cluster's keys) — then
    `talosctl apply-config --insecure -n <ip> -e <ip> -f <scratch>/<vm>.yaml`, then shred the file.
@@ -659,53 +697,164 @@ plan id only (#1827), so the scope rides inside the plan.
 
 Incident: [`2026-09-16-targeted-apply-replaced-three-vms.md`](incidents/2026-09-16-targeted-apply-replaced-three-vms.md) (FU-248).
 
-### Class-6 bump: Kubernetes — control planes first, a recreate-from-git canary (FU-319)
+### Class-6 bump: Cilium — attended, evidence-bracketed (FU-319)
 
-**What carries the version.** `kubernetes_version` renders into every node's machine config
-(`tofu/talos.tf`, `tofu/metal.tf`): the apiserver/controller-manager/scheduler images on control
-planes, the kubelet image everywhere (kube-proxy is disabled). Those 13
-`talos_machine_configuration_apply` updates are `no_reboot` and inside the box's apply allowlist
-([`management-box.md`](management-box.md) §Talos config applies), so a merge OUTSIDE a window is
-applied by the box in one parallel apply: every apiserver restarts at once (an API outage, and the
-FU-258 trigger) and kubelets can land before their apiserver — the
-[skew policy](https://kubernetes.io/releases/version-skew-policy/) forbids a kubelet newer than
-kube-apiserver — and Talos's bootstrap manifests are not re-applied. So the roll is Talos's
-documented [`talosctl upgrade-k8s`](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/upgrading-kubernetes)
-(control planes one at a time, then each kubelet, then the manifests; resumable), run inside a
-window that holds the apply loop; the merged config then converges as a content no-op.
+Cilium is class 6 by ruling ([`dependency-upgrades.md`](dependency-upgrades.md) row 6): the box never
+applies it (no `apply_helm` row — [`management-box.md`](management-box.md) §Helm release applies), so
+the seat runs it with the operator present (first run: 1.19.10, 2026-10-31 — clean: 28 pods, 0 restarts,
+BGP 20/20 within 2 min). Read the target minor's [upgrade notes](https://docs.cilium.io/en/v1.20/operations/upgrade/)
+first; the PR carries every set member they require (1.20: Gateway API CRDs ≥ v1.6.1 —
+`argocd/platform/gateway-api-crds.yaml` header) and a `helm template` diff of `cilium-config` rendered with
+the live values (`helm get values cilium -n kube-system`) for both versions — a schema error or an
+unexplained key is a STOP before the window.
 
-0. **Preconditions:** Cilium's e2e list for the running minor covers the target
-   ([compatibility](https://docs.cilium.io/en/stable/network/kubernetes/compatibility/)) or the
-   operator rules otherwise; the [Talos support matrix](https://docs.siderolabs.com/talos/v1.14/getting-started/support-matrix)
-   covers it; the release is ≥ 7 days old; `kubectl get --raw /metrics | grep apiserver_requested_deprecated_apis`
-   on EACH control plane names no `removed_release` ≤ target; `talosctl -n <cp> upgrade-k8s --to <v> --dry-run`
-   clean; no VM with a pending replace (a full `mgmt-tf -- plan` of master).
-1. `devbox run maint -- open --reason "kubernetes <v>"` (no `--admit-apply` — the box defers), the
-   `watch` in the background; `talosctl -n <cp> etcd snapshot <scratch>/etcd-pre.db` (the only net, step 6).
-2. **Merge** the PR (never armed).
-3. **Control planes:** `talosctl -n <cp> upgrade-k8s --to <v> --upgrade-kubelet=false --with-docs=false --with-examples=false`;
-   then `devbox run maint cilium-check` (exit 2 → one `rollout restart ds/cilium`, FU-258) and `maint check`.
-4. **Canary = the recreate-from-git drill on `wk-03`** (removable CI tier: no Longhorn, no kata):
-   `node-maintenance.sh down wk-03`; `devbox run mgmt-tf -- plan -replace='proxmox_virtual_environment_vm.node["wk-03"]' -replace='talos_machine_configuration_apply.node["wk-03"]' -target='talos_machine_configuration_apply.node["wk-03"]'`
-   — it must replace exactly those two (anything else: abort; §Recreating a Talos VM, no `-exclude`
-   beside `-replace`); apply the id; `node-maintenance.sh up wk-03`. PASS = Ready on `<v>` with its
-   label + taint and an ARC job run there, NO hand step (needing §Recreating step 5 = drill FAIL, recorded).
-5. **Workers:** the same `upgrade-k8s` without `--upgrade-kubelet=false` (control planes skip as done).
-   Then a full `mgmt-tf -- plan`: only in-place `talos_machine_configuration_apply` updates → close
-   the window; the box applies them as no-ops. kubectl follows on the Monday `devbox-update` stamp
-   (`VersionSetKubectlSkew` tolerates ±1 minor meanwhile — dependency-upgrades.md §Version SETS).
-6. **STOP** (window stays open): `upgrade-k8s` fails twice (resume once); `cilium-check` still 2
-   after one roll, or 3; a node NotReady > 10 min; any `maint check` regression. **No rollback**:
-   a control-plane minor does not downgrade (only inside a [KEP-4330](https://github.com/kubernetes/enhancements/tree/master/keps/sig-architecture/4330-compatibility-versions)
-   emulated-version two-step, which `upgrade-k8s` is not) — forward-fix, or restore the step-1 etcd snapshot.
+1. **Pre-flight, cluster at rest:** `devbox run maint cilium-check` exit 0; `cilium-dbg status --brief`
+   in an agent; `cilium-dbg bgp peers` on every agent — the established count is the baseline (every
+   peering node × both router nodes; CPs do not peer, [`bgp.md`](bgp.md)); no `CiliumBGP*` alert;
+   Longhorn volumes healthy, Garage 3/3. Upstream tests up- and downgrades only from the old minor's
+   NEWEST patch — behind it, step there first through the same path (a pushed branch planned with
+   `MGMT_REF=origin/<branch>`); that patch is also the rollback target.
+2. **Upstream preflight** inside `devbox run maint -- open --reason "cilium <new> preflight"`:
+   `helm template cilium/cilium --version <new> -n kube-system --set preflight.enabled=true --set agent=false --set operator.enabled=false --set k8sServiceHost=localhost --set k8sServicePort=7445 > pf.yaml`,
+   `kubectl create -f pf.yaml`; the `cilium-pre-flight-check` DaemonSet READY = the cilium pod count and
+   its Deployment 1/1 (else read `cnp-validator`); `kubectl delete -f pf.yaml`; `check`; `close`.
+   Watch: `maint -- watch --id <id>` as a line-streaming Monitor ([GAPS](../.claude/skills/GAPS.md) maintenance-window-G8).
+3. **Arm** the bump PR: a hand merge fails `require_code_owner_review` (the reviewer takes ARMED PRs only,
+   [`merge-path.md`](agents/merge-path.md) §Chosen design), and unarmed, strict checks on a moving master
+   force an `update-branch` + re-check loop and a sentinel `+0 ~1 -0` re-read per head. Safe: the merge is not
+   the deploy edge (no box row) — unlike the Kubernetes bump, whose merge IS in the box's allowlist (its window
+   opens WITHOUT `--admit-apply` first). Set members Synced/Healthy (`argocd app get gateway-api-crds`) first.
+4. **Plan + apply:** `devbox run mgmt-tf -- plan` must show exactly one change — `helm_release.cilium`
+   updated in place, version old → new (read it: `mgmt-tf -- show -json /var/lib/mgmt/plan/<id>.bin`,
+   values in clear — jq, never paste) — then `devbox run helm-evidence -- run <plan-id> --label cilium-<new>`
+   (its own declared window; refuses beside another; the plan from `origin/master` stamps the box). Its
+   health compare exits 2 on ANY new alert, other stacks' too, so the window usually stays open: classify
+   each (Cilium-family = STOP; foreign = note, hand to the responder), then `maint -- close --force --id <id>`.
+   The record's Garage copy needs `HELM_EVIDENCE_S3_KEY_ID`/`_SECRET` (wallet `helm-evidence-key-id`/`-secret`),
+   absent in the jail: `scripts/helm-release-evidence.sh upload <dir>` at wind-down.
+5. **Watch the roll** (DaemonSet, `maxUnavailable: 2`): `kubectl -n kube-system rollout status ds/cilium`,
+   operator + hubble-relay Ready, BGP back to baseline, an LB VIP answering (follow the 302 to `/login`:
+   `curl -skL -o /dev/null -w '%{http_code}' https://grafana.teststuff.net` → 200), `cilium-check` 0, verdict clean.
+   **STOP** (window stays open, operator decides): an agent not Ready 10 min after its turn; BGP below
+   baseline after the roll; `cilium-check` exit 2 after one `rollout restart ds/cilium` (FU-258's
+   recovery) or exit 3; the verdict bad; a Gateway listener not `Programmed`.
+6. **Rollback** = `git revert` the bump commit's version line only (GitOps set members newer than
+   the old minor needs may stay — 1.6.x CRDs serve every version 1.19 reads), then steps 4–5 again.
+   Upstream supports rollback between consecutive minors (the guide's §Downgrading: `helm rollback` /
+   `rollout undo`); a 1.20-only feature already in use makes it a STOP, not a revert.
+7. **Regenerate the vendored Cilium CRD schemas** after a MINOR bump — `manifest-lint` validates against
+   them offline ([`scripts/schemas/README.md`](../scripts/schemas/README.md) §Re-generation trigger).
+8. **Soak — 24 h before the next class-6 step:** `cilium-check` clean at +1 h and +24 h, BGP at baseline, no
+   `Cilium*` alert, and the FU-258 settling experiment ([spike](spikes/cilium-apiserver-restart-backend-loss.md)
+   §What would settle it — it restarts an apiserver, so its own window) run inside it.
+
+### Class-6 bump: Kubernetes — `talosctl upgrade-k8s` inside a window that holds the box (FU-319)
+
+**The merge is the deploy edge — never arm this PR outside a window.** `kubernetes_version`
+(`tofu/variables.tf`) renders into every node's machine config (`tofu/talos.tf`, `tofu/metal.tf`):
+the apiserver, controller-manager and scheduler images on the three control planes, the kubelet
+image on all 14 nodes (kube-proxy is disabled). A bump is one in-place `no_reboot`
+`talos_machine_configuration_apply` per node, all inside the box's allowlist with the control-plane
+toggle on ([`management-box.md`](management-box.md) §Talos config applies). Merged with no window
+open, the box applies them in ONE parallel apply: every apiserver restarts together (an API outage,
+and FU-258's trigger on every node at once) and kubelets can land before their apiserver, which the
+[skew policy](https://kubernetes.io/releases/version-skew-policy/) forbids. So the PR stays a DRAFT,
+and the roll is Talos's own [`talosctl upgrade-k8s`](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/upgrading-kubernetes)
+(control planes one at a time, then each kubelet, then the bootstrap manifests; resumable), run
+inside a window opened WITHOUT `--admit-apply`, which holds the apply loop (management-box.md
+§Declared windows hold the apply loop). When the window closes the box applies the merged config
+as a content no-op. `mgmt-reconcile` has no part (it rolls Talos install versions). Run history:
+the [capability ledger](management-box.md#the-capability-ledger--what-the-box-has-been-tested-doing-on-its-own-fu-097), row "Kubernetes version".
+
+**A patch and a minor run the same steps.** A minor adds three things, the first two from the
+merge gate of [`dependency-upgrades.md`](dependency-upgrades.md) row 6: it is a `major` PR — a
+migration-lens read ([`agents/lenses/migration.md`](../agents/lenses/migration.md)) in the body, merged by the
+operator; the recreate-from-git drill (step 1 — recorded for minors only, so a patch skips it); and
+it has no rollback (step 7). Prove the recipe on the running minor's newest patch before a minor.
+The bump PR moves `kubernetes_version` and everything rendered from it: re-run
+`devbox run -- python3 machines/generate.py` and `devbox run dependency-coverage -- --offline`.
+
+0. **Pre-flight, cluster at rest** — all read-only, results into the PR body:
+   - `devbox run -- talosctl -n <cp-ip> upgrade-k8s --to <v> --dry-run` exits 0. It checks every
+     node's Talos against the target (the [support matrix](https://docs.siderolabs.com/talos/v1.14/getting-started/support-matrix)
+     as code) and, for a minor, removed component flags and API versions. READ its manifest phase:
+     every run re-applies Talos's bootstrap manifests, so it can roll CoreDNS and prune objects
+     (2026-12-27: CoreDNS 1.14.2 → 1.14.7; the leftover `kube-proxy` ServiceAccount and
+     ClusterRoleBinding pruned).
+   - The deprecated-API read on EACH control plane — the counter is per apiserver:
+     `devbox run -- kubectl --kubeconfig tofu/kubeconfig --server https://<cp-ip>:6443 get --raw /metrics > <scratch>/<cp>.txt`, then grep
+     `apiserver_requested_deprecated_apis` in the file (a failed read is not an empty answer). No
+     series may carry a `removed_release` at or below the target.
+   - A minor: the running Cilium minor's e2e list covers the target
+     ([compatibility](https://docs.cilium.io/en/stable/network/kubernetes/compatibility/)), or the PR
+     states that the operator's merge accepts the untested pair.
+   - `devbox run maint cilium-check` exit 0; a full `devbox run mgmt-tf -- plan` of master reads
+     `No changes`; the pushed branch's plan (`MGMT_REF=origin/<branch> devbox run mgmt-tf -- plan`)
+     is exactly one in-place config apply per node and nothing else.
+1. **Minor only — the recreate-from-git drill on `wk-03`** (the removable CI tier: no Longhorn, no
+   kata), BEFORE the bump window: the verb opens its own window and refuses beside another, and
+   once the bump is merged every other node's pending config apply is a change outside its scope.
+   Shape A of [§Recreating a Talos VM](#recreating-a-talos-vm-a-tofu-replace---exclude-shaped-never--target)
+   from master: plan with `-replace` on `proxmox_virtual_environment_vm.node["wk-03"]` and on
+   `talos_machine_configuration_apply.node["wk-03"]` (never `-target`), read it, then
+   `DRY=1 devbox run node-maintenance -- recreate wk-03 <plan-id>` and the same without `DRY=1`.
+   PASS = exit 0 with its window closed: the fresh VM took its config from tofu, is Ready with its
+   label and taint, and an ARC job ran there. A stop that needs `recreate-config` or any hand step
+   = drill FAIL: record it, finish the node by hand, and the minor waits for the operator's word.
+   The verb's own tail is unproven live (the ledger row "Talos worker VM recreate"), so this run is
+   also its first proof. Afterwards a full `mgmt-tf -- plan` reads `No changes` again.
+2. **Open the window:** `devbox run maint -- open --reason "kubernetes <v>"` — no `--admit-apply` —
+   with `maint -- watch --id <id>` in the background: the watch renews the lease, and a lapsed
+   window releases the box onto the merged config mid-roll. Then the only net of a minor:
+   `devbox run -- talosctl -n <cp-ip> etcd snapshot ~/.claude/etcd-snapshots/etcd-pre-<v>.db` — a
+   0700 directory that outlives the session, never a scratch directory or a checkout (the file
+   holds every cluster Secret); shred it when the soak closes.
+3. **Merge, inside the window only.** Mark the PR ready and either arm it (the reviewer takes armed
+   PRs only — §Class-6 bump: Cilium step 3) or, for a minor, the operator merges. Arming is not
+   merging: if the review or CI stalls, or the run is given up before the merge, FIRST
+   `gh pr merge <n> --disable-auto` and `gh pr ready <n> --undo`, and only then close the window —
+   an armed PR left behind merges later with no window open. After the merge the box's next tick
+   must DEFER: `mgmt_apply_deferred_window` = 1, or the `DEFERRED` line in
+   `journalctl -u mgmt-apply` on the box. No deferral = STOP before step 4.
+4. **Control planes:** `devbox run -- talosctl -n <cp-ip> upgrade-k8s --to <v> --upgrade-kubelet=false --with-docs=false --with-examples=false`
+   (the last two keep the node config as tofu renders it). It restarts each apiserver in turn —
+   then `devbox run maint cilium-check` (exit 2 → one `rollout restart ds/cilium`, FU-258) and
+   `devbox run maint -- check`.
+5. **Kubelets:** the same command without `--upgrade-kubelet=false` (the control-plane components
+   read as done and are skipped). Then every node reports `<v>` in
+   `devbox run -- kubectl --kubeconfig tofu/kubeconfig get nodes`, `cilium-check` 0, `maint -- check` clean.
+6. **Close:** a full `devbox run mgmt-tf -- plan` shows only the in-place config applies of step 0
+   → `devbox run maint -- close`; the box applies them as no-ops, and its post-check must read
+   clean. `kubectl` follows on its own: the weekly `devbox-update` stamp rebinds
+   `version-sets/devbox.lock` to the new fleet minor, and `VersionSetKubectlSkew` tolerates one
+   minor either way until then ([`dependency-upgrades.md`](dependency-upgrades.md) §Version SETS).
+7. **STOP** (operator decides): `upgrade-k8s` fails again after one resume (the same command — it
+   continues where it stopped); `cilium-check` exit 2 after one roll, or exit 3; a node NotReady
+   for 10 min; any `maint -- check` regression; CoreDNS not back to its replica count.
+   **After the merge the window is the only thing holding the box** off one parallel apply of the
+   new version to the nodes not yet rolled. So from step 3 on, the watch keeps running (the lease
+   lapses 30 min after its last renewal) and the window closes on exactly two conditions: the roll
+   is complete (step 6), or master declares the version the nodes run again — the revert of the
+   bump merged. Never close it, or let it lapse, in between.
+   **Rollback — a patch:** merge the revert of the bump commit FIRST, then steps 4–5 with
+   `--to <old>` (`upgrade-k8s` accepts a move back inside one minor — dry-run 2026-12-27; never
+   done live), then close. **A minor: none.** A control-plane minor does not downgrade (only inside a
+   [KEP-4330](https://github.com/kubernetes/enhancements/tree/master/keps/sig-architecture/4330-compatibility-versions)
+   emulated-version two-step, which `upgrade-k8s` is not): forward-fix. The last resort is the
+   step-2 snapshot — merge the revert FIRST (a restore under a master that still declares the new
+   version is re-applied at close), then Talos's
+   [etcd recovery](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery);
+   it has never been run on this cluster.
+8. **Soak — 24 h before the next class-6 step:** `cilium-check` clean at +1 h and +24 h,
+   `MgmtNode*Drift` quiet, no new alert.
 
 ### Replacing a ci-runner VM — drained, one at a time
 
 A replace is now always **deliberate**. Since FU-306 (2026-10-14) an edit to
 `tofu/templates/ci-runner-cloud-init.yaml.tftpl` re-renders the snippet and replaces **no** VM —
 both VMs ignore `initialization[0].user_data_file_id` (`tofu/ci-runner.tf`) — so the new snippet
-lands at the next attended recreate and a replace must be planned with `-replace`. The box refuses
-a replace to a human apply. Do one VM per plan, through `scripts/runner-maintenance.sh`
+lands at the next recreate (the box's own since 2026-11-14, below) and a hand replace must be planned
+with `-replace`. The box refuses a replace to a human apply. By hand, do one VM per plan, through `scripts/runner-maintenance.sh`
 ([`management-box.md`](management-box.md) §Non-Talos VMs: the runner verb):
 
 1. Plan the one VM with `-replace` — for ci-runner-02:
@@ -724,6 +873,12 @@ a replace to a human apply. Do one VM per plan, through `scripts/runner-maintena
    in place; `runner-maint -- silence-close <vm>` expires them once you have finished by hand.
 3. The other VM the same way, then a full `mgmt-tf -- plan` of master applied by its id, which
    stamps the apply loop's baseline (a scoped apply does not).
+
+The box runs steps 1–3 itself, one VM per tick, while `apply_vm_recreate.main`
+is `on` (since 2026-11-14 — the capability ledger row) ([`management-box.md`](management-box.md) §Non-Talos VMs: the
+runner verb). It scopes with `-target` so the other VM's snippet stays pending; the unscoped
+`-replace` plan above re-creates both snippets, so after it the box no longer sees the other VM's
+pending seed — finish both by hand.
 
 By hand: `runner-maint -- drain|undrain|verify|silence-close <vm>`. Exits: 0 ok, 1 failed after acting,
 2 refused with nothing touched, 3 refused before a window.
@@ -788,7 +943,8 @@ option, so this pod is the mechanism. Applies to every VM in the table above.
 
 ## CloudNativePG (Postgres)
 
-CNPG `Cluster`s (`infisical-pg`, `forgejo-pg`) run with `enablePodMonitor` + the `cnpg`
+CNPG `Cluster`s (`infisical-pg`, `forgejo-pg`, `grafana-pg`, and the stack-owned `oracle-pg` in
+`oracle-fleet`) run with `enablePodMonitor` + the `cnpg`
 PrometheusRule group and Grafana dashboard (`tofu/dashboards/cnpg.json`) — added after forgejo-pg-2
 sat as a broken replica for 2.5 days unnoticed (2026-06).
 
@@ -800,13 +956,13 @@ sat as a broken replica for 2.5 days unnoticed (2026-06).
 
 ## Proxmox host maintenance window (updates + reboot)
 
-The hypervisor is deliberately the one hand-managed box (boot-from-git covers everything above
-it); its routine package maintenance is code anyway: `devbox run -- ansible-playbook
+The hypervisors (pve and nx-02 — the ansible `pve` group) are deliberately the hand-managed boxes
+(boot-from-git covers everything above them); their routine package maintenance is code anyway: `devbox run -- ansible-playbook
 ansible/pve-upgrade.yml` (ANSIBLE_CONFIG=ansible/ansible.cfg; SSH key is jail-local). The play
 snapshots `/etc/pve` to `~/.claude/homelab-pve-backup/`, runs an IN-MAJOR `apt dist-upgrade`
 (8→9-style major jumps are a separate, sources-edit event), and reports REBOOT-PENDING — it
 never reboots. The host's thin pool is metered the same way — `devbox run -- ansible-playbook
-ansible/pve-node-exporter.yml` puts node_exporter + a textfile timer on pve (FU-093; alerts
+ansible/pve-node-exporter.yml` puts node_exporter + a textfile timer on both hypervisors (FU-093; alerts
 `PveThinPool*`/`PveVmIoError` in `argocd/resources/pve-metrics/`; re-run after a reinstall).
 **A VM that reboots itself with nothing in the ring buffer** (wk-03, five times in a week —
 homelab#882, `NodeRebootingRepeatedly`) gets a **serial console**: `serial = true` on the node in
@@ -823,9 +979,10 @@ When a pool VM goes NotReady with its Talos API "no route to host", read the hyp
 `qm status <vmid> --verbose | grep qmpstatus` (`io-error` = paused on a failed write) and
 `lvs -o lv_name,data_percent pve`. The reboot is a window (first run: 2026-08-18, ~15 min total outage):
 
-**Watching the HOST boot (nx-02, the BMC boxes):** `ipmitool -I lanplus -H 192.168.2.173 -U ADMIN -P <bmc-password>
-sol activate` (leave with `~.`; the BMC password has NO wallet entry yet — it is still the factory
-default, rotate + store as `nx-02-bmc-password` under FU-288) shows POST and BIOS setup — and, since 2026-09-27, the GRUB menu and
+**Watching the HOST boot (nx-02, the BMC boxes):** `devbox run bmc -- nx-02 sol activate` — ipmitool
+runs on the management box, the only host on the BMCs' segment ([`management-box.md`](management-box.md)
+§MB4 item 7); leave with `~~.`. The BMC password has NO wallet entry yet — it is still the factory
+default (pass `IPMI_PASSWORD=…`), rotate + store as `nx-02-bmc-password` under FU-288. It shows POST and BIOS setup — and, since 2026-09-27, the GRUB menu and
 the kernel console too (`ansible/pve-serial-console.yml`: `console=ttyS1,115200n8` + GRUB on the
 serial unit, per-host via `host_vars/`). Boot-device class for one boot: `chassis bootdev bios|pxe|disk`;
 ranking two disks is BIOS setup (`Hard Disk Drive BBS Priorities`), driven over SOL with the
@@ -855,6 +1012,11 @@ per-class verbs; the steps below are what it does, for reading — not for typin
    `nx-02-bmc-password` once it exists), then runs each verb's `up`/`undrain`/`check`+`leave`.
 5. **Post:** `devbox run nodes` all Ready · Longhorn degraded count returns to 0 (replica
    re-sync is normal for ~minutes) · new kernel active (`uname -r`).
+
+⚠ **A host whose root went read-only defeats the verb**: `qm shutdown` writes a task log under
+`/var/log/pve/tasks` first and fails, so `down` stops at its first guest. The hand path used on
+2026-11-21 (QMP `system_powerdown` per VM, the per-class verbs, `carp-maintenance enter`, sysrq reboot)
+is in [`incidents/2026-11-20-nx-02-boot-disk.md`](incidents/2026-11-20-nx-02-boot-disk.md) §Recovery.
 
 ## Power-loss / ghost-node recovery
 
@@ -1000,6 +1162,17 @@ Unbound DNS, so `*.teststuff.net` resolves like at home. Tunnel subnet `192.168.
   write: clear `current_ip` (`accounts/setItem`) then `dyndns/service/reconfigure` and watch the
   record via the Cloudflare API.
 
+## Argo lock plane
+
+`ArgoLockPlaneWedged` (`argocd/resources/argo-workflows-alerts/prometheusrule.yaml`) = the
+`subscription-capacity/claude` semaphore has waiters for 30m while slots are free and no rail is
+latched. Read the holders and waiters (the alert's STEP 1), then the controller log for
+`isn't at the front`: a queue head that also waits on a mutex is a head-of-line block (fix the
+template's lock order, delete the head to drain now); a Running holder with a dead pod is a wedged
+holder (delete it); a lock count above the real holders is corrupt sync state (restart the
+workflow-controller). Never restart while `gateway_subscription_utilization{rail="anthropic"}` is at
+its 0.99 threshold. History and the three shapes: `docs/incidents/2026-08-31-argo-semaphore-leak.md`.
+
 ## Meta-session watch scripts (jail tooling)
 
 The seven `agents/meta-*.sh` scripts are **jail meta-session machinery, not agent-platform
@@ -1022,6 +1195,105 @@ the durable what-each-is:
 Probe hygiene rules (script files, dry-run under the real interpreter, PROBE-FAIL over silent
 empty, kill leftovers by process before re-arming) stay in `meta-state.md` §Re-arm — they are
 per-session practice, re-read at bootstrap.
+
+## GitHub → Forgejo mirror
+
+Insurance against losing the GitHub account: every 6 h (`17 */6 * * *` UTC) a CronJob copies every
+repo of the GitHub org `teststuffstash` — branches, tags and the wiki — into the same-named PRIVATE
+repo of the Forgejo org `teststuffstash-mirror` at `https://forgejo.teststuff.net`. Force, never prune: a
+ref deleted on GitHub stays on Forgejo. Forgejo stays a copy, never a read path (FU-007's ruling).
+Mechanism and reasons: [`mirror.sh`](../argocd/resources/github-mirror/mirror.sh) and
+[`cronjob.yaml`](../argocd/resources/github-mirror/cronjob.yaml); alerts in
+[`prometheusrule.yaml`](../argocd/resources/github-mirror/prometheusrule.yaml):
+`GithubMirrorCredentialMissing`, `GithubMirrorRunFailing`, `GithubMirrorNotRun`,
+`GithubMirrorRepoStale`, `GithubMirrorRepoWithoutForgejoTarget`,
+`GithubMirrorDefaultBranchMismatch`.
+
+**The job never creates or deletes a Forgejo repo.** [`tofu/forgejo/`](../tofu/forgejo/README.md)
+owns the repo list (ADR-173: one empty private repo per GitHub repo, Actions and wiki off; the list is
+every `github_repository` in `tofu/github` plus `github_undeclared_repos` in the private list,
+[`tofu/forgejo/README.md`](../tofu/forgejo/README.md) §The private list). A
+new GitHub repo shows up as `GithubMirrorRepoWithoutForgejoTarget` until it is in that list and
+`devbox run forgejo-tofu` has applied it; a Forgejo repo
+whose GitHub repo is gone is left alone (`github_mirror_target_without_source`, no alert — keeping
+that copy is the point); listing it under `retired_mirror_copies` in the private list archives it.
+
+**Default branch of a copy.** Forgejo makes the first branch pushed into an empty repo its default
+branch, so the job pushes GitHub's default branch alone into an EMPTY target and everything else
+after it (both checked on forgejo-lts 15.0.12 with throwaway repos, 2026-12-11: default branch
+first → that branch; every branch in one push → the first by name). The job never changes the
+setting of a target that holds content — the bot has write, not admin: a copy whose default branch
+differs from GitHub's (GitHub's changed later, or the copy was filled before this rule) is a
+`DRIFT:` log line, `github_mirror_repo_default_branch_mismatch{repo,github_default,forgejo_default} 1`
+and `GithubMirrorDefaultBranchMismatch`. The repair is code: an entry in `mirror_default_branch` in
+[`mirror-targets.tf`](../tofu/forgejo/mirror-targets.tf), then plan + apply (`homelab = "master"`
+is the first one). Repos without an entry are not managed there, so a plan stays empty after a sync.
+Check one: `git ls-remote --symref https://forgejo.teststuff.net/teststuffstash-mirror/<repo>.git HEAD`.
+
+**Credentials** (both Secrets in ns `github-mirror`, mounted as files, optional — a missing one
+makes the run push `github_mirror_credential_present{credential=…} 0` and exit 1):
+
+| Secret | Key | Source |
+|---|---|---|
+| `github-mirror-git` | `GH_TOKEN` | ESO `GithubAccessToken` generator: the `homelab-mirror` App ([`github-apps.yaml`](github-apps.yaml); contents+metadata read, installed on all repos), key in Infisical `MIRROR_GH_APP_PRIVATE_KEY` |
+| `github-mirror-forgejo` | `token` | Infisical `GITHUB_MIRROR_FORGEJO_TOKEN`: a `write:repository` token of the Forgejo bot user `github-mirror` — minted by `devbox run forgejo-tofu rotate-mirror-token`, see below |
+
+**The Forgejo credential** (built 2026-12-11; [`tofu/forgejo/`](../tofu/forgejo/README.md) `users.tf`,
+the minting doctrine's "scope is config"): a non-admin, `restricted` user `github-mirror`; a team
+`github-mirror` in org `teststuffstash-mirror` with permission `write`, *all repositories*, unit `repo.code`
+only (+ `repo.wiki` once wikis are copied), no repo creation, that user its only member. Its token
+(scope `write:repository`) is NOT in tofu state:
+
+```bash
+devbox run forgejo-tofu rotate-mirror-token   # mint → list 200 / create 403 → Infisical → ESO resync → revoke older
+```
+
+Re-run = rotate. The script force-syncs the ExternalSecret and revokes an older token only once the
+cluster Secret carries the new one (it keeps whichever token the cluster still holds). Such a token pushes and lists the
+org's repos (`/repos/search`; `/orgs/{org}/repos` would need `read:organization`) and gets 403 on
+repo create, delete and settings (probed against forgejo-lts 15.0.12, 2026-12-11).
+
+**Activate the App** (two browser clicks GitHub reserves, the third-party-console class of
+[`secrets.md`](secrets.md) §Minting doctrine — everything else is the script):
+
+```bash
+scripts/github-app-bootstrap.sh homelab-mirror manifest   # writes /tmp/gh-homelab-mirror-manifest.html
+scripts/github-app-bootstrap.sh homelab-mirror catch      # in another shell, then click Create in that page
+# click Install → "All repositories" (the link catch prints)
+scripts/github-app-bootstrap.sh homelab-mirror secrets    # key → Infisical MIRROR_GH_APP_PRIVATE_KEY
+scripts/github-app-bootstrap.sh homelab-mirror register   # ids → github-apps.yaml + un-parks github-mirror-git.yaml
+# PR the diff; after ArgoCD/ESO sync:
+scripts/github-app-bootstrap.sh homelab-mirror verify
+```
+
+**First run** without waiting for the schedule, and reading one:
+
+```bash
+K="devbox run -- kubectl --kubeconfig tofu/kubeconfig -n github-mirror"
+$K create job --from=cronjob/github-mirror first-run && $K logs -f job/first-run
+```
+
+One line per repo (`ok <repo> (+wiki)` / `FAIL <repo>: fetch|push|wiki …`), `DRIFT:` per GitHub
+repo without a target and per copy with another default branch, and a summary. The per-repo state (first seen, last success) is
+`/cache/state.tsv` on the `github-mirror-cache` PVC; losing the PVC costs one full re-fetch.
+
+**Wikis — not copied today.** The targets have the wiki unit off (`has_wiki = false` in
+`mirror-targets.tf`), so a GitHub wiki is skipped and reported as
+`github_mirror_repo_wiki_skipped{repo} 1` (no alert; the code sync is unaffected). No org repo had a
+GitHub wiki on 2026-12-11. Turning a target's wiki on in `tofu/forgejo/` enables the copy path:
+Forgejo 15 serves `<repo>.wiki.git` only after the wiki has a page (an HTTP push to a
+never-initialized wiki fails), so the job creates one placeholder page through the API (the one API
+write it makes) and force-pushes the GitHub wiki over it, onto GitHub's branch (`master`) and the
+Forgejo repo's wiki branch — verified against forgejo-lts 15.0.12.
+
+**Using the copy** (GitHub gone): `git clone https://forgejo.teststuff.net/teststuffstash-mirror/<repo>.git`
+with a Forgejo account that can read the org; repoint `origin`.
+
+**Not copied — residuals, out of scope:** issues, PRs and their review threads (PR refs too: Forgejo
+refuses `refs/pull/*`, "deny updating a hidden ref"), releases and their assets, ghcr images, LFS
+objects (LFS is off on this Forgejo; pointer files are copied), personal-account repos, and an
+off-site copy (Forgejo's `/data` is on Longhorn with the daily Longhorn backup — same building).
+A force-push that REWRITES a GitHub branch is copied as a rewrite (only deletion is withheld).
 
 ## Registry cache
 

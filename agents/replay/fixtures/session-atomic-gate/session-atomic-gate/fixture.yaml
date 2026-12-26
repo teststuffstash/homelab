@@ -28,3 +28,5 @@ parts:
   - file:bridge.sh
   - block:session-atomic-gate
   - file:cases.sh
+env:
+  - SCAN_ISLAND_FALLBACK=1

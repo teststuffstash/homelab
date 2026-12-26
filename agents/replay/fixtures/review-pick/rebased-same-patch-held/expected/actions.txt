@@ -1,0 +1,5 @@
+CALL gh api -H Accept: application/vnd.github.diff repos/teststuffstash/homelab/compare/master...fd3da0d0f70ecfb37f47735c3a41c02f8671f4ff
+CALL gh api -H Accept: application/vnd.github.diff repos/teststuffstash/homelab/compare/master...1d860ca4c2f49ccf3c55ba55e4634556c9507333
+OUT PICK 4700 0 0 0 fix/first-review - master
+OUT REACHED: end
+RC 0

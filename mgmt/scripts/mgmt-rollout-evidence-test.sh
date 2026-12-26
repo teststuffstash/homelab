@@ -29,6 +29,8 @@ EOF
 cat >"$T/talosctl" <<'EOF'
 #!/usr/bin/env bash
 [ -f "$F/talos-fail" ] && exit 1
+# Endpointed at the node it reads, never the talosconfig's endpoint list (2026-12-09).
+[ "$1" = -e ] && [ "$3" = -n ] && [ "$2" = "$4" ] || { echo "fake talosctl: not endpointed at its own node: '$*'" >&2; exit 98; }
 case "$*" in
   *"service etcd") cat "$F/etcd-service" ;;
   *"etcd status")  cat "$F/etcd-status" ;;
@@ -120,7 +122,7 @@ case_ cp-talos-unreachable 2 cp 'CANNOT TELL'
 
 # ── arc: the label is eligibility, the history makes the type ──
 arc() { reset; node '{"homelab.io/ephemeral":"true"}'; echo 40 >"$F/p.archist"; echo 3 >"$F/p.npods"; }
-arc; echo '[{"metric":{"runner_name":"homelab-ephemeral-x-runner-a","repo":"homelab","job":"ci","run_id":"7"},"value":[0,"1790000900"]}]' >"$F/p.jobs"
+arc; echo '[{"metric":{"runner_name":"homelab-ephemeral-x-runner-a","repo":"homelab","ci_job":"ci","run_id":"7"},"value":[0,"1790000900"]}]' >"$F/p.jobs"
 case_ arc-job-succeeded 0 arc 'homelab/ci run 7 on homelab-ephemeral-x-runner-a'
 arc
 case_ arc-no-job 1 arc '3 runner pod'

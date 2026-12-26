@@ -117,6 +117,33 @@ spec:
               against `node_memory_MemTotal_bytes`; the levers are the apiserver's size (object set,
               `cluster.apiServer.env` GOMEMLIMIT / `resources`), the member's RAM, or the member role
               (ADR-133). Tracked: FU-304.
+        # The GC-at-the-limit belt (FU-315) — a later event than the group header's two belts, and
+        # recorded here, not there. A kube-apiserver whose live heap reaches its GOMEMLIMIT
+        # does not die — it collects continuously. Replay 2026-11-18 on wk-metal-02 (GOMEMLIMIT
+        # 3200MiB): GC rate crept 0.05 → 0.23/s over 12 days, then jumped to 0.92/s at ~00:45Z and held
+        # there with 3.55 cores of apiserver CPU for 43 h, until restart #3 at 11-19 19:30Z. Nothing
+        # alerted. With `> 0.5` over 30 m and `for: 30m` this fires about 45 m after the jump. Over the same
+        # 17 days the other two members peaked at 0.09/s (cp-01) and 0.05/s (cp-02).
+        - alert: ControlPlaneApiserverGCThrash
+          expr: |
+            rate(go_gc_duration_seconds_count{job="apiserver"}[30m]) > 0.5
+          for: 30m
+          # triage now: a control-plane member is burning its cores in GC; the remedy is a windowed restart
+          labels: { severity: warning, triage: now }
+          annotations:
+            summary: "kube-apiserver {{ $labels.instance }} runs {{ $value | printf \"%.2f\" }} GC cycles/s (30 m over 0.5; fleet baseline under 0.1/s)"
+            description: >-
+              This kube-apiserver has run more than 0.5 Go GC cycles per second for 30 minutes; a
+              healthy member on this fleet runs under 0.1/s. This is the symptom only: it can be
+              a heap sitting at its GOMEMLIMIT, or an allocation storm with the heap well under the
+              limit. Tell them apart with `go_memstats_heap_inuse_bytes{job="apiserver"}` against
+              `go_gc_gomemlimit_bytes{job="apiserver"}` (heap at the limit), the request and LIST
+              rate (`apiserver_request_total{job="apiserver"}`, an allocation storm), and the
+              member's CPU (`rate(process_cpu_seconds_total{job="apiserver"}[30m])`). On 2026-11-18
+              on wk-metal-02 this was heap-at-limit at 3.55 cores, and a restart cleared it. For the
+              heap-at-limit case the remedy is a windowed `talosctl restart -k` of the apiserver on
+              that member (an attended act), and the sizing decision behind it is FU-315; an
+              allocation storm is a different act, find its source first.
         - alert: ControlPlaneComponentRestarted
           expr: |
             increase(kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="kube-system", container=~"kube-apiserver|kube-controller-manager|kube-scheduler"}[30m]) > 0
@@ -148,10 +175,18 @@ spec:
     # LokiNamespaceLogVolumeHigh on longhorn-system 11.7 h later. Moving the cable to another port
     # cleared it at once. docs/network-physical.md has the diagnosis recipe.
     #
-    # Threshold. Flow control under load is normal and bursty: in the 7 days before, the worst
-    # 30-minute drop rate on any other NIC was 425/s (hp-01) and 281/s (wk-metal-01), each for
-    # minutes. m70s held 2,500+/s for hours. 1,000/s over 30 m sits between them with margin, and
-    # with `for: 15m` the 10-13 shape fires at ~06:55Z (replayed in node-nic.promtool-test).
+    # Discriminator: persistence, not size. Flow control under load is normal and comes in bursts
+    # that follow the transmit side: over the 26 days of retention replayed on 2026-12-21
+    # (11-25..12-21, every node), wk-metal-01's Longhorn bursts reached 14k drops/s and the old
+    # `rate[30m] > 1000 for: 15m` fired 14 times there and twice on wk-metal-04 — all benign. Size,
+    # transmit and drops-per-byte do not separate them from the storm: those bursts ran at 3-17 MB/s
+    # transmit (30 m) and 37-343 drops/MB, around the storm's ~12 MB/s and ~217/MB. What does
+    # separate them is that a wedged port never lets go: m70s held 2,450-2,670/s in every 5-minute
+    # step read (06:35-07:30Z) and ~2,600/s for 12 h, while the longest load run of `rate[10m] > 1000` was 45 min (wk-metal-01,
+    # 2026-12-04; every other node ≤19 min). So: every 10-minute window above 1,000/s for 90 min
+    # (twice the worst burst). The 10-13 shape crosses at 06:35Z and fires at ~08:05Z — hours, not
+    # the 11.7 h it went unseen (replayed in node-nic.promtool-test, with the 12-04/12-08/12-14
+    # wk-metal-01 bursts as must-not-fire cases).
     #
     # No job filter: the hypervisors (pve-node), the management box (mgmt-node) and the runner VMs
     # carry the same series. Virtio NICs report speed -1, which the `> 0` arm excludes.
@@ -159,18 +194,20 @@ spec:
       rules:
         - alert: NodeNetworkReceiveDropStorm
           expr: |
-            rate(node_network_receive_drop_total{device=~"en.*|eth.*|nic.*"}[30m]) > 1000
-          for: 15m
+            rate(node_network_receive_drop_total{device=~"en.*|eth.*|nic.*"}[10m]) > 1000
+          for: 90m
           # triage: dig — a capture on the node separates PAUSE storms from other unhandled frames
           labels: { severity: warning, triage: dig }
           annotations:
             summary: "{{ $labels.instance }} {{ $labels.device }} is dropping {{ $value | printf \"%.0f\" }} received frames/s"
             description: >-
-              A wired NIC has been dropping over 1,000 received frames per second for 30 minutes.
-              This is rx_dropped (frames the kernel had no handler for), not rx_errs, so the stock
+              A wired NIC has dropped over 1,000 received frames per second in every 10-minute
+              window for 90 minutes (the longest load-driven flow-control run in the
+              2026-11-25..12-21 replay was 45 minutes). This is rx_dropped (frames the kernel had no handler for), not rx_errs, so the stock
               NodeNetworkReceiveErrs does not see it. On 2026-10-13 it was a switch port sending
               802.3x PAUSE frames non-stop, which throttles the host's transmit while the link
-              still reads 1000 Mbit — check the host's transmit rate for a flat ceiling. Confirm
+              still reads 1000 Mbit — check the host's transmit rate: a flat ceiling points to a
+              PAUSE storm, transmit rising and falling with the drops points to load. Confirm
               with `talosctl -n <node> pcap -i {{ $labels.device }} --duration 5s -o x.pcap` and
               count ethertype 0x8808 (PAUSE); compare `rx_dropped` against neighbours on the same
               switch (docs/network-physical.md). The fix is physical: move the cable to another
@@ -190,3 +227,172 @@ spec:
               physical NIC in the fleet is gigabit, so this is never a design choice. Reseat or
               replace the cable, or move it to another switch port. A slow link BETWEEN switches
               does not show here; NodeNetworkReceiveDropStorm is what catches that shape.
+    # ── etcd-disk: is a control-plane member's disk getting slow? (FU-303) ────────────────────────
+    #
+    # The stock etcdHighFsyncDurations / etcdHighCommitDurations fire at a p99 of 0.5 s / 0.25 s —
+    # a disk that slow is already costing leader elections. This belt fires at "more than 1 % of
+    # this member's WAL fsyncs (backend commits) took over 128 ms across 30 minutes", held 30 m —
+    # exactly a 30-minute p99 above the 0.128 bucket boundary, 4× under the stock fsync line.
+    #
+    # Sizing: the first 3 days of the scrape, 2026-12-09 20:20Z → 12-12 20:00Z, ~15 fsyncs/s per
+    # member (~27k per 30 m). Worst 30-minute fraction of WAL fsyncs over 128 ms: cp-02 0.20 %
+    # (12-10 05:44Z), cp-01 0.07 % (12-09 21:49Z), cp-03 0.01 %; backend commits over 128 ms:
+    # cp-02 0.39 % (12-12 06:49Z), cp-01 0.11 %, cp-03 0.04 %. 1 % is 5× / 2.5× over those. The
+    # worst 30-minute p99s: WAL fsync cp-01 62 ms, cp-02 22 ms, cp-03 14 ms; commit cp-02 44 ms.
+    # cp-02's two worst windows line up with its nx-02 neighbour wk-04's disk at 58 % busy (12-12
+    # 06:45Z) — a noisy neighbour, benign at this size. cp-01 (pve VM) is the noisiest member at
+    # rest (6-hour p99 16–49 ms, no trend), cp-03 (laptop NVMe) flat at ~12 ms.
+    #
+    # The count floor (> 100 slow in 30 m) keeps a near-idle member's handful of slow syncs from
+    # reading as a ratio; at the observed ~15/s it never binds (the ratio crosses at ~270). The
+    # replay of both exprs over the whole period returns nothing (the positive control at 0.1 % /
+    # 10 returns cp-02 and cp-01): etcd-disk.promtool-test carries the worst window's real counters.
+    - name: etcd-disk
+      rules:
+        - alert: EtcdWalFsyncSlow
+          expr: |
+            (
+              1 - sum by (instance, node) (rate(etcd_disk_wal_fsync_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+                / sum by (instance, node) (rate(etcd_disk_wal_fsync_duration_seconds_count{job="kube-etcd"}[30m]))
+            ) > 0.01
+              and on (instance)
+            (
+              sum by (instance, node) (increase(etcd_disk_wal_fsync_duration_seconds_count{job="kube-etcd"}[30m]))
+                - sum by (instance, node) (increase(etcd_disk_wal_fsync_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+            ) > 100
+          for: 30m
+          # triage dig: a standing disk condition; the read is the member's host disk, not etcd
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "etcd on {{ $labels.node }}: {{ $value | humanizePercentage }} of WAL fsyncs over 128 ms, sustained ~1 h (baseline under 0.2 %)"
+            description: >-
+              More than 1 % of this etcd member's WAL fsyncs have taken over 128 ms for an hour
+              (a 30-minute p99 above 128 ms). The fleet's members run a p99 of 4–60 ms and at most
+              0.2 % of fsyncs over 128 ms. This is the symptom only: a disk going bad, a noisy
+              neighbour on the hypervisor (cp-01 on pve, cp-02 on nx-02), or the host's disk
+              filling. Read the host's disk busy time and latency
+              (`rate(node_disk_io_time_seconds_total[10m])` on the member and its hypervisor and
+              VM neighbours), the drive's SMART health, and
+              `histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket{node="{{ $labels.node }}"}[30m]))`.
+              The stock etcdHighFsyncDurations (p99 over 0.5 s) is the next step of the same slope.
+        - alert: EtcdBackendCommitSlow
+          expr: |
+            (
+              1 - sum by (instance, node) (rate(etcd_disk_backend_commit_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+                / sum by (instance, node) (rate(etcd_disk_backend_commit_duration_seconds_count{job="kube-etcd"}[30m]))
+            ) > 0.01
+              and on (instance)
+            (
+              sum by (instance, node) (increase(etcd_disk_backend_commit_duration_seconds_count{job="kube-etcd"}[30m]))
+                - sum by (instance, node) (increase(etcd_disk_backend_commit_duration_seconds_bucket{job="kube-etcd", le="0.128"}[30m]))
+            ) > 100
+          for: 30m
+          # triage dig: as EtcdWalFsyncSlow — a standing disk condition
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "etcd on {{ $labels.node }}: {{ $value | humanizePercentage }} of backend commits over 128 ms, sustained ~1 h (baseline under 0.4 %)"
+            description: >-
+              More than 1 % of this etcd member's backend (bbolt) commits have taken over 128 ms
+              for an hour. The fleet's members run a commit p99 of 4–44 ms and at most 0.4 % over
+              128 ms. This is the symptom only. Read the host's disk busy time
+              (`rate(node_disk_io_time_seconds_total[10m])` on the member, its hypervisor and VM
+              neighbours), whether EtcdWalFsyncSlow fires on the same member,
+              `etcd_mvcc_db_total_size_in_bytes`, and
+              `histogram_quantile(0.99, rate(etcd_disk_backend_commit_duration_seconds_bucket{node="{{ $labels.node }}"}[30m]))`.
+              The stock
+              etcdHighCommitDurations (p99 over 0.25 s) is the next step of the same slope.
+
+    # ── etcd-db-size: is a defragmentation worth it? ──────────────────────────────────────────────
+    #
+    # Replaces the stock etcdDatabaseHighFragmentationRatio (switched off in
+    # argocd/platform/values/kube-prometheus-stack.yaml), which fired on the ratio alone. Both arms
+    # must hold: under half of the file in use AND the file over half of the member's quota.
+    #
+    # Sizing (Prometheus, 2026-12-25): a compact database regrows to twice its live data in about
+    # eight days with live data flat (12-10: 157 MB allocated, 119 MB in use, ratio 0.76; 12-18:
+    # 248 MB, 118 MB, ratio about 0.5). On 12-25 each member had 300 MB allocated, 156 MB in use
+    # (ratio 0.52, 12-hour low 0.476). Quota 2147483648 B on each member; the largest file was
+    # 14.1 % of it. Half the quota is 1074 MB, 3.5 times that file: there a defragmentation gives
+    # back over 537 MB, before the stock etcdDatabaseQuotaLowSpace (kept) is reached.
+    #
+    # A member with no etcd_server_quota_backend_bytes sample gets no alert, on purpose: all three
+    # series come from one scrape of its :2381, so the quota is absent only when the whole scrape
+    # is, and that is not this alert's to report.
+    - name: etcd-db-size
+      rules:
+        - alert: EtcdDatabaseFragmentedNearQuota
+          expr: |
+            (
+              etcd_mvcc_db_total_size_in_use_in_bytes{job="kube-etcd"}
+                / etcd_mvcc_db_total_size_in_bytes{job="kube-etcd"}
+            ) < 0.5
+              and on (instance)
+            (
+              etcd_mvcc_db_total_size_in_bytes{job="kube-etcd"}
+                > 0.5 * etcd_server_quota_backend_bytes{job="kube-etcd"}
+            )
+          for: 1h
+          # triage dig: a standing condition; the remedy is an attended act, not a real-time one
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "etcd on {{ $labels.node }}: database over half its quota with only {{ $value | humanizePercentage }} of it in use"
+            description: >-
+              For an hour, this etcd member's database file has been over half of its backend quota
+              while under half of the file holds live data. Check the two sizes against the quota:
+              `etcd_mvcc_db_total_size_in_bytes{node="{{ $labels.node }}"}` and
+              `etcd_mvcc_db_total_size_in_use_in_bytes{node="{{ $labels.node }}"}` against
+              `etcd_server_quota_backend_bytes{node="{{ $labels.node }}"}`. The remedy is an
+              attended `talosctl etcd defrag`, one member at a time.
+
+    # FU-268 leg 2 — a kube-system workload that git does not declare (docs/controlplane-ha.md §CP9).
+    #
+    # 2026-09-21 05:50Z wk-metal-02 rejoined as a control plane WITHOUT the cluster-scoped CP patch
+    # (tofu/talos.tf cp_cluster_patch), so Talos applied its default bootstrap manifests: a
+    # `kube-flannel` DaemonSet on all 13 nodes beside Cilium, until a seat `talosctl` read found it
+    # ~10 h later. Nothing fired — the DaemonSet was healthy, so every stock belt read green. Its
+    # existence was the signal: kube-state-metrics' kube_daemonset_created{daemonset="kube-flannel"}
+    # from 05:50Z on.
+    #
+    # The declared set, one owner each — a new kube-system workload is added HERE in the same PR
+    # that declares it (the alert's description points here):
+    #   DaemonSet  cilium, cilium-envoy               tofu/cilium.tf (helm_release.cilium)
+    #   Deployment cilium-operator, hubble-relay      tofu/cilium.tf (helm_release.cilium)
+    #   Deployment metrics-server                     argocd/platform/metrics-server.yaml
+    #   Deployment coredns                            Talos's own bootstrap manifest (cluster.coreDNS,
+    #                                                 left enabled by tofu/talos.tf)
+    #   StatefulSet (none)
+    # Hand-declared, not rendered: the Cilium names come from the chart, and rendering it needs a
+    # chart pull (WAN) — the reason scripts/prometheus-rules-lint.sh is hermetic. The set was read
+    # live 2026-12-12 as last_over_time over the full 31 d retention: exactly these six, and this
+    # expr replayed 12-01 → 12-12 at 5 m steps returns nothing (dropping hubble-relay and
+    # cilium-envoy from the lists returns those two — the positive control).
+    #
+    # Shape: kube_*_created exists per object while the object does, so the expr is the live set
+    # minus the declared names; `for: 10m` rides out a kube-state-metrics restart. The 09-21 day is
+    # past retention: kube-system-declared.promtool-test rebuilds its series shape.
+    - name: kube-system-declared
+      rules:
+        - alert: KubeSystemWorkloadUndeclared
+          expr: |
+            max by (namespace, kind, name) (
+              label_replace(label_replace(kube_daemonset_created{namespace="kube-system", daemonset!~"cilium|cilium-envoy"}, "name", "$1", "daemonset", "(.+)"), "kind", "DaemonSet", "", "")
+              or label_replace(label_replace(kube_deployment_created{namespace="kube-system", deployment!~"cilium-operator|coredns|hubble-relay|metrics-server"}, "name", "$1", "deployment", "(.+)"), "kind", "Deployment", "", "")
+              or label_replace(label_replace(kube_statefulset_created{namespace="kube-system"}, "name", "$1", "statefulset", "(.+)"), "kind", "StatefulSet", "", "")
+            )
+          for: 10m
+          # triage dig: who created it decides the fix — a CP's config or a forgotten declaration
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "kube-system {{ $labels.kind }} {{ $labels.name }} is running but not declared in git"
+            description: >-
+              A {{ $labels.kind }} named {{ $labels.name }} exists in kube-system and is not in
+              the declared set (argocd/resources/talos-substrate/prometheusrule.yaml, group
+              kube-system-declared). SYMPTOM ONLY. First read who made it: `kubectl -n kube-system
+              get {{ $labels.kind | toLower }} {{ $labels.name }} -o yaml` (managedFields,
+              creationTimestamp, labels). Talos bootstrap names (kube-flannel, kube-proxy) mean a
+              control plane runs without the cluster patch: diff `talosctl -n <cp> get
+              machineconfig -o yaml` section cluster across every control plane (the 2026-09-21
+              wk-metal-02 case, docs/controlplane-ha.md §CP9) — fixing the config does not prune
+              what Talos already applied, the objects and the node's CNI files go by hand. A Helm
+              or ArgoCD owner that git does declare means the list is stale: add the name there
+              in the same PR.

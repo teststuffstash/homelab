@@ -1,0 +1,9 @@
+# Replay comparison rulings for the `c9-rearm` family (agents/replay/fixtures/c9-rearm/, read-only) — tests/compare_reflex.py.
+# One line per row whose old-member stream differs from the new component's (or that is not liftable):
+#   <row id> | spec|old|new | <one line of reason>
+# spec = the page is wrong (fix the page) · old = the old member is wrong (the page says so) ·
+# new = the component is wrong (fix it). A ruling for a row that does not differ fails the suite.
+# Every row differs the same way: the arms (the CALL lines of `gh pr merge`) are equal; the new stream also holds the reads.
+worker-unarmed | old | the old member holds the open list in a variable and logs a clock line; the page's component reads the list and each draft through gh and prints no log line for an arm (the page names the arm, `gh pr merge <n> --auto --squash`, which both sides issue identically); the arm of both #90 and #91 is the same set of writes
+major-not-armed | old | the old member holds the open list in a variable and logs a clock line; the page's component reads the list and each draft through gh and prints no log line for an arm (the page names the arm, `gh pr merge <n> --auto --squash`, which both sides issue identically); the witness #91, a PR the page's rows do not carry, is armed on both sides and #90 is left alone on both
+awaiting-human-not-armed | old | the old member holds the open list in a variable and logs a clock line; the page's component reads the list and each draft through gh and prints no log line for an arm (the page names the arm, `gh pr merge <n> --auto --squash`, which both sides issue identically); the witness #91, a PR the page's rows do not carry, is armed on both sides and #90 is left alone on both

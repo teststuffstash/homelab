@@ -1,0 +1,3 @@
+# row dispatch-attempt-2 — the strike re-entry (reviewer-gateway-outcome) re-admits the SAME round at attempt 2: the body carries it (GW-SESSIONS-RETRY); the walk excludes the struck cell, so the gateway answers the list's next model
+AGENT_GATEWAY_ATTEMPT=2
+GW_REPLY_BODY='{"decision":"dispatch","session":{"id":"4567cdef","expires_at":"2026-11-01T16:00:00Z"},"rail":"anthropic","harness":"claude","model":"claude/opus","env_keys":["ANTHROPIC_BASE_URL","ANTHROPIC_AUTH_TOKEN","ANTHROPIC_MODEL"],"pull_url":"http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/4567cdef/env","context_tokens":null}'

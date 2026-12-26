@@ -1,0 +1,19 @@
+[
+ {
+  "number": 81,
+  "title": "docs: the footprint-release lifecycle",
+  "labels": [
+   {
+    "name": "agent-fix"
+   },
+   {
+    "name": "agent/review"
+   },
+   {
+    "name": "task/fix"
+   }
+  ],
+  "body": "Document when an issue footprint frees.\n\nTouches: docs/agents/\n",
+  "updatedAt": "2026-08-25T06:05:00Z"
+ }
+]

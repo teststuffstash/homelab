@@ -1,0 +1,10 @@
+# reviewer-own-verdict/moved-approval-skips (2026-12-24, #2182) — the world of #5167 as read 2026-12-24: GitHub shows the own APPROVED on the empty commit made after it ⇒ the gate skips before any pod.
+name: reviewer-own-verdict-moved-approval-skips
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate

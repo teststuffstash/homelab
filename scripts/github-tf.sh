@@ -14,7 +14,7 @@
 # prompt. Override with env if it ever moves:
 #   GH_ADMIN_KP_DB=<path/to.kdbx>  GH_ADMIN_KP_KEY=<path/to.keyx, empty ⇒ password prompt>  GH_ADMIN_KP_ENTRY=<title>
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 
 # 0. Currency guard (2026-10-16): the root applies from THIS checkout, and on the host that is the
 #    shared ~/Projects/homelab tree, which nothing keeps current. A PR merged on origin but not pulled
@@ -70,11 +70,6 @@ if DIR="$(_find_cred homelab-github-renovate)"; then
   export TF_VAR_renovate_app_id TF_VAR_renovate_app_private_key
   echo "github-tf: homelab-renovate App id=$TF_VAR_renovate_app_id loaded (RENOVATE_APP_* secrets) from $DIR" >&2
 fi
-if DIR="$(_find_cred homelab-github-reviewer)"; then
-  TF_VAR_reviewer_app_id="$(cat "$DIR/app-id")"; TF_VAR_reviewer_app_private_key="$(cat "$DIR/private-key.pem")"
-  export TF_VAR_reviewer_app_id TF_VAR_reviewer_app_private_key
-  echo "github-tf: homelab-reviewer App id=$TF_VAR_reviewer_app_id loaded (REVIEWER_APP_* secrets) from $DIR" >&2
-fi
 
 # 3. org admin token → GITHUB_TOKEN (unless already exported). Read from the separate KeePass wallet.
 if [ -z "${GITHUB_TOKEN:-}" ]; then
@@ -108,7 +103,8 @@ echo "github-tf: GITHUB_TOKEN set → tofu -chdir=tofu/github $*" >&2
 [ "${1:-}" = apply ] || exec tofu -chdir="$ROOT/tofu/github" "$@"
 tofu -chdir="$ROOT/tofu/github" "$@" || exit $?
 
-# After a successful apply: GitHub private vulnerability reporting ON for every public repo in the org
+# After a successful apply, for every public repo in the org: private vulnerability reporting ON,
+# issue + PR creation limited to collaborators, secret scanning + push protection ON (below).
 # (tofu/github/security.tf says why it lives here — no provider resource, provisioners refused). The
 # PUT is idempotent; PVR exists for public repos only; never turned off here (one-way, deliberately).
 ORG="${TF_VAR_org:-teststuffstash}"   # tofu/github/variables.tf var.org default
@@ -120,4 +116,29 @@ for r in $repos; do
     "https://api.github.com/repos/$r/private-vulnerability-reporting" \
     || { echo "github-tf: PVR enable failed on $r" >&2; exit 1; }
   echo "github-tf: PVR on: $r" >&2
+  # Outsiders off: only collaborators may open issues or PRs. The repos are public, and issue and PR
+  # text reaches unattended agents and the management box's judges. GitHub's permanent repo settings
+  # (2026); the provider has no attribute for them and REST carries only the PR one, so both are set
+  # through GraphQL updateRepository and read back from the mutation's answer.
+  id="$(jq -nc --arg o "${r%/*}" --arg n "${r#*/}" '{query:"query($o:String!,$n:String!){repository(owner:$o,name:$n){id}}",variables:{o:$o,n:$n}}' \
+    | curl -fsS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H 'X-Github-Next-Global-ID: 1' --data-binary @- https://api.github.com/graphql)" \
+    || { echo "github-tf: reading $r failed" >&2; exit 1; }
+  id="$(printf '%s' "$id" | jq -er '.data.repository.id')" || { echo "github-tf: no GraphQL id for $r: $id" >&2; exit 1; }
+  q='mutation($id:ID!){updateRepository(input:{repositoryId:$id,issueCreationPolicy:COLLABORATORS_ONLY,pullRequestCreationPolicy:COLLABORATORS_ONLY}){repository{issueCreationPolicy pullRequestCreationPolicy}}}'
+  out="$(jq -nc --arg q "$q" --arg id "$id" '{query:$q,variables:{id:$id}}' \
+    | curl -fsS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" --data-binary @- https://api.github.com/graphql)" \
+    || { echo "github-tf: creation policy update failed on $r" >&2; exit 1; }
+  printf '%s' "$out" | jq -e '.data.updateRepository.repository | .issueCreationPolicy == "COLLABORATORS_ONLY" and .pullRequestCreationPolicy == "COLLABORATORS_ONLY"' >/dev/null \
+    || { echo "github-tf: creation policy not applied on $r: $out" >&2; exit 1; }
+  echo "github-tf: issue + PR creation collaborators-only on: $r" >&2
+  # Secret scanning + push protection on (free on public repos): a token pushed to a public repo is
+  # the leak threat model. tofu declares it for the repos it manages; this covers every public repo,
+  # managed or not (claude-jail, xrdsst, idp-login …). Read back from the PATCH answer.
+  out="$(jq -nc '{security_and_analysis:{secret_scanning:{status:"enabled"},secret_scanning_push_protection:{status:"enabled"}}}' \
+    | curl -fsS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H 'Accept: application/vnd.github+json' \
+        --data-binary @- "https://api.github.com/repos/$r")" \
+    || { echo "github-tf: secret scanning update failed on $r" >&2; exit 1; }
+  printf '%s' "$out" | jq -e '.security_and_analysis | .secret_scanning.status == "enabled" and .secret_scanning_push_protection.status == "enabled"' >/dev/null \
+    || { echo "github-tf: secret scanning not on for $r: $(printf '%s' "$out" | jq -c '.security_and_analysis // .message')" >&2; exit 1; }
+  echo "github-tf: secret scanning + push protection on: $r" >&2
 done

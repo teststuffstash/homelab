@@ -1,0 +1,10 @@
+# reviewer-own-verdict/own-cr-edited-before-verdict-skips — a body edit OLDER than the own CHANGES_REQUESTED answers nothing: the gate skips as on a never-edited body.
+name: reviewer-own-verdict-own-cr-edited-before-verdict-skips
+mode: actions
+pins:
+  - MP-T03
+source: agents/reviewer-session.sh
+parts:
+  - file:../own-cr-at-head-skips/bridge.sh
+  - block:reviewer-currency-gate
+  - block:reviewer-own-verdict-gate

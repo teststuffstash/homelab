@@ -1,0 +1,4 @@
+OUT RESULT {"type":"result","subtype":"error_during_execution","is_error":true,"harness":"codex","model":"gpt-6.1-sol","result":"codex run log unreadable","num_turns":0,"total_cost_usd":null,"usage":{}}
+OUT → reviewer error_during_execution: in=0 out=0 cache_read=0 turns=0 cost=$0
+OUT codex run log unreadable
+RC 0

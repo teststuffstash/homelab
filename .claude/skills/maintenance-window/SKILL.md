@@ -77,10 +77,16 @@ between `open` and `check`); any alert you **`claim`ed** under this window (prin
 a name you **declared** with `open --expect A,B` (the detector you opened the window to make fire
 — printed `EXPECTED <name> (declared)`; NOT a silence, the responder still sees it); and, for a
 window opened `--node <n>`, that node's **own consequences** (`NodeRebooted`, `PodSigkilled`,
-`KubeNodeNotReady`, `CiliumUnreachableNodes`, `CronJobNotSucceeding` on `fstrim-guard-<n>`) when
+`KubeNodeNotReady`, `CiliumUnreachableNodes`, `CronJobNotSucceeding` on `fstrim-guard-<n>`,
+`ControlPlaneComponentRestarted` on a kube-system static pod `<component>-<n>`) when
 EVERY firing instance is pinned to the node — its `node` label, its InternalIP as `instance`, one
-of its DaemonSet pods, its CronJob — printed `EXPECTED <name> (node consequence)`. One instance on
-another node and the name is NEW. Everything else stays strict: `check` and `close` block on it.
+of its DaemonSet pods, its CronJob, its static pod — printed `EXPECTED <name> (node consequence)`.
+One instance on another node and the name is NEW. The unattended `compare <file> --node n1,n2`
+applies the same bin over a set of nodes (the management box names the nodes it configured). Last,
+a name whose EVERY firing instance carries the rule label `scope: vendor` (`GithubVendorOutage`,
+`AnthropicVendorDegraded` — a vendor's own status page, not this cluster) — printed `OUTSIDE the
+cluster (vendor)`; the responder and Alertmanager do not read the label. Everything else stays
+strict: `check` and `close` block on it.
 `--force` means a stale slot from a dead session; every other use is said out loud with the item
 named, and each one devalues the word.
 
@@ -105,13 +111,17 @@ would compare favourably against it.
 **Arm the watch at `open` and keep it for the whole window — and do not re-type it.** The watch
 is a verb: `devbox run maint -- watch --id <id>`, run as a BACKGROUND task (it is one process per
 window — a second refuses, `--replace` stops the old one by its recorded pid; re-arm it after
-`/clear`). It seeds from the slot's baseline, reads the same alert source `check` reads every 45 s,
+`/clear`). **A background task interrupts the session only when it EXITS, so its `NEW` lines must
+also reach you as events:** arm a line monitor on the watch's output file (`tail -n 0 -F <output
+file> | grep --line-buffered -E 'NEW|EXPECTED|BLIND|⚠'`) and re-arm it each time it expires. The
+watch itself stays the long-lived task, because it is what renews the lease (promoted 2026-12-09,
+GAPS maintenance-window-G8). It seeds from the slot's baseline, reads the same alert source `check` reads every 45 s,
 prints each NEW name once (`NEW <name>`; the EXPECTED bins above print once as `EXPECTED <name>
 (…)`; meta-alerts and claims stay silent), says `WATCH BLIND <n> empty reads (probe|parser …)`
 after 3 consecutive failed/empty reads instead of staying silent, renews the lease every tick (a
 lapsed lease prints its ⚠ — the responder is triaging your named alerts and your claims are gone:
 stop and re-open), and exits when `close` removes the window. If the verb is ever missing, a hand
-copy is a script FILE (never an inline loop — zsh does not word-split) that meets the same four
+copy is a script FILE (never an inline loop — one-liners are where quoting bugs hide) that meets the same four
 rules, each a past silent failure (promoted 2026-10-26, GAPS maintenance-window-G2): **seed from
 the slot's baseline** (`~/.claude/maintenance-window/<id>/baseline.json` → `.alerts[]`, never from
 the terminal — `open` prints the responder's skip list, not the firing set); **probe a path the

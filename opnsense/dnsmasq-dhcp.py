@@ -81,25 +81,19 @@ HOSTS = [  # static reservations preserved from ISC
     # integration that's addressed at .245). Any HA/integration device referenced by a
     # fixed IP needs a reservation here.
     {"host": "office-plants-irrigation", "hwaddr": "30:c6:f7:22:a8:fc", "ip": "192.168.2.245"},
-    # Nutanix NX-6035-G5 node 1 BMC — the fleet's FIRST BMC. Shipped carrying the previous
-    # owner's static 10.98.152.206/23, switched to DHCP 2026-09-15 and pinned at the address
-    # it took. Kept IN the pool deliberately: docs/ip-plan.md has no BMC class yet, and
-    # inventing one is a decision this pin does not need to make. LAN-only, never routed —
-    # the firmware can't be patched (Nutanix LCM wants an entitled cluster).
-    # Box detail: hardware repo docs/nx-6035-g5.md. Node 2's BMC follows when it is cabled.
-    {"host": "nx-01-bmc", "hwaddr": "ac:1f:6b:60:e5:5c", "ip": "192.168.2.123"},
+    # The NX twin's two BMCs are NOT here: since 2026-10-31 they sit at static addresses on the
+    # management segment (192.168.15.0/24, machines.yaml `bmc:`, docs/management-box.md §MB4
+    # item 7), behind the management box's second NIC — never on this LAN, never DHCP.
     # Nutanix NX-6035-G5 node 1 itself — bare-metal Talos worker, compute-only (no Longhorn).
     # eno1 only: eno2 is the second onboard I350 port and is deliberately NOT reserved, so a
     # second cable cannot hand this node an ambiguous second address. Takes a .5x cluster-node
     # address (docs/ip-plan.md: .51-.99) like m70s/hp-01, and maintenance IP == node IP so the
     # tofu apply target is clean.
     {"host": "nx-01", "hwaddr": "ac:1f:6b:60:ed:9a", "ip": "192.168.2.58"},
-    # NX-6035-G5 node 2 BMC. Same story as node 1: shipped on the previous owner's static
-    # (10.98.152.205 — one below node 1's .206), switched to DHCP 2026-09-15 and pinned where it
-    # landed. The node itself is NOT in the cluster: it is the trial box for the BMC virtual-media
-    # install path, deliberately left without a disk. Same standing caveat — LAN-only, never
-    # routed, firmware unpatchable (no Nutanix LCM entitlement).
-    {"host": "nx-02-bmc", "hwaddr": "ac:1f:6b:60:e5:8e", "ip": "192.168.2.173"},
+    # HP EliteBook 830 G6 — bare-metal Talos CONTROL PLANE `cp-03` (FU-315: replaces wk-metal-02,
+    # the X250 that cannot hold the apiserver). Built-in RJ-45. Always-on infra, so a .5x
+    # cluster-node address; maintenance IP == node IP. .57 cleared 2026-12-09 (git grep + nmap -sn).
+    {"host": "cp-03", "hwaddr": "84:2a:fd:3a:e4:a6", "ip": "192.168.2.57"},
     # NX-6035-G5 node 2 itself (eno1). NOT a Talos node: this is the Proxmox trial box, installed
     # unattended from an answer-file ISO served to the BMC over NFS. .5x cluster-node range like
     # its sibling nx-01 (.58). eno2 deliberately unreserved, same reason as node 1.
@@ -114,6 +108,12 @@ HOSTS = [  # static reservations preserved from ISC
     # ArgoCD deploy hook (ansible over SSH) has a stable target; mDNS (.local)
     # doesn't resolve from in-cluster pods. FU-051.
     {"host": "snore-recorder", "hwaddr": "b8:27:eb:fc:e8:7c", "ip": "192.168.2.185"},
+    # pop-os — the operator's laptop, the Docker host running the mono jail (machines.yaml). Its WIFI
+    # interface, pinned at the lease it held (inside the pool, like the Tuya set): homelab Prometheus
+    # scrapes its node-exporter at this address (argocd/resources/jail-host-metrics/). The address is
+    # not the identity — the scrape pins the exporter's own certificate, so another device on this IP
+    # fails TLS. The wired side stays a dynamic lease (plugged in only for bulk transfers).
+    {"host": "pop-os", "hwaddr": "e8:2a:ea:09:8a:58", "ip": "192.168.2.165"},
     # named leaf devices referenced by IP elsewhere / worth keeping stable.
     {"host": "lwip0", "hwaddr": "c0:f8:53:db:62:80", "ip": "192.168.2.16"},   # = Tuya "Smart plug 2" (opnsense) — see the tuya block below
     {"host": "rockrobo", "hwaddr": "7c:49:eb:9f:bf:f4", "ip": "192.168.2.26"},

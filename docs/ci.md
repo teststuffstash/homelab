@@ -13,13 +13,13 @@ project:
 | Source of truth | GitHub (`teststuffstash/*`) | Forgejo (`forgejo.teststuff.net`) |
 | CI runner | **ARC** (Actions Runner Controller), `runs-on: homelab-ephemeral` | **act_runner** (`runs-on: docker`) |
 | Registry | **ghcr.io** | Forgejo registry |
-| Local copy | Forgejo **pull-mirror** (read-only DR) | n/a (already local) |
+| Local copy | Forgejo **push copy** in org `teststuffstash-mirror`, every 6 h (ADR-173; DR only) | n/a (already local) |
 | For | projects that want exposure / SaaS (sleep-tracking, snore-recorder) | fully-private, self-contained projects |
 
 Both runners are **in-cluster, privileged (DinD) namespaces**. The **ARC** pool stays on the
 ephemeral tier (`homelab.io/ephemeral`, now a per-node `arc` flag) so CI noise and privilege stay
 off the service nodes. The **Forgejo** runner was unpinned on 2026-09-20 (operator): Forgejo is the
-GitHub-outage fallback, not a live read path, so its single mostly-idle runner does not earn a tier
+GitHub-outage fallback, not a live read path, so its mostly-idle runner (two replicas since 2026-09-28, ADR-140) does not earn a tier
 — it keeps the ephemeral toleration (so the tainted boxes stay available to it) and no selector.
 
 ## The one rule that makes this cheap: the `devbox run` seam
@@ -28,7 +28,7 @@ GitHub-outage fallback, not a live read path, so its single mostly-idle runner d
 + tool versions live in the repo's `devbox.json` (+ `scripts/`), not in CI YAML. Consequences:
 
 - The same gate runs **locally and in CI**, identically (`devbox run ci` in the STACK repos —
-  homelab itself is the deliberate exception: no aggregate `ci` task, ~45 named `devbox run`
+  homelab itself is the deliberate exception: no aggregate `ci` task, ~55 named `devbox run`
   tasks run by `.github/workflows/ci.yaml`, which also carries inline blocks (the ADR-103
   ratchet, `tofu fmt`, the ghcr pre-warm, the changed-paths skip map) that gate the workflow
   rather than the code. Since 2026-08-31 (#518) the heavy suites (`prometheus-rules-lint`,
@@ -40,6 +40,10 @@ GitHub-outage fallback, not a live read path, so its single mostly-idle runner d
   **Master pushes run every gate** — the net that catches a too-narrow row. Locally,
   **`devbox run diff-ci`** is the pre-flight over the same map. A coverage belt inside diff-ci
   fails if ci.yaml runs a task the map doesn't know.
+  **Runtime is read weekly** by the [`ci-optimizer`](../.agents/ci-optimizer.md) retro series
+  (proposed; per-step timings, what-ran-vs-what-changed, measured speedups). The 2026-11 baseline,
+  including why the `GithubCiWallTimeDrift` alert went blind:
+  [`spikes/ci-runtime-2026-11.md`](spikes/ci-runtime-2026-11.md).
 - Tier-A and Tier-B run the *same* logic under different forges — only `runs-on` + the registry differ.
 - Swapping the runner later (ARC → **Blacksmith**/**Chainguard**) is a `runs-on`/host change with
   **zero logic change**.
@@ -76,14 +80,54 @@ exposed the day it got two. Repos with such jobs add a JOB-level group keyed by 
 (`jobs.<heavy>.concurrency: { group: <job>-${{ github.sha }}, cancel-in-progress: false }`):
 same-sha runs serialize, different PRs still use both slots.
 
+## Updater reruns — a rerun runs what the base's change can reach (2026-12-23)
+
+The [updater](agents/merge-path.md) brings a merge-ready PR current by merging the base branch
+into it, and that merge starts a new `ci` run. Until this rule the run repeated the PR's whole
+selection, though the earlier green run had already tested the PR's content. Measured over
+2026-12-21 → 12-23 (44 h, 468 PR runs): 279 were such reruns, and a scan-island PR needed up to 14
+of them because each took 9 minutes and the next merge cancelled it before it finished.
+
+The rule lives in `scripts/diff-ci.sh --ci-outputs` (`rerun_delta`), so ci.yaml is unchanged. It
+applies when all of these hold:
+
+- the PR head is a merge GitHub itself made (`update-branch`: two parents, committed and signed
+  by `web-flow`), and the merged-in side is a commit of the base branch;
+- the commit under it carries a green `ci`. A run the next merge cancelled does not count: the
+  rule walks down through up to 12 stacked updater merges to the newest green commit;
+- neither the PR nor the base's changes since that commit touch `devbox.json`, `devbox.lock`,
+  `scripts/diff-ci.sh` or `.github/workflows/ci.yaml`, and the base moved fewer than 300 paths.
+
+Then a row the PR selects runs only if the base's changed paths since the green commit match the
+row's regex too. Anything else keeps the PR's own selection: a hand-made merge (it may carry a
+conflict resolution), an unreadable API answer, a red or missing earlier run. The PR-context gates
+(pin-only, governance, lock intake, the ADR-103 ratchet) run on every PR run as before, and the
+master push still runs every gate. `DIFF_CI_RERUN_NARROW=0` in the diff step's environment turns
+the rule off. The step log says which case applied (`diff-ci: updater rerun — …` or
+`diff-ci: rerun rule off — …`).
+
+The gate-drift report (`scripts/gate-drift.sh`, the non-failing step the reviewer's gate-change
+lens reads) follows the same rule through `diff-ci.sh --rerun-delta`, asked of the base's copy of
+the script. On an updater rerun where the base moved no file under `scripts/`, its block names the
+green commit, says that commit's report stands, and replays nothing. Before, it replayed every
+selected command twice on each rerun: 12.5 minutes of a 22-minute job on homelab#5072.
+
+It rests on the same assumption as the PR skip map: a row's regex covers what its gate reads. A
+too-narrow row can now also hide a break that needs a base change and a PR change together; the
+master push run is the net for both.
+
 ## Tier A — ARC (self-hosted GitHub runner)
 
 - ArgoCD apps: `argocd/platform/arc-controller.yaml` (operator, `arc-systems`, stable tier) +
   `arc-runners.yaml` (the `homelab-ephemeral` scale set, `arc-runners` ns, ephemeral tier,
-  scale-to-zero, `containerMode: dind`) + `arc-runners-large.yaml` (`homelab-ephemeral-large`:
-  metal-only, `ephemeral-storage: 16Gi` requested — for jobs that write ≥10 GB of scratch, the
-  oracle corpus release; a 36 GB pool VM evicted one mid-untar 2026-09-10) + `github-runner-secrets.yaml` →
+  `containerMode: dind`; the **normal** class — fits a laptop, no kind: runner limit 3Gi + dind
+  1Gi) + `arc-runners-large.yaml` (`homelab-ephemeral-large`: the **large** class — big memory
+  AND big scratch, metal-only, 12Gi memory request == limit (nx-01 today) + `ephemeral-storage:
+  16Gi` requested, max 2; oracle-fleet `ci` and the corpus release). Sizing evidence + the
+  decision: [`spikes/arc-runner-memory-budget.md`](spikes/arc-runner-memory-budget.md) §2026-11-01
+  (FU-218)) + `github-runner-secrets.yaml` →
   `argocd/resources/github-runner/` (ns + the `arc-github-app` ESO `ExternalSecret`).
+  Docker/kind-heavy jobs stay on the Proxmox VM runners (ADR-082).
 - Auth: a **GitHub App** on the org (permissions: Organization → Self-hosted runners: R/W, +
   Metadata: Read); creds in Infisical (`GHARC_APP_ID`/`GHARC_INSTALL_ID`/`GHARC_PRIVATE_KEY`) → ESO →
   `arc-github-app` secret → chart `githubConfigSecret`. Bootstrap is scripted:
@@ -103,10 +147,12 @@ class has merged through which lane.
 
 `tofu/forgejo-runner.tf` — unchanged. Use it for a project that should never touch GitHub: host the
 repo on Forgejo, push images to the Forgejo registry, run `.forgejo/workflows/` (same `devbox run`
-seam). ⚠ **Pull-mirrors of Tier-A repos must have Actions DISABLED** (`PATCH …/repos/<r>
-{"has_actions": false}`): Forgejo Actions also reads `.github/workflows/`, so an enabled mirror
-shows the GitHub workflows as perpetually-waiting runs (no runner serves them; found on the
-sleep-lab mirrors 2026-07-25, both disabled). This is also where the self-hosted **SLSA** story continues (cosign + SBOM on a hosted,
+seam). Repo Actions secrets that copy a cluster-minted credential (a Garage writer pair) are rows
+in [`scripts/github-secrets-sync.sh`](../scripts/github-secrets-sync.sh) (`forgejo:` repos, see
+[github-setup.md](github-setup.md) §Garage-read secrets), never a hand-set value. ⚠ **Copies of Tier-A repos must have Actions DISABLED** (`has_actions = false` on every
+`teststuffstash-mirror` target, `tofu/forgejo/mirror-targets.tf`): Forgejo Actions also reads `.github/workflows/`, so an enabled copy
+shows the GitHub workflows as perpetually-waiting runs (no runner serves them; found on the old
+sleep-lab pull-mirrors 2026-07-25, deleted with FU-007). This is also where the self-hosted **SLSA** story continues (cosign + SBOM on a hosted,
 not-a-laptop builder) — see `slsa.md`.
 
 ## Execution environments — VM vs container, and the nix-in-CI problem
@@ -128,7 +174,7 @@ flowchart TB
     a["Runner is a <b>container</b> on a Talos node — no systemd"]
     a --> an["nix-installer → no init → 'docker shim' supervisor → ✗ docker 125"]
   end
-  subgraph pvm["Self-hosted Proxmox VM: runs-on proxmox-vm (LIVE — ci-runner-01, ADR-082)"]
+  subgraph pvm["Self-hosted Proxmox VM: runs-on proxmox-vm (LIVE — ci-runner-01/-02, ADR-082)"]
     direction TB
     p["Debian/Ubuntu VM on pve<br/>own kernel · systemd · dockerd · <b>persistent /nix</b>"]
     p --> pn["nix-installer → systemd daemon ✓<br/>warm /nix ⇒ no multi-minute cold install"]
@@ -245,7 +291,12 @@ liveness `CiRunnerNodeExporterDown` live in
 (promtool-fixtured on the incident's slope). Why: runner-01's disk filled to 100 % on leaked
 anonymous docker volumes with no series to alert on, and every kind e2e on it failed at create.
 The cause-side fix is the `kind-janitor` reaping volumes too ([`patterns/kind-ci.md`](patterns/kind-ci.md)
-rule 2). The same incident left a crashed job's ghcr.io login behind in the shared
+rule 2). Since 2026-11-08 the janitor also carries the VM's automatic cache limit
+([ADR-161](adr.md)): at 70 % used, with no job on either slot, it removes unused images and build
+cache oldest first and garbage-collects `/nix` if that was not enough.
+`CiRunnerCacheCleanedRepeatedly` is the sizing signal. Each VM also publishes the sha256 of the
+cloud-init seed it booted (`ci_runner_seed_info`), which the management box compares with the one
+the tofu state holds ([`management-box.md`](management-box.md) §Non-Talos VMs). The same incident left a crashed job's ghcr.io login behind in the shared
 `~/.docker/config.json`, breaking every later default-builder `docker build`, so **registry
 logins are job-scoped**: each runner slot's `.env` sets its own `DOCKER_CONFIG`
 (`~/.docker-slot-<n>`) and an `ACTIONS_RUNNER_HOOK_JOB_STARTED` hook

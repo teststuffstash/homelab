@@ -1,0 +1,4 @@
+CALL gh pr list --repo teststuffstash/testrepo --state open --limit 100 --json number,isDraft,labels,author,headRefName,headRefOid
+OUT automerge-stamp[testrepo]: FATAL: gh pr list failed — nothing stamped this pass
+ERR gh: Not Found (HTTP 404)
+RC 1

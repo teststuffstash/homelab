@@ -1,0 +1,7 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/0123abcd/outcome {"class":"clean"}
+CALL curl GET http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/0123abcd
+CALL gw_release 0123abcd
+CALL curl POST http://openrouter-proxy.agent-egress.svc.cluster.local:8080/report {"session":"agent-openrouter-operator-051115","task":"retro-r15","stack":"platform","role":"worker","round":1,"model":"opencode-go/minimax-m4","rail":"opencode-go","cost_usd":0,"error_class":"","outcome":"clean","served_model":"opencode-go/minimax-m4"}
+OUT → gateway(sessions): outcome clean reported for 0123abcd (attempt 1)
+OUT → router report posted (http://openrouter-proxy.agent-egress.svc.cluster.local:8080/report)
+RC 0

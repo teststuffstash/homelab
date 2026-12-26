@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/pod-place.schema.json",
+  "$comment": "MACHINE half of where a ride's pod runs (pod-place.md is the human half): the inputs the component takes and the parts of the pod it answers. `spec.*` are fields of the Pod's spec, `container.*` fields of its `agent` container; `size`, `resources` and `lines` are the size class's answer.",
+  "x-interface": "pod-place",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "properties": {
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "size": { "type": ["string", "null"], "description": "the dispatch's --size; null or empty = not passed" },
+        "fixer": { "type": ["object", "null"], "description": "the claim's fixer (rideSize, egress.enforce, egress.profile); null = the claim could not be read" },
+        "harness": { "type": "string" },
+        "docker": { "type": "boolean", "description": "whether the ride has a Docker daemon (context.md decides)" },
+        "knobs": {
+          "type": "object",
+          "description": "the launcher variables that are set",
+          "propertyNames": { "enum": ["AGENT_LARGE_RIDE_NODES", "AGENT_DIND_IMAGE", "AGENT_NIX_CACHE_URL", "AGENT_MIRROR_DOCKER_IO", "AGENT_MIRROR_GHCR", "AGENT_MIRROR_MCR"] },
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "size": { "enum": ["standard", "large"], "description": "the ride's class", "x-requirements": ["LAUNCH-PLACE-SIZE"] },
+    "resources": {
+      "type": "object",
+      "required": ["agent"],
+      "properties": {
+        "agent": { "$ref": "#/$defs/resources" },
+        "dind": { "$ref": "#/$defs/resources", "description": "only on a Docker ride" }
+      },
+      "description": "a container's memory request is its memory limit, in every class",
+      "x-requirements": ["LAUNCH-PLACE-SIZE"]
+    },
+    "lines": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "the WARN line when there is one, then the `→ ride size class` line",
+      "x-requirements": ["LAUNCH-PLACE-SIZE"]
+    },
+    "spec": {
+      "type": "object",
+      "properties": {
+        "tolerations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "object" },
+          "description": "homelab.io/ephemeral=true:NoSchedule, Equal, on every ride",
+          "x-requirements": ["LAUNCH-PLACE-NODES"]
+        },
+        "affinity": { "type": "object", "description": "absent when no node rule applies; one node selector term", "x-requirements": ["LAUNCH-PLACE-NODES"] },
+        "hostAliases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["ip", "hostnames"],
+            "properties": { "ip": { "const": "127.0.0.1" }, "hostnames": { "type": "array", "items": { "type": "string" }, "minItems": 1 } }
+          },
+          "x-requirements": ["LAUNCH-PLACE-NODES"]
+        },
+        "securityContext": { "type": "object", "properties": { "fsGroup": { "const": 1000 } }, "x-requirements": ["LAUNCH-PLACE-NODES"] },
+        "terminationGracePeriodSeconds": { "const": 5, "x-requirements": ["LAUNCH-PLACE-NODES"] },
+        "runtimeClassName": { "const": "kata", "description": "present on a Docker ride only", "x-requirements": ["LAUNCH-PLACE-DOCKER"] },
+        "initContainers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "name": { "const": "dind" }, "restartPolicy": { "const": "Always" } }
+          },
+          "description": "the dind sidecar, on a Docker ride only",
+          "x-requirements": ["LAUNCH-PLACE-DOCKER"]
+        },
+        "volumes": {
+          "type": "array",
+          "items": { "type": "object", "properties": { "name": { "enum": ["docker-run", "docker-lib"] } } },
+          "description": "docker-run and docker-lib, on a Docker ride only",
+          "x-requirements": ["LAUNCH-PLACE-DOCKER"]
+        }
+      }
+    },
+    "container": {
+      "type": "object",
+      "properties": {
+        "securityContext": {
+          "type": "object",
+          "properties": {
+            "runAsNonRoot": { "const": true },
+            "runAsUser": { "const": 1000 },
+            "runAsGroup": { "const": 1000 },
+            "allowPrivilegeEscalation": { "const": false },
+            "capabilities": { "type": "object", "properties": { "drop": { "const": ["ALL"] } } },
+            "seccompProfile": { "type": "object", "properties": { "type": { "const": "RuntimeDefault" } } }
+          },
+          "x-requirements": ["LAUNCH-PLACE-NODES"]
+        },
+        "env": {
+          "type": "array",
+          "items": { "type": "object", "properties": { "name": { "enum": ["DOCKER_HOST", "BUILDKITD_TOML", "NIX_CACHE_URL", "REGISTRY_MIRROR_DOCKER_IO", "REGISTRY_MIRROR_GHCR", "REGISTRY_MIRROR_MCR"] } } },
+          "description": "the six variables of a Docker ride; no address is credential",
+          "x-requirements": ["LAUNCH-PLACE-DOCKER"]
+        },
+        "volumeMounts": {
+          "type": "array",
+          "items": { "type": "object", "properties": { "name": { "const": "docker-run" }, "mountPath": { "const": "/docker-run" } } },
+          "x-requirements": ["LAUNCH-PLACE-DOCKER"]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "resources": {
+      "type": "object",
+      "required": ["requests", "limits"],
+      "properties": {
+        "requests": { "type": "object", "required": ["cpu", "memory"], "properties": { "cpu": { "type": "string" }, "memory": { "type": "string" } } },
+        "limits": { "type": "object", "required": ["cpu", "memory"], "properties": { "cpu": { "type": "string" }, "memory": { "type": "string" } } }
+      }
+    }
+  }
+}

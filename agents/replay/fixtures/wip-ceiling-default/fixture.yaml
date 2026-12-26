@@ -1,0 +1,19 @@
+# wip-ceiling-default — the scan's per-repo WIP ceiling as deployed (ADR-097; operator ruling
+# 2026-11-29: 3 → 10).
+#
+# CONDITION UNDER REPLAY. `REPO_MAX_WIP` is the scan's hard ceiling on concurrent workers per repo:
+# new work is held while the repo's live worker count is at or above it. It was 3, sized when one
+# repo carried one footprint and the subscription's window bounded parallel sessions. A monorepo
+# with islands carries many disjoint footprints, so three live workers must no longer hold the
+# fourth; the footprint holds and REPO_PR_CAP remain the collision guards.
+#
+# THE CONTRACT (no world — the default is the thing under test). With no REPO_MAX_WIP in the
+# environment, the scan's own defaults block yields 10; three live workers are under the ceiling
+# (the next unit may dispatch) and ten are at it (held). Red on the pre-change source, which
+# yields 3 and holds at three.
+name: wip-ceiling-default
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - block:config-defaults
+  - file:post.sh

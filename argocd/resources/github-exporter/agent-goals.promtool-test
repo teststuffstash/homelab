@@ -10,7 +10,7 @@
 # `goal_budget_usd` is scraped straight off the exporter and carries 11, and a plain binary
 # operator matches on the FULL label set of both sides. No pair ever matched. The panel read
 # "No data" while the registry table beside it — which reads the two families separately — looked
-# healthy for every goal (argocd/resources/github-exporter/dashboard-agent-goals.json:212).
+# healthy for every goal (agents/coordinator/dashboards/agent-goals.json).
 #
 # So every case that asserts a shipped series ALSO asserts the pre-#348 witness empty at the same
 # eval time (regression-witness-pre-348 in the rules file). The contrast is executed, not claimed.

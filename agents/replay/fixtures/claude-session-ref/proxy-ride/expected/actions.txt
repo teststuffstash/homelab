@@ -1,0 +1,4 @@
+OUT ANTHROPIC_BASE_URL=http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic
+OUT ANTHROPIC_AUTH_TOKEN=ref:agent-egress/claude-session-oracle-fleet
+OUT OTEL entries: 5
+RC 0

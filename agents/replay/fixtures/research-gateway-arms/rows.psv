@@ -1,0 +1,12 @@
+# research-gateway-arms — the decision table (family contract in fixture.yaml; row state in rows/<id>/vars.sh).
+# id          | world | patch | env          | expect        | params
+served        |       |       |              | served        |
+same-model    |       |       |              | same-model    |
+fallback      |       |       |              | fallback      |
+defer         |       |       |              | defer         |
+dry-run       |       |       | DRY=1        | dry-run       |
+other-stack   |       |       | STACK=oracle | other-stack   |
+unclaimed     |       |       | STACK=       | unclaimed     |
+none-rode     |       |       |              | none-rode     |
+ride-failed   |       |       |              | ride-failed   |
+atomic-refused |       |       |              | atomic-refused

@@ -23,10 +23,11 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ORG="${ORG:-teststuffstash}"
-SENTINEL_REPOS="${SENTINEL_REPOS:-sleep-iac oracle-iac circles-iac homelab}"  # circles-iac added 2026-08-12 (A0 gap); homelab added same day (A5 leg 1: shadow the platform tier-1 lane BEFORE the CODEOWNERS scaffold drops — argocd/resources is -iac-shaped and the tier-1 line's own removal condition is "when IAC-G04 enforces for homelab")
+SENTINEL_REPOS="${SENTINEL_REPOS:-sleep-iac oracle-iac circles-iac idp-iac homelab}"  # circles-iac added 2026-08-12 (A0 gap); homelab added same day (A5 leg 1: shadow the platform tier-1 lane BEFORE the CODEOWNERS scaffold drops — argocd/resources is -iac-shaped and the tier-1 line's own removal condition is "when IAC-G04 enforces for homelab")
 WORKER_AUTHOR="${WORKER_AUTHOR:-app/homelab-agents-1234}"
 PUSHGATEWAY="${PUSHGATEWAY:-}"   # e.g. http://prometheus-pushgateway.monitoring.svc:9091 — empty = log-only
 POLICY_DIR="${POLICY_DIR:-${HERE}/../policy/iac}"
+AUDIT_POLICY_DIR="${AUDIT_POLICY_DIR:-${HERE}/../policy/iac-audit}"  # warn-only BY LOCATION (homelab#3704)
 STATUS_TOKEN="${SENTINEL_STATUS_TOKEN:-}"  # reviewer-App token; empty = shadow (no GitHub writes)
 SENTINEL_WAKE="${SENTINEL_WAKE:-cron}"     # cron|edge — who woke this run (homelab#650; stated per run)
 WORK="$(mktemp -d)"
@@ -88,16 +89,50 @@ push_metrics() {
     || log "pushgateway push failed (metrics stay in logs)"
 }
 
-# post_status <repo> <sha> <state> <description> — the enforcement write. A failed POST is loud
-# but non-fatal: the required check simply stays pending/stale and the next tick retries.
+# read_current_status <repo> <sha> — the head's LATEST `iac-sentinel` status, read once per head
+# per tick (the combined-status endpoint returns the newest status per context). Sets CUR_KNOWN=1
+# + CUR_STATE/CUR_DESC (both empty = no iac-sentinel status yet); a failed read leaves CUR_KNOWN=0,
+# and post_status then posts as before (an unreadable head is never left unjudged).
+read_current_status() {
+  CUR_KNOWN=0; CUR_STATE=""; CUR_DESC=""
+  [ -n "$STATUS_TOKEN" ] || return 0
+  local cur
+  cur="$(gh api "repos/${ORG}/$1/commits/$2/status?per_page=100" \
+           --jq '[.statuses[]|select(.context=="iac-sentinel")]|first // empty|"\(.state)\t\(.description // "")"' 2>/dev/null)" || return 0
+  CUR_KNOWN=1
+  [ -n "$cur" ] && IFS=$'\t' read -r CUR_STATE CUR_DESC <<<"$cur"
+  return 0
+}
+
+# post_status <repo> <sha> <state> <description> — the enforcement write, made only when it would
+# CHANGE the head's check: GitHub keeps at most 1000 statuses per sha+context, and a re-post of an
+# unchanged verdict every tick filled sleep-iac#80's head (2026-09-04) — after which its required
+# check could never move again. Liveness never rode these posts (IacSentinelSilent keys on the
+# pushgateway heartbeat, iac-lane.md §L0b). A failed POST is loud but non-fatal: the required check
+# simply stays pending/stale and the next tick retries; a head AT the cap is logged as such and is
+# not a run failure (only a new head push clears it).
 post_status() {
   [ -n "$STATUS_TOKEN" ] || return 0
-  if ! curl -fsS --max-time 10 \
+  if [ "${CUR_KNOWN:-0}" = 1 ] && [ "$CUR_STATE" = "$3" ] && [ "$CUR_DESC" = "$4" ]; then
+    log "[$1@$2] status unchanged ($3) — not re-posted"
+    return 0
+  fi
+  local code
+  code="$(curl -sS --max-time 10 -o "$WORK/status-post.out" -w '%{http_code}' \
        -H "Authorization: token $STATUS_TOKEN" -H "Accept: application/vnd.github+json" \
        "https://api.github.com/repos/${ORG}/$1/statuses/$2" \
-       -d "{\"state\":\"$3\",\"context\":\"iac-sentinel\",\"description\":\"$4\"}" >/dev/null 2>&1; then
-    log "[$1@$2] STATUS POST FAILED ($3) — check stays pending, next tick retries"
-  fi
+       -d "{\"state\":\"$3\",\"context\":\"iac-sentinel\",\"description\":\"$4\"}" 2>/dev/null)" || code="${code:-000}"
+  case "$code" in
+    2??) ;;
+    422)
+      if grep -qi 'maximum number' "$WORK/status-post.out" 2>/dev/null; then
+        log "[$1@$2] STATUS CAP REACHED — GitHub holds 1000 iac-sentinel statuses on this head and refuses more; its check stays '${CUR_STATE:-?}' until a new head is pushed (wanted: $3)"
+      else
+        log "[$1@$2] STATUS POST FAILED ($3, HTTP 422) — check stays pending, next tick retries"
+      fi ;;
+    *) log "[$1@$2] STATUS POST FAILED ($3, HTTP $code) — check stays pending, next tick retries" ;;
+  esac
+  return 0
 }
 
 # post_status_ctx <repo> <sha> <context> <state> <description> — same write, any context (the
@@ -219,8 +254,9 @@ revert_arm_exempts() {   # <repo> <pr> <ref> <default-branch> <all changed files
   return 0
 }
 
-# evaluate <repo> <ref/sha> <pr-number-or-'-'> <author-or-'-'> → violations counted in $VIOLATIONS
-evaluate() {
+# evaluate_tree <repo> <ref/sha> <pr-number-or-'-'> <author-or-'-'> → violations counted in $VIOLATIONS
+# (callers use evaluate() below, which drops the tree afterwards)
+evaluate_tree() {
   repo="$1"; ref="$2"; pr="$3"; author="$4"
   VIOLATIONS=0
   GITLEAKS_TOOL_ERROR=0
@@ -330,23 +366,30 @@ evaluate() {
     # sentinel's OWN master clone, never the scanned tree: a hostile PR editing its copy of
     # the exception list changes nothing here.
     exc="$POLICY_DIR/exceptions/${repo}.yaml"
-    # --audit-warn: a `validationFailureAction: Audit` policy (iac-cronjob-needs-priority,
-    # 2026-10-09) reports as `warn: N` and leaves `fail:`/the exit code alone — a warning in the
-    # log, never a red status. Without it the CLI counts Audit results as fails. Enforce policies
-    # are unaffected. (Per-POLICY: a per-rule failureAction defeats it — see pinned-pods-priority.yaml.)
+    # No --audit-warn (homelab#3704): the policies are ValidatingPolicies, for which the flag has
+    # no effect on 1.20 and on 1.19.2 only relabels every fail "as audit warning" (still counted).
+    # Audit-only rules live in $AUDIT_POLICY_DIR and run as their own pass below.
     if [ -f "$exc" ]; then
-      kout="$(kyverno apply "$POLICY_DIR" --audit-warn --resource "$tree/.sentinel-resources.yaml" --exceptions "$exc" 2>&1)"
+      kout="$(kyverno apply "$POLICY_DIR" --resource "$tree/.sentinel-resources.yaml" --exceptions "$exc" 2>&1)"
     else
       # Say it. A missing exceptions file is not an error (a repo may legitimately need no
       # waivers) but it CHANGES THE VERDICT, and saying nothing is what made the worktree
       # defect above cost a debugging session: the run looked like it worked and returned 35
       # authentic-looking violations.
       log "[$repo] no exceptions file at $exc — kyverno running with NO exceptions"
-      kout="$(kyverno apply "$POLICY_DIR" --audit-warn --resource "$tree/.sentinel-resources.yaml" 2>&1)"
+      kout="$(kyverno apply "$POLICY_DIR" --resource "$tree/.sentinel-resources.yaml" 2>&1)"
     fi
     krc=$?
+    # An all-zero summary over a non-empty resource file is the engine having loaded NO policy:
+    # the CLI skips a whole policy dir it cannot parse one file of, says so only at -v 3, and
+    # exits 0 (kyverno 1.19.2 on a policies.kyverno.io/v1 PolicyException, homelab#3704) — a
+    # silent vacuous pass. Same class as the no-summary error below: a probe failure.
+    if grep -qE 'pass: 0, fail: 0, warn: 0, error: 0, skip: 0' <<< "$kout"; then
+      krc=3; kout="$(printf 'kyverno evaluated nothing (all-zero summary over %s docs) — no policy loaded from %s\n%s' "$n_docs" "$POLICY_DIR" "$kout")"
+    fi
     if [ $krc -ne 0 ]; then
       nfail="$(printf '%s' "$kout" | grep -oE 'fail: [0-9]+' | grep -oE '[0-9]+' | sed -n 1p)"
+      [ $krc -eq 3 ] && nfail=""
       if [ -z "$nfail" ]; then
         # homelab#1134 — the gitleaks discrimination, ported: kyverno exiting non-zero WITHOUT a
         # `fail: N` summary is the ENGINE erroring (a broken binary, a flag change, a loader
@@ -355,18 +398,34 @@ evaluate() {
         # "violation" with rule `?` and no detail, which reads as a policy verdict and is
         # permanent instead of self-healing.
         log "[$repo#$pr@$ref] kyverno TOOL ERROR (rc=$krc, no fail-summary) — probe failed, not a finding:"
-        head -8 <<< "$kout" | sed 's/^/    /'
+        # the CLI's deprecation warnings come first (one per policy file) and filled all eight
+        # lines, hiding the cause — #3782's was a panic on two fixture XRs with one name
+        grep -v ' is deprecated and will be removed ' <<< "$kout" | head -8 | sed 's/^/    /'
         metric "iac_sentinel_probe_failed{repo=\"$repo\",pr=\"$pr\"} 1"
         KYVERNO_TOOL_ERROR=1
       else
         VIOLATIONS=$((VIOLATIONS + nfail))
         log "[$repo#$pr@$ref] VIOLATION kyverno (${nfail} failing):"
-        printf '%s\n' "$kout" | grep -E "fail|→|message" | grep -v "as audit warning" | sed -n 1,20p | sed 's/^/    /'
+        printf '%s\n' "$kout" | grep -E "fail|→|message" | sed -n 1,20p | sed 's/^/    /'
         metric "iac_sentinel_violations{repo=\"$repo\",pr=\"$pr\",rule=\"kyverno\"} ${nfail}"
       fi
     fi
-    nwarn="$(printf '%s' "$kout" | grep -oE 'warn: [0-9]+' | grep -oE '[0-9]+' | sed -n 1p)"
-    [ "${nwarn:-0}" -gt 0 ] 2>/dev/null && log "[$repo#$pr@$ref] kyverno AUDIT warnings: ${nwarn} (Audit policies — reported, not counted as violations)"
+    # The audit pass: every fail here is a WARNING (logged, never a violation, never red). A tool
+    # error here is still a probe failure — a broken audit dir must not read as "no warnings".
+    if [ -d "$AUDIT_POLICY_DIR" ]; then
+      aout="$(kyverno apply "$AUDIT_POLICY_DIR" --resource "$tree/.sentinel-resources.yaml" 2>&1)"
+      arc=$?
+      nwarn="$(printf '%s' "$aout" | grep -oE 'fail: [0-9]+' | grep -oE '[0-9]+' | sed -n 1p)"
+      if { [ $arc -ne 0 ] && [ -z "$nwarn" ]; } || grep -qE 'pass: 0, fail: 0, warn: 0, error: 0, skip: 0' <<< "$aout"; then
+        log "[$repo#$pr@$ref] kyverno TOOL ERROR in the audit pass (rc=$arc) — probe failed, not a finding:"
+        grep -v ' is deprecated and will be removed ' <<< "$aout" | head -8 | sed 's/^/    /'
+        # one series per {repo,pr}: a duplicate label set 400s the whole push (#682)
+        [ "${KYVERNO_TOOL_ERROR:-0}" -eq 1 ] || metric "iac_sentinel_probe_failed{repo=\"$repo\",pr=\"$pr\"} 1"
+        KYVERNO_TOOL_ERROR=1
+      elif [ "${nwarn:-0}" -gt 0 ] 2>/dev/null; then
+        log "[$repo#$pr@$ref] kyverno AUDIT warnings: ${nwarn} (policy/iac-audit — reported, not counted as violations)"
+      fi
+    fi
   fi
   t_kyverno=$(( $(now_ms) - t0 ))
 
@@ -403,6 +462,19 @@ evaluate() {
     metric "iac_sentinel_engine_seconds{engine=\"${e%%:*}\",repo=\"$repo\",pr=\"$pr\"} $(python3 -c "print(${e##*:}/1000)")"
   done
   return 0
+}
+
+# evaluate — evaluate_tree, then DROP that tree (FU-328). Trees used to pile up in $WORK until
+# EXIT: one ~80 MB homelab tree (10.5 MB tarball + 69 MB extracted) per open head, 230 MB–1 GB a
+# run on the node disk. The workflow's scratch is now a memory-backed emptyDir counted against the
+# pod's 1Gi limit, so only one tree may exist at a time; nothing reads a tree after its verdict
+# (VIOLATIONS / *_TOOL_ERROR / n_docs are plain variables). Every return path drops it, failed
+# fetches included.
+evaluate() {
+  local rc=0
+  evaluate_tree "$@" || rc=$?
+  rm -rf "$WORK/${1}-${2}" "$WORK/${1}-${2}.tgz"
+  return "$rc"
 }
 
 if [ "${1:-}" = "--tree" ]; then
@@ -452,6 +524,42 @@ if [ "${1:-}" = "--smoke" ]; then
   log "SMOKE OK: engines ran, 0 violations (docs=$n_docs)"; exit 0
 fi
 
+# Verdict reuse: every ring re-lists every open head, and each
+# homelab head costs ~50-70 s (gitleaks full tree + collect over ~800 docs), so 13 open PRs made a
+# run 5-11 min behind the mutex, the required check lagging each new head 10-20 min. A verdict is a
+# pure function of (tree = sha, rules, engines), so a success/failure the sentinel posted for this
+# sha under the SAME key is reused instead of recomputed. The key hashes everything the verdict
+# reads that the sha does not pin: this script, both policy dirs (exceptions + gitleaks.toml
+# included) and the engine versions. Any change there re-judges every head once. Never reused:
+# `error` (a probe that failed must retry), an unreadable status (judged, as before), and
+# worker-authored heads (the path rule + revert arm read the PR and the default branch, which can
+# move under a fixed sha). The key rides the status description as "[key:<12 hex>]".
+verdict_key() {
+  {
+    cat "$HERE/iac-sentinel.sh"
+    local d f
+    for d in "$POLICY_DIR" "$AUDIT_POLICY_DIR"; do
+      [ -d "$d" ] || continue
+      find "$d" -type f -print 2>/dev/null | LC_ALL=C sort | while read -r f; do
+        printf '\n== %s\n' "${f#"$d"/}"; cat "$f"
+      done
+    done
+    kyverno version 2>/dev/null; gitleaks version 2>/dev/null; yq --version 2>/dev/null
+  } | sha256sum | cut -c1-12
+}
+VERDICT_KEY="$(verdict_key)"
+KEY_TAG="[key:${VERDICT_KEY}]"
+# verdict_reusable <author> — after read_current_status: 0 when this head already carries a final
+# verdict made under the current key.
+verdict_reusable() {
+  [ -n "$STATUS_TOKEN" ] && [ "${CUR_KNOWN:-0}" = 1 ] || return 1
+  [ "$1" != "$WORKER_AUTHOR" ] || return 1
+  case "$CUR_STATE" in success|failure) ;; *) return 1 ;; esac
+  case "$CUR_DESC" in *"$KEY_TAG") return 0 ;; esac
+  return 1
+}
+log "verdict key ${VERDICT_KEY} (heads already judged under it are reused, not re-evaluated)"
+
 for repo in $SENTINEL_REPOS; do
   prs="$(gh pr list --repo "${ORG}/${repo}" --state open --json number,headRefOid,author \
            --jq '.[] | "\(.number) \(.headRefOid) \(.author.login)"' 2>/dev/null)" || {
@@ -465,9 +573,11 @@ for repo in $SENTINEL_REPOS; do
     # backstop its sparse cadence (hourly since 2026-08-20; operator: sensors do the heavy
     # lifting) and would earn "no cron at all" if it stays silent. Heads younger than 10min are
     # skipped — the exporter's 120s poll simply may not have fired yet.
+    # The ONE status read per head per tick: it feeds both this accounting and post_status's
+    # change test (the backstop's own `have` probe used to be a second read of the same endpoint).
+    read_current_status "$repo" "$sha"
     if [ "$SENTINEL_WAKE" = "cron" ] && [ -n "$STATUS_TOKEN" ]; then
-      have="$(gh api "repos/${ORG}/${repo}/commits/${sha}/status"                 --jq '[.statuses[]|select(.context=="iac-sentinel")]|length' 2>/dev/null || echo probe-fail)"
-      if [ "$have" = "0" ]; then
+      if [ "$CUR_KNOWN" = 1 ] && [ -z "$CUR_STATE" ]; then
         age=$(( $(date +%s) - $(date -d "$(gh api "repos/${ORG}/${repo}/commits/${sha}"                 --jq '.commit.committer.date' 2>/dev/null || echo now)" +%s 2>/dev/null || date +%s) ))
         if [ "$age" -gt 600 ]; then
           log "[$repo#$num@$sha] ⚠ CRON-SERVICED — first status by the BACKSTOP on a ${age}s-old head: the edge missed this ring (homelab#650)"
@@ -479,15 +589,20 @@ for repo in $SENTINEL_REPOS; do
       fi
     fi
     mgmt_box_surfaces_post "$repo" "$num" "$sha"
+    if verdict_reusable "$author"; then
+      log "[$repo#$num@$sha] already judged ($CUR_STATE) under key ${VERDICT_KEY} — reused, not re-evaluated"
+      metric "iac_sentinel_verdict_reused{repo=\"$repo\",pr=\"$num\"} 1"
+      continue
+    fi
     if evaluate "$repo" "$sha" "$num" "$author"; then
       if [ "${GITLEAKS_TOOL_ERROR:-0}" -ne 0 ] || [ "${KYVERNO_TOOL_ERROR:-0}" -ne 0 ]; then
         # an engine that could not run means the verdict is INCOMPLETE — fail closed as a probe
         # error (never success, and never a "violation" with a bogus reason); next tick retries.
         post_status "$repo" "$sha" error "sentinel probe failed (engine tool error) — retries next tick"
       elif [ "$VIOLATIONS" -eq 0 ]; then
-        post_status "$repo" "$sha" success "0 violations (kyverno + gitleaks + path-rule)"
+        post_status "$repo" "$sha" success "0 violations (kyverno + gitleaks + path-rule) ${KEY_TAG}"
       else
-        post_status "$repo" "$sha" failure "$VIOLATIONS violation(s) — details in the iac-sentinel workflow logs"
+        post_status "$repo" "$sha" failure "$VIOLATIONS violation(s) — details in the iac-sentinel workflow logs ${KEY_TAG}"
       fi
     else
       # fetch/probe failure: fail CLOSED (error state), not silently green — transient

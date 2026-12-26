@@ -3,8 +3,8 @@
 **Status: CHARTER (operator direction, 2026-08-13), build LARGELY EXECUTED** — chunks A–H
 shipped (2026-08-13/14), role wiring landed via Goal G-A homelab#775 (2026-08-23: every role
 routes), oracle + sleep run chainless (oracle-iac#387, sleep-iac#77), and the platform's
-chainless flip rode the same wave; what remains is flip acceptance 2–4, the FU-186/ADR-115
-provider legs, and build-order item 6 (the legacy-deletion sweep). This doc owns the redesign's
+chainless flip rode the same wave; what remains is flip acceptance 2–4 (the FU-186/ADR-115
+provider legs moved to the gateway's tier evidence, GW-MODEL-TIERS, 2026-11-23), and build-order item 6 (the legacy-deletion sweep). This doc owns the redesign's
 decisions, the claim-knob ledger, the OpenCode Go rail evidence, and the build plan — so the
 direction survives any one session. Routing mechanism stays owned by [`model-routing.md`](model-routing.md) (rules; the §M8–M13 mechanism history is in [`model-routing-history.md`](../spikes/model-routing-history.md)) and the
 claim by [`agentstack.md`](agentstack.md); this doc records what CHANGES in each and why. The
@@ -35,7 +35,8 @@ an env var only goose read (PR#407).
    promoted from experiment-cell to first-party (recipe support, headless permission config,
    full-id `-m`). Rail + model (+ harness) stay routed decisions materialized at the egress
    proxy; dispatch never pre-computes. **The scout probes every candidate across all three
-   harnesses** — a verdict is the (model × harness) cell VECTOR, never one harness's failure
+   harnesses** (the scout retired 2026-11-01 — the gateway's entry canary, `GW-CATALOG-OR`, now
+   admits candidates per (model, provider) cell) — a verdict is the (model × harness) cell VECTOR, never one harness's failure
    (the ox-alpha 2026-08-23 evidence: three harness paths, three different outcomes, one
    model) — and failed cells retry on a backoff ladder (~1h/2h) before sticking. Goose remains
    a probed cell axis, not a build target.
@@ -305,6 +306,12 @@ dollars. Three directions replace it (they refine the ledger's per-rail `budgets
    future work — too risky blind before the model work, and on non-homelab stacks daily
    spend is capped by **CI runtime**, not tokens (homelab `ci` ≈2 min; stack gates far
    longer), so cheap-retry economics stay wall-clock-bound until stack CI times improve.
+   **(b) narrowly UN-BANKED (operator ruling on Goal #1906 pin 3, built by homelab#1910):** the
+   no-op-after-directive case ONLY — the first fix round that completes without a push after an
+   `ARBITRATE` directive is re-run once by the launcher at the same round with no coordination
+   session (issue-lifecycle IL-T31); the second consecutive no-op escalates as before. Not a
+   first-fix-round rung 0: the directive was already ruled by a session, the round is the clean-exit
+   sibling of the launcher's same-round strike retry (#1780), and every other dispatch stays banked.
 
 Build home: FU-180 (the #420 wave it was parked on closed at the stint pilot); the accounting
 half is FU-180's rail-aware TOTAL metering (#278 and FU-131 closed). Nothing here changes chunk A–F scope — the only-free interaction stays the
@@ -313,7 +320,8 @@ explicit conservative deny until budget-typing lands.
 **`claudeTier` is deprecated** because both its jobs dissolve: harness-from-string dies with the
 uniform harness, and the per-ns `claude-session` secret render becomes platform-unconditional —
 or better, rail credentials resolve at the proxy by namespace identity (the git-token broker
-pattern), leaving **no per-ns LLM secret at all**. The two-part model string (`claude/haiku`,
+pattern), leaving **no per-ns LLM secret at all** (landed 2026-12-11, #4323: the in-namespace
+`claude-session` copies no longer render). The two-part model string (`claude/haiku`,
 `openrouter/vendor/model`) survives only as legacy input to `model_id.py`; the routed RESPONSE
 (`{rail, model, …}`) is the semantic carrier (FU-127's structured form — a third string segment
 like `claude/anthropic/haiku` was considered and rejected: it would be a second grammar to
@@ -326,8 +334,8 @@ migrate through).
 > prices cache-heavy work out (§M8 feed-4's rail affinity, measured: Go review rounds ≈$1 vs
 > OR-flash worker rides $0.03–0.05); deepseek+OpenRouter stays the economical worker ride. The
 > best find of the rail saga is the ZEN sibling's **big-pickle as deepseek's $0 shadow** (A5
-> shadow re-reviews homelab#923, the G-E fan-out arm; matrix row has the caveats). FU-181 holds
-> the post-reset hygiene legs; the P4 flip is DE-GATED from Sep-13 by the same ruling.
+> shadow re-reviews homelab#923, the G-E fan-out arm; matrix row has the caveats). FU-181 held
+> the post-reset hygiene legs (archived 2026-11-23 → Goal #3118); the P4 flip is DE-GATED from Sep-13 by the same ruling.
 >
 > **UN-PARKED 2026-09-14 (FU-213 closed, homelab#1640 acceptance 2 / #1667):** the proxy
 > attaches `x-opencode-session: <the ride's session ref>` on both legs, so
@@ -339,7 +347,8 @@ migrate through).
 > (both legs). The cause was settled the same day and the proxy fixed (§The `x-opencode-session`
 > header below): the proxy was ERASING the harness's own identity, and the FU-213 header was a
 > synthetic replacement for it. The knob stays at `"1"` until a live ride proves the new headers
-> on the wire — that last step is FU-251's remaining action.
+> on the wire — that last step is FU-251's remaining action. *(Overtaken the same evening: proved
+> on the wire, knob back to `"0"` — §Proved on the wire below.)*
 
 ### The `x-opencode-session` header (the park's cause, 2026-09-04 — settled 2026-09-17)
 
@@ -463,8 +472,11 @@ and the fix is still the right one; the defect was granularity, not rejection.
 direct lane, cluster-consumed): the header question the park existed for was answered on the wire,
 and the subscription's 7d window sat at 0.95, so the reviewer's sanctioned Go failover was the only
 path a review could land on. Live-verified `OPENCODE_RAIL_DISABLED=0` on the running pod.
+Since 2026-09-18 the knob reads `"zen"` (`e92d9410`, operator): the Zen leg is parked as
+unmetered, the Go leg stays live.
 
-**What remains (FU-251)** are the seams recorded, not fixed: a claude-code older than v2.1.86
+**What remained (FU-251, archived 2026-11-23)** were the seams recorded, not fixed on the old proxy
+(the gateway's GW-RAIL-OPENCODE covers all three; they retire with the old proxy): a claude-code older than v2.1.86
 sends the session id only in `metadata.user_id` (no body parse), a client that identifies nothing
 still falls back to the credential ref (which clears the 400 but buckets coarsely), and a caller
 whose UA is a generic library name (`curl/…`, an SDK default) has it forwarded as-is — the
@@ -512,11 +524,10 @@ What stands here is the doctrine the probe produced:
 
 `scripts/claude-model-shim.py` (local rail split: route by body model id, credential per rail,
 oauth never crosses to Go — self-tested + live-proven) · `scripts/claude-go.sh` (claude-or
-pattern; slot map from gitignored `.opencode-go.env`, operator-set 2026-08-17:
-haiku→deepseek-v4-flash, sonnet→kimi-k3, opus→qwen3.8-max, subagent default
-deepseek-v4-flash; main model — fable — stays subscription; `CLAUDE_GO_ALL=1` for pure-Go.
-Takes effect at the next `claude-go` launch, which also picks up the chunk-G gometer —
-jail Go burn self-meters from there) · claude-jail alias `homelab-go` (upload port 8012). The shim is
+pattern; slot map from gitignored `.opencode-go.env` — the file is the current map; the
+operator's 2026-08-17 set was haiku→deepseek-v4-flash, sonnet→kimi-k3, opus→qwen3.8-max, subagent
+default deepseek-v4-flash, and the sonnet/opus slots have moved since; main model — fable — stays subscription; `CLAUDE_GO_ALL=1` for pure-Go.
+Takes effect at the next `claude-go` launch) · claude-jail alias `homelab-go` (upload port 8012). The shim is
 deliberately the M11 rail-split shape so lessons transfer to the proxy.
 
 ## Preconditions before the fleet flip (acceptance criteria)
@@ -572,9 +583,9 @@ deliberately the M11 rail-split shape so lessons transfer to the proxy.
 ADR-107 (decision record) · [`model-routing.md`](model-routing.md) (the routing RULES — the
 §M8–M13 mechanism home moved to
 [`../spikes/model-routing-history.md`](../spikes/model-routing-history.md), where M11 generalizes
-and M12 folds in) · [`agentstack.md`](agentstack.md) (claim) · FU-095 (routing program
-pointer) · FU-127 (structured `{rail, harness, model}`) · FU-180 (accounting + window shares; FU-131/#278 closed) · FU-168
-(dispatch throughput) · the banked tier-thesis revision (TICK-LOG 2026-08-13 — review leverage =
+and M12 folds in) · [`agentstack.md`](agentstack.md) (claim) · FU-095 (routing program,
+archived 2026-11-23 → the gateway's GW-MODEL-RESOLVE) · FU-127 (structured `{rail, harness, model}`) · FU-180 (accounting + window shares; FU-131/#278 closed) · homelab#3771
+(dispatch throughput, ex-FU-168) · the banked tier-thesis revision (TICK-LOG 2026-08-13 — review leverage =
 decorrelation + tool-grounding, not tier; feeds class policy when piloted).
 
 ## Rollout status
@@ -601,5 +612,5 @@ Three lessons the rollout is worth remembering for:
   console-exact only since the epoch-anchored bounds + window-DRAW pricing of PR#481.
 - **Part 1's first closeout (#420, 2026-08-19) is the stint-ritual pilot** — and the operator's
   same-day correction is the rule: a post-originals BUG sprout in the stint's own deliverable
-  BINDS and holds the parent open. Residues live on their own tracker items (FU-170/171/172),
+  BINDS and holds the parent open. Residues live on their own tracker items (FU-171/172; FU-170's went to the gateway's Goal #3118, 2026-11-23),
   not here.

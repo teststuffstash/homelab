@@ -1,0 +1,2 @@
+OUT subscription-capacity claude=15
+RC 0

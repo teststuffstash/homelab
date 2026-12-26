@@ -1,0 +1,25 @@
+# Behaviour fixture for the agent-ledger group (AgentLedgerStale / AgentLedgerAbsent) — a hand
+# copy of the CR group in prometheusrule.yaml, annotations dropped (the drift pin in
+# scripts/prometheus-rules-lint.sh holds expr+for equal). Regenerate:
+#   devbox run -- yq '{"groups":[.spec.groups[] | select(.name == "agent-ledger")]} | del(.groups[].rules[].annotations)' argocd/resources/github-exporter/prometheusrule.yaml
+#   devbox run -- promtool test rules argocd/resources/github-exporter/agent-ledger.promtool-test
+groups:
+  # The ledger reflex's pushgateway group (agents/ledger.py push_metrics — the CI Health
+  # dashboard's agent half). The gateway re-serves the last push forever, so freshness is the
+  # only signal the panels are current (docs/patterns/observability.md §Batch jobs push). The
+  # push is best-effort and silent by design — a reflex that runs but cannot push is ONLY seen here.
+  - name: agent-ledger
+    rules:
+      - alert: AgentLedgerStale
+        expr: time() - max(agent_ledger_generated_timestamp_seconds{job="agent_ledger"}) > 7200
+        for: 30m
+        labels:
+          severity: warning
+          # triage: one CronWorkflow's log names the step; nothing acute rides on a dashboard
+          triage: dig
+      - alert: AgentLedgerAbsent
+        expr: absent(agent_ledger_generated_timestamp_seconds{job="agent_ledger"})
+        for: 1d
+        labels:
+          severity: warning
+          triage: dig

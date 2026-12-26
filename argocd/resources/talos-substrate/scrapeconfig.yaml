@@ -1,0 +1,62 @@
+# The control-plane scrape (FU-303): etcd, kube-scheduler, kube-controller-manager on EVERY node
+# carrying node-role.kubernetes.io/control-plane, found by Kubernetes node discovery — no address
+# list, so a control-plane swap (docs/controlplane-ha.md §CP10) needs no edit here. Replaces the
+# chart's own discovery (kube-prometheus-stack values: `service`/`serviceMonitor` off, rules kept).
+#
+# jobName MUST stay kube-etcd / kube-scheduler / kube-controller-manager: the chart's stock rules
+# select job=~".*etcd.*", job="kube-scheduler", job="kube-controller-manager".
+# instance = <node IP>:<port>, like every other job here; `node` carries the node name.
+#
+# etcd: plain HTTP :2381, the listener tofu/talos.tf's cp_cluster_patch opens (metrics only).
+# scheduler :10259 / controller-manager :10257: HTTPS, Prometheus's own SA token (the secret the
+# chart's ServiceMonitors used), serving certs are self-signed for localhost → insecureSkipVerify.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: kube-etcd
+  namespace: monitoring
+  labels: { app: talos-substrate, release: kube-prometheus-stack }
+spec:
+  jobName: kube-etcd
+  kubernetesSDConfigs: [{ role: Node }]
+  relabelings:
+    - { action: keep, sourceLabels: [__meta_kubernetes_node_labelpresent_node_role_kubernetes_io_control_plane], regex: "true" }
+    - { action: replace, sourceLabels: [__meta_kubernetes_node_address_InternalIP], regex: "(.+)", replacement: "$1:2381", targetLabel: __address__ }
+    - { action: replace, sourceLabels: [__address__], targetLabel: instance }
+    - { action: replace, sourceLabels: [__meta_kubernetes_node_name], targetLabel: node }
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: kube-scheduler
+  namespace: monitoring
+  labels: { app: talos-substrate, release: kube-prometheus-stack }
+spec:
+  jobName: kube-scheduler
+  scheme: HTTPS
+  authorization: { type: Bearer, credentials: { name: kube-prometheus-stack-prometheus-token, key: token } }
+  tlsConfig: { insecureSkipVerify: true }
+  kubernetesSDConfigs: [{ role: Node }]
+  relabelings:
+    - { action: keep, sourceLabels: [__meta_kubernetes_node_labelpresent_node_role_kubernetes_io_control_plane], regex: "true" }
+    - { action: replace, sourceLabels: [__meta_kubernetes_node_address_InternalIP], regex: "(.+)", replacement: "$1:10259", targetLabel: __address__ }
+    - { action: replace, sourceLabels: [__address__], targetLabel: instance }
+    - { action: replace, sourceLabels: [__meta_kubernetes_node_name], targetLabel: node }
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: kube-controller-manager
+  namespace: monitoring
+  labels: { app: talos-substrate, release: kube-prometheus-stack }
+spec:
+  jobName: kube-controller-manager
+  scheme: HTTPS
+  authorization: { type: Bearer, credentials: { name: kube-prometheus-stack-prometheus-token, key: token } }
+  tlsConfig: { insecureSkipVerify: true }
+  kubernetesSDConfigs: [{ role: Node }]
+  relabelings:
+    - { action: keep, sourceLabels: [__meta_kubernetes_node_labelpresent_node_role_kubernetes_io_control_plane], regex: "true" }
+    - { action: replace, sourceLabels: [__meta_kubernetes_node_address_InternalIP], regex: "(.+)", replacement: "$1:10257", targetLabel: __address__ }
+    - { action: replace, sourceLabels: [__address__], targetLabel: instance }
+    - { action: replace, sourceLabels: [__meta_kubernetes_node_name], targetLabel: node }

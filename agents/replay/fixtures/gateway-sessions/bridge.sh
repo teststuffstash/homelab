@@ -3,10 +3,19 @@
 # gateway answer ($GW_REPLY_HTTP + $GW_REPLY_BODY; HTTP 000 = connection refused, curl exit 7)
 # and records every call. A bound answer carries no token; the one row whose gateway answers one
 # anyway uses `gws_` + 32 A's — post.sh greps every launcher variable for it.
+# The leak probe's baseline (homelab#3092): the `gws_`-bearing state INHERITED from the caller —
+# a gateway-ride worker pod's own ANTHROPIC_AUTH_TOKEN holds one — snapshotted to a file BEFORE
+# anything here or in the block runs, so post.sh counts only state the block set or changed.
+_gw_inherited="$(mktemp)"; (set -o posix; set) | grep 'gws_' > "$_gw_inherited" || true
+# The old admission and the old launcher alone: the launch island's seams are gateway-admit-island's
+# and gateway-sessions-island's.
+LAUNCH_ISLAND_FALLBACK=1; LAUNCH_ISLAND_SHADOW=0; AGENT_PUSHGATEWAY_URL=""
+LAUNCH_ISLAND_RIDE_FALLBACK=1; LAUNCH_ISLAND_RIDE_SHADOW=0; ORIG_ARGS=(homelab --run "echo replay")
 PROJECT="homelab"; TASK=""; ROUND="1"; HARNESS="opencode"; MODEL="openrouter/deepseek/deepseek-v4-flash"
 HARNESS_SET=""; MODEL_SET=""; KUBECTL="kubectl"; KUBE=""; NS="homelab"
 RUN_CMD="echo replay"; RECIPE=""   # headless by default (an interactive ride is its own row)
-date() { echo 120000; }            # the ad-hoc pod name's clock, pinned (agent-homelab-120000)
+# The ad-hoc pod name's clock (agent-homelab-120000).
+date() { echo 120000; }
 _srow='{"name":"platform","repos":["homelab"]}'
 GW_REPLY_HTTP="200"; GW_REPLY_BODY=""
 # The caller token (GW-SESSIONS-AUTH): by default the pod's projected file, here a temp file holding
@@ -17,7 +26,10 @@ AGENT_GATEWAY_CALLER_TOKEN_FILE="${AGENT_GATEWAY_CALLER_TOKEN_FILE-$_gw_tokf}"
 # `kubectl create token` (the jail canary's mint) answers a fixture token and records the call.
 kubectl() {
   printf 'CALL kubectl %s\n' "$*" >> "$REPLAY_ACTIONS"
-  case "$*" in *"create token"*) [ -n "${GW_MINT_FAILS:-}" ] && return 1; printf 'fake-caller-token-minted';; esac
+  case "$*" in
+    *"create token"*) [ -n "${GW_MINT_FAILS:-}" ] && return 1; printf 'fake-caller-token-minted';;
+    *"get pod"*) [ -z "${GW_POD_READ_FAILS:-}" ] || return 1; printf '%s' "${GW_POD_PHASE:-}";;
+  esac
 }
 curl() {
   local _o="" _d="" _m="POST" _u="" _prev="" _auth=""

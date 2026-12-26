@@ -23,7 +23,7 @@ spec:
   mtls:
     enforce: true
   cacheRule: false
-  rum: false
+  rum: "off"
   imports:
     dnsRecordId: e22672952d286876dcc44528bbc06400
     ruleset:

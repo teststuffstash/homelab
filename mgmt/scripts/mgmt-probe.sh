@@ -53,13 +53,15 @@
 #   TALOS_NODE    a node IP for the client/server skew check (default: the first control plane)
 #   TALOSCONFIG / KUBECONFIG   where the file-shaped creds are (box: /var/lib/mgmt/*, set by the env
 #                 file mgmt/scripts/mgmt-provision-secrets.sh writes; jail default: tofu/{talos,kube}config)
-#   SKIP          space-separated check names to skip: tofu talos nodes ansible creds substrate kps-crds
+#   SKIP          space-separated check names to skip: tofu talos nodes talosconfig seeds ansible creds substrate kps-crds firmware
 #   GITHUB_TOKEN  the read-only PAT the env file already carries for tofu/github — also used to
 #                 authenticate the substrate check's upstream release reads (5000/hr vs 60/hr);
 #                 absent or insufficient falls back to anonymous
 #   MGMT_CACHE_DIR     where the substrate check caches the upstream release answer (default
 #                 /var/lib/mgmt/cache; falls back to $TMPDIR when that is not writable)
-#   MAIN_STATE    main root's state file (default /var/lib/mgmt/state/main/terraform.tfstate)
+#   MAIN_STATE    main root's state file (default /var/lib/mgmt/state/main/terraform.tfstate) — the
+#                 node diff's declaration, the runner seed check's (check_seeds) input and the
+#                 talosconfig check's declared control planes (check_talosconfig)
 #   NODE_TARGETS_JSON  pre-fetched `node_install_targets` JSON — runs the node diff off the box
 #   NODE_K8S_JSON      pre-fetched `node_declared_k8s` JSON — the same for the registered/labels/
 #                      taints axes. With NODE_TARGETS_JSON set and this unset, those axes are NOT
@@ -94,8 +96,14 @@ declare -a RESULTS=()
 # The node diff publishes per-node gauges rather than one pass/fail, so it accumulates its own
 # (node, axis) pairs: DRIFT = declared and live disagree, DRIFT_OK = they match.
 declare -a DRIFT=() DRIFT_OK=()
-# The substrate-currency check (FU-254) accumulates one "<component> <behind> <supported> <fetched>"
-# row per component it could actually compare; a component it could not fetch contributes none.
+# (node, axis) pairs of the per-node reads BEHIND an axis that publishes nothing when its read
+# fails (schematic, ephemeral_disk): READ_FAILED = the read failed this run, READ_OK = it was read.
+# Published as mgmt_node_read_failed 1/0 — "unreadable is never drift" must not mean "unseen".
+declare -a READ_FAILED=() READ_OK=()
+# The substrate-currency check (FU-254) accumulates one "<component> <behind> <supported> <fetched>
+# <newer>" row per component it could actually compare; a component it could not fetch contributes
+# none. <newer> = the first-release unix time of the OLDEST upstream minor newer than the declared
+# one, or `-` (current, or the time is unknown).
 declare -a SUBSTRATE=()
 
 log()  { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
@@ -204,15 +212,15 @@ check_talos() {
   local tc="${TALOSCONFIG:-$REPO/tofu/talosconfig}"
   [ -f "$tc" ] || { skipped talos no-input "no talosconfig at $tc"; return; }
   local out
-  out="$(tool talosctl --talosconfig "$tc" -n "$TALOS_NODE" version --short)" || {
+  out="$(tool talosctl --talosconfig "$tc" -e "$TALOS_NODE" -n "$TALOS_NODE" version --short)" || {
     failed talos failed "talosctl version failed: $(printf '%s' "$out" | tail -2 | tr '\n' ' ')"; return; }
   # `version --short` prints "Talos vX.Y.Z" under Client: and a "Tag: vX.Y.Z" line under Server:.
   # Unanchored + ANSI/CR-stripped: under the systemd unit the first run's captured output carried
   # devbox install chatter around these lines and the anchored match found nothing (2026-09-13).
   local client server clean
   clean="$(printf '%s' "$out" | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\r//g')"
-  client="$(printf '%s' "$clean" | awk '/Talos v[0-9]/{for(i=1;i<=NF;i++) if($i ~ /^v[0-9]/){print $i; exit}}')"
-  server="$(printf '%s' "$clean" | awk '/Tag:/{for(i=1;i<=NF;i++) if($i ~ /^v[0-9]/){print $i; exit}}')"
+  client="$(printf '%s' "$clean" | awk '!f && /Talos v[0-9]/{for(i=1;i<=NF && !f;i++) if($i ~ /^v[0-9]/){print $i; f=1}}')"
+  server="$(printf '%s' "$clean" | awk '!f && /Tag:/{for(i=1;i<=NF && !f;i++) if($i ~ /^v[0-9]/){print $i; f=1}}')"
   [ -n "$client" ] && [ -n "$server" ] || { failed talos unparseable "unparseable version output"; return; }
   # PATCH skew is fine and normal (the devbox pin moves ahead of the cluster — 2026-09-12: client
   # v1.13.8 vs server v1.13.2, which is FU-155's pin). MINOR skew is the one that breaks the API,
@@ -241,6 +249,25 @@ check_talos() {
 # box every time a node is mid-upgrade teaches everyone to ignore it. The judgement of "too long"
 # belongs to the alerts with a `for:` that read mgmt_node_drift (argocd/resources/mgmt-metrics/;
 # the version axis stays with the fleet-split rule in argocd/resources/talos-substrate/).
+#
+# ⚠ Every Talos read here is endpointed AT THE NODE IT READS (`-e <ip> -n <ip>`), never left to the
+# talosconfig's `endpoints:` list. Each node's apid answers for itself (a worker refuses only to
+# FORWARD), so a per-node read needs no control plane and no third machine. The box's talosconfig
+# is a provision-time copy; when wk-metal-02 left the control plane (2026-12-09) its list kept a
+# worker in it, a third of these reads failed at random, and the reconciler re-synced healthy
+# nodes for 12.5 h on the resulting false drift. The file now supplies the client cert only.
+#
+# ⚠ UNREADABLE IS NEVER DRIFT. Each per-node read after `version` has three answers, not two: the
+# read FAILED (talosctl exited non-zero, or — for `get extensions` — no resource table came back)
+# → NO row for that axis, neither drift nor ok, and a log line; the read SUCCEEDED and the fact is
+# absent or different → drift; it matches → ok. That same incident is why: a failed `get
+# extensions` used to fall into the "no schematic row" branch and was published as schematic
+# drift. A consumer (the reconciler) reads an absent axis as "not read this tick — no action".
+# The `version` read itself stays the `reachable` axis: a node that does not answer at all IS that
+# axis's finding (MgmtNodeMissing judges how long), and the reconciler acts on nothing without it.
+# A failed read is still SEEN: every read behind the schematic and ephemeral_disk axes publishes
+# mgmt_node_read_failed{node,axis} — 1 failed this run, 0 read — and MgmtNodeReadFailing judges how
+# long (an axis nobody can read is an axis whose drift nobody judges).
 check_nodes() {
   skip_requested nodes && { skipped nodes requested "SKIP requested"; return; }
   local statef="${MAIN_STATE:-/var/lib/mgmt/state/main/terraform.tfstate}"
@@ -291,12 +318,12 @@ check_nodes() {
   local rows
   rows="$(printf '%s' "$declared" | tool jq -r 'to_entries[] | [.key, .value.ip, .value.version, .value.schematic] | @tsv' 2>/dev/null)" || true
   [ -n "$rows" ] || { failed nodes unparseable "node_install_targets did not parse as the expected map"; return; }
-  local n=0 drift=0 node ip dver dsch live_v live_s clean
+  local n=0 drift=0 node ip dver dsch live_v live_s clean ext ext_rc
   while IFS=$'\t' read -r node ip dver dsch; do
     [ -n "$node" ] || continue
     n=$((n+1))
-    clean="$(tool talosctl --talosconfig "$tc" -n "$ip" version --short | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\r//g')"
-    live_v="$(printf '%s' "$clean" | awk '/Tag:/{for(i=1;i<=NF;i++) if($i ~ /^v[0-9]/){print $i; exit}}')"
+    clean="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" version --short | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\r//g')"
+    live_v="$(printf '%s' "$clean" | awk '!f && /Tag:/{for(i=1;i<=NF && !f;i++) if($i ~ /^v[0-9]/){print $i; f=1}}')"
     if [ -z "$live_v" ]; then
       # A declared node that does not answer at all is the EXTREME case of this diff, and the one
       # that went unseen for ~12 h on 2026-09-21 (wk-metal-02 declared, no Node object, nothing
@@ -305,13 +332,22 @@ check_nodes() {
     fi
     DRIFT_OK+=("$node reachable")
     [ "$live_v" = "$dver" ] && DRIFT_OK+=("$node version") || { DRIFT+=("$node version"); drift=$((drift+1)); }
-    live_s="$(tool talosctl --talosconfig "$tc" -n "$ip" get extensions | awk '$(NF-1)=="schematic"{print $NF; exit}')"
-    if [ -z "$live_s" ]; then
-      DRIFT+=("$node schematic"); drift=$((drift+1))
-    elif [ "$live_s" = "$dsch" ]; then
-      DRIFT_OK+=("$node schematic")
+    ext_rc=0; ext="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get extensions)" || ext_rc=$?
+    if [ "$ext_rc" != 0 ] || ! printf '%s\n' "$ext" | awk '$1 == "NODE" && $2 == "NAMESPACE" {f=1} END {exit !f}'; then
+      # The read failed: no row for the axis (the rule above). Not counted as a gap either.
+      log "nodes: $node extensions unreadable (talosctl exit $ext_rc, $([ -n "$ext" ] && echo "no resource table" || echo "no output")) — schematic not checked: $(printf '%s' "$ext" | tail -1 | cut -c1-160)"
+      READ_FAILED+=("$node schematic")
     else
-      DRIFT+=("$node schematic"); drift=$((drift+1))
+      READ_OK+=("$node schematic")
+      live_s="$(printf '%s\n' "$ext" | awk '!f && NF >= 2 && $(NF-1) == "schematic" {print $NF; f=1}')"
+      if [ "$live_s" = "$dsch" ]; then
+        DRIFT_OK+=("$node schematic")
+      else
+        # A table with no `schematic` row (an install that did not come from the declared image
+        # factory schematic), or another id: both are the node not running what git says.
+        log "nodes: $node schematic live=${live_s:-none} declared=$dsch"
+        DRIFT+=("$node schematic"); drift=$((drift+1))
+      fi
     fi
     # EPHEMERAL placement (install-time, nx-01 2026-09-16).
     case "${DK_SEL[$node]-?}" in
@@ -363,30 +399,46 @@ node_declared_k8s() {
 }
 
 node_ephemeral_disk() {
-  local node="$1" ip="$2" sel="$3" tc="${TALOSCONFIG:-$REPO/tofu/talosconfig}" parent sysd field want got
+  local node="$1" ip="$2" sel="$3" tc="${TALOSCONFIG:-$REPO/tofu/talosconfig}" parent sysd field want got prc=0 src=0 grc=0
   EPH_GAP=0
-  parent="$(tool talosctl --talosconfig "$tc" -n "$ip" get volumestatus EPHEMERAL -o jsonpath='{.spec.parentLocation}' | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
-  sysd="$(tool talosctl --talosconfig "$tc" -n "$ip" get systemdisk -o jsonpath='{.spec.devPath}' | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
-  if [ -z "$parent" ] || [ -z "$sysd" ]; then
-    log "nodes: $node EPHEMERAL/system disk unreadable — ephemeral_disk not checked"; return 1
+  # A failed read is judged by talosctl's EXIT, not by what its (stderr-merged) output happens to
+  # hold: unreadable → no row (check_nodes' rule), never a comparison against an error message.
+  parent="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get volumestatus EPHEMERAL -o jsonpath='{.spec.parentLocation}')" || prc=$?
+  sysd="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get systemdisk -o jsonpath='{.spec.devPath}')" || src=$?
+  parent="$(printf '%s\n' "$parent" | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
+  sysd="$(printf '%s\n' "$sysd" | grep -o '/dev/[A-Za-z0-9._/-]*' | tail -1)"
+  if [ "$prc" != 0 ] || [ "$src" != 0 ] || [ -z "$parent" ] || [ -z "$sysd" ]; then
+    log "nodes: $node EPHEMERAL/system disk unreadable (talosctl exit $prc/$src) — ephemeral_disk not checked"
+    READ_FAILED+=("$node ephemeral_disk"); return 1
   fi
+  # Every path below that needs no further read records the pair as READ; the selector form has one
+  # more read and records its own outcome.
   if [ -z "$sel" ]; then
+    READ_OK+=("$node ephemeral_disk")
     [ "$parent" = "$sysd" ] && { DRIFT_OK+=("$node ephemeral_disk"); return 0; }
     log "nodes: $node EPHEMERAL on $parent, declared on the system disk ($sysd)"
     DRIFT+=("$node ephemeral_disk"); EPH_GAP=1; return 0
   fi
   if [ "$parent" = "$sysd" ]; then
     log "nodes: $node EPHEMERAL on the system disk $sysd, declared off it ($sel)"
+    READ_OK+=("$node ephemeral_disk")
     DRIFT+=("$node ephemeral_disk"); EPH_GAP=1; return 0
   fi
   if [[ "$sel" =~ ^[[:space:]]*disk\.([a-z_]+)[[:space:]]*==[[:space:]]*\"([^\"]*)\"[[:space:]]*$ ]]; then
     field="${BASH_REMATCH[1]}"; want="${BASH_REMATCH[2]}"
-    got="$(tool talosctl --talosconfig "$tc" -n "$ip" get disks "${parent#/dev/}" -o jsonpath="{.spec.$field}" | tail -1 | tr -d '\r')"
+    got="$(tool talosctl --talosconfig "$tc" -e "$ip" -n "$ip" get disks "${parent#/dev/}" -o jsonpath="{.spec.$field}")" || grc=$?
+    if [ "$grc" != 0 ]; then
+      log "nodes: $node disk ${parent#/dev/} unreadable (talosctl exit $grc) — ephemeral_disk not checked"
+      READ_FAILED+=("$node ephemeral_disk"); return 1
+    fi
+    READ_OK+=("$node ephemeral_disk")
+    got="$(printf '%s\n' "$got" | tail -1 | tr -d '\r')"
     if [ "$got" = "$want" ]; then DRIFT_OK+=("$node ephemeral_disk")
     else log "nodes: $node EPHEMERAL on $parent ($field=$got), declared $sel"; DRIFT+=("$node ephemeral_disk"); EPH_GAP=1; fi
   else
     # A selector this parser does not model: the off-system-disk half above is all it asserts.
     log "nodes: $node selector '$sel' not modelled — asserted only that EPHEMERAL is off the system disk"
+    READ_OK+=("$node ephemeral_disk")
     DRIFT_OK+=("$node ephemeral_disk")
   fi
   return 0
@@ -445,6 +497,92 @@ JQ
   done <<< "$rows"
 }
 
+# ── check: the box's talosconfig names the DECLARED control planes (2026-12-09) ─────────────────
+# The file is a copy of a derived artifact: its `endpoints:` list is tofu/locals.tf
+# `controlplane_ips`, rendered into the main root's `talosconfig` output. A copy can outlive its
+# declaration — on 2026-12-09 wk-metal-02 left the control plane and this file (placed once, at
+# provisioning) kept it as an endpoint for 12.5 h with nothing comparing the two. The box now
+# rewrites the file after every main apply (mgmt-lib.sh mgmt_refresh_talosconfig); THIS is the
+# comparison that says so when that did not happen — a hand-copied file, a refresh that kept the
+# old one, a control-plane change applied by some path that is not the box.
+#
+# DECLARED = the `node_install_targets` output AS THE STATE HOLDS IT (rows with role
+# "controlplane", their `.ip`) — read straight from the state file with jq, check_seeds' way: no
+# tofu, no init, and deliberately NOT NODE_TARGETS_JSON, which the sentinel sets to a PR head's
+# declaration and the reconciler to its auto-node subset; neither is the fleet's control plane.
+# HAVE = the file's endpoint list (mgmt-tools.sh mgmt_talosconfig_endpoints). Text against text:
+# no Talos call, so a dead endpoint cannot make this check itself unreachable.
+# A declaration that cannot be read is a SKIP (no-input), never a drift: this check must not cry
+# stale because the state was mid-write or predates the `.role` field.
+check_talosconfig() {
+  skip_requested talosconfig && { skipped talosconfig requested "SKIP requested"; return; }
+  local tc="${TALOSCONFIG:-$REPO/tofu/talosconfig}"
+  local statef="${MAIN_STATE:-/var/lib/mgmt/state/main/terraform.tfstate}"
+  [ -f "$tc" ] || { skipped talosconfig no-input "no talosconfig at $tc"; return; }
+  [ -f "$statef" ] || { skipped talosconfig no-input "no main state at $statef — this check runs on the box"; return; }
+  local want have diff
+  want="$(mgmt_x jq -r '.outputs.node_install_targets.value | to_entries[] | select(.value.role == "controlplane") | .value.ip' "$statef" 2>/dev/null)" || {
+    skipped talosconfig no-input "the declared control planes could not be read from $statef (node_install_targets)"; return; }
+  want="$(printf '%s\n' "$want" | awk 'NF && $0 != "null"' | sort -u)"
+  [ -n "$want" ] || { skipped talosconfig no-input "the state at $statef declares no control plane (node_install_targets without .role?)"; return; }
+  have="$(mgmt_talosconfig_endpoints "$tc")"
+  [ -n "$have" ] || { failed talosconfig unparseable "no endpoints: list could be read from $tc"; return; }
+  diff="$(mgmt_endpoint_diff "$have" "$want")"
+  if [ -z "$diff" ]; then
+    passed talosconfig "endpoints = the declared control planes ($(printf '%s' "$want" | tr '\n' ' '))"
+  else
+    failed talosconfig drift "the endpoints in $tc are not the declared control planes — $diff (rewrite it: a full \`mgmt-tf\` apply of main, or \`devbox run talosconfig\` in the jail; docs/management-box.md §Credentials)"
+  fi
+}
+
+# ── check: the ci-runner seed the main STATE holds, per runner VM (the lost-trigger detector) ────
+# Both runner VMs ignore `initialization[0].user_data_file_id` (tofu/ci-runner.tf), so a template
+# edit re-creates only the snippet file. The box's runner verb recreates the VM on that pending
+# snippet (docs/management-box.md §Non-Talos VMs), but a human apply that re-creates the snippet
+# WITHOUT the recreate consumes the trigger, and the VM keeps its old seed with nothing pending.
+# This check publishes the DECLARED half: sha256 of the snippet content
+# (`source_raw[0].data`) each runner VM references, read from the main root's STATE rather than
+# a plan (after that human apply the state holds the new content while the VM booted the old).
+# The LIVE half is the VM's own `ci_runner_seed_info{vm,sha256}` (the runner cloud-init hashes
+# /var/lib/cloud/instance/user-data.txt at boot); MgmtRunnerSeedDrift
+# (argocd/resources/mgmt-metrics/) joins the two.
+# The VM name and the file come from the state: every managed `proxmox_virtual_environment_vm`
+# whose resource name matches `ci_runner*` (the apply policy's runner glob), joined to the
+# `proxmox_virtual_environment_file` whose `id` its `user_data_file_id` holds — no runner list here.
+# A state that cannot be read publishes NO series (never a false sha): the check_nodes rule.
+declare -a SEEDS=()   # "<vm> <sha256>"
+RUNNER_SEED_JQ='
+  [.resources[]? | select(.mode == "managed")] as $r
+  | [$r[] | select(.type == "proxmox_virtual_environment_file") | .instances[]?.attributes
+     | select((.source_raw[0].data? // null) != null) | {id, data: .source_raw[0].data}] as $files
+  | $r[] | select(.type == "proxmox_virtual_environment_vm" and (.name | startswith("ci_runner")))
+  | .instances[]?.attributes
+  | (.initialization[0].user_data_file_id? // null) as $fid
+  | select($fid != null)
+  | {vm: .name, data: ([$files[] | select(.id == $fid) | .data][0] // null)}
+  | select(.data != null)
+  | @json'
+check_seeds() {
+  skip_requested seeds && { skipped seeds requested "SKIP requested"; return; }
+  local statef="${MAIN_STATE:-/var/lib/mgmt/state/main/terraform.tfstate}"
+  [ -f "$statef" ] || { skipped seeds no-input "no main state at $statef — this check runs on the box"; return; }
+  local rows row vm sha seen=()
+  rows="$(mgmt_x jq -r "$RUNNER_SEED_JQ" "$statef" 2>/dev/null)" || {
+    failed seeds unparseable "the main state at $statef did not parse as tofu state JSON"; return; }
+  while IFS= read -r row; do
+    [ -n "$row" ] || continue
+    vm="$(printf '%s' "$row" | mgmt_x jq -r '.vm' 2>/dev/null)"
+    # -j: the content's exact bytes, no trailing newline added — what Proxmox hands the VM as user-data.
+    sha="$(printf '%s' "$row" | mgmt_x jq -j '.data' 2>/dev/null | sha256sum | cut -d' ' -f1)"
+    [[ -n "$vm" && "$sha" =~ ^[0-9a-f]{64}$ ]] || { failed seeds unparseable "a runner VM row did not parse: '$vm'"; return; }
+    seen+=("$vm $sha")
+  done <<< "$rows"
+  # Assigned only once every row parsed: a partial read publishes nothing, not a partial set.
+  SEEDS=("${seen[@]}")
+  [ "${#SEEDS[@]}" -gt 0 ] || { passed seeds "no runner VM with a seed file in the main state"; return; }
+  passed seeds "$(printf '%s, ' "${SEEDS[@]}" | sed 's/, $//')"
+}
+
 # ── check: is the declared substrate still current, and still in support? (FU-254) ───────────────
 # The belt's other checks ask "does live match git". This one asks the question NOTHING asked
 # before: **does git still match the world.** Talos 1.13 left community support at the 1.14.0
@@ -462,10 +600,16 @@ JQ
 # dropped, and again by an `X.Y.Z`-only tag match so an `-rc`/`-beta` tag mislabelled upstream
 # cannot sneak in). Cached on disk with a TTL — see SUBSTRATE_CACHE_TTL below.
 #
+# WHEN the next minor shipped is published beside the count
+# (mgmt_substrate_newer_minor_released_timestamp_seconds): the alert's clock is that minor's age
+# against our own floor for cluster substrate (ADR-166), not upstream's end-of-support date — a
+# minor we would not take yet is not a reason to page. A component that is behind with NO time
+# published is treated as old by the rule (unknown fails toward alerting).
+#
 # ⚠ It REPORTS, it never FAILS the probe — the check_nodes rule. "A minor behind" is the normal
 # state of a fleet between windows, and a belt that reds the box for it teaches everyone to ignore
-# it. The judgement of "too long" belongs to the `for:` of MgmtSubstrateBehind /
-# MgmtSubstrateUnsupported (argocd/resources/mgmt-metrics/).
+# it. The judgement of "too long" belongs to MgmtSubstrateBehind's expr and `for:`
+# (argocd/resources/mgmt-metrics/).
 check_substrate() {
   skip_requested substrate && { skipped substrate requested "SKIP requested"; return; }
 
@@ -478,9 +622,10 @@ check_substrate() {
   #                           (and 1.12's as 1.13.0's). One minor behind is already EOL — which is
   #                           precisely the 2026-09-03 case this check exists for, so a `2` here
   #                           would miss it by a whole release cycle (review finding, #1949).
-  #                           Consequence, deliberate: Talos can never be `Behind`-but-supported,
-  #                           so it skips MgmtSubstrateBehind's 7-day grace and goes straight to
-  #                           MgmtSubstrateUnsupported. That is what the policy says.
+  #                           Consequence: for Talos `supported` drops to 0 the day the next
+  #                           minor ships. That is what the policy says, and it is a GAUGE only —
+  #                           no alert reads it; MgmtSubstrateBehind's clock is the newer minor's
+  #                           age (below), the same for every component.
   #   kubernetes/kubernetes 3 — the three most recent minors receive patch releases (EOL at n-3).
   #   cilium/cilium       3 — the three most recent minors receive fixes (EOL at n-3).
   # Columns: component label | GitHub repo | tofu variable | supported minors.
@@ -493,7 +638,7 @@ check_substrate() {
 
   [ -f "$REPO/tofu/variables.tf" ] || { skipped substrate no-input "no tofu/variables.tf in this checkout"; return; }
 
-  local row comp repo var window declared ours upstream minors fetched behind supported
+  local row comp repo var window declared ours upstream minors fetched behind supported newer
   local n=0 nbehind=0 neol=0 unread=() detail=""
   for row in "${components[@]}"; do
     IFS='|' read -r comp repo var window <<< "$row"
@@ -519,13 +664,25 @@ check_substrate() {
     # How many distinct upstream minors are strictly newer than ours. ⚠ Bounded by the release
     # page (100 entries): if our minor predates the whole page this is a LOWER bound — which only
     # under-reports when we are already many minors past EOL, where the EOL gauge is 0 regardless.
-    behind="$(printf '%s\n' "$minors" | awk -F. -v om="$ours" '
-      BEGIN { split(om, o, ".") }
-      NF == 2 && (($1 + 0) > (o[1] + 0) || (($1 + 0) == (o[1] + 0) && ($2 + 0) > (o[2] + 0))) { c++ }
-      END { print c + 0 }')"
+    # Each line is "X.Y [<first-release unix time>|-]" (the time is absent on an old-format cache
+    # served after a failed refresh). `newer` = the time of the OLDEST minor newer than ours — the
+    # one we should have taken first — or `-` when there is none or its time is not a number:
+    # unknown publishes no series, never a 0 or a guess.
+    read -r behind newer < <(printf '%s\n' "$minors" | awk -v om="$ours" '
+      BEGIN { split(om, o, "."); t = "-" }
+      {
+        if (split($1, m, ".") != 2) next
+        if (!((m[1] + 0) > (o[1] + 0) || ((m[1] + 0) == (o[1] + 0) && (m[2] + 0) > (o[2] + 0)))) next
+        c++
+        if (!have || (m[1] + 0) < bx || ((m[1] + 0) == bx && (m[2] + 0) < by)) {
+          have = 1; bx = m[1] + 0; by = m[2] + 0
+          t = ($2 ~ /^[0-9]+$/) ? $2 : "-"
+        }
+      }
+      END { print c + 0, t }')
     supported=1
     [ "$behind" -ge "$window" ] && supported=0
-    SUBSTRATE+=("$comp $behind $supported $fetched")
+    SUBSTRATE+=("$comp $behind $supported $fetched $newer")
     n=$((n + 1))
     [ "$behind" -gt 0 ] && { nbehind=$((nbehind + 1)); detail="$detail, $comp $declared is $behind minor(s) behind"; }
     [ "$supported" -eq 0 ] && { neol=$((neol + 1)); log "substrate: $comp $declared is EOL — $behind minor(s) behind, upstream supports $window"; }
@@ -562,14 +719,26 @@ substrate_declared() {
 # ~288 GitHub API calls a day for an answer that changes a few times a YEAR, and unauthenticated
 # the per-IP budget is 60/hour for the whole box. **6 h** (below): 3 repos × 4 refreshes = 12 calls
 # a day, and a new upstream minor is at most 6 h old before the belt sees it — two orders of
-# magnitude finer than MgmtSubstrateBehind's 7-day `for:`, so the TTL is never the limiting term.
+# magnitude finer than MgmtSubstrateBehind's 7-day floor and 7-day `for:`, so the TTL is never the
+# limiting term.
 SUBSTRATE_CACHE_TTL="${SUBSTRATE_CACHE_TTL:-21600}"   # 6 h, in seconds
 SUBSTRATE_CACHE_DIR="${SUBSTRATE_CACHE_DIR:-${MGMT_CACHE_DIR:-/var/lib/mgmt/cache}}"
 
 # <owner/repo> → the unix time the answer was fetched on the FIRST line, then the distinct
-# released MINORs ("X.Y", one per line). One stream, because the caller reads it through a command
+# released MINORs, one per line as "X.Y <t>": <t> = the unix time of that minor's FIRST release
+# (the earliest `published_at` among its X.Y.Z releases on the fetched page), or `-` when no
+# release of it carries a readable time. One stream, because the caller reads it through a command
 # substitution and a subshell cannot hand a variable back. Non-zero exit = no answer at all (no
 # network AND no cache), which the caller turns into "no series", never a value.
+#
+# ⚠ The first-release time is bounded by the release page like the minor count: a minor whose
+# X.Y.0 has scrolled off the 100 entries reads LATER than it truly shipped. That errs toward
+# silence, and only for a minor already many releases old.
+#
+# The cache file carries the same "X.Y <t>" lines. A file from before the time column ("X.Y"
+# alone) is treated as STALE whatever its age, so the first run after the change refetches; if
+# that refetch fails the old lines are served as they are — minors without times, for which the
+# caller publishes the count and no time series.
 #
 # A refresh that FAILS while a cached answer exists serves the cache: the answer is at most one
 # TTL stale, and its true age is published as mgmt_substrate_upstream_fetched_timestamp_seconds —
@@ -582,7 +751,7 @@ substrate_upstream_minors() {
   now="$(date -u +%s)"
   if [ -s "$cache" ]; then
     age=$((now - $(stat -c %Y "$cache" 2>/dev/null || echo 0)))
-    if [ "$age" -lt "$SUBSTRATE_CACHE_TTL" ]; then
+    if [ "$age" -lt "$SUBSTRATE_CACHE_TTL" ] && ! grep -qvE '^[0-9]+\.[0-9]+ ([0-9]+|-)$' "$cache"; then
       stat -c %Y "$cache" 2>/dev/null || echo 0
       cat "$cache"; return 0
     fi
@@ -604,9 +773,14 @@ substrate_upstream_minors() {
     # because an upstream that forgets the prerelease flag on an `-rc` tag would otherwise read as
     # a new minor and page the fleet over a release candidate.
     parsed="$(printf '%s' "$raw" | _substrate_jq -r '
-        .[]? | select((.draft // false) == false and (.prerelease // false) == false) | .tag_name' 2>/dev/null \
-      | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | awk -F. '{ print $1 "." $2 }' \
-      | sort -u -t. -k1,1n -k2,2n)"
+        .[]? | select((.draft // false) == false and (.prerelease // false) == false)
+        | "\(.tag_name) \((.published_at | fromdateiso8601?) // "-")"' 2>/dev/null \
+      | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+ ([0-9]+|-)$' \
+      | awk '{ split($1, v, "."); k = v[1] "." v[2]
+               if (!(k in t)) t[k] = "-"
+               if ($2 != "-" && (t[k] == "-" || ($2 + 0) < (t[k] + 0))) t[k] = $2 }
+             END { for (k in t) print k, t[k] }' \
+      | sort -t. -k1,1n -k2,2n)"
   fi
   if [ -n "$parsed" ]; then
     printf '%s\n' "$parsed" >"$cache" 2>/dev/null || true
@@ -792,6 +966,231 @@ kps_crds_verdict() {
   fi
 }
 
+# ── check: router firmware currency (class 14, ADR-152 program step 1's belt) ────────────────────
+# Each CARP node (ansible/router-nodes/inventory.yml) and the test VM (role `test`): is an update
+# OFFERED, and since when? The router's own `firmware/check` is the authority (the official update
+# path, docs/opnsense-test-vm.md) — and `GET core/firmware/status` is only that check's CACHED
+# answer: a node nobody checked answers `status: none` + "requires to check for update first" (read
+# 2026-11-17 on opnsense-pve), and the MASTER's answer was five weeks old. So THIS belt runs the
+# check: `POST core/firmware/check` when the node's own `last_check` is older than FW_CHECK_INTERVAL
+# (24 h) — config-neutral (no revision written) and ~3 s per the doc's table — at most once per
+# FW_CHECK_RETRY per node (a failing mirror is not hammered every 15-min tick), and never while
+# `GET core/firmware/running` says a firmware job is busy (an update in flight is not interrupted).
+# FW_CHECK=0 = read-only (GETs only). It never calls update/upgrade — that is program step 4.
+#
+# Identity: the dedicated `firmware` API user (OPN_FIRMWARE_API_* in /var/lib/mgmt/env — the box
+# holds the only copy; the jail falls back to the wallet's opnsense-firmware-api-*), never
+# `automation`: OPNsense has ONE ACL for the whole firmware API (`page-system-firmware-manualupdate`,
+# installs included), so the identity every play runs as stays unable to install packages (the
+# ruling beside opnsense_api_users in ansible/group_vars/opnsense.yml). The test VM reads with its
+# own OPN_TESTVM_API_* pair. Curl reads a pair from a 0600 config file, never argv.
+#
+# ⚠ It REPORTS, it never FAILS the probe (the check_substrate rule): an update offered is a normal
+# state between windows; "too long" is MgmtRouterFirmwareBehind's, "no reading" is
+# MgmtRouterFirmwareUnread's (argocd/resources/mgmt-metrics/router-firmware.yaml). An unreadable node
+# publishes read_ok 0 and NO currency series — never a false "current".
+#
+# The same loop reads each router's ROOT FILESYSTEM (2026-11-21, docs/incidents/2026-11-20-nx-02-boot-
+# disk.md: opnsense-nx02's 8 GB disk filled with 30 days of logs, Unbound could not start after a cold
+# boot, and nothing alerted): `GET diagnostics/system/system_disk` (the dashboard Disk widget's
+# endpoint — df's `/` row in bytes), as the same identity: its ACL is `page-system-login-logout`
+# ("Lobby: Dashboard", read-only widgets), granted to the `firmware` user beside its one firmware
+# privilege. → mgmt_router_disk_{read_ok,size_bytes,avail_bytes}; MgmtRouterDiskLow /
+# MgmtRouterDiskUnread in argocd/resources/mgmt-metrics/router-disk.yaml. Reports, never fails.
+declare -a FIRMWARE=()   # "<node> <role> <read_ok> <available|-> <reboot|-> <last_check|-> <offered_since|-> <version|-> <offered|->"
+declare -a DISK=()       # "<node> <role> <read_ok> <size_bytes|-> <avail_bytes|->"
+FW_CHECK="${FW_CHECK:-1}"
+FW_CHECK_INTERVAL="${FW_CHECK_INTERVAL:-86400}"   # 24 h: an update is days-scale, the alert 7 d
+FW_CHECK_RETRY="${FW_CHECK_RETRY:-3600}"          # one attempt per node per hour at most
+FW_TEST_HOST="${FW_TEST_HOST:-192.168.2.67}"
+# Poll bounds: mgmt-belt is a oneshot with TimeoutStartSec=30m (mgmt/nixos/hosts/mgmt) shared with
+# tofu plans + ansible --check; each curl is capped at 30 s, so a bound overruns by one call at most.
+FW_CHECK_NODE_SECS="${FW_CHECK_NODE_SECS:-90}"     # one node's check poll
+FW_CHECK_TOTAL_SECS="${FW_CHECK_TOTAL_SECS:-180}"  # every check this tick, all nodes together      # test VM 9110 (mgmt-router-verdict.sh's OPN_TEST_HOST)
+check_firmware() {
+  skip_requested firmware && { skipped firmware requested "SKIP requested"; return; }
+  local inv="$REPO/ansible/router-nodes/inventory.yml" nodes
+  [ -f "$inv" ] || { failed firmware missing "no $inv"; return; }
+  nodes="$(mgmt_x yq -r '.all.children.opnsense.hosts | to_entries[] | "\(.key) \(.value.ansible_host)"' "$inv" 2>/dev/null)" || nodes=""
+  [ -n "$nodes" ] || { failed firmware missing "no router node in $inv"; return; }
+
+  local cdir; cdir="$(fw_cache_dir)" || cdir=""
+  local cfg_prod cfg_test
+  cfg_prod="$(fw_curl_config OPN_FIRMWARE_API_KEY OPN_FIRMWARE_API_SECRET opnsense-firmware-api)"
+  cfg_test="$(fw_curl_config OPN_TESTVM_API_KEY OPN_TESTVM_API_SECRET opnsense-test-api)"
+  if [ ! -s "$cfg_prod" ]; then
+    rm -f "$cfg_prod" "$cfg_test"
+    skipped firmware no-input "no OPNsense firmware pair (OPN_FIRMWARE_API_* or the wallet's opnsense-firmware-api-*)"; return
+  fi
+
+  local name host n=0 ok=0 behind=0 detail=""
+  FW_CHECK_T0="$SECONDS"
+  while read -r name host; do
+    [ -n "$name" ] && [ -n "$host" ] || continue
+    fw_node "$name" node "$host" "$cfg_prod" "$cdir"; n=$((n + 1))
+  done <<< "$nodes"
+  if [ -s "$cfg_test" ]; then fw_node opnsense-test test "$FW_TEST_HOST" "$cfg_test" "$cdir"; n=$((n + 1)); fi
+  rm -f "$cfg_prod" "$cfg_test"
+  local row f
+  for row in "${FIRMWARE[@]}"; do
+    read -r -a f <<< "$row"
+    if [ "${f[2]}" = 1 ]; then ok=$((ok + 1)); [ "${f[3]}" = 1 ] && { behind=$((behind + 1)); detail="$detail, ${f[0]} ${f[7]} → ${f[8]}"; }
+    else detail="$detail, ${f[0]} unread"; fi
+  done
+  if [ "$ok" -eq 0 ]; then
+    skipped firmware unreachable "no router answered a firmware reading ($n tried${detail})"
+    return
+  fi
+  local dok=0
+  for row in "${DISK[@]}"; do
+    read -r -a f <<< "$row"
+    if [ "${f[2]}" = 1 ]; then dok=$((dok + 1)); detail="$detail, ${f[0]} disk $(( (f[3] - f[4]) * 100 / f[3] ))% used"
+    else detail="$detail, ${f[0]} disk unread"; fi
+  done
+  passed firmware "$ok/$n read, $behind with an update offered, $dok/$n disks read${detail}"
+}
+
+# fw_node <name> <role> <host> <curl-config> <cache-dir> — read one router, check if stale, append a row.
+fw_node() {
+  local name="$1" role="$2" host="$3" cfg="$4" cdir="$5" body now lc attempt="" st seed=""
+  now="${FW_NOW:-$(date -u +%s)}"
+  body="$(_fw_curl "$cfg" GET "https://$host/api/core/firmware/status")" || body=""
+  lc="$(fw_last_check "$body")"
+  # The PRE-check reading's own proof of age: an offer it already carried at its last_check is at
+  # least that old — kept before the check below replaces the reading with a fresh last_check.
+  case "$(fw_json_status "$body")" in update|upgrade) seed="$lc" ;; esac
+  if [ "$FW_CHECK" = 1 ] && [ -n "$body" ] && { [ -z "$lc" ] || [ $((now - lc)) -ge "$FW_CHECK_INTERVAL" ]; }; then
+    [ -n "$cdir" ] && attempt="$cdir/firmware-check.$name"
+    if [ -n "$attempt" ] && [ -f "$attempt" ] && [ $((now - $(cat "$attempt" 2>/dev/null || echo 0))) -lt "$FW_CHECK_RETRY" ]; then
+      log "firmware: $name reading is stale but a check was attempted < ${FW_CHECK_RETRY}s ago — not retrying yet"
+    elif [ $((SECONDS - ${FW_CHECK_T0:-$SECONDS})) -ge "$FW_CHECK_TOTAL_SECS" ]; then
+      log "firmware: $name reading is stale but this tick's check budget (${FW_CHECK_TOTAL_SECS}s) is spent — next tick"
+    elif st="$(_fw_curl "$cfg" GET "https://$host/api/core/firmware/running")" && fw_json_status "$st" | grep -qx ready; then
+      [ -n "$attempt" ] && printf '%s\n' "$now" >"$attempt" 2>/dev/null
+      log "firmware: $name last_check ${lc:-never} — POST core/firmware/check"
+      if _fw_curl "$cfg" POST "https://$host/api/core/firmware/check" >/dev/null; then
+        local i=0 t0="$SECONDS"
+        # bounded per node AND per tick (FW_CHECK_NODE_SECS / FW_CHECK_TOTAL_SECS): a slow mirror
+        # must not push the belt toward mgmt-belt's TimeoutStartSec
+        while [ "$i" -lt "${FW_CHECK_POLLS:-30}" ] && [ $((SECONDS - t0)) -lt "$FW_CHECK_NODE_SECS" ] \
+              && [ $((SECONDS - ${FW_CHECK_T0:-$SECONDS})) -lt "$FW_CHECK_TOTAL_SECS" ]; do
+          sleep "${FW_CHECK_POLL_SLEEP:-3}"
+          st="$(_fw_curl "$cfg" GET "https://$host/api/core/firmware/upgradestatus")" || st=""
+          [ "$(fw_json_status "$st")" = running ] || break
+          i=$((i + 1))
+        done
+        body="$(_fw_curl "$cfg" GET "https://$host/api/core/firmware/status")" || body=""
+        lc="$(fw_last_check "$body")"
+      else
+        log "firmware: $name refused or failed the check POST — keeping the cached reading"
+      fi
+    else
+      log "firmware: $name firmware job busy or unreadable (running: $(fw_json_status "${st:-}")) — no check this tick"
+    fi
+  fi
+  fw_row "$name" "$role" "$body" "$lc" "$cdir" "$now" "$seed"
+  disk_row "$name" "$role" "$(_fw_curl "$cfg" GET "https://$host/api/diagnostics/system/system_disk")"
+}
+
+# disk_row <name> <role> <system_disk-json> — the root filesystem's row. The body is df's
+# (`{"devices":[{"mountpoint":"/","total_bytes":…,"available_bytes":…},…]}`, OPNsense
+# scripts/system/disk_info.py); available_bytes is what is left OUTSIDE UFS's minfree reserve, so it
+# goes NEGATIVE on a filesystem past 100 % (opnsense-nx02, 108 %, 2026-11-21) — kept signed. Anything
+# else (no answer, a 403 body, no `/` row, a non-integer) is read_ok 0 with no size/avail series.
+disk_row() {
+  local name="$1" role="$2" body="$3" size="" avail=""
+  read -r size avail < <(printf '%s' "$body" | _substrate_jq -r \
+      '[.devices[]? | select(.mountpoint == "/")][0] // {} | "\(.total_bytes // "-") \(.available_bytes // "-")"' 2>/dev/null) || true
+  case "${size:-}" in ''|*[!0-9]*) size="" ;; esac
+  case "${avail#-}" in ''|*[!0-9]*) avail="" ;; esac
+  if [ -z "$size" ] || [ "$size" -le 0 ] || [ -z "$avail" ]; then
+    DISK+=("$name $role 0 - -")
+    log "disk: $name no usable reading (system_disk: $( [ -n "$body" ] && printf '%s' "${body:0:200}" || printf 'no answer or an HTTP error — 403 = the identity lacks page-system-login-logout'))"
+    return
+  fi
+  DISK+=("$name $role 1 $size $avail")
+}
+
+# fw_row <name> <role> <status-json> <last_check-epoch|""> <cache-dir> <now> [<pre-check offer epoch>] — the verdict for one
+# reading, split out so mgmt-probe-test.sh drives it with captured JSON. A reading COUNTS only with a
+# parseable last_check and a status the official path names (none/update/upgrade) — anything else
+# (no answer, 401/403 JSON, "requires to check first", a check that ended in error) is read_ok 0.
+# offered_since = when this belt first saw the offer, kept box-side and seeded with the router's own
+# last_check (a reading that already said "update" at its check proves the offer that old).
+fw_row() {
+  local name="$1" role="$2" body="$3" lc="$4" cdir="$5" now="$6" seed="${7:-}" st ver offered reboot avail since="-" sf=""
+  st="$(fw_json_status "$body")"
+  [ -n "$cdir" ] && sf="$cdir/firmware-offered.$name"
+  if [ -z "$lc" ] || ! case "$st" in none|update|upgrade) true ;; *) false ;; esac; then
+    FIRMWARE+=("$name $role 0 - - - - - -")
+    log "firmware: $name no usable reading (status '${st:-no answer or an HTTP error — 403 = not the firmware user key, or that user lacks page-system-firmware-manualupdate}')"
+    return
+  fi
+  ver="$(printf '%s' "$body" | _substrate_jq -r '.product.product_version // .product_version // "-"' 2>/dev/null | fw_label)"
+  offered="$(printf '%s' "$body" | _substrate_jq -r '
+      if .status == "upgrade" then (.upgrade_major_version // "-")
+      else ([.upgrade_packages[]? | select(.name == "opnsense") | .new_version][0] // "-") end' 2>/dev/null | fw_label)"
+  reboot="$(printf '%s' "$body" | _substrate_jq -r '(if .status == "upgrade" then .upgrade_needs_reboot else .needs_reboot end) // "0" | tostring' 2>/dev/null)"
+  case "$reboot" in 1) ;; *) reboot=0 ;; esac
+  avail=0
+  case "$st" in update|upgrade) avail=1 ;; esac
+  if [ "$avail" = 1 ]; then
+    since="$lc"
+    case "$seed" in ''|*[!0-9]*) ;; *) [ "$seed" -lt "$since" ] && since="$seed" ;; esac
+    if [ -n "$sf" ] && [ -s "$sf" ]; then
+      local prev; prev="$(cat "$sf" 2>/dev/null)"
+      case "$prev" in ''|*[!0-9]*) ;; *) [ "$prev" -lt "$since" ] && since="$prev" ;; esac
+    fi
+    [ -n "$sf" ] && printf '%s\n' "$since" >"$sf" 2>/dev/null
+  else
+    reboot=0; offered="-"
+    [ -n "$sf" ] && rm -f "$sf"
+  fi
+  FIRMWARE+=("$name $role 1 $avail $reboot $lc $since ${ver:--} ${offered:--}")
+}
+
+# The router's `last_check` ("Sun Oct 11 20:41:27 EEST 2026") as epoch seconds; nothing when absent.
+fw_last_check() {
+  local s
+  s="$(printf '%s' "$1" | _substrate_jq -r '.last_check // .product.product_check.last_check // empty' 2>/dev/null)" || s=""
+  [ -n "$s" ] && [ "$s" != null ] || return 0
+  date -u -d "$s" +%s 2>/dev/null || true
+}
+fw_json_status() { printf '%s' "$1" | tr -d '\000-\037' | _substrate_jq -r '.status // empty | tostring' 2>/dev/null || true; }
+fw_label() { tr -cd 'A-Za-z0-9._-' | cut -c1-40; }
+
+fw_cache_dir() {
+  local d="${MGMT_CACHE_DIR:-/var/lib/mgmt/cache}"
+  mkdir -p "$d" 2>/dev/null && [ -w "$d" ] && { printf '%s' "$d"; return 0; }
+  d="${TMPDIR:-/tmp}/mgmt-firmware-cache"
+  mkdir -p "$d" 2>/dev/null && { printf '%s' "$d"; return 0; }
+  return 1
+}
+
+# fw_curl_config <KEY-var> <SECRET-var> <wallet-entry-stem> → a 0600 curl config path (empty file =
+# no pair). The env wins (the box's /var/lib/mgmt/env); the jail falls back to the wallet, as
+# scripts/opnsense-playbook.sh does. The secret never reaches argv.
+fw_curl_config() {
+  local f k="${!1:-}" s="${!2:-}" db="$HOME/.claude/homelab-keepass/homelab.kdbx"
+  f="$(umask 077; mktemp "${TMPDIR:-/tmp}/mgmt-fw.XXXXXX")" || return 0
+  if [ -z "$k" ] || [ -z "$s" ]; then
+    if [ -z "${MGMT_BOX:-}" ] && [ -f "$db" ]; then
+      k="$(fw_wallet "$3-key")"; s="$(fw_wallet "$3-secret")"
+    fi
+  fi
+  [ -n "$k" ] && [ -n "$s" ] && printf 'user = "%s:%s"\n' "$k" "$s" >"$f"
+  printf '%s' "$f"
+}
+fw_wallet() { mgmt_x keepassxc-cli show -q --no-password -k "$HOME/.claude/homelab-keepass/homelab.keyx" -a Password "$HOME/.claude/homelab-keepass/homelab.kdbx" "$1" 2>/dev/null; }
+
+# _fw_curl <config> <GET|POST> <url> — the one network seam (the test stubs it). Self-signed router
+# certs (the LAN API, as opnsense-playbook.sh's plays use it); a non-2xx is a failure, not a body.
+_fw_curl() {
+  local post_args=()
+  [ "$2" = POST ] && post_args=(-X POST -H 'Content-Type: application/json' -d '{}')
+  mgmt_x curl -fsSk --max-time 30 -K "$1" "${post_args[@]}" "$3" 2>/dev/null
+}
+
 # ── check: every credential the box holds is readable ────────────────────────────────────────────
 # A rotation that half-landed locks the box out of its own job. Read, never print.
 check_creds() {
@@ -924,30 +1323,114 @@ publish() {
     for d in "${DRIFT[@]:-}";    do [ -n "$d" ] && body+="mgmt_node_drift{node=\"${d% *}\",axis=\"${d##* }\"} 1"$'\n'; done
     for d in "${DRIFT_OK[@]:-}"; do [ -n "$d" ] && body+="mgmt_node_drift{node=\"${d% *}\",axis=\"${d##* }\"} 0"$'\n'; done
   fi
+  # The reads behind the axes that publish nothing when their read fails. Both states present, as
+  # above: 0 says the read worked, so MgmtNodeReadFailing never reads "no series" as healthy.
+  if [ ${#READ_FAILED[@]} -gt 0 ] || [ ${#READ_OK[@]} -gt 0 ]; then
+    body+="# HELP mgmt_node_read_failed 1 = the box's per-node Talos read behind this axis failed this run (the axis publishes no mgmt_node_drift then), 0 = it was read."$'\n'
+    body+="# TYPE mgmt_node_read_failed gauge"$'\n'
+    local rf
+    for rf in "${READ_FAILED[@]:-}"; do [ -n "$rf" ] && body+="mgmt_node_read_failed{node=\"${rf% *}\",axis=\"${rf##* }\"} 1"$'\n'; done
+    for rf in "${READ_OK[@]:-}";     do [ -n "$rf" ] && body+="mgmt_node_read_failed{node=\"${rf% *}\",axis=\"${rf##* }\"} 0"$'\n'; done
+  fi
+  # The runner seed the main state declares, one series per runner VM (check_seeds). No series
+  # when the state was unreadable — MgmtRunnerSeedDrift then has no declared side and stays silent.
+  if [ ${#SEEDS[@]} -gt 0 ]; then
+    body+="# HELP mgmt_runner_seed_declared_info 1 per runner VM: sha256 of the cloud-init snippet the main tofu state holds for it."$'\n'
+    body+="# TYPE mgmt_runner_seed_declared_info gauge"$'\n'
+    local srow svm ssha
+    for srow in "${SEEDS[@]}"; do
+      read -r svm ssha <<< "$srow"
+      body+="mgmt_runner_seed_declared_info{vm=\"$svm\",sha256=\"$ssha\"} 1"$'\n'
+    done
+  fi
   # FU-254 — the substrate-currency gauges. Same rule as mgmt_node_drift: a 0 is a POSITIVE
   # statement ("compared, and current" / "compared, and supported"), which "no series" cannot make,
-  # so every component that was actually compared publishes all three; a component whose upstream
-  # answer could not be obtained publishes none.
+  # so every component that was actually compared publishes the first three; a component whose
+  # upstream answer could not be obtained publishes none. The fourth
+  # (mgmt_substrate_newer_minor_released_timestamp_seconds) exists ONLY for a component that is
+  # behind AND whose next minor's first-release time is known — absent, never 0, otherwise.
   if [ ${#SUBSTRATE[@]} -gt 0 ]; then
     body+="# HELP mgmt_substrate_minors_behind Upstream MINOR releases newer than the declared version (0 = current)."$'\n'
     body+="# TYPE mgmt_substrate_minors_behind gauge"$'\n'
-    local srow scomp sbehind ssup sfetched
+    local srow scomp sbehind ssup sfetched snewer snewer_head=0
     for srow in "${SUBSTRATE[@]}"; do
-      read -r scomp sbehind ssup sfetched <<< "$srow"
+      read -r scomp sbehind ssup sfetched snewer <<< "$srow"
       body+="mgmt_substrate_minors_behind{component=\"$scomp\"} $sbehind"$'\n'
     done
     body+="# HELP mgmt_substrate_supported 1 = the declared minor is inside the project's support window, 0 = EOL."$'\n'
     body+="# TYPE mgmt_substrate_supported gauge"$'\n'
     for srow in "${SUBSTRATE[@]}"; do
-      read -r scomp sbehind ssup sfetched <<< "$srow"
+      read -r scomp sbehind ssup sfetched snewer <<< "$srow"
       body+="mgmt_substrate_supported{component=\"$scomp\"} $ssup"$'\n'
     done
     body+="# HELP mgmt_substrate_upstream_fetched_timestamp_seconds Unix time the cached upstream release list was fetched."$'\n'
     body+="# TYPE mgmt_substrate_upstream_fetched_timestamp_seconds gauge"$'\n'
     for srow in "${SUBSTRATE[@]}"; do
-      read -r scomp sbehind ssup sfetched <<< "$srow"
+      read -r scomp sbehind ssup sfetched snewer <<< "$srow"
       body+="mgmt_substrate_upstream_fetched_timestamp_seconds{component=\"$scomp\"} $sfetched"$'\n'
     done
+    for srow in "${SUBSTRATE[@]}"; do
+      read -r scomp sbehind ssup sfetched snewer <<< "$srow"
+      case "${snewer:-}" in ""|*[!0-9]*) continue ;; esac
+      if [ "$snewer_head" -eq 0 ]; then
+        snewer_head=1
+        body+="# HELP mgmt_substrate_newer_minor_released_timestamp_seconds Unix time of the first release of the oldest upstream minor newer than the declared one (absent = current, or unknown)."$'\n'
+        body+="# TYPE mgmt_substrate_newer_minor_released_timestamp_seconds gauge"$'\n'
+      fi
+      body+="mgmt_substrate_newer_minor_released_timestamp_seconds{component=\"$scomp\"} $snewer"$'\n'
+    done
+  fi
+  # Class 14 — the router firmware currency gauges (check_firmware). read_ok is published for every
+  # router tried (0 = no usable reading, the MgmtRouterFirmwareUnread input); the currency series
+  # only for a reading that counts — an unread node is its own state, never "current".
+  if [ ${#FIRMWARE[@]} -gt 0 ]; then
+    local frow fw fl freadable=0
+    for frow in "${FIRMWARE[@]}"; do read -r -a fw <<< "$frow"; [ "${fw[2]}" = 1 ] && freadable=1; done
+    body+="# HELP mgmt_router_firmware_read_ok 1 = the router answered firmware/status with a check result the official path names, 0 = no usable reading."$'\n'
+    body+="# TYPE mgmt_router_firmware_read_ok gauge"$'\n'
+    for frow in "${FIRMWARE[@]}"; do read -r -a fw <<< "$frow"; body+="mgmt_router_firmware_read_ok{node=\"${fw[0]}\",role=\"${fw[1]}\"} ${fw[2]}"$'\n'; done
+    if [ "$freadable" = 1 ]; then
+    body+="# HELP mgmt_router_firmware_info 1 per readable router: the running product version and the opnsense build its last check offered (- = none)."$'\n'
+    body+="# TYPE mgmt_router_firmware_info gauge"$'\n'
+    for frow in "${FIRMWARE[@]}"; do read -r -a fw <<< "$frow"; [ "${fw[2]}" = 1 ] || continue
+      body+="mgmt_router_firmware_info{node=\"${fw[0]}\",role=\"${fw[1]}\",version=\"${fw[7]}\",offered=\"${fw[8]}\"} 1"$'\n'; done
+    body+="# HELP mgmt_router_firmware_update_available 1 = the router's last firmware/check offers an update or upgrade, 0 = checked and current."$'\n'
+    body+="# TYPE mgmt_router_firmware_update_available gauge"$'\n'
+    for frow in "${FIRMWARE[@]}"; do read -r -a fw <<< "$frow"; [ "${fw[2]}" = 1 ] || continue
+      body+="mgmt_router_firmware_update_available{node=\"${fw[0]}\",role=\"${fw[1]}\"} ${fw[3]}"$'\n'; done
+    body+="# HELP mgmt_router_firmware_update_needs_reboot 1 = the offered update requires a reboot (OPNsense needs_reboot), 0 = it does not or none is offered."$'\n'
+    body+="# TYPE mgmt_router_firmware_update_needs_reboot gauge"$'\n'
+    for frow in "${FIRMWARE[@]}"; do read -r -a fw <<< "$frow"; [ "${fw[2]}" = 1 ] || continue
+      body+="mgmt_router_firmware_update_needs_reboot{node=\"${fw[0]}\",role=\"${fw[1]}\"} ${fw[4]}"$'\n'; done
+    body+="# HELP mgmt_router_firmware_last_check_timestamp_seconds Unix time of the router's own last successful firmware/check."$'\n'
+    body+="# TYPE mgmt_router_firmware_last_check_timestamp_seconds gauge"$'\n'
+    for frow in "${FIRMWARE[@]}"; do read -r -a fw <<< "$frow"; [ "${fw[2]}" = 1 ] || continue
+      body+="mgmt_router_firmware_last_check_timestamp_seconds{node=\"${fw[0]}\",role=\"${fw[1]}\"} ${fw[5]}"$'\n'; done
+    fi
+    fl=""
+    for frow in "${FIRMWARE[@]}"; do read -r -a fw <<< "$frow"; [ "${fw[2]}" = 1 ] && [ "${fw[3]}" = 1 ] || continue
+      fl+="mgmt_router_firmware_update_offered_since_timestamp_seconds{node=\"${fw[0]}\",role=\"${fw[1]}\"} ${fw[6]}"$'\n'; done
+    if [ -n "$fl" ]; then
+      body+="# HELP mgmt_router_firmware_update_offered_since_timestamp_seconds Unix time the offered update was first seen (box-kept, seeded by the router's last_check)."$'\n'
+      body+="# TYPE mgmt_router_firmware_update_offered_since_timestamp_seconds gauge"$'\n'
+      body+="$fl"
+    fi
+  fi
+  # The router root-filesystem gauges (check_firmware's disk_row): read_ok for every router tried;
+  # size/avail only for a reading that counts — an unread node is its own state, never "has room".
+  if [ ${#DISK[@]} -gt 0 ]; then
+    local drow dk
+    body+="# HELP mgmt_router_disk_read_ok 1 = the router answered diagnostics/system/system_disk with a / row, 0 = no usable reading."$'\n'
+    body+="# TYPE mgmt_router_disk_read_ok gauge"$'\n'
+    for drow in "${DISK[@]}"; do read -r -a dk <<< "$drow"; body+="mgmt_router_disk_read_ok{node=\"${dk[0]}\",role=\"${dk[1]}\"} ${dk[2]}"$'\n'; done
+    body+="# HELP mgmt_router_disk_size_bytes The router's root filesystem size (df total)."$'\n'
+    body+="# TYPE mgmt_router_disk_size_bytes gauge"$'\n'
+    for drow in "${DISK[@]}"; do read -r -a dk <<< "$drow"; [ "${dk[2]}" = 1 ] || continue
+      body+="mgmt_router_disk_size_bytes{node=\"${dk[0]}\",role=\"${dk[1]}\"} ${dk[3]}"$'\n'; done
+    body+="# HELP mgmt_router_disk_avail_bytes The router's root filesystem space available outside the UFS reserve (df avail; negative past 100 %)."$'\n'
+    body+="# TYPE mgmt_router_disk_avail_bytes gauge"$'\n'
+    for drow in "${DISK[@]}"; do read -r -a dk <<< "$drow"; [ "${dk[2]}" = 1 ] || continue
+      body+="mgmt_router_disk_avail_bytes{node=\"${dk[0]}\",role=\"${dk[1]}\"} ${dk[4]}"$'\n'; done
   fi
   # Atomic (tmp + rename in the same dir — the collector must never read a half file). Never fail
   # the probe on a reporting failure: the deadman's verdict is about the BOX, and Prometheus is
@@ -984,10 +1467,13 @@ case "$MODE" in
     check_talos
     check_nodes
     dump_drift
+    check_talosconfig
+    check_seeds
     check_ansible
     check_creds
     check_substrate
     check_kps_crds
+    check_firmware
     # devbox on the box (nixpkgs' 0.17.2) rewrote devbox.lock's plugin_version fields when the belt
     # still ran it (2026-09-13; gone since FU-305's OPN_ANSIBLE_BIN) — kept as a cheap guard so the
     # tree stays "what git says" whatever an operator's shell did to it.

@@ -23,7 +23,7 @@
 #               table (a VM/LXC draws no wall power of its own)
 #   label       host-table display name, markdown (README.md + CLAUDE.md "Host" column)
 #   role        one-line role — the "Role" column of BOTH generated tables
-#   ip          primary IPv4; `ip_display` overrides just the rendered text (pop-os is dual-homed)
+#   ip          primary IPv4; `ip_display` overrides just the rendered text
 #   hardware    box/CPU description (power table "Hardware" column)
 #
 # Power / benchmarks (`kind: metal` only; leave null/omit what's not measured yet):
@@ -34,6 +34,9 @@
 #   Derived columns (perf/W, load delta) are computed by the generator — don't hand-edit them.
 #   remote_power = how the box is powered on/cycled remotely (WoL, smart-plug, hypervisor, …).
 #   Matters for power-loss recovery — see docs/runbook.md "Power-loss / ghost-node recovery".
+#   bmc = { ip, mac, wallet } for a box with a BMC: its static address on the management segment
+#   (192.168.15.0/24, docs/management-box.md §MB4 item 7) and the wallet entry holding its password.
+#   Rendered to mgmt/nixos/hosts/mgmt/bmc.json; reached with `devbox run bmc|bmc-web -- <name>`.
 #
 # Talos / cluster flags (consumed by tofu):
 #   talos_metal_node  true ⇒ tofu/metal.tf manages this node's machine config (PXE-installed
@@ -55,7 +58,9 @@
 #                     node.longhorn.io CR — so renaming one makes Longhorn see a new empty disk
 #                     and declare the old one missing. Never rename an entry that holds replicas.
 #                     `tags` selects the ADR-089 tier (docs/storage-ledger.md); registration is
-#                     scripts/longhorn-tag-disks.sh (std/bulk) or -register-optane.sh (fast).
+#                     scripts/longhorn-tag-disks.sh (std/bulk/scratch/garage). `garage` fences a
+#                     Garage zone's disk (docs/glossary.md); a node's DEFAULT disk is not an
+#                     entry here — its tags live in that script only.
 #                     ⚠ Prefer a /dev/disk/by-id/wwn-* device here over /dev/sdX: this directive
 #                     PARTITIONS the device, and on a box with two same-size disks a /dev/sdX that
 #                     re-enumerates would format the wrong one (hp-01, 2026-08-25).
@@ -77,14 +82,6 @@
 #                     wants node-local storage rather than replicated storage (ADR-114: Garage
 #                     engines replicate, so storage must store singles). Same install-time-only
 #                     rule as above.
-#   longhorn_default_disk  true ⇒ this node's Longhorn disk is the DEFAULT one (/var/lib/longhorn,
-#                     i.e. the Talos EPHEMERAL partition, shared with the containerd image store).
-#                     Drives the kubelet imageGC floor patch in metal.tf (60/50 instead of the
-#                     85/80 default): the 2026-09-01 collision — images accumulate until Longhorn's
-#                     25% minimal-available floor refuses every new replica — is a property of the
-#                     shared partition, not of kata, so a non-kata storage node needs it too (m70s,
-#                     the ADR-114 zone; storage-ledger.md §2026-09-07). Registration stays
-#                     scripts/longhorn-tag-disks.sh. Kata nodes carry the floor already.
 #   kata              install the metal_kata image (Kata Containers runtime — SLSA Phase-3 /
 #                     agent-CI microVMs, tofu/image.tf) and label the node kata-capable (the
 #                     `kata` RuntimeClass in kata.tf selects on it). Requires VT-x in BIOS.
@@ -223,7 +220,11 @@ machines:
     kind: vm
     zone: proxmox
     label: "`wk-02` (VM)"
-    role: k8s worker (left the Longhorn std tier 2026-09-14 — compute-only; mounts volumes, serves none)
+    # Since 2026-12-09 it carries ONE Longhorn disk: the Intel 7600p `intel0`, passed through from
+    # pve's x16 slot and tagged `garage` (declared in tofu/variables.tf — VM disks live there, not
+    # here). The pool-backed default disk stays out; the zone stays `proxmox`, and the
+    # `homelab.io/garage-disk` node label (tofu/talos.tf) is what tells this VM from the other pve VMs.
+    role: k8s worker (left the Longhorn std tier 2026-09-14 — compute, plus one passed-through NVMe `intel0` for Garage only)
     hardware: Talos VM on pve
     ip: 192.168.2.62
     reconcile: auto
@@ -266,12 +267,12 @@ machines:
                        # VM disks are declared there, not here). The zone names were NOT collapsed,
                        # and that is the per-service call the 2026-09-23 deferral asked for, taken
                        # on evidence: `bulk`'s ONLY member in this chassis is that disk, because
-                       # nx-01 carries `fast` alone (PR#1956), so longhorn-bulk cannot put both
+                       # nx-01 carries `scratch` alone, so longhorn-bulk cannot put both
                        # replicas of a volume inside the twin. The selector-less classes were
                        # checked too, as the ledger's Requirements row demands before a first disk
                        # lands: `longhorn-local-xfs` is fenced by its consumer's REQUIRED node
-                       # affinity (the Garage StatefulSet pins zone In [wk-metal-01, wk-metal-04,
-                       # m70s] — nx-02 is not in it), `longhorn-local-std` selects `std`, and
+                       # affinity (the Garage StatefulSet pins zone In [wk-metal-04, m70s], or
+                       # `proxmox` with the garage-disk label — nx-02 is not in it), `longhorn-local-std` selects `std`, and
                        # `longhorn-static` has zero consumers fleet-wide.
                        # ⚠ RE-ASK the moment a SECOND `bulk` disk lands on an nx node — that is
                        # when the zone names must collapse. Renaming a zone after replicas land
@@ -417,8 +418,8 @@ machines:
     # A by-id path that stops matching fails the install loudly instead; schema-checked with
     # `talosctl validate --mode metal`. Install-time only, like every field in this block.
     install_disk: /dev/disk/by-id/nvme-Micron_MTFDHBA512TDV_21052D0C4364
-    longhorn_default_disk: true # registered 2026-09-07; tier tag `std` since 2026-09-12, once the
-    # zone's volumes moved to the PM961 below — the fleet direction's "Micron → std", and the
+    # Its Longhorn DEFAULT disk (/var/lib/longhorn on EPHEMERAL) is registered since 2026-09-07; tier tag `std`
+    # since 2026-09-12, once the zone's volumes moved to the PM961 below — the fleet direction's "Micron → std", and the
     # capacity that lets wk-02's pooled std disk stop taking new replicas (longhorn-tag-disks.sh).
     longhorn_disks:
       # Samsung PM961 256G on a Gembird PEX-M2-01 in the x16 LP slot, fitted 2026-09-12 —
@@ -428,7 +429,7 @@ machines:
       # `talosctl wipe disk` first). NOT one of the two shelf 7600p on purpose: garage-0 already
       # rides that batch, so the three zones stay three makers (teststuff/hardware §the lot).
       # by-id, and an `nvme-eui.*` one: NVMe presents no `wwn-*` link in /dev/disk/by-id here.
-      - { device: /dev/disk/by-id/nvme-eui.002538b571b1c443, name: pm961, tags: [] }
+      - { device: /dev/disk/by-id/nvme-eui.002538b571b1c443, name: pm961, tags: [garage] }
     # WHOLE DISK to EPHEMERAL, deliberately. The 2026-09-07 middle state carved a 241GB
     # node-local XFS user volume here for a raw-XFS Garage zone (ADR-114 as written); the operator
     # then took Longhorn instead — placement is a measured per-workload call now, recorded in
@@ -452,7 +453,7 @@ machines:
     kind: metal
     zone: wk-metal-01
     label: "`wk-metal-01` (ThinkPad X240, PXE)"
-    role: k8s worker, compute tier (tainted, 8GB) + Longhorn bulk tier + the garage-2 zone — NO rides
+    role: k8s worker, ephemeral/compute tier (tainted; kata node) + Longhorn bulk tier
     hardware: Lenovo ThinkPad X240
     cpu_cores: 4         # 2C / 4T
     memory_gb: 8
@@ -466,30 +467,18 @@ machines:
     # ThinkPad X240 — 500GB Crucial MX500 SATA SSD (confirmed via `talosctl get disks`).
     # Haswell → AVX2.
     #
-    # ⚠ NO RIDES ON THIS BOX — it carries the garage-2 zone. `kata: true` was set 2026-07-14
-    # (docker-capable agent workers on all 3 laptops) and REMOVED 2026-09-16: docs/storage-ledger.md
-    # §"a Garage zone node's envelope" requires >= 4 threads at desktop clocks, ~2 cores free at
-    # peak and 16 GB, and names "no rides on the node" — this box is 2C/4T ULV with 8 GB and fails
-    # the envelope on both counts. It is also the zone that PACES THE CLUSTER: mean PutObject 1.99 s
-    # vs 0.66 s on the other two, and both recorded stall episodes (09-08, and the 09-10 08:25Z
-    # release with the node at 9 % idle and every endpoint p99 28-100 s) were a ride sharing it.
-    # Measured again 2026-09-16 with a runner co-resident: 20.7 % idle / load1 4.82 on 4 threads
-    # (m70s 50.4 %, wk-metal-04 84.7 %), and garage-2 burning 0.54 cores against garage-1's 0.18
-    # and garage-0's 0.09 for the same rf=3 work.
-    # The ARC half went the same day: the node left `kubernetes_labels.ephemeral_tier`'s for_each in
-    # tofu/forgejo-runner.tf, which force-applies the homelab.io/ephemeral LABEL that both the ARC
-    # scale sets and the Forgejo runner select on. (A kubectl removal alone was NOT enough — that
-    # resource would have re-asserted it on the next apply.) This is the kata half.
-    # ⚠ Two consequences, both accepted:
-    #   - the kubelet memory guard in tofu/metal.tf is gated on `kata` and goes with it (operator,
-    #     2026-09-16: "let it go with kata — if they are required they should be configured together
-    #     with garage so all garage nodes get them"). Not built today.
-    #   - install.image reverts to the plain metal schematic in CONFIG only. The running node keeps
-    #     the metal_kata image until some future reinstall, which is benign: the `kata` LABEL is what
-    #     the RuntimeClass schedules on, and that goes away live. Do not "fix" that drift.
+    # A kata ride node again since 2026-12-09, like the other two laptops (operator, 2026-12-09).
+    # `kata: true` was set 2026-07-14 and REMOVED 2026-09-16 because the box carried the garage-2
+    # zone and failed the zone-node envelope (docs/storage-ledger.md §"a Garage zone node's
+    # envelope"; both stall episodes of 09-08 and 09-10 were a ride sharing it). The zone left for
+    # wk-02 on 2026-12-09 (ledger §2026-12-08/09), which removes that reason.
+    # ⚠ What stays different from -02/-03: the MX500 is ALSO the Longhorn `bulk` disk, so the
+    # container image store and bulk replicas share one partition here (the box has no expansion).
+    # The kata block's image-GC floor (tofu/metal.tf) is the guard; `LonghornDiskBelowSchedulingFloor`
+    # is the detector. Not in the ARC pool (`arc` unset), like wk-metal-02.
     talos_metal_node: true
     install_disk: /dev/sda
-    longhorn_default_disk: true
+    kata: true
     avx2: true
     ephemeral: true
     notes: Most power-efficient tested. AC draw is battery-buffered + power-capped (~29 W flat).
@@ -498,7 +487,7 @@ machines:
     kind: metal
     zone: wk-metal-02
     label: "`wk-metal-02` (ThinkPad X250, PXE)"
-    role: k8s control plane (ADR-133 — one CP per chassis, laptop battery = a UPS for etcd)
+    role: k8s worker, ephemeral/compute tier (tainted; kata node) — a control plane 2026-09-20 → 2026-12-09 (FU-315)
     hardware: Lenovo ThinkPad X250
     cpu_cores: 4
     memory_gb: 8
@@ -512,7 +501,11 @@ machines:
     # ThinkPad X250 — 128GB SanDisk SDSSDHP1 SATA SSD (confirmed via `talosctl get disks`).
     # kata=true 2026-07-14, same talosctl-upgrade path as wk-metal-01. Broadwell → AVX2.
     #
-    # CONTROL PLANE since 2026-09-20 (ADR-133 as amended): the 128GB SSD is the fleet's tightest
+    # WORKER AGAIN since 2026-12-09: its 7.45 GiB could not hold the 5000MiB apiserver shape the
+    # other control planes run (FU-315), so cp-03 (HP EliteBook 830 G6, 12 GB) took the seat and
+    # this box left etcd and was reinstalled as an ephemeral/kata worker — same name, IP and zone.
+    # History of the control-plane role below.
+    # Was CONTROL PLANE 2026-09-20 → 2026-12-09 (ADR-133 as amended): the 128GB SSD is the fleet's tightest
     # ride disk and ample for a workload-free CP, so the laptop swaps ride duty for etcd. It gets
     # no `ephemeral` flag — Talos's own node-role.kubernetes.io/control-plane:NoSchedule keeps it
     # workload-free, and the ride taint would be a second, redundant repellent. `kata` stays: the
@@ -524,10 +517,38 @@ machines:
     # etcd wants, so the SATA SSD is not a reason to hold the promotion.
     talos_metal_node: true
     install_disk: /dev/sda
-    controlplane: true
+    ephemeral: true
     kata: true
     avx2: true
-    notes: Control plane since 2026-09-20 (ADR-133); etcd sync-write ~1.6 ms (etcd dd probe).
+    notes: Worker (ephemeral/kata) since 2026-12-09; control plane 2026-09-20 → 2026-12-09 (ADR-133). etcd sync-write ~1.7 ms (etcd dd probe, re-read 2026-12-09 under etcd load).
+
+  - name: cp-03
+    kind: metal
+    zone: cp-03
+    label: "`cp-03` (HP EliteBook 830 G6, PXE)"
+    role: k8s control plane (ADR-133 — one CP per chassis, laptop battery = a UPS for etcd; replaces wk-metal-02, FU-315)
+    hardware: HP EliteBook 830 G6 (i5-8265U)
+    cpu_cores: 8
+    memory_gb: 12
+    ip: 192.168.2.57
+    reconcile: auto
+    plug: null
+    idle_w: null
+    load_w: null
+    singlecore_bogo_s: null
+    multicore_bogo_s: null
+    # HP EliteBook 830 G6 — i5-8265U 4C/8T (Whiskey Lake → AVX2), 12 GB = Ramaxel 8 GB DDR4-2666 +
+    # 4 GB DDR4-2400 (two slots, read from Talos maintenance mode 2026-12-09). One disk: Samsung
+    # MZNLN256 (PM871b) 256 GB SATA M.2, wwid naa.5002538d40332405. Built-in RJ-45 = enp0s31f6.
+    # Broken screen, no charger at purchase (hardware repo purchases.md). Joins as the fourth CP,
+    # then wk-metal-02 leaves etcd and the cluster — the battery-backed CP that can hold the 5000MiB
+    # apiserver shape the X250 (7.45 GiB) could not (FU-315). Workload-free by Talos's own
+    # control-plane NoSchedule taint, so no `ephemeral` flag (wk-metal-02's reasoning).
+    talos_metal_node: true
+    install_disk: /dev/sda
+    controlplane: true
+    avx2: true
+    notes: Control plane since 2026-12-09 (ADR-133); replaces wk-metal-02 (FU-315). etcd sync-write ~6.4 ms (etcd dd probe under etcd load, 2026-12-09) — 4× the X250, under the 10 ms line.
 
   - name: wk-metal-03
     kind: metal
@@ -594,7 +615,6 @@ machines:
     # sets Talos machine.install.legacyBIOSSupport (applied at install/upgrade).
     legacy_bios: true
     kata: true
-    longhorn_default_disk: true
     # 2026-09-09: two Intel SSD Pro 7600p 256 GB (SSDPEKKF256G8L — SM2262, 2×256 MB DDR4 DRAM, 3D TLC;
     # the R2 lot, teststuff/hardware) on Axagon PCEM2-N x4 adapters in the two x16-length slots.
     # Together they are the `bulk` tier's DRAM-cached replacement for the DRAM-less SA400
@@ -603,12 +623,14 @@ machines:
     # already sits on it. by-id (eui) selectors: this directive PARTITIONS what it points at, and
     # /dev/nvme{0,1}n1 is enumeration order. Names are the live Longhorn disk keys — never rename.
     longhorn_disks:
+      # intel0 left the shelf 2026-12-08: fitted in pve's x16 slot and passed through to wk-02 as
+      # its `garage` disk (tofu/variables.tf, the wk-02 entry). How it came off this box:
       # intel0 (eui …410f6, serial BTHH829402EZ256B) OUT 2026-10-26 — the drive is FINE, the x16 SLOT is
       # not: two drives each failed there (intel0 10-20 → EIO + corrupt XFS; intel1 2026-10-26 → probe
       # timeout on one boot, worked on the next, and its XFS came back corrupt), while intel0 passed
       # a 4 GiB direct write+readback in the x4 slot. intel1 now sits in the x4 slot (PCH root port
       # 00:1c.0); the x16 slot (CPU root port 00:01.0) stays EMPTY. intel0 = tested shelf spare.
-      - { device: /dev/disk/by-id/nvme-eui.5cd2e42a81a35e16, name: intel1, tags: [bulk] } # serial BTHH817204JW256B
+      - { device: /dev/disk/by-id/nvme-eui.5cd2e42a81a35e16, name: intel1, tags: [garage] } # serial BTHH817204JW256B; garage-0's zone disk, off `bulk` 2026-12-08
     ephemeral: true
     notes: >-
       The roomy kata node (24GB — Playwright/Chrome gate home); 250GB MX500 system disk; no AVX2 so
@@ -622,13 +644,13 @@ machines:
     zone: nx-01        # ⚠ SAME 2U twin chassis as nx-02 (shared backplane + 1+1 PSUs), so these
                        # two zone labels are NOT the independent domains Longhorn/Garage
                        # anti-affinity reads them as. What keeps that harmless is that the ONLY
-                       # Longhorn class reaching this node is `longhorn-fast` — replica-1 and
+                       # Longhorn class reaching this node is `longhorn-scratch` — replica-1 and
                        # strict-local — and zone anti-affinity is meaningless for a single replica.
                        # The collapse-to-one-zone question is DEFERRED (operator 2026-09-23) and
                        # its trigger is unchanged: a REPLICATED volume landing on either node
                        # (docs/storage-ledger.md §Requirements).
     label: "`nx-01` (Nutanix NX-6035-G5 node 1, 2U twin, PXE)"
-    role: k8s worker, RIDE/ARC tier (tainted; kata node, EPHEMERAL on NVMe) — Longhorn SCRATCH only (`fast`)
+    role: k8s worker, RIDE/ARC tier (tainted; kata node, EPHEMERAL on NVMe) — Longhorn SCRATCH only (`scratch`)
     hardware: Supermicro X10DRT-P-G5-NI22 (Nutanix NX-6035-G5, CSE-827HD+ 2U twin), 2 × Xeon E5-2640 v4
     cpu_cores: 40        # 2 sockets × 10C/20T — the largest node in the fleet
     memory_gb: 64        # since the 2026-10-09 DIMM window: 2 × Hynix + 2 × Micron 16 GB 2Rx4 PC4-2133P (pve's old set); 12 of 16 slots FREE
@@ -641,7 +663,11 @@ machines:
     load_w: null
     singlecore_bogo_s: null
     multicore_bogo_s: null
-    remote_power: "IPMI/BMC — the fleet's FIRST (ADR-013 assumed none): `ipmitool -I lanplus -H 192.168.2.123 -U ADMIN -P ADMIN chassis power on|off|cycle`. No WoL or smart plug needed."
+    remote_power: "IPMI/BMC — the fleet's FIRST (ADR-013 assumed none): `devbox run bmc -- nx-01 chassis power on|off|cycle` (through [the management box](../docs/management-box.md)). No WoL or smart plug needed."
+    # The management segment (docs/management-box.md §MB4 item 7): STATIC, last octet mirrors the
+    # node's LAN address, no gateway. Rendered into the box's hosts file (mgmt/nixos/hosts/mgmt/
+    # bmc.json, by generate.py); the verbs read the password from the wallet entry.
+    bmc: { ip: 192.168.15.58, mac: "ac:1f:6b:60:e5:5c", wallet: nx-01-bmc-password }
     # 2026-09-16: the day-one reboot storm was the Talos v1.13.2 kernel's page_table_check bug under
     # ARC jobs (docs/incidents/2026-09-16-page-table-check-reboots.md, FU-246), NOT this hardware —
     # cordoned until it runs Talos ≥ v1.13.10. SEL notes: CMOS cell dead (VBAT 1.16 V), PS2 uncabled.
@@ -654,18 +680,14 @@ machines:
     # It carries exactly ONE Longhorn disk, and only SCRATCH, by ROLE rather than by trial
     # (operator, 2026-09-23): this is the big kata/ARC box and rides are what a storm kills — data
     # does not belong on it. SCRATCH disks for rides are in scope; Longhorn replicas and Garage
-    # zones are not, and the `fast` tag below is what MAKES that structural instead of a promise.
-    # ⚠ Why `fast` and not `bulk` (operator ruling, 2026-09-24). The one-bulk-tier ruling of the
-    # same day said nx-01's freed 7600p should join `bulk` so `longhorn-scratch` would reach it
-    # unchanged. That does not survive contact with the role fence: `bulk` is read by TWO classes —
-    # `longhorn-scratch` (replica-1, best-effort: throwaway, wanted here) and `longhorn-bulk`
-    # (replica-2: the registry mirrors and FU-280's store, emphatically NOT wanted here). Longhorn's
-    # diskSelector is inclusive-AND with no negation, so one tag cannot express both: tagging this
-    # disk `bulk` would buy ride scratch AND silently make this box a service replica host.
-    # `longhorn-fast` is the answer that coins NOTHING — it already exists (replica-1,
-    # strict-local), it has been HOMELESS since the Optane pair left with thinkcentre on 2026-09-12
-    # (FU-234), and FU-159's operator ruling already scopes it to exactly this: "SCRATCH for
-    # disk-write-heavy pods (CI builds and the like) … NEVER load-bearing data/metadata".
+    # zones are not, and the `scratch` tag below is what MAKES that structural instead of a promise.
+    # ⚠ Why `scratch` alone and never `bulk`: `bulk` is read by `longhorn-bulk` (replica-2: the
+    # registry mirrors and FU-280's store), and Longhorn's diskSelector is inclusive-AND with no
+    # negation, so a `bulk` tag here would silently make this box a service replica host.
+    # `longhorn-scratch` (replica-1, best-effort) selects `scratch`, a tag of its own since
+    # 2026-12-25 (docs/storage-ledger.md, the amendment of that date). From 2026-09-24 until then
+    # the disk carried `fast` for a `longhorn-fast` class no ride ever claimed, so the biggest
+    # ride node had its ride scratch on other nodes' `bulk` disks, over the network.
     # ⚠ The two nodes share a chassis but ARE two physically separate machines, and the operator
     # DEFERRED collapsing their zone names (2026-09-23): whether two replicas inside one chassis is
     # acceptable is a per-service call, not a blanket rule. The fence meanwhile is ROLE, not zone —
@@ -709,17 +731,13 @@ machines:
     ephemeral_disk_selector: disk.serial == "CYA5N060310805K39"
     longhorn_disks:
       # Intel SSD Pro 7600p 256G (SSDPEKKF256G8L, serial BTHH82940HA4256B), x8 SLOT2. Freed
-      # 2026-09-24 when EPHEMERAL moved onto the BC711 by serial pin (above). Tagged `fast`, NOT
-      # `bulk` — the ⚠ block above is the whole argument. It is the fleet's best MEASURED
-      # all-rounder (QD1+fsync 2,348 IOPS / 0.43 ms, QD128 75,532, seq 1M QD4 298.5 MiB/s mean with
-      # a 226 MiB/s FLOOR and no SLC cliff — 2026-09-24, the raw-device protocol), which is the
+      # 2026-09-24 when EPHEMERAL moved onto the BC711 by serial pin (above). Tagged `scratch`
+      # alone — the ⚠ block above is the argument. It is the fleet's best MEASURED all-rounder
+      # (QD1+fsync 2,348 IOPS / 0.43 ms, QD128 75,532, seq 1M QD4 298.5 MiB/s mean with a
+      # 226 MiB/s FLOOR and no SLC cliff — 2026-09-24, the raw-device protocol), which is the
       # right character for ride scratch: disk-write-heavy, bursty, throwaway.
-      # What this fixes: `longhorn-scratch` selects `bulk`, and nx-01 has no `bulk` disk, so the
-      # fleet's BIGGEST ride box (40 threads, 64 GB) has been getting its ride scratch OVER THE
-      # NETWORK. Consumers move to `longhorn-fast` here; retiring one of the two replica-1 scratch
-      # classes is the still-open half of the ledger plan's step 4.
-      - { device: /dev/disk/by-id/nvme-eui.5cd2e42a81a41125, name: intel7600p, tags: [fast] }
-    notes: Nutanix NX-6035-G5 node 1; the fleet's RIDE/ARC box (storage-ledger §a RIDE/ARC box); BMC 192.168.2.123; onboarded 2026-09-15, converted from compute-only 2026-09-15.
+      - { device: /dev/disk/by-id/nvme-eui.5cd2e42a81a41125, name: intel7600p, tags: [scratch] }
+    notes: Nutanix NX-6035-G5 node 1; the fleet's RIDE/ARC box (storage-ledger §a RIDE/ARC box); BMC `nx-01-bmc` (management segment); onboarded 2026-09-15, converted from compute-only 2026-09-15.
 
   - name: nx-02
     kind: metal
@@ -740,18 +758,19 @@ machines:
     load_w: null
     singlecore_bogo_s: null
     multicore_bogo_s: null
-    remote_power: "IPMI/BMC: `ipmitool -I lanplus -H 192.168.2.173 -U ADMIN -P ADMIN chassis power on|off|cycle`. BMC `nx-02-bmc` 192.168.2.173 (DHCP-reserved)."
+    remote_power: "IPMI/BMC: `devbox run bmc -- nx-02 chassis power on|off|cycle` (through [the management box](../docs/management-box.md))."
+    bmc: { ip: 192.168.15.59, mac: "ac:1f:6b:60:e5:8e", wallet: nx-02-bmc-password }
     # Installed unattended 2026-09-15 from an answer-file ISO mounted over the BMC's NFS virtual
     # media — no console, no Java iKVM (private register docs/nx-6035-g5.md). Proxmox VE 9.2.2.
-    # Storage: `nvme-thin` (233Gi Micron NVMe thin pool — the VM tier) + `local-lvm` (337Gi on the
-    # WD5000AAKX boot spinner, deliberately unused by VMs). BIOS boot order was fixed the same day
+    # Storage (read live 2026-12-14): `nvme-thin` (233Gi Micron NVMe thin pool — the VM tier) +
+    # `local-lvm` (700Gi thin pool on the boot disk, a Kingston SA400 960G SATA SSD that replaced the
+    # WD5000AAKX spinner; holds only the backup Garage CT 220). BIOS boot order was fixed 09-15
     # (Hard Disk #1, Network #2) so a mounted virtual CD can never hijack a boot again.
-    # ⚠ BMC still on the factory ADMIN/ADMIN — LAN-only and never routed (ADR-013 posture),
-    # to change before the box is load-bearing.
+    # ⚠ BMC still on the factory credentials — rotation rides the management-segment move (FU-288).
     # ⚠ DR: tofu reaches this box over SSH with the shared pve seed key, and no Proxmox API can
     # inject it — a rebuilt nx-02 needs `ssh-copy-id -i ~/.claude/homelab-pve-ssh/id_ed25519.pub
     # root@192.168.2.59` before the first apply, or the apply dies mid-run at disk import.
-    notes: Nutanix NX-6035-G5 node 2; Proxmox VE 9.2.2 hypervisor for wk-04; BMC 192.168.2.173; installed 2026-09-15.
+    notes: Nutanix NX-6035-G5 node 2; Proxmox VE 9.2.2 hypervisor for wk-04; BMC `nx-02-bmc` (management segment); installed 2026-09-15.
 
   - name: ci-runner-01
     kind: vm
@@ -820,14 +839,14 @@ machines:
     kind: metal
     label: pop-os
     role: the Docker host running this jail
-    hardware: workstation (Pop!_OS)
-    ip: 192.168.2.10
-    ip_display: 192.168.2.10 / .57
-    cpu_cores: null
-    memory_gb: null
+    hardware: ThinkPad T540p, i7-4700MQ 4C/8T (Pop!_OS)
+    ip: 192.168.2.165
+    ip_display: 192.168.2.165 (wifi)
+    cpu_cores: 8
+    memory_gb: 16
     plug: null
     idle_w: null
     load_w: null
     singlecore_bogo_s: null
     multicore_bogo_s: null
-    notes: Not a cluster member — hosts the agent jail; dual-homed (.10 / .57).
+    notes: Not a cluster member — hosts the agent jail. Wifi pinned at .165 (opnsense/dnsmasq-dhcp.py); the wired side is a dynamic lease. node-exporter scraped over mTLS (argocd/resources/jail-host-metrics/).

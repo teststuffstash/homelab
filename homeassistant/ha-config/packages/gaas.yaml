@@ -1,0 +1,111 @@
+# Gaas — the gas-heater thermostat (Beok/Avatto SH-TGM50 WP, tuya_local, LAN-only behind the Tuya
+# fence in opnsense/tuya-egress.py): burner duty cycle and the running gas bill.
+#
+# SOURCE: climate.tuyalocal_gaas `hvac_action` = the thermostat's relay (dp 5: "1" heating / "0" idle,
+# tuya_local profile beok_tgm50wp_thermostat). The relay is on/off, so runtime IS the duty cycle.
+#
+# WHY RUNTIME HOURS ARE ACCUMULATED, NOT kWh: the bill is hours × burner input (kW) × gas price, and
+# both rates are helpers set from the app. Accumulating hours and pricing them live means a corrected
+# rate re-prices the whole period consistently; accumulating kWh would freeze each hour at whatever
+# rate was set when it ran (and zero for every hour before the rates were entered).
+# ⚠ The estimate assumes the burner runs at its rated input whenever the relay is closed — true for
+# an on/off heater, an OVERestimate for a modulating boiler. Calibrate against a meter reading.
+#
+# The hour counters are integration + utility_meter state (restored across restarts), NOT recorder
+# history — so the month survives the recorder's 10-day purge. Every sensor.gaas_* is in the
+# Prometheus export (sensor domain), so Grafana keeps ~30 days of it beside the HA view.
+# Source of truth in git; copied into the HA /config PV.
+
+input_number:
+  gaas_burner_kw:
+    name: Gaas burner input
+    unit_of_measurement: kW
+    min: 0
+    max: 50
+    step: 0.1
+    mode: box
+    icon: mdi:fire
+  gaas_price_eur_per_kwh:
+    name: Gas price
+    unit_of_measurement: EUR/kWh
+    min: 0
+    max: 1
+    step: 0.001
+    mode: box
+    icon: mdi:cash
+
+template:
+  - sensor:
+      - name: "Gaas burner on"
+        unique_id: gaas_burner_on
+        state_class: measurement
+        icon: mdi:fire
+        availability: "{{ states('climate.tuyalocal_gaas') not in ['unknown', 'unavailable'] }}"
+        state: "{{ 1 if state_attr('climate.tuyalocal_gaas', 'hvac_action') == 'heating' else 0 }}"
+      - name: "Gaas duty cycle this month"
+        unique_id: gaas_duty_cycle_month
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:percent
+        state: >-
+          {% set start = now().replace(day=1, hour=0, minute=0, second=0, microsecond=0) %}
+          {% set elapsed = (now() - start).total_seconds() / 3600 %}
+          {{ (100 * states('sensor.gaas_burner_hours_this_month') | float(0) / elapsed) | round(1) if elapsed > 0 else 0 }}
+      - name: "Gaas cost today"
+        unique_id: gaas_cost_today
+        unit_of_measurement: EUR
+        device_class: monetary
+        state: >-
+          {{ (states('sensor.gaas_burner_hours_today') | float(0) * states('input_number.gaas_burner_kw') | float(0)
+              * states('input_number.gaas_price_eur_per_kwh') | float(0)) | round(2) }}
+      - name: "Gaas cost this month"
+        unique_id: gaas_cost_month
+        unit_of_measurement: EUR
+        device_class: monetary
+        state: >-
+          {{ (states('sensor.gaas_burner_hours_this_month') | float(0) * states('input_number.gaas_burner_kw') | float(0)
+              * states('input_number.gaas_price_eur_per_kwh') | float(0)) | round(2) }}
+      - name: "Gaas energy this month"
+        unique_id: gaas_energy_month
+        unit_of_measurement: kWh
+        device_class: energy
+        state: >-
+          {{ (states('sensor.gaas_burner_hours_this_month') | float(0) * states('input_number.gaas_burner_kw') | float(0)) | round(1) }}
+
+sensor:
+  # Riemann sum of the 0/1 sensor = burner hours. `left` is exact for a step signal; max_sub_interval
+  # advances the total while the burner stays on (an integral otherwise only moves on a state change).
+  - platform: integration
+    name: Gaas burner hours
+    unique_id: gaas_burner_hours
+    source: sensor.gaas_burner_on
+    method: left
+    unit_time: h
+    round: 4
+    max_sub_interval:
+      minutes: 1
+  # Duty cycle over a sliding 24 h — recorder-backed, fine inside the 10-day retention. Reads the 0/1
+  # sensor, not the climate entity: history_stats matches a STATE, and the relay is an attribute there
+  # (the climate state is the mode, `heat`, whether the burner runs or not). Fills in over its first day.
+  - platform: history_stats
+    name: Gaas duty cycle 24h
+    unique_id: gaas_duty_cycle_24h
+    entity_id: sensor.gaas_burner_on
+    state: "1"
+    type: ratio
+    end: "{{ now() }}"
+    duration: { hours: 24 }
+
+# ⚠ A YAML utility_meter's entity id comes from its NAME (sensor.gaas_burner_hours_today / _this_month),
+# not its key — the templates above and dashboards/home.yaml reference those ids.
+utility_meter:
+  gaas_burner_hours_daily:
+    name: Gaas burner hours today
+    unique_id: gaas_burner_hours_daily
+    source: sensor.gaas_burner_hours
+    cycle: daily
+  gaas_burner_hours_monthly:
+    name: Gaas burner hours this month
+    unique_id: gaas_burner_hours_monthly
+    source: sensor.gaas_burner_hours
+    cycle: monthly

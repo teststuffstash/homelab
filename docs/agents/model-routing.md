@@ -21,8 +21,8 @@ this feeds) and [`../../agents/coordinator/README.md`](../../agents/coordinator/
 brief that executes it).
 
 > **One status line that is not a rule.** The `provider_policy: exacto` rule below is *enforced*
-> in code; its STANDING is a live trial judged by Goal #1640 acceptance 8 (PR#1639's flip re-read
-> against ≥1 week of `router_tool_call_errors`/strike rows). Enforced, not yet permanent.
+> in code; its standing trial (Goal #1640 acceptance 8, PR#1639's flip re-read) closed unjudged when the
+> Goal was ruled superseded by the agent-gateway (2026-11-01); the rule stands on the old router only.
 
 ## The design's three rules
 
@@ -100,8 +100,8 @@ its anchor and its evidence:
   - evidence: `/router-status` → `ladder_cells`, `shadow_24h`; `router_shadow_decisions_total{agrees="0"}`
     (the divergence the soak reviews), `router_shadow_start_tier`.
   - **`unenforced`** for the *served* pick — the P4 flip discipline owns it, and the owning
-    concern is NAMED: FU-095, whose recorded next step is the flip child — "the ladder promotion
-    into the served path" ([`../follow-ups.md`](../follow-ups.md)). No child minted yet.
+    concern moved to the gateway with FU-095's archive (2026-11-23): ladder promotion is the gateway's
+    ADR-096-ladder ⚑ gap (GW-MODEL-RESOLVE); nothing is built on the old router.
 
 ### Class rules
 
@@ -134,14 +134,14 @@ its anchor and its evidence:
   same-family pick.
   - anchor: `router.py:route` + `router.py:vendor_family`.
   - evidence: decision row `skipped[{reason: "decorrelate:<family>"}]`; `devbox run
-    router-self-test` (the decorrelate rows); replay
-    `agents/replay/fixtures/decorrelate-resolution` (the caller side that supplies it).
+    router-self-test` (the decorrelate rows). No caller
+    supplies `decorrelate_from` since homelab#5540.
 - **A slot draw is a pure pool lookup that then rides the ORDINARY filters as a one-entry chain**
   — a drawn-but-unusable slot answers with its usual typed defer and never slides to the next
   model; the caller walks to `slot=N+1` in the open.
   - anchor: `router.py:draw_slot`; pools in `model-classes.json` → `pools` (`version` + bands).
-  - evidence: `/route` response fields `pool`/`pool_version`; replay
-    `agents/replay/fixtures/research-draw-roster`.
+  - evidence: `/route` response fields `pool`/`pool_version` (no replay row: the research
+    fan-out, its launcher-side caller, is admitted by the gateway since #5386).
 
 ### Cell rules (price + pin)
 
@@ -160,8 +160,7 @@ its anchor and its evidence:
   jitter band** (`selection.jitter_band_pct`) — the exploration budget that keeps cell evidence
   accruing. `jitter: false` zeroes the band and replaces the uniform pick with a stable tie-break.
   - anchor: `router.py:route` (`jitter`, `pick_fn`); `model-classes.json` → `selection`.
-  - evidence: decision row `jitter` + `jitter_pool`; replay
-    `agents/replay/fixtures/research-draw-roster`.
+  - evidence: decision row `jitter` + `jitter_pool`.
 - **The provider pin is injected per `(session, model)`** — cache lives at the provider, so a
   per-request bounce destroys it. `provider.order` matches the endpoint tag's BASE slug (a display
   name silently no-ops) and carries an uptime floor. The cache is swept and hard-capped at
@@ -188,9 +187,9 @@ its anchor and its evidence:
     base; the tie-break plumbing shipped in PR#963 (`compute_pin`'s `ranked` sort key).
 - **Serve a canary under the CLASS's policy, not the same provider** (an Exacto-routed class gets
   Exacto-routed canaries) — pinning a probe would make its evidence less representative.
-  - **`unenforced`** — a recorded principle of the provider work; the scout's arm list exists
-    (`agents/model-scout.sh` `CELL_PROVIDERS`: `""` = the proxy's own pin, an integer slot, or a
-    slug) but nothing asserts the class-policy equivalence. Owner: Goal #1640 acceptance 8's
+  - **`unenforced`** — a recorded principle of the provider work; the retired scout's arm list
+    (`CELL_PROVIDERS`, gone with `agents/model-scout.sh` 2026-11-01) never asserted the class-policy
+    equivalence, and the gateway's entry canary pins one (model, provider) cell by design. Owner: Goal #1640 acceptance 8's
     matrix run (its arms are the evidence), and the follow-up that canary rows carry the SERVED
     slug.
 - **Latency is an ordering dimension, tie-broken on measured decode tokens/sec per
@@ -316,8 +315,9 @@ scope.
   {serving-shaped, `turn-cap`} ∧ attempts < cap (one automatic retry per
   `(model, provider, class)`, two per task) ⇒ `/route` again and re-run at the SAME round — no
   scan re-queue, no coordinator session; cap reached ⇒ the strike list + doorbell as today.
-  - **`unenforced`** — Goal #1640 acceptance 4 owns it (the launcher-side retry ladder is not
-    built).
+  - anchor: `agents/agent-session.sh` (the `REPLAY:strike-retry` block — Goal #1640 acceptance 4,
+    landed via PR#1934).
+  - evidence: replay `agents/replay/fixtures/strike-retry`.
 - **The FU-200 fleet reader re-keys on `(class, provider)` / `(class, model)` / neither** — a
   repeated serving strike latches the PROVIDER (or nominates the MODEL for the ledger) instead of
   labelling issues; `agent/error` on issues stays for the "us" case only, and a clean retry
@@ -375,17 +375,27 @@ and `subscription-fallback` (the §M12 degrade). The folded accounting view is i
   - anchor: `agents/agent-session.sh` (the `GET /router-status` read).
   - evidence: replay `agents/replay/fixtures/rail-degrade` (CAP5 the stale-`reason` trap, CAP4 the
     lost payload).
-- **The coordinator/reviewer/retro override rules (ADR-094, settled #810):** an explicit CLI
-  `--model` is an override (route skipped); a scan-supplied default (`coordinatorModel`) is a
-  constraint with a fail-OPEN fallback; a retro `--cell` model is an explicit override (cells are
-  experiment ARMS — the router may never collapse the A/B axis); `AGENT_MODEL` is the universal
-  override. ADR-094 holds throughout: routing verbs are labels, never model ids.
-  - anchor: `agents/resolve-model.sh`; `agents/coordinator-session.sh`,
-    `agents/reviewer-session.sh`, `agents/retro-session.sh`.
-  - evidence: replays `agents/replay/fixtures/resolve-model`,
-    `agents/replay/fixtures/reviewer-route-carrier`.
-- **Every role routes.** `goal-decompose`, the dispatch units, the reviewer and the responder/retro
-  launchers all call `/route`; a class that must stay on one rail says so in
+- **The coordinator/retro override rules (ADR-094, settled #810):** a coordinator session consults
+  no route; the agent-gateway serves its model (role `coordinator`, the heavy tier for a
+  goal-decompose or goal-checkpoint item) and the launcher refuses a session the gateway would not
+  admit. An explicit `--model` or a scan-supplied `coordinatorModel` sets only the launcher's own
+  `MODEL` variable (normalised by `agents/model_id.py`), never the model the session runs on. A
+  retro `--cell` names a harness only (a model in it is refused; the gateway serves the model for
+  role `retro`). The reviewer has no override and consults no route: it refuses an explicit
+  `--model` (exit 2 — the gateway serves the model). ADR-094 holds throughout: routing verbs are
+  labels, never model ids.
+  - anchor: `agents/coordinator-session.sh` (the blocks `coordinator-route-skip` and
+    `coordinator-gateway-session`); the refusals:
+    `agents/retro-session.sh`, `agents/reviewer-session.sh`.
+  - evidence: replays `agents/replay/fixtures/coordinator-route-skip`,
+    `agents/replay/fixtures/coordinator-adopt-model`,
+    `agents/replay/fixtures/coordinator-gateway-session`,
+    `agents/replay/fixtures/retro-gateway-cell`,
+    `agents/replay/fixtures/reviewer-gateway-admit`.
+- **Every role routes.** The dispatch units call `/route`; a coordinator session of any clause,
+  and the responder, retro and reviewer launchers, are admitted by the agent-gateway's `/sessions`
+  instead. On
+  `/route`, a class that must stay on one rail says so in
   `classes.<cls>.chain_head`/`rails` (`audit`/`research` pin `rails: ["openrouter"]` with a fusion
   head; `review` carries `chain_head: ["claude/sonnet"]`; `coding` carries
   `chain_head: ["deepseek/deepseek-v4-flash", "deepseek/deepseek-v4.1-flash"]` — the platform
@@ -421,7 +431,7 @@ Bearer <key>` everywhere; "probed" = verified against our account, with date.
 | `GET /api/v1/activity` | account-wide usage | **management-key only** — not worth holding one in-cluster (FU-095 backfill idea parked) |
 | frontend `/api/frontend/v1/benchmarks` | model quality scores | **session-cookie-gated, API key 401s** (2026-08-02) — see MCP row |
 | MCP `https://mcp.openrouter.ai/mcp` | `list-daily-model-rankings` (rotation feed, top-30 daily, live since 2026-07-27), `list-models`/`get-model`, `search-docs`, **`list-benchmarks`**, **`list-task-classifications`**, `get-endpoint-uptime-history`, `list-presets`/`get-preset` | standard API key works for rankings (no OAuth dance, 2026-08-02); full tool set via OAuth (7-day key, $10 cap, includes BILLABLE `send-message`). Probed 2026-08-03 (OAuth): `list-benchmarks` sources = `artificial-analysis` (AA intelligence/coding/agentic composite indices, ~126 models) **and `openrouter` — OpenRouter's OWN evals (gpqa_diamond accuracy + $/task), i.e. the formerly session-gated frontend data**; `list-task-classifications` = 7d traffic share per task tag (incl. `code:devops_config`, `devops`, `security_audit`, `research_report`) with top-10 models each; `get-endpoint-uptime-history` = 72h hourly per-provider uptime **with quantization in the endpoint label** (fp8/fp4 — the provider-staleness filter's data). **Probed 2026-08-03: the standard account key pulls `list-benchmarks` AND `list-task-classifications`** (jail replay of the proxy's exact `_mcp_call` shape with the `router-account-key` Secret) — the scout's weekly capability/market pull is fully automatable server-side; OAuth is only needed for the interactive/billable tools |
-| provisioning keys API | mint per-run capped keys (the ADR-081 runtime-key design) | scout canary keys ride this with `only-free` guardrail (FU-024) |
+| provisioning keys API | mint per-run capped keys (the ADR-081 runtime-key design) | the retired scout's canary keys rode this with the `only-free` guardrail (FU-024) |
 | frontend `/api/frontend/v1/stats/effective-pricing?permaslug=` | per-provider 30d market effective prices + REAL cache-hit (the market price basis) | works **unauthenticated** (2026-08-26). ⚠ takes the **DATED permaslug** (`deepseek-v4-flash-20260731`), never the model id (`…-0731`) — the wrong form returns an EMPTY payload, not an error. The proxy already derives it from `/endpoints` tag names (`_PERMASLUG_RE`); a hand probe must too. Ranks effective **input** price only — output price and quality are not in it |
 | frontend `/api/frontend/v1/stats/tool-call-error-rate?permaslug=` | per-ENDPOINT daily tool-call error-rate series (the Performance-tab modal's data — the Auto Exacto quality signal itself) | found 2026-08-26 after the RSC row below couldn't reach it (the tab lazy-loads); unauthenticated; endpoint ids join to providers via `endpointStats`/`/endpoints`. The live-floor input for provider selection + a fleet alerting feed (a provider at 39.6% tool-error read 99.6% *uptime* — "up" ≠ "works") |
 | model-page RSC stream (`GET openrouter.ai/<author>/<slug>` + `RSC: 1` header) | the Performance-tab data as React-Query dehydrated state, keyed by dated permaslug: **`benchmarkScores`** (per-provider Auto-Exacto benchmark rows — gpqa_diamond + TAU-Bench score, `run_count`, `endpoint_id`, 32d rolling — the quality table behind Exacto routing), **`endpointStats`** (per-provider latency/throughput **percentiles** p50–p99, `is_deranked`, `capacity_tpm`, quantization — richer than `/endpoints`), **`appStats`** (daily model-level `total_tool_calls` + `requests_with_tool_call_errors` → the model-wide tool-call error rate), `uptimeRecent`, `topColos` | probed 2026-08-26 (the 0731 read). Unauthenticated. ⚠ the PER-PROVIDER **Tool Call / Structured Output Error Rate** table lazy-loads on tab open and is NOT in the initial stream — its endpoint is unfound (candidate paths under `/api/frontend/v1/stats/*` all 404); the website is the only reader today. The signal is still CONSUMABLE blind: **Auto Exacto** reorders providers by it on every tool-calling request by default, and the **`:exacto`** model-variant suffix applies it explicitly — ⚠ an explicit `provider.order` pin presumably suppresses it (unverified; the 0731 matrix run tests this) |
@@ -440,8 +450,9 @@ rates), `send-feedback` (per-generation feedback), `get-generation`, media tools
 `list-app-rankings` adds `sort: trending`. The 2026-08-26 reading above ("no top-weekly / rising
 view") is superseded: a 1–2-week riser is two weekly rows in one call, no retained snapshots
 needed. Rows are DATED permaslugs (`deepseek/deepseek-v4.1-flash-20260910`), so a consumer joins
-them to model ids the way the proxy's `_PERMASLUG_RE` does. *New* models still come from the
-scout's weekly `/models` diff. The gateway's OpenRouter catalog leg (FU-270) is the consumer.
+them to model ids the way the proxy's `_PERMASLUG_RE` does. *New* models come from the
+gateway's OpenRouter catalog leg (`GW-CATALOG-OR`, FU-270) — the model scout's weekly `/models` diff
+retired 2026-11-01.
 
 ## Who owns which fact
 
@@ -464,16 +475,16 @@ master 2026-09-17 (homelab#1709 — the post-theme-1 flip pass): the theme-1 rul
 the body above and have no row here** — the strike vocabulary (`router.py:STRIKE_CLASSES` /
 `SERVING_CLASSES`), per-task enforcement + cell pricing (`router.py:route`), the per-session pin
 (`openrouter-proxy.py:pin_for`) and the pair cooldown (`router.py:pair_cooldowns`) assembled with
-homelab#1665/#1666 via PR#1734. The rows below are the residue:
+homelab#1665/#1666 via PR#1734; the launcher retry at worker-terminal (acceptance 4) followed via
+PR#1934. The rows below are the residue:
 
 | rule | owner |
 |---|---|
-| across-rails cost ladder decides the SERVED pick (shadow today) | FU-095 — its recorded next step IS the flip child ("the ladder promotion into the served path", [`../follow-ups.md`](../follow-ups.md)); no child minted yet |
-| `pin-v2` for the priced classes (quality tie-break, benchmark floor, live tool-error floor) | Goal #1640 acceptance 8 (evidence base) |
+| across-rails cost ladder decides the SERVED pick (shadow today) | the gateway's ADR-096-ladder ⚑ gap (GW-MODEL-RESOLVE) — FU-095 archived 2026-11-23; not built on the old router |
+| `pin-v2` for the priced classes (quality tie-break, benchmark floor, live tool-error floor) | no owner — Goal #1640 closed 2026-11-01; tier evidence is the gateway's (GW-MODEL-TIERS) |
 | latency tie-break on measured decode tokens/sec | proposed, no owner — homelab#22's harvest half LANDED (`generations.generation_ms`, `router_observed_decode_tps`); the ordering lever (nothing reads the series) is what is unbuilt |
 | `goose-32602-truncation` as a per-cell signal | proposed, no owner (operator direction 2026-09-14) |
-| the finalizer/watchdog producer half of the strike vocabulary, and the storm-watchdog kill | Goal #1640 acceptance 1 (agent-runtime half) |
-| launcher retry at worker-terminal | Goal #1640 acceptance 4 |
+| the finalizer/watchdog producer half of the strike vocabulary, and the storm-watchdog kill | no owner — Goal #1640 closed 2026-11-01 |
 | strike READERS migrated off the comment to the router store | proposed, no owner (operator ruling 2026-08-19; blocked on the storage-engine question) |
 
 ## The problem, from evidence
@@ -520,7 +531,8 @@ work the coding lane's rules were never written for.
 - **The candidate source is a maintained ROTATION**, not the scout's new-model diff. The scout
   missed `nemotron-3-ultra-550b:free` — verified: the registry snapshot predates it *and* kimi-k3.
   Diff-only + tools/price filter ≠ "what's currently good". The rotation feeds chains
-  continuously; the scout's canary leg stays as the safety probe for rotation entrants.
+  continuously; the safety probe for entrants is the gateway's entry canary (`GW-CATALOG-OR`) since
+  the scout retired (2026-11-01).
   · **`unenforced`** — FU-095.
 - **Reasoning tier for audit/review/research task types.** The coordinator README currently *bars*
   reasoning models — a worker-coding rule. The audit/research lane needs its own, including
@@ -559,7 +571,7 @@ work the coding lane's rules were never written for.
   pilot supplies the evidence that decision is waiting on.
 
 **Leg (c) — free-model probing of goose error handling.**
-- **`unenforced`** — FU-095 leg (c); the scout's canary shape is anchored in the class rules above.
+- **`unenforced`** — FU-095 leg (c); the canary shape (the retired scout's, now the gateway's entry canary) is anchored in the class rules above.
   Extend the canary from trivial closed rides to real sleep xs tasks. This resolves the live
   tension between "free entries are fine anywhere" and `stacks.json` `_chain_policy` ("free tiers
   never fix-chain entries").

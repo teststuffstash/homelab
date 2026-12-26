@@ -11,7 +11,8 @@
 roots:                      # what the box plans; a PR path under the root's dir selects it
   main:         { dir: tofu,              apply: true,     # everything under tofu/ not claimed by another entry
                   inputs: [machines/machines.yaml],
-                  apply_controlplane_config: true }
+                  apply_controlplane_config: true,
+                  apply_split: on }
                   # `apply_controlplane_config` — the FU-097 auto-apply TOGGLE for Talos config applies on
                   # nodes whose declared role (node_install_targets, from the plan) is controlplane. false =
                   # a CP config change stays a human `mgmt-tf apply` even when it passes every other part
@@ -20,6 +21,12 @@ roots:                      # what the box plans; a PR path under the root's dir
                   # FLIPPED ON 2026-09-22 (operator: "toggle the control plane to on, let it do everything" —
                   # a Talos version bump is ONE atomic commit the box applies and the reconciler rolls; the
                   # health gate brackets every apply).
+                  # `apply_split` — off | on (absent = off). ON 2026-12-10 (operator): a plan that fails only
+                  # `helm-not-alone` is applied in steps, one bracket each, instead of waiting for a human —
+                  # first everything except the helm releases, then each release alone; a step is a re-plan
+                  # with -exclude whose changed set must equal the expected one, it never stamps, and the
+                  # last unscoped apply does (mgmt_split_step; docs/management-box.md §MB3 "Helm release
+                  # applies"). No later commit can un-mix such a plan, so the refusal only ratchets.
                   # `inputs`: files OUTSIDE the dir the root reads at plan time (locals.tf yamldecodes the
                   # inventory — every metal node, flag, zone and taint). A PR touching only one of these
                   # selected NO root before 2026-09-21 and got "no box-held surface touched" — #1716
@@ -60,9 +67,42 @@ router_test_vm:             # the ROUTER surface (ADR-152 step 1; mgmt/scripts/m
     - "ansible/controller-env/**"
     - "ansible/ansible.cfg"
     - "opnsense/*.py"
+router_firmware:            # router FIRMWARE along the rolling path (ADR-152 program step 4; mgmt/scripts/mgmt-router-firmware.sh,
+  # docs/management-box.md §MB3 "Router firmware — the test-VM leg"). The TEST VM leg — daily, the router's
+  # own check on `baseline`; an offered update (never a major) becomes a `candidate` snapshot, master's
+  # harness judges it, PASS moves the baseline. Then the BACKUP leg (`backup`), then the MASTER leg (`master`).
+  #   mode   off | shadow (the would-be run in the journal, nothing built) | on. The OPERATOR flips it.
+  #   mirror the package mirror EVERY router fetches from — both CARP nodes (as the `firmware` user) and
+  #          the test VM (set after its rollback, so a promote carries it into the baseline). The box's
+  #          LAN pull-through cache (docs/management-box.md §The router package mirror): the BACKUP has no
+  #          WAN, and every node installs the bytes the test VM was judged on. Set in mode on, journalled
+  #          in shadow; empty = the leg leaves every node's setting alone.
+  mode: on
+  mirror: http://192.168.2.53
+  backup:                   # the BACKUP leg (mgmt/scripts/mgmt-router-firmware-backup.sh, §MB3 "Router firmware — the
+    # BACKUP leg"): the live CARP BACKUP takes EXACTLY the version the test VM's baseline holds — window + ⚓
+    # lease, clean-shutdown snapshot, firmware/update, confirm (version, serving-rules check, CARP map
+    # unchanged) or roll back to the snapshot and STOP.
+    #   mode      off | shadow (the would-be update in the journal, preflight reads only) | on. The OPERATOR flips it.
+    #   cap_min   the lease (the outer timer): snapshot + update + reboot + confirm, and a rollback, inside it
+    #   pool_max  no snapshot when the hypervisor's VM storage is at or above this used %
+    mode: on                # operator 2026-12-13, after clean shadow passes 12-12 + 12-13 (26.7.5 → 26.7.11p1)
+    cap_min: 120
+    pool_max: 80
+  master:                   # the MASTER leg (mgmt/scripts/mgmt-router-firmware-master.sh, §MB3 "Router firmware — the
+    # MASTER leg"): once the live BACKUP runs the judged version, the live CARP MASTER takes the same one —
+    # window + ⚓ lease, CARP maintenance (the peer serves; the canary = its check + live reads as MASTER, ADR-152 (3)),
+    # snapshot, firmware/update, confirm in maintenance, leave, confirm as MASTER, or roll back and STOP.
+    #   mode      off | shadow (the would-be update in the journal, preflight reads only) | on. The OPERATOR flips it.
+    #   cap_min   the lease: maintenance + canary + the BACKUP leg's worst case + leave (≈120) + two pfsync waits ≤12 min each (the leg header)
+    #   pool_max  no snapshot when the MASTER's hypervisor VM storage is at or above this used %
+    mode: on                # operator 2026-12-26 (FU-297); the first update needs the attended grant (§MB3)
+    cap_min: 150
+    pool_max: 80
 foreign_roots:              # planned elsewhere (host / jail) — a PR touching only these gets "no box-held surface"
   - tofu/cloudflare-token
   - tofu/infisical
+  - tofu/forgejo            # Forgejo orgs/repos; plans + applies from the jail (scripts/forgejo-tf.sh), the box holds no Forgejo credential
 admit_shapes:               # rule-shaped exceptions INSIDE a denied file (ADR-131 amended 2026-09-27, S9 #1988)
   # provider-pin: `.terraform.lock.hcl` / `versions.tf` whose diff is ONLY version / constraints /
   # hash lines, every provider source unchanged, file present in base (mgmt_provider_pin_shape).
@@ -154,6 +194,12 @@ apply_addresses:            # resource addresses (globs) the box may APPLY unatt
     # gate (docs/management-box.md §MB3 "Talos config applies"). `\[` = a literal `[` (case glob).
     - 'talos_machine_configuration_apply.node\[*'
     - 'talos_machine_configuration_apply.metal\[*'
+    # The ephemeral taint (operator, 2026-12-10): with `ignore_changes = [taint]` on the resource
+    # (tofu/metal.tf) its only plans are the declaration's own — a create when machines.yaml gains
+    # `ephemeral: true` (or a node's taint list was emptied), a destroy when the flag goes. Its own
+    # field manager, never forced: a create on a node whose taint list another manager owns errors
+    # (a failed apply a person reads), it does not take the list over.
+    - 'kubernetes_node_taint.ephemeral\[*'
 apply_helm:                 # helm_release addresses the box may APPLY unattended (FU-301; operator ruling 2026-10-10, "for now")
   # FORWARD ONLY, evidence-bracketed: mgmt/scripts/mgmt-helm.sh (docs/management-box.md §MB3 "Helm
   # release applies"). A row widens the apply allowlist for exactly that address; mgmt_helm_gate then
@@ -182,7 +228,7 @@ apply_helm:                 # helm_release addresses the box may APPLY unattende
     # The fresh restore point (Backups + pg-backup now) runs BEFORE the lease is armed — not in the cap.
     - address: helm_release.longhorn
       cap_min: 240
-      engine_order: [fast, none, bulk, slow-bulk, std]
+      engine_order: [scratch, none, bulk, slow-bulk, std]
 apply_ansible:              # ansible play GROUPS the box may apply unattended (ADR-152 program step 2, operator 2026-10-26)
   # mgmt/scripts/mgmt-ansible.sh (docs/management-box.md §"Ansible applies — Matchbox first"). A master
   # span whose files (every commit's, `git log --name-only`) match a row's `paths` runs the row's bracket
@@ -190,7 +236,7 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
   # `management-apply` status): `--check --diff` of the plays at master → nothing to do when it is
   # changed=0; DRIFT = the plays at the sha the box last confirmed for this group (else the previous
   # master) are NOT changed=0 on live → refused to a human; else window + ⚓ lease
-  # (upgrade-lease-ansible-<group>) → apply → CONFIRM (a second --check changed=0 + `health`) → lease
+  # (upgrade-lease-ansible-<group> with `_` → `-`) → apply → CONFIRM (a second --check changed=0 + `health`) → lease
   # deleted. A bad confirm or a failed apply STOPS: lease + window kept, $ADIR/ansible-stopped
   # (→ MgmtAnsibleApplyStopped) refuses every later ansible apply until a human removes it. Never a
   # revert, never a retry.
@@ -225,10 +271,33 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
         - "http://192.168.2.30:8080/"
         - "http://192.168.2.30:8080/assets/boot-or-disk.ipxe"
       units: [matchbox, dnsmasq]
+  # The backup Garage LXC (CT 220 @ .73, docs/longhorn-backup.md) — the second admitted group (operator
+  # 2026-12-13: `on` from the start, the merge attended). Its version rides the in-cluster pin
+  # (scripts/vendor-garage-chart.sh rewrites garage_version + garage_sha256; `ci` reds a split), so a
+  # Garage bump lands here as one span; the role snapshots the metadata before a binary change. Same
+  # ssh identity as matchbox (PVE_SSH_KEY on the apply + belt units).
+  garage_backup:
+    mode: on
+    hosts: garage_backup
+    plays:
+      - ansible/garage-backup.yml
+    paths:
+      - "ansible/garage-backup.yml"
+      - "ansible/roles/garage-backup*"
+      - "ansible/group_vars/garage_backup.yml"
+      - "ansible/inventory.yml"
+      - "ansible/ansible.cfg"
+      - "ansible/requirements.yml"
+    cap_min: 20             # one play: the snapshot (~150 MB LMDB) + the binary fetch + restart, then the confirm
+    window_alerts: [LonghornBackupTargetDown, GarageBackupMetricsAbsent]   # the restart's gap (TargetDown: 10m window + 5m for; Absent: 30m for)
+    health:
+      http:
+        - "http://192.168.2.73:3903/health"
+      units: [garage]
   # The ROUTER (ADR-152 program step 3, operator 2026-10-26): the CARP BACKUP only — `target:
   # carp-backup` = the node the pair's live CARP state names BACKUP for `vip` (never a static name),
   # refused unless the pair reads exactly one MASTER + one BACKUP with hasync's config sync OFF.
-  # `backup-only` = on for that node; the MASTER's rolling path is a later step, no mode reaches it.
+  # `backup-only` = on for that node. The MASTER is reached only through `master:` below.
   #   runner        opnsense = the controller-env interpreter (httpx) + the oxlorg collection, the
   #                 unit's OPN_API_KEY/SECRET (whatever user /var/lib/mgmt/env carries — never minted here)
   #   plays         the router plays the box may run + the opnsense/*.py DHCP scripts (their OPN_CHECK=1
@@ -243,6 +312,14 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
   #                 config.xml + a reboot unless the box confirms) — below cap_min: the lease is the OUTER timer
   #   health        router_node_check = `opnsense-router-node.sh check <node>` (the read-only serving rules);
   #                 the confirm also requires the pair's CARP map unchanged
+  #   master        the rolling path's MASTER step (docs/management-box.md §"Router config converge — the
+  #                 rolling path"): off | shadow | on — the OPERATOR flips it. Runs in the same bracket only
+  #                 AFTER the BACKUP part confirmed: the MASTER's own --check (its own confirmed sha for the
+  #                 drift read) → CARP maintenance → canary `check` on the converged peer as MASTER → the
+  #                 node-local restore armed IN maintenance → apply → confirm → leave → `check` as MASTER.
+  #                 A shadow row shadows it too. Never while a router firmware lease or STOP stands.
+  #   master_cap_min  the MASTER step's own lease (upgrade-lease-ansible-<group>-master): ≥ revert_min + 25
+  #                 (maintenance + canary before the arm, leave + the check as MASTER after the cancel)
   opnsense:
     mode: backup-only       # flipped 2026-10-27 after the first router shadow tick (#2951) — ADR-152 step 3
     target: carp-backup
@@ -278,7 +355,27 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
       - "ansible/roles/opnsense-carp*"
     cap_min: 45
     revert_min: 30
+    master: shadow          # landed shadow (ADR-152 step 3's rolling part); the operator flips `on`, the first pass attended
+    master_cap_min: 75
     settle_s: 60
     window_alerts: [OpnsenseConfigUnattributedRevision, RouterPairMasterCount, RouterWanGateSilent, TargetDown]
     health:
       router_node_check: true
+apply_vm_recreate:          # proxmox VMs the box may RECREATE unattended through a verb (docs/management-box.md §"Non-Talos VMs: the runner verb")
+  # mgmt/scripts/mgmt-runner.sh, called from the apply loop. A row maps an address glob to a verb: a VM
+  # matching it that the plan replaces — or whose cloud-init seed file (a file its `initialization` block
+  # references) the plan re-creates while the VM itself plans no change (the FU-306 ignore_changes on the
+  # runner VMs: a template edit is a snippet re-create, no VM diff) — is recreated through the verb
+  # instead of refused, ONE VM per tick, only when everything else in the plan is inside the allowlist.
+  # The box plans `-target=<vm> -replace=<vm>`, checks that scope, and hands the plan id to the verb,
+  # which refuses unless the plan's only VM change is that VM's replace and is the gate (window, drain,
+  # apply, verify). The VM name comes from the plan, never from a list. No stamp until the final
+  # unscoped apply. The allowlist above stays a list of addresses.
+  #   verb   runner-maintenance (scripts/runner-maintenance.sh run <plan-id> <vm>) — the only one
+  #   mode   off = refused to a human apply as before (the attended runbook recipe) · shadow = the scoped
+  #          plan + its scope check in the journal, then refused as before · on = the recreate. The
+  #          OPERATOR flips it.
+  main:
+    - address: "proxmox_virtual_environment_vm.ci_runner*"
+      verb: runner-maintenance
+      mode: "on"            # operator: on 2026-11-14 after a clean shadow tick

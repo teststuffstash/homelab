@@ -1,0 +1,7 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+# No ledger line for `block-authored` and `legacy-line`: their streams are equal.
+block-malformed	spec	LAUNCH-PREFLIGHT-BODY "The refusal's line": the parser's own `issue_body: …` line is not passed on	^-ERR issue_body: 
+block-malformed	spec	LAUNCH-PREFLIGHT-BODY "The refusal's line": the old refusal line goes on after the issue to name the key and say how the block is fixed	^-ERR PREFLIGHT REFUSED: malformed machine block on [^ ]+ — 
+block-malformed	spec	LAUNCH-PREFLIGHT-BODY "The refusal's line": the refusal line ends with the issue	^\+ERR PREFLIGHT REFUSED: malformed machine block on [^ ]+$

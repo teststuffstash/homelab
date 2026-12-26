@@ -17,7 +17,7 @@ role = brief (recipe/rubric/skill)
          2. edge trigger         — emitter arm → Sensor dep → submit Workflow (near-instant path)
          3. backstop             — level-triggered cron that re-derives the edge's work
          4. idempotency keys     — atomic dispatch key + in-session self-guard
-         5. capacity gates       — subscription latch/semaphore, budget-capped keys
+         5. capacity gates       — gateway admission / Argo semaphore, budget-capped keys
          6. breaker hooks        — agent/error exclusion, rounds-max, rate caps
 ```
 
@@ -27,8 +27,8 @@ machinery are really **one machinery family × N briefs** — see §Lenses. Rend
 per-stack means the AgentStack Composition renders the *whole* machinery set (FU-080's
 coordinate leg, FU-100's review leg — both changed zero prompts, zero images).
 
-Three platform-wide design rules bound every brief (operator, 2026-07-27; the third
-2026-09-01):
+Four platform-wide design rules bound every brief (operator, 2026-07-27; the third
+2026-09-01; the fourth 2026-11-23):
 
 - **Elicit, don't inject.** Judgment roles get question-shaped briefs ("what breaks when this
   ships?"), not opinion checklists — keeps worker context lean and the model comparison
@@ -44,6 +44,23 @@ Three platform-wide design rules bound every brief (operator, 2026-07-27; the th
   and — when it fails — an error-recovery turn, and a REQUIRED read that fails is a deferral
   before dispatch, never a ride that starts on half its directive (the #969 no-op, homelab#1069).
   A recipe's "first read X" line names a file, not a command.
+- **The boundary is the permission; a brief's rule binds; silence forbids nothing** (ADR-172).
+  The source, the operator verbatim (2026-11-23): *"read-only means you dont push. What you do in
+  your own pod is your own business - if the platform has given you a writable disk then it is
+  meant for writing. if devbox add works through a proxy then it is allowed because anything not
+  allowed is forbidden. It should be in the platform principles."* Three statements:
+  - **An explicit rule in a brief binds, even where no mechanism enforces it.** GitHub and
+    Kubernetes permissions are too coarse to express every rule, and a proxy per rule is not
+    wanted; the brief carries the rest, and a role obeys it.
+  - **What neither a mechanism nor an explicit brief rule forbids is allowed.** The platform
+    blocks what it does not allow, so a step the role's boundary lets through is an allowed
+    step. A narrow word ("read-only", "GET") is read as narrow as it is written; a brief that
+    says nothing about a thing has not forbidden it.
+  - **"Read-only" on a role means it writes to no shared system** — no push, merge, label or
+    other write to a repo, a cluster, a bucket or a tracker. It says nothing about the role's own
+    pod: a writable disk there is for writing, and an install or a fetch that the pod's egress
+    lets through is an allowed one. A step the boundary refuses is the answer; the role reports
+    the step and does not route around it.
 
 ## Machinery families
 
@@ -51,7 +68,7 @@ Three platform-wide design rules bound every brief (operator, 2026-07-27; the th
 |---|---|---|---|
 | dispatch-on-work | scan-emitted work unit (issue/PR state) | fixer; infra-fixer (FU-106 — detector + infra-enrich 2026-07-27, oracle-iac twin 2026-08-02; both -iac repos have merged rides) | |
 | dispatch-on-event | reviewable transition (exporter edge) | reviewer | + lenses (FU-101) |
-| dispatch-on-schedule | cron (level-triggered) | scout; retro | prober (FU-102), audit-pass (FU-101 e-ITS) |
+| dispatch-on-schedule | cron (level-triggered) | retro; prober (FU-102 — `probe-<stack>` since 2026-08-24) | audit-pass (FU-101 e-ITS) |
 | dispatch-on-alert | Alertmanager firing | responder v2 (triage-first, GitOps-verbs) | remediation whitelist; selfQueue |
 | dispatch-on-goal | a human-queued mission (research) / Goal issue | researcher (first mode proven E2E 2026-07-27 — sleep spec PR #38) | FU-090(c) auto-dispatch; meta-coordinator machinery (FU-086/FU-090) |
 
@@ -71,7 +88,7 @@ Three platform-wide design rules bound every brief (operator, 2026-07-27; the th
   edge = `/coordinate` doorbell (item units shipped — ADR-094/FU-086, archived; reviewer verdicts
   ride a Sensor fast-path); backstop = `coordinate-<stack>`
   cron; key = pod name `agent-<project>-<task>-r<round>` (atomic create, 2026-07-21); capacity =
-  subscription-latch pre-spawn + per-key budget; breakers = agent/error excluded everywhere, ROUNDS_MAX
+  the gateway's admission + per-key budget; breakers = agent/error excluded everywhere, ROUNDS_MAX
 
 ### coordinator
 
@@ -81,25 +98,27 @@ Three platform-wide design rules bound every brief (operator, 2026-07-27; the th
 - **machinery**: predicate = `coordinator-scan.sh` (deterministic gate — no LLM on empty wakes);
   edge = `/coordinate` doorbell → `coordinate-perstack` routing (coordinate-argo.yaml); backstop =
   `coordinate-<stack>` */30 cron; key = `coordinator-scan` mutex + item-scoped dispatch (ADR-094);
-  capacity = subscription semaphore (global) / latch (per-stack); breakers = per TICK-LOG §Loop-safety
+  capacity = subscription semaphore (global) / gateway admission (per-stack); breakers = per TICK-LOG §Loop-safety
 
 ### reviewer
 
 - **brief**: per-repo `.agents/review.md` rubric (+ lens attachments — §Lenses)
-- **boundary**: distinct `homelab-reviewer` App (self-approval blocked), broker `role=reviewer`
-  token per-run; full-repo read
+- **boundary**: distinct `homelab-reviewer` App (GitHub refuses the PR author's own approval —
+  that blocks the worker approving itself, not other paths to an approval: the identity also posts
+  the automerge stamp, which approves only on author + content, merge-path.md §The automerge
+  stamp), broker `role=reviewer` token per-run; full-repo read
 - **machinery**: inventoried guard-by-guard in [`merge-path-fsm.md`](merge-path-fsm.md)
   (MP-T03/T04/T08). predicate = reviewable (`review-reflex.sh`: armed ∧ green ∧ (review_required
   ∧ ¬bot_approved_head ∨ reviewable_again)); edge = exporter POST → `review` Sensor → global +
   `review-perstack` triggers (FU-100, 2026-07-27); backstop = global */15 + `review-<stack>` crons;
   key = pod-label check + STEP-0 self-guard (deterministic-name key (repo, pr, head-sha8) —
   shipped 2026-07-27, MP-G02 closed);
-  capacity = semaphore + latch; breakers = verdict-count trip, agent/error, merge-commit staleness guard
+  capacity = semaphore + gateway admission; breakers = verdict-count trip, agent/error, merge-commit staleness guard
 
 ### retro
 
 - **brief**: retro brief (observability-and-retro.md Part B; cross-review cell contract)
-- **boundary**: budget-capped ephemeral key; must not hold the fixer WIP slot (FU-058 P3)
+- **boundary**: admitted by the gateway, no key of its own; must not hold the fixer WIP slot (FU-058 P3)
 - **machinery**: backstop = `retro-session` CronWorkflow (retro-argo.yaml) — self-fires Mondays
   05:00 UTC (unsuspended 2026-08-03; ⚠ the lane's FIRST end-to-end pass was 2026-08-11, hand-fired
   after five latent bugs — FU-058; the PLATFORM series since 2026-08-19, the #587 [stint](chainless-redesign.md): stack
@@ -108,15 +127,14 @@ Three platform-wide design rules bound every brief (operator, 2026-07-27; the th
   weekly window (FU-058 activity windows; a refused window rolls forward); no edge;
   keys/breakers inherit launcher defaults. Planned duty: harvests the local rules delta (§Lenses maintenance).
 
-### scout (model-scout)
+### scout (model-scout) — RETIRED
 
-- **brief**: scout probe (model-routing-history.md §M7 — v3 redesign 2026-08-10: variant filter,
-  benchmark cross-check, typed cell-keyed canary verdicts, and the §M13 pool-curation duty;
-  FU-161/FU-162)
-- **boundary**: ephemeral only-free capped keys (canary)
-- **machinery**: backstop = weekly `model-scout` cron (reflexes-argo.yaml); no edge; FU-095(b)
-  extends its candidate source to a maintained rotation. Documented under the model axis today;
-  it is a *role* — machinery listed here, content stays in model-routing.md.
+**Retired 2026-11-01**, superseded by the agent-gateway's entry canary + tier evidence
+(`GW-CATALOG-OR` / `GW-MODEL-TIERS`, `gateway/scripts/canary-entrants.sh` —
+[`gateway/README.md`](../../gateway/README.md)): new candidate models now enter through the
+gateway's catalog, canaried per (model, provider) cell before they join a provider order. The
+weekly `model-scout` cron, `agents/model-scout.sh`, its `scout-account` key and its replay family
+are gone; design history stays in [`model-routing-history.md`](../spikes/model-routing-history.md) §M7.
 
 ### meta-coordinator
 
@@ -146,6 +164,9 @@ incident-evidenced in merge-path-fsm.yaml style — the retro role maintains it.
 | helm | helm-best-practices | `chart*/` touched | advisory | **LIVE 2026-07-27** (`agents/lenses/helm.md`) |
 | ASVS | OWASP ASVS v5.0 (May 2025, [asvs.dev](https://asvs.dev/)) | `gh pr diff` grep for auth/input/session/signature code and new route registrations (Go/Python/TS) | advisory | **LIVE 2026-08-24** (`agents/lenses/asvs.md`) — code-class predicate via diff grep, not paths; prefers quiet miss over false alarm |
 | e-ITS | RIA e-ITS baseline | stack-level, scheduled audit-pass | audit report | banked, no owner (FU-101/FU-105 expired from the tracker; revisit with the IdP stack — 2026-10-14 ruling) |
+| migration | upstream release notes + known issues (ADR-141) | label `major`/`deps-review`, or a lockfile-only diff crossing a major | **blocking by construction** | **LIVE 2026-09-27** (`agents/lenses/migration.md`, S9 homelab#1989) |
+| gate-change | the gate-drift report (ADR-142 trial) | diff touches `scripts/` and the repo carries `scripts/gate-drift.sh` on its default branch | **blocking by construction** | **LIVE 2026-09-28** (`agents/lenses/gate-change.md`) |
+| specs | the island's spec rows + CI evidence (ADR-155) | the SECOND identity's own tick ([`specs-reviewer.md`](specs-reviewer.md)), not `reviewer-session.sh` | **blocking by construction** | **LIVE 2026-10-16** (`agents/lenses/specs.md`) |
 
 Mechanism (built with FU-101's first two lenses): `reviewer-session.sh` computes the diff class
 in-pod (deterministic — changed paths + `gh pr diff` grep), fetches matching
@@ -156,10 +177,11 @@ failure skips the lens loudly. The per-stack advisory→blocking knob is rendere
 AgentStack claim as `spec.lenses.<name>: advisory|blocking` (FU-101), sourced through
 the same fail-closed claim read as the reviewer optout — zero extra cluster calls.
 A lens marked blocking appends a `POSTURE: blocking` line to its fetched text so the
-reviewer knows its findings MAY determine the verdict. Absent = every lens stays advisory.
+reviewer knows its findings MAY determine the verdict. Absent = every lens stays advisory — except
+`migration` and `gate-change`, whose blocking posture `reviewer-session.sh` pins regardless of the claim.
 
 Per-stack claim knob graduates a lens advisory → blocking. Audit-lane model rules (reasoning
-tier allowed, dual-model worth it) are FU-095's.
+tier allowed, dual-model worth it) were FU-095's (archived 2026-11-23 unbuilt; tiers are the gateway's GW-MODEL-TIERS).
 
 **Posture ruling (operator, 2026-09-02 — the #818 verdict sitting): advisory is the designed
 steady state for practice lenses.** Critical findings block regardless of lens posture — through
@@ -172,16 +194,21 @@ never harder posture on quiet ones.
 ## Role machinery checklists (built + planned)
 
 - **prober** (FU-102) — the **contract probe** role (glossary ruling: *canary* unqualified is
-  the scout's rail probe; the early "agentic canary" name is retired). Product-contract probes (oracle UC-1 probe-e2e is
+  a rail probe — the retired scout's, now the gateway's entry canary; the early "agentic canary" name is retired). Product-contract probes (oracle UC-1 probe-e2e is
   the proven brief); prod-read + report-only. **Scheduled leg BUILT 2026-08-07; FIRST FLIP 2026-08-24
   (platform stack, homelab#835)**: claim knob `spec.prober {enabled, schedule, model}` renders `probe-<stack>`
   (CronWorkflow, loop ns) running `<mainRepo>/.agents/probe.md` on the SUBSCRIPTION
-  (claude/haiku — operator direction 2026-08-07, platform roles ride the subscription;
-  latch-gated). `spec.prober.childRail: codex` (FU-270, operator ruling 2026-10-24) puts the brief's
-  NESTED client on the agent-gateway's codex rail — the pod (agent-base image) admits one unbound
-  prober session as its loop SA and hands the child its env; the outer session stays claude; the
+  (operator direction 2026-08-07, platform roles ride the subscription). Every stack's prober parent
+  is admitted by the agent-gateway (FU-270; homelab#5323), through the shared helper
+  `agents/gateway-admit.sh` (one unbound prober session, harness claude, the gateway's model): a defer
+  ends the tick, a refusal or fail-closed fails it with no probe run. The claim's `prober.gateway` and
+  `prober.model` have no effect. `spec.prober.childRail: codex` (FU-270, operator ruling 2026-10-24)
+  puts the brief's NESTED client on the gateway's codex rail — the pod (agent-base image) admits one
+  more unbound prober session as its loop SA and hands the child its env; the outer session stays
+  claude. The
   brief's artifacts (`PROBE_ARTIFACTS`) upload beside the report. no git/cluster writes by construction (operator ruling 2026-08-30). A feedback row filed through a stack's own MCP is a report into that stack's product sink — not a write to git or the cluster. Still
-  missing: the post-deploy sync-succeeded edge, 🌱 issue filing, (endpoint, digest) keying —
+  missing: the post-deploy sync-succeeded edge, 🌱 issue filing (interim reader: the seat's
+  [`/probe-read`](../../.claude/skills/probe-read/SKILL.md), scored in [`spikes/probe-read.md`](../spikes/probe-read.md)), (endpoint, digest) keying —
   and every stack brief but the platform's (`homelab/.agents/probe.md`, #835 — belt-gap
   framing: report what is broken AND unalerted; content shape still awaits the ≥2-projects
   rule). Detection belts stack: FU-099 blackbox (seconds, dumb) → prober (minutes,
@@ -285,8 +312,12 @@ never harder posture on quiet ones.
   it, so the bots-only auto-close could never fire on a thread carrying any comment (13 of 24 open
   🚨 issues were held open by it). Evidence + the build:
   [`../spikes/responder-week-audit.md`](../spikes/responder-week-audit.md) §The 2026-09-16 pass;
-  capacity = Sensor rateLimit 6/min + subscription semaphore + FU-088 latch + a 12-triages/day
-  cap (unique-fp storms); breakers = one-issue-max, no kubectl mutations, no agent labels
+  capacity = Sensor rateLimit 6/min + subscription semaphore + the agent-gateway's admission
+  (every triage; a stack outside its set as `platform`; anything but a dispatch is a WAIT that Argo
+  retries — no other path) + a 12-sessions/day budget (`agents/responder-budget.sh`): a slot is taken
+  before the gateway is asked, kept when it admits and given back when it does not, so a wait costs
+  none of the day (#5328); breakers = one-issue-max, no kubectl mutations (one exception: starting a stack's fixed
+  WorkflowTemplate the alert names, admitted by the start guard — [ADR-165](../adr.md)), no agent labels
   (inert, breaker #1), loop-smell → report-only stop.
   **Dispatch SPLIT from triage 2026-08-07 (FU-133 dispatch half):** the session's issue carries
   `fix-verdict: fix|report-only` (a diagnosis); the shell applies `agent-fix` (inert — the scan's
@@ -418,7 +449,12 @@ never harder posture on quiet ones.
   marked triaged, nothing filed, the probe lane deferring to it as COVERED, the alert standing 8 h).
   Every session now writes `homelab/alert-<fp>/responder-r1-<ts>/` — input alert, `triage.log`,
   the transcript, an A1 manifest and a typed `finding.json` — with the write-only bucket key, before
-  the post-session belts, degrading loudly rather than failing.
+  the post-session belts, degrading loudly rather than failing. **A recurring report-only class is
+  consumed:** findings that filed nothing but carry a `remediation_would`, on an island's alert or a
+  ride of an island's issue, reach that island's intake sitting as one input per alert + namespace
+  once they recur — the rule and its floor live in
+  [`intake-select.sh`](../../islands/intake/scripts/intake-select.sh)'s header (`--source dig`, FU-320);
+  the responder itself still files nothing for them.
   Gate for all of it: `bash agents/coordinator/responder-behaviour-test.sh` (kubeconform SKIPs both
   resources in `responder-argo.yaml` — `argoproj.io` has no schema, so `manifest-lint` validates
   none of this shell).
@@ -434,7 +470,11 @@ never harder posture on quiet ones.
   2026-10-12), or a dig finding
   for the same (alert, subject) within 7 d (keyed on the `members` the harvest stamps on each
   finding from the run's own digest — never on the session's free-text `alerts`). The explained set is RECORDED in the digest with its
-  reason, so the session reads the record instead of re-deriving it. The subject is the responder's
+  reason, so the session reads the record instead of re-deriving it. An issue, follow-up or
+  meta-state explanation is not permanent: when the alert has stood through the whole lookback
+  and no dig has looked at it for a hold period, it is selected as a **re-test** group carrying
+  the record, which the session tests against live evidence (rule and constants: the selector's
+  header, step 3b; FU-249). Fresh groups rank ahead of re-tests under the group cap. The subject is the responder's
   own cascade, extracted from `responder-argo.yaml` at run time (one home, pinned by the responder's
   fixtures); grouping is by ONSET (hour bucket) and HOST — the two correlation keys the 2026-10-03
   audit named ([`../spikes/responder-week-audit.md`](../spikes/responder-week-audit.md)
@@ -452,16 +492,20 @@ never harder posture on quiet ones.
   in-diff and on a file the bot reviewer can merge. reads = Prometheus + Alertmanager in-cluster,
   Loki in-cluster with the tenant header (the in-cluster agent read that
   [`../loki-tenancy.md`](../loki-tenancy.md) §Tightening says must land its three moves together —
-  open on FU-249), kubectl READS under the coordinator SA (pods/logs/namespaces/endpoints/PVCs; the
-  brief asks for `TOOL_GAP` lines where a denied read mattered), gh, the fresh clone. belt =
+  open on FU-249), kubectl READS under the coordinator SA (the brief names no
+  permission: [`agents/kube-reads.sh`](../../agents/kube-reads.sh) lists the SA's reads when the brief is
+  rendered, with the `kubectl auth can-i` check for anything else; a read it cannot make that
+  mattered is a `TOOL_GAP` line), gh, the fresh clone. belt =
   `deep_dig_*` gauges (job `deep_dig`) + `DeepDigStale` (2 d, restart-gap hardened like
   `RetroReportOverdue`); `meta-alert-crosscheck.sh` names the firing `dig` set once per sweep as
   `routing-dig`, never as untriaged machinery. What the seat reads: the findings in the bucket
-  (`devbox run garage-s3 s3 ls s3://agent-transcripts/homelab/` for the `dig-<date>/` prefixes) —
-  surfacing them on the board is the next step, not built here. **Island findings are consumed:**
+  (`devbox run garage-s3 s3 ls s3://agent-transcripts/homelab/` for the `dig-<date>/` prefixes); what
+  each finding BECAME — intake's ruling, the issue, its merged PR — is the Responder dashboard (uid
+  `responder-budget`), fed hourly by [`triage-outcomes-argo.yaml`](../../agents/coordinator/triage-outcomes-argo.yaml)
+  (fate vocabulary: `agents/triage_outcomes.py`), the responder's and the probe's records beside it. **Island findings are consumed:**
   a `cause-found` finding whose text names an island (`gateway/`) is a `text:` input to that
   island's intake sitting — [`island-intake-argo.yaml`](../../agents/coordinator/island-intake-argo.yaml),
-  daily 05:00Z, brief [`gateway/intake.md`](../../gateway/intake.md) — which folds, files and queues
+  daily 05:00Z, brief [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md) — which folds, files and queues
   it (FU-320); the dig itself still files nothing.
 - **researcher/planner** (FU-105) — **LIVE** (first mode) — spec/requirements research. dispatch-on-goal (a human-queued
   MISSION issue, FU-090(c) shape); reasoning tier + dual-model review (FU-095 rules); output =
@@ -548,30 +592,12 @@ is the closing paragraph of this section):
   capability — claude rides have server-side WebSearch, unaffected by pod egress; goose rides had
   no web tool at all. Capability truth belongs in the env card; recipes assert none of it.
 
-**⚖ Ruling 2026-08-04 — advertising the difference is not enough; remove it.** A harness-conditional
-env-card line makes the platform HONEST about capability, and honest is where we stopped. But it
-leaves "can this ride check whether the bug is already known upstream?" answered by which harness
-happened to be picked — and opencode, hermes and whatever comes next are unknowns we would discover
-the same way, one wrong ride at a time. If one harness has web research, every harness should: it
-belongs to the platform (an egress-allowlisted docs/search endpoint, or an MCP tool the launcher
-wires) rather than to the harness. Nothing that decides whether a fixer can SEE something should be
-a property of the binary we happened to spawn. Tracked as FU-134.
-
-**DELIVERED 2026-08-05 — `POST /search` on the egress proxy.** An ordinary completion carrying
-OpenRouter's `openrouter:web_search` server tool (the `plugins:[{id:"web"}]` form is deprecated),
-returning `{answer, citations:[{url,title}]}` to any harness that can curl. What made this the
-shape rather than a self-hosted SearXNG or a per-stack egress allowlist: it rides **the caller's own
-key ref**, so budget, guardrail, cost ledger and per-session attribution all keep working, there is
-no new credential to leak and no new egress hole — the ride already reaches that VIP for its
-completions. Cost is the ride's (~$0.005/search + prompt tokens), which the env card states so the
-model can act on it ("ask few, real questions"). Two boundaries worth remembering: an
-anthropic-tier ref is refused (those rides have WebSearch in-harness, one hop less and no spend),
-and under `guardrail: only-free` the search model must be a `:free` id or it 403s like any other
-completion — that is the guardrail working, not a defect in the endpoint. The env card now states a
-GUARANTEE per harness and passes the address as `AGENT_SEARCH_URL`, never a literal: a kata guest
-cannot reach a ClusterIP (FU-072), so the card must print the address *this* pod can use.
-Acceptance: from a ride-shaped pod in ns `circles`, a question no model can answer from training
-data came back with 10 citations.
+**Web research is a harness property, stated honestly — not a platform capability.** The env card
+names it per harness: claude rides have server-side WebSearch; every other harness gets "Web
+research: NO", and a claim that needs the web is marked unverified. A platform floor was tried
+(FU-134: a `POST /search` endpoint on the old egress proxy, 2026-08-05) and **dropped 2026-11-30**
+by operator ruling — zero calls in 7 days, never ported to the gateway, and gateway rides hold no
+key that could reach it.
 
 **The refactor (executed as designed, S4 #763):** the role × context × source map at the top of
 this section — dynamic per-ride facts (env card) / universal ground rules (authored once in

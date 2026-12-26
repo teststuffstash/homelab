@@ -5,10 +5,10 @@ Provisions the Talos Linux Kubernetes cluster (VMs on the Proxmox hosts `pve` `1
 carries the platform substrate that ArgoCD can't manage for itself (ADR-005): storage, monitoring,
 Garage, Forgejo, ArgoCD + its bootstrap seeds. Grew out of ROADMAP.md Phases 1–2.
 
-> **Status: APPLIED & LIVE.** Talos `v1.14.1` / Kubernetes `v1.36.1`, Cilium `1.19.1`
+> **Status: APPLIED & LIVE.** Talos `v1.14.8` / Kubernetes `v1.36.1`, Cilium `1.20.4`
 > (kube-proxy-free). Nodes: VMs on **pve** cp-01 `.51` / wk-01 `.61` / wk-02 `.62` / wk-03 `.63`,
 > VMs on **nx-02** (the second hypervisor) cp-02 `.65` / wk-04 `.64`, **+ bare-metal**
-> hp-01 `.54`, nx-01 `.58` (NX-6035-G5 node 1), wk-metal-01 `.182` (X240), wk-metal-02 `.183` (X250, a control plane),
+> cp-03 `.57` (EliteBook 830 G6, a control plane), hp-01 `.54`, nx-01 `.58` (NX-6035-G5 node 1), wk-metal-01 `.182` (X240), wk-metal-02 `.183` (X250),
 > wk-metal-03 `.184`, wk-metal-04 `.186` (kata), m70s `.56` (ThinkCentre M70s SFF, third
 > physical Garage zone).
 > **Longhorn** is the storage; Home Assistant, the **UniFi controller**, and the
@@ -27,8 +27,8 @@ Garage, Forgejo, ArgoCD + its bootstrap seeds. Grew out of ROADMAP.md Phases 1�
 
 | Thing | Version |
 |---|---|
-| Talos Linux | `v1.14.1` (Kubernetes `v1.36.1`) |
-| Cilium (CNI) | `1.19.1` |
+| Talos Linux | `v1.14.8` (Kubernetes `v1.36.1`) |
+| Cilium (CNI) | `1.20.4` (`var.cilium_version`) |
 | providers | constraints in `versions.tf`, exact versions in `.terraform.lock.hcl` (Renovate-bumped — no copy here) |
 
 Provider hashes are pinned in `.terraform.lock.hcl` (committed, on purpose).
@@ -48,7 +48,8 @@ Provider hashes are pinned in `.terraform.lock.hcl` (committed, on purpose).
   (`localhost:7445`), `bgpControlPlane.enabled`, Talos-specific cgroup/capabilities,
   `operator.replicas=1`. Recreating the cluster restores the CNI (boot-from-git).
 - `cilium-bgp.tf` — service exposure on the LAN. `CiliumLoadBalancerIPPool 192.168.40.0/24`,
-  BGP cluster ASN `64513` peering OPNsense ASN `64512` (`192.168.2.1`); only Services
+  BGP cluster ASN `64513` peering OPNsense ASN `64512` on each router node's own address
+  (`.70`/`.71`, never the `.1` CARP VIP — `../docs/bgp.md`); only Services
   labelled `bgp=advertise` are advertised. **OPNsense side is `../ansible/opnsense-bgp.yml`**
   (os-frr) — both ends are code.
 - `homeassistant.tf` — Home Assistant via the kubernetes provider: namespace, **Longhorn** PVC,
@@ -56,8 +57,8 @@ Provider hashes are pinned in `.terraform.lock.hcl` (committed, on purpose).
   (`lbipam.cilium.io/ips` + `bgp=advertise`).
 - `unifi.tf` — UniFi Network Application + MongoDB on Longhorn (replaces the previous Docker controller);
   `LoadBalancer` VIP `192.168.40.12` (mixed TCP/UDP). **Applied & live**; image pinned by digest.
-- `longhorn.tf` — Longhorn storage (default StorageClass, replicated) + a `longhorn-fast`
-  node-local scratch tier on nx-01's 7600p.
+- `longhorn.tf` — Longhorn storage (default StorageClass, replicated) + `longhorn-scratch`,
+  replica-1 ride scratch on ride nodes' `scratch`-tagged disks (nx-01's 7600p).
 - `metal.tf` — bare-metal Talos workers (PXE/USB-installed, not Proxmox VMs), incl. the
   `HostnameConfig` hostname pinning; see `../docs/provisioning.md`.
 - `monitoring.tf` — the namespace, the HA scrape token and the `grafana-admin` Secret the chart
@@ -130,8 +131,53 @@ On the host that owns the device (nx-02 for the SN530 — read the BDF and the v
 
 ```bash
 pvesh create /cluster/mapping/pci --id wk04-sn530 \
-  --map "node=nx-02,path=0000:82:00.0,id=15b7:5009,iommugroup=15" \
+  --map "node=nx-02,path=0000:82:00.0,id=15b7:5009,subsystem-id=15b7:5009,iommugroup=15" \
   --description "WD PC SN530 256G (serial 20364B804395) - wk-04 Longhorn bulk disk, FU-280."
+```
+
+On pve, for wk-02's Intel 7600p (the garage-2 zone disk, 2026-12-09 — `tofu/variables.tf`, the
+wk-02 entry):
+
+```bash
+pvesh create /cluster/mapping/pci --id wk02-intel0 \
+  --map "node=pve,path=0000:04:00.0,id=8086:f1a6,subsystem-id=8086:390b,iommugroup=47" \
+  --description "Intel SSD Pro 7600p 256G (serial BTHH829402EZ256B) - wk-02 Garage zone disk (intel0)."
+```
+
+⚠ **wk-02's VM also needs a root-set QEMU argument, and its disk must be wiped once** (both found
+at the first passthrough, 2026-12-09):
+
+```bash
+qm set 8112 --args "-set device.hostpci0.x-msix-relocation=bar2"   # as root on pve; then `qm start 8112`
+```
+
+- The 7600p keeps its MSI-X table and PBA in one page of BAR 0 (`lspci -vvs 04:00.0`: table at
+  `0x2000`, PBA at `0x2100`), which QEMU refuses: the start fails with `vfio 0000:04:00.0: failed to
+  add PCI capability 0x11 … table & pba overlap`. The argument moves the emulated table to BAR 2.
+  Proxmox accepts `args` from root@pam only, so tofu cannot set it; `proxmox.tf` ignores the
+  attribute. **A recreate of wk-02 therefore stops at tofu's VM start** (the VM is created, stopped,
+  and tainted in state): set the argument, start the VM, finish with
+  `node-maintenance -- recreate-config wk-02` and `up wk-02`, then
+  `mgmt-tf -- untaint -state=/var/lib/mgmt/state/main/terraform.tfstate 'proxmox_virtual_environment_vm.node["wk-02"]'`
+  and a full plan.
+- A disk that was partitioned in an earlier life can keep the **backup** GPT at its end after its
+  start was overwritten. Talos then reads it as partitioned and never formats it, while the kernel
+  (no primary table) creates no partition device: the volume sits `failed`, `open /dev/nvme0n1p1:
+  no such file or directory`. Discard the whole device (`blkdiscard -f`) before its first boot in
+  a guest, or from a privileged pod on the node followed by a reboot.
+
+⚠ **`subsystem-id` is part of the mapping.** One written without it passes the config write and
+fails at VM **start** (found 2026-09-24). Read it with `lspci -nnks <bdf>` (the `Subsystem:` line)
+and check the result against a live one: `pvesh get /cluster/mapping/pci --output-format json`.
+
+⚠ **The role's `Mapping.*` half is per HOST.** pve and nx-02 are separate Proxmox installs, each
+with its own `TerraformProv`, and the role block above is what a NEW host gets. Read 2026-12-09:
+nx-02's role carries `Mapping.Audit` + `Mapping.Use`; pve's, created before any passthrough, did
+not. Before the first passthrough on a host, as root there:
+
+```bash
+pveum role modify TerraformProv --privs "Mapping.Audit Mapping.Use" --append 1
+pveum role list --output-format json | grep -o '{[^}]*TerraformProv[^}]*}'   # both privileges listed
 ```
 
 ⚠ The device must be **alone in its IOMMU group**, or passing it through drags its neighbours with
@@ -141,7 +187,8 @@ it. ⚠ `hostpci` is not hot-pluggable: the VM needs a full stop/start, so it ri
 > The main root uses a **scoped `tofu@pve!provisioner` token** (`TerraformProv` role, in the
 > gitignored `terraform.tfvars`) — rotated off the broad bootstrap `root@pam!tofu` token, which is
 > now revoked (FU-004, 2026-07-15). A recovery copy of the token value is in the KeePass wallet
-> (`pve-api-token-tofu`); `terraform.tfvars` remains the source tofu reads. The SSH key bpg uses for disk import
+> (`pve-api-token-tofu`); the tfvars tofu reads is the box's `/var/lib/mgmt/main.tfvars` since
+> 2026-09-13 (`mgmt/scripts/mgmt-provision-secrets.sh`). The SSH key bpg uses for disk import
 > lives outside the repo at `~/.claude/homelab-pve-ssh/` (authorize its `.pub` in pve root's
 > `authorized_keys` — the one-time root-of-trust seed; no Proxmox API can inject it).
 
@@ -154,10 +201,10 @@ devbox run tf-validate                         # syntax-only, from the repo root
 devbox run mgmt-tf -- plan                     # main root state + creds live on the management box
 devbox run mgmt-tf -- apply <plan-id>          # the id the plan printed (.claude/skills/tofu-apply)
 
-# grab credentials (gitignored)
-tofu output -raw talosconfig > talosconfig
-tofu output -raw kubeconfig  > kubeconfig
-KUBECONFIG=$PWD/kubeconfig kubectl get nodes
+# grab credentials (gitignored) — read from the box's state (scripts/client-configs.sh);
+# never `tofu output` here: it answers from the frozen pre-migration tofu/terraform.tfstate
+devbox run kubeconfig && devbox run talosconfig
+devbox run -- kubectl --kubeconfig tofu/kubeconfig get nodes
 # convenience: `devbox run k9s` (from repo root) opens k9s on this kubeconfig
 ```
 
@@ -189,6 +236,8 @@ goes in git.
 - **`../tofu/provisioning/`** — Matchbox PXE LXC (separate root/state); see `../docs/provisioning.md`.
 - **`../tofu/github/`** — GitHub repos, branch-protection rulesets, org Actions secrets, deploy keys (separate root;
   applied outside the jail with an admin PAT — see its README).
+- **`../tofu/forgejo/`** — Forgejo orgs, repos and bot users as code, plus the GitHub copy targets (separate
+  root; run from the jail with `devbox run forgejo-tofu` — see its README, ADR-173/174).
 - **`tofu/infisical/`** — Infisical project + `eso-reader` identity (separate state; `apply.sh`).
 
 ## Not included yet (next steps)

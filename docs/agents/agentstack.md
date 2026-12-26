@@ -41,7 +41,7 @@ exist — it belongs to the repo's own deployment, never to the XR):
 | `OpenRouterKey <repo>` (standing budget key) | `<stack>-iac//<repo>/infra/openrouter-key.yaml` |
 | `agent-worker-egress` CiliumNetworkPolicy with the **monitor→enforce dial** | `<stack>-iac//<repo>/agent/netpol.yaml` (FU-020) |
 | `agentstack-proxy-session-keys` Role+RoleBinding (ADR-087 leg A) | the hand-list that lived in `agents/coordinator/openrouter-proxy-rbac.yaml` (deleted 2026-07-12 — all stacks on claims) |
-| `claude-session` ExternalSecret — only with `fixer.claudeTier: true` (FU-066a): the subscription oauth token, session-key-labeled; claude rides hold only `ref:<ns>/claude-session` | the operator-imperative `kubectl create secret` (oracle-fleet was the only one) |
+| `claude-session-<repo>` ExternalSecret, rendered into **agent-egress** — only with `fixer.claudeTier: true` (FU-066a): the subscription oauth token, session-key-labeled, its `identity-namespace` label naming the repo namespace; claude rides hold only `ref:agent-egress/claude-session-<repo>`; no copy renders in the repo's namespace (ADR-087) | the operator-imperative `kubectl create secret` (oracle-fleet was the only one) |
 | `agentstack-storage` ResourceQuota (per-StorageClass caps from `spec.repos[].storage` — ADR-089 quota-as-contract; rendered for ANY repo with a `storage` block, fixer or not) | nothing — namespaces were quota-less; over-cap PVCs used to wedge unschedulable in Longhorn |
 | `argo-workflow` ServiceAccount + `workflowtaskresults` Role/RoleBinding — only with `spec.repos[].argo.enabled: true` (bool, default false; opts the namespace in to run **Argo Workflows**, the ADR-093 platform orchestration engine). The DAG + step images are STACK POLICY (WorkflowTemplates/CronWorkflows in the stack's own `-iac`/app repos) — mechanism = platform, policy = stack (ADR-085). The S3 artifact repository renders per-namespace behind `argo.artifacts: {enabled: true, capGi: N}` (default 2Gi, ADR-089 cap-as-contract): a PER-REPO Garage bucket `argo-artifacts-<repo>` + own rw key (no cross-stack key reach) + connection Secret `argo-artifacts-s3` + the default `artifact-repositories` ConfigMap — small step outputs only, large objects pass by reference (ING-RT-STEP-CONTRACTS). First consumer: oracle-fleet's ingestion DAG (oracle-iac#40) | the hand-written Argo RBAC/artifact wiring a stack would otherwise carry |
 
@@ -63,10 +63,14 @@ an ephemeral in-cluster runner** — same policy question, same per-project answ
   `--docker` to `agent-session.sh`, which renders the ride as a **kata microVM pod** (RuntimeClass
   `kata` → the kata-labeled nodes; a `standard` ride is a ~5Gi VM, one per 8G laptop — see the
   size class below) with a
-  **dind sidecar** (image pinned in `agents/images.env`); the agent container gets `DOCKER_HOST`
+  **dind sidecar** (image pinned in `argocd/components/agent-images/images.env`); the agent container gets `DOCKER_HOST`
   and stays non-root — the repo brings its own docker/kind CLI via devbox.json. Every sidecar
   accommodation is a spike finding (`docs/spikes/kata-ci-gate.md`): mknod `/dev/kmsg`, cgroup
   nesting via the dind entrypoint, MTU clamp, tmpfs docker-lib.
+  The sidecar also carries the **guest kernel log**: a kata guest's kmsg reaches no host and no log
+  stack on its own, so the sidecar copies every record to its stdout (Loki: `{container="dind"} |=
+  "guest-kmsg:"`) and to `/docker-run/guest-kmsg.log`, and `pr-open` prints that file's storage and
+  memory lines when the gate is red (homelab#3831).
 - **Size class (`fixer.rideSize`, 2026-10-02):** `standard` (default) is the envelope above;
   `large` = agent 10Gi/8-CPU burst + dind 6Gi/6-CPU burst (~16.5Gi with kata overhead; 10Gi
   agent-only without docker), memory request == limit. A ride's gates run at the size of its cap —
@@ -74,7 +78,7 @@ an ephemeral in-cluster runner** — same policy question, same per-project answ
   so a gate-heavy stack opts into fewer, faster rides. `large` carries a required affinity on
   `kubernetes.io/hostname` in `AGENT_LARGE_RIDE_NODES` (default `nx-01`), docker or not and for
   every harness: no label names the ride tier, and the shared `homelab.io/ephemeral` one also
-  covers wk-metal-04 (16G, Longhorn bulk tier), which a non-docker 10Gi ride fits; it shares that node with the ARC runners, whose budget is FU-218
+  covers wk-metal-04 (24G, Longhorn bulk tier), which a non-docker 10Gi ride fits; it shares that node with the ARC runners, whose budget is ADR-159's static class pair (FU-218)
   ([spike](../spikes/arc-runner-memory-budget.md)). Mapping: `agent-session.sh` REPLAY:ride-size,
   fixture `agents/replay/fixtures/ride-size/`.
 - **Egress:** the composed CNP adds the docker-only legs — the kata LAN-VIP belt (nix-cache,
@@ -88,6 +92,33 @@ an ephemeral in-cluster runner** — same policy question, same per-project answ
   IPs at dispatch was deleted 2026-09-04: kata guests reach service VIPs again (re-probed on all
   four kata nodes), and resolving once at dispatch black-holed any ride that outlived a dependency
   reschedule — [the spike](../spikes/kata-service-vip.md) has the three occurrences.
+
+### Docker by footprint (`fixer.dockerPaths`)
+
+`fixer.docker` is one switch per repo. A repo that holds several projects (homelab: tofu, manifests,
+the agent scripts, the gateway island) declares `fixer.dockerPaths` instead — a list of `Touches:`
+footprint paths (`["gateway/**"]`) — so only the rides that need a daemon pay for one. A ride's
+gates equal CI's gates; this is how a path-scoped gate that needs docker gets a ride that has it.
+
+- **Decision, per dispatch** (`agents/agent-session.sh`, `REPLAY:docker-paths`): the issue's declared
+  `Touches:` reaches an entry (the scan's `fp_conflict`) ⇒ docker ride. **No `Touches:` at all ⇒
+  docker ride** — the opposite of the spec-process rule below, because a missing daemon fails a
+  gate where a missing process only degrades a ride. Declared and not reaching ⇒ a plain pod whose
+  card names the paths and tells the ride to stop rather than edit them. `--docker` and
+  `docker: true` decide first. The scan's `dockerRepos` is unchanged (whole-repo docker only).
+- **Per namespace, not per ride:** a non-empty list turns the docker egress legs on in the repo's
+  CNP, and the claim must set `storage.scratch` (20Gi × concurrent docker rides) — a `"0"` cap
+  refuses the dind volume at create.
+- **The ride gets the daemon; the repo brings the client.** The launcher gives a docker ride the
+  dind sidecar and `$DOCKER_HOST`, never a `docker` binary: the CLI is `docker-client` in the
+  `devbox.json` the gate runs under (homelab: `gateway/devbox.json`, where
+  `gateway-specs-site-e2e` runs). A worker cannot add it on a repo whose `devbox.json` is outside
+  its tier, so it is declared with the paths, not discovered by the first ride.
+- **A diff that strays into the paths undeclared** gets no daemon: the gate fails naming the cause
+  (`gateway/scripts/e2e-specs-site.sh`), never skips.
+
+Replay: `agents/replay/fixtures/docker-paths/` (reached / not reached / undeclared / field absent /
+already docker).
 
 ## The spec process rides with the worker (`repos[].specs`, ADR-156)
 
@@ -112,8 +143,41 @@ The Composition renders nothing for it; two consumers read it:
   without the field (and for cluster-less runs). The `specs-review` SA holds `agentstacks`
   get/list for this one read ([`agents/coordinator/rbac.yaml`](../../agents/coordinator/rbac.yaml)).
 
+**Island intake for a stack repo: `repos[].intake: {facts}`.** Present = the daily
+[island intake](../../islands/intake/README.md#stack-islands) run holds a sitting for the repo as the island `<stack>/<repo>`,
+ruled by the platform's rules and the facts file at that repo-relative path; absent = off. The Composition
+renders the stack's READ path to those sittings: a per-repo Garage bucket `intake-transcripts-<repo>` (2Gi) with
+a write-only key whose Secret stays in `agent-coordinator` (the sitting leaf loads it) and a read-only key,
+copied into its own Secret first and only that one mirrored into ns `<repo>` as `intake-transcripts-s3`,
+through ClusterSecretStores whose `conditions` admit one namespace each (no store a stack can use reads the
+writer's Secret). Per-repo because Garage grants are per bucket — the canonical `agent-transcripts` reader would
+open every stack's transcripts.
+
+**Buckets, keys and passwords for a stack repo: `repos[].provision`** (ADR-169). Each entry renders one
+Workspace `<repo>.<name>` from the Composition's fixed Terraform — Garage buckets/keys/grants, generated
+passwords, optional Infisical publication — inside per-stack bounds the Composition holds; the stack never
+authors a Workspace. Fields, bounds, example: [patterns/app-owned-resources.md](../patterns/app-owned-resources.md#buckets-keys-and-passwords-reposprovision-adr-169);
+the legacy Workspaces' move: [stack-workspace-migration.md](../stack-workspace-migration.md).
+
+**Further roots in one repo: `repos[].extraSpecs: [{root, tests?}]`.** A monorepo of islands
+has several spec roots; `specs` stays the primary one (the worker mount, the pin, and the repo's
+evidence bucket all belong to it), and each further root is listed here — homelab lists
+`islands/{scan,launch,retro}/specs` beside the gateway's. Two consumers read it. The specs reviewer
+(`pack_root_pairs` → `touched_pairs`): a PR touching a listed root gets a context pack over THAT
+root and a real rows review instead of the mechanical approval; a PR touching several roots gets
+one pass per root (one per tick, each held as a `SPECS ROOT REVIEW` comment) and ONE verdict,
+CHANGES_REQUESTED when any root's is. `tests` is optional and has no default: a root without one
+is reached through its spec pages alone, and its pack carries no evidence (no publisher exists
+for an extra root yet), so unproven rows need the evidence brief's `🚧 WIP → #<issue>` or
+`⚑ gap` index mark. The worker launcher (same `REPLAY:specs-process-volume` clause): when the
+primary pair is not reached and the footprint reaches a listed root, the ride gets the same
+read-only mount, pinned from THAT root's `README.md` (its `RULES.md @ v<version>` link, the
+`gateway/specs/README.md` §Rules shape); a README with no parseable link falls back to the primary
+pin file, said on stderr. The primary pair wins a footprint that reaches both (one mount per ride).
+
 Replay: `agents/replay/fixtures/specs-process/` (reached / not reached / field absent / pin
-unresolvable). Usage shape in the in-cluster doc ConfigMap (§The spec process rides with the
+unresolvable / single pair; `extra-*`: an island root reached, its README unpinned, not reached,
+reached beside the primary). Usage shape in the in-cluster doc ConfigMap (§The spec process rides with the
 worker).
 
 ## The MCP knob (`spec.mcp`, #1039)
@@ -166,7 +230,7 @@ leg-by-leg.
 
 | tier | legs | rule |
 |---|---|---|
-| **baseline** (every ride, every stack) | kube-apiserver (READ-RBAC visibility, homelab#97) · DNS (kube-dns) · **registry mirrors (docker.io `.40.20`, ghcr `.40.21`, mcr `.40.31`, pypi `.40.34` — moved here by homelab#520; npm `.40.35` — FU-294, so a `none`-profile ride can `npm ci` / regenerate a lock)** · egress proxy + git-cred broker (`agent-egress` — the only LLM+credential exit) · nix-cache · devbox-search · garage · monitoring/pushgateway · github.com + `*.githubusercontent.com` + cache.nixos.org | open to everybody; each leg carries a one-line rationale |
+| **baseline** (every ride, every stack) | kube-apiserver (READ-RBAC visibility, homelab#97) · DNS (kube-dns) · **registry mirrors (docker.io `.40.20`, ghcr `.40.21`, mcr `.40.31`, pypi `.40.34` — moved here by homelab#520; npm `.40.35` — FU-294, so a `none`-profile ride can `npm ci` / regenerate a lock)**, on :80 and :443 (the image mirrors answer :443 in plain HTTP, so dockerd's HTTPS-first try falls back at once — homelab#3712) · egress proxy + git-cred broker (`agent-egress` — the only LLM+credential exit) · nix-cache · devbox-search · garage · monitoring/pushgateway · github.com + `*.githubusercontent.com` + cache.nixos.org | open to everybody; each leg carries a one-line rationale |
 | **capability-gated** (`fixer.docker: true`) | kata LAN-resolver DNS leg (`192.168.2.1` — ⚠ DEAD since 2026-09-04, `dnsPolicy: None` removed with the FU-072 workaround; deletion = FU-072's next action) · kata LAN-VIP belt (nix-cache `.40.23` / devbox-search `.40.27` — kata rides install via them) · upstream registry FQDN `ghcr.io` (dockerd's `registry-mirrors` is Hub-only, so the dind's own ghcr pulls go direct until the gate configs route ghcr through the mirror per-tool; then this leg is deleted — the recorded plan) | gated ONLY for risk, cost, or genuine capability-specificity — the gate's reason is written at the leg |
 | **ecosystem profile** | `python` → pypi.org / files.pythonhosted.org (the `.40.34` mirror VIP is baseline; ⚠ these legs are NOT merely a fallback — a python ride runs `UV_FROZEN=1`, so a project's locked install fetches the URLs its committed `uv.lock` carries and lands HERE by design, [`../patterns/python-stack.md`](../patterns/python-stack.md) §caches) · `node` → registry.npmjs.org (the `.40.35` npm mirror VIP is baseline and every ride's `NPM_CONFIG_REGISTRY`, so this leg is only for a tool that ignores npm config and dials upstream itself) | claim-selected |
 | **harvest-earned** | `extraFQDNs` | per-stack, monitor-phase evidence, never speculation (unchanged) |
@@ -225,7 +289,7 @@ stack name; a PROBE-FAILED read warns and falls back to the file alone. The refl
 the in-cluster path was **verified 2026-07-12** (report-only Job, same SA/image/clone as
 coordinator-reflex: all three stacks listed from claims, no fallback warning).
 
-**All FOUR stacks are on claims (2026-07-12; circles joined 2026-08-03):**
+**All FIVE stacks are on claims (2026-07-12; circles joined 2026-08-03, idp 2026-12-23):**
 
 | Stack | Claim |
 |---|---|
@@ -233,8 +297,9 @@ coordinator-reflex: all three stacks listed from claims, no fallback warning).
 | sleep | `sleep-iac//sleep-tracking/agent/agentstack.yaml` (sleep-tracking egress ENFORCED; sleep-iac + snore-recorder monitor) |
 | platform | `agents/fixer/openrouter-operator/agentstack.yaml` (no `-iac` repo — homelab IS its deployment truth; ALL fixer repos egress ENFORCED) |
 | circles | `circles-iac//circles/agent/agentstack.yaml` (bootstrap 2026-08-03; egress monitor) |
+| idp | `idp-iac//idp-system/agent/agentstack.yaml` (bootstrap 2026-12-23; egress monitor) |
 
-(Enforce states re-read from the live claims 2026-08-30 — the claim, not this table, is the
+(Enforce states re-read from the live claims 2026-08-30, idp's 2026-12-24 — the claim, not this table, is the
 authority; re-check before citing.)
 
 **stacks.json is NOT deleted — it is the committed MIRROR of the claims.** Two consumers a
@@ -285,8 +350,8 @@ catalog problem.
   trigger plumbing is dumb pipe, and a per-stack JetStream bus is 3×1Gi of state for near-zero
   event volume; the global Sensors route graduated events INTO `<stack>-agents` data-driven
   (`body.loop_ns` — coordinate doorbell, and the review edge since FU-100, 2026-07-27). Oracle
-  graduated first (oracle-iac claim, 2026-07-18); sleep + platform followed 2026-07-26, circles 2026-08-03 —
-  **all four per-stack since**. Per-role machinery inventory: [`roles.md`](roles.md).
+  graduated first (oracle-iac claim, 2026-07-18); sleep + platform followed 2026-07-26, circles 2026-08-03,
+  idp 2026-12-24 — **all per-stack since**. Per-role machinery inventory: [`roles.md`](roles.md).
 - **GitHub-side + `.agents/` recipes stay OUTSIDE the claim (deferred, shape decided) — refined
   same day by the permission-tier split below (FU-068):** the *Issues-tier* slice (labels) has a
   designed in-cluster path via `provider-upjet-github`; the *Administration-tier* slice

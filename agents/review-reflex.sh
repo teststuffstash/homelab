@@ -32,6 +32,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "${HERE}/machine-comment.sh"
 . "${HERE}/pr-last-edited.sh"   # pr_last_edited_merge — the body-edit leg of reviewable_again
+. "${HERE}/pr-same-patch.sh"    # pr_same_patch_merge — the same-patch hold of the pick
 
 ORG="${ORG:-teststuffstash}"
 # Repos: explicit AGENT_REPOS wins; else derive ALL stack repos from agents/stacks.json —
@@ -84,9 +85,6 @@ if [ -z "${REPOS// /}" ]; then
   exit 0
 fi
 # <<<REPLAY:slo-teeth-filter<<<
-# The egress proxy — same value subscription-latch.sh/agent-session.sh use for POST /route,
-# GET /report/latest (the #803 decorrelate-from lookup at L319), /report, etc.
-PROXY_URL="${AGENT_EGRESS_PROXY:-${AGENT_OPENROUTER_PROXY:-http://openrouter-proxy.agent-egress.svc.cluster.local:8080}}"
 K="${REVIEW_CONCURRENCY:-2}"
 NS="${REVIEWER_NS:-${LOOP_NS_ARG:-agent-coordinator}}"
 REVIEWER_LOGIN="${REVIEWER_LOGIN:-homelab-reviewer}"   # the reviewer App's bot identity
@@ -100,11 +98,9 @@ ROUNDS_MAX="${REVIEW_ROUNDS_MAX:-12}"                  # circuit breaker: max bo
 KUBECTL="$(command -v kubectl || echo kubectl)"
 
 # >>>REPLAY:reflex-tick-gate>>>
-# 0a. FU-088(a) reactive latch: the first 429 anywhere on the subscription latches the egress
-#     proxy — skip the whole tick while latched (this reflex only ever spawns subscription
-#     reviewers; level-triggered, so the next tick simply re-checks).
-#     homelab#439: --pick-rail mode — when ANY rail is clear the tick proceeds; each
-#     reviewer-session it dispatches runs its own #424 ladder downstream.
+# 0a. subscription-latch.sh answers clear (#5485): it asks nothing, so the tick always proceeds.
+#     Whether a reviewer session may run is the agent-gateway's admission answer, asked by each
+#     reviewer-session this tick dispatches.
 rail="$(SUBSCRIPTION_TIER=dispatch bash "$HERE/subscription-latch.sh" --pick-rail)" || rail=""
 if [ -z "$rail" ]; then
   log "tick skipped — both rails latched (FU-088 latch)"
@@ -155,7 +151,7 @@ for phase in Succeeded Failed; do
     --field-selector "status.phase==${phase}" --ignore-not-found >/dev/null 2>&1 || true
 done
 
-dispatch=()   # "repo pr head [decorrelate-arg]" tuples, at most one per (repo, base) LANE per tick
+dispatch=()   # "repo pr head" tuples, at most one per (repo, base) LANE per tick
 
 for repo in $REPOS; do
   slug="$ORG/$repo"
@@ -199,6 +195,15 @@ for repo in $REPOS; do
   # >>>REPLAY:last-edited-merge>>>
   prs="$(pr_last_edited_merge "$slug" "$prs")"
   # <<<REPLAY:last-edited-merge<<<
+  # SAME-PATCH READ (2026-12-21, #4687): a PR whose newest bot verdict was filed on a commit with
+  # the SAME patch as its content commit (a Renovate behind-base-branch rebase) gains
+  # .samePatchVerdict, and the pick below holds it — the mirror of the launcher own-verdict gate,
+  # which skips it. Without the mirror the gate skips a pick this reflex makes every tick, and one
+  # pick per lane means the whole lane starves behind it. ONE home: agents/pr-same-patch.sh (rule,
+  # budget, fail-open). The prefilter keeps the reads to PRs the pick could choose at all.
+  # >>>REPLAY:same-patch-merge>>>
+  prs="$(pr_same_patch_merge "$slug" "$REVIEWER_LOGIN" "$prs" 'select(.isDraft != true and .autoMergeRequest != null and .mergeStateStatus != "DIRTY")')"
+  # <<<REPLAY:same-patch-merge<<<
 
   # >>>REPLAY:c9-rearm>>>
   # C9 repair (TICK-LOG meta-7 retro (a) — the FU-079 class): a WORKER-authored PR that arrived
@@ -304,8 +309,9 @@ EOF_C9
   #   master moved = updater waits for the review, reflex waited for the updater — forever. A
   #   re-review may proceed on a BEHIND branch (the verdict is about the fix, not currency);
   #   approval clears changesRequestedReviews → updater updates → fresh CI → auto-merge.
-  #   `automerge` label = the MECHANICAL path (Renovate trivial/digest/dev-dep bumps auto-approved by the
-  #   renovate-approve reflex, CI-only, no LLM). Skip them so the reviewer isn't burned on digest noise.
+  #   `automerge` label = the MECHANICAL path (Renovate trivial/digest/dev-dep bumps, deploy pins, the revert
+  #   chain's restores — approved by the automerge stamp, agents/automerge-stamp.sh, MP-T15, which trusts the
+  #   author + content, never the label; CI-only, no LLM). Skip them so the reviewer isn't burned on digest noise.
   #   Renovate's REVIEWABLE bumps carry `deps-review` (not `automerge`) → they fall through here and get
   #   the LLM reviewer like any agent PR (FU-046; docs/renovate.md + docs/agents/merge-path.md).
   #   ARMING IS THE BOUNDARY: this reflex only ever touches auto-merge-armed PRs. An un-armed `major`
@@ -346,6 +352,15 @@ EOF_C9
     def reviewable_again:
       (.reviewDecision == "CHANGES_REQUESTED") and
       ((newest_commit_at > newest_review_at) or (((.lastEditedAt // "") > newest_review_at)));
+    # SAME-PATCH HOLD (2026-12-21, #4687): .samePatchVerdict (agents/pr-same-patch.sh) says the
+    # newest bot verdict was filed on a commit whose patch equals the content commit, so the
+    # content is already reviewed and the launcher own-verdict gate would skip the pick. Held
+    # unless the verdict is CHANGES_REQUESTED and the body was edited after it (the body-edit
+    # leg re-opens it in the gate too). Absent field = no hold.
+    def same_patch_held:
+      (.samePatchVerdict // null) as $v
+      | $v != null
+        and (($v.state != "CHANGES_REQUESTED") or (((.lastEditedAt // "") > ($v.submittedAt // "")) | not));
     # <<<REPLAY:reviewable_again<<<
     def bot_approved_head:
       ([ .reviews[]?
@@ -357,12 +372,14 @@ EOF_C9
       | select(([ .labels[]?.name ] | index("automerge")) | not)
       | select(([ .labels[]?.name ] | index("agent/error")) | not)
       | select(([ .labels[]?.name ] | index("agent/arbitrate")) | not)
+      | select(([ .labels[]?.name ] | index("agent/blocked")) | not)
       | select(.autoMergeRequest != null)
       | select(.mergeStateStatus != "DIRTY")
       | select(green)
       | select((.reviewDecision // "") != "APPROVED")
       | select(((.reviewDecision // "") != "CHANGES_REQUESTED") or reviewable_again)
       | select(bot_approved_head | not)
+      | select(same_patch_held | not)
     ]
     # PER-LANE PICK (ADR-125 (1), homelab#1422). The serialization unit is (repo, BASE), not the
     # repo: the serializer exists to avoid the merge -> behind -> dismiss-approval chain, and that
@@ -404,27 +421,6 @@ EOF_C9
   while read -r pick v_total v_head v_head_approved pick_head pick_issue pick_base; do
   [ -n "$pick" ] || continue
   log "[$repo] lane=$pick_base pick=#$pick"
-
-  # ── Decorrelation: resolve the newest round's SERVED model for this task ────────────────
-  # The dispatch resolves the M5 evidence row (the served model, never the requested id) from
-  # the run-report store and passes it as --decorrelate-from so the router excludes that family
-  # across rails (#516's primitive). The proxy stores run_reports via POST /report from every
-  # worker session; query the latest here.
-  # >>>REPLAY:decorrelate-resolution>>>
-  decorrelate_arg=""
-  if [ "$pick_issue" != "-" ] && [ -n "${PROXY_URL:-}" ]; then
-    _last_report="$(curl -fsS --max-time 3 \
-      "${PROXY_URL}/report/latest?task=issue-${pick_issue}" 2>/dev/null)" || _last_report=""
-    if [ -n "$_last_report" ]; then
-      _last_model="$(printf '%s' "$_last_report" | jq -r '.served_model // .model // ""' 2>/dev/null)" || _last_model=""
-      if [ -n "$_last_model" ]; then
-        decorrelate_arg="--decorrelate-from $_last_model"
-        log "[$repo] decorrelate_from: $_last_model (issue #${pick_issue})"
-      fi
-    fi
-  fi
-  [ -n "$decorrelate_arg" ] || log "[$repo] decorrelate_from: not available (run-report query skipped or unreachable)"
-  # <<<REPLAY:decorrelate-resolution<<<
 
   # Breaker: a legit pick has ZERO bot approvals at head (the predicate filters those), <2 bot
   # verdicts at head, and fewer than ROUNDS_MAX verdicts ever ON ITS ISSUE — see the issue-keyed
@@ -515,7 +511,7 @@ EOF_C9
     continue
   fi
 
-  dispatch+=("$repo $pick $pick_head $decorrelate_arg")
+  dispatch+=("$repo $pick $pick_head")
   # The lane loop's body is deliberately left at the enclosing indentation: re-flowing ~130 lines
   # would bury the one change (per repo -> per lane) in a whitespace diff.
   done <<< "$picks"
@@ -529,29 +525,24 @@ running=0
 for pair in "${dispatch[@]}"; do
   # shellcheck disable=SC2086
   set -- $pair; repo="$1"; pr="$2"; phead="${3:-}"
-  # Fields 4+ are this pick's decorrelate flag (possibly absent). It rides the TUPLE because the
-  # loop above now resolves one per lane: reading the bare `decorrelate_arg` here would hand every
-  # dispatch whatever the last resolution left behind (already wrong across repos, and unmissable
-  # once a repo contributes several picks).
-  dcorr=""
-  if [ "$#" -gt 3 ]; then dcorr="${*:4}"; fi
   # A pick whose HEAD is goal/** is the ASSEMBLY PR (goal -> master, the review-goal.md shape) —
   # the one review the whole goal rests on, cumulative over several separately-reviewed slices.
-  # Model is configurable via REVIEW_GOAL_MODEL (default sonnet; mirrors GOAL_MODEL in
-  # coordinator-scan.sh and dies the same M10 death when this lane is wired to /route). NB the
-  # assembly reviewer must DIFFER from the decomposing model (issue-authoring leg (c)) — with
-  # goal-decompose on opus, setting REVIEW_GOAL_MODEL=opus would collide; escalate GOAL_MODEL
-  # or this, not both. Rubric routes to .agents/review-goal.md; reviewer-session falls back to
-  # the generic prompt when a repo does not ship that file (per-repo opt-in by shipping it).
-  # Child PRs (fix/* heads INTO goal/**) deliberately stay on the default rubric+model path.
+  # It differs from any other review only in its RUBRIC (.agents/review-goal.md; reviewer-session
+  # falls back to the generic prompt when a repo does not ship that file — per-repo opt-in). It
+  # pins NO model: it takes what every review takes — the gateway's pick where reviews admit
+  # through it (FU-270) — and no decorrelation from the decomposing session is enforced (the
+  # gateway takes no exclusion input).
+  # Child PRs (fix/* heads INTO goal/**) deliberately stay on the default rubric.
+  # >>>REPLAY:assembly-review-dispatch>>>
   extra=""
   case "$phead" in
-    goal/*) extra="--model ${REVIEW_GOAL_MODEL:-sonnet} --rubric .agents/review-goal.md"
-            log "→ assembly PR (head ${phead}): model ${REVIEW_GOAL_MODEL:-sonnet}, rubric review-goal.md";;
+    goal/*) extra="--rubric .agents/review-goal.md"
+            log "→ assembly PR (head ${phead}): rubric review-goal.md, no model pin";;
   esac
-  log "→ dispatch reviewer: ${repo} #${pr}${LOOP_NS_ARG:+ (loop-ns ${LOOP_NS_ARG})}${dcorr:+ (decorrelate-from ${dcorr#--decorrelate-from })}"
+  # <<<REPLAY:assembly-review-dispatch<<<
+  log "→ dispatch reviewer: ${repo} #${pr}${LOOP_NS_ARG:+ (loop-ns ${LOOP_NS_ARG})}"
   # shellcheck disable=SC2086
-  bash "$HERE/reviewer-session.sh" "$repo" "$pr" $extra $dcorr ${LOOP_NS_ARG:+--loop-ns "$LOOP_NS_ARG"} &
+  bash "$HERE/reviewer-session.sh" "$repo" "$pr" $extra ${LOOP_NS_ARG:+--loop-ns "$LOOP_NS_ARG"} &
   running=$((running + 1))
   if [ "$running" -ge "$K" ]; then wait -n || true; running=$((running - 1)); fi
 done

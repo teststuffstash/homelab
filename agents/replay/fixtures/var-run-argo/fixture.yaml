@@ -1,0 +1,18 @@
+# var-run-argo — every Argo pod-producing manifest keeps argoexec's ~167 MB copy off the node disk.
+#
+# CONDITION UNDER REPLAY. Argo's init container copies argoexec into the `var-run-argo` emptyDir at
+# every Workflow pod start; without a Memory volume of that name in the workflow's podSpecPatch (or
+# spec.volumes) it lands on the node disk (~168 MB per pod; docs/storage-ledger.md §2026-12-14,
+# FU-328). homelab#4204's first fix covered five templates and left the rest — the class this pins.
+# Mechanism + the rule: scripts/var-run-argo-lint.py's docstring.
+#
+# mode: suite — a static property of the manifests, not an action stream. The suite runs the
+# detector's own table (negatives included), strips the volume from a real covered manifest and
+# expects red, then scans the repo.
+name: var-run-argo
+mode: suite
+entrypoint: agents/replay/fixtures/var-run-argo/suite.sh
+requires:
+  - python3
+  - yq
+  - git

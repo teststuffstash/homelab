@@ -1,9 +1,12 @@
-# cert-manager — ONLY as an issuer of IN-CLUSTER component certs whose charts require it. This
-# header is the scope's one home; consumers (each via its own namespaced self-signed Issuer):
+# cert-manager — ONLY as an issuer of certs whose keys stay IN-CLUSTER (component certs whose charts
+# require it; one scrape client identity). This header is the scope's one home; consumers (each via
+# its own namespaced self-signed Issuer):
 #   1. the Barman Cloud plugin's internal mTLS (operator ↔ plugin gRPC) — ADR-147;
 #   2. Kargo's webhook + API serving certs (argocd/platform/kargo.yaml; oracle-fleet ADR-OF-006).
+#   3. the jail-host scrape's CLIENT identity (Prometheus -> the operator's laptop, mTLS): a dedicated
+#      CA + one client cert in `monitoring` (argocd/resources/jail-host-metrics/pki.yaml).
 # NOT a TLS-termination path: LAN TLS still terminates at OPNsense HAProxy with the ACME wildcard
-# (the ADR-085 ruling stands). A third consumer = a line here, not a new decision.
+# (the ADR-085 ruling stands). A new consumer = a line here, not a new decision.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -16,7 +19,7 @@ spec:
   source:
     repoURL: https://charts.jetstack.io
     chart: cert-manager
-    targetRevision: v1.21.3
+    targetRevision: v1.21.4
     helm:
       valuesObject:
         crds:
@@ -26,7 +29,21 @@ spec:
         resources:
           requests: { cpu: "20m", memory: "64Mi" }
           limits: { memory: "256Mi" }
+        # Two webhook pods, one per node (ADR-140 shape): the webhook is failurePolicy Fail, so a
+        # lone pod restarting rejects every write of a cert-manager resource. Selector = the chart's
+        # webhook Deployment selector labels.
         webhook:
+          replicaCount: 2
+          podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
+          affinity:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: webhook
+                      app.kubernetes.io/instance: cert-manager
+                      app.kubernetes.io/component: webhook
+                  topologyKey: kubernetes.io/hostname
           resources:
             requests: { cpu: "10m", memory: "32Mi" }
             limits: { memory: "128Mi" }

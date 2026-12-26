@@ -11,11 +11,20 @@ resources:
   - codex-seed.yaml
   - serviceaccount.yaml
   - rbac.yaml
+  # pvc.yaml: the SQLite store's volume, mounted by nothing since the switch to Postgres (#4475, 2026-12-14);
+  # kept as the rollback (deployment.yaml GATEWAY_DB) until 2026-12-28 — this app prunes, so delete it here then.
   - pvc.yaml
   - deployment.yaml
+  - pdb.yaml
   - service.yaml
   - servicemonitor.yaml
   - prometheusrule.yaml
+  # the git broker (#5039): its own Deployment + SA + grants, on this app's image pin
+  - git-broker.yaml
+  - git-broker-rbac.yaml
+  - git-broker-prometheusrule.yaml
+  # the weekly codex entry canary (#5050): a CronWorkflow in platform-agents, its image tag from the agent-images Component below
+  - codex-canary-cron.yaml
   # the specs-site bucket + keys (gateway-specs-garage Workspace, connection Secret gateway-specs-s3)
   - garage-workspace.yaml
 
@@ -24,38 +33,39 @@ resources:
 # per-(rail,tier) model, per-rail max_sessions (+ side_models), per-model context_tokens, session
 # TTL. NO model id lives in gateway code — only here. SHAPE = gateway/specs/worlds/policy-default.json
 # (the test world); gateway/tests/test_model_resolve.py loads policy.json through the island's
-# loader and checks every id against model-classes.json, so the two cannot drift silently.
+# loader and checks its anthropic ids against the ids the policy-codex world names.
 #
-# stacks: one entry per AgentStack claim (circles / oracle / platform / sleep, 2026-10-15). Both refs
-# point at the stack's mainRepo namespace, because that is where the Secrets live TODAY — every
-# OpenRouter key is `<repo>/<repo>-openrouter` (no loop-ns OpenRouter key exists) and every ride's
-# `claude-session` is read as `ref:<project>/claude-session` by agents/agent-session.sh. `loop_ns`
-# is the stack's loop namespace (`<stack>-agents`); its `claude-session` exists for platform +
-# oracle only (the Composition renders the ExternalSecret for all four — sleep-agents and
-# circles-agents hold none live), so the policy does not lean on it.
+# stacks: one entry per AgentStack claim (circles / oracle / platform / sleep, 2026-10-15; idp, the fifth, 2026-12-23).
+# `openrouter_ref` points at the stack's mainRepo namespace, because that is where the key lives —
+# every OpenRouter key is `<repo>/<repo>-openrouter` (no loop-ns OpenRouter key exists).
+# `anthropic_ref` points into THIS namespace: `agent-egress/claude-session-<mainRepo>`, the
+# platform copy of the subscription credential the AgentStack Composition renders for that repo
+# (fixer.claudeTier — ADR-087: never a Secret in a stack's namespace). `loop_ns` is the stack's
+# loop namespace (`<stack>-agents`).
 # models: DERIVED (GW-MODEL-TIERS, operator rulings 2026-10-18 + 2026-10-19) — the four rails'
 # tier lists are the output of `devbox run tiers -- apply` over benchmarks.json beside this file
 # (the committed tier evidence: every candidate per rail with its Artificial Analysis row, its
 # price, its clean-ride evidence and its Go limit; the `tiers` block in policy.json holds the
-# rules — intelligence bands 0.9/0.75/0.5 of the rail's best, cheapest per CLEAN ride first
+# rules — intelligence bands 0.87/0.75/0.5 of the rail's best, cheapest per CLEAN ride first
 # (`tiers.cost`), cap 3, the subscription rail by score ascending) and a test row
 # (gateway/tests/test_model_tiers.py) fails on a hand edit. Refresh = `gateway/scripts/
 # benchmarks-snapshot.sh`, then `apply`, commit both; the snapshot ships in this ConfigMap too
 # (GATEWAY_BENCHMARKS) so its age alerts (TierEvidenceStale, 7 d). A tier with no priced
-# candidate is UNDECIDED and keeps its list. The SPELLING stays model-classes.json's
-# `models.*.ids` (`claude/<alias>`, `opencode-go/<id>`, bare openrouter ids); the gateway derives
-# the wire id by stripping the rail prefix (`claude/sonnet` → `sonnet`, which claude-code resolves
-# client-side; `opencode-go/mimo-v2.6-flash` → `mimo-v2.6-flash`), the same strip
+# candidate is UNDECIDED and keeps its list. The SPELLING came from the old proxy's model
+# table (`claude/<alias>`, `opencode-go/<id>`, bare openrouter ids); the gateway derives
+# the wire id by stripping the rail prefix (`claude/sonnet` → `sonnet`, a bare name claude-code resolves
+# client-side — used only when no version is known; with one, the session gets its exact id,
+# `claude-sonnet-5-6`, GW-MODEL-VERSION; `opencode-go/mimo-v2.6-flash` → `mimo-v2.6-flash`), the same strip
 # agents/agent-session.sh performs today. Candidates: opencode = the Go catalog's listed models
 # with a monthly limit under `plan` (GW-CATALOG-GO's live read, kept in the snapshot — so the Go
-# rail's ids are never checked against model-classes.json, which carries no Go id for most of
-# them: the old proxy's table, untouched), each at the Go PRICE (the plan fee over what it bought:
+# rail's ids were never checked against the old proxy's model table, which carried no Go id for
+# most of them), each at the Go PRICE (the plan fee over what it bought:
 # list x fee / max(the rail's 30-day draw, the model's limit)); openrouter = the OpenRouter
 # catalog's models (GW-CATALOG-OR), each at its SELECTED endpoint's price — null until a cell
 # passed the entry canary (2026-10-20: all of them, so the openrouter lists stand as last derived);
-# anthropic = the three `claude/` aliases; codex = the ENROLLED account's model evidence (CODEX_CANDIDATES
-# of benchmarks-snapshot.sh: 2026-10-22 one id, gpt-6-astra, from the leg-E usage probe — FU-270). History: opencode heavy first left model-classes.json's
-# opencode-go claude-sonnet id (#2663 — 400 "Model is unavailable" upstream, kimi-k3 rejected as
+# anthropic = the `claude/` aliases (ANTHROPIC_ALIASES); codex = the ENROLLED account's model evidence (CODEX_CANDIDATES
+# of benchmarks-snapshot.sh: 2026-10-22 one id, gpt-6-astra, from the leg-E usage probe — FU-270). History: opencode heavy first left
+# the old proxy's model table's opencode-go claude-sonnet id (#2663 — 400 "Model is unavailable" upstream, kimi-k3 rejected as
 # too expensive for review), then every tier sat on deepseek-v4.1-flash by hand (2026-10-17) once
 # deepseek-v4-flash left the Go catalog (docs/spikes/opencode-go-catalog.md); the derivation
 # replaces both hand picks.
@@ -68,9 +78,12 @@ resources:
 # roles.*.rails ORDER (2026-10-23) is the operator's weekly knob — re-order to move a role between
 # subscriptions; a week's tokens drained on purpose fall through to the next rail: the claude-harness roles
 # anthropic → opencode → codex; the opencode-harness roles opencode → codex → anthropic → openrouter (the
-# metered rail last); the prober keeps openrouter FIRST (its probes are that rail's cells).
-# max_sessions: anthropic 5 = the old proxy's SUBSCRIPTION_MAX_RUNNING; opencode 3 =
-# model-classes.json `rails.opencode-go.concurrency` (the declared Go bound); openrouter 20
+# metered rail last). The prober sits at the responder's level (operator ruling 2026-12-21): the contract
+# probe (`probe-<stack>`) is a claude-harness triage, so the claude-harness rails, no openrouter. The entry
+# canaries ride role `prober` too but never walk this list — a `canary` body pins its own cell (GW-CATALOG-OR,
+# GW-CATALOG-CODEX-CANARY), so they lost nothing when openrouter left it.
+# max_sessions: anthropic 15 (operator ruling 2026-11-29 — the plan has no 5-hour cap any more; deliberately no longer equal to the retiring proxy's SUBSCRIPTION_MAX_RUNNING, which stays 5); opencode 3 =
+# the Go rail's concurrency bound (the old proxy's model table declared it); openrouter 20
 # (per-token, bounded by key budgets not slots).
 # context_tokens: per-model harness window for the NON-Go rails — none declared today; absent =
 # null in the dispatch answer, never a guess. The Go rail's windows are NOT here: the gateway
@@ -88,7 +101,7 @@ resources:
 # plan (opencode, GW-CATALOG-GO): the OpenCode Go plan the key is on — `go` ($10/month) — declared
 # here because no vendor API says; it picks which plan tab's per-model monthly limits the Go catalog
 # leg reads (gateway/specs/endpoints/catalog.md).
-# roles: rails in preference order from model-classes.json's class table (role_defaults → classes
+# roles: rails in preference order came from the old proxy's model table (role_defaults → classes
 # → rails), harness = what agents/agent-session.sh derives for that rail today.
 # callers + control_plane_auth (GW-SESSIONS-AUTH, FU-270): who may call POST /sessions and
 # GET/DELETE /sessions/{id} and GET /sessions?task=, keyed by the projected-token ServiceAccount
@@ -100,16 +113,30 @@ resources:
 # it — and `prober` (2026-10-20): the ENTRY CANARY (gateway/scripts/canary-entrants.sh,
 # AGENT_GATEWAY_ROLE=prober, GW-CATALOG-OR §The entry canary) rides as this SA, so without the
 # role every canary admission was 403 caller-role-denied and no openrouter cell could become
-# eligible; `prober` binds nothing (the canary pod is unbound). `agent-coordinator:specs-review` = the specs-review tick + its shadow cells
+# eligible; `prober` binds nothing (the canary pod is unbound). It also holds `coordinator` +
+# `reviewer`, bound into its own `platform-agents` (2026-11-01, FU-270: the platform loop's
+# coordinator and reviewer pods run there as this SA — granted ahead of the launchers that will use
+# it) — and `researcher` (the jail's agents/research-fanout.sh mints this SA's token; each platform
+# arm is a worker-launcher ride, FU-270). `agent-coordinator:agent-coordinator` = the coordinator
+# namespace's SHARED SA — the deep dig and fix-debounce workflows: `coordinator` + `responder`
+# (the dig still admits as role `responder`), unbound; and `retro`, bound into `openrouter-operator`,
+# `oracle-fleet` and `sleep-tracking` (the retro cron's cells hand off to the worker launcher, whose
+# ride pod lives in the retro ride namespace of the cell's stack — agents/retro-project.sh) (shared,
+# so the grant reaches every workflow on it — the #2685 per-SA split is the narrower alternative). `agent-coordinator:specs-review` = the specs-review tick + its shadow cells
 # (agents/coordinator/specs-review-argo.yaml), their OWN ServiceAccount since #2685 (callers are
 # per SA; as `agent-coordinator` the key covered every workflow in that namespace): `reviewer`, and
 # `worker` for the goose@openrouter shadow cell (docs/agents/specs-reviewer.md §Shadow runs); it
-# never binds. `agent-coordinator:outcome-judge` = the deploy-revert chain's judge step
+# never binds. `agent-coordinator:responder` = the `respond` WorkflowTemplate (responder-argo.yaml),
+# its OWN ServiceAccount since the 2026-11-21 split (agents/coordinator/rbac.yaml §responder):
+# `responder`, unbound (a triage is an inline session). `agent-coordinator:island-intake` = the island
+# intake sitting (#3577): `coordinator`, unbound. `agent-coordinator:outcome-judge` = the deploy-revert chain's judge step
 # (agents/coordinator/deploy-revert-argo.yaml; FU-270 (b), #2785): admits nothing (no roles, no
 # binds), `outcome: any` — it lists a task's sessions and reports `wrong-verdict` on the review
 # sessions of a merge the chain reverted (GW-SESSIONS-OUTCOME). `enforce` since 2026-10-17
 # (after #2687 made every caller send its token and the unauthenticated series stayed flat): a
-# call with no valid caller token is 401; `observe` is the rollback knob.
+# call with no valid caller token is 401; `observe` is the rollback knob. `idp-agents:agentstack-loop` =
+# the idp stack's loop SA: the five roles `worker`, `prober`, `coordinator`, `reviewer`, `researcher`
+# for stack `idp`, bound into `idp-agents`, `idp-system` and `tara-reference`, granted 2026-12-24 ahead of its launcher.
 #
 # A configMapGenerator (flipped 2026-10-17, FU-270): the gateway reads policy.json ONCE at startup
 # (gateway/src/agent_gateway/app.py Policy.load), and the plain ConfigMap this used to be left the
@@ -130,6 +157,47 @@ configMapGenerator:
       # gateway can say how old the prices it compares on are (gateway_tier_evidence_age_seconds →
       # TierEvidenceStale); a re-cut rolls the pod like a policy edit.
       - benchmarks.json
+      # GW-WIRE-PROBE: the wire declarations (GATEWAY_WIRE) — probes + the account class's key allowlist,
+      # the operator's read (wire.json is a CODEOWNERS path, Goal #3300). The gateway reads it once at
+      # start, so riding this generator makes an edit roll the pod like a policy edit.
+      - wire.json
+      # codex-canary.json = the codex entry-canary declaration (homelab#4054), a CODEOWNERS path like wire.json.
+      - codex-canary.json
+  # The gateway's own Grafana dashboard (shipped as code; the Grafana sidecar picks up the label).
+  - name: grafana-dashboard-agent-gateway
+    namespace: agent-egress
+    files:
+      - agent-gateway.json=dashboard.json
+    options:
+      labels:
+        grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces
+      annotations:
+        grafana_folder: gateway # the island that owns it (docs/patterns/observability.md §2)
+  # The model-health pivot (uid agent-model-health) and the cost board (uid agent-cost) — grouped
+  # with the gateway by what they are about (2026-12-14; they came from pushgateway/ and the main
+  # tofu root's tofu/dashboards/). Same folder as agent-gateway (`gateway`). The
+  # data keys carry a `gateway-` prefix on purpose: the sidecar (UNIQUE_FILENAMES=false) writes a
+  # CM's key as the file name, so reusing the old CMs' keys would let the old CM's deletion remove
+  # the new one's file (docs/sleep-iac.md op note). Their queries read the gateway's and the harness's series
+  # since Goal #4714.
+  - name: grafana-dashboard-model-health
+    namespace: agent-egress
+    files:
+      - gateway-model-health.json=dashboard-model-health.json
+    options:
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: gateway # the island that owns it (docs/patterns/observability.md §2)
+  - name: grafana-dashboard-agent-cost
+    namespace: agent-egress
+    files:
+      - gateway-cost.json=dashboard-cost.json
+    options:
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: gateway # the island that owns it (docs/patterns/observability.md §2)
 
 # The image pin — the ONLY line .github/workflows/gateway-image.yaml's deploy/agent-gateway pin PR
 # edits (calver-gsha, `2026.<m>.<d>-g<sha12>`). 0.0.0-pending = no build has landed yet: the
@@ -137,4 +205,27 @@ configMapGenerator:
 # consumes :latest (none is pushed).
 images:
   - name: ghcr.io/teststuffstash/agent-gateway
-    newTag: 2026.10.30-g3ec68b9810ea
+    newTag: 2026.12.25-g96250efa42af
+
+# GW-HEALTH / GW-METRICS: the running release is the pinned tag, derived at render so `newTag` stays the
+# only line a pin PR edits. Source = the gateway container's image (after the `images:` transformer, so
+# `<name>:<newTag>`), the part after `:`; target = GATEWAY_RELEASE's value.
+replacements:
+  - source:
+      kind: Deployment
+      name: agent-gateway
+      fieldPath: spec.template.spec.containers.[name=gateway].image
+      options:
+        delimiter: ":"
+        index: 1
+    targets:
+      - select:
+          kind: Deployment
+          name: agent-gateway
+        fieldPaths:
+          - spec.template.spec.containers.[name=gateway].env.[name=GATEWAY_RELEASE].value
+
+# The agent-images pin (argocd/components/agent-images/ — FU-328): codex-canary-cron.yaml names the agent-coordinator image
+# WITHOUT a tag and the Component supplies it, as agents/coordinator/kustomization.yaml takes it. Never type a tag there.
+components:
+  - ../../components/agent-images

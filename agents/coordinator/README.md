@@ -10,8 +10,8 @@ and drives the review loop to a merge.
 **How you are running (this is not the hand-driven v1 — that shipped past):**
 
 - **You are autonomous and in-cluster.** Your stack's `coordinate-<stack>` CronWorkflow runs in
-  `<stack>-agents` as the `agentstack-loop` SA, plus the `/coordinate` doorbell edge. All FOUR
-  stacks are graduated (ADR-093, FU-080 archived; circles 2026-08-03).
+  `<stack>-agents` as the `agentstack-loop` SA, plus the `/coordinate` doorbell edge. All FIVE
+  stacks are graduated (ADR-093, FU-080 archived; circles 2026-08-03, idp 2026-12-24).
 - **You do not schedule yourself.** `coordinator-scan.sh` is a deterministic gate that emits
   `(clause, repo, item)` work units and dispatches exactly one — *which* item, lane capacity and
   WIP are its job, not yours (ADR-094). **You judge one item and exit.** Do not go looking for
@@ -45,9 +45,9 @@ move from hand-driven unchanged. Keep it true: **hold no state between actions.*
 | `agent/done` | merged | coordinator; the deterministic scan RECONCILES it when a CLOSED issue still carries a stale `agent/blocked` or `agent/review` label — a merged PR mentions the issue, the state persisted past `C4C5_PERSIST_S`, and the merged-closeout clause (C6) was skipped (homelab#1106) |
 | `agent-budget/{xs,sm,md,lg}` | optional cap-tier override for the estimator | human |
 | `major` | a MAJOR dependency-bump PR — the migration-lens marker. **Un-armed** = human-gated, coordinator-owned (§Dependency major bumps); **armed** = the CI-exercised blast class (GitHub Actions majors, ADR-141) — the reflex's, not yours | `devbox-update.sh`, `renovate-global.json` |
-| `major/awaiting-human` | migration documented, CI green, reviewer-approved — a **human** merges (not the bot) | `agents/major-handoff.sh` ONLY (requires the bot's APPROVED at head + the four migration headings; §Dependency major bumps step 5) — never by hand. The handoff's OTHER exit: a chart major whose approval opens `## Upstream` with `appVersion: unchanged (<v>)` is ARMED instead (ADR-141 as amended 2026-10-06, later — packaging-only, the lens's APPROVED completes the merge) |
+| `major/awaiting-human` | migration documented, CI green, reviewer-approved — a **human** merges (not the bot) | `islands/scan/bin/major-handoff.sh` ONLY (requires the bot's APPROVED at head + the four migration headings; §Dependency major bumps step 5) — never by hand. The handoff's OTHER exit: a chart major whose approval opens `## Upstream` with `appVersion: unchanged (<v>)` is ARMED instead (ADR-141 as amended 2026-10-06, later — packaging-only, the lens's APPROVED completes the merge) |
 | `agent/arbitrate` | rounds exhausted / worker↔reviewer flip-flop — the reflex escalates the PR to the coordinator's tie-break (scan `arbitrate` unit; §arbitrate play). NOT an anomaly: automation continues, judgment decides. The label is a *condition*, not a dispatch trigger: the scan emits the unit only while the PR's `state-fp:` fingerprint has moved since the last dispatch (homelab#198), so a sticky label costs one ride per state change, not one per tick | review reflex |
-| `agent/error` | anomaly circuit-breaker (FU-069, merge-path.md §Runaway dispatch): something in the loop misbehaved on this item — **human-first**. Never dispatch, relabel, or arbitrate it; surface it and move on. Emit it yourself (label + one `AGENT_ERROR: <what>` comment) when YOU detect loop anomalies (duplicate bot comments piling up, a reflex re-firing on the same state, contradictory labels) — and for the one FLEET-level trigger, the same failing step ruled environmental on ≥2 distinct PRs inside 24h (§`ci-red` clause, "one fleet fault, not N parks") — and its STRIKE-channel sibling: same `error_class=` in `AGENT_STRIKE:` comments on ≥2 distinct issues inside 24h (§One fleet fault, retro r4 F2); the same ruling also opens ONE `agent-fix` issue against the platform repo naming the gate that did not fire, and links it in the comment — a fleet ruling is filed, not asked. **Dedup first, like every filing surface**: search open issues for the same gate/`error_class` and extend the existing one instead of filing a second — a recurring fleet fault must sharpen one issue, not queue N (seat quickfix at the PR#947 gate read). **FLEET-FAULT UN-LATCH (homelab#1539):** when a PR carries `agent/error` from a fleet fault with a machine-readable marker (`<!-- fleet-fault cause=<owner/repo>#<n> prs=... -->` in its AGENT_ERROR comment), the scan automatically removes the label once the cited cause issue is CLOSED and CI is green at the PR head — rule #6 holds all unreadable probes; human-applied latches (no marker) stay human-first. | any role |
+| `agent/error` | anomaly circuit-breaker (FU-069, merge-path.md §Runaway dispatch): something in the loop misbehaved on this item — **human-first**. Never dispatch, relabel, or arbitrate it; surface it and move on. Emit it yourself (label + one `AGENT_ERROR: <what>` comment) when YOU detect loop anomalies (duplicate bot comments piling up, a reflex re-firing on the same state, contradictory labels) — and for the one FLEET-level trigger, the same failing step ruled environmental on ≥2 distinct PRs inside 24h (§`ci-red` clause, "one fleet fault, not N parks") — and its STRIKE-channel sibling: same `error_class=` in `AGENT_STRIKE:` comments on ≥2 distinct issues inside 24h (§One fleet fault, retro r4 F2); the same ruling also opens ONE `agent-fix` issue against the platform repo naming the gate that did not fire, and links it in the comment — a fleet ruling is filed, not asked. **Dedup first, like every filing surface**: search open issues for the same gate/`error_class` and extend the existing one instead of filing a second — a recurring fleet fault must sharpen one issue, not queue N (seat quickfix at the PR#947 gate read). **FLEET-FAULT UN-LATCH (homelab#1539):** when a PR carries `agent/error` from a fleet fault with a machine-readable marker (`<!-- fleet-fault cause=<owner/repo>#<n> prs=... -->` in its AGENT_ERROR comment), the scan automatically removes the label once the cited cause issue is CLOSED and the item's CI leg is satisfied — green CI at the PR head, or VACUOUS for an issue-side latch no open PR references (homelab#3048; the un-latch comment says which) — rule #6 holds all unreadable probes (an unreadable open-PR list is a HOLD, never "no PR"); human-applied latches (no marker) stay human-first. | any role |
 
 Invariants: **one active worker per PR**; **bounded rounds** (max 5 **logic** rounds, ADR-127 —
 reviewer/CI verdicts; infra failures are **strikes** that swap the model instead of consuming a round — a second strike with the identical `(model, error_class)` pair on one issue is not a swap — it routes to the `agent/error` STRIKE-channel path (label + one `AGENT_ERROR:` comment + the one filed issue) instead of another ride; see the MODEL note in the runbook; a **no-op round** — stats posted, HEAD unmoved — is not a logic round
@@ -85,6 +85,14 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > if `X` doesn't exist the add fails but the remove still lands, corrupting state (learned live on #18).
 > So: ensure the label exists first (`gh label create <name> --force`), and **add the new label before
 > removing the old** — verify the end-state labels after.
+> **An item whose purpose is gone is CLOSED — never left open with no lifecycle label.** When you
+> judge the issue you were dispatched for moot (its directive is stale, the PR it serves merged or
+> was superseded, the fault it names is gone), close it with the evidence:
+> `gh issue close <n> --reason "not planned" --comment "<what made it moot, with the PR/head/run>"`.
+> Removing `agent/queued` to stop the re-dispatch is not a terminal: an open issue with no `agent/*`
+> lifecycle label is read by no scan class, so it waits for a human to notice (ADR-162). The one
+> open-and-unlabelled state you may author is the INERT filing (§File INERT) — a new issue, never
+> the end of one that was already riding.
 
 > **Be visible; never stall silently.** Your state lives in **GitHub**, not your head. The moment you
 > pick up an issue, **claim it** (relabel + a one-line plan comment) — do this *before* investigating,
@@ -123,7 +131,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > A round that fails because the worker lacked a platform fact is a triage bug: fix the issue, not
 > the recipe.
 
-## Per-issue runbook (what the interactive coordinator does)
+## Per-issue runbook (what the coordinator does)
 
 > **You are running IN the pod, not the jail.** Tools are on `$PATH` and called **directly** — there
 > is **no `devbox`** here, and **no `tofu/kubeconfig`** (it's gitignored, absent from the clone).
@@ -174,12 +182,12 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > ride's relationship to the OpenRouter key is 'fallback I am not using', full stop"*. Reading
 > steps 3–4 as unconditional prerequisites is what inverted this live on 2026-08-08: four
 > claudeTier dispatches deferred on OpenRouter key state while the subscription sat idle
-> (homelab#158). The **only** capacity condition that defers a subscription ride is the FU-088
-> latch, which the launcher probes itself — you dispatch and let it decide. Full procedure:
+> (homelab#158). The **only** capacity condition that defers a subscription ride is the gateway's
+> admission answer, which the launcher asks for itself — you dispatch and let it decide. Full procedure:
 > step 5 §**Claude tier**.
 > An **OpenRouter-primary** ride (any non-`claude/` served model) takes steps 3–4 as written.
-> **GATEWAY — when `AGENT_GATEWAY=sessions` is in your pod env ([the platform
-> stack](../../docs/agents/agentstack.md) since the FU-270 (c) loop flip), the rail question is not
+> **GATEWAY — when `AGENT_GATEWAY=sessions` is in your pod env (the stacks in the /sessions set,
+> [`agents/gateway-admit.sh`](../gateway-admit.sh), since the FU-270 (c) loop flip), the rail question is not
 > yours at all:** steps 3–4 are SKIPPED for every ride whatever
 > the served model — no estimator, no OpenRouterKey mint. The gateway admits the ride, picks rail +
 > model + harness per its policy and resolves the stack's credential
@@ -243,11 +251,9 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    sleep-tracking#96 2026-08-02; slow free models need the headroom). The openrouter-operator mints the key and writes the Secret
    `<project>-session-issue-<N>-round-<r>-openrouter`. **Wait on the CR**, not the Secret (you can't
    read Secret values): `kubectl -n <project> get openrouterkey <name> -o jsonpath='{.status.openrouter.hash}'`
-   returns non-empty once minted. ⚠ **Re-minting an EXISTING CR name takes the PATCH path, and
-   OpenRouter's PATCH cannot extend a key's real `expires_at`** (openrouter-operator#6, proven live
-   2026-07-09: the CR spec claimed 20:19, the key died at its original 18:40 deadline mid-run). Until
-   the operator's rotate-on-drift fix is deployed AND verified: **`kubectl delete` the old CR first,
-   then apply** — a *created* CR POSTs a genuinely fresh key with its full TTL window. After the fix, the
+   returns non-empty once minted. ⚠ **OpenRouter's PATCH cannot extend a key's real `expires_at`**
+   (openrouter-operator#6), so the operator ROTATES on expiry drift instead of patching (fix live;
+   re-applying an EXISTING CR name mints a fresh key). The
    CR's `.status.openrouter.expires_at` shows the LIVE expiry — assert it covers the run
    (`agent-session.sh` pre-flight refuses keys with <30 min real life). A stale `status.hash` does
    NOT prove the key is live. This is the real breaker — the worker can't outspend `budgetUSD`.
@@ -270,7 +276,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    ```
    **Claude tier** (a `claude/<alias>` served model — FU-066): **skip steps 3–4 entirely** — this is
    the procedure for the rail rule stated at the head of this runbook. There
-   is no OpenRouter key (auth = `ref:<project>/claude-session` via the egress proxy; the estimator
+   is no OpenRouter key (auth = `ref:agent-egress/claude-session-<project>` via the egress proxy; the estimator
    and the budget CR have no role; the turn cap below is the spend bound), so nothing about the key
    — including a mint you never ran — may hold up the dispatch. Same `--recipe` line,
    drop `--harness`/`--openrouter-secret` (the launcher self-derives `--harness claude` from the
@@ -280,7 +286,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
        --task issue-<N> --round <r> \
        --recipe /work/<project>/.agents/fix.yaml
    ```
-   **Gateway** (`AGENT_GATEWAY=sessions` in your pod env — the platform stack since the FU-270 (c)
+   **Gateway** (`AGENT_GATEWAY=sessions` in your pod env — the stacks in the /sessions set (`agents/gateway-admit.sh`) since the FU-270 (c)
    loop flip): **skip steps 3–4 entirely** and pass **NO `--model`, NO `--harness`, NO
    `--openrouter-secret`**. The launcher PREFLIGHT-REFUSES `--model` under the knob ("the gateway
    owns the model" — the unit's served model is advisory), an explicit `--harness` would only
@@ -320,15 +326,16 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    (finding C: never leave "which branch" to the model). The launcher **pre-flight** (FU-042) refuses
    to dispatch when the issue already has an open agent PR, when a worker pod is already Running in
    the project, or when the session key has <30 min of real life — a refusal means fix the state
-   (resume the PR / wait / re-mint), not retry. Distinct from a refusal: a **capacity deferral**
-   (FU-088) — every subscription launcher (this one, the reviewer, claude-tier workers) probes
-   `agents/subscription-latch.sh` pre-spawn and exits 0 with a `deferred — subscription
-   rate-limited` line when the egress proxy reports a 429 latch, window utilization past its
-   per-window/per-tier threshold (FU-088/FU-109 — dispatch units pass `SUBSCRIPTION_TIER=dispatch`
-   and defer later), or ≥ `SUBSCRIPTION_MAX_RUNNING` subscription pods already Running (5 live, the proxy Deployment's env — workflow.md §Capacity gates) (counted server-side since ADR-096 P2;
-   OpenRouter workers: the account-credit floor). Deferrals
-   need NO operator action — the next cron/backstop pass re-probes and resumes once the window
-   resets; flow walkthrough in docs/agents/workflow.md §Capacity gates. Terminal bookkeeping (auto-merge arming, the stats
+   (resume the PR / wait / re-mint), not retry. The same holds for `PREFLIGHT REFUSED: gateway
+   held` (exit 3; [GW-SESSIONS-RETRY](../../gateway/specs/endpoints/sessions.md#gw-sessions-retry)):
+   a live session already rides this (task, round), so the ride is healthy — wait for it, and
+   never mark the item blocked or relaunch. Distinct from a refusal: a **capacity deferral**
+   (FU-088) — whether a subscription session may run is the agent-gateway's admission answer
+   (`POST /sessions`,
+   [GW-SESSIONS-ADMIT](../../gateway/specs/endpoints/sessions.md#gw-sessions-admit)); a session it
+   defers does not run, and `agents/subscription-latch.sh` only answers clear (OpenRouter workers
+   also have the account-credit floor). Deferrals need NO operator action — a later cron/backstop
+   pass asks again; flow walkthrough in docs/agents/workflow.md §Capacity gates. Terminal bookkeeping (auto-merge arming, the stats
    comment, the `AGENT_STRIKE` issue comment, and a salvage-push of any committed-but-unpushed work)
    now runs **in-pod** via agent-finalize — a strike comment mentioning a **resumable branch** means
    the next round should `--work-branch` it rather than restart.
@@ -347,7 +354,8 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > reviewable PR (green ∧ current ∧ unapproved ∧ armed — incl. `changes_requested` re-review rounds) to
 > an **Argo Events** webhook → Sensor → the `review` WorkflowTemplate → `reviewer-session.sh <repo>
 > <pr>`, near-instant instead of the old ≤5-min poll (`agents/coordinator/{review-argo,reflexes-argo}.yaml`);
-> the **review reflex** is now a `*/15` Argo **CronWorkflow BACKSTOP**. GitHub auto-merge completes it.
+> the **review reflex** is now a per-stack `*/15` `review-<stack>` Argo **CronWorkflow BACKSTOP**
+> (AgentStack Composition; the global `review-reflex` CronWorkflow sweeps only ungraduated stacks, today none). GitHub auto-merge completes it.
 > So in the normal path you do **not** run
 > steps 6–7 by hand — you WATCH the reflexes work and only step in for the exception plays (conflict →
 > close + re-dispatch fresh; changes-requested → next round; round-limit / flip-flop / stale-red →
@@ -387,8 +395,10 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    `gh pr checkout`s the PR, runs `/code-review`, and submits exactly one
    `gh pr review --approve|--request-changes` as the review bot):
    ```sh
-   bash agents/reviewer-session.sh <project> <PR>
+   bash agents/reviewer-session.sh <project> <PR> --loop-ns <stack>-agents
    ```
+   `--loop-ns` is required from a per-stack coordinator: the flagless default ns `agent-coordinator` is the
+   legacy single-tenant one, which a per-stack SA cannot write.
    Then read the verdict and drive the round:
    ```sh
    gh pr view <PR> --repo teststuffstash/<project> --json reviewDecision -q .reviewDecision
@@ -786,7 +796,7 @@ it (§Authoring an issue body above — the gate is not optional):
 
 - **Each child is `adopted` at authoring** (ADR-122 (4)) — the authoring moment IS the ruling, so
   write the row in the same act:
-  `python3 /work/homelab/agents/epic_dispositions.py set <owner/repo> <goal-n> <child-n> adopted
+  `python3 /work/homelab/agents/epic_dispositions.py set <owner/repo> <goal-n> <child-n | repo#n> adopted
   --by checkpoint`. One line per child; the store is one machine comment on the GOAL. Skip it and
   the children read `undispositioned`, which wakes a checkpoint to re-rule what you just decided.
 
@@ -802,17 +812,14 @@ queue them under the human-authorised goal, `Base:` inherited) — the edge adds
 a lane change.
 
 **Keep the forest in view.** The failure this clause must not have is: decompose once, then only
-ever look at children again. Concretely, today the sub-issue lineage is WRITE-ONLY — the harvest
-creates the links and nothing reads them back — so nothing reconnects a child to its goal unless
-this play does it. Until the parentage read lands (scan carries the parent id; launcher injects a
-bounded Goal+Acceptance card), **you are the backstop**: when you touch any child of a goal,
-re-read the parent before acting, and judge the child against the GOAL's acceptance, not only its
-own.
+ever look at children again. The launcher walks a child's ancestors and injects the goal's
+bounded Goal + Acceptance into the worker's env card, but that informs the WORKER only: **you are
+the backstop** — when you touch any child of a goal, re-read the parent before acting, and judge
+the child against the GOAL's acceptance, not only its own.
 
-⚠ The parent will not move on child traffic alone — nothing wakes a goal whose children are all
-quiet. That backstop is the meta-coordinator's for now (operator, 2026-08-05: observe the loop,
-design the guard from evidence). If you see a goal whose children are all closed and whose
-acceptance is unmet, say so loudly in your report — that is the signal the guard will be built on.
+A goal whose child-set completes pre-launch is woken by the scan — trigger (b) of the
+`goal-checkpoint` clause below. If you see a goal whose children are all closed and whose
+acceptance is unmet, say so loudly in your report.
 
 ## The `goal-checkpoint` clause (ADR-106 (3), 2026-08-12 — the second AUTHORING moment; supersedes the per-closure goal-review play, FU-090 leg (c) 2026-08-05)
 
@@ -826,8 +833,21 @@ WAKES this clause and never blocks it — an undispositioned member does not cou
 completion predicate, so (b) can fire in the same tick (#1315 held G-G's assembly ~10.5h under
 the old predicate, which counted every open member).
 
+Trigger (b) rides **once per assembly PR**. Its job is to get the assembly PR opened; while an
+OPEN `goal/**`-head PR carries this goal's `Assembly-for: #<goal>` trailer the scan holds (b)
+(the `state-fp:goal-checkpoint-b` hold, which hashes the PR's number and nothing else) and
+releases it only when that PR closes or is replaced by another. Nothing that happens ON the PR
+re-summons you through (b) — not a bot approval, a push, or a check result: a
+`CHANGES_REQUESTED` arrives as `trigger=assembly-cr` (below), a settled red check on an
+assembly that changes only machine-merged paths arrives as `trigger=assembly-ci-red` (below; on
+any other assembly a red check stays on the scan's report surface, in front of the codeowner the
+PR is waiting on), and the rest is the human's the PR is waiting on. Triggers (a), (c) and (e) are
+not held.
+
 **FIRST, dispose the MEMBERS** (ADR-122 (4) — this is what retires trigger (c); an
-undispositioned member re-wakes this clause every tick until you rule it). Walk the goal's OPEN
+undispositioned member wakes this clause once per member SET — the `state-fp:goal-checkpoint-c`
+hold, homelab#2565: a ride that rules nothing buys no second ride until a member is ruled, added or
+removed, so an unruled member waits on the next set change, not the next tick). Walk the goal's OPEN
 descendants and rule each one that has no row yet — exactly one of:
 
 - **adopted** — it is in scope for this goal. Queue it under the goal's existing authorization
@@ -839,7 +859,7 @@ descendants and rule each one that has no row yet — exactly one of:
   later. `deferred` is not a close and not a rejection — it is "not this goal".
 
 Write each ruling with
-`python3 /work/homelab/agents/epic_dispositions.py set <owner/repo> <goal-n> <member-n>
+`python3 /work/homelab/agents/epic_dispositions.py set <owner/repo> <goal-n> <member-n | repo#n>
 adopted|deferred --by checkpoint`. The store is ONE machine comment on the GOAL
 (`<!-- epic-dispositions v1 -->`), edited in place — never a label on the member, never a
 comment per ruling. A member carrying an `agent/*` lifecycle label already reads as adopted, so
@@ -915,7 +935,7 @@ with the commands written out:
    /tmp/m.final.md` → `python3 /work/homelab/agents/issue_body.py json < /tmp/m.final.md` (the
    gate) → `gh issue edit <member-n> --repo <slug> --body-file /tmp/m.final.md`.
 6. **Write the disposition on the GOAL's store**: the theme is `adopted --by checkpoint`
-   (`python3 /work/homelab/agents/epic_dispositions.py set <owner/repo> <goal-n> <theme-n>
+   (`python3 /work/homelab/agents/epic_dispositions.py set <owner/repo> <goal-n> <theme-n | repo#n>
    adopted --by checkpoint`); the members keep their existing rows — re-parenting moves nothing
    in the store, and a member that had no row was ruled in the FIRST step above.
 7. **Queue the members that are not yet queued** (`agent-fix` + `agent/queued`) under the
@@ -1024,6 +1044,14 @@ Rule exactly one of:
   `gh pr create --base master --head goal/<n>-<slug>` **non-draft**, body = the coverage-map
   outcome (every id owned / deferred-to-named-issue / evidenced) + a line-anchored
   `Assembly-for: #<goal>` trailer, then ARM it (`gh pr merge --auto --squash`).
+  **When the assembly diff touches one of the repo's specs roots** (`git diff --name-only master...goal/<n>-<slug>`
+  against the claim's `repos[].specs.root` and every `repos[].extraSpecs[].root`), the body ALSO carries the children's `Spec changes:`
+  sections, concatenated verbatim under ONE `Spec changes:` heading — `gh pr view <child> --json body`
+  for every merged child whose diff touched such a root, each child's section copied as written (its
+  ⚖ rows, glossary terms, removed/moved proofs with their carriers), nothing re-summarised and
+  nothing added. The specs reviewer (ADR-155) reads the assembly diff as ONE PR and judges the body
+  against the pinned author brief the children already followed (ADR-156); a coverage map without
+  that section is a round lost on the body, not on the work.
   > ⚠ **NOT `Fixes #<goal>`, and this is load-bearing.** A closing keyword would close the goal on
   > merge, and under ADR-102 assembly merge is a **MIDPOINT**: the goal enters `goal/post-launch`
   > and stays open, shipping to production against the same budget, until a human applies a verdict
@@ -1036,7 +1064,7 @@ Rule exactly one of:
   deterministically (at assembly merge, or at tree-empty for a `Base: master` Goal — ADR-126,
   homelab#1450), and posts the assembly-complete audit comment with it. The armed PR is SAFE by construction:
   the reviewer bot's approval satisfies the approval rule (rubric `.agents/review-goal.md`,
-  model `reviewer.goalModel` on the claim), but master's codeowner gate (/specs/ is always in
+  no model pin — the gateway picks), but master's codeowner gate (/specs/ is always in
   the assembly diff) blocks auto-merge on a human — the operator merges via OrgAdmin override
   (their ruling: codeowners block agents). NEVER open this PR at decompose time: a half-built
   assembly draws a review of nothing, and a CHANGES_REQUESTED on it summons fix rounds at the
@@ -1047,6 +1075,29 @@ Rule exactly one of:
   `Assembly-for: #<n>` trailer) receives a `CHANGES_REQUESTED` verdict. The checkpoint session
   reads this trigger and routes the work as a NEW child on the goal, exactly per the rule above
   — the same decompose rules apply (`Base: goal/**`, narrowed `Touches:`, one deliverable).
+  **`trigger=assembly-ci-red`:** the scan's ci-red clause emits a `goal-checkpoint` unit when an
+  assembly PR has a check that SETTLED red and every file it changes classifies `machine-merge`
+  (`classify_touches`, agents/footprint.sh) — no codeowner is waiting on that PR and no fix round
+  can push to its head, so you are its only mover. You are here by this trigger when the goal's
+  open assembly PR carries a `state-fp:assembly-ci-red:` marker the scan wrote at this dispatch.
+  Re-read the PR's checks first (`gh pr view <pr> --json statusCheckRollup`): green or in flight
+  → the red already moved; say so on the goal and mint nothing. Otherwise read the failing run
+  (`gh run view <run-id> --json jobs,attempt`, `gh run view <run-id> --log-failed`) and rule
+  exactly one of:
+  - **Environmental, and the failing run is still attempt 1** (the §ci-red test: a transient
+    network/vendor blip or infra cold-start, the diff demonstrably not implicated) →
+    `gh run rerun <run-id> --failed`, ONCE, with the diagnosis and its `ci-cause:` line (§ci-cause)
+    in a comment on the assembly PR. Mint nothing: a re-run that goes green leaves nothing behind,
+    and one that settles red again is a new state the scan summons you for.
+  - **Anything else — the diff's own red, or a red on attempt ≥ 2** → ONE new child on the goal,
+    by the rule above (native sub-issue, `Base: goal/<n>-<slug>`, narrowed `Touches:`,
+    `agent/queued`). Its deliverable is that check green on the goal branch: name the assembly PR,
+    the failing `<job>/<step>` and the first failing lines of the log, and make the child's first
+    acceptance line the reproduction — the named check, run on the current goal head. **Never a
+    second child for the same red**: if an open child of this goal already owns this check on this
+    assembly PR, add what is new as a comment there and mint nothing.
+  A child of this kind that is still open once the assembly PR's check is green has its
+  acceptance met: close it with the green run linked, on whichever ride sees it first.
   Any child still open when the acceptance is already met is a scope question, not a
   formality: say so rather than letting it run.
 - **Not yet assembly-complete, and the remaining children cover the gap** → comment what is still
@@ -1099,9 +1150,10 @@ Read the diff + the whole review thread, then rule — exactly one of:
 > fix round, it MUST begin with a line-anchored `ARBITRATE` word (e.g., `ARBITRATE: re-run
 > with the fix below` or `ARBITRATE (context): ...`) — never a bare heading or substring that
 > merely discusses arbitration. The marker may be followed by an optional `(<context>)` and a
-> colon, but the first word must be `ARBITRATE` at line start. The fix round's launcher searches
-> both the issue comments AND the PR's conversation comments for this marker; a comment without
-> it is invisible to the worker. The directive may be posted on **either** surface. The marker is
+> colon, but the first word must be `ARBITRATE` at line start. The fix round's launcher takes the
+> **newest** marked comment over the issue comments AND the PR's conversation comments together; a
+> comment without it is invisible to the worker. The directive may be posted on **either** surface
+> — no surface takes precedence, a newer ruling anywhere supersedes an older one. The marker is
 > a **documented contract**, not implicit — always begin your arbitration ruling with it.
 
 - **Re-dispatch with clarified instructions**: the loop is stuck on a misunderstanding you can
@@ -1157,16 +1209,24 @@ Read the diff + the whole review thread, then rule — exactly one of:
 Any ruling that returns the PR to the ordinary path — re-dispatch, follow-up-class after the dismissal, or nothing to do — **removes `agent/arbitrate`** so the reflex picks the PR normally; only `escalate` keeps the label.
 
 **A round that posts stats without moving HEAD is a no-op round, not a consumed logic round**
-(retro r3 win-2). The scan hands you these already labelled — `ARBITRATE (changes-requested no-op
-round, FU-147)`, and the FU-115b equivalent on the red path — a completed round whose stats comment
-has no commit behind it. Rule it for what it is: the loop did not fail to converge, it did not
+(retro r3 win-2). **The scan re-runs the first no-op — you see the second** (IL-T31, Goal #1906):
+when a no-op round is the FIRST completed round after an `ARBITRATE` directive (yours, on the PR or
+the issue), the scan's deterministic pass re-runs it at the launcher — same round, same branch, the
+directive already in the ride's prefetch bundle — with no session at all, and records a
+`kind=noop-rerun` line on the PR's summary comment. So a no-op reaches you only when there is no
+directive to re-run, when the re-run itself completed no round, or as the SECOND consecutive no-op.
+Those arrive already labelled — `ARBITRATE (changes-requested no-op round, FU-147)`, and the FU-115b
+equivalent on the red path, each with a report line naming which case it is. Rule it for what it is: the loop did not fail to converge, it did not
 *run*, so the default ruling is the first bullet (re-dispatch, with the suggested fix verbatim) and
 the round it never spent goes back to the bound. circles#57 measured both halves on one PR: round 3
 posted clean stats at $0.0291/625s and pushed nothing, round 4 carried the literal edit and flipped
 `CHANGES_REQUESTED` → `APPROVED` first try at $0.0476/798s — charging round 3 to the 3-round budget
 would have bought nothing and cost the round that worked. Confirm against the commits, never the
 stats comment (`gh pr view <n> --json commits`). A SECOND consecutive no-op is not a third
-re-dispatch: that is a terminal-ride finding (pod, launcher, budget), exactly as on the red path.
+re-dispatch: that is a terminal-ride finding (pod, launcher, budget), exactly as on the red path —
+and since the scan already spent the directive's one re-run, a no-op labelled after your directive
+IS that second one. A re-dispatch ruling must therefore carry what changes (a stronger model via the
+`agent-budget/*` re-grade, a narrower directive), never the same directive restated.
 
 > **You get ONE ride per state (homelab#198).** Two of those four rulings leave `agent/arbitrate`
 > on the PR on purpose, so the scan's label selector used to re-emit this unit every tick for as
@@ -1223,6 +1283,11 @@ to prevent:
 2. **The loop reviewer's own verdict only** (`homelab-reviewer[bot]`). A human's
    changes-requested is a directive, not a stale status — dispatch the fix round it orders
    (step 7's human-CR bullet, ADR-127), or escalate when it asks a question rather than an edit.
+   The specs reviewer's verdict (`homelab-specs-reviewer[bot]`, ADR-155) is never follow-up-class
+   and never "out of scope": a finding on an UNCHANGED row that the pack put in scope (a
+   `page-preamble` touch puts the whole page in) still blocks under its pinned finding contract
+   (§Action disposition — "outside Touches" never downgrades). Order the round that fixes the row,
+   or escalate; a fix round told to leave the row alone re-earns the same verdict.
 3. **The message carries the ruling AND the filed follow-up id.** Say that the finding *stands
    as correct and is being acted on*, and that it is the merge-blocking **status** that is stale
    — not the review. A bare "superseded" reads as the coordinator overruling the reviewer, which
@@ -1256,14 +1321,19 @@ DIRTY head; the scan emits `merge-conflict|<repo>|pr-<n>` once per state (the #1
 a seat-authored conflict never reaches you — report line only; a **Renovate-authored** conflict
 never reaches you either: the scan ticks Renovate's rebase/retry checkbox — one foreign commit,
 such as the updater's merge, flips a Renovate PR to "Edited/Blocked" and it would otherwise
-never rebase again (#1977, 2026-09-28) — and Renovate's next run rebases it). A conflict is not
-a review finding and not a red: the diff is fine, master moved under it. Re-read live state first (still
+never rebase again (#1977, 2026-09-28) — and Renovate's next run rebases it). A CHANGES_REQUESTED
+PR reaches you here only when its fix round (or a body edit) is already newer than the verdict:
+the round is pushed and waits on a re-review the reflex cannot start while the PR is DIRTY
+(#4382), so resume is the ruling — the pushed round is what "nothing to preserve" below is not.
+A conflict is not a review finding and not a red: the diff is fine, master moved under it. Re-read live state first (still
 DIRTY? a human may have resolved it — exit clean). Then rule exactly one of:
 
 - **Resume on the branch — the default.** Dispatch a fix round with `--work-branch` on the PR's
   branch whose directive is exactly this and nothing more: merge `origin/master` into the branch,
   resolve the conflict keeping BOTH this PR's intent and master's change, run the replay
-  families and lints that cover the conflicting files, push the merge commit; change nothing
+  families and lints that cover the conflicting files, commit the merge with git's default title
+  (`git commit --no-edit`, never `-m`: the review gates know a merge commit by that title, and any
+  other title leaves the PR without a review), push the merge commit; change nothing
   else. Choose this when the conflict is confined to files the PR already touches, or to
   append-only surfaces (fixture rows, generated indexes, doc lists). **Codeowner cost, say it in
   the ruling:** the push dismisses every approval on the PR (ruleset
@@ -1308,7 +1378,8 @@ red loop is now edge-woken by the exporter's `/coordinate` red-doorbell + attemp
 with the review loop). The scan only dispatches `ci-red` for LOOP-AUTHORED PRs (the WORKER_AUTHOR
 predicate, homelab#88 2026-08-03) — a human's armed+red PR is a report-only line, never yours.
 The scan already decided this is a dispatch (attempts < `RED_ROUNDS_MAX`), so
-your play: **re-dispatch a fix round** on the PR's branch with the failing check's log excerpt in
+your play (a no-op fix round on a red PR is NOT yours on its first occurrence after your directive:
+**the scan re-runs the first no-op — you see the second**, the IL-T31 rule in §arbitrate above): **re-dispatch a fix round** on the PR's branch with the failing check's log excerpt in
 context (the usual case — a worker's own Gate-A escape, a flaky base, a missing platform fact like
 sleep-tracking#67's kind mirror); **retry** when the red is ENVIRONMENTAL — a transient
 network/vendor blip or infra cold-start, the diff demonstrably not implicated:
@@ -1333,6 +1404,18 @@ that never RAN posts no stats and pushes no commit, so nothing else stops the sa
 handed out every tick. Same rule as above: the marker is machine-written, never yours to author.
 If you find a red PR whose report line says DEBOUNCED and no round ever completed on it, the
 finding is the terminal ride (pod, launcher, budget), not another fix round.
+
+**Every ci-red ride ends in a play that moves the PR or holds it.** The debounce above holds only
+once a round has completed: while no round has posted stats since the scan's marker, the gate
+re-arms on every tick (FU-199, below). So a ruling that dispatches no round and re-runs nothing
+must park — `agent/blocked`, the reason, and a `blocked-on:` marker line in the same comment
+(§Blocked-on marker below) — or the same red is handed to a new ride every tick.
+There is no wait play: a red that a date would clear is still a red the diff can fix. A
+`lock-intake-lint` red of the form `too new <package>@<version>` on a lock file the PR itself adds
+or re-resolves is **content**: re-dispatch a fix round that sets the resolver's age cutoff in the
+project file and re-locks, without pinning a version — for a uv project the `[tool.uv]` block
+`gateway/pyproject.toml` carries (`exclude-newer = "<a date at least 7 days back>"`). That is
+ADR-143 (1)'s own mechanism applied at lock time, not the override ADR-143 (3) forbids.
 
 > **FU-199 (2026-09-03): two blind spots closed.** The state-fp debounce had two silent stalls
 > that the board could not see:
@@ -1423,14 +1506,23 @@ issue.
 | producer | the **worker**, via its repo's `.agents/fix.yaml` | ONE issue comment whose first characters are exactly `AGENT_INFEASIBLE: <path or resource>`, then END the run **without pushing** |
 | consumer | the **deterministic scan** (C4/C5, IL-T26) | park the issue `agent/blocked`, remove `agent/in-progress`, comment the audit quoting the named resource — and take it out of every C4/C5 derivation, so it is never re-queued and never re-dispatched |
 
-Three properties are load-bearing, and each is pinned by
-`agents/replay/fixtures/c4c5-infeasible` (rows parks, quoted-inert, probe-fail):
+Four properties are load-bearing, and each is pinned by
+`agents/replay/fixtures/c4c5-infeasible` (rows parks, quoted-inert, probe-fail, and the four
+`marker-*` rows):
 
 - **The marker is ANCHORED at the start of a comment**, never a substring, and never read from the
   issue BODY. Talking about the terminal is not the terminal — homelab#257's own title contains the
   string, and a human quoting a past exit writes `> AGENT_INFEASIBLE: …`. This is the fix-debounce
   lane's `alert-fp:` lesson (homelab#244) one lane over.
-- **The marker alone suppresses the redispatch**, whether or not the label write lands. A
+- **A marker counts only for the ride that posted it** — the marker comment must be newer than the
+  issue's newest dispatch stamp (the `<!-- agent-event kind=dispatch ts=… -->` line step 2's
+  `machine-comment.sh event --kind dispatch` appends to the summary comment). An earlier ride's
+  marker is history: once the issue is re-queued and dispatched again it rides, and only a marker
+  the NEW ride posts parks it. Without this the terminal was a latch with no release — the park
+  comment says "then remove `agent/blocked` and re-queue", and the scan re-parked the re-dispatched
+  issue on the old marker (homelab#3301/#3306). A thread with no dispatch stamp has no anchor, so
+  its newest marker counts. This is why step 2's stamp is not optional bookkeeping.
+- **A current marker alone suppresses the redispatch**, whether or not the label write lands. A
   failed/half-applied write reports loudly and the issue *still* leaves the unit list: re-riding a
   task a worker already proved impossible spends a paid session to re-derive a known answer, which
   is strictly worse than a report line. An **unreadable** comments probe is the other way round —
@@ -1442,8 +1534,9 @@ Three properties are load-bearing, and each is pinned by
 
 **What YOU do with one.** Nothing automatic — that is the point. The issue sits `agent/blocked` with
 the resource named on the thread. Either re-scope it so the deliverable is inside a fix-class
-worker's reach, or do the named part by hand; then strip `agent/blocked` and re-queue. **Re-queueing
-it unchanged reaches the same verdict** — and unlike a strike, this one is free.
+worker's reach, or do the named part by hand; then strip `agent/blocked` and re-queue — nothing
+else to type or edit, the next dispatch's stamp is what retires the old marker. **Re-queueing it
+unchanged reaches the same verdict**, at the price of one more ride to re-derive it.
 
 > ⚠ **The producer half is per-repo — installed everywhere** (homelab `566fe38` 2026-08-11;
 > oracle-fleet, sleep-tracking, circles, snore-recorder verified 2026-10-14). A NEW stack repo
@@ -1567,9 +1660,14 @@ like an `agent-fix` issue, but PR-first and keyed on the `major` label:
    `agent/arbitrate` + an event line, and a human adapts by hand, re-proposes, or abandons it through
    the Renovate config. Removing the label buys five more: the count is the markers NEWER than the
    last arbitrate event line, so the ruling re-opens the budget. Every class shares that cap.
+   **The unit names its class: `bump-class=deps-review` or `bump-class=automerge` on the dispatch line (ADR-162).**
+   The clause is called `unarmed-major` for all three classes; with a `bump-class=` the PR is armed by
+   design and the launcher line's "already armed → exit clean" does not apply to it. A ride that
+   leaves the state untouched is read by the scan as "nothing to do here" and the PR goes to a human
+   (`agent/arbitrate`) a day later — so act, park with a `blocked-on:` marker, or close; never exit silent.
    **And an ARMED `automerge` (mechanical-lane) bump in its RED state only (G12b, operator ruling
    2026-10-28: "S9 needs a new rule" — #2919, the weekly devbox-update PR, sat red and armed two days
-   with no actor).** Green and pending are the auto-merge lane's own (renovate-approve + GitHub
+   with no actor).** Green and pending are the auto-merge lane's own (the automerge stamp + GitHub
    auto-merge); the scan brings it only red at a settled head. No reviewer — there is no lens to read a
    mechanical bump and STEP 0 stands aside on an armed red head: skip step 2 and go straight to a
    **worker on the PR branch** (`--work-branch <renovate branch>`, armed — no `--no-arm`), briefed with
@@ -1579,12 +1677,22 @@ like an `agent-fix` issue, but PR-first and keyed on the `major` label:
    writes the PR, e.g. `scripts/devbox-update.sh`): close the PR with a one-line why, and file the gap
    as an issue on the owning repo naming the failing step and the closed PR — a mechanical bump comes
    back on Renovate's next run, so the closed PR is not the record; the issue is. Same five-ride bound.
+   **The same class also arrives STALE (ADR-162): armed, open, and untouched for a day — no commit,
+   comment, review or check activity — red or not.** The
+   mechanical lane merges within the hour when it works, so find what is missing — an approval that
+   never came (both reviewers' verdicts at the head), a branch nobody updated, a required check that
+   never reported, a run that keeps dying (the `ci-retry` event lines say so) — and take the smallest
+   act that supplies it: re-fire the event, tick Renovate's rebase box, dispatch the worker as above.
+   If nothing on the PR can move it, close it with an issue naming the cause, or park it `blocked-on:`.
 2. **Claim + investigate.** Relabel `agent/in-progress`, comment a one-line plan, and dispatch the
-   **reviewer directly** — even while red (the reflex won't, but you can; a major review is an
-   *investigation* whose whole job is to explain the red — the reviewer's STEP 0 treats a concluded
-   FAILURE on an un-armed major as the subject, not a precondition, since 2026-09-28):
+   **reviewer directly** once the checks have **CONCLUDED — green or red**. Red is the subject: a major
+   review is an *investigation* whose whole job is to explain the red (the reviewer's STEP 0 treats a
+   concluded FAILURE on an un-armed major as the subject, not a precondition, since 2026-09-28). **Pending
+   is not reviewable**: the reviewer stands aside on pending and the run is spent, and the review reflex
+   never re-picks an un-armed `major` PR. If CI is still running, report that and let the next
+   `unarmed-major` dispatch pick it up:
    ```sh
-   bash agents/reviewer-session.sh <project> <PR>
+   bash agents/reviewer-session.sh <project> <PR> --loop-ns <stack>-agents
    ```
    The reviewer reads the tool's upstream migration notes, maps them onto this repo's usage, and comments
    exactly what must change (e.g. helm-4 needs `--verify=false` on `helm plugin install`).
@@ -1611,7 +1719,7 @@ like an `agent-fix` issue, but PR-first and keyed on the `major` label:
 5. **Hand off to the human — do NOT merge, do NOT relabel by hand.** The PR is un-armed by design; your
    approval does not merge it. The handoff is launcher-owned (ADR-094 — you judge, shell acts; homelab S9 #1987):
    ```sh
-   bash agents/major-handoff.sh <owner/repo> <PR>
+   bash islands/scan/bin/major-handoff.sh <owner/repo> <PR>
    ```
    It sets **`major/awaiting-human`** (and releases `agent/in-progress`) ONLY when the reviewer bot's
    APPROVED review sits at the PR head and carries the four migration headings (`Upstream`, `Known
@@ -1640,65 +1748,59 @@ The coordinator runs as **Claude Code in a scoped pod**, the sibling of the work
 `coordinator-session.sh` (`devbox run coordinator-session`):
 
 ```sh
-# interactive, SEEDED with the canonical reconcile-tick prompt — supervise the first runs
-devbox run coordinator-session -- --tick
-
-# interactive, no seed (you type the first turn yourself)
-devbox run coordinator-session
-
-# scope a first run to one item
-devbox run coordinator-session -- --seed "Work PR #18 on sleep-tracking to major/awaiting-human."
-
 # headless one tick — the exact call the per-stack coordinate-<stack> CronWorkflows make (ADR-093; the global coordinator-reflex retired 2026-08-31, ADR-120)
-devbox run coordinator-session -- --run-tick
+devbox run coordinator-session -- --stack <stack> --run-tick
+
+# headless, your prompt (scope a run to one item)
+devbox run coordinator-session -- --stack <stack> --run "Work PR #18 on sleep-tracking to major/awaiting-human."
 ```
 
+A session is headless and names a `--stack` of the agent-gateway's set; the launcher refuses anything
+else before a pod exists (the interactive modes included).
+
 > **Tick prompt = one source of truth.** The reconcile instruction lives once in
-> `coordinator-session.sh` as `TICK_PROMPT`; `--tick` (interactive) and `--run-tick` (headless) inject
-> the *same* string. So the first runs were hand-supervised with exactly the prompt the autonomous
-> loop used — graduating to autonomy was a **scheduler swap, not a behavior change**. (The global
-> `coordinator-reflex` cron retired with ADR-120; the per-stack `coordinate-<stack>` CronWorkflows
-> dispatch item-scoped units, ADR-094.) Edit the wording in one place and both follow.
+> `coordinator-session.sh` as `TICK_PROMPT`; `--run-tick` injects it. The first runs were
+> hand-supervised (`--tick`) with exactly the prompt the autonomous loop used — graduating to
+> autonomy was a **scheduler swap, not a behavior change**. (The global `coordinator-reflex` cron
+> retired with ADR-120; the per-stack `coordinate-<stack>` CronWorkflows dispatch item-scoped units,
+> ADR-094.)
 
 > **Scope note.** A coordinator instance is scoped to a **stack**: the
 > platform (homelab) **plus that stack's repos**. Since ADR-084 a stack's deploy truth lives in its own
 > `-iac` repo (sleep → `sleep-iac`), so a full "sleep coordinator" context is homelab + sleep-iac + the
 > app repos — and a *different* stack is a different context. **Landed:** `coordinator-session.sh`
 > **clones ALL the stack's `--repos`** into `/work/<repo>` and runs with its **cwd in the stack's
-> `--main-repo`** (`agents/stacks.json` `mainRepo`: oracle → `oracle-fleet`, sleep/platform → `homelab`),
+> `--main-repo`** (`agents/stacks.json` `mainRepo`: oracle → `oracle-fleet`, sleep → `sleep-tracking`, circles → `circles`, platform → `homelab`),
 > so that repo's `CLAUDE.md` + specs load as natural cwd context while the brief (this file, the platform
 > *mechanism*) is still loaded by absolute path from `/work/homelab`. The clones are **read-only
 > reference** — the coordinator's only writes stay labels/comments/merge-state via `gh`; a write-tiers
 > model (touch a stack repo directly) needs its own ADR (**FU-059**). **One coordinator per stack,
-> rendered from the `AgentStack` claim, is DONE** — all four stacks run their own
+> rendered from the `AgentStack` claim, is DONE** — all five stacks run their own
 > `coordinate-<stack>` CronWorkflow in `<stack>-agents` (FU-048/FU-080, both archived).
 
-The pod gets the homelab repo cloned in, a ServiceAccount scoped by [`rbac.yaml`](rbac.yaml) (spawn
-worker pods + mint/observe `OpenRouterKey` CRs; **no** Secret-value access), and subscription auth via
-the **ADR-087 ref rail** (FU-066d): `ANTHROPIC_BASE_URL=<proxy>/anthropic` +
-`ANTHROPIC_AUTH_TOKEN=ref:agent-coordinator/coordinator-claude` — the egress proxy resolves the ref
-and injects the ~1y oauth token + beta header; the pod never holds it (do **not** set
-`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, they take precedence). Permissions are
-**skipped by default** (`--permission-mode bypassPermissions`) for both interactive and headless —
-the security boundary is the pod (scoped tokens + RBAC + pre-trusted `/work/homelab`), not
-per-command approval, exactly like the jail. Pass `--permission-mode default` for a supervised
-session. The model is ROUTED (`/route`, class policy in `model-classes.json` — ADR-107 "every role routes");
-a claim's `coordinatorModel` is a fail-open constraint and `--model` an explicit override
-(model-routing.md §The carriers). The reviewer stays decorrelated from the worker by class policy.
+The pod gets the homelab repo cloned in and a ServiceAccount scoped by [`rbac.yaml`](rbac.yaml) (spawn
+worker pods + mint/observe `OpenRouterKey` CRs; **no** Secret-value access). Its manifest carries no
+model address and no token: the claude process takes address, token and model from the
+agent-gateway's admission, made in the pod (the `coordinator-gateway-session` block of
+`coordinator-session.sh`, FU-270). Permissions are **skipped by default**
+(`--permission-mode bypassPermissions`) for headless sessions — the security boundary is the pod
+(scoped tokens + RBAC + pre-trusted `/work/homelab`), not per-command approval, exactly like the
+jail. The model is the gateway's (role `coordinator`; the heavy tier for a goal-decompose or
+goal-checkpoint item; model-routing.md §The carriers).
 
 **In-pod, call the scripts directly** (the image has no devbox): `python3 agents/estimate_budget.py …`
 and `bash agents/agent-session.sh …` (it falls back to the pod's in-cluster ServiceAccount). Mint the
 session key by `kubectl apply`-ing the estimator's `--emit-cr` output, then **wait on the
 `OpenRouterKey` `.status` hash** (not the Secret), and dispatch the worker with
 `--openrouter-secret <project>-session-<id>-openrouter` — none of which exists under
-`AGENT_GATEWAY=sessions` (the platform stack): the dispatch there is `--task`/`--round`/`--recipe`
+`AGENT_GATEWAY=sessions` (the stacks in the /sessions set, `agents/gateway-admit.sh`): the dispatch there is `--task`/`--round`/`--recipe`
 only, the brief's step 5 §Gateway.
 
 ## Bootstrap (one-time)
 
 > **Now GitOps-managed (2026-07-06).** The subsystem manifests — `rbac.yaml` (Namespace + SA + roles),
-> `transcripts-pvc.yaml`, `git-token.yaml` + `reviewer-git.yaml` (ESO ExternalSecrets), and the five
-> agent-loop reflexes (iac-sentinel joined) as **Argo CronWorkflows** in `reflexes-argo.yaml` + the event-driven review path
+> `transcripts-pvc.yaml`, `git-token.yaml` + `reviewer-git.yaml` (ESO ExternalSecrets), and the
+> agent-loop reflexes as **Argo CronWorkflows** in `reflexes-argo.yaml` and the other `*-argo.yaml` + the event-driven review path
 > in `review-argo.yaml` (ADR-093; each reflex shows in the argo-server UI and emits `argo_workflows_*`
 > Prometheus metrics) — are reconciled from `agents/coordinator/` by the **`agent-coordinator`
 > ArgoCD Application** (`argocd/platform/agent-coordinator.yaml`, wave 5). So a change (e.g. a reflex
@@ -1720,10 +1822,12 @@ devbox run infisical-secret COORDINATOR_CLAUDE_OAUTH_TOKEN="$(claude setup-token
 
 The image is built + pushed by CI in the
 [`agent-coordinator`](https://github.com/teststuffstash/agent-coordinator) repo and **pinned by version**
-(`2026.<m>.<d>-g<sha>`, off `:latest`) in `agents/images.env` (the session scripts) + every
-`agents/coordinator/*-argo.yaml` (the Argo CronWorkflows, ArgoCD-synced) + the transcripts
-manifests; the repo's `deploy.yaml` opens the homelab bump PR (FU-051). The ghcr package
-is public. `coordinator-git` and `coordinator-claude` are both GitOps'd via ESO (`git-token.yaml`,
+(`2026.<m>.<d>-g<sha>`, off `:latest`) in the agent-images Component,
+`argocd/components/agent-images/`: `images.env` (the session scripts) + the Component's
+`kustomization.yaml` `newTag` line (every in-cluster consumer lists the Component — this directory,
+the lease reader and hooks; ArgoCD-synced). The repo's `build-image.yaml` `deploy-pin` job writes
+both in one homelab bump PR (FU-051, FU-328); `scripts/manifest-lint.sh` holds them equal. The image lives on
+`registry.teststuff.net` (LAN-only, anonymous pull), never on ghcr: it carries the Claude Code binary. `coordinator-git` and `coordinator-claude` are both GitOps'd via ESO (`git-token.yaml`,
 `claude-token.yaml` — the latter folded into Infisical 2026-07-12, FU-001 leg A).
 
 ## Logs & behaviour analysis
@@ -1745,17 +1849,19 @@ devbox run coordinator-logs -- --raw   # raw jsonl for jq / deeper analysis
 The coordinator's `coordinator-git` (`GH_TOKEN`) is broader than the per-project *worker* git-token
 (which is `contents`+`pull_requests`, one repo, ~1h, minted by the `homelab-agents` GitHub App). The
 coordinator needs, across the agent project repos: **`issues:write`** (apply/move the `agent/*`
-labels) + **`pull_requests:write`** + **`contents`** (merge). Two ways to source it, least-sprawl
-first:
+labels) + **`pull_requests:write`** + **`contents`** (merge). It is minted from the same
+`homelab-agents` GitHub App as the worker token (ESO generator, [`git-token.yaml`](git-token.yaml),
+~1h) — no hand PAT; the App private key in Infisical is the only long-lived secret.
 
-- **Preferred — the existing `homelab-agents` GitHub App.** Add `issues:write` to the App and install
-  it on the coordinator's target repos, then mint the coordinator token from it (ESO, like the worker
-  token) — *no new standing credential to track*.
-- **Interim — a scoped fine-grained PAT** (`issues:write` + `pull_requests:write` + `contents:write`
-  on the agent repos). Simple, but it's one more static token; rotate it like the rest.
+**`gh` or `git` answers 401: your token is about an hour old.** Fetch a new one from the git broker and use
+it in the same shell command, without printing it (a variable set in one tool call is gone in the next):
+`D=/var/run/secrets/kubernetes.io/serviceaccount; export GH_TOKEN="$(curl -fsS -H "Authorization: Bearer $(cat $D/token)" "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=$(cat $D/namespace)&role=coordinator")"; gh …`
+`git` in `/work/homelab` also needs `-c http.extraHeader= -c "http.extraHeader=Authorization: Basic $(printf x-access-token:%s "$GH_TOKEN" | base64 -w0)"`.
+The `openrouter-proxy` address for this token is retired.
 
-The **image-build CI needs no token** — it pushes to ghcr with the job's built-in `GITHUB_TOKEN`
-(`packages: write`). The only *new* credential the coordinator adds is this runtime `coordinator-git`.
+The **image-build CI** pushes to `registry.teststuff.net` with the `REGISTRY_PUSH_TOKEN` repo secret (a
+copy of the registry's push credential — `scripts/github-secrets-sync.sh`). The only *new* credential the
+coordinator adds at runtime is `coordinator-git`.
 
 ## Blocked-on marker — terminal rulings record what they wait on (homelab#1188)
 
@@ -1825,6 +1931,8 @@ A ci-red terminal ruling (rounds exhausted, escalated to arbitrate) that identif
 blocker should write a `blocked-on:` marker. The scan's ci-red clause checks for this marker
 before dispatching a fix round: if the marker is present and the blocker is still unresolved,
 the clause emits a report line instead of a unit.
+The same holds for any ci-red ruling that dispatches no round and re-runs nothing: it carries the
+marker in the ruling comment itself (the `ci-red` clause above says why).
 
 ### §changes-requested — when to write it
 

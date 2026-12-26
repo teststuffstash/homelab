@@ -64,7 +64,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: hold
-          image: ghcr.io/teststuffstash/homelab/arc-runner:2026.10.30-g3ec68b9810ea
+          image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.26-g663acbe3341c
           imagePullPolicy: IfNotPresent
           command: ["sleep", "infinity"]
           resources:
@@ -147,7 +147,7 @@ spec:
       initContainers:
         - name: pool-gate
           # Same pinned busybox as argocd/resources/loki/kmsg-reader.yaml — tiny, already on every node.
-          image: docker.io/library/busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e
+          image: docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
           command: ["/bin/sh", "/gate/gate.sh"]
           env:
             - { name: PROMETHEUS_URL, value: "http://kube-prometheus-stack-prometheus.monitoring.svc:9090" }
@@ -165,7 +165,7 @@ spec:
             capabilities: { drop: ["ALL"] }
       containers:
         - name: hold
-          image: ghcr.io/teststuffstash/homelab/arc-runner:2026.10.30-g3ec68b9810ea
+          image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.26-g663acbe3341c
           imagePullPolicy: IfNotPresent
           command: ["sleep", "infinity"]
           resources:

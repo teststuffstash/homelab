@@ -129,3 +129,95 @@ fix-debounce-decide and specs-review run. The collector has no traces pipeline
 (`argocd/resources/otel-collector/otel-config.yaml`), so the SDK's default `otlp` traces exporter hit
 a 404. After the merge, `count_over_time({namespace="agent-coordinator"} |= "traces export: failed" [1h])`
 reads 0.
+
+## The responder on its own ServiceAccount and token (homelab#3628)
+
+No fixture applies. The change swaps the `respond` WorkflowTemplate's `serviceAccountName`
+(`agent-coordinator` → `responder`) and its GitHub token Secret (`coordinator-git` →
+`responder-git`, same `GH_TOKEN` key, same mount shape) in `responder-argo.yaml` (a ratchet clause
+file). These are **credential** inputs: which identity the pod's `kubectl`, `gh` and gateway calls
+present. No dedup key, ledger write, label, comment or gateway request body changes, so every
+responder fixture asserts exactly what it asserted before (`responder-behaviour-test`: 270 passed
+on the branch). A fixture could only assert that the manifest names the SA it names, which is the
+cosmetic fixture this ratchet exists to prevent.
+
+What pins it is live. After the merge syncs: `kubectl auth can-i --as
+system:serviceaccount:agent-coordinator:responder patch configmap/responder-seen -n
+agent-coordinator` is yes and `… create pods -n oracle-fleet` is no; the next `respond-*` pod runs as
+`responder`, its ledger patch lands, and the gateway logs `caller=system:serviceaccount:agent-coordinator:responder`
+on its admission.
+
+## The agent-loop EventSource at two replicas + PDB (fix/platform-two-replicas)
+
+No fixture applies — the same shape as the eventbus entry above. The change sets `spec.replicas: 2`
+and a required `podAntiAffinity` on the `agent-loop` EventSource in
+`agents/coordinator/review-argo.yaml` and adds a `PodDisruptionBudget` beside the EventBus's. These
+are **scheduler and eviction** inputs: how many EventSource pods run, on which nodes, and how many
+may be evicted at once. No webhook endpoint, Sensor, or WorkflowTemplate changes, so every existing
+review fixture asserts exactly what it asserted before and no action stream changes. A fixture here
+could only assert that the manifest contains the fields it contains, which is the cosmetic fixture
+this ratchet exists to prevent.
+
+What pins it is live. Before the merge: `kubectl -n agent-coordinator get pods -l
+eventsource-name=agent-loop -o wide` lists one pod (on wk-04), and `get pdb` shows only
+`eventbus-default-js`. After: two Running pods on two different nodes, `get endpoints
+agent-loop-eventsource-svc` lists both pod IPs, and `agent-loop-eventsource` reports `ALLOWED
+DISRUPTIONS 1`.
+
+## The `/kargo-prod-failed` endpoint and the oracle prod-diagnose start (homelab#3629)
+
+No fixture applies. The change adds one webhook endpoint to the `agent-loop` EventSource in
+`agents/coordinator/review-argo.yaml` (a ratchet clause file) and a new Sensor
+(`kargo-prod-diagnose-argo.yaml`) whose only trigger submits a Workflow that is a bare
+`workflowTemplateRef` to `oracle-fleet/prod-diagnose` — no script, no payload parameter, no
+`gh`/`kubectl` call the harness replays. Every existing endpoint, Sensor and WorkflowTemplate is
+unchanged, so every fixture asserts exactly what it asserted before. A fixture could only assert that
+the manifest contains the endpoint it contains, which is the cosmetic fixture this ratchet exists to
+prevent; the template's behaviour is oracle-iac's (#1192) and is tested there.
+
+What pins it is live. After the merge syncs: `kubectl -n agent-coordinator get eventsource agent-loop
+-o jsonpath='{.spec.webhook.kargo-prod-failed.endpoint}'` reads `/kargo-prod-failed`; the
+`workflow-template-start-guard` policy accepts a server dry-run create of the bare reference as
+`system:serviceaccount:agent-coordinator:sensor-review` in `oracle-fleet` and denies one with any
+other spec key; the first `KargoProdVerificationFailed` starts a `prod-diagnose-*` Workflow there.
+
+## The responder's start exception — brief clause (ADR-165, fix/responder-starts-step-back)
+
+No fixture applies. The change adds one clause to the triage brief's HARD RULES in
+`responder-argo.yaml` (a ratchet clause file): the "no kubectl mutations" breaker gains one exception,
+starting a stack's fixed WorkflowTemplate that the alert names. That is PROMPT PROSE read by the
+model, the same shape as the reviewer-prose entry above; no shell line, dedup key, label, comment or
+gateway call changes, so every responder fixture asserts what it asserted before. A fixture could only
+assert that the brief contains the words it contains. The boundary is not the prose but the
+`workflow-template-start-guard` admission policy, pinned live: a server dry-run create as
+`system:serviceaccount:agent-coordinator:responder` in `oracle-fleet` admits the bare
+`prod-step-back` reference and denies `prod-diagnose`, an argument, an extra spec key or inline steps.
+
+
+## `priority: 10` on the review Sensor's submitted Workflow (PR#4895)
+
+No fixture applies. The change adds one field, `spec.priority: 10`, to the Workflow the `review`
+Sensor submits in `agents/coordinator/review-argo.yaml` (a ratchet clause file). The field is read by
+one thing: the Argo controller's ordering of the `subscription-capacity` semaphore queue, so a review
+is admitted before priority-0 waiters. The fault behind it: a mutex-waiting intake leaf headed that
+queue and starved `review-*` (#4838 fan-out). The `review` WorkflowTemplate, the reflex scripts and
+every pod-side block are byte-identical, so every review fixture asserts what it asserted before and
+no action stream changes. The harness stubs `gh`/`kubectl` and replays pod-side blocks; it does not
+model Argo lock queues, so a fixture could only assert that the manifest holds the field it plainly
+holds, which is the tautology this ratchet exists to prevent. The same PR's lock layering in
+`island-intake-argo.yaml` (not a clause file) is pinned by `islands/intake/tests/island-intake-test.sh`.
+What pins the behaviour is a live read: `review-*` Workflows carry `spec.priority: 10`
+(`kubectl -n agent-coordinator get wf -o jsonpath='{.items[*].spec.priority}'`), and their
+"isn't at the front" waits stop while semaphore slots are free.
+
+## The idp stack joins the token lists (PR#5072, PR#5494)
+
+No fixture applies. The change adds two names, `idp-system` and `idp-iac`, to the `repositories:` list
+of the `GithubAccessToken` generator in `agents/coordinator/reviewer-git.yaml` (a ratchet clause file).
+External Secrets reads that list to mint the token; no clause reads it, so no action stream changes.
+The harness stubs `gh`, and a fixture could only assert that the manifest holds the names it plainly
+holds. What pins it: `agents-registration-lint` (in `ci`) fails when a repo in `agents/stacks.json` is
+missing from the list, and the live read is the `reviewer-git` ExternalSecret staying Ready, since a
+name the App is not installed on fails the whole mint.
+
+PR#5494 adds a third name, `tara-reference`, to the same list: the same reason and the same pins.

@@ -1,0 +1,438 @@
+# Behaviour fixture for the storage-ledger recording rules (ADR-171) — the numbers the storage live
+# page renders.
+#
+#   devbox run -- promtool test rules argocd/resources/longhorn-alerts/storage-ledger.promtool-test
+#
+# World: today's std shape in small integers (read 2026-12-05 from the Longhorn Node/Replica/Volume
+# CRs): hp-01 with an unschedulable default disk + hg5d + intel7600p, m70s nvme (reserved) + an
+# untagged pm961, one bulk disk. Four volumes: `prom` and `pg-a` on hg5d + nvme, `colo` with BOTH
+# replicas on hp-01 (the silent co-location the ledger warns about), `reg` single-replica on bulk.
+# Contrasts: the unschedulable disk is left out of every tier total (the 2026-12-01 #4034 body
+# divided by a total that held one); hg5d's headroom at caps is 39 − (15 + 10 + 8) = 6 while its
+# scheduled bytes sit at 146 of 128 — the over-commit alone does not say whether it fits; a disk
+# with no replicas gets headroom = its free space (the `or` leg).
+rule_files:
+  - storage-ledger.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "storage-ledger: tier totals, per-disk headroom at caps, co-location"
+    input_series:
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="hp-01",disk="default-disk",disk_path="/var/lib/longhorn",tags="[std]",allow_scheduling="false",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "38x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="hp-01",disk="default-disk",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "126x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="hp-01",disk="default-disk",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="hp-01",disk="default-disk",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "52x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="hp-01",disk="hg5d",disk_path="/var/lib/longhorn/hg5d",tags="[std]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="hp-01",disk="hg5d",disk_path="/var/lib/longhorn/hg5d",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "128x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="hp-01",disk="hg5d",disk_path="/var/lib/longhorn/hg5d",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "146x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="hp-01",disk="hg5d",disk_path="/var/lib/longhorn/hg5d",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "39x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="hp-01",disk="intel7600p",disk_path="/var/lib/longhorn/intel7600p",tags="[std]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="hp-01",disk="intel7600p",disk_path="/var/lib/longhorn/intel7600p",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "256x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="hp-01",disk="intel7600p",disk_path="/var/lib/longhorn/intel7600p",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "91x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="hp-01",disk="intel7600p",disk_path="/var/lib/longhorn/intel7600p",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "220x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="m70s",disk="nvme",disk_path="/var/lib/longhorn",tags="[std]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "107x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="m70s",disk="nvme",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "510x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="m70s",disk="nvme",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "424x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="m70s",disk="nvme",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "257x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961",tags="[]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "256x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "234x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="wk-metal-01",disk="mx500",disk_path="/var/lib/longhorn",tags="[bulk]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "107x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="wk-metal-01",disk="mx500",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "498x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="wk-metal-01",disk="mx500",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "634x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="wk-metal-01",disk="mx500",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "228x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="prom",node="hp-01",job="longhorn-backend"}'
+        values: "55x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="prom",node="hp-01",job="longhorn-backend"}'
+        values: "40x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="pg-a",node="hp-01",job="longhorn-backend"}'
+        values: "15x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="pg-a",node="hp-01",job="longhorn-backend"}'
+        values: "5x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="colo",node="hp-01",job="longhorn-backend"}'
+        values: "10x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="colo",node="hp-01",job="longhorn-backend"}'
+        values: "2x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="reg",node="hp-01",job="longhorn-backend"}'
+        values: "300x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="reg",node="hp-01",job="longhorn-backend"}'
+        values: "100x10"
+      - series: 'longhorn_replica_info{volume="prom",node="hp-01",disk_path="/var/lib/longhorn/hg5d",replica="prom-r-0",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="prom",node="m70s",disk_path="/var/lib/longhorn",replica="prom-r-1",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="pg-a",node="hp-01",disk_path="/var/lib/longhorn/hg5d",replica="pg-a-r-2",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="pg-a",node="m70s",disk_path="/var/lib/longhorn",replica="pg-a-r-3",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="colo",node="hp-01",disk_path="/var/lib/longhorn/hg5d",replica="colo-r-4",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="colo",node="hp-01",disk_path="/var/lib/longhorn/intel7600p",replica="colo-r-5",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="reg",node="wk-metal-01",disk_path="/var/lib/longhorn",replica="reg-r-6",job="longhorn-backend"}'
+        values: "1x10"
+    promql_expr_test:
+      - expr: 'storage:tier_allocatable_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:tier_allocatable_bytes{tier="std"}'
+            value: 787
+          - labels: 'storage:tier_allocatable_bytes{tier="bulk"}'
+            value: 391
+          - labels: 'storage:tier_allocatable_bytes{tier="untagged"}'
+            value: 256
+      - expr: 'storage:tier_committed_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:tier_committed_bytes{tier="std"}'
+            value: 661
+          - labels: 'storage:tier_committed_bytes{tier="bulk"}'
+            value: 634
+          - labels: 'storage:tier_committed_bytes{tier="untagged"}'
+            value: 0
+      - expr: 'storage:tier_used_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:tier_used_bytes{tier="std"}'
+            value: 378
+          - labels: 'storage:tier_used_bytes{tier="bulk"}'
+            value: 270
+          - labels: 'storage:tier_used_bytes{tier="untagged"}'
+            value: 22
+      - expr: 'storage:tier_raw_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:tier_raw_bytes{tier="std"}'
+            value: 894
+          - labels: 'storage:tier_raw_bytes{tier="bulk"}'
+            value: 498
+          - labels: 'storage:tier_raw_bytes{tier="untagged"}'
+            value: 256
+      - expr: 'storage:disk_headroom_at_caps_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="hp-01",disk="default-disk",disk_path="/var/lib/longhorn"}'
+            value: 52
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="hp-01",disk="hg5d",disk_path="/var/lib/longhorn/hg5d"}'
+            value: 6
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="hp-01",disk="intel7600p",disk_path="/var/lib/longhorn/intel7600p"}'
+            value: 212
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="m70s",disk="nvme",disk_path="/var/lib/longhorn"}'
+            value: 232
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961"}'
+            value: 234
+          - labels: 'storage:disk_headroom_at_caps_bytes{node="wk-metal-01",disk="mx500",disk_path="/var/lib/longhorn"}'
+            value: 28
+      - expr: 'storage:volume_nodes:count < 2 and on (volume) storage:volume_replicas:count >= 2 and on (volume) storage:volume_tier:info{tier="std"}'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:volume_nodes:count{volume="colo"}'
+            value: 1
+      - expr: 'storage:volume_tier:info'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:volume_tier:info{volume="prom",tier="std"}'
+            value: 1
+          - labels: 'storage:volume_tier:info{volume="pg-a",tier="std"}'
+            value: 1
+          - labels: 'storage:volume_tier:info{volume="colo",tier="std"}'
+            value: 1
+          - labels: 'storage:volume_tier:info{volume="reg",tier="bulk"}'
+            value: 1
+      - expr: 'storage:disk_info{disk="pm961"}'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:disk_info{node="m70s",disk="pm961",disk_path="/var/lib/longhorn/pm961",tags="[]",allow_scheduling="true",tier="untagged"}'
+            value: 1
+
+  # World 2 — DEMAND (the storage-demand group). Prometheus: 140 bytes of blocks over a 14-day span
+  # = 10/day, 15 days held; 30-day need = 10 × 30 × 1.1 + WAL 3 + head 1 = 334 on a 200 volume →
+  # grow 134; replica disk dA holds headroom 150 − (10 unwritten + 1 from an alertmanager replica)
+  # = 139 → 5 after, dB 90 → −44 (both replicas pay). Contrast: loki's WAL (job=loki) and the
+  # alertmanager PVC never enter the Prometheus numbers. Garage: three zones, data volumes 160 GB,
+  # free 100/90/170; addition = the 84 GB zips + oracle quota unused 28 (ert-snapshots 20 +
+  # allure 6 + intake-transcripts-oracle-fleet 2; oracle-specs over quota clamps to 0;
+  # agent-transcripts is not oracle's) = 112 → free after −12/−22/+58. The disk under z1 also
+  # holds garage-0's META replica and a registry replica: they lower the PROMISE reading
+  # (headroom 200 − 90 − 20 − 40 = 50 → 38) but not the PHYSICAL one (200 − (172 − 70) = 98);
+  # the metadata filesystem and a Job pod in ns garage never count.
+  - interval: 1m
+    name: "storage-demand: Prometheus 30-day need and its replica disks; Garage zones vs a planned addition"
+    input_series:
+      - series: 'prometheus_tsdb_storage_blocks_bytes{job="kube-prometheus-stack-prometheus",namespace="monitoring",pod="prometheus-kube-prometheus-stack-prometheus-0",instance="10.0.0.1:9090"}'
+        values: "140x10"
+      - series: 'prometheus_tsdb_lowest_timestamp_seconds{job="kube-prometheus-stack-prometheus",namespace="monitoring",pod="prometheus-kube-prometheus-stack-prometheus-0",instance="10.0.0.1:9090"}'
+        values: "-1295700x10"
+      - series: 'prometheus_tsdb_head_min_time_seconds{job="kube-prometheus-stack-prometheus",namespace="monitoring",pod="prometheus-kube-prometheus-stack-prometheus-0",instance="10.0.0.1:9090"}'
+        values: "-86100x10"
+      - series: 'prometheus_tsdb_wal_storage_size_bytes{job="kube-prometheus-stack-prometheus",namespace="monitoring",pod="prometheus-kube-prometheus-stack-prometheus-0",instance="10.0.0.1:9090"}'
+        values: "3x10"
+      - series: 'prometheus_tsdb_head_chunks_storage_size_bytes{job="kube-prometheus-stack-prometheus",namespace="monitoring",pod="prometheus-kube-prometheus-stack-prometheus-0",instance="10.0.0.1:9090"}'
+        values: "1x10"
+      - series: 'prometheus_tsdb_wal_storage_size_bytes{job="loki",namespace="loki",pod="loki-0"}'
+        values: "999x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="n1",disk="dA",disk_path="/var/lib/longhorn",tags="[std]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="n1",disk="dA",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "500000000000x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="n1",disk="dA",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="n1",disk="dA",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "150x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="n2",disk="dB",disk_path="/var/lib/longhorn/b",tags="[std]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="n2",disk="dB",disk_path="/var/lib/longhorn/b",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "500000000000x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="n2",disk="dB",disk_path="/var/lib/longhorn/b",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="n2",disk="dB",disk_path="/var/lib/longhorn/b",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "100x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="vprom",pvc="prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0",pvc_namespace="monitoring",job="longhorn-backend"}'
+        values: "200x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="vprom",pvc="prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0",pvc_namespace="monitoring",job="longhorn-backend"}'
+        values: "190x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="valert",pvc="alertmanager-kube-prometheus-stack-alertmanager-db-alertmanager-kube-prometheus-stack-alertmanager-0",pvc_namespace="monitoring",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="valert",pvc="alertmanager-kube-prometheus-stack-alertmanager-db-alertmanager-kube-prometheus-stack-alertmanager-0",pvc_namespace="monitoring",job="longhorn-backend"}'
+        values: "0x10"
+      - series: 'longhorn_replica_info{volume="vprom",node="n1",disk_path="/var/lib/longhorn",replica="vprom-r-0",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="vprom",node="n2",disk_path="/var/lib/longhorn/b",replica="vprom-r-1",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_replica_info{volume="valert",node="n1",disk_path="/var/lib/longhorn",replica="valert-r-0",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'kube_pod_info{namespace="garage",pod="garage-0",node="z1",created_by_kind="StatefulSet",created_by_name="garage",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "1x10"
+      - series: 'kube_pod_info{namespace="garage",pod="garage-1",node="z2",created_by_kind="StatefulSet",created_by_name="garage",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "1x10"
+      - series: 'kube_pod_info{namespace="garage",pod="garage-2",node="z3",created_by_kind="StatefulSet",created_by_name="garage",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "1x10"
+      - series: 'kube_pod_info{namespace="garage",pod="garage-meta-rotation-1-abc",node="z1",created_by_kind="Job",created_by_name="garage-meta-rotation-1",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "1x10"
+      - series: 'garage_local_disk_total{pod="garage-0",volume="data",job="garage-metrics",namespace="garage"}'
+        values: "160000000000x10"
+      - series: 'garage_local_disk_avail{pod="garage-0",volume="data",job="garage-metrics",namespace="garage"}'
+        values: "100000000000x10"
+      - series: 'garage_local_disk_total{pod="garage-0",volume="metadata",job="garage-metrics",namespace="garage"}'
+        values: "30000000000x10"
+      - series: 'garage_local_disk_avail{pod="garage-0",volume="metadata",job="garage-metrics",namespace="garage"}'
+        values: "1000000000x10"
+      - series: 'garage_local_disk_total{pod="garage-1",volume="data",job="garage-metrics",namespace="garage"}'
+        values: "160000000000x10"
+      - series: 'garage_local_disk_avail{pod="garage-1",volume="data",job="garage-metrics",namespace="garage"}'
+        values: "90000000000x10"
+      - series: 'garage_local_disk_total{pod="garage-1",volume="metadata",job="garage-metrics",namespace="garage"}'
+        values: "30000000000x10"
+      - series: 'garage_local_disk_avail{pod="garage-1",volume="metadata",job="garage-metrics",namespace="garage"}'
+        values: "1000000000x10"
+      - series: 'garage_local_disk_total{pod="garage-2",volume="data",job="garage-metrics",namespace="garage"}'
+        values: "160000000000x10"
+      - series: 'garage_local_disk_avail{pod="garage-2",volume="data",job="garage-metrics",namespace="garage"}'
+        values: "170000000000x10"
+      - series: 'garage_local_disk_total{pod="garage-2",volume="metadata",job="garage-metrics",namespace="garage"}'
+        values: "30000000000x10"
+      - series: 'garage_local_disk_avail{pod="garage-2",volume="metadata",job="garage-metrics",namespace="garage"}'
+        values: "1000000000x10"
+      - series: 'garage_bucket_quota_bytes{bucket="ert-snapshots",job="garage_buckets",instance="controller"}'
+        values: "50000000000x10"
+      - series: 'garage_bucket_bytes{bucket="ert-snapshots",job="garage_buckets",instance="controller"}'
+        values: "30000000000x10"
+      - series: 'garage_bucket_quota_bytes{bucket="allure-reports",job="garage_buckets",instance="controller"}'
+        values: "10000000000x10"
+      - series: 'garage_bucket_bytes{bucket="allure-reports",job="garage_buckets",instance="controller"}'
+        values: "4000000000x10"
+      - series: 'garage_bucket_quota_bytes{bucket="oracle-specs",job="garage_buckets",instance="controller"}'
+        values: "5000000000x10"
+      - series: 'garage_bucket_bytes{bucket="oracle-specs",job="garage_buckets",instance="controller"}'
+        values: "6000000000x10"
+      - series: 'garage_bucket_quota_bytes{bucket="intake-transcripts-oracle-fleet",job="garage_buckets",instance="controller"}'
+        values: "3000000000x10"
+      - series: 'garage_bucket_bytes{bucket="intake-transcripts-oracle-fleet",job="garage_buckets",instance="controller"}'
+        values: "1000000000x10"
+      - series: 'garage_bucket_quota_bytes{bucket="agent-transcripts",job="garage_buckets",instance="controller"}'
+        values: "100000000000x10"
+      - series: 'garage_bucket_bytes{bucket="agent-transcripts",job="garage_buckets",instance="controller"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="z1",disk="g1",disk_path="/var/lib/longhorn/g1",tags="[bulk]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="z1",disk="g1",disk_path="/var/lib/longhorn/g1",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "500000000000x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="z1",disk="g1",disk_path="/var/lib/longhorn/g1",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="z1",disk="g1",disk_path="/var/lib/longhorn/g1",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "200000000000x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="z2",disk="g2",disk_path="/var/lib/longhorn",tags="[bulk]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="z2",disk="g2",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "500000000000x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="z2",disk="g2",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="z2",disk="g2",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "30000000000x10"
+      - series: 'kube_longhorn_node_disk_reserved_bytes{node="z3",disk="g3",disk_path="/var/lib/longhorn",tags="[std]",allow_scheduling="true",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_maximum_bytes{node="z3",disk="g3",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "500000000000x10"
+      - series: 'kube_longhorn_node_disk_scheduled_bytes{node="z3",disk="g3",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "0x10"
+      - series: 'kube_longhorn_node_disk_available_bytes{node="z3",disk="g3",disk_path="/var/lib/longhorn",job="kube-state-metrics",instance="ksm:8080"}'
+        values: "100000000000x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="vg0",pvc="data-garage-0",pvc_namespace="garage",job="longhorn-backend"}'
+        values: "160000000000x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="vg0",pvc="data-garage-0",pvc_namespace="garage",job="longhorn-backend"}'
+        values: "70000000000x10"
+      - series: 'longhorn_replica_info{volume="vg0",node="z1",disk_path="/var/lib/longhorn/g1",replica="vg0-r",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="vm0",pvc="meta-garage-0",pvc_namespace="garage",job="longhorn-backend"}'
+        values: "30000000000x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="vm0",pvc="meta-garage-0",pvc_namespace="garage",job="longhorn-backend"}'
+        values: "10000000000x10"
+      - series: 'longhorn_replica_info{volume="vm0",node="z1",disk_path="/var/lib/longhorn/g1",replica="vm0-r",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="vother",pvc="registry-data",pvc_namespace="registry",job="longhorn-backend"}'
+        values: "50000000000x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="vother",pvc="registry-data",pvc_namespace="registry",job="longhorn-backend"}'
+        values: "10000000000x10"
+      - series: 'longhorn_replica_info{volume="vother",node="z1",disk_path="/var/lib/longhorn/g1",replica="vother-r",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="vg1",pvc="data-garage-1",pvc_namespace="garage",job="longhorn-backend"}'
+        values: "160000000000x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="vg1",pvc="data-garage-1",pvc_namespace="garage",job="longhorn-backend"}'
+        values: "75000000000x10"
+      - series: 'longhorn_replica_info{volume="vg1",node="z2",disk_path="/var/lib/longhorn",replica="vg1-r",job="longhorn-backend"}'
+        values: "1x10"
+      - series: 'longhorn_volume_capacity_bytes{volume="vg2",pvc="data-garage-2",pvc_namespace="garage",job="longhorn-backend"}'
+        values: "160000000000x10"
+      - series: 'longhorn_volume_actual_size_bytes{volume="vg2",pvc="data-garage-2",pvc_namespace="garage",job="longhorn-backend"}'
+        values: "50000000000x10"
+      - series: 'longhorn_replica_info{volume="vg2",node="z3",disk_path="/var/lib/longhorn",replica="vg2-r",job="longhorn-backend"}'
+        values: "1x10"
+    promql_expr_test:
+      - expr: 'storage:prometheus_block_bytes_per_day'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:prometheus_block_bytes_per_day{namespace="monitoring",pod="prometheus-kube-prometheus-stack-prometheus-0"}'
+            value: 10
+      - expr: 'storage:prometheus_days_held'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:prometheus_days_held{namespace="monitoring",pod="prometheus-kube-prometheus-stack-prometheus-0"}'
+            value: 15
+      - expr: 'storage:prometheus_on_disk_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:prometheus_on_disk_bytes{namespace="monitoring",pod="prometheus-kube-prometheus-stack-prometheus-0"}'
+            value: 144
+      - expr: 'storage:prometheus_need_30d_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:prometheus_need_30d_bytes{namespace="monitoring",pod="prometheus-kube-prometheus-stack-prometheus-0"}'
+            value: 334
+      - expr: 'storage:prometheus_volume_capacity_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:prometheus_volume_capacity_bytes{namespace="monitoring",pod="prometheus-kube-prometheus-stack-prometheus-0",volume="vprom"}'
+            value: 200
+      - expr: 'storage:prometheus_grow_30d_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:prometheus_grow_30d_bytes{namespace="monitoring",pod="prometheus-kube-prometheus-stack-prometheus-0",volume="vprom"}'
+            value: 134
+      - expr: 'storage:prometheus_replica_disk_headroom_after_grow_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:prometheus_replica_disk_headroom_after_grow_bytes{node="n1",disk="dA",disk_path="/var/lib/longhorn"}'
+            value: 5
+          - labels: 'storage:prometheus_replica_disk_headroom_after_grow_bytes{node="n2",disk="dB",disk_path="/var/lib/longhorn/b"}'
+            value: -44
+      - expr: 'storage:garage_zone:info'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:garage_zone:info{pod="garage-0",node="z1",zone="z1"}'
+            value: 1
+          - labels: 'storage:garage_zone:info{pod="garage-1",node="z2",zone="z2"}'
+            value: 1
+          - labels: 'storage:garage_zone:info{pod="garage-2",node="z3",zone="z3"}'
+            value: 1
+      - expr: 'storage:garage_zone_data_free_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:garage_zone_data_free_bytes{zone="z1"}'
+            value: 100000000000.0
+          - labels: 'storage:garage_zone_data_free_bytes{zone="z2"}'
+            value: 90000000000.0
+          - labels: 'storage:garage_zone_data_free_bytes{zone="z3"}'
+            value: 170000000000.0
+      - expr: 'storage:garage_oracle_quota_unused_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:garage_oracle_quota_unused_bytes'
+            value: 28000000000.0
+      - expr: 'storage:garage_planned_addition_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:garage_planned_addition_bytes'
+            value: 112000000000.0
+      - expr: 'storage:garage_zone_free_after_addition_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:garage_zone_free_after_addition_bytes{zone="z1"}'
+            value: -12000000000.0
+          - labels: 'storage:garage_zone_free_after_addition_bytes{zone="z2"}'
+            value: -22000000000.0
+          - labels: 'storage:garage_zone_free_after_addition_bytes{zone="z3"}'
+            value: 58000000000.0
+      - expr: 'storage:garage_zone_volume_grow_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:garage_zone_volume_grow_bytes{zone="z1"}'
+            value: 12000000000.0
+          - labels: 'storage:garage_zone_volume_grow_bytes{zone="z2"}'
+            value: 22000000000.0
+          - labels: 'storage:garage_zone_volume_grow_bytes{zone="z3"}'
+            value: 0
+      - expr: 'storage:garage_data_disk_headroom_after_grow_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:garage_data_disk_headroom_after_grow_bytes{node="z1",disk="g1",disk_path="/var/lib/longhorn/g1"}'
+            value: 38000000000.0
+          - labels: 'storage:garage_data_disk_headroom_after_grow_bytes{node="z2",disk="g2",disk_path="/var/lib/longhorn"}'
+            value: -77000000000.0
+          - labels: 'storage:garage_data_disk_headroom_after_grow_bytes{node="z3",disk="g3",disk_path="/var/lib/longhorn"}'
+            value: -10000000000.0
+      - expr: 'storage:garage_data_disk_free_after_addition_bytes'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'storage:garage_data_disk_free_after_addition_bytes{node="z1",disk="g1",disk_path="/var/lib/longhorn/g1"}'
+            value: 98000000000.0
+          - labels: 'storage:garage_data_disk_free_after_addition_bytes{node="z2",disk="g2",disk_path="/var/lib/longhorn"}'
+            value: -77000000000.0
+          - labels: 'storage:garage_data_disk_free_after_addition_bytes{node="z3",disk="g3",disk_path="/var/lib/longhorn"}'
+            value: 48000000000.0

@@ -4,28 +4,27 @@
 # The coordinator is the cockpit's brain (brief: agents/coordinator/README.md). This launcher is the
 # sibling of agent-session.sh: where that spawns a per-PROJECT *worker* pod, this spawns the single
 # *coordinator* pod — Claude Code, the homelab repo cloned in, subscription auth, and a ServiceAccount
-# scoped (rbac.yaml) to spawn workers + mint per-session budget keys. Interactive and headless are the
-# same pod; only the command differs.
+# scoped (rbac.yaml) to spawn workers + mint per-session budget keys. A coordinator session is headless
+# and admitted by the agent-gateway per stack; the interactive modes (bare, --tick, --seed), a session
+# with no --stack and a --stack outside the gateway's set are refused before a pod exists.
 #
-#   bash agents/coordinator-session.sh
-#       → interactive: clone homelab, drop you into `claude` loaded with the coordinator brief.
-#   bash agents/coordinator-session.sh --tick
-#       → interactive, but SEEDED with the canonical reconcile-tick prompt (the exact instruction a
-#         future coordinator reflex would inject) as the first turn — supervise the first runs.
-#   bash agents/coordinator-session.sh --seed "Work PR #18 on sleep-tracking to major/awaiting-human."
-#       → interactive, seeded with YOUR prompt (scope a first run to one item).
-#   bash agents/coordinator-session.sh --run "Do one reconcile pass over open agent-fix issues."
+#   bash agents/coordinator-session.sh --stack <s> --run "Do one reconcile pass over open agent-fix issues."
 #       → headless: `claude -p` runs one pass and the pod self-terminates.
-#   bash agents/coordinator-session.sh --run-tick
+#   bash agents/coordinator-session.sh --stack <s> --run-tick
 #       → headless one tick with the canonical prompt — what the eventual reflex CronJob calls.
+#   bash agents/coordinator-session.sh --item "repo=<r> item=<k> clause=noop-rerun" --detach \
+#       --launch "<project> --task <k> --round <r> --work-branch <b> --recipe <path>"
+#       → NO claude: the item pod runs `agents/agent-session.sh <that argv>` and nothing else — the
+#         scan's deterministic re-run of a no-op round (homelab#1910). Same SA, gateway token, knob
+#         env, WIP limit and item-keyed atomic gate as an item session; no model, no rail, no latch.
 #
 # Bootstrap once (see agents/coordinator/README.md §Bootstrap):
 #   kubectl --kubeconfig tofu/kubeconfig apply -f agents/coordinator/rbac.yaml
-#   kubectl --kubeconfig tofu/kubeconfig apply -f agents/coordinator/claude-token.yaml   # ESO → coordinator-claude (+ the proxy ref RBAC)
+#   kubectl --kubeconfig tofu/kubeconfig apply -f agents/coordinator/claude-token.yaml   # ESO → coordinator-claude
 #   kubectl --kubeconfig tofu/kubeconfig apply -f agents/coordinator/git-token.yaml      # ESO → coordinator-git
 #   # the image is built+pushed by CI in the teststuffstash/agent-coordinator repo — no manual build.
-#   # LLM auth = the ADR-087 ref rail (FU-066d): the pod holds ref:agent-coordinator/coordinator-claude,
-#   # the egress proxy injects the subscription token — no raw ~1y token in any pod.
+#   # LLM auth: the session's address, token and model come from the agent-gateway's admission, made
+#   # in-pod (FU-270; the coordinator-gateway-session block). It waits when it cannot be admitted.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # Jail (cockpit) uses tofu/kubeconfig; inside the reflex pod the file doesn't exist (gitignored,
@@ -42,9 +41,10 @@ KUBECTL="$(command -v kubectl || true)"
 # Level-triggered, covers BOTH lanes (agent-fix issues + the coordinator-owned `major` devbox PRs).
 TICK_PROMPT="You are running IN the coordinator pod: tools (gh/kubectl/python3/jq) are on PATH and called directly — there is NO devbox and NO tofu/kubeconfig here (kubectl auths via the pod ServiceAccount). Do ONE reconcile pass as the coordinator, per your brief (agents/coordinator/README.md). Re-list the world level-triggered, holding no state: open agent-fix issues across the stack repos (actionable = labelled agent/queued) and open PRs labelled major that are not yet major/awaiting-human (the coordinator-owned devbox-bump lane). Pick the single highest-priority actionable item; CLAIM it first (relabel + a one-line plan comment) before investigating; then take exactly the next action its state calls for per the brief. Keep every bit of state in GitHub labels and comments. Never merge by hand and never touch the review reflex armed PRs. If nothing is actionable, say so and stop."
 
-RUN_CMD=""; SEED=""; STACK=""; STACK_REPOS=""; MAIN_REPO="homelab"; BASE_REF="master"; MODEL="opus"; PERM_MODE="bypassPermissions"; NO_ATTACH=""; ITEM=""; WIP_LIMIT="1"; JANITOR=""; DETACH=""
+RUN_CMD=""; LAUNCH=""; SEED=""; STACK=""; STACK_REPOS=""; MAIN_REPO="homelab"; BASE_REF="master"; MODEL="opus"; PERM_MODE="bypassPermissions"; NO_ATTACH=""; ITEM=""; WIP_LIMIT="1"; JANITOR=""; DETACH=""
 REPO_URL="${REPO_URL:-https://github.com/teststuffstash/homelab.git}"
 ORG="${ORG:-teststuffstash}"   # org the stack repos live under (for `gh repo clone <org>/<repo>`)
+# >>>REPLAY:coordinator-argv>>>
 while [ $# -gt 0 ]; do
   case "$1" in
     --run)             RUN_CMD="$2"; shift 2;;
@@ -63,24 +63,50 @@ while [ $# -gt 0 ]; do
     --model)           MODEL="$2"; MODEL_SET_EXPLICIT=1; shift 2;;       # sonnet|opus|haiku|fable|<full-id>. Default opus (needs Max); --model sonnet to save.
     --permission-mode) PERM_MODE="$2"; shift 2;;   # default|acceptEdits|plan|auto|dontAsk|bypassPermissions
     --no-attach)       NO_ATTACH=1; shift;;
-    --detach)          DETACH=1; shift;;      # ADR-106 (5): headless only — exit at pod-Ready; the POD uploads, pushes its session row, and rings the completion doorbell itself (the caller's mutex must not span the ride)
+    --detach)          DETACH=1; shift;;
+    --launch)          LAUNCH="$2"; shift 2;;   # homelab#1910: run agent-session.sh with THIS argv instead of claude (item + detach only)      # ADR-106 (5): headless only — exit at pod-Ready; the POD uploads, pushes its session row, and rings the completion doorbell itself (the caller's mutex must not span the ride)
     *) echo "unknown arg: $1" >&2; exit 2;;
   esac
 done
+# <<<REPLAY:coordinator-argv<<<
 
-# ── resolve model via /route (G-A 8, issue #781) ──────────────────────────────────────────
-# The tick/janitor/item session resolves its model through the router. Item sessions pass
-# their clause so the router's class policy distinguishes goal-decompose (reasoning tier,
-# class=goal-decompose) from ordinary dispatch (class=dispatch, via role_defaults).
-# The --model flag value carries TWO cases with opposite routing intent (the ADR-096 override
-# rule — the block below distinguishes them): a scan-supplied coordinatorModel is a FALLBACK
-# (route consulted, fail-OPEN if the proxy is unreachable); an explicit operator --model is an
-# OVERRIDE (route skipped). GOAL_MODEL env survives as the explicit escape hatch for
-# goal-decompose items (deleted in the sweep).
-# Override-rule home: docs/spikes/model-routing-history.md §M10.
+# ── LAUNCH mode (homelab#1910): a deterministic launcher call riding an item pod ─────────────────
+# The scan's noop-rerun unit needs the loop pod's identity (SA, gateway token, knob env) for the
+# length of a ride follow, which its own Workflow pod cannot give; nothing about it needs a model.
+# The argv is scan-built from repo/branch/round/class only (ADR-094) and baked into the pod command
+# verbatim, so every token must be shell-inert — refuse anything else rather than quote it.
+if [ -n "$LAUNCH" ]; then
+  [ -n "$ITEM" ] && [ -n "$DETACH" ] || { echo "--launch requires --item and --detach" >&2; exit 2; }
+  [ -z "$RUN_CMD" ] && [ -z "$JANITOR" ] || { echo "--launch and --run/--run-tick/--janitor are mutually exclusive" >&2; exit 2; }
+  for _lt in $LAUNCH; do
+    case "$_lt" in *[!A-Za-z0-9._/=-]*) echo "PREFLIGHT REFUSED: --launch token '${_lt}' is not shell-inert — no pod" >&2; exit 2;; esac
+  done
+fi
+# ── admission refusal + the launcher's MODEL ──────────────────────────────────────────────
+# A coordinator session runs on the model the agent-gateway serves (the in-pod coord_gw_claude) or
+# not at all. So one the coordinator-gateway-session block would not admit is refused HERE, before
+# anything is created: it needs a stack in the /sessions set (gw_stack_in_set) and a headless mode
+# (--item/--janitor/--run/--run-tick — RUN_CMD is not set yet here for the first two). --launch
+# runs no LLM and is exempt. --model is no way past the refusal.
+# MODEL is only the launcher's own variable (pod env, rail label): an explicit --model or the scan's
+# coordinatorModel, normalised by the adopt block below; else opus, or GOAL_MODEL's goal-decompose
+# default.
+# >>>REPLAY:coordinator-route-skip>>>
+. "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
+if [ -z "${LAUNCH:-}" ]; then
+  _refuse=""
+  if [ -z "${STACK:-}" ]; then
+    _refuse="no --stack: a coordinator session is admitted by the agent-gateway per stack"
+  elif ! gw_stack_in_set "$STACK"; then
+    _refuse="stack '${STACK}' is not in the agent-gateway's set"
+  elif [ -z "${ITEM}${JANITOR}${RUN_CMD}" ]; then
+    _refuse="an interactive coordinator session has no agent-gateway admission (use --item, --janitor, --run or --run-tick)"
+  fi
+  [ -z "$_refuse" ] || { echo "PREFLIGHT REFUSED: ${_refuse} — no pod" >&2; exit 2; }
+fi
 RESOLVE_CLASS=""
 if [ -n "$ITEM" ]; then
-  # Parse the clause from --item to set the routing class:
+  # Parse the clause from --item: goal-decompose/goal-checkpoint ask the gateway for the heavy tier.
   #   "repo=<r> item=<i> clause=goal-decompose ..." → class=goal-decompose
   _item_clause=""
   for _itf in $ITEM; do
@@ -92,31 +118,19 @@ if [ -n "$ITEM" ]; then
     goal-decompose|goal-checkpoint) RESOLVE_CLASS="goal-decompose";;
   esac
 fi
-# ── ADR-096 override rule: explicit operator --model vs scan-supplied default ──
-# The same $MODEL variable holds TWO things with opposite routing intent:
-#   (a) The scan-supplied coordinatorModel (or the opus default) — SHOULD be a fallback,
-#       the route is consulted first. This is the ordinary dispatch path.
-#   (b) An operator-passed --model on the command line — IS an explicit override, the
-#       route must be skipped.
-# We distinguish them by MODEL_SET_EXPLICIT (set when --model was passed to THIS script).
-# For (a) → --fallback (route consulted, fail-OPEN to the scan default if routing unreachable).
-# For (b) → --model (route SKIPPED, the override wins unconditionally per ADR-096).
-# GOAL_MODEL is handled below, not via resolve-model's --model/AGENT_MODEL.
-if [ -n "${MODEL_SET_EXPLICIT:-}" ]; then
-  # Explicit operator --model: override wins over the route (ADR-096 override rule).
-  # resolve-model.sh checks --model / AGENT_MODEL first and exits before calling /route.
-  RESOLVED="$(bash "${HERE}/resolve-model.sh" --role coordinator --class "${RESOLVE_CLASS:-dispatch}" --model "$MODEL" --fallback "$MODEL" 2>/dev/null)" || RESOLVED=""
-else
-  # Scan-supplied default (coordinatorModel) or script default: use as fallback,
-  # the route is actually consulted. Fail-OPEN when the proxy is unreachable.
-  _fb="${MODEL:-sonnet}"
-  [ "$RESOLVE_CLASS" = "goal-decompose" ] && _fb="${GOAL_MODEL:-opus}"
-  RESOLVED="$(bash "${HERE}/resolve-model.sh" --role coordinator --class "${RESOLVE_CLASS:-dispatch}" --fallback "$_fb" 2>/dev/null)" || RESOLVED=""
+RESOLVED=""
+if [ -z "${LAUNCH:-}" ]; then
+  if [ -n "${MODEL_SET_EXPLICIT:-}" ]; then
+    RESOLVED="$MODEL"
+  elif [ "$RESOLVE_CLASS" = "goal-decompose" ]; then
+    MODEL="${GOAL_MODEL:-opus}"
+  fi
 fi
+# <<<REPLAY:coordinator-route-skip<<<
 # >>>REPLAY:coordinator-adopt-model>>>
 if [ -n "$RESOLVED" ]; then
   echo "→ coordinator model: role=coordinator class=${RESOLVE_CLASS:-dispatch} → ${RESOLVED}" >&2
-  # The routed answer is a FULL rail-prefixed id (claude/fable) — the claude CLI takes the BARE
+  # --model may carry a FULL rail-prefixed id (claude/fable) — the claude CLI takes the BARE
   # alias. Parse through the ONE parser (FU-127, the worker launcher's exact move at its
   # model-id-resolution block); a subscription-rail answer yields MODEL_MODEL=<alias>. Found
   # live 2026-08-23 on goal #818's decompose: PR#801 shipped this adoption un-parsed and the
@@ -148,9 +162,11 @@ fi
 # launcher enforces the same invariant deterministically for anything it is handed
 # (agent-session.sh, homelab#158 leg 1); this sentence is what stops the session from never getting
 # there. Launcher-owned text, per ADR-094 — not something the session is expected to remember.
-if [ -n "$ITEM" ]; then
+if [ -n "$LAUNCH" ]; then
+  RUN_CMD="launch: agent-session.sh ${LAUNCH}"   # headless marker only — the pod runs the launcher, not this text
+elif [ -n "$ITEM" ]; then
   [ -n "$RUN_CMD" ] && { echo "--item and --run/--run-tick are mutually exclusive" >&2; exit 2; }
-  RUN_CMD="You are running IN the coordinator pod: tools (gh/kubectl/python3/jq) are on PATH and called directly — there is NO devbox and NO tofu/kubeconfig here (kubectl auths via the pod ServiceAccount). Reconcile EXACTLY ONE work unit as the coordinator, per your brief (agents/coordinator/README.md): ${ITEM} (format: repo, item, clause — the clause is WHY the deterministic scan dispatched you — and OPTIONALLY parent=<n>, meaning this item is one child of GOAL issue #<n>. When parent= is present, re-read that goal BEFORE acting and judge this item against the GOAL's acceptance, not only its own: the goal is what the work is finally measured against, and nothing else in the loop will reconnect the two. If finishing this child would leave the goal's acceptance unreachable, say so on the parent — do not silently widen this item.) FIRST re-read the item's live state (labels, PR/issue state, worker pods): dispatch is at-least-once and level-triggered, so if the unit is no longer actionable — already claimed with a live worker, already armed/approved/merged, labels moved on — say so and EXIT CLEAN having touched nothing. Otherwise CLAIM it (relabel + a one-line plan comment) and take exactly the next action its state calls for per the brief; the judgment calls (triage completeness, budget sizing, arbitration per the meta-4 doctrine) are yours, inside this one item. Do NOT go looking for other work — scheduling (which item, lanes, capacity) is the scan's job, not yours. Keep every bit of state in GitHub labels and comments. Never merge by hand and never touch the review reflex's armed PRs. RAIL RULE (homelab#158, launcher-owned — it overrides any recollection of the brief's dispatch steps): if this repo's claim is claudeTier — its \`workerModel\` is a \`claude/*\` id — the OpenRouter key mint is that ride's FALLBACK rail, not its prerequisite. SKIP the estimate/mint steps entirely and dispatch on the subscription (no \`--openrouter-secret\`; agent-session.sh derives \`--harness claude\` from the model prefix). A failed, rate-limited or deferred key mint must NEVER defer a claude-tier dispatch: on 2026-08-08 four of them deferred on a mint they did not need while the subscription rail sat at 2 of 5 slots. The ONE capacity condition that defers a claude-tier ride is the FU-088 subscription latch, and the launcher probes that itself — so dispatch and let it decide. GATEWAY RULE (FU-270 (c), overrides the RAIL RULE): if AGENT_GATEWAY=sessions is in your env (the platform stack), SKIP the estimate/mint steps for EVERY ride and dispatch with NO \`--model\`, NO \`--harness\`, NO \`--openrouter-secret\` — the gateway admits, owns the model and resolves the credential; the launcher refuses \`--model\` there (brief step 5 §Gateway)."
+  RUN_CMD="You are running IN the coordinator pod: tools (gh/kubectl/python3/jq) are on PATH and called directly — there is NO devbox and NO tofu/kubeconfig here (kubectl auths via the pod ServiceAccount). Reconcile EXACTLY ONE work unit as the coordinator, per your brief (agents/coordinator/README.md): ${ITEM} (format: repo, item, clause — the clause is WHY the deterministic scan dispatched you — and OPTIONALLY parent=<n>, meaning this item is one child of GOAL issue #<n>. When parent= is present, re-read that goal BEFORE acting and judge this item against the GOAL's acceptance, not only its own: the goal is what the work is finally measured against, and nothing else in the loop will reconnect the two. If finishing this child would leave the goal's acceptance unreachable, say so on the parent — do not silently widen this item. And OPTIONALLY bump-class=<automerge|deps-review> on an unarmed-major unit: the PR's class per the brief's Dependency major bumps play — such a PR is ARMED BY DESIGN and is yours in exactly the state the scan brought it, so being armed, or not wearing \`major\`, is never the reason to exit clean; ADR-162.) FIRST re-read the item's live state (labels, PR/issue state, worker pods): dispatch is at-least-once and level-triggered, so if the unit is no longer actionable — already claimed with a live worker, already armed/approved/merged, labels moved on — say so and EXIT CLEAN having touched nothing. Otherwise CLAIM it (relabel + a one-line plan comment) and take exactly the next action its state calls for per the brief; the judgment calls (triage completeness, budget sizing, arbitration per the meta-4 doctrine) are yours, inside this one item. Do NOT go looking for other work — scheduling (which item, lanes, capacity) is the scan's job, not yours. Keep every bit of state in GitHub labels and comments. Never merge by hand and never touch the review reflex's armed PRs. RAIL RULE (homelab#158, launcher-owned — it overrides any recollection of the brief's dispatch steps): if this repo's claim is claudeTier — its \`workerModel\` is a \`claude/*\` id — the OpenRouter key mint is that ride's FALLBACK rail, not its prerequisite. SKIP the estimate/mint steps entirely and dispatch on the subscription (no \`--openrouter-secret\`; agent-session.sh derives \`--harness claude\` from the model prefix). A failed, rate-limited or deferred key mint must NEVER defer a claude-tier dispatch: on 2026-08-08 four of them deferred on a mint they did not need while the subscription rail sat at 2 of 5 slots. The ONE capacity condition that defers a claude-tier ride is the FU-088 subscription latch, and the launcher probes that itself — so dispatch and let it decide. GATEWAY RULE (FU-270 (c), overrides the RAIL RULE): if AGENT_GATEWAY=sessions is in your env (the stacks in the /sessions set, agents/gateway-admit.sh), SKIP the estimate/mint steps for EVERY ride and dispatch with NO \`--model\`, NO \`--harness\`, NO \`--openrouter-secret\` — the gateway admits, owns the model and resolves the credential; the launcher refuses \`--model\` there (brief step 5 §Gateway)."
 fi
 # FU-086(4) janitor mode: the ~daily REPORT-ONLY judgment tick (ADR-094 (4) — board-level
 # breadth the clause code can't have). Its entire write surface is INERT spec-gap drafts
@@ -185,15 +201,17 @@ fi
 # latch-guarded in-pod exactly like the launcher-side block. ITEM MODE ONLY, unchanged: a janitor
 # is report-only and must not chain; `unit: "-"` = "something moved, re-scan" (the scan owns
 # scheduling, ADR-094).
+# >>>REPLAY:coordinator-ring-door-launch>>>
 DOOR_JSON=""
 if [ -n "$DETACH" ] && [ -n "$ITEM" ]; then
-  _dgrad="$(jq -r --arg s "$STACK" '.stacks[]|select(.name==$s)|select((.graduated // false)==true)|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
-  if [ -n "$_dgrad" ] && [ "$_dgrad" != "null" ]; then
-    DOOR_JSON="{\"stack\":\"${_dgrad}\",\"loop_ns\":\"${_dgrad}-agents\",\"unit\":\"-\"}"
+  _dstack="$(jq -r --arg s "$STACK" '.stacks[]|select(.name==$s)|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
+  if [ -n "$_dstack" ] && [ "$_dstack" != "null" ]; then
+    DOOR_JSON="{\"stack\":\"${_dstack}\",\"loop_ns\":\"${_dstack}-agents\",\"unit\":\"-\"}"
   else
     DOOR_JSON="{\"repo\":\"${MAIN_REPO}\",\"unit\":\"-\"}"
   fi
 fi
+# <<<REPLAY:coordinator-ring-door-launch<<<
 
 NS="${LOOP_NS_ARG:-agent-coordinator}"
 POD_SA="agent-coordinator"
@@ -207,17 +225,17 @@ if [ -n "${LOOP_NS_ARG:-}" ]; then
   # homelab#617: split assignment from export so the curl status reaches the || guard. If `export`
   # masks the curl's exit (the old form), a blind coordinator starts. The assignment propagates
   # the failure, triggering the abort.
-  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator\")\" || { echo 'FATAL: loop-git token fetch refused/failed — not running blind'; exit 1; }; export GH_TOKEN; "
+  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator\")\" || { echo 'FATAL: loop-git token fetch refused/failed — not running blind'; exit 1; }; export GH_TOKEN; "
   # homelab#1095/ADR-119: the issues-only homelab INTAKE token (dedup-and-extend on the platform
   # repo). NON-FATAL by design — absent/refused degrades to the old create-only behavior, never a
   # new hard dependency (the #1136 clone-token precedent).
-  LOOP_FETCH="${LOOP_FETCH}GH_TOKEN_INTAKE=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=intake\")\" || { echo 'WARN: intake token fetch failed — homelab issue mutations degrade to create-only (homelab#1095)'; GH_TOKEN_INTAKE=\"\"; }; export GH_TOKEN_INTAKE; "
+  LOOP_FETCH="${LOOP_FETCH}GH_TOKEN_INTAKE=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=intake\")\" || { echo 'WARN: intake token fetch failed — homelab issue mutations degrade to create-only (homelab#1095)'; GH_TOKEN_INTAKE=\"\"; }; export GH_TOKEN_INTAKE; "
   # <<<REPLAY:loop-fetch-guard<<<
 else
   LOOP_FETCH=""
 fi
-[ -f "$HERE/images.env" ] && . "$HERE/images.env" # pinned agent image versions (no :latest)
-IMAGE="${COORDINATOR_IMAGE:-${AGENT_COORDINATOR_IMAGE:-ghcr.io/teststuffstash/agent-coordinator:latest}}"
+[ -f "$HERE/../argocd/components/agent-images/images.env" ] && . "$HERE/../argocd/components/agent-images/images.env" # pinned agent image versions (no :latest)
+IMAGE="${COORDINATOR_IMAGE:-${AGENT_COORDINATOR_IMAGE:-registry.teststuff.net/agent-coordinator:latest}}"
 POD="coordinator-$(date -u +%H%M%S)"
 # Janitor pods are date-keyed: a second run the same day collides on create — natural daily dedup.
 [ -n "$JANITOR" ] && POD="coordinator-janitor-$(date -u +%Y%m%d)"
@@ -266,7 +284,8 @@ BRIEF_PATH="/work/homelab/${BRIEF}"            # ABSOLUTE: the cwd is now the st
 # harness-run-cmd clause: replay clauses run self-contained).
 case "${MODEL:-}" in opencode-go/deepseek-v4-flash) GO_CTX_ENV="CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000 ";; *) GO_CTX_ENV="";; esac
 
-COMMON_FLAGS="--model ${MODEL} --append-system-prompt-file ${BRIEF_PATH} --permission-mode ${PERM_MODE}"
+REST_FLAGS="--append-system-prompt-file ${BRIEF_PATH} --permission-mode ${PERM_MODE}"   # everything but the model (a gateway session names its own)
+COMMON_FLAGS="--model ${MODEL} ${REST_FLAGS}"
 
 # Clone the current homelab (public) so the coordinator runs the live brief + launchers + estimator.
 # The /work/session-start marker is the "what did THIS session write" baseline the exit-trap upload
@@ -324,6 +343,12 @@ upload_transcripts() {
   # cwd-agnostic: Claude's project dir slug tracks the cwd (e.g. -work-oracle-fleet vs
   # -work-homelab), but discovery is by mtime vs the session-start marker, so the slug never matters.
   FILES=$(find /home/node/.claude/projects -name '*.jsonl' -newer /work/session-start 2>/dev/null)
+  # A codex ride (coord_codex): its `exec --json` run log + the CLI's own rollout files.
+  if [ "${CS_HARNESS:-claude}" = "codex" ]; then
+    FILES=$(printf '%s\n' "$FILES"; f="${TMPDIR:-/tmp}/codex-run.jsonl"; [ -s "$f" ] && echo "$f"
+            find "${CODEX_HOME:-/home/node/.codex}/sessions" -name 'rollout-*.jsonl*' -newer /work/session-start 2>/dev/null)
+    FILES=$(printf '%s\n' "$FILES" | sed '/^$/d')
+  fi
   [ -n "$FILES" ] || { echo "transcripts: no new session files — nothing to upload"; return 0; }
   TS=$(date -u +%Y%m%dT%H%M%SZ)
   # FU-061: project = the stack's MAIN repo (not the STACK name — the old oracle/tick-* split
@@ -333,8 +358,10 @@ upload_transcripts() {
   export AWS_ACCESS_KEY_ID="$AGENT_TS_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$AGENT_TS_SECRET_ACCESS_KEY" AWS_REGION=garage
   jq -n --arg role coordinator --arg project "${MAIN_REPO:-homelab}" --arg task "_ticks" --arg stack "${STACK:-}" \
         --arg model "${MODEL:-}" --arg key coordinator-claude --arg pod "${HOSTNAME:-}" --arg files "$FILES" \
+        --arg harness "${CS_HARNESS:-claude}" \
         '{role:$role, project:$project, task:$task, stack:$stack, round:1, model:$model, session_key:$key, pod:$pod,
-          files:($files|split("\n")|map(sub(".*/";""))), grafana_query:("{pod=\""+$pod+"\"}")}' > /tmp/manifest.json
+          files:($files|split("\n")|map(sub(".*/";""))), grafana_query:("{pod=\""+$pod+"\"}")}
+         + (if $harness == "codex" then {harness:$harness} else {} end)' > /tmp/manifest.json
   for f in $FILES; do
     s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp "$f" "${PREFIX}/$(basename "$f")" || echo "transcripts: upload FAILED for $f (non-fatal)"
   done
@@ -343,6 +370,100 @@ upload_transcripts() {
 }
 SNIP
 )
+
+# ── FU-270: the coordinator SESSION admits through the agent-gateway (the stacks in the /sessions set) ───────
+# The rollout's coordinator row (every stack in the /sessions set, agents/gateway-admit.sh): the claude session this pod runs is admitted
+# through POST /sessions, through the ONE shared helper (agents/gateway-admit.sh,
+# whose header is the interface). ADMISSION IS IN-POD AND UNBOUND — the specs-reviewer shape, not
+# the worker's bound pull: the scan Workflow pod that runs this launcher mounts no gateway caller
+# token, while this pod does (the gateway-token volume, SA ${POD_SA}, a `callers` entry with role
+# coordinator) and is both the caller and the harness. Its projected token is pod-bound, so
+# GW-SESSIONS-LIVENESS reaps the session when the pod ends (a deadline kill included); the in-pod
+# release after the harness is the fast path.
+# The harness follows the cell (gateway/specs/endpoints/sessions.md §The harness follows the cell):
+# the request names NO harness, so the walk follows roles.coordinator.rails, and `--harnesses
+# claude,codex` is what this pod runs. A codex cell runs agent-codex (coord_codex): the brief is
+# PREPENDED to the prompt in a file argv points at (codex has no --append-system-prompt-file), approvals/sandbox bypassed
+# (the claude arm's bypassPermissions), commands in a non-login shell, reasoning effort medium; its
+# JSONL stays in the run log, the pod log gets the final message. Known gap: the pod's FU-088 label
+# is set launcher-side, before this in-pod admission, so a codex ride still carries
+# `subscription-session: claude` — it over-counts the Anthropic semaphore by one, never under.
+# Gated like the worker's knob (GW_KNOB_ENV below — the same set test, gw_stack_in_set): a STACK in the /sessions set and
+# a HEADLESS claude session (an interactive exec has no pod command to admit in; a --launch pod runs
+# no LLM, unchanged). The model is the gateway's (role coordinator; a goal-decompose / -checkpoint
+# item asks for the heavy tier, the router's reasoning class); the scan's --model is not used.
+# Verdicts: dispatch → claude on the dispatch env; defer (rc 1) → the tick defers (no claude, exit 0,
+# no doorbell); refused before any request (rc 2) or fail closed (rc 3) → the same, with one line
+# naming the reason. There is no other path: the scan is level-triggered, so a later tick finds the
+# item again, and a gateway that is down is the GatewayAbsent alert's to report.
+# >>>REPLAY:coordinator-gateway-session>>>
+# The set (GW_SESSIONS_STACKS) is the helper's; a replay composition has no $HERE (agent-session.sh's idiom).
+. "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
+GW_COORD=""
+if gw_stack_in_set "${STACK:-}" && [ -n "${RUN_CMD:-}" ] && [ -z "${LAUNCH:-}" ]; then GW_COORD=1; fi
+COORD_GW_FN=""
+if [ -n "$GW_COORD" ]; then
+  _gw_tier=""
+  case "${RESOLVE_CLASS:-}" in goal-decompose) _gw_tier="heavy";; esac
+  # Launcher-expanded (shell-inert by construction: a DNS-1123 pod name, a tier word, the flags),
+  # then the in-pod functions as static text.
+  COORD_GW_FN="CS_GW_STACK='${STACK}'; CS_GW_TASK='${POD}'; CS_GW_TIER='${_gw_tier}'; CS_REST_FLAGS='${REST_FLAGS}'; CS_BRIEF='${BRIEF_PATH}'
+$(cat <<'SNIP'
+coord_codex() {   # the codex arm: agent-codex on the dispatch env (\$@), prompt = brief + run
+  local _p _pf _log="${TMPDIR:-/tmp}/codex-run.jsonl" _rc
+  if ! command -v agent-codex >/dev/null 2>&1; then
+    echo "FATAL: the gateway admitted this tick on the codex rail, but agent-codex is not on PATH in this image (bump AGENT_COORDINATOR_IMAGE)" >&2
+    return 127
+  fi
+  # The brief (agents/coordinator/README.md, >128 KiB) cannot ride argv: one execve argument is
+  # capped at MAX_ARG_STRLEN (131072 bytes, E2BIG). The prompt goes to a FILE and argv carries a
+  # one-line pointer to it — the worker's `Read /tmp/fix-recipe.yaml` shape.
+  _pf="${TMPDIR:-/tmp}/coord-codex-prompt.md"
+  { if [ -s "${CS_BRIEF:-}" ]; then
+      printf '%s\n\n' "SYSTEM INSTRUCTIONS — the coordinator brief. Follow it as system-level rules for this whole session."
+      cat "$CS_BRIEF"; printf '\n\n---\n\n'
+    fi
+    cat /work/coord-run; } > "$_pf"
+  _p="Read ${_pf} in full and follow it exactly: it holds your system instructions (the coordinator brief), then your task."
+  rm -f "$_log"
+  ( export WORKDIR="$PWD" RUN_LOG="$_log"
+    env "$@" agent-codex -c allow_login_shell=false -c model_reasoning_effort=medium \
+      --dangerously-bypass-approvals-and-sandbox "$_p" </dev/null | grep -v '^{'
+    exit "${PIPESTATUS[0]}" )
+  _rc=$?
+  jq -rRn '[inputs | fromjson? | objects | select(.type == "item.completed" and .item.type == "agent_message") | .item.text] | last // empty' \
+    "$_log" 2>/dev/null
+  return "$_rc"
+}
+coord_gw_claude() {
+  local _rc=0 _envf="${TMPDIR:-/tmp}/coord-gw.env" _e=() _why=""
+  if ! . "${COORD_HOMELAB:-/work/homelab}/agents/gateway-admit.sh"; then _rc=2; _why="agents/gateway-admit.sh did not load"
+  elif ! gw_preflight_caller; then _rc=2; _why="no usable gateway caller token"
+  else
+    gw_admit --stack "$CS_GW_STACK" --role coordinator --task "$CS_GW_TASK" --tier "$CS_GW_TIER" \
+      --harnesses claude,codex --env-file "$_envf" || _rc=$?
+  fi
+  case "$_rc" in
+    0)
+      mapfile -t _e < "$_envf"; rm -f "$_envf"
+      MODEL="$GW_MODEL"; CS_HARNESS="$GW_HARNESS"   # the transcript manifest's provenance
+      if [ "$GW_HARNESS" = "codex" ]; then coord_codex "${_e[@]}"; _rc=$?; gw_release; return "$_rc"; fi
+      env "${_e[@]}" ${GW_CONTEXT_TOKENS:+"CLAUDE_CODE_MAX_CONTEXT_TOKENS=${GW_CONTEXT_TOKENS}"} \
+        claude -p --model "$GW_WIRE_MODEL" $CS_REST_FLAGS "$(cat /work/coord-run)"
+      _rc=$?; gw_release; return "$_rc";;
+    1)
+      CS_DEFERRED=1
+      echo "→ coordinator tick deferred — gateway: ${GW_DEFER_REASON} (retry_after=${GW_RETRY_AFTER}s)"
+      return 0;;
+  esac
+  CS_DEFERRED=1   # refused or fail closed: the same wait as a defer
+  echo "→ coordinator tick deferred — gateway admission failed rc=${_rc}: ${_why:-${GW_DEFER_REASON:-the request was refused}}"
+  return 0
+}
+SNIP
+)"
+fi
+# <<<REPLAY:coordinator-gateway-session<<<
 
 if [ -n "$RUN_CMD" ]; then
   # Headless: claude runs to completion, then the pod itself uploads (no exec window afterwards).
@@ -378,7 +499,11 @@ detach_post() {
   # below). ⚠ DO NOT ring while the subscription is latched — the doorbell feeds the constraint
   # it waits on (circles#31 spin, 2026-08-06). Fail-open: an unreachable latch rings as before.
   if [ -n "${CS_DOORBELL_JSON:-}" ]; then
-    if ! SUBSCRIPTION_TIER=dispatch bash /work/homelab/agents/subscription-latch.sh 2>/dev/null; then
+    if [ -n "${CS_DEFERRED:-}" ]; then
+      # FU-270: the session deferred IN-POD (the gateway deferred, refused or failed closed) —
+      # the same no-ring rule as a latched tick: ringing would re-dispatch work that defers again.
+      echo "→ coordinator doorbell SKIPPED — this session deferred; cron backstop owns it"
+    elif ! SUBSCRIPTION_TIER=dispatch bash /work/homelab/agents/subscription-latch.sh 2>/dev/null; then
       echo "→ coordinator doorbell SKIPPED — subscription latched; cron backstop owns it"
     else
       curl -m 5 -s -X POST -H "Content-Type: application/json" -d "${CS_DOORBELL_JSON}" \
@@ -394,14 +519,24 @@ SNIP
     # path's `coordinator-session` row measured Ready → log-stream-end, which INCLUDES the prep
     # (clone, gh auth). Capturing after ${PREP} silently redefined the metric for every detached
     # dispatch and broke its before/after baseline (bot review, PR#393).
+    # homelab#1910 LAUNCH mode: the ride's launcher in place of claude (no transcripts to upload).
+    # >>>REPLAY:coordinator-launch-runner>>>
+    RUNNER="${GO_CTX_ENV}claude -p ${COMMON_FLAGS} \"\$(cat /work/coord-run)\"; RC=\$?; upload_transcripts"
+    [ -z "${GW_COORD:-}" ] || RUNNER="coord_gw_claude; RC=\$?; upload_transcripts"   # FU-270: the gateway session
+    if [ -n "${LAUNCH:-}" ]; then RUNNER="bash /work/homelab/agents/agent-session.sh ${LAUNCH}; RC=\$?"; fi
+    # <<<REPLAY:coordinator-launch-runner<<<
     WRAPPED="CS_SESSION_START=\$(date -u +%s); ${PREP}
 ${UPLOAD_FN}
 ${DETACH_FN}
-set +e; ${GO_CTX_ENV}claude -p ${COMMON_FLAGS} \"\$(cat /work/coord-run)\"; RC=\$?; upload_transcripts; detach_post; exit \$RC"
+${COORD_GW_FN}
+set +e; ${RUNNER}; detach_post; exit \$RC"
   else
+    _claude="${GO_CTX_ENV}claude -p ${COMMON_FLAGS} \"\$(cat /work/coord-run)\""
+    [ -z "$GW_COORD" ] || _claude="coord_gw_claude"   # FU-270: the gateway session (block above)
     WRAPPED="${PREP}
 ${UPLOAD_FN}
-set +e; ${GO_CTX_ENV}claude -p ${COMMON_FLAGS} \"\$(cat /work/coord-run)\"; RC=\$?; upload_transcripts; exit \$RC"
+${COORD_GW_FN}
+set +e; ${_claude}; RC=\$?; upload_transcripts; exit \$RC"
   fi
   ARGS="[\"bash\",\"-lc\",$(printf '%s' "$WRAPPED" | jq -Rs .)]"
 else
@@ -417,8 +552,17 @@ fi
 # (coordinator-scan.sh `coordinator_rail`) and handed it down as --model, so re-probing here would
 # only re-ask a question already answered. A manual/jail run with an explicit Go --model takes the
 # same branch, deliberately.
-case "${MODEL:-}" in
-  opencode-go/*)
+# FU-270: a GATEWAY session (the coordinator-gateway-session block) is not gated here either — the
+# gateway's admission walk IS its capacity answer (as for a worker ride under the knob), asked
+# in-pod, and the FU-088 latch is not consulted there.
+case "${LAUNCH:+launch}${GW_COORD:+gateway}:${MODEL:-}" in
+  launch:*)
+    echo "→ launch pod (homelab#1910): no LLM session — the worker launcher probes its own FU-088 gates"
+    ;;
+  gateway:*)
+    echo "→ coordinator session admits through the agent-gateway in-pod (FU-270) — the FU-088 latch does not gate it"
+    ;;
+  :opencode-go/*)
     echo "→ coordinator tick on the Go rail (${MODEL}) — the Anthropic FU-088 latch does not gate it"
     ;;
   *)
@@ -488,7 +632,28 @@ cs_phase_arm   # spin-up opens HERE: the FU-088 latch above may exit without a p
 # deterministic `coordinator-<repo>-<item-key>` pod name. Tick/janitor/interactive sessions keep
 # timestamp names and are untouched by the gate (nothing to test-and-set on).
 # >>>REPLAY:session-atomic-gate>>>
+# The scan island's switch for the item create (Goal #4305; islands/scan/specs/switch-over.md): scan_island_impl,
+# scan_island_dispatch. A checkout without the island, or a composition without HERE, keeps both undefined, and the
+# old gate and the old create run.
+if [ -n "${HERE:-}" ] && [ -f "$HERE/../islands/scan/bin/member.sh" ]; then . "$HERE/../islands/scan/bin/member.sh"; fi
+# The island's entry takes an item create in a pod: it calls kubectl from PATH, so a launcher that carries a
+# kubeconfig flag (the jail) keeps the old code.
+session_island_create() { [ -n "${ITEM:-}" ] && [ -z "${KUBE:-}" ] && [ "$(scan_island_impl 2>/dev/null)" = new ]; }
+session_island_pipe() {   # stdin = the rendered manifest; returns the entry's exit code (0 created, 3 refused, 4 read failed)
+  local m rc=0
+  m="$(mktemp)"
+  if ! "$KUBECTL" -n "$NS" create --dry-run=client -o json -f - > "$m"; then
+    rm -f "$m"
+    echo "PREFLIGHT REFUSED (atomic): the manifest of ${POD} did not render to JSON (see kubectl error above)." >&2
+    return 3
+  fi
+  scan_island_dispatch create --item "$ITEM" --loop-ns "$NS" --manifest "$m" || rc=$?
+  rm -f "$m"
+  return "$rc"
+}
 session_atomic_gate() {
+  # The scan island's member (Goal #4305): its create entry reads the same-key pod, reaps and refuses; the body below is the fallback.
+  if session_island_create; then return 0; fi
   EXISTING_PHASE="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
   case "$EXISTING_PHASE" in
     Succeeded|Failed)
@@ -513,34 +678,38 @@ fi
 # >>>REPLAY:coordinator-rail-label>>>
 # A coordinator served from the Go rail draws the OPENCODE windows, not the Anthropic
 # subscription — so it must NOT carry the FU-088 semaphore's label (that selector counts
-# Anthropic slots, agents/subscription-latch.sh) and MUST carry the rail label the Go
+# Anthropic slots) and MUST carry the rail label the Go
 # semaphore counts (OPENCODE_MAX_RUNNING, openrouter-proxy.py GO_SESSION_SELECTOR). Same
 # inversion the reviewer's pod template shipped until 2026-09-17 (reviewer-rail-label): the
 # failover fires precisely BECAUSE the Anthropic window is latched, so a mislabelled ride
 # consumes the slot it was meant to free — and is invisible to the Go bound.
-case "${MODEL:-}" in
-  opencode-go/*) COORD_RAIL_LABEL=', "homelab.teststuff.net/rail": opencode-go';;
-  *)             COORD_RAIL_LABEL=', "homelab.teststuff.net/subscription-session": claude';;
+# A LAUNCH pod (homelab#1910) runs no LLM at all: it draws neither window, so it carries neither
+# semaphore label — its ride's own pod is what the semaphores count.
+case "${LAUNCH:+launch}:${MODEL:-}" in
+  launch:*)        COORD_RAIL_LABEL=', "homelab.teststuff.net/launch": agent-session';;
+  :opencode-go/*)  COORD_RAIL_LABEL=', "homelab.teststuff.net/rail": opencode-go';;
+  *)               COORD_RAIL_LABEL=', "homelab.teststuff.net/subscription-session": claude';;
 esac
 # <<<REPLAY:coordinator-rail-label<<<
 # >>>REPLAY:coordinator-pod-manifest>>>
 # The rendered Pod IS the dispatch (agents/replay/fixtures/coordinator-pod-manifest pins it whole,
 # the kubectl stub's STDIN capture): the SA the gateway's TokenReview sees, the mounts the in-pod
 # launchers read, the env the session inherits.
-# FU-270 (c), the loop flip (2026-10-21): the PLATFORM stack's session pod carries
+# FU-270 (c), the loop flip (2026-10-21): a session pod of a stack in the /sessions set carries
 # AGENT_GATEWAY=sessions, so the worker launcher that runs IN it (agents/agent-session.sh) admits
 # every ride through the agent-gateway's POST /sessions (gateway/specs/use-cases/uc-1-worker-ride.md)
-# instead of the old proxy's /route. Gated on STACK here — the same test the launcher's own
-# platform-only guard makes — so no other stack's coordinator brief ever sees the knob (PR#2788
+# (none of them consults a route). Gated on STACK here — the same set test the launcher's own
+# guard makes (gw_stack_in_set) — so no stack outside the set has a coordinator brief ever sees the knob (PR#2788
 # review: an unconditional env line told oracle/circles/sleep to skip the mint their rides still
 # need). The knob is env-only, no claim field, by design.
+. "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
 GW_KNOB_ENV=""
-if [ "${STACK:-}" = "platform" ]; then
+if gw_stack_in_set "${STACK:-}"; then
   GW_KNOB_ENV='        - name: AGENT_GATEWAY
           value: "sessions"'
 fi
-cat <<EOF | "$KUBECTL" $KUBE -n "$NS" "$CREATE_CMD" -f - \
-  || { echo "PREFLIGHT REFUSED (atomic): ${CREATE_CMD} of ${POD} failed — a racing dispatcher won the (repo, item) key, or the manifest is invalid (see kubectl error above)." >&2; exit 3; }
+cat <<EOF | if session_island_create 2>/dev/null; then session_island_pipe; else "$KUBECTL" $KUBE -n "$NS" "$CREATE_CMD" -f -; fi \
+  || { _crc=$?; if session_island_create 2>/dev/null; then exit "$_crc"; fi; echo "PREFLIGHT REFUSED (atomic): ${CREATE_CMD} of ${POD} failed — a racing dispatcher won the (repo, item) key, or the manifest is invalid (see kubectl error above)." >&2; exit 3; }
 apiVersion: v1
 kind: Pod
 metadata:
@@ -577,8 +746,8 @@ spec:
         # so the raise stays launcher-owned end-to-end — the LLM never assembles the number.
         - name: AGENT_WIP_LIMIT
           value: "${WIP_LIMIT}"
-        # FU-270 (c), the loop flip: AGENT_GATEWAY=sessions for the PLATFORM stack only (empty
-        # elsewhere — the GW_KNOB_ENV gate above; the launcher guards on the same stack name).
+        # FU-270 (c), the loop flip: AGENT_GATEWAY=sessions for the stacks in the /sessions set (empty
+        # elsewhere — the GW_KNOB_ENV gate above; the launcher guards on the same set).
 ${GW_KNOB_ENV}
         # Provenance for the transcript manifest (docs/agents/observability-and-retro.md §A1).
         - name: MODEL
@@ -619,15 +788,6 @@ ${GW_KNOB_ENV}
         - name: AGENT_TS_SECRET_ACCESS_KEY
           valueFrom:
             secretKeyRef: { name: agent-transcripts-s3, key: writer_secret_access_key, optional: true }
-        # Subscription auth rides the ADR-087 ref rail (FU-066d): the pod holds only an opaque ref;
-        # the egress proxy's /anthropic upstream resolves it (session-key label + the Role in
-        # claude-token.yaml) and injects the ~1y oauth token + the oauth beta header. The raw token
-        # never sits next to checked-out code. NB: do NOT also set ANTHROPIC_API_KEY or
-        # CLAUDE_CODE_OAUTH_TOKEN — they take auth precedence over this path.
-        - name: ANTHROPIC_BASE_URL
-          value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic"
-        - name: ANTHROPIC_AUTH_TOKEN
-          value: "ref:agent-coordinator/coordinator-claude"
         # gh/git ops: read+label issues, open/merge PRs across the project repos. The coordinator-git
         # token is a ~1h GitHub App token that ESO re-mints ~hourly — too short for a long session if
         # frozen as an env var. So ALSO mount it as a file (below) and point the image's gh-wrapper at
@@ -642,7 +802,7 @@ ${GW_KNOB_ENV}
         - { name: coordinator-git, mountPath: /var/run/coordinator-git, readOnly: true }
         # GW-SESSIONS-AUTH (FU-270): the gateway caller token at the worker launcher's DEFAULT
         # AGENT_GATEWAY_CALLER_TOKEN_FILE path (agents/agent-session.sh, which runs IN this pod —
-        # the scan Workflow pod only spawns this one). LIVE for the platform stack since the loop
+        # the scan Workflow pod only spawns this one). LIVE for a stack in the /sessions set since the loop
         # flip (AGENT_GATEWAY=sessions in the env above, FU-270 (c)); inert in any other stack's pod.
         - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
         # Persist Claude Code session transcripts (the interactive session's only "log"). Mounts a
@@ -674,7 +834,7 @@ ${GW_KNOB_ENV}
     # shortest expiry the API allows; kubelet rotates the file and the launcher re-reads it per
     # call. Same shape as the gateway-token volume in agents/coordinator/specs-review-argo.yaml.
     # Pod spec only: the gateway's TokenReview is its own RBAC. Live where the env above carries
-    # AGENT_GATEWAY=sessions (platform, FU-270 (c)). (No backticks in this heredoc: it is UNQUOTED, they execute.)
+    # AGENT_GATEWAY=sessions (the /sessions set, FU-270 (c)). (No backticks in this heredoc: it is UNQUOTED, they execute.)
     - name: gateway-token
       projected:
         sources:
@@ -730,12 +890,14 @@ if [ -n "$RUN_CMD" ]; then
   # anomaly-breaker's job, not this doorbell's. Fail-open: a doorbell that cannot be rung must never
   # fail the pass that already succeeded.
   if [ -n "${ITEM:-}" ]; then
-    _cgrad="$(jq -r --arg s "$STACK" '.stacks[]|select(.name==$s)|select((.graduated // false)==true)|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
-    if [ -n "$_cgrad" ] && [ "$_cgrad" != "null" ]; then
-      _cdoor="{\"stack\":\"${_cgrad}\",\"loop_ns\":\"${_cgrad}-agents\",\"unit\":\"-\"}"
+    # >>>REPLAY:coordinator-ring-door-exit>>>
+    _cstack="$(jq -r --arg s "$STACK" '.stacks[]|select(.name==$s)|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
+    if [ -n "$_cstack" ] && [ "$_cstack" != "null" ]; then
+      _cdoor="{\"stack\":\"${_cstack}\",\"loop_ns\":\"${_cstack}-agents\",\"unit\":\"-\"}"
     else
       _cdoor="{\"repo\":\"${MAIN_REPO}\",\"unit\":\"-\"}"
     fi
+    # <<<REPLAY:coordinator-ring-door-exit<<<
     # ⚠ DO NOT ring while the subscription is latched — the doorbell feeds the constraint it is
     # waiting on (2026-08-06, circles#31). Observed spin, three cycles in eight minutes:
     #   scan → item session → FU-088 defers the dispatch → session ends → RINGS → scan → …

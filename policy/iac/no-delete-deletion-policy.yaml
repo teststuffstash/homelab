@@ -2,29 +2,33 @@
 # L0 "deletionPolicy guards"). Scoped to EXPLICIT `deletionPolicy: Delete`: absent = provider
 # default and allowed (existing manifests omit it) — the rule catches a PR *flipping* the knob,
 # which is the reviewable act.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Shape (homelab#3704 — kyverno 1.20 stopped loading kyverno.io ClusterPolicy/PolicyException): a
+# policies.kyverno.io/v1 ValidatingPolicy, Deny, no background scan. The match is by KIND in any
+# API group, as the ClusterPolicy it replaces was: wildcard resourceRules (the CLI has no
+# discovery for CRD kinds) + a matchCondition on object.kind. Loads on kyverno 1.19.2 and 1.20.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: iac-no-delete-deletion-policy
   annotations:
     policies.kyverno.io/description: "no explicit deletionPolicy: Delete on claims/managed resources"
 spec:
-  validationFailureAction: Enforce
-  background: false
-  rules:
-    - name: no-explicit-delete
-      match:
-        any:
-          - resources:
-              kinds: ["*"]
-      celPreconditions:
-        - name: has-deletion-policy
-          expression: "has(object.spec) && has(object.spec.deletionPolicy)"
-      validate:
-        cel:
-          expressions:
-            - expression: "object.spec.deletionPolicy != 'Delete'"
-              message: >-
-                Explicit deletionPolicy: Delete on a claim/managed resource — data-holding
-                platform resources must not opt into cascading deletion from an -iac PR
-                (revert-first doctrine: a merge must stay reversible).
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: ["*"]
+  matchConditions:
+    - name: has-deletion-policy
+      expression: "has(object.spec) && has(object.spec.deletionPolicy)"
+  validations:
+    - expression: "object.spec.deletionPolicy != 'Delete'"
+      message: >-
+        Explicit deletionPolicy: Delete on a claim/managed resource — data-holding
+        platform resources must not opt into cascading deletion from an -iac PR
+        (revert-first doctrine: a merge must stay reversible).

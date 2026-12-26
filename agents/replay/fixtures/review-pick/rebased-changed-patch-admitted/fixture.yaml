@@ -1,0 +1,14 @@
+# review-pick-rebased-changed-patch-admitted (2026-12-21) — the negative of rebased-same-patch-held:
+# the same world, but the rebased content commit carries a DIFFERENT patch (2.4.30). Patch-ids
+# differ ⇒ no hold ⇒ reviewable_again (newest content commit after the verdict) ⇒ the oldest
+# lane candidate #4687 is picked, exactly as before the hold existed.
+name: review-pick-rebased-changed-patch-admitted
+mode: actions
+pins:
+  - MP-T03
+source: agents/review-reflex.sh
+parts:
+  - file:../rebased-same-patch-held/bridge.sh
+  - block:same-patch-merge
+  - block:review-pick
+  - file:../two-lanes-two-picks/post.sh

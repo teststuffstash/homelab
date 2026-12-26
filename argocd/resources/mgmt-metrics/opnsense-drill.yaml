@@ -27,7 +27,9 @@ spec:
             description: >-
               Boot-from-git for the router did not hold on the last drill. Which stage failed is
               mgmt_opnsense_drill_stage_failed{stage}; which behaviour probe,
-              mgmt_opnsense_drill_probe_success{probe} == 0. The full report is in the unit's
+              mgmt_opnsense_drill_probe_success{probe} == 0. A failed build or preflight may be the
+              version rule: the drill builds only at prod's MASTER release —
+              mgmt_opnsense_drill_version_info{built,prod} / mgmt_opnsense_drill_version_match. The full report is in the unit's
               journal on the box: `journalctl -u mgmt-opnsense-drill -n 200`.
               Recipe: docs/opnsense-test-vm.md §The rebuild drill.
         # The drill runs weekly; nine days without a finished run = the timer, the unit or the

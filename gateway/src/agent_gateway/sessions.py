@@ -20,6 +20,7 @@ import re
 import secrets
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from starlette.requests import Request
@@ -29,6 +30,7 @@ from .capacity import Capacity
 from .config import (
     HARNESS_DIALECT,
     HARNESSES,
+    PREFERENCES,
     RAIL_DIALECTS,
     RAILS,
     TIERS,
@@ -40,7 +42,8 @@ from .config import (
 )
 from .control import ControlPlaneAuth, authorize_outcome, visible_to
 from .credentials import CredentialResolver, CredentialTransient, CredentialUnresolved
-from .liveness import PodSource
+from .headroom import Headroom, Verdict
+from .liveness import PodSource, PodState
 from .metrics import Metrics
 from .outcomes import OutcomeRefused, Outcomes, parse_outcome, public_outcome
 from .providers import Endpoint, EndpointSnapshot, eligible, order
@@ -53,12 +56,19 @@ from .pull import (
     TokenReviewer,
     identity_mismatch,
 )
+from .ridecache import FLUSH_S, RideCache
 from .store import UNMINTED_PREFIX, Session, Store, iso
 from .tiers import clean_rate, cost_per_clean_ride, same_model
+from .versions import active_holds, dispatch_version
 
 log = logging.getLogger("gateway.sessions")
 
 TOKEN_PREFIX = "gws_"
+# GW-STORE-OUTAGE: a 503 store-unavailable's retry-after (data plane and control plane) — the flush loop's interval,
+# the soonest this pod reads the store again
+# GW-SESSIONS-RETRY ⚖: the launchers' own freshness bound for a bound session that has not pulled yet (#4593).
+HELD_UNPULLED_S = 300.0
+STORE_RETRY_AFTER = str(int(FLUSH_S))
 TOKEN_CHARS = 32  # url-safe chars after the prefix
 
 
@@ -129,7 +139,8 @@ class Admission:
     caller: str | None = None  # GW-SESSIONS-AUTH: the reviewed caller identity, stored on the row
     caller_pod: str | None = None  # GW-SESSIONS-LIVENESS: the caller's pod (a pod-bound caller token)
     caller_pod_uid: str | None = None
-    attempt: int = 1  # GW-SESSIONS-ADMIT: the consumer's automatic re-admission counter at this round
+    attempt: int = 1  # GW-SESSIONS-RETRY: the consumer's automatic re-admission counter at this round
+    prefer: str = "cheapest"  # GW-SESSIONS-ADMIT §The preferred end of the list: `strongest` walks each list strongest first, by the derivation's score
 
 
 def parse_admission(policy: Policy, body: object) -> Admission:
@@ -156,6 +167,9 @@ def parse_admission(policy: Policy, body: object) -> Admission:
     tier = body.get("tier", role.tier)
     if tier not in TIERS:
         raise BadRequest("malformed-body", f"tier {tier!r} is not one of {', '.join(TIERS)}")
+    prefer = body.get("prefer", PREFERENCES[0])
+    if not isinstance(prefer, str) or prefer not in PREFERENCES:
+        raise BadRequest("malformed-body", f"prefer {prefer!r} is not one of {', '.join(PREFERENCES)}")
     harness = body.get("harness", role.harness)
     harness_explicit = "harness" in body  # absent: the harness follows the cell the walk picks (§The harness follows the cell)
     if harness not in HARNESSES:
@@ -172,6 +186,15 @@ def parse_admission(policy: Policy, body: object) -> Admission:
         if (not isinstance(c, dict) or set(c) != {"model", "provider"} or not isinstance(c.get("model"), str)
                 or not c["model"] or not isinstance(c.get("provider"), str) or not c["provider"]):
             raise BadRequest("malformed-body", "canary must be an object {model, provider} of non-empty strings")
+        if c["provider"] == "codex":  # GW-CATALOG-CODEX-CANARY: `provider: codex` names the codex rail (the cell is the id alone);
+            # the declaration is its own file, so the role, the harness and the rest are checked at the admission (SessionService)
+            if rail not in (None, "codex"):
+                raise BadRequest("malformed-body", "canary: the rail is codex")
+            if "prefer" in body:  # ⚖ a canary names its own cell: there is no list to walk from either end
+                raise BadRequest("malformed-body", "canary: a canary names its own cell — prefer does not apply")
+            stack = policy.stacks.get(body["stack"]) or StackPolicy(body["stack"], "", None, None)
+            return Admission(stack, role, body["task"], rnd, tier, harness, "codex", bind, canary=(c["model"], "codex"),
+                             attempt=attempt, harness_explicit=harness_explicit, prefer=prefer)
         can = policy.rails["openrouter"].canary if "openrouter" in policy.rails else None
         if can is None:
             raise BadRequest("malformed-body", "canary: the openrouter rail declares no canary policy")
@@ -183,18 +206,21 @@ def parse_admission(policy: Policy, body: object) -> Admission:
             raise BadRequest("harness-rail-mismatch", f"canary: harness {harness} does not speak a dialect the openrouter rail serves")
         if rail not in (None, "openrouter"):
             raise BadRequest("malformed-body", "canary: the rail is openrouter")
+        if "prefer" in body:  # ⚖ a canary names its own cell: there is no list to walk from either end
+            raise BadRequest("malformed-body", "canary: a canary names its own cell — prefer does not apply")
         rail = "openrouter"
         canary = (c["model"], c["provider"])
     stack = policy.stacks.get(body["stack"]) or StackPolicy(body["stack"], "", None, None)
     return Admission(stack, role, body["task"], rnd, tier, harness, rail, bind, canary=canary, attempt=attempt,
-                     harness_explicit=harness_explicit)
+                     harness_explicit=harness_explicit, prefer=prefer)
 
 
-def assemble_env(self_url: str, harness: str, token: str, wire: str) -> dict[str, str]:
+def assemble_env(self_url: str, harness: str, token: str, wire: str, effort: str | None = None) -> dict[str, str]:
     """The pod's complete LLM env for `harness`, pointing at THIS gateway (GW-SESSIONS-ENV).
 
     `claude` gets exactly ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL (the names
-    agents/agent-session.sh renders today). The openai-dialect harnesses get what their PINNED CLI
+    agents/agent-session.sh renders today), then CLAUDE_CODE_EFFORT_LEVEL when the session has an
+    `effort` level; no other harness reads it. The openai-dialect harnesses get what their PINNED CLI
     was observed to read (agent-base 2026.10.15, in-cluster probe 2026-10-17 — the specs rows):
     goose 1.49.0 reads OPENAI_BASE_URL / OPENAI_API_KEY / GOOSE_MODEL only once GOOSE_PROVIDER
     names the openai provider; opencode 1.18.35 ignores OPENCODE_MODEL and its built-in openai
@@ -202,11 +228,14 @@ def assemble_env(self_url: str, harness: str, token: str, wire: str) -> dict[str
     openai-compatible provider block carrying the base url, the token and the model.
     """
     if harness == "claude":
-        return {
+        claude = {
             "ANTHROPIC_BASE_URL": f"{self_url}/anthropic",
             "ANTHROPIC_AUTH_TOKEN": token,
             "ANTHROPIC_MODEL": wire,
         }
+        if effort is not None:
+            claude["CLAUDE_CODE_EFFORT_LEVEL"] = effort
+        return claude
     if harness == "opencode":
         return {"OPENCODE_CONFIG_CONTENT": json.dumps(opencode_config(f"{self_url}/openai/v1", token, wire), separators=(",", ":"))}
     env = {"OPENAI_BASE_URL": f"{self_url}/openai/v1", "OPENAI_API_KEY": token}
@@ -259,9 +288,36 @@ class SessionService:
         self.pods: PodSource | None = None  # GW-SESSIONS-LIVENESS: app.py hands the kube one in
         self.auth = ControlPlaneAuth(policy, self, metrics)  # reviews through self.reviewer (one TokenReview path)
         self.codex = None  # a codex.CodexRail when the policy declares the rail (GW-CODEX-HEADROOM)
+        self.go_headroom: Headroom | None = None  # the Go rail's account headroom when its policy declares one (app.py hands it in)
         self.outcomes = Outcomes(store, metrics, policy.outcome_window_s, clock)  # GW-SESSIONS-OUTCOME
+        # GW-STORE-OUTAGE: the session cache, the request buffer and the outage flag (per pod)
+        self.ride = RideCache(store, clock, on_drop=metrics.store_buffer_dropped)
         self.providers: EndpointSnapshot | None = None  # GW-RAIL-OPENROUTER: the endpoint snapshot (app.py hands it in)
+        self.codex_catalog = None  # a codex_catalog.CodexCatalog: the codex ids' entry states + the canary gate (app.py hands it in)
         self.orcatalog = None  # an orcatalog.OpenRouterCatalog: the cells' entry states + the canary gate (app.py hands it in)
+        self.tier_derivation = None  # a tierview.TierDerivation: the lists the walk reads (GW-SESSIONS-ADMIT; app.py hands it in)
+
+    @staticmethod
+    def _axis(adm) -> str | None:
+        """The score axis the role's admissions walk (GW-SESSIONS-ADMIT §A role's score axis); None = the block's."""
+        return getattr(adm.role, "score", None)
+
+    def tier_models(self, rail: str, tier: str, axis: str | None = None) -> tuple[str, ...] | None:
+        """The ordered list the walk reads for (rail, tier) — the DERIVED one (GW-SESSIONS-ADMIT §Where a tier's
+        list comes from), never the policy's. None = the rail has no derivation (held `tiers-underived`); an
+        empty tuple = derived, but this tier has no list there (the rail is passed over for the tier)."""
+        td = self.tier_derivation
+        return td.walk(rail, tier, axis) if td is not None else None
+
+    def strongest_first(self, rail: str, tier: str, models: tuple[str, ...], axis: str | None = None) -> tuple[str, ...]:
+        """GW-SESSIONS-ADMIT §The preferred end of the list: the list walked strongest first — by the score the
+        derivation's evidence gives each id (highest first). ⚖ Equal scores keep the list's order from its end; an id
+        with no score is walked after every scored one, also from the list's end (so a list with no score is simply
+        walked from its end)."""
+        sc = self.tier_derivation.scores(rail, tier, axis) if self.tier_derivation is not None else {}
+        out = list(reversed(models))
+        out.sort(key=lambda m: (sc.get(m) is None, -(sc.get(m) or 0.0)))  # stable
+        return tuple(out)
 
     def eligible_cells(self, model: str, now: float) -> set[str] | None:
         """The providers the catalog admitted on `model` (GW-CATALOG-OR: a clean canary) — None when no
@@ -336,7 +392,7 @@ class SessionService:
             # dialect overall (the Go rail serves both) while this tier's cells speak another.
             # A rail the policy does not declare skips this check and falls to the role's list
             # below (role-rail-denied): it holds no cell to speak anything.
-            cells = self.policy.rails[adm.rail_override].models.get(adm.tier) or ()
+            cells = self.tier_models(adm.rail_override, adm.tier, self._axis(adm)) or ()
             if cells and not any(self._cell_speaks(adm.rail_override, m, adm.harness) for m in cells):
                 return error(400, "harness-rail-mismatch",
                              f"harness {adm.harness} speaks {HARNESS_DIALECT[adm.harness]}; no cell of "
@@ -355,9 +411,10 @@ class SessionService:
             # its tier list holds a cell the harness speaks (a Go cell's dialect is its model's,
             # GW-CATALOG-GO); a rail none of whose cells speak it is passed over, never silently
             # ridden onto a cell that cannot.
+            # (a rail with no derivation stays a candidate: the walk holds it `tiers-underived`.)
             candidates = [r for r in adm.role.rails
-                          if any(self._cell_speaks(r, m, adm.harness)
-                                 for m in (self.policy.rails[r].models.get(adm.tier) or ()))]
+                          if self.tier_models(r, adm.tier, self._axis(adm)) is None
+                          or any(self._cell_speaks(r, m, adm.harness) for m in self.tier_models(r, adm.tier, self._axis(adm)))]
             if not candidates:
                 return self._defer(adm, "role-rail-denied", f"no rail allowed for role {adm.role.name} serves harness {adm.harness}")
         else:
@@ -365,13 +422,42 @@ class SessionService:
             # harness named = every allowed rail is walked, and the dispatch's harness is the
             # picked CELL's (`_for_cell`).
             candidates = list(adm.role.rails)
+        # GW-SESSIONS-ADMIT §A role's harnesses: a rail none of whose tier cells the role's list admits is
+        # passed over BEFORE any rail-level check, so it is never the blocked rail a defer names.
+        # (a rail with no derivation stays a candidate: the walk holds it `tiers-underived`.)
+        if not adm.harness_explicit and adm.role.harnesses is not None:
+            candidates = [r for r in candidates
+                          if (cells := self.tier_models(r, adm.tier, self._axis(adm))) is None
+                          or any(self._role_runs(adm, r, m) for m in cells)]
+            if not candidates:
+                return self._defer(adm, "role-rail-denied",
+                                   f"no rail of role {adm.role.name} has a tier {adm.tier} cell on harness {', '.join(adm.role.harnesses)}")
         # ⚖ The same (stack, task, round, attempt) from the same caller, for the same pod (or both
-        # unbound), while the earlier session is still active = a re-run of THAT admission (a killed
-        # pod's re-run, a leaked slot): the earlier session is SUPERSEDED — released now, its token
-        # refused — and this one admitted. Never two live sessions for one attempt.
+        # unbound), while the earlier session is still active = a re-admission. The earlier session's
+        # pod decides (operator ruling, homelab#4622): a bound session's pulled pod that runs — or that
+        # the API cannot answer for — HOLDS the key (409 `held`, nothing released); a bound session not
+        # yet pulled holds it under HELD_UNPULLED_S; a gone pod, a leaked unpulled slot, and an unbound
+        # earlier session are SUPERSEDED (released, its token refused) and this one admitted.
+        now = self.clock()
+        supersede: list[str] = []
         for dup in self.store.active_duplicates(adm.stack.name, adm.task, adm.round, adm.attempt, adm.caller,
-                                                adm.bind.pod if adm.bind else None, self.clock()):
-            self.store.release(dup, self.clock(), reason="superseded")
+                                                adm.bind.pod if adm.bind else None, now):
+            row = self.store.get_session(dup)
+            if row is None:
+                continue
+            if adm.bind is not None and row.bound:
+                if row.live_pod is None:
+                    if now - row.created_at < HELD_UNPULLED_S:
+                        return self._held(adm, row, f"not yet pulled and under {HELD_UNPULLED_S:g} s old")
+                else:
+                    st = PodState("unknown") if self.pods is None else await self.pods.pod(row.live_namespace or "", row.live_pod)
+                    gone = st.state in ("gone", "terminal") or (
+                        st.state == "running" and st.uid is not None and row.live_pod_uid is not None and st.uid != row.live_pod_uid)
+                    if not gone:
+                        return self._held(adm, row, f"its pod {row.live_namespace}/{row.live_pod} is {st.state}")
+            supersede.append(dup)
+        for dup in supersede:
+            self._released(self.store.release(dup, self.clock(), reason="superseded"))
             log.warning("session: superseded id=%s — the same caller re-admitted %s/%s round %d attempt %d",
                         dup, adm.stack.name, adm.task, adm.round, adm.attempt)
         struck_models, struck_cells, struck_harnesses = self._struck(adm)
@@ -383,10 +469,18 @@ class SessionService:
         # GW-MODEL-TIERS §The rail choice: when the tier names ONE model on two allowed rails, the rail
         # whose twin cell costs less per clean ride walks first, with that twin at its list's head; the
         # role's order stands for everything else (the other rail is still walked when the first yields nothing).
-        choice = self.rail_choice(adm, [r for r in candidates
-                                        if any(self._for_cell(adm, r, m).harness not in struck_harnesses
-                                               for m in (self.policy.rails[r].models.get(adm.tier) or ()))],
-                                  struck_models, struck_cells, now)
+        # ⚖ GW-SESSIONS-ADMIT §The preferred end of the list: `prefer: strongest` walks every rail's tier
+        # list strongest first, by score (the lists are ordered cheapest first) and makes NO rail choice — the choice
+        # is the cheaper twin first, which is the other preference; the role's rail order stands.
+        strongest = adm.prefer == "strongest"
+        if strongest:
+            log.info("session: prefer strongest for %s/%s — each rail's tier %s list is walked strongest first by score, no rail choice",
+                     adm.stack.name, adm.task, adm.tier)
+        choice = None if strongest else self.rail_choice(
+            adm, [r for r in candidates
+                  if any(self._role_runs(adm, r, m) and self._for_cell(adm, r, m).harness not in struck_harnesses
+                         for m in (self.tier_models(r, adm.tier, self._axis(adm)) or ()))],
+            struck_models, struck_cells, now)
         promoted: dict[str, str] = {}
         answer_choice: dict | None = None
         if choice is not None:
@@ -398,21 +492,43 @@ class SessionService:
                      choice["reason"], choice["detail"])
         for rail in candidates:
             rp = self.policy.rails[rail]
-            models = rp.models.get(adm.tier)
+            models = self.tier_models(rail, adm.tier, self._axis(adm))
+            if models is None:
+                # ⚖ GW-SESSIONS-ADMIT: no derivation for the rail = held, the walk moves to the next rail
+                log.info("session: rail %s has no tier derivation — held for %ds", rail, self.policy.defer_retry_s)
+                capacity_blocked.append((rail, "tiers-underived", now + self.policy.defer_retry_s,
+                                         f"{rail} has no tier derivation yet"))
+                continue
             if not models:
                 log.info("session: rail %s has no model for tier %s — skipped", rail, adm.tier)
                 continue
+            if strongest:
+                models = self.strongest_first(rail, adm.tier, models, self._axis(adm))
             if rail in promoted:
                 models = [promoted[rail]] + [m for m in models if m != promoted[rail]]
+            if first := self.policy.stopgap_first_model.get(adm.caller or ""):
+                # ⚖ GW-SESSIONS-ADMIT §A caller's stopgap first model: it reorders, never adds — a list that does not hold
+                # the id is walked as before; the preference orders the rest. Kept until the operator changes the order on homelab#2977.
+                if first in models:
+                    models = [first] + [m for m in models if m != first]
             if self.store.active_count(rail, now) >= rp.max_sessions:
                 capacity_blocked.append((rail, "rail-capacity", now + self.policy.defer_retry_s, f"{rail} at max_sessions"))
                 continue
+            if rail == "opencode" and self.go_headroom is not None:
+                # GW-SESSIONS-CAPACITY §Go account headroom: ONE account allowance under every Go model, so
+                # its verdict holds the whole rail before any model is walked (the codex twin is per candidate below).
+                verdict = self.go_headroom.verdict()
+                if verdict != Verdict.ADMIT:
+                    retry_s = self.go_headroom.retry_after(self.policy.defer_retry_s)
+                    log.info("session: rail %s account headroom %s — skipped for %ds", rail, verdict.value, retry_s)
+                    capacity_blocked.append((rail, verdict.value, now + retry_s, f"opencode account headroom {verdict.value}"))
+                    continue
             block = self.capacity.blocked(rail, now)
             if block is not None:
                 log.info("session: rail %s capacity-blocked (%s) until %s — skipped", rail, block.detail, iso(block.free_at))
                 capacity_blocked.append((rail, block.reason, block.free_at, block.detail))
                 continue
-            # The tier's ordered list: the first model this task has not struck, whose cell is not
+            # The tier's ordered list (reordered under `prefer: strongest`): the first model this task has not struck, whose cell is not
             # cooled, that an explicit harness (when the body named one) can speak, and that the
             # model's own capacity admits (the Go rail: listed in the Go catalog, its own windows
             # under threshold — GW-CATALOG-GO; one model's block never holds another).
@@ -420,6 +536,11 @@ class SessionService:
             held: list[tuple[float, str, str, str]] = []  # (free_at, reason, model, detail)
             for m in models:
                 cell_harness = self._for_cell(adm, rail, m).harness
+                if not self._role_runs(adm, rail, m):
+                    # §A role's harnesses: no candidate, so neither exhausted nor held — asked before the strikes.
+                    log.info("session: rail %s cell %s skipped — role %s runs no harness %s",
+                             rail, m, adm.role.name, cell_harness)
+                    continue
                 if cell_harness in struck_harnesses:
                     # §Harness-scoped strikes (operator 2026-10-24), read at the CELL: the harness this
                     # cell would ride is struck for the task, so the cell is excluded — the strike still
@@ -538,6 +659,13 @@ class SessionService:
         h = harness_for_cell(self._cell_dialects(rail, model), adm.harness)
         return adm if h == adm.harness else replace(adm, harness=h)
 
+    def _role_runs(self, adm: Admission, rail: str, model: str) -> bool:
+        """GW-SESSIONS-ADMIT §A role's harnesses: may the walk take this cell? Read against the ONE harness
+        the walk names for it; an explicit `harness`, or a role with no list, admits every cell."""
+        if adm.harness_explicit or adm.role.harnesses is None:
+            return True
+        return self._for_cell(adm, rail, model).harness in adm.role.harnesses
+
     def rail_choice(self, adm: Admission, candidates: list[str], struck_models: set[str],
                     struck_cells: set[tuple[str, str, str]], now: float) -> dict | None:
         """GW-MODEL-TIERS §The rail choice. The first twin pair in the role's rail order — one model
@@ -554,9 +682,9 @@ class SessionService:
         pair = None
         for i, a in enumerate(candidates):
             for b in candidates[i + 1:]:
-                for ma in self.policy.rails[a].models.get(adm.tier) or ():
-                    for mb in self.policy.rails[b].models.get(adm.tier) or ():
-                        if same_model(ma, mb):
+                for ma in self.tier_models(a, adm.tier, self._axis(adm)) or ():
+                    for mb in self.tier_models(b, adm.tier, self._axis(adm)) or ():
+                        if same_model(ma, mb) and self._role_runs(adm, a, ma) and self._role_runs(adm, b, mb):
                             pair = (a, ma, b, mb)
                             break
                     if pair:
@@ -628,6 +756,8 @@ class SessionService:
         canary's re-try horizon still ahead — no verdict, operator 2026-10-22), the budget
         (`canary-budget`: the per-refresh count or the day's spend at the cap), then the rail's slot
         count and credential as any admission."""
+        if adm.canary[1] == "codex":
+            return await self._admit_codex_canary(adm)
         model, provider = adm.canary
         now = self.clock()
         cat = self.orcatalog
@@ -675,10 +805,66 @@ class SessionService:
         if due is not None:
             return self._defer(adm, "credential-rejected", f"the upstream rejected the {rail} credential of stack {adm.stack.name}",
                                retry_after_s=max(1, math.ceil(due - now)))
-        cat.canary_admissions["dispatch"] += 1
-        log.info("session: canary admitted on (%s, %s) — %d/%d this refresh, $%.4f today", model, provider,
-                 budget["admitted_this_refresh"] + 1, budget["max_per_refresh"], budget["spend_usd_1d"])
-        return self._dispatch(adm, rail, model, now)
+        def admitted() -> None:  # counted only once the slot is really taken (a capped insert may still defer rail-capacity)
+            cat.canary_admissions["dispatch"] += 1
+            log.info("session: canary admitted on (%s, %s) — %d/%d this refresh, $%.4f today", model, provider,
+                     budget["admitted_this_refresh"] + 1, budget["max_per_refresh"], budget["spend_usd_1d"])
+
+        return self._dispatch(adm, rail, model, now, on_dispatch=admitted)
+
+    async def _admit_codex_canary(self, adm: Admission) -> JSONResponse:
+        """GW-CATALOG-CODEX-CANARY: a session on one codex catalog id. In order: the policy declares a codex rail
+        (`not-in-catalog`), a declaration is loaded (`canary-budget`), the role is the declaration's (400), the id is on
+        the view with visibility `list` (`not-in-catalog`), it is a candidate and due (`canary-not-due`), the window
+        holds room (`canary-budget`), then the rail's slot count, capacity, headroom and credential as any codex admission."""
+        model, _ = adm.canary
+        now = self.clock()
+        retry = self.policy.defer_retry_s
+        cat = self.codex_catalog
+        if "codex" not in self.policy.rails or cat is None or self.codex is None:
+            return self._defer(adm, "not-in-catalog", "the policy declares no codex rail")
+        snap = cat.snapshot()  # the leg's own read, so the ids and the window never wait for a view read
+        nxt = cat.next_refresh_s(snap, now, retry)
+        decl = cat.decl
+        if decl is None:
+            return self._defer(adm, "canary-budget", "no codex canary declaration is loaded", retry_after_s=nxt)
+        if adm.role.name != decl.role:
+            return error(400, "malformed-body", f"canary: the canary role is {decl.role}, not {adm.role.name}")
+        harness = adm.harness if adm.harness_explicit else decl.harness
+        if HARNESS_DIALECT[harness] not in RAIL_DIALECTS["codex"]:
+            return error(400, "harness-rail-mismatch", f"canary: harness {harness} does not speak a dialect the codex rail serves")
+        adm = replace(adm, harness=harness)
+        cid = model.removeprefix("codex/") if model.startswith("codex/") else None
+        row = next((m for m in (snap[1].get("models", []) if snap else []) if m["id"] == cid), None)
+        if row is None or row["visibility"] != "list":
+            return self._defer(adm, "not-in-catalog", f"{model} is not a listed id of the codex catalog", retry_after_s=nxt)
+        state, klass, retry_at = cat.state(cid, now)
+        if state != "candidate" or (retry_at is not None and now < retry_at):
+            until = (retry_at - now) if retry_at is not None else nxt
+            return self._defer(adm, "canary-not-due", f"{model} is {state}" + (f" ({klass})" if klass else "")
+                               + (f", backed off until {iso(retry_at)}" if state == "candidate" else ""),
+                               retry_after_s=max(1, math.ceil(until)))
+        admitted = cat.admitted(snap)
+        if admitted >= decl.max_per_refresh:
+            return self._defer(adm, "canary-budget", f"canary budget spent: {admitted}/{decl.max_per_refresh} this refresh",
+                               retry_after_s=nxt)
+        rail = "codex"
+        if self.store.active_count(rail, now) >= self.policy.rails[rail].max_sessions:
+            return self._defer(adm, "rail-capacity", f"{rail} at max_sessions", retry_after_s=retry)
+        block = self.capacity.blocked(rail, now)
+        if block is not None:
+            return self._defer(adm, block.reason, block.detail, retry_after_s=max(1, math.ceil(block.free_at - now)))
+        blocked = self.codex.admission(retry)
+        if blocked is not None:
+            if blocked[0] == "credential-transient":
+                self.metrics.credential(rail, "transient")
+                return error(503, "credential-transient", "the codex credential store does not answer — retry",
+                             headers={"retry-after": str(retry)})
+            self.metrics.credential(rail, "definitive" if blocked[0] == "credential-unresolved" else "resolved")
+            return self._defer(adm, blocked[0], f"codex {blocked[0]}", retry_after_s=max(1, math.ceil(blocked[1])))
+        self.metrics.credential(rail, "resolved")
+        return self._dispatch(adm, rail, model, now, on_dispatch=lambda: log.info(
+            "session: codex canary admitted on %s — %d/%d this refresh", model, admitted + 1, decl.max_per_refresh))
 
     def _defer(self, adm: Admission, reason: str, detail: str, retry_after_s: int | None = None,
                escalate: bool = False) -> JSONResponse:
@@ -693,7 +879,8 @@ class SessionService:
         return JSONResponse({"decision": "defer", "reason": reason, "retry_after_s": retry})
 
     def _struck(self, adm: Admission) -> tuple[set[str], set[tuple[str, str, str]], set[str]]:
-        """This task's counted strikes (GW-SESSIONS-OUTCOME): model-scoped → the model id on every rail;
+        """This task's counted strikes (GW-SESSIONS-OUTCOME): model-scoped → the model id and its twins
+        (`tiers.same_model`, GW-SESSIONS-RETRY §A strike crosses the twins) on every rail;
         cell-scoped → that (rail, model, provider) — provider '' is the model's own cell, a slug one
         provider's cell on it (GW-RAIL-OPENROUTER); harness-scoped → the harness on every cell."""
         models: set[str] = set()
@@ -702,6 +889,10 @@ class SessionService:
         for st in self.store.strikes_for(adm.stack.name, adm.task):
             if st["scope"] == "model":
                 models.add(st["model"])
+                # The twin rule is id arithmetic: every policy id that names the same model is struck too.
+                for rcfg in self.policy.rails.values():
+                    for tier_models in rcfg.models.values():
+                        models.update(m for m in tier_models if same_model(st["model"], m))
             elif st["scope"] == "harness":
                 if st["harness"]:
                     harnesses.add(st["harness"])
@@ -709,48 +900,77 @@ class SessionService:
                 cells.add((st["rail"], st["model"], st["provider"] or ""))
         return models, cells, harnesses
 
-    def _dispatch(self, adm: Admission, rail: str, model: str, now: float, choice: dict | None = None) -> JSONResponse:
+    def version_for(self, rail: str, model: str) -> str | None:
+        """GW-MODEL-VERSION: the exact id of the family's newest version, on the anthropic rail; None = none known (the bare alias)."""
+        if rail != "anthropic" or self.tier_derivation is None:
+            return None
+        vs = self.tier_derivation.versions(model)
+        if not vs:
+            return None
+        return dispatch_version(vs, active_holds(self.store, self.clock(), self.policy.session_ttl_s))  # GW-MODEL-REFUSAL
+
+    def _dispatch(self, adm: Admission, rail: str, model: str, now: float, choice: dict | None = None,
+                  on_dispatch: Callable[[], None] | None = None) -> JSONResponse:
+        """Take the slot and answer `dispatch`, or `defer rail-capacity` when the capped insert finds the rail full;
+        `on_dispatch` runs only after the slot is taken (a caller's dispatch count and log never precede it)."""
         sid = uuid.uuid4().hex
-        common = dict(id=sid, stack=adm.stack.name, role=adm.role.name, task=adm.task, round=adm.round, attempt=adm.attempt, rail=rail,
+        version = self.version_for(rail, model)
+        wire = version or wire_model(rail, model)
+        # GW-SESSIONS-ENV §A role's effort level: the harness decides, not the rail; kept with the session from here on
+        effort = adm.role.effort if adm.harness == "claude" else None
+        common = dict(effort=effort, version=version, id=sid, stack=adm.stack.name, role=adm.role.name, task=adm.task, round=adm.round, attempt=adm.attempt, rail=rail,
                       harness=adm.harness, model=model, created_at=now, expires_at=now + self.policy.session_ttl_s,
                       caller=adm.caller, canary_provider=adm.canary[1] if adm.canary else None)
         who = adm.caller or "(unauthenticated)"
+        # GW-STORE §One cap across processes: the walk's active_count read is a pre-check; the slot is taken
+        # here, counted and inserted in one locked transaction, so a second gateway on the same store
+        # (or a concurrent admission in this one) cannot take the rail's last slot twice.
+        cap = self.policy.rails[rail].max_sessions
         if adm.bind is not None:
             # GW-SESSIONS-PULL: nothing credential-shaped leaves in this answer — the token is minted
             # at the pull, so the row holds the unminted placeholder no token hashes to.
-            row = self.store.create_session(
-                **common, token_hash=UNMINTED_PREFIX + sid, bind_namespace=adm.bind.namespace,
+            row = self.store.create_session_capped(
+                cap, now, **common, token_hash=UNMINTED_PREFIX + sid, bind_namespace=adm.bind.namespace,
                 bind_serviceaccount=adm.bind.serviceaccount, bind_pod=adm.bind.pod,
             )
+            if row is None:
+                return self._defer(adm, "rail-capacity", f"{rail} at max_sessions (taken at insert)")
+            if on_dispatch is not None:
+                on_dispatch()
             self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
-            log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s bind=%s/%s pod=%s caller=%s",
+            log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s%s bind=%s/%s pod=%s caller=%s",
                      sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
-                     adm.bind.namespace, adm.bind.serviceaccount, adm.bind.pod or "(any)", who)
+                     f" version={version}" if version else "", adm.bind.namespace, adm.bind.serviceaccount, adm.bind.pod or "(any)", who)
             return JSONResponse({
                 "decision": "dispatch",
                 "session": {"id": row.id, "expires_at": iso(row.expires_at)},
                 "rail": rail,
                 "harness": adm.harness,
                 "model": model,
-                "env_keys": list(assemble_env(self.self_url, adm.harness, "", wire_model(rail, model))),
+                "env_keys": list(assemble_env(self.self_url, adm.harness, "", wire, effort)),
                 "pull_url": f"{self.self_url}/sessions/{row.id}/env",
                 "context_tokens": self._context_tokens(rail, model),
                 "rail_choice": choice,
             })
         token = new_token()
-        row = self.store.create_session(**common, token_hash=token_hash(token))
+        row = self.store.create_session_capped(cap, now, **common, token_hash=token_hash(token))
+        if row is None:
+            return self._defer(adm, "rail-capacity", f"{rail} at max_sessions (taken at insert)")
+        if on_dispatch is not None:
+            on_dispatch()
         if adm.caller_pod and adm.caller:  # an unbound session lives in its caller's pod (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, adm.caller.split(":")[2], adm.caller_pod, adm.caller_pod_uid)
         self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
-        log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s caller=%s",
-                 sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model, who)
+        log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s%s caller=%s",
+                 sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
+                 f" version={version}" if version else "", who)
         return JSONResponse({
             "decision": "dispatch",
             "session": {"id": row.id, "token": token, "expires_at": iso(row.expires_at)},
             "rail": rail,
             "harness": adm.harness,
             "model": model,
-            "env": assemble_env(self.self_url, adm.harness, token, wire_model(rail, model)),
+            "env": assemble_env(self.self_url, adm.harness, token, wire, effort),
             "context_tokens": self._context_tokens(rail, model),
             "rail_choice": choice,
         })
@@ -806,6 +1026,8 @@ class SessionService:
         if row.env_delivered_at is not None:
             log.warning("session: env pull id=%s refused — env-already-delivered (at %s)", row.id, iso(row.env_delivered_at))
             return error(409, "env-already-delivered", "this session's env was already pulled")
+        # read BEFORE the delivered mark: a store fault after it would answer every retry 409 and the pod would never start
+        effort = self.store.session_effort(row.id)
         token = new_token()
         if not self.store.deliver_env(row.id, token_hash(token), now):
             log.warning("session: env pull id=%s refused — env-already-delivered (a racing pull won)", row.id)
@@ -813,7 +1035,7 @@ class SessionService:
         pulled = review.extra.get(POD_NAME_EXTRA) or ()
         if pulled:  # a bound session lives in the pod that pulled its env (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, row.bind_namespace, pulled[0], (review.extra.get(POD_UID_EXTRA) or (None,))[0])
-        env = assemble_env(self.self_url, row.harness, token, wire_model(row.rail, row.model))
+        env = assemble_env(self.self_url, row.harness, token, row.version or wire_model(row.rail, row.model), effort)
         log.info("session: env pulled id=%s by %s pod=%s keys=%s", row.id, review.username,
                  ",".join(review.extra.get(POD_NAME_EXTRA, ())) or "?", ",".join(env))
         return JSONResponse({"id": row.id, "expires_at": iso(row.expires_at), "env": env})
@@ -821,6 +1043,12 @@ class SessionService:
     def _refuse_pull(self, row: Session, why: str) -> JSONResponse:
         log.warning("session: env pull id=%s refused — pull-identity-refused: %s", row.id, why)
         return error(403, "pull-identity-refused", why)
+
+    def _held(self, adm: Admission, row: Session, why: str) -> JSONResponse:
+        """GW-SESSIONS-RETRY: a re-admission of a key whose earlier session is being served — nothing released, nothing minted."""
+        log.warning("session: held — %s/%s round %d attempt %d: earlier session %s is %s", adm.stack.name, adm.task,
+                    adm.round, adm.attempt, row.id, why)
+        return error(409, "held", f"the earlier session {row.id} of this (stack, task, round, attempt) is still being served: {why}")
 
     async def reap(self) -> int:
         """GW-SESSIONS-LIVENESS: release every active session whose pod is gone, terminal, or another
@@ -834,18 +1062,30 @@ class SessionService:
             gone = st.state in ("gone", "terminal") or (
                 st.state == "running" and st.uid is not None and row.live_pod_uid is not None and st.uid != row.live_pod_uid)
             if gone:
-                self.store.release(row.id, now, reason="pod-gone")
+                self._released(self.store.release(row.id, now, reason="pod-gone"))
                 self.metrics.session_reaped(row.rail)
                 reaped += 1
                 log.warning("session: reaped id=%s rail=%s — pod %s/%s is %s", row.id, row.rail, row.live_namespace,
                             row.live_pod, st.state if st.state != "running" else "a different pod (uid)")
         return reaped
 
-    def authenticate(self, token: str | None) -> tuple[Session | None, str | None]:
-        """Data-plane auth: (session, None) or (None, typed 401 code)."""
+    def _released(self, row: Session | None) -> None:
+        """A release this pod saw (DELETE, superseded, pod-gone): the session cache holds the released row (GW-STORE-OUTAGE)."""
+        if row is not None:
+            self.ride.seen(row)
+
+    def authenticate(self, token: str | None, cached: bool = False) -> tuple[Session | None, str | None]:
+        """Data-plane auth: (session, None) or (None, typed 401 code). `cached` (every data-plane dialect,
+        GW-STORE-OUTAGE): read through the session cache — a store that does not answer
+        serves the row this pod last saw, and a token the cache lacks answers `store-unavailable` (503)."""
         if not token or not token.startswith(TOKEN_PREFIX):
             return None, "session-unknown"
-        row = self.store.get_by_token_hash(token_hash(token))
+        if cached:
+            row, answered = self.ride.lookup(token_hash(token))
+            if not answered:
+                return None, "store-unavailable"
+        else:
+            row = self.store.get_by_token_hash(token_hash(token))
         if row is None:
             return None, "session-unknown"
         state = row.state(self.clock())
@@ -860,7 +1100,8 @@ class SessionService:
 
 async def post_sessions(request: Request) -> JSONResponse:
     """GW-SESSIONS-AUTH first (401 / 403 / 503 before the body is read), then the body (400), then
-    the caller's entry against the body's stack, role and bind (403), then the admission walk."""
+    the caller's entry against the body's stack, role and bind (403), then the drain (defer
+    `draining`), then the admission walk."""
     svc: SessionService = request.app.state.sessions
     caller = await svc.auth.check("admit", _bearer(request))
     if isinstance(caller, JSONResponse):
@@ -876,7 +1117,20 @@ async def post_sessions(request: Request) -> JSONResponse:
     denied = ControlPlaneAuth.authorize_admission(caller, adm.stack.name, adm.role.name, adm.bind.namespace if adm.bind else None)
     if denied is not None:
         return denied
-    return await svc.admit(replace(adm, caller=caller.identity, caller_pod=caller.pod, caller_pod_uid=caller.pod_uid))
+    if request.app.state.drain.draining:
+        # GW-SESSIONS-ADMIT §A draining gateway admits nothing: after the caller and body checks (a
+        # refusal stays a refusal), before the walk — the pod is going away, the caller asks again.
+        return svc._defer(adm, "draining", "the gateway is draining (SIGTERM)")
+    # GW-SESSIONS-ADMIT §An admission while the store does not answer: after the drain, before the walk — while
+    # the outage flag is set no walk runs (it would read a store that does not answer); a walk that finds the
+    # store gone sets the flag and defers the same.
+    if svc.ride.down:
+        return svc._defer(adm, "store-unavailable", "the store does not answer")
+    try:
+        return await svc.admit(replace(adm, caller=caller.identity, caller_pod=caller.pod, caller_pod_uid=caller.pod_uid))
+    except svc.store.unavailable as e:
+        svc.ride.lost(e, "an admission")
+        return svc._defer(adm, "store-unavailable", "the store does not answer")
 
 
 def _bearer(request: Request) -> str | None:
@@ -887,18 +1141,54 @@ def _bearer(request: Request) -> str | None:
     return value.strip() or None
 
 
+def store_unavailable(what: str) -> JSONResponse:
+    """GW-STORE-OUTAGE §The control plane during an outage: the typed, retryable answer of a route that needs the store."""
+    log.warning("%s → 503 store-unavailable (the store does not answer)", what)
+    return error(503, "store-unavailable", "the store does not answer — retry", headers={"retry-after": STORE_RETRY_AFTER})
+
+
+class _StoreGone(Exception):
+    """The store did not answer inside a control-plane route (the outage flag is set): its answer is 503 store-unavailable."""
+
+
+def _through_store(svc: SessionService, what: str, fn: Callable, *args, **kwargs):
+    """A control-plane store call (GW-STORE-OUTAGE §The control plane during an outage): while the outage flag is set it
+    is not made at all; a store that does not answer sets the flag. Either way it raises _StoreGone — the route answers
+    503 store-unavailable ⚖ (no cache answer: the session cache holds only the rows this pod's data plane read, without
+    their counters' later writes, their outcome or another pod's release; no buffering: a release or an outcome must be
+    durable before it is acknowledged, and its checks read the store)."""
+    if svc.ride.down:
+        raise _StoreGone(what)
+    try:
+        return fn(*args, **kwargs)
+    except svc.store.unavailable as e:
+        svc.ride.lost(e, what)
+        raise _StoreGone(what) from None
+
+
 async def post_session_env(request: Request) -> JSONResponse:
     svc: SessionService = request.app.state.sessions
-    return await svc.pull_env(request.path_params["id"], _bearer(request))
+    sid = request.path_params["id"]
+    if svc.ride.down:
+        return store_unavailable(f"env pull id={sid}")
+    try:
+        return await svc.pull_env(sid, _bearer(request))
+    except svc.store.unavailable as e:
+        svc.ride.lost(e, "an env pull")
+        return store_unavailable(f"env pull id={sid}")
 
 
 async def _owned_row(request: Request, route: str) -> tuple[SessionService, Session | None, JSONResponse | None]:
-    """GET / DELETE: the caller check (401 / 403 / 503), the id (404), then ownership (403)."""
+    """GET / DELETE: the caller check (401 / 403 / 503), the id (404 — 503 store-unavailable while the store does not
+    answer), then ownership (403)."""
     svc: SessionService = request.app.state.sessions
     caller = await svc.auth.check(route, _bearer(request))
     if isinstance(caller, JSONResponse):
         return svc, None, caller
-    row = svc.store.get_session(request.path_params["id"])
+    try:
+        row = _through_store(svc, f"{route} id={request.path_params['id']}", svc.store.get_session, request.path_params["id"])
+    except _StoreGone as e:
+        return svc, None, store_unavailable(str(e))
     if row is None:
         return svc, None, error(404, "session-not-found", "no session carries that id")
     denied = ControlPlaneAuth.authorize_owner(caller, route, row.id, row.caller)
@@ -914,7 +1204,10 @@ async def get_session(request: Request) -> JSONResponse:
     svc, row, refused = await _owned_row(request, "lookup")
     if refused is not None:
         return refused
-    return JSONResponse(_public_row(svc, row, svc.clock()))
+    try:
+        return JSONResponse(_through_store(svc, f"lookup id={row.id}", _public_row, svc, row, svc.clock()))
+    except _StoreGone as e:
+        return store_unavailable(str(e))
 
 
 async def list_sessions(request: Request) -> JSONResponse:
@@ -930,9 +1223,14 @@ async def list_sessions(request: Request) -> JSONResponse:
     if not task:
         return error(400, "malformed-body", "GET /sessions needs ?task=<exact task key>")
     now = svc.clock()
-    rows = [r for r in svc.store.sessions_by_task(task) if visible_to(caller, r.caller, r.stack)]
+    try:
+        rows = [r for r in _through_store(svc, f"list task={task}", svc.store.sessions_by_task, task)
+                if visible_to(caller, r.caller, r.stack)]
+        out = _through_store(svc, f"list task={task}", lambda: [_public_row(svc, r, now) for r in rows])
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     log.info("session: list task=%s caller=%s rows=%d", task, caller.identity or "(unauthenticated)", len(rows))
-    return JSONResponse({"sessions": [_public_row(svc, r, now) for r in rows]})
+    return JSONResponse({"sessions": out})
 
 
 async def post_session_outcome(request: Request) -> JSONResponse:
@@ -942,7 +1240,10 @@ async def post_session_outcome(request: Request) -> JSONResponse:
     caller = await svc.auth.check("outcome", _bearer(request))
     if isinstance(caller, JSONResponse):
         return caller
-    row = svc.store.get_session(request.path_params["id"])
+    try:
+        row = _through_store(svc, f"outcome id={request.path_params['id']}", svc.store.get_session, request.path_params["id"])
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     if row is None:
         return error(404, "session-not-found", "no session carries that id")
     denied, judge = authorize_outcome(caller, row.id, row.caller, row.stack)
@@ -954,10 +1255,12 @@ async def post_session_outcome(request: Request) -> JSONResponse:
         return error(400, "malformed-body", "body is not JSON")
     try:
         klass, sub, evidence = parse_outcome(body)
-        answer = svc.outcomes.report(row, klass, sub, evidence, caller.identity, judge)
+        answer = _through_store(svc, f"outcome id={row.id}", svc.outcomes.report, row, klass, sub, evidence, caller.identity, judge)
     except OutcomeRefused as e:
         log.info("session: outcome id=%s refused — %s", row.id, e.code)
         return error(e.status, e.code, e.message)
+    except _StoreGone as e:
+        return store_unavailable(str(e))
     return JSONResponse(answer)
 
 
@@ -965,6 +1268,10 @@ async def delete_session(request: Request) -> JSONResponse:
     svc, row, refused = await _owned_row(request, "release")
     if refused is not None:
         return refused
-    row = svc.store.release(row.id, svc.clock(), reason="released")
+    try:
+        row = _through_store(svc, f"release id={row.id}", svc.store.release, row.id, svc.clock(), reason="released")
+    except _StoreGone as e:
+        return store_unavailable(str(e))
+    svc._released(row)
     log.info("session: released id=%s rail=%s requests=%d caller=%s", row.id, row.rail, row.requests, row.caller or "(unauthenticated)")
     return JSONResponse({"id": row.id, "released_at": iso(row.released_at)})
