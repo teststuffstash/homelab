@@ -16928,3 +16928,17 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   design); the lanes and intake admit claude only. A session slipped through each time the anthropic reading aged past 900 s.
 - #4659 rewritten as the Goal; children #5554–#5559, seat item #5553 (image) blocks #5556. Nothing queued.
 - Operator: the tier is the bar for any role on any rail; levelling sooner (#2977); no worker rail re-order as a stopgap.
+
+## 2026-12-26 22:55Z → 12-27 01:40Z — Talos v1.14.8 box-run rollout, first run of the reworked reconciler (seat, FU-319)
+
+- #5571 merged 22:57Z (armed after the sentinel plan read: 14 in-place config updates, no VM replaced). Box applied 23:04Z, post-check
+  clean; reconciler confirmed the diff and started the canary 23:15Z.
+- 23:17Z HALTED `workload-health` on `arc-runners/DaemonSet/runner-image-prepull-pve` (init `pool-gate`, nx-02 thin pool 77 % ≥ 75 %).
+  Not broken → `touch /var/lib/mgmt/reconcile/workload-health.ack` 23:19Z, consumed 23:24Z.
+- Box refused the Matchbox step (`ansible-check-failed`, the asset dir does not exist in `--check`) → #5576 (HEAD probe in check
+  mode), merged; box applied the assets 23:54Z.
+- Canaries done by 00:17Z; evidence recorded 00:31Z; fleet: wk-metal-03, wk-metal-04, then nx-01 at 00:47Z.
+- nx-01 booted v1.14.8 into maintenance mode: `scsi 4:0:0:0 attempting task abort … Inquiry`, `mpt3sas_cm0: removing handle(0x0009)`
+  00:49:11Z — no boot disk, no STATE. `talosctl … get disks --insecure` shows the two NVMes only. No BMC password in the wallet
+  (FU-288), so no power cycle from the seat. Rollout stays at 7/14 behind the verb's WIP 1.
+

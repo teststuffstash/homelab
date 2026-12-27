@@ -22,14 +22,21 @@ dig for days by being listed). Write the marker only when the cause is known; th
   1.14.9 is under the 7-day floor); (2) Renovate substrate lane (subagent, `.github/` — arm only after (1) ends clean); (3) box Helm row
   for Cilium patches (subagent PR, seat reads before arming; first live run = 1.20.6, attended, later); (4) Kubernetes: recipe PR,
   1.36.8 DRAFT, #3056 rebuilt to 1.37.4 DRAFT + `major/awaiting-human` (subagent) — **never arm a Kubernetes bump** (a merge outside a
-  window restarts all apiservers). Alert rework = #5569 MERGED. **State 23:35Z:** #5571 merged 22:57Z, configs applied clean, rollout
-  in canary (wk-03, wk-metal-02 done); workload-health HELD once on `runner-image-prepull-pve` (pool-gate at nx-02 77 % ≥ 75 %) —
-  seat acked on the box 23:19Z. Matchbox `--check` refusal fixed = #5576 MERGED. Built, NOT armed: **#5578** Renovate lane (lane lint
-  needs one as-is re-run — Galaxy 503), **#5575** Cilium box row (`mode: shadow`). Kubernetes: **#5572** recipe (armed, in review),
-  **#5579** 1.36.8 DRAFT, **#3056** → 1.37.4 DRAFT `major` + `major/awaiting-human` on a lens **HOLD**: kubernetes#145006 (1.37
-  apiserver memory regression, revert #145005 unmerged) vs our apiservers at ~4.8–5.0 GiB of a 5000 MiB GOMEMLIMIT. Owed:
-  `tofu -chdir=tofu/provisioning apply` after the rollout; FU-319 text ("wait for Cilium 1.21" → the #145006 hold; pool-gate class
-  fix: the gate reads the fullest pool of BOTH hypervisors); TICK-LOG entry; delete scratch clones.
+  window restarts all apiservers). Alert rework = #5569 MERGED. **State 01:40Z — ROLLOUT HELD at 7/14, nx-01 DOWN.**
+  #5571 merged 22:57Z; canaries wk-03, wk-metal-02, wk-metal-01, wk-02, m70s done, then wk-metal-03, wk-metal-04. **nx-01** upgraded
+  00:47Z and booted v1.14.8 into MAINTENANCE mode: its SATA boot disk (ADATA SU630 behind the SAS3008) timed out on every INQUIRY and
+  mpt3sas removed it at 00:49:11Z, so Talos found no STATE (kernel log kept: scratchpad `nx-01-dmesg-maintenance-0130Z.txt`; no
+  Matchbox group, it did not PXE-boot). The seat has NO remote power path (no BMC wallet entry, FU-288). **Operator: cold power-cycle
+  nx-01** (`IPMI_PASSWORD=… devbox run bmc -- nx-01 chassis power cycle`, or the button). Boots and joins → it was the disk after a
+  kexec; uncordon it and the box carries on with wk-01, wk-04, hp-01, then the control planes. Maintenance again → the 6.18.67 kernel
+  against this disk: pick the v1.14.1 fallback entry on the console and decide the pin. The box does not move on meanwhile (the verb's
+  WIP 1 refuses while a node is cordoned or NotReady). Down with it: `idp-reference` tara + test-pki (they select this node only) and
+  ARC runner capacity. Earlier: workload-health HELD once on `runner-image-prepull-pve` (pool-gate, nx-02 pool 77 % ≥ 75 %), seat acked
+  23:19Z. Merged: #5569 alert, #5576 Matchbox `--check`, #5572 Kubernetes recipe. Built, NOT armed: **#5578** Renovate lane (lane lint
+  needs one as-is re-run; arm only after a clean rollout), **#5575** Cilium box row (`mode: shadow`; not while a rollout is open).
+  Kubernetes: **#5579** 1.36.8 DRAFT, **#3056** 1.37.4 DRAFT `major` + `major/awaiting-human` on a lens **HOLD**: kubernetes#145006
+  (1.37 apiserver memory regression, revert #145005 unmerged) vs our apiservers at ~4.8–5.0 GiB of a 5000 MiB GOMEMLIMIT. Owed after
+  the rollout: `maint compare` against scratchpad `talos-baseline.json`, `tofu -chdir=tofu/provisioning apply`, delete scratch clones.
 - **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
   same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):
   `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
