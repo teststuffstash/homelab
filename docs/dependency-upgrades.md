@@ -528,7 +528,9 @@ This is where the three regimes diverge:
   but only with the platform- and schematic-correct factory installer. Cilium is the exception: a
   minor or major is a seat-run window ([`runbook.md`](runbook.md) §"Class-6 bump: Cilium"), a patch
   is the box's helm bracket ([`management-box.md`](management-box.md) §The Cilium row — in shadow
-  until its first read).
+  until its first read). WHEN a substrate bump may merge is designed, not built: a fixed
+  window twice a month that the sentinel enforces ([`management-box.md`](management-box.md) §MB6,
+  ADR-180).
 - **Outside both (9, 14, 15, 16, 19)** — box-applied per ADR-152 (ROADMAP §Deploy paths), never an
   in-cluster ansible Job: for **OPNsense** an in-cluster Job sits *inside its own blast radius* —
   the cone rule below.
