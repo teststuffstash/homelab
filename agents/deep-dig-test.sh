@@ -33,6 +33,7 @@ for part in main review stack; do rider "intake-$part" env INTAKE_TEST_PART="$pa
 rider digest  bash "$REPO/agents/island-rules-digest-test.sh"
 rider toolidx python3 "$REPO/agents/tool-usage-index-test.py"
 rider triage  python3 "$REPO/agents/triage-outcomes-test.py"
+rider kubereads bash "$REPO/agents/kube-reads-test.sh"
 command -v jq >/dev/null 2>&1 || { echo "deep-dig-test: needs jq (devbox run -- bash $0)"; exit 2; }
 command -v yq >/dev/null 2>&1 || { echo "deep-dig-test: needs yq (devbox run -- bash $0)"; exit 2; }
 
@@ -678,8 +679,13 @@ cat "$RIDERS/toolidx.log" 2>/dev/null; TOOLIDX_RC="$(rider_rc toolidx)"
 # The triage-outcomes join (the Responder dashboard's feed) reads this lane's records: same gate.
 printf '\n\033[1m── triage outcomes ──\033[0m\n'
 cat "$RIDERS/triage.log" 2>/dev/null; TRIAGE_RC="$(rider_rc triage)"
+# The briefs' generated access list (agents/kube-reads.sh — the dig's step (4), the responder's and
+# intake's kube paragraph) has no gate of its own, so its fixture test rides this one.
+printf '\n\033[1m── kube access list (kube-reads) ──\033[0m\n'
+cat "$RIDERS/kubereads.log" 2>/dev/null; KUBEREADS_RC="$(rider_rc kubereads)"
 if [ "$FAIL" -ne 0 ]; then printf 'failed:\n'; printf '  - %s\n' "${FAILED[@]}"; exit 1; fi
 [ "$INTAKE_RC" = 0 ] || { echo "island-intake-test FAILED (part:rc=$INTAKE_RC)"; exit 1; }
 [ "$DIGEST_RC" = 0 ] || { echo "island-rules-digest-test FAILED (rc=$DIGEST_RC)"; exit 1; }
 [ "$TOOLIDX_RC" = 0 ] || { echo "tool-usage-index-test FAILED (rc=$TOOLIDX_RC)"; exit 1; }
 [ "$TRIAGE_RC" = 0 ] || { echo "triage-outcomes-test FAILED (rc=$TRIAGE_RC)"; exit 1; }
+[ "$KUBEREADS_RC" = 0 ] || { echo "kube-reads-test FAILED (rc=$KUBEREADS_RC)"; exit 1; }

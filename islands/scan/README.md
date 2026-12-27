@@ -114,9 +114,9 @@ decision logic. Never `docs/agents/` wholesale.
   nothing reaches the specs reviewer, so every requirement stays `🚧 WIP` / `⚑ gap`
   ([specs/README.md](specs/README.md) §Rule 5).
 - **Self-routing in the old scan** (`coordinator_rail`, `rail_model`, the goal-lane Go deferral,
-  the reflex's tick gate via `subscription-latch.sh`, the `/router-status`
-  read): each is a ⚑ gap on its page. The new build admits through the gateway and carries none
-  of them.
+  the reflex's tick gate via `subscription-latch.sh`): each is a ⚑ gap on its page. The old scan's
+  `/router-status` read has no caller in production since homelab#5564: the old script names no
+  router address. The new build admits through the gateway and carries none of them.
 - **`coordinator-session.sh` is in neither row of the spike's cut by name** — it is the scan's dispatch arm here;
   its LLM admission is the launch island's helper.
 - **The footprint predicate is a seam, not scan code**: `footprint.sh` is read by the launcher,
