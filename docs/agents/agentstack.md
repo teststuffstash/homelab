@@ -342,8 +342,10 @@ catalog problem.
   exception in the loop home is the write-only transcripts S3 key). The scan runs `SCAN_STACK`-
   scoped; item sessions dispatch into the loop home (`coordinator-session.sh --loop-ns`) and
   reach the fixer namespaces through the cross-ns loop RoleBindings — no cluster-scoped grant.
-  The GLOBAL reflex SKIPS graduated stacks (a fourth knob, `loop.graduated`, also renders the
-  per-stack `review-<stack>` cron) — and since ADR-120 (2026-08-31) the global coordinate surface
+  The global review reflex and the global `review` workflow leave every stack of the stacks file to
+  its own `review-<stack>` cron, which the Composition renders when `loop.perStack` and
+  `coordinator.enabled` are both true; the old scan script still tests `loop.graduated` until #5535.
+  Since ADR-120 (2026-08-31) the global coordinate surface
   is the **[switchboard](../glossary.md)**: Sensor-edge-only resolver (repo-dumb rings + capacity fan-out), its
   cron retired, so an UNGRADUATED stack has NO scan path until its claim flips these knobs
   (the switchboard warns per ring); Argo Events (bus + Sensors) deliberately stay global —

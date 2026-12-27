@@ -68,7 +68,10 @@ don't.
 - **Services `<cluster>-rw` (always the primary), `<cluster>-ro` (replicas), `<cluster>-r`
   (any), all on `:5432`.** The read/write split lives at the *Service* level, not the
   credential level — CNPG mints ONE app-role secret, not Zalando-style per-role read/write
-  secrets. A genuinely reduced read-only *role* is SQL you own, with a secret you manage.
+  secrets. A genuinely reduced read-only *role* is SQL you own, with a secret you manage. On
+  databases created by operator 1.31, `CONNECT` is revoked from `PUBLIC`, so such a non-owner role
+  must also be granted `CONNECT` (`Database` `.spec.permissions.connect`, or SQL). Existing
+  databases are unchanged.
 - **TLS**: CNPG serves a self-signed cert; `sslmode=require` is the in-cluster dial (encrypts
   without CA verification — see the rationale in
   [`kube-prometheus-stack.yaml`](../argocd/platform/values/kube-prometheus-stack.yaml)'s Grafana
@@ -99,6 +102,8 @@ bucket and key; no tenant can read another's backups.
 | an EXISTING cluster in a newly-stored namespace wired | the seat runs `devbox run pg-backup-wire -- <ns>/<cluster>` in a maintenance window — never a bare re-apply (below) |
 | no backups for a throwaway cluster | annotate it `homelab.io/pg-backup: disabled` |
 | a backup NOW (before a risky change) | the seat runs `devbox run pg-backup-now` — every cluster, waits, exit 0 only if all completed |
+| a backup before a CNPG OPERATOR upgrade | nothing — the `cnpg-operator` Application's PreSync hook runs the same job before a sync to a new revision (a merge) or a manual full sync, and fails the sync if a backup fails (`argocd/resources/cnpg-operator/hooks/`). Argo CD's self-heal of drift runs no hooks. The upgrade still rolls every cluster: one switchover each |
+| an operator fix or revert through although a backup fails | with the operator DOWN, nothing — the hook sees no available replica and continues without a backup (none can be taken). When one cluster's backup fails for its own reasons: first `argocd app terminate-op cnpg-operator` (the failed sync keeps retrying, up to 5 times and 1800 s each, and holds the Application's operation — a new sync is refused meanwhile), then a selective sync, which runs no hooks — `argocd app sync cnpg-operator --resource apps:Deployment:cnpg-operator-cloudnative-pg` (name each resource the fix changes), in a maintenance window |
 | a namespace that has no store yet | ask the platform: a `store-<ns>.yaml` in `argocd/resources/pg-backup/` + the bucket. Until then the daily job reports your cluster UNCOVERED and fails, so it is seen |
 
 **When the backup target is down, the database is what fills up.** Postgres keeps every WAL segment

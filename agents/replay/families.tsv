@@ -135,6 +135,8 @@ review-flip-belt	review-flip-belt
 review-flip-belt-probe-fail	review-flip-belt
 review-phantom-belt	review-phantom-belt
 review-phantom-belt-goal-child	review-phantom-belt
+review-stack-scope/reflex	review-stack-scope
+review-stack-scope/workflow	review-stack-scope
 reviewer-currency-behind-skips	reviewer-currency
 reviewer-currency-current-proceeds	reviewer-currency
 reviewer-currency-probe-fail-proceeds	reviewer-currency
