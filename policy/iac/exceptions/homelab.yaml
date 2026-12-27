@@ -36,6 +36,7 @@ spec:
           'idp-iac',
           'idp-reference', // the idp stack's living reference (unmodified TARA-Login + test doubles): disposable pods on nx-01
           'idp-system',
+          'idp-trial', // the idp stack's TARA that trusts the real ID-card CAs (argocd/platform/idp-trial.yaml): stateless, general workers
           'jail-clusters', // ADR-167: the throwaway kata+dind pods a jail session starts (argocd/resources/jail-clusters/)
           'node-maintenance',
           'oracle-fleet',
