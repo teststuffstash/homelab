@@ -31,7 +31,7 @@ Every LLM session of a sitting — the author, each review lens, the repair — 
 - the answer is a `defer` with reason `R` — a subscription at its limit arrives this way, as the gateway's reason (`rail-window`, `subscription-sessions-full`): `<why>` = `the gateway deferred [R]`. No session exists, so nothing is released.
 - the answer is not a usable verdict — a status other than 200, no answer at all, a 200 that is neither verdict (unverified by a row — the last two): `<why>` = `the gateway deferred [<cause>]`, where `<cause>` for a status `S` other than 200 is `gateway-http S: ` followed by the first 200 characters of the answer's body. Nothing is released.
 - there is no caller token: no request is sent, and `<why>` = `the gateway deferred [refused-before-request: no gateway caller identity]` (unverified by a row).
-- the answer is a `dispatch` on the Go rail — `rail` is `opencode`, or `model` contains `opencode-go/`: the launcher releases the session at once, unused, and `<why>` = `the gateway answered on the Go rail (<rail> <model>) — released unused`.
+- the answer is a `dispatch` on the [Go rail](../../../docs/glossary.md) — `rail` is `opencode`, or `model` contains `opencode-go/`: the launcher releases the session at once, unused, and `<why>` = `the gateway answered on the Go rail (<rail> <model>) — released unused`.
 
 ⚖ Nothing of a sitting runs on the Go rail. The alternative not taken is to run the session on whatever the gateway dispatched: which models author an island's work is limited on purpose, and widening that is the operator's ruling.
 
