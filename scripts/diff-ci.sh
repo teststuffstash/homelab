@@ -280,6 +280,11 @@ MAP=(
   # runs the full lint.
   "-- python3 scripts/lock-intake-lint.py --uv-floor:(^|/)uv\.lock$"
   "image-clock-test:^scripts/image-clock"
+  # The Renovate package cache's restore/save (docs/renovate.md §The package cache): both verbs
+  # against a directory store and a stub aws, ~2 s, no network. The `-- <cmd>` form because the
+  # root devbox.json is codeowner-author; no ci.yaml step yet (ci.yaml is operator-direct) — until
+  # then `devbox run diff-ci` and the pre-push hook run this row, GitHub's `ci` does not.
+  "-- bash scripts/renovate-cache.sh --self-test:^scripts/renovate-cache\.sh$"
   # request-flow-self-test renders docs/patterns/request-flow/{platform,example-*}.yaml with
   # scripts/request-flow-render.py and byte-compares the committed example-*-rendered.md — those
   # are its only inputs (#1390; the round-5 worker on PR#1386 proposed an `agents/` arm too, which

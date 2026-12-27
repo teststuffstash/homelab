@@ -1,0 +1,51 @@
+# The Garage bucket + the one key behind Renovate's persisted PACKAGE cache
+# (scripts/renovate-cache.sh, .github/workflows/renovate.yaml; docs/renovate.md §The package cache).
+# Same CREATE-pattern as tofu-state (ADR-076): Crossplane provider-terraform wraps the
+# jkossis/garage module, mints the bucket and a scoped key, and writes both into a connection
+# Secret. No pod reads that Secret: scripts/github-secrets-sync.sh copies the pair into the homelab
+# repo's master-only `release` ENVIRONMENT (RENOVATE_CACHE_S3_*), host-side, by the operator.
+#
+# ⚠ One key, and it is a trust anchor of the dependency lane: a cache entry is believed as if the
+# registry had said it, so whoever can write this bucket can steer what Renovate proposes (the
+# script's header says what still stands behind a proposal). Grant no second key on this bucket,
+# and never copy this one into a repo-level secret — a pull-request run reads those.
+#
+# What it holds: ONE object, `package-cache-v1.tar.gz` — public release metadata, a few MB to tens
+# of MB. 1Gi cap (ADR-089 quota-as-contract): the script refuses an archive over 256 MiB, so the
+# cap leaves room for the old and the new object side by side during a replace.
+apiVersion: tf.upbound.io/v1beta1
+kind: Workspace
+metadata:
+  # Workspace is CLUSTER-scoped in provider-terraform v1 (see tofu-state's note).
+  name: renovate-cache-garage
+spec:
+  providerConfigRef:
+    name: default
+  forProvider:
+    source: Inline
+    module: |
+      resource "garage_bucket" "cache" {
+        global_alias = "renovate-cache"
+        max_size     = 1073741824 # 1Gi
+      }
+      resource "garage_key" "writer" { name = "renovate-cache-writer" }
+      resource "garage_bucket_permission" "writer_rw" {
+        bucket_id     = garage_bucket.cache.id
+        access_key_id = garage_key.writer.id
+        read  = true
+        write = true
+        owner = false
+      }
+      output "bucket" {
+        value = garage_bucket.cache.global_alias
+      }
+      output "writer_access_key_id" {
+        value = garage_key.writer.id
+      }
+      output "writer_secret_access_key" {
+        value     = garage_key.writer.secret_access_key
+        sensitive = true
+      }
+  writeConnectionSecretToRef:
+    namespace: crossplane-system
+    name: renovate-cache-s3
