@@ -219,10 +219,10 @@ spec:
               No pve_lvm_thin_pool_data_percent series from {{ $labels.host }} for 15m:
               node_exporter there is down, the ScrapeConfig lost its target, or the textfile is
               missing. Every pool alert for that box is blind while this fires, and the
-              runner-image-prepull gate holds pool-VM pulls (fail closed, on the max across BOTH
-              pools). Check `curl <host>:9100/metrics | grep pve_lvm` from the LAN (pve
-              192.168.2.3, nx-02 192.168.2.59), then the ScrapeConfig (`kubectl -n monitoring get
-              scrapeconfig pve-node`) and Prometheus targets.
+              runner-image-prepull gate holds every pull onto that box's VMs (fail closed; the other
+              hypervisor's VMs are not held). Check `curl <host>:9100/metrics | grep pve_lvm` from
+              the LAN (pve 192.168.2.3, nx-02 192.168.2.59), then the ScrapeConfig (`kubectl -n
+              monitoring get scrapeconfig pve-node`) and Prometheus targets.
     - name: router-pair
       # The CARP router pair (ADR-144, docs/router-move.md — **WAN follows the master**). Seen from
       # the HYPERVISORS, not the guests: each node's WAN gate (router-wangate@<vmid>, ansible/

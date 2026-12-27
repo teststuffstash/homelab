@@ -6,29 +6,35 @@
 # image (sleeping) pulls it on rollout and keeps it marked in-use, so kubelet imageGC never evicts it.
 # The tag is bumped by .github/workflows/runner-image.yaml's post-build step, same as the scale set
 # (argocd/platform/arc-runners.yaml) and the sentinel (agents/coordinator/sentinel-argo.yaml) — the
-# sed is per FILE, so both DaemonSets below move together.
+# sed is per FILE, so all DaemonSets below move together.
 # Layering with the prior art: scripts/warm-registry-mirror.sh (#80) warms the LAN ghcr MIRROR with the
 # new image's blobs inside the pin PR's `ci` job, BEFORE the merge flips anything — registry-side. This
 # DaemonSet is the node side: it rolls after the merge and pulls from that warm mirror (pure reads, the
 # #80 storm cannot recur).
 #
-# TWO DaemonSets, split on topology.kubernetes.io/zone (FU-208). The first rollout (maxUnavailable 3)
+# THREE DaemonSets, split on topology.kubernetes.io/zone (FU-208). The first rollout (maxUnavailable 3)
 # pulled onto wk-02 — a Proxmox VM whose 240 GB thin disk sits on pve's oversubscribed thin pool — and
 # the pool hit 100 %: cp-01/wk-01/wk-02 paused on io-error, the API was down ~8 min
 # (docs/incidents/2026-09-03-pve-thin-pool-fourth-fill-prepull.md). The headroom that matters for a
 # pool VM is the POOL's, never the guest filesystem's, and no DaemonSet knob reads it — hence:
-#   • `runner-image-prepull`     — the metal workers (a zone with real disks): two at a time.
-#   • `runner-image-prepull-pve` — the POOL VMs: ONE at a time, and each pod's
-#     init container holds the 4.9 GiB pull until Prometheus says the pool is under 75 %
-#     (pve_lvm_thin_pool_data_percent, the FU-093 meter; argocd/resources/pve-metrics/). No sample =
-#     no pull (fail closed): an unmetered pool is exactly the state that produced the incident.
-#     kubelet pulls a container's image when it STARTS that container, so the main image is not
-#     fetched until the gate exits 0.
+#   • `runner-image-prepull`       — the metal workers (a zone with real disks): two at a time.
+#   • `runner-image-prepull-pve`   — the POOL VMs of zone `proxmox`, gated on host `pve`'s pools.
+#   • `runner-image-prepull-nx-02` — the POOL VMs of zone `nx-02`, gated on host `nx-02`'s pools (the
+#     fullest of them decides: `nvme-thin` and `pve`).
+# The two gated sets pull ONE node at a time within their zone (two zones may pull at once: they write
+# to different pools), and each pod's init container holds the 4.9 GiB pull until Prometheus says
+# every thin pool of ITS OWN hypervisor is under 75 % (pve_lvm_thin_pool_data_percent{host=…}, the
+# FU-093 meter; argocd/resources/pve-metrics/). No sample for that host = no pull (fail closed): an
+# unmetered pool is exactly the state that produced the incident. kubelet pulls a container's image
+# when it STARTS that container, so the main image is not fetched until the gate exits 0.
+# `-pve` keeps its name: its alert record and the responder's subject are keyed to it.
 #
-# ⚠ The split is "LVM thin pool underneath" vs "a real disk", not the literal zone `proxmox`. With
-# the second hypervisor (nx-02, 2026-09-15) that is TWO zones — `proxmox` and `nx-02` — and the
-# POOL_ZONES list below is the one place that fact lives. A new hypervisor's zone joins both lists
-# or its VMs silently rejoin the ungated tier, which is exactly the FU-208 bug with a new name.
+# ⚠ The split is "LVM thin pool underneath" vs "a real disk", not the literal zone `proxmox`. A new
+# hypervisor adds its zone to the metal set's NotIn list AND gets its own gated DaemonSet, whose
+# affinity selects that zone and whose POOL_HOST env names the meter's `host` label for it (zone
+# `proxmox` → host `pve`, zone `nx-02` → host `nx-02`). Miss the NotIn entry and its VMs silently
+# rejoin the ungated tier, which is exactly the FU-208 bug with a new name. gate-test.sh (beside this
+# file) lists the zones and checks all of this.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -53,7 +59,7 @@ spec:
             nodeSelectorTerms:
               - matchExpressions:
                   - { key: node-role.kubernetes.io/control-plane, operator: DoesNotExist }
-                  # POOL_ZONES — keep in lockstep with the -pve DaemonSet's In list below.
+                  # POOL_ZONES — keep in lockstep with the gated DaemonSets' In lists below.
                   - { key: topology.kubernetes.io/zone, operator: NotIn, values: ["proxmox", "nx-02"] }
       tolerations:
         - { key: homelab.io/ephemeral, operator: Exists }
@@ -81,31 +87,31 @@ metadata:
   name: runner-image-prepull-gate
   namespace: arc-runners
 data:
-  # The pool gate: block until the thin pools have headroom, or forever if nobody can say.
-  # Runs in the -pve DaemonSet's init container (busybox: wget + sed). Threshold sits under the
-  # PveThinPoolFillingUp warning (80 %) so a warm-up never pushes a pool into the alert band.
-  #
-  # `max(...)` spans EVERY hypervisor pool, not the one under this node (2026-09-15, two
-  # hypervisors). One DaemonSet cannot parameterise a query per node, and the failure directions
-  # are not symmetric: over-holding costs a slow warm-up, under-holding cost the 2026-09-03
-  # outage. So the gate is deliberately conservative — a full pool anywhere holds every pool-VM
-  # pull. If that ever becomes the binding annoyance, the fix is a per-zone DaemonSet with its own
-  # query, not a looser gate.
+  # The pool gate: block until the thin pools of the node's own hypervisor have headroom, or forever
+  # if nobody can say. Runs in the gated DaemonSets' init container (busybox: wget + sed + awk);
+  # POOL_HOST names the hypervisor. Threshold sits under the PveThinPoolFillingUp warning (80 %) so a
+  # warm-up never pushes a pool into the alert band. The query returns every pool of that host and the
+  # fullest one decides. Another hypervisor's pool is never read: a pull does not write to it.
   gate.sh: |
     #!/bin/sh
     set -u
     PROM="${PROMETHEUS_URL:?}"
     MAX="${POOL_MAX_PERCENT:?}"
-    Q="$PROM/api/v1/query?query=max%28pve_lvm_thin_pool_data_percent%29"
+    HOST="${POOL_HOST:?}"
+    NODE="${NODE_NAME:-?}"
+    # pve_lvm_thin_pool_data_percent{host="$HOST"}, URL-encoded
+    Q="$PROM/api/v1/query?query=pve_lvm_thin_pool_data_percent%7Bhost%3D%22${HOST}%22%7D"
     while :; do
-      v="$(wget -qO- -T 10 "$Q" 2>/dev/null | sed -n 's/.*"value":\[[^,]*,"\([0-9]*\)\(\.[0-9]*\)\{0,1\}".*/\1/p')"
+      v="$(wget -qO- -T 10 "$Q" 2>/dev/null | tr '{' '\n' \
+        | sed -n 's/.*"value":\[[^,]*,"\([0-9][0-9]*\(\.[0-9]*\)\{0,1\}\)".*/\1/p' \
+        | awk 'NR == 1 || $1 + 0 > m + 0 { m = $1 } END { if (NR) print m }')"
       if [ -z "${v:-}" ]; then
-        echo "pool-gate: no pve_lvm_thin_pool_data_percent sample from $PROM (meter down or stale) — holding, fail closed"
-      elif [ "$v" -lt "$MAX" ]; then
-        echo "pool-gate: fullest hypervisor thin pool at ${v}% < ${MAX}% — pulling on ${NODE_NAME:-?}"
+        echo "pool-gate: host ${HOST}: no pve_lvm_thin_pool_data_percent sample from $PROM (meter down or stale) — holding the pull on ${NODE}, fail closed"
+      elif awk -v v="$v" -v max="$MAX" 'BEGIN { exit !(v + 0 < max + 0) }'; then
+        echo "pool-gate: host ${HOST}: fullest thin pool at ${v}% < ${MAX}% — pulling on ${NODE}"
         exit 0
       else
-        echo "pool-gate: fullest hypervisor thin pool at ${v}% >= ${MAX}% — holding the pull on ${NODE_NAME:-?}"
+        echo "pool-gate: host ${HOST}: fullest thin pool at ${v}% >= ${MAX}% — holding the pull on ${NODE}"
       fi
       sleep 60
     done
@@ -121,7 +127,7 @@ spec:
     matchLabels: { app: runner-image-prepull, tier: pve }
   updateStrategy:
     type: RollingUpdate
-    rollingUpdate: { maxUnavailable: 1 } # ONE pool VM at a time — they share one thin pool (FU-208)
+    rollingUpdate: { maxUnavailable: 1 } # ONE VM of this zone at a time — they share one hypervisor's pools (FU-208)
   template:
     metadata:
       labels: { app: runner-image-prepull, tier: pve }
@@ -133,7 +139,7 @@ spec:
               - matchExpressions:
                   - { key: node-role.kubernetes.io/control-plane, operator: DoesNotExist }
                   # POOL_ZONES — keep in lockstep with the metal DaemonSet's NotIn list above.
-                  - { key: topology.kubernetes.io/zone, operator: In, values: ["proxmox", "nx-02"] }
+                  - { key: topology.kubernetes.io/zone, operator: In, values: ["proxmox"] }
       tolerations:
         - { key: homelab.io/ephemeral, operator: Exists }
       securityContext:
@@ -152,6 +158,74 @@ spec:
           env:
             - { name: PROMETHEUS_URL, value: "http://kube-prometheus-stack-prometheus.monitoring.svc:9090" }
             - { name: POOL_MAX_PERCENT, value: "75" }
+            - { name: POOL_HOST, value: "pve" } # the meter's host label for zone proxmox
+            - name: NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+          volumeMounts:
+            - { name: gate, mountPath: /gate, readOnly: true }
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+      containers:
+        - name: hold
+          image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.26-g663acbe3341c
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", "infinity"]
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: runner-image-prepull-nx-02
+  namespace: arc-runners
+  labels: { app: runner-image-prepull, tier: nx-02 }
+spec:
+  selector:
+    matchLabels: { app: runner-image-prepull, tier: nx-02 }
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 1 } # ONE VM of this zone at a time — they share one hypervisor's pools (FU-208)
+  template:
+    metadata:
+      labels: { app: runner-image-prepull, tier: nx-02 }
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - { key: node-role.kubernetes.io/control-plane, operator: DoesNotExist }
+                  # POOL_ZONES — keep in lockstep with the metal DaemonSet's NotIn list above.
+                  - { key: topology.kubernetes.io/zone, operator: In, values: ["nx-02"] }
+      tolerations:
+        - { key: homelab.io/ephemeral, operator: Exists }
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile: { type: RuntimeDefault }
+      volumes:
+        - name: gate
+          configMap: { name: runner-image-prepull-gate, defaultMode: 0555 }
+      initContainers:
+        - name: pool-gate
+          # Same pinned busybox as argocd/resources/loki/kmsg-reader.yaml — tiny, already on every node.
+          image: docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+          command: ["/bin/sh", "/gate/gate.sh"]
+          env:
+            - { name: PROMETHEUS_URL, value: "http://kube-prometheus-stack-prometheus.monitoring.svc:9090" }
+            - { name: POOL_MAX_PERCENT, value: "75" }
+            - { name: POOL_HOST, value: "nx-02" } # the meter's host label for zone nx-02
             - name: NODE_NAME
               valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
           volumeMounts:
