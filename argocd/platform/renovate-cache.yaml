@@ -1,0 +1,29 @@
+# The Garage bucket + key behind Renovate's persisted package cache (docs/renovate.md §The package
+# cache). Wave 4, like tofu-state: needs Crossplane + provider-terraform (wave 2) and the
+# ESO-delivered `garage-admin` credential the provider authenticates with. Nothing in the cluster
+# consumes the bucket — the Renovate workflow does, with the key scripts/github-secrets-sync.sh
+# copies out of the connection Secret.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: renovate-cache
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/teststuffstash/homelab.git
+    targetRevision: master
+    path: argocd/resources/renovate-cache
+    directory: { recurse: false }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: crossplane-system
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff: { duration: 15s, factor: 2, maxDuration: 5m }

@@ -13,7 +13,8 @@ http://127.0.0.1:$SHIM_PORT, and each request routes by the MODEL ID in its body
     opencode/<id>      → $SHIM_ZEN_BASE (default https://opencode.ai/zen), the OpenCode
                          Zen free tier as the jail's THIRD rail (issue #444) — opencode/
                          prefix STRIPPED, same $SHIM_GO_KEY + auth-style + compat scrub as
-                         the Go leg, metered $0 (assumption sentinel: non-'-free' ids warn)
+                         the Go leg. The slot is assumed free-tier: any other id (not '-free' and
+                         not big-pickle) warns
     anything else      → $SHIM_ANTHROPIC_BASE (default https://api.anthropic.com),
                          headers passed through VERBATIM (the CLI's oauth + beta headers)
 
@@ -30,13 +31,6 @@ carries the mapped id by the time it arrives here. Per-call model choice (Agent 
 Auth style: Go's docs don't name the header (Bearer vs x-api-key), so both are sent by
 default; narrow with SHIM_GO_AUTH_STYLE=bearer|x-api-key once observed.
 
-ADR-108 (homelab#438): This shim also meters its own opencode-rail usage and pushes rows to
-the ingest listener at $SHIM_INGEST_URL (default http://192.168.40.30:8081/go-usage-report).
-Go legs are priced via gometer; Zen legs meter $0 by operator direction (issue #444).
-Token-gated: requires $SHIM_INGEST_TOKEN. On push failure OR unset token: rows spill to
-~/.claude/homelab-go-usage-spool.jsonl; successful pushes opportunistically drain the spool.
-Metering is fire-and-forget (daemon thread) and NEVER raises into the proxy path.
-
 Run:  python3 scripts/claude-model-shim.py            # serve (foreground)
       python3 scripts/claude-model-shim.py --self-test # offline routing/auth/rewrite test
 """
@@ -45,23 +39,8 @@ import os
 import sys
 import threading
 import urllib.parse
-import urllib.request
 from http.client import HTTPConnection, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-# ADR-108: import gometer from the proxy (sys.path insert so the shim can use it).
-# The shim imports it from the repo checkout at argocd/resources/openrouter-proxy/ —
-# the single home. Wrapped in try/except so metering failure never breaks the jail.
-_gometer = None
-try:
-    _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-    _PROXY_DIR = os.path.join(os.path.dirname(_SCRIPT_DIR), "argocd", "resources", "openrouter-proxy")
-    sys.path.insert(0, _PROXY_DIR)
-    import gometer
-    _gometer = gometer
-except Exception as e:
-    print(f"shim: gometer import failed ({e}) — metering disabled, proxy untouched",
-          file=sys.stderr, flush=True)
 
 PORT = int(os.environ.get("SHIM_PORT", "18091"))
 GO_BASE = os.environ.get("SHIM_GO_BASE", "https://opencode.ai/zen/go")
@@ -168,11 +147,6 @@ def _translator_target(rail: str, model: str) -> tuple:
     prefix = GO_PREFIX if rail == "go" else ZEN_PREFIX
     return f"{base}/v1", f"openai/{model[len(prefix):]}"
 
-# ADR-108: self-metering config — ingest VIP + token; spool for failure fallback.
-INGEST_URL = os.environ.get("SHIM_INGEST_URL", "http://192.168.40.30:8081/go-usage-report")
-INGEST_TOKEN = os.environ.get("SHIM_INGEST_TOKEN")  # unset -> spool-only
-SPOOL_FILE = os.path.expanduser("~/.claude/homelab-go-usage-spool.jsonl")
-
 # End-to-end and hop-by-hop headers we must own rather than forward. Content-Length is
 # recomputed (the body may be rewritten); the response side is re-framed connection-close
 # (SSE-safe without re-chunking).
@@ -180,132 +154,6 @@ _SKIP_REQ = {"host", "content-length", "connection", "keep-alive", "transfer-enc
              "proxy-connection", "accept-encoding", "expect"}
 _SKIP_RESP = {"content-length", "connection", "keep-alive", "transfer-encoding"}
 _AUTH = {"authorization", "x-api-key"}
-
-# ADR-108: spool helpers — write on push failure, drain on success.
-# One lock over BOTH spool operations: append during a drain's read-then-rewrite would be
-# silently wiped otherwise (bot review, PR#442). Held across the drain's pushes deliberately —
-# they are 1s-timeout and the only contender is another daemon metering thread; brief blocking
-# beats a lost row.
-_SPOOL_LOCK = threading.Lock()
-
-
-def _spool_append(row: dict) -> None:
-    """Append one JSON line to the spool file (mkdir -p, tolerate failures)."""
-    try:
-        with _SPOOL_LOCK:
-            os.makedirs(os.path.dirname(SPOOL_FILE), exist_ok=True)
-            with open(SPOOL_FILE, "a") as f:
-                f.write(json.dumps(row) + "\n")
-    except Exception as e:
-        print(f"shim: spool append failed: {e}", file=sys.stderr, flush=True)
-
-def _spool_drain() -> None:
-    """Opportunistically push spooled rows; keep survivors on failure."""
-    with _SPOOL_LOCK:
-        if not os.path.exists(SPOOL_FILE):
-            return
-        survivors = []
-        try:
-            with open(SPOOL_FILE, "r") as f:
-                lines = f.readlines()
-            for line in lines:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    continue  # skip corrupt line
-                if _push_usage(row):  # success
-                    continue
-                survivors.append(line)  # keep for next time
-        except Exception as e:
-            print(f"shim: spool drain failed: {e}", file=sys.stderr, flush=True)
-            return
-        # Rewrite with survivors
-        try:
-            with open(SPOOL_FILE, "w") as f:
-                for line in survivors:
-                    f.write(line + "\n")
-            if not survivors:
-                os.remove(SPOOL_FILE)  # clean up empty file
-        except Exception as e:
-            print(f"shim: spool rewrite failed: {e}", file=sys.stderr, flush=True)
-
-def _push_usage(row: dict) -> bool:
-    """POST one row to the ingest endpoint. Returns True on success, False on failure."""
-    if not INGEST_TOKEN:
-        return False  # token unset -> spool-only
-    try:
-        data = json.dumps(row).encode()
-        req = urllib.request.Request(
-            INGEST_URL, data=data, method="POST",
-            headers={"Content-Type": "application/json",
-                     "X-Ingest-Token": INGEST_TOKEN,
-                     "User-Agent": "claude-model-shim/1.0"}
-        )
-        with urllib.request.urlopen(req, timeout=1) as resp:
-            if 200 <= resp.status < 300:
-                return True
-    except Exception:
-        pass  # any failure -> spool
-    return False
-
-def _meter_usage(model: str, rail: str, head: bytes, tail: bytes) -> None:
-    """ADR-108: extract opencode-leg usage and push to ingest (daemon thread, never block response).
-
-    On push failure OR unset token: append to spool file.
-    On successful push: opportunistically drain spool.
-    Wrapped in try/except — metering MUST NOT raise into the proxy path.
-    Short-circuits if gometer import failed (None) — proxy untouched.
-    """
-    if _gometer is None:
-        return  # gometer import failed — proxy must not be affected
-    try:
-        merged = _gometer.extract_usage(head, tail)
-        if not (merged.get("input_tokens") or merged.get("output_tokens")):
-            return  # no usage to report
-        prefix = GO_PREFIX if rail == "go" else ZEN_PREFIX
-        bare_model = model.removeprefix(prefix).split(":")[0]
-        if rail == "go":
-            usd, warning = _gometer.price(bare_model, merged)
-            if warning:
-                print(f"shim: METER {warning}", file=sys.stderr, flush=True)
-            # The subscription window draws at LIST price on raw tokens, badge-halved —
-            # window_draw(), NOT the cache-discounted price() (2026-08-17 reconciliation).
-            draw = _gometer.window_draw(bare_model, merged)
-        else:
-            # Zen rail (issue #444): every opencode/ call is assumed FREE-tier by operator
-            # direction, so the row is metered $0 — deliberately NOT gometer.price, which would
-            # fall to the most-expensive fallback for these never-priced free ids. The bare id
-            # is expected to end in "-free" (or be big-pickle); anything else warns — the
-            # assumption sentinel, never a block.
-            usd = 0.0
-            draw = 0.0  # the zen free rail never draws against the Go subscription window
-            if not (bare_model.endswith("-free") or bare_model == "big-pickle"):
-                print(f"shim: METER zen-rail assumption sentinel — {bare_model!r} not '-free'/big-pickle, metered $0",
-                      file=sys.stderr, flush=True)
-        row = {"ts": __import__("time").time(), "stack": "jail", "model": bare_model,
-               "usd": usd, "usd_draw": draw,
-               "tokens_in": merged.get("input_tokens", 0),
-               "tokens_out": merged.get("output_tokens", 0),
-               # homelab#540: carry the cache split through the ingest payload — extract_usage
-               # already reads cache_read_input_tokens / cache_creation_input_tokens; they
-               # were DROPPED at the payload boundary, so the ledger priced every cache-read
-               # token at full input price. The server tolerates their absence (old shims /
-               # spool rows still running — absent = 0).
-               "cache_read": merged.get("cache_read_input_tokens", 0),
-               "cache_creation": merged.get("cache_creation_input_tokens", 0)}
-        if _push_usage(row):
-            # Success — drain spool opportunistically
-            threading.Thread(target=_spool_drain, daemon=True).start()
-        else:
-            # Push failed or token unset -> spool
-            _spool_append(row)
-    except Exception as e:
-        print(f"shim: metering failed: {e}", file=sys.stderr, flush=True)
-        # Never raise — best-effort metering
-
 
 def _upstream(base: str):
     u = urllib.parse.urlsplit(base)
@@ -343,10 +191,15 @@ class Handler(BaseHTTPRequestHandler):
             return ANTHROPIC_BASE, body, "anthropic", model, False
         bare = model[len(prefix):]
         # The RESOLVED id is what upstream serves and bills — return it (not the inbound
-        # alias), or metering prices a slot alias that GO_PRICES has never heard of and
-        # falls to the most-expensive fallback on every row (bot review, PR#442). Applies to
-        # both opencode rails (Go priced; Zen metered $0).
+        # alias); it is also the id the zen-rail warning below tests.
         resolved = GO_REWRITE.get(bare, bare)
+        if rail == "zen":
+            # Zen rail (issue #444): the slot is assumed FREE-tier by operator direction. Warn
+            # at routing, whatever becomes of the request — the assumption sentinel, never a block.
+            served = resolved.split(":")[0]
+            if not (served.endswith("-free") or served == "big-pickle"):
+                print(f"shim: WARN zen-rail assumption sentinel — {served!r} is not a free-tier id "
+                      "(not '-free'/big-pickle)", file=sys.stderr, flush=True)
         parsed["model"] = resolved
         _, translate = _rail_and_translate(model, resolved)
         # OpenCode's Anthropic-compat layer mishandles the STRING shorthand for message content
@@ -427,8 +280,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         n = 0
-        head = b""  # ADR-108: first 16KB for usage extraction (opencode-leg 2xx)
-        tail = b""  # ADR-108: rolling last 16KB for usage extraction (opencode-leg 2xx)
         while True:
             chunk = resp.read(8192)
             if not chunk:
@@ -436,24 +287,15 @@ class Handler(BaseHTTPRequestHandler):
             n += len(chunk)
             self.wfile.write(chunk)
             self.wfile.flush()  # SSE latency: relay each chunk as it lands
-            # ADR-108: capture head+tail for opencode-leg 2xx responses
-            if rail in ("go", "zen") and 200 <= resp.status < 300:
-                if len(head) < 16384:
-                    head += chunk
-                tail = (tail + chunk)[-16384:]
         conn.close()
         self.close_connection = True
         print(f"shim: {rail} {resp.status} model={model or '-'} path={self.path} bytes={n}",
               file=sys.stderr, flush=True)
-        # ADR-108: meter opencode-leg 2xx responses (daemon thread, never block response path)
-        if rail in ("go", "zen") and 200 <= resp.status < 300:
-            threading.Thread(target=_meter_usage, args=(model, rail, head, tail), daemon=True).start()
 
     # ── #448: OpenAI-surface translator legs (litellm.anthropic.messages.*) ─────────
     # The _route scrub (content-string normalization, server-tool drop) has ALREADY run on
     # the ANTHROPIC-shaped inbound body — that ordering is FU-172 residue (4), which used
-    # to drop OpenAI-shaped tools; litellm owns EVERYTHING after this point. Metering
-    # mirrors the native opencode legs: head+tail of the bytes we emit -> _meter_usage.
+    # to drop OpenAI-shaped tools; litellm owns EVERYTHING after this point.
     def _translate(self, rail: str, model: str, body: bytes):
         # Same refusal order as the compat path: a missing key is the louder, more
         # fundamental failure and must win over a missing translator.
@@ -518,10 +360,6 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._reply(200, out)
         print(f"shim: {rail}-leg(translated) 200 model={model} bytes={len(out)}", file=sys.stderr, flush=True)
-        if rail in ("go", "zen"):
-            threading.Thread(target=_meter_usage,
-                             args=(model, rail, out[:16384], out[-16384:]),
-                             daemon=True).start()
 
     def _stream_translated(self, kwargs: dict, rail: str, model: str):
         litellm = _litellm_import()
@@ -547,8 +385,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
         self.end_headers()
-        head = b""
-        tail = b""
         n = 0
         try:
             from itertools import chain as _chain
@@ -559,17 +395,11 @@ class Handler(BaseHTTPRequestHandler):
                 n += len(chunk)
                 self.wfile.write(chunk)
                 self.wfile.flush()  # SSE latency: relay each event as it lands
-                if rail in ("go", "zen"):
-                    if len(head) < 16384:
-                        head += chunk
-                    tail = (tail + chunk)[-16384:]
         except Exception as e:
             print(f"shim: {rail}-leg translator stream aborted model={model} err={e}",
                   file=sys.stderr, flush=True)
         self.close_connection = True
         print(f"shim: {rail}-leg(translated stream) 200 model={model} bytes={n}", file=sys.stderr, flush=True)
-        if rail in ("go", "zen"):
-            threading.Thread(target=_meter_usage, args=(model, rail, head, tail), daemon=True).start()
 
     def _reply(self, status: int, body: bytes):
         self.send_response(status)
@@ -598,7 +428,9 @@ def serve():
 
 # ── self-test: two stub upstreams, assert routing / auth swap / model rewrite ───────────────────
 def self_test() -> int:
+    import contextlib
     import http.client
+    import io
 
     seen = {}
 
@@ -733,6 +565,24 @@ def self_test() -> int:
     st, _ = call("opencode/nemotron-3-ultra-free")
     check(st == 502, "zen leg without a key: refused loudly (502), never forwarded")
 
+    # ── #5565: the zen-rail assumption warning is printed at routing (refused requests too) ──
+    def warnings_for(model):
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            call(model)
+        return [ln for ln in buf.getvalue().splitlines() if "assumption sentinel" in ln]
+
+    got = warnings_for("opencode/paid-model")
+    check(len(got) == 1 and "'paid-model'" in got[0],
+          "zen warning: a non-free id warns exactly once, naming it")
+    check(not warnings_for("opencode/nemotron-3-ultra-free"), "zen warning: a '-free' id is silent")
+    check(not warnings_for("opencode/big-pickle"), "zen warning: big-pickle is silent")
+    GO_REWRITE = {"paid-slot-model": "nemotron-3-ultra-free"}
+    check(not warnings_for("opencode/paid-slot-model"),
+          "zen warning: an id rewritten onto a free-tier id is silent")
+    GO_REWRITE = {}
+    check(not warnings_for("opencode-go/kimi-k3"), "zen warning: a go request is silent")
+
     for s in stubs:  # stop the stub accept loops so nothing races the exit (homelab#486)
         s.shutdown()
     print(("self-test: PASS" if not fails else f"self-test: {len(fails)} FAILURES"))
@@ -744,9 +594,8 @@ if __name__ == "__main__":
         rc = self_test()
         # homelab#486: the self-test exits through os._exit, NOT sys.exit — CPython's
         # interpreter finalization races the buffered-stderr lock still held by the
-        # self-test's daemon threads (stub servers, the shim's own serve loop, the
-        # fire-and-forget metering threads), aborting _enter_buffered_busy AFTER
-        # "self-test: PASS" and making the CI gate exit 134. os._exit skips
+        # self-test's daemon threads (stub servers, the shim's own serve loop), aborting
+        # _enter_buffered_busy AFTER "self-test: PASS" and making the CI gate exit 134. os._exit skips
         # finalization entirely. Deliberately self-test-only: the serve() path keeps
         # sys.exit so the interpreter stays in charge of its own shutdown.
         sys.stdout.flush()

@@ -167,6 +167,14 @@ data "talos_machine_configuration" "metal" {
     contains(local.avx2_nodes, each.key) ? [yamlencode({
       machine = { nodeLabels = { "homelab.io/cpu-avx2" = "true" } }
     })] : [],
+    # `kexec: false` (machines.yaml). Talos reboots by kexec when it can, and an upgrade's reboot
+    # is one of those; with this sysctl the kernel refuses the kexec load (EPERM), Talos logs
+    # "kexec support is disabled via sysctl" and carries on with a normal reboot through the
+    # firmware. A sysctl, so it applies live. The kernel does not let it be set back to 0, so
+    # removing the flag takes effect at the node's next boot.
+    each.value.no_kexec ? [yamlencode({
+      machine = { sysctls = { "kernel.kexec_load_disabled" = "1" } }
+    })] : [],
     each.value.pin_hostname ? [yamlencode({
       apiVersion = "v1alpha1"
       kind       = "HostnameConfig"

@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# substrate-window-lint — Renovate's substrate schedule names the substrate window's own Saturdays
+# (ADR-180, docs/management-box.md §MB6 "The slot": "Renovate's schedule is linted against the file,
+# not generated from it"; build order 2).
+#
+# The window is declared once, in policy/mgmt/plan-input.yaml `substrate_window` (the night after the
+# 1st and 3rd Saturday of the month, Europe/Tallinn). Renovate proposes a Talos, Kubernetes or Cilium
+# bump on a cron in .github/renovate-global.json, so that a substrate PR is born on the day its window
+# opens. The two are edited by hand in two files; this fails when they name different days.
+#
+# What is read from .github/renovate-global.json:
+#   the substrate dependencies Renovate proposes   customManagers whose `depNameTemplate` is one of
+#                                                  SUBSTRATE_DEPS below
+#   their schedules                                packageRules whose `matchPackageNames` names one of
+#                                                  them outright (no `!`, no pattern) and that carry
+#                                                  `schedule` or `automergeSchedule`
+# What is checked:
+#   - nothing proposed and nothing scheduled → ok, "no substrate schedule declared yet"
+#   - a proposed dependency that no scheduled rule names → FAIL (it would be proposed on any day)
+#   - every such `schedule` / `automergeSchedule`, each on its own: the days its crons name between
+#     the first and the last of the next N windows (6 days of margin each side) are EXACTLY those
+#     windows' Saturdays, computed by mgmt_window_list (mgmt/scripts/mgmt-lib.sh) from the policy.
+#     A missing Saturday and an extra day both fail, each printed.
+# How a cron is read: five fields, numbers only (`*`, `a`, `a-b`, lists, `/step`); a day matches when
+# day-of-month AND month AND day-of-week all match — Renovate ANDs day-of-month with day-of-week
+# (stated in #5578's rule from Renovate's source, croner `domAndDow`; not re-verified here). The
+# minute must be `*` (Renovate's own rule); the hour field is parsed and NOT judged — this lint is
+# about days. The cron's days are read in UTC, Renovate's default; a top-level `timezone` other than
+# the policy's `tz` is refused (the day sets would be days of two different calendars). Anything
+# this cannot read — a text schedule ("before 4am on Monday"), a named day, a sixth field — FAILS:
+# a schedule the lint cannot read is not a schedule it has checked.
+#
+# Usage: devbox run substrate-window-lint
+#        … -- [--renovate FILE] [--policy FILE] [--now EPOCH] [--windows N]
+#   --now      the instant the N windows are counted from (default: the clock); the fixture test
+#              (mgmt/scripts/mgmt-window-test.sh, part of `devbox run mgmt-policy-test`) passes a fixed one
+#   --windows  how many windows ahead (default 24 = a year)
+# Exit: 0 ok · 1 the schedule and the window disagree · 2 an input could not be read (also a failure)
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+export REPO="${REPO:-$HERE/..}"
+# shellcheck source=../mgmt/scripts/mgmt-lib.sh
+. "$HERE/../mgmt/scripts/mgmt-lib.sh"
+
+SUBSTRATE_DEPS='["siderolabs/talos","kubernetes/kubernetes","cilium/cilium"]'   # the three customManagers' depNameTemplate (class 6)
+cfg="$REPO/.github/renovate-global.json"; pol="$REPO/policy/mgmt/plan-input.yaml"; now=""; count=24
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --renovate) cfg="${2:?}"; shift 2 ;;
+    --policy) pol="${2:?}"; shift 2 ;;
+    --now) now="${2:?}"; shift 2 ;;
+    --windows) count="${2:?}"; shift 2 ;;
+    *) echo "substrate-window-lint: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+[ -n "$now" ] || now="$(date +%s)"
+[[ "$now" =~ ^[0-9]+$ ]] && [[ "$count" =~ ^[1-9][0-9]*$ ]] || { echo "substrate-window-lint: --now and --windows take whole numbers" >&2; exit 2; }
+die() { echo "substrate-window-lint: FAIL — $*" >&2; exit 2; }
+
+spec="$(mgmt_window_spec "$pol")" || die "the policy's substrate_window could not be read ($pol)"
+IFS=$'\t' read -r tz sats _rest <<<"$spec"
+[ -s "$cfg" ] && jq -e 'type == "object"' "$cfg" >/dev/null 2>&1 || die "$cfg is not a readable JSON object"
+
+rtz="$(jq -r '.timezone // ""' "$cfg")" || die "$cfg: timezone unreadable"
+[ -z "$rtz" ] || [ "$rtz" = "$tz" ] || [ "$rtz" = UTC ] || [ "$rtz" = Etc/UTC ] \
+  || die "Renovate's timezone is '$rtz', the window's is '$tz' — their days are days of two different calendars; not judged"
+proposed="$(jq -r --argjson deps "$SUBSTRATE_DEPS" '[.customManagers[]? | .depNameTemplate | select(. as $d | $deps | index($d))] | unique | .[]' "$cfg")" \
+  || die "$cfg: customManagers unreadable"
+# one line per (rule, key): "index<TAB>key<TAB>the packages it names<TAB>its entries, as a JSON array"
+rules="$(jq -r --argjson deps "$SUBSTRATE_DEPS" '.packageRules // [] | to_entries[]
+    | .key as $i | .value as $r
+    | ([$r.matchPackageNames[]? | select(. as $d | $deps | index($d))] | unique) as $named
+    | select(($named | length) > 0)
+    | ("schedule", "automergeSchedule") as $k
+    | select($r[$k] != null)
+    | [$i, $k, ($named | join(",")), ($r[$k] | tojson)] | @tsv' "$cfg")" || die "$cfg: packageRules unreadable"
+
+where="policy saturdays [$sats], $tz"
+if [ -z "$proposed" ] && [ -z "$rules" ]; then
+  echo "substrate-window-lint: ok — no substrate schedule declared yet: ${cfg#"$REPO"/} proposes no Talos, Kubernetes or Cilium update and schedules none (it arrives with the class-6 lane, #5578). Nothing to hold against the window ($where)."
+  exit 0
+fi
+
+rc=0
+# a proposed dependency must be named by a rule that carries `schedule` (branch creation — the day a PR is born)
+for d in $proposed; do
+  awk -F'\t' -v d="$d" '$2 == "schedule" { n = split($3, a, ","); for (i = 1; i <= n; i++) if (a[i] == d) f = 1 } END { exit !f }' <<<"$rules" \
+    || { echo "substrate-window-lint: FAIL — Renovate proposes $d (a customManager) and no packageRule that names it carries a \`schedule\`: it would be proposed on any day, not on the window's Saturday" >&2; rc=1; }
+done
+
+if [ -n "$rules" ]; then
+  wins="$(mgmt_window_list "$spec" "$now" "$count")" && [ "$(grep -c . <<<"$wins")" = "$count" ] || die "the next $count windows could not be computed"
+  first="$(head -1 <<<"$wins" | cut -f1)"; last="$(tail -1 <<<"$wins" | cut -f1)"
+  # every calendar day from 6 days before the first window Saturday to 6 days after the last one:
+  # "YYYY-MM-DD day-of-month month weekday(0 = Sunday … 6 = Saturday)". Noon UTC + whole days: no zone, no clock change.
+  d0="$(date -u -d "$first 12:00" +%s)" && d1="$(date -u -d "$last 12:00" +%s)" || die "the window Saturdays could not be read back"
+  days="$(seq $((d0 - 6 * 86400)) 86400 $((d1 + 6 * 86400)) | sed 's/^/@/' | date -u -f - '+%Y-%m-%d %-d %-m %w')" || die "the days between $first and $last could not be listed"
+  while IFS=$'\t' read -r idx key named entries; do
+    [ -n "$idx" ] || continue
+    crons="$(jq -r 'if type == "array" and length > 0 and all(type == "string") then .[] else error("not a list of strings") end' <<<"$entries" 2>/dev/null)" \
+      || { echo "substrate-window-lint: FAIL — packageRules[$idx].$key ($named) is not a non-empty list of strings" >&2; rc=2; continue; }
+    out="$(awk -v crons="$crons" '
+      # field(spec, lo, hi, set) → fills set[v] for every value the cron field names; 0 = unreadable
+      function field(spec, lo, hi, set,    n, parts, i, p, step, a, b, r, v) {
+        n = split(spec, parts, ",")
+        if (n == 0) return 0
+        for (i = 1; i <= n; i++) {
+          p = parts[i]; step = 1
+          if (p ~ /\//) { if (p !~ /^[^\/]+\/[0-9]+$/) return 0; step = p; sub(/^.*\//, "", step); sub(/\/.*$/, "", p); step += 0; if (step < 1) return 0 }
+          if (p == "*") { a = lo; b = hi }
+          else if (p ~ /^[0-9]+$/) { a = p + 0; b = (parts[i] ~ /\//) ? hi : a }
+          else if (p ~ /^[0-9]+-[0-9]+$/) { split(p, r, "-"); a = r[1] + 0; b = r[2] + 0 }
+          else return 0
+          if (a < lo || b > hi || a > b) return 0
+          for (v = a; v <= b; v += step) set[v] = 1
+        }
+        return 1
+      }
+      BEGIN {
+        nc = split(crons, c, "\n")
+        for (i = 1; i <= nc; i++) {
+          if (split(c[i], f, " ") != 5) { print "unreadable\t" c[i] "\tnot five fields (a text schedule is not read)"; bad = 1; continue }
+          if (f[1] != "*") { print "unreadable\t" c[i] "\tthe minute field must be *"; bad = 1; continue }
+          delete hh; delete dd; delete mm; delete ww
+          if (!field(f[2], 0, 23, hh) || !field(f[3], 1, 31, dd) || !field(f[4], 1, 12, mm) || !field(f[5], 0, 7, ww)) { print "unreadable\t" c[i] "\ta field is not numbers, ranges, lists or steps"; bad = 1; continue }
+          if (7 in ww) ww[0] = 1
+          for (v in dd) D[i, v] = 1
+          for (v in mm) M[i, v] = 1
+          for (v in ww) W[i, v] = 1
+        }
+      }
+      FNR == NR { sat[$1] = 1; next }                 # the window Saturdays
+      { named = 0
+        for (i = 1; i <= nc; i++) if ((i, $2) in D && (i, $3) in M && (i, $4) in W) named = 1
+        if (named && !($1 in sat)) { print "extra\t" $1 "\t" wd[$4]; bad = 1 }
+        if (!named && ($1 in sat)) { print "missing\t" $1; bad = 1 }
+        if (named) hit++ }
+      END { print "named\t" hit + 0; exit bad }
+      BEGIN { split("Sunday Monday Tuesday Wednesday Thursday Friday Saturday", w7, " "); for (i = 1; i <= 7; i++) wd[i - 1] = w7[i] }
+    ' <(cut -f1 <<<"$wins") <(printf '%s\n' "$days"))"; arc=$?
+    shown="$(jq -r 'join(" | ")' <<<"$entries")"
+    if [ "$arc" = 0 ]; then
+      echo "substrate-window-lint: ok — packageRules[$idx].$key ($named) [$shown] names exactly the $count window Saturdays $first … $last ($where)"
+      continue
+    fi
+    if grep -q '^unreadable' <<<"$out"; then
+      [ "$rc" = 1 ] || rc=2
+      awk -F'\t' -v at="packageRules[$idx].$key ($named)" '$1 == "unreadable" { printf "substrate-window-lint: FAIL — %s: cannot read \"%s\" — %s\n", at, $2, $3 }' <<<"$out" >&2
+      continue
+    fi
+    rc=1
+    {
+      echo "substrate-window-lint: FAIL — packageRules[$idx].$key ($named) [$shown] does not name the window's Saturdays ($where; $first … $last):"
+      echo "  $(grep -c '^missing' <<<"$out") window Saturday(s) the cron does not name$(awk -F'\t' '$1 == "missing" && n++ < 4 { printf "%s %s", (n == 1 ? ":" : ","), $2 }' <<<"$out")$([ "$(grep -c '^missing' <<<"$out")" -gt 4 ] && echo ', …')"
+      echo "  $(grep -c '^extra' <<<"$out") day(s) the cron names that open no window$(awk -F'\t' '$1 == "extra" && n++ < 4 { printf "%s %s (%s)", (n == 1 ? ":" : ","), $2, $3 }' <<<"$out")$([ "$(grep -c '^extra' <<<"$out")" -gt 4 ] && echo ', …')"
+      echo "  Change one side so both name the same days: \`saturdays\` in policy/mgmt/plan-input.yaml (codeowner-gated) or the cron in .github/renovate-global.json (operator-direct)."
+    } >&2
+  done <<<"$rules"
+fi
+[ "$rc" = 0 ] || echo "substrate-window-lint: FAILED (docs/management-box.md §MB6 \"The slot\")" >&2
+exit "$rc"

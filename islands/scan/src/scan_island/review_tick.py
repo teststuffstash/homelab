@@ -47,14 +47,14 @@ def _stacks() -> list[dict]:
 
 
 def repos() -> list[str]:
-    """The repos of the stack named by SCAN_STACK; else AGENT_REPOS, else every stack's, without the graduated stacks'."""
+    """The repos of the stack named by SCAN_STACK; else AGENT_REPOS, else every stack's, without any stack's."""
     stacks, stack = _stacks(), _env("SCAN_STACK")
     if stack:
         return sorted({r for s in stacks if s.get("name") == stack for r in s.get("repos", [])})
     explicit = _env("AGENT_REPOS").split()
     chosen = explicit or sorted({r for s in stacks for r in s.get("repos", [])})
-    graduated = {r for s in stacks if s.get("graduated") is True for r in s.get("repos", [])}
-    return [r for r in chosen if r not in graduated]
+    listed = {r for s in stacks for r in s.get("repos", [])}
+    return [r for r in chosen if r not in listed]
 
 
 def _helper(script: str, names: list[str]) -> list[str]:

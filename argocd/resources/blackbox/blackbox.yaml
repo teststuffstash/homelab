@@ -59,7 +59,7 @@ data:
           valid_status_codes: [200]
           fail_if_body_not_matches_regexp:
             - '"protocolVersion"'
-      # Cert expiry of every LAN HTTPS name the router's ACME client owns (the 18 names of
+      # Cert expiry of every LAN HTTPS name the router's ACME client owns (the 19 names of
       # ansible/group_vars/opnsense.yml `acme_cert_specs`, probed by the Probe `lan-certs`). A TLS
       # handshake only, verification off on purpose: HAProxy's answer code is `lan-fronts`' probe,
       # and an EXPIRED cert must still yield probe_ssl_earliest_cert_expiry (a verify failure
@@ -192,6 +192,7 @@ spec:
         - sleep.teststuff.net:443
         - circles.teststuff.net:443
         - homelab.teststuff.net:443
+        - idp.teststuff.net:443
 ---
 # The 2026-09-08 stall class: garage-0 dropped off the RPC mesh for minutes every hour for three
 # days and nothing at the Garage level said so (docs/storage-ledger.md §The SA400 zone under rf=3
