@@ -747,6 +747,11 @@ _mgmt_plan_digest() {
   # install-impact line). The VALUES stay in this file on the box; mgmt_install_impact reads it and
   # the verdict carries node names + field names only. `null` = the plan has no such output.
   jq -c '.output_changes.node_install_targets // null' "$json" > "$out.install.json"
+  # eighth side channel, LOCAL ONLY: the `kubernetes_version` output's change (tofu/outputs.tf) — what
+  # makes a Kubernetes version move readable from a plan at all (it otherwise shows only as config
+  # applies whose content never leaves the box). mgmt_substrate_shapes reads it (ADR-180, §MB6).
+  # `null` = the plan has no such output.
+  jq -c '.output_changes.kubernetes_version // null' "$json" > "$out.kver"
   # fourth side channel, LOCAL ONLY: the Talos config applies the plan would make — the apply
   # loop's precondition (mgmt_talos_gate) reads it. "address<TAB>actions<TAB>node<TAB>apply_mode",
   # apply_mode `(unknown)` when known only after apply, `(unset)` when absent (a delete, or a
@@ -1064,6 +1069,187 @@ mgmt_helm_apply_note() {
   done <"$out.helm"
   return 0
 }
+# ── the substrate window's classifier (ADR-180, docs/management-box.md §MB6 "What counts as a substrate
+# PR"; build order 1) ───────────────────────────────────────────────────────────────────────────────
+# What a head changes of the cluster substrate — a Talos, Cilium or Kubernetes VERSION — read from the
+# plan the sentinel already makes, never from file paths. Build order 1 only CLASSIFIES: the sentinel
+# prints one line into its verdict comment and nothing else reads these functions. No status, no
+# hold, no ledger.
+MGMT_SUBSTRATE_CILIUM="helm_release.cilium"   # the Cilium release's address in `main` (tofu/cilium.tf)
+
+# _mgmt_sub_ver <raw> → the version as it may leave the box: a leading `v` dropped, and `?` for
+# anything that is not a short plain token. A version is PR-controlled text (a variable default), and
+# the comment is public markdown — nothing but [0-9A-Za-z.+-] is ever echoed from it.
+_mgmt_sub_ver() {
+  local v="${1#v}"
+  if [[ "$v" =~ ^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$ ]]; then printf '%s' "$v"; else printf '?'; fi
+}
+# mgmt_substrate_shapes <plan-out> [<talos node>…] → the substrate shapes this plan shows against the
+# APPLIED state, one per line: "component<TAB>subject<TAB>applied<TAB>planned" (versions through
+# _mgmt_sub_ver; `?` = absent, unknown until apply, or not a plain token).
+#   talos       one line per NAMED node — the caller (the sentinel's install_impact) names the nodes
+#               whose `version` axis moves, differs from live and is window kind upgrade; subject = node
+#   cilium      the Cilium release's chart version moves (the $out.helm side channel; a values-only
+#               change shows the same version twice and is no shape); subject = -
+#   kubernetes  the `kubernetes_version` output's value moves (the $out.kver side channel); subject = -
+# Nothing printed = no shape. rc 1 = a side channel is missing or the plan carries no
+# `kubernetes_version` output (or, with nodes named, no `node_install_targets`) — the caller says
+# "could not classify", never "none".
+mgmt_substrate_shapes() {
+  local out="$1" n b a row; shift
+  [ -f "$out.helm" ] && [ -s "$out.kver" ] || return 1
+  [ "$(cat "$out.kver")" != null ] || return 1
+  if [ $# -gt 0 ]; then
+    [ -s "$out.install.json" ] && [ "$(cat "$out.install.json")" != null ] || return 1
+    for n in "$@"; do
+      # `?` for an absent or unknown value, never an empty field: `read` folds empty tab fields together
+      row="$(jq -r --arg n "$n" 'def s: if type == "string" and length > 0 then . else "?" end;
+          [((.before // {})[$n].version | s),
+          (if (.after_unknown == true) or ((.after_unknown | type) == "object" and (.after_unknown[$n] == true
+                or ((.after_unknown[$n] | type) == "object" and (.after_unknown[$n].version // false) != false)))
+           then "?" else ((.after // {})[$n].version | s) end)] | @tsv' "$out.install.json")" || return 1
+      IFS=$'\t' read -r b a <<<"$row"
+      printf 'talos\t%s\t%s\t%s\n' "$n" "$(_mgmt_sub_ver "$b")" "$(_mgmt_sub_ver "$a")"
+    done
+  fi
+  while IFS=$'\t' read -r row _ _ _ b a _; do
+    [ "$row" = "$MGMT_SUBSTRATE_CILIUM" ] && [ "$b" != "$a" ] || continue
+    printf 'cilium\t-\t%s\t%s\n' "$(_mgmt_sub_ver "$b")" "$(_mgmt_sub_ver "$a")"
+  done <"$out.helm"
+  row="$(jq -r 'def s: if type == "string" and length > 0 then . else "?" end;
+                if (.actions // ["no-op"]) == ["no-op"] then empty
+                else [(.before | s), (if .after_unknown == true then "?" else (.after | s) end)] | @tsv end' "$out.kver")" || return 1
+  if [ -n "$row" ]; then
+    IFS=$'\t' read -r b a <<<"$row"
+    b="$(_mgmt_sub_ver "$b")"; a="$(_mgmt_sub_ver "$a")"
+    { [ "$b" = "$a" ] && [ "$a" != '?' ]; } || printf 'kubernetes\t-\t%s\t%s\n' "$b" "$a"
+  fi
+  return 0
+}
+# mgmt_substrate_class <from> <to> <box path: on|off> → `patch`, or `attended<TAB><why>`. Pure.
+# §MB6: patch = same minor, higher patch, AND the component has a proven unattended box path;
+# attended = a minor, a major, a downgrade, anything unparseable, and every component without that path.
+mgmt_substrate_class() {
+  local from="$1" to="$2" path="$3" re='^([0-9]+)\.([0-9]+)\.([0-9]+)$' fM fm fp
+  [[ "$from" =~ $re ]] || { printf 'attended\tthe version it moves from is not a plain X.Y.Z\n'; return 0; }
+  fM="${BASH_REMATCH[1]}"; fm="${BASH_REMATCH[2]}"; fp="${BASH_REMATCH[3]}"
+  [[ "$to" =~ $re ]] || { printf 'attended\tthe version it moves to is not a plain X.Y.Z\n'; return 0; }
+  if [ "$((10#${BASH_REMATCH[1]}))" -lt "$((10#$fM))" ] \
+     || { [ "$((10#${BASH_REMATCH[1]}))" -eq "$((10#$fM))" ] && [ "$((10#${BASH_REMATCH[2]}))" -lt "$((10#$fm))" ]; } \
+     || { [ "$((10#${BASH_REMATCH[1]}))" -eq "$((10#$fM))" ] && [ "$((10#${BASH_REMATCH[2]}))" -eq "$((10#$fm))" ] && [ "$((10#${BASH_REMATCH[3]}))" -le "$((10#$fp))" ]; }; then
+    printf 'attended\ta downgrade\n'; return 0
+  fi
+  if [ "$((10#${BASH_REMATCH[1]}))" != "$((10#$fM))" ]; then printf 'attended\ta major\n'; return 0; fi
+  if [ "$((10#${BASH_REMATCH[2]}))" != "$((10#$fm))" ]; then printf 'attended\ta minor\n'; return 0; fi
+  [ "$path" = on ] || { printf 'attended\ta patch, but no unattended box path\n'; return 0; }
+  printf 'patch\n'
+}
+# mgmt_substrate_change <policy> <root> <head plan-out> <master plan-out> <rollout: true|…> [<talos node>…]
+#   <the head plan's changes "address<TAB>actions" on stdin>
+# → what THIS head changes of the substrate, beyond master's own pending plan (§MB6: "a head is
+# classified by what IT changes, never by what master still owes"). <master plan-out> is the plan of
+# master ALONE against the same applied state (the provider-pin path's second plan). Lines:
+#   held<TAB>component<TAB>from<TAB>to<TAB>class<TAB>why<TAB>nodes   one per (component, from, to); `from` =
+#                              what master declares (its plan's value, or the applied one when master
+#                              plans no move), `to` = the head's; nodes = how many (talos), else empty
+#   master<TAB>component<TAB>version   master's own pending move — the same value in both plans, so not
+#                              this head's change
+#   pr<TAB>class<TAB>why<TAB>key      once, when anything is held: the PR's ONE class and its key — the
+#                              sorted set of its held changes. attended when any change is, when it
+#                              holds more than one component, or when the box would not apply the
+#                              plan whole after the merge (an address outside the apply allowlist, a
+#                              failing Talos or helm gate — or any of the three unreadable)
+# The box path, per component, from the switches that already exist: talos = <rollout> is `true`
+# (`reconcile_rollout.enabled`, machines/machines.yaml); cilium = its `apply_helm` row reads mode `on`;
+# kubernetes = none until a row for its verb exists.
+# Nothing printed = the head's plan shows no substrate shape. rc 1 = a plan is unreadable (the
+# head's or master's side channels, a master plan with no `kubernetes_version` output).
+mgmt_substrate_change() {
+  local pol="$1" root="$2" out="$3" mout="$4" rollout="${5:-}" changes shapes comp subj b h m cls why key path row mode
+  local outside refused="" hits note held="" own="" pr_class=patch pr_why="" ncomp
+  shift 5
+  changes="$(grep . || true)"
+  shapes="$(mgmt_substrate_shapes "$out" "$@")" || return 1
+  [ -n "$shapes" ] || return 0
+  [ -f "$mout.helm" ] && [ -s "$mout.kver" ] && [ "$(cat "$mout.kver")" != null ] || return 1
+  if [ $# -gt 0 ]; then [ -s "$mout.install.json" ] && [ "$(cat "$mout.install.json")" != null ] || return 1; fi
+  while IFS=$'\t' read -r comp subj b h; do
+    [ -n "$comp" ] || continue
+    # m = what MASTER declares for this value: its own plan's planned value; the applied one when
+    # master's plan does not carry it (no move planned there)
+    case "$comp" in
+      talos)
+        m="$(jq -r --arg n "$subj" 'if (.after_unknown == true) or ((.after_unknown | type) == "object" and (.after_unknown[$n] == true
+                  or ((.after_unknown[$n] | type) == "object" and (.after_unknown[$n].version // false) != false))) then "?"
+              else ((.after // {})[$n].version | if type == "string" then . else "" end) end' "$mout.install.json")" || return 1
+        if [ -z "$m" ]; then m="$b"; elif [ "$m" != '?' ]; then m="$(_mgmt_sub_ver "$m")"; fi ;;
+      cilium)
+        m="$(awk -F'\t' -v a="$MGMT_SUBSTRATE_CILIUM" '$1 == a { print $6; f = 1; exit } END { if (!f) print "" }' "$mout.helm")"
+        if [ -z "$m" ]; then m="$b"; else m="$(_mgmt_sub_ver "$m")"; fi ;;
+      kubernetes)
+        m="$(jq -r 'if .after_unknown == true then "?" elif (.after | type) == "string" then .after else "" end' "$mout.kver")" || return 1
+        if [ -z "$m" ]; then m="$b"; elif [ "$m" != '?' ]; then m="$(_mgmt_sub_ver "$m")"; fi ;;
+      *) return 1 ;;
+    esac
+    if [ "$m" = "$h" ] && [ "$h" != '?' ]; then own="$own$comp"$'\t'"$h"$'\n'; continue; fi
+    held="$held$comp"$'\t'"$m"$'\t'"$h"$'\n'
+  done <<<"$shapes"
+  own="$(printf '%s' "$own" | LC_ALL=C sort -u)"
+  [ -z "$own" ] || awk -F'\t' '{ printf "master\t%s\t%s\n", $1, $2 }' <<<"$own"
+  [ -n "$held" ] || return 0
+  # (component, from, to) with its node count — talos lines repeat per node, the others are single
+  held="$(printf '%s' "$held" | LC_ALL=C sort | uniq -c | awk '{ n = $1; sub(/^ *[0-9]+ /, ""); print $0 "\t" n }')"
+  # would the box apply this plan WHOLE after the merge? (the verdict comment's own apply line)
+  if ! outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$pol" "$root" whole)"; then refused="the apply allowlist is unreadable"
+  elif [ -n "$outside" ]; then refused="$(grep -c . <<<"$outside") address(es) outside the apply allowlist"
+  elif ! hits="$(mgmt_talos_gate "$pol" "$root" "$out" 2>/dev/null)"; then refused="the Talos precondition is unreadable"
+  elif [ -n "$hits" ]; then refused="$(cut -f1 <<<"$hits" | LC_ALL=C sort -u | paste -sd, -)"
+  elif ! note="$(printf '%s\n' "$changes" | mgmt_helm_apply_note "$pol" "$root" "$out" 2>/dev/null)"; then refused="the helm precondition is unreadable"
+  elif [ -n "$note" ]; then refused="${note%% *}"; fi
+  key=""
+  while IFS=$'\t' read -r comp m h subj; do
+    [ -n "$comp" ] || continue
+    path=off
+    case "$comp" in
+      talos) [ "$rollout" = true ] && path=on ;;
+      cilium) row="$(mgmt_helm_row "$pol" "$root" "$MGMT_SUBSTRATE_CILIUM" 2>/dev/null)" && [ -n "$row" ] \
+                && mode="$(mgmt_helm_row_mode "$row")" && [ "$mode" = on ] && path=on ;;
+    esac
+    IFS=$'\t' read -r cls why <<<"$(mgmt_substrate_class "$m" "$h" "$path")"
+    [ "$comp" = talos ] || subj=""
+    printf 'held\t%s\t%s\t%s\t%s\t%s\t%s\n' "$comp" "$m" "$h" "$cls" "${why:-}" "$subj"
+    key="$key${key:+ + }$comp $m→$h"
+    if [ "$cls" != patch ] && [ "$pr_class" = patch ]; then pr_class=attended; pr_why="$comp: $why"; fi
+  done <<<"$held"
+  ncomp="$(cut -f1 <<<"$held" | LC_ALL=C sort -u | grep -c .)"
+  if [ "$ncomp" -gt 1 ]; then pr_class=attended; pr_why="$ncomp components — one release is one component"
+  elif [ "$pr_class" = patch ] && [ -n "$refused" ]; then pr_class=attended; pr_why="the box would not apply this plan whole after the merge ($refused)"; fi
+  printf 'pr\t%s\t%s\t%s\n' "$pr_class" "$pr_why" "$key"
+}
+# mgmt_substrate_line <mgmt_substrate_change's lines on stdin> → the ONE line the verdict comment
+# carries in build order 1. Component names, versions (through _mgmt_sub_ver) and counts only.
+# The "no change" wording says what was CHECKED, not "no version moves": a declared Talos version can
+# move without a shape — on a node live already runs it on, or in a reinstall-class window (§MB6).
+MGMT_SUBSTRATE_HEAD='**Substrate window** (ADR-180 — classification only; nothing is held and this context is unchanged):'
+mgmt_substrate_line() {
+  awk -F'\t' -v head="$MGMT_SUBSTRATE_HEAD" '
+    $1 == "held"   { h = h (h == "" ? "" : ", ") $2 " " $3 "→" $4 ($7 != "" ? " (" $7 " node" ($7 == 1 ? "" : "s") ")" : "") }
+    $1 == "master" { m = m (m == "" ? "" : ", ") $2 " " $3 }
+    $1 == "pr"     { cls = $2; why = $3 }
+    END {
+      own = (m == "" ? "" : "master already carries " m ", not yet applied (not this head\047s change)")
+      if (h == "") { printf "%s no substrate change at this head%s.\n", head, (own == "" ? " (nothing the window would hold: no node\047s Talos upgrade to a version live does not run, no Cilium chart version move, no Kubernetes version move)" : " — " own); exit }
+      if (cls == "patch") rel = "class **patch**: the window\047s clock would release it"
+      else rel = "class **attended**" (why == "" ? "" : " (" why ")") ": a person would release it"
+      printf "%s this head changes %s — %s%s.\n", head, h, rel, (own == "" ? "" : "; " own)
+    }'
+}
+# mgmt_substrate_unread [<why>] → the same line when the classification could not be made. Build order 1
+# fails SOFT: this line, and the verdict as it would have been without the classifier.
+mgmt_substrate_unread() {
+  printf '%s could not classify this head%s — the verdict above is as it would be without this line.\n' "$MGMT_SUBSTRATE_HEAD" "${1:+ ($1)}"
+}
+
 # mgmt_split_step <helm-gate hits> <plan-out>.helm <changes "address<TAB>actions" on stdin> → the ONE step
 # the apply loop takes this tick for a plan whose only gate hit is `helm-not-alone` (docs/management-box.md
 # §MB3 "Helm release applies"; switch: mgmt_root_split). The rule itself stands — the loop meets it by

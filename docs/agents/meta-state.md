@@ -37,8 +37,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   (503 since 12-26 ~21:00Z): TEMPORARY `hostRules` + `pruneStaleBranches: false` in `.github/renovate-global.json` — remove both
   when `https://galaxy.ansible.com/api/` is 200 again.** #5589 (Renovate package cache, guarded path): seat-reviewed APPROVE at aed64f33, full CI green — waits for the
   operator's admin merge, then host-side `github-secrets-sync`, then one dispatched run to read the cache steps. **Substrate window
-  designed, nothing built: ADR-180 / §MB6 (#5591). Four points await the operator: the apply-loop second gate, the scan's PR cap,
-  the updater on held PRs, `MgmtSentinelLoopStale` before `mode: on`.** #5578 is armed only once the window can hold its PRs. idp: #5586 merged + router step done 12-27; four older idp
+  designed (ADR-180 / §MB6, #5591); build order 1 built in #5592 (the classifier: one comment line, no hold). The four open points
+  are ruled yes, 12-27 (§MB6 Rulings 7–10). Next: build order 2.** #5578 is armed only once the window can hold its PRs. idp: #5586 merged + router step done 12-27; four older idp
   handoffs (12-23 ×2, 12-25 ×2) still in `/workspace/.handoff/idp/inbox/` — operator not yet asked to rule on order.
   Kubernetes: **#5579** 1.36.8 DRAFT, **#3056** 1.37.4 DRAFT `major` + `major/awaiting-human` on a lens **HOLD**: kubernetes#145006
   (1.37 apiserver memory regression) vs our apiservers at ~4.8–5.0 GiB of a 5000 MiB GOMEMLIMIT — never arm either. Unowned new

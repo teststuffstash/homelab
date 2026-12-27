@@ -1003,5 +1003,127 @@ bk next-helm-bump-and-shadow '[[ "$(mgmt_refusal_next "main: helm-bump — the h
 bk next-generic-unchanged '[[ "$(mgmt_refusal_next "main: 2 address(es) outside the apply allowlist — human apply")" == "human apply in a window: devbox run mgmt-tf -- plan, read it, apply <plan-id>. Node taints of a running fleet rollout clear when it ends" ]] && [[ "$(mgmt_refusal_next "main: talos-controlplane — 1 Talos config change(s) fail the auto-apply precondition — human apply")" == "human apply in a window"* ]]'
 rm -rf "$B"
 
+# ── the substrate window's classifier (ADR-180, docs/management-box.md §MB6 "What counts as a substrate
+# PR"; build order 1) — the pure half: mgmt_substrate_class, mgmt_substrate_shapes, mgmt_substrate_change
+# over synthetic plans through the loop's own digest. The sentinel's use of them, the live half of the
+# Talos shape and the two replays are mgmt-sentinel-test.sh (the real script, end to end).
+sc() {  # <name> <from> <to> <box path on|off> <want "class[ why]">
+  local got; got="$(mgmt_substrate_class "$2" "$3" "$4" | tr '\t' ' ')"
+  if [ "$got" = "$5" ]; then pass=$((pass+1)); echo "PASS substrate-class:$1 ($got)"
+  else fail=$((fail+1)); echo "FAIL substrate-class:$1 — want '$5', got '$got'"; fi
+}
+# §MB6: patch = same minor, higher patch AND a proven unattended box path; attended = a minor, a major,
+# a downgrade, anything unparseable, and every component without that path.
+sc patch-with-path        1.14.8 1.14.9  on  "patch"
+sc patch-two-digits       1.14.9 1.14.10 on  "patch"                                     # 10 > 9 as NUMBERS
+sc patch-without-path     1.14.8 1.14.9  off "attended a patch, but no unattended box path"
+sc minor                  1.14.8 1.15.0  on  "attended a minor"
+sc major                  1.14.8 2.0.0   on  "attended a major"
+sc downgrade-patch        1.14.8 1.14.1  on  "attended a downgrade"
+sc downgrade-minor        1.14.8 1.13.9  on  "attended a downgrade"                       # a lower minor with a higher patch is still down
+sc downgrade-major        2.0.0  1.99.99 on  "attended a downgrade"
+sc pre-release            1.14.8 1.15.0-beta.1 on "attended the version it moves to is not a plain X.Y.Z"
+sc unknown-to             1.14.8 '?'     on  "attended the version it moves to is not a plain X.Y.Z"
+sc unknown-from           '?'    1.14.9  on  "attended the version it moves from is not a plain X.Y.Z"
+# what may leave the box of a version: a short plain token, the leading v dropped — else `?`
+sv() { local got; got="$(_mgmt_sub_ver "$2")"; if [ "$got" = "$3" ]; then pass=$((pass+1)); echo "PASS substrate-ver:$1"; else fail=$((fail+1)); echo "FAIL substrate-ver:$1 — want '$3', got '$got'"; fi; }
+sv plain v1.14.8 1.14.8; sv no-v 1.36.1 1.36.1; sv empty "" '?'; sv markdown '1.2.3 @x' '?'; sv html '<b>' '?'; sv long "$(printf '1%.0s' {1..60})" '?'
+
+# sub_plan <out> <talos before> <talos after> <k8s: before after | "absent"> <cilium before> <cilium after> [values: same|changed]
+#   two nodes (wk-03 a worker, cp-01 a control plane) at one Talos version each side; the Cilium release;
+#   the kubernetes_version output. Prints the changed lines (the digest's stdout).
+sub_plan() {
+  local out="$1" tb="$2" ta="$3" k="$4" cb="$5" ca="$6" vals="${7:-same}" kb ka
+  kb="${k%% *}"; ka="${k##* }"
+  jq -n --arg tb "$tb" --arg ta "$ta" --arg k "$k" --arg kb "$kb" --arg ka "$ka" --arg cb "$cb" --arg ca "$ca" --arg vals "$vals" '
+    def nodes($v): {"wk-03": {role: "worker", version: $v, schematic: "s"}, "cp-01": {role: "controlplane", version: $v, schematic: "s"}};
+    {resource_changes: (
+       (if ($tb != $ta) or ($k != "absent" and $kb != $ka) then [("wk-03", "cp-01") | {address: "talos_machine_configuration_apply.node[\"\(.)\"]", type: "talos_machine_configuration_apply", index: ., mode: "managed",
+            change: {actions: ["update"], before: {apply_mode: "no_reboot"}, after: {apply_mode: "no_reboot"}, after_unknown: {}}}] else [] end)
+       + (if $cb == "" then [] else [{address: "helm_release.cilium", type: "helm_release", mode: "managed",
+            change: {actions: (if $cb != $ca or $vals == "changed" then ["update"] else ["no-op"] end),
+                     before: {name: "cilium", namespace: "kube-system", version: $cb, values: ["a"]},
+                     after: {name: "cilium", namespace: "kube-system", version: $ca, values: [(if $vals == "changed" then "b" else "a" end)]}, after_unknown: {}}}] end)),
+     output_changes: ({node_install_targets: {actions: (if $tb != $ta then ["update"] else ["no-op"] end), before: nodes($tb), after: nodes($ta), after_unknown: false}}
+       + (if $k == "absent" then {} else {kubernetes_version: {actions: (if $kb == "-" then ["create"] elif $kb != $ka then ["update"] else ["no-op"] end),
+            before: (if $kb == "-" then null else $kb end), after: $ka, after_unknown: false}} end))}' | mgmt_plan_digest "$out"
+}
+# sub <name> <policy> <rollout> <head: sub_plan args, "|"-separated> <master: same, or "none"> <nodes "a b"|""> <want: lines, tabs as spaces, joined by " / ">
+sub() {
+  local name="$1" pol="$2" roll="$3" h="$4" m="$5" nodes="$6" want="$7" ch got rc
+  local -a ha ma
+  IFS='|' read -r -a ha <<<"$h"
+  ch="$(sub_plan "$T/sub-$name.h" "${ha[@]}")" || { fail=$((fail+1)); echo "FAIL substrate:$name — the head fixture did not digest"; return; }
+  if [ "$m" != none ]; then IFS='|' read -r -a ma <<<"$m"; sub_plan "$T/sub-$name.m" "${ma[@]}" >/dev/null || { fail=$((fail+1)); echo "FAIL substrate:$name — the master fixture did not digest"; return; }; fi
+  # shellcheck disable=SC2086  # the node list is word-split on purpose
+  got="$(printf '%s\n' "$ch" | mgmt_substrate_change "$pol" main "$T/sub-$name.h" "$T/sub-$name.m" "$roll" $nodes)"; rc=$?
+  got="rc$rc $(printf '%s' "$got" | tr '\t' ' ' | paste -sd/ - | sed 's|/| / |g')"
+  if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "PASS substrate:$name"
+  else fail=$((fail+1)); echo "FAIL substrate:$name"; echo "     want [$want]"; echo "     got  [$got]"; fi
+}
+APPL='v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.20.4'   # master = the applied state: nothing moves
+# POL_CP: Talos config applies on control planes are the box's (the committed toggle); Cilium's row reads
+# `mode: shadow` there, as committed. POL_CIL (above): the Cilium row with no `mode` = on.
+# Talos patch, both nodes named by the install impact, rollout on, the box applies the plan whole → patch
+sub talos-patch "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "$APPL" "wk-03 cp-01" \
+  "rc0 held talos 1.14.8 1.14.9 patch  2 / pr patch  talos 1.14.8→1.14.9"
+# the same bump with `reconcile_rollout.enabled` off (or unreadable): Talos has no box path → attended
+sub talos-patch-rollout-off "$POL_CP" false 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "$APPL" "wk-03 cp-01" \
+  "rc0 held talos 1.14.8 1.14.9 attended a patch, but no unattended box path 2 / pr attended talos: a patch, but no unattended box path talos 1.14.8→1.14.9"
+sub talos-patch-rollout-unread "$POL_CP" "" 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "$APPL" "wk-03 cp-01" \
+  "rc0 held talos 1.14.8 1.14.9 attended a patch, but no unattended box path 2 / pr attended talos: a patch, but no unattended box path talos 1.14.8→1.14.9"
+# a patch whose plan the box would REFUSE — the control-plane toggle off fails the Talos gate on cp-01 → attended
+sub talos-patch-gate-refuses "$POL_NOCP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "$APPL" "wk-03 cp-01" \
+  "rc0 held talos 1.14.8 1.14.9 patch  2 / pr attended the box would not apply this plan whole after the merge (talos-controlplane) talos 1.14.8→1.14.9"
+# the version moves in the DECLARATION but the install impact named no node (live already runs it, or
+# a reinstall-class window): no Talos shape
+sub talos-no-node-named "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "$APPL" "" "rc0 "
+# Cilium: attended while its row reads shadow; patch once the row is on; a minor is attended either way
+sub cilium-patch-shadow "$POL_CP" true 'v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.20.6' "$APPL" "" \
+  "rc0 held cilium 1.20.4 1.20.6 attended a patch, but no unattended box path  / pr attended cilium: a patch, but no unattended box path cilium 1.20.4→1.20.6"
+sub cilium-patch-row-on "$POL_CIL" true 'v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.20.6' "$APPL" "" \
+  "rc0 held cilium 1.20.4 1.20.6 patch   / pr patch  cilium 1.20.4→1.20.6"
+sub cilium-minor-row-on "$POL_CIL" true 'v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.21.0' "$APPL" "" \
+  "rc0 held cilium 1.20.4 1.21.0 attended a minor  / pr attended cilium: a minor cilium 1.20.4→1.21.0"
+# a Cilium patch that also moves the release's values: the box refuses it (helm-bump) → attended
+sub cilium-patch-and-values-row-on "$POL_CIL" true 'v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.20.6|changed' "$APPL" "" \
+  "rc0 held cilium 1.20.4 1.20.6 patch   / pr attended the box would not apply this plan whole after the merge (helm-bump) cilium 1.20.4→1.20.6"
+# NOT HELD: a values change with the chart version unchanged
+sub cilium-values-only "$POL_CIL" true 'v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.20.4|changed' "$APPL" "" "rc0 "
+# Kubernetes: every change is attended — a patch included (no box path), and a minor
+sub k8s-patch "$POL_CP" true 'v1.14.8|v1.14.8|1.36.1 1.36.8|1.20.4|1.20.4' "$APPL" "" \
+  "rc0 held kubernetes 1.36.1 1.36.8 attended a patch, but no unattended box path  / pr attended kubernetes: a patch, but no unattended box path kubernetes 1.36.1→1.36.8"
+sub k8s-minor "$POL_CP" true 'v1.14.8|v1.14.8|1.36.1 1.37.0|1.20.4|1.20.4' "$APPL" "" \
+  "rc0 held kubernetes 1.36.1 1.37.0 attended a minor  / pr attended kubernetes: a minor kubernetes 1.36.1→1.37.0"
+# MIXED: two patches of two components with BOTH box paths on — still attended, and the key is the sorted set
+sub mixed-two-patches "$POL_CIL" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.6' "$APPL" "wk-03 cp-01" \
+  "rc0 held cilium 1.20.4 1.20.6 patch   / held talos 1.14.8 1.14.9 patch  2 / pr attended 2 components — one release is one component cilium 1.20.4→1.20.6 + talos 1.14.8→1.14.9"
+sub mixed-three "$POL_CIL" true 'v1.14.8|v1.14.9|1.36.1 1.36.8|1.20.4|1.20.6' "$APPL" "wk-03 cp-01" \
+  "rc0 held cilium 1.20.4 1.20.6 patch   / held kubernetes 1.36.1 1.36.8 attended a patch, but no unattended box path  / held talos 1.14.8 1.14.9 patch  2 / pr attended 3 components — one release is one component cilium 1.20.4→1.20.6 + kubernetes 1.36.1→1.36.8 + talos 1.14.8→1.14.9"
+# MASTER-RELATIVE: the same planned value in both plans is master's own pending move, not this head's …
+sub master-own-talos "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "wk-03 cp-01" \
+  "rc0 master talos 1.14.9"
+sub master-own-k8s-and-cilium "$POL_CP" true 'v1.14.8|v1.14.8|1.36.1 1.36.8|1.20.4|1.20.6' 'v1.14.8|v1.14.8|1.36.1 1.36.8|1.20.4|1.20.6' "" \
+  "rc0 master cilium 1.20.6 / master kubernetes 1.36.8"
+# … a different value is this head's, and `from` is what MASTER declares (1.14.9), not the applied 1.14.8 …
+sub master-pending-head-further "$POL_CP" true 'v1.14.8|v1.14.10|1.36.1 1.36.1|1.20.4|1.20.4' 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "wk-03 cp-01" \
+  "rc0 held talos 1.14.9 1.14.10 patch  2 / pr patch  talos 1.14.9→1.14.10"
+# … and one component each: master's Talos bump is pending, the head adds Kubernetes
+sub master-talos-head-k8s "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.8|1.20.4|1.20.4' 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "wk-03 cp-01" \
+  "rc0 master talos 1.14.9 / held kubernetes 1.36.1 1.36.8 attended a patch, but no unattended box path  / pr attended kubernetes: a patch, but no unattended box path kubernetes 1.36.1→1.36.8"
+# the `kubernetes_version` output on its FIRST plan (no applied value yet — the commit that adds it,
+# until the box applies it): master's own once master carries it; on a head alone there is no applied
+# value to move from, which is unparseable → attended (fail closed, never "no change")
+sub k8s-output-new-on-master "$POL_CP" true 'v1.14.8|v1.14.8|- 1.36.1|1.20.4|1.20.4' 'v1.14.8|v1.14.8|- 1.36.1|1.20.4|1.20.4' "" \
+  "rc0 master kubernetes 1.36.1"
+sub k8s-output-new-bumped-on-head "$POL_CP" true 'v1.14.8|v1.14.8|- 1.36.8|1.20.4|1.20.4' 'v1.14.8|v1.14.8|- 1.36.1|1.20.4|1.20.4' "" \
+  "rc0 held kubernetes 1.36.1 1.36.8 attended a patch, but no unattended box path  / pr attended kubernetes: a patch, but no unattended box path kubernetes 1.36.1→1.36.8"
+# UNREADABLE → rc 1, never "no change": a head plan with no kubernetes_version output; master's plan
+# missing (not made) or without the output — each only matters once the head shows a shape
+sub head-no-k8s-output "$POL_CP" true 'v1.14.8|v1.14.8|absent|1.20.4|1.20.4' "$APPL" "" "rc1 "
+sub master-plan-missing "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' none "wk-03 cp-01" "rc1 "
+sub master-no-k8s-output "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' 'v1.14.8|v1.14.8|absent|1.20.4|1.20.4' "wk-03 cp-01" "rc1 "
+sub no-shape-needs-no-master "$POL_CP" true "$APPL" none "" "rc0 "
+
 echo "mgmt-policy-test: PASS $pass/$((pass+fail))"
 [ $fail = 0 ]
