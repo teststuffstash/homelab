@@ -386,7 +386,7 @@ Legend: `env_keys?` = the dispatch's `env` keys, in order; `active` = the active
 
 A role may name the harnesses its pods run: **`roles.<role>.harnesses`**, a list of harness names (`claude`, `opencode`, `goose`, `codex`). It is optional. When the role names one and the body names no `harness`, the walk takes a cell only where the harness it would name for that cell ([§The harness follows the cell](#the-harness-follows-the-cell)) is in the list. A cell whose harness is not in the list is skipped, as a cell an explicit `harness` cannot speak is: the walk goes on to the tier list's next cell, then to the role's next rail. A rail none of whose tier cells the list admits is passed over. It is neither a blocked rail nor an exhausted one: a `defer` never takes its reason from it, and a walk that the list leaves no cell at all answers the `defer` `role-rail-denied`, as an explicit `harness` that leaves the role no rail does. A role that names no list walks as above, every cell a candidate.
 
-⚖ The set is the role's, in the policy. Not taken: a `harnesses` list in the request body. The launchers know which harnesses they run, but a body field is a change to the wire contract and to every launcher that sends it, and until each sends it the gateway still answers a cell the pod cannot run. The callers that send no `harness` for these roles are the roles' own launchers (`agents/reviewer-session.sh` for `reviewer`, `agents/coordinator-session.sh` for `coordinator`: each runs `claude` and `codex`), so the set the body leaves open is a fact of the role; a launcher that asks as the same role and names its `harness` is answered by the next rule. What this costs: a launcher that learns another harness needs a policy edit before the walk offers it one.
+⚖ The set is the role's, in the policy. Not taken: a `harnesses` list in the request body. The launchers know which harnesses they run, but a body field is a change to the wire contract and to every launcher that sends it, and until each sends it the gateway still answers a cell the pod cannot run. The callers that send no `harness` for these roles are the roles' own launchers (`agents/reviewer-session.sh` for `reviewer`, `agents/coordinator-session.sh` for `coordinator`: each runs `claude`, `codex` and `opencode`), so the set the body leaves open is a fact of the role; a launcher that asks as the same role and names its `harness` is answered by the next rule. What this costs: a launcher that learns another harness needs a policy edit before the walk offers it one.
 
 ⚖ An explicit `harness` in the body is taken as the body names it, whether or not the role's list holds it. Not taken: refusing or deferring an explicit harness outside the list. A caller that names its harness has said what its pod runs (the specs reviewer's shadow cells ask as role `reviewer` with `opencode` or `goose`), and the list answers only the question the body left open.
 
@@ -418,7 +418,7 @@ A [twin](../glossary.md#twin) cell whose harness the list does not hold is expec
 | a harness strike on a harness of the list leaves the walk the list's other harness | policy-codex | reviewer | [claude, codex] | standard | (policy) | (policy) | harness-fault on harness claude | 0/0/0 | dispatch | codex | codex | codex/fixture-model | — |
 | every cell the list admits is struck and a cell outside it is not: cells-exhausted, the cell outside is not offered ⚖ | policy-codex | reviewer | [claude, codex] | standard | (policy) | opencode | harness-fault on harness claude | 0/0/0 | defer | — | — | — | cells-exhausted |
 
-Legend: `role_harnesses` = the `roles.reviewer.harnesses` added to the world's policy (the world's `roles.reviewer.harness` is `claude`), or the deployed document `argocd/resources/agent-gateway/policy.json`, as it is (its `roles.reviewer.harnesses` and its `roles.coordinator.harnesses` are each `[claude, codex]`, and no other role of it holds the key); `load?` = the policy load's answer (`loads; … = V` = the load succeeds and the loaded policy holds V there; `PolicyError, naming X` = the load is refused, and its error names X).
+Legend: `role_harnesses` = the `roles.reviewer.harnesses` added to the world's policy (the world's `roles.reviewer.harness` is `claude`), or the deployed document `argocd/resources/agent-gateway/policy.json`, as it is (its `roles.reviewer.harnesses` and its `roles.coordinator.harnesses` are each `[claude, codex, opencode]`, and no other role of it holds the key); `load?` = the policy load's answer (`loads; … = V` = the load succeeds and the loaded policy holds V there; `PolicyError, naming X` = the load is refused, and its error names X).
 
 | description | world | role_harnesses | load? |
 |---|---|---|---|
@@ -426,7 +426,14 @@ Legend: `role_harnesses` = the `roles.reviewer.harnesses` added to the world's p
 | a name that is no harness refuses the load ⚖ | policy-codex | [claude, cursor] | PolicyError, naming roles.reviewer.harnesses |
 | an empty list refuses the load ⚖ | policy-codex | [] | PolicyError, naming roles.reviewer.harnesses |
 | a list without the role's own harness refuses the load ⚖ | policy-codex | [codex] | PolicyError, naming roles.reviewer.harnesses |
-| the deployed policy: the reviewer and the coordinator run claude and codex ⚖ | policy-codex | argocd/resources/agent-gateway/policy.json | loads; roles.reviewer.harnesses = [claude, codex], roles.coordinator.harnesses = [claude, codex], no other role holds a list |
+| the deployed policy: the reviewer and the coordinator run claude, codex and opencode ⚖ | policy-codex | argocd/resources/agent-gateway/policy.json | loads; roles.reviewer.harnesses = [claude, codex, opencode], roles.coordinator.harnesses = [claude, codex, opencode], no other role holds a list |
+
+The deployed lists open the Go rail to both roles: with `anthropic` and `codex` full, each is still answered. The rows lay the deployed document's `roles.<role>` and its `rails.opencode.models` over the world's policy, and the world's Go catalog lists each of those models, with a monthly limit, as an openai-dialect one (the dialect of the deployed Go models); the body names only the role.
+
+| description | world | role | active | decision? | rail? | harness? |
+|---|---|---|---|---|---|---|
+| with anthropic and codex full, the deployed reviewer is answered on the Go rail under opencode | policy-codex | reviewer | 5/0/2 | dispatch | opencode | opencode |
+| with anthropic and codex full, the deployed coordinator is answered on the Go rail under opencode | policy-codex | coordinator | 5/0/2 | dispatch | opencode | opencode |
 
 #### A passed-over rail is named
 

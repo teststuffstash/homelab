@@ -25,6 +25,22 @@ printf '%s\n' '{"type":"thread.started","thread_id":"stub-thread"}' \
 exit 0
 STUB
 chmod +x "$_t/bin/agent-codex"
+# opencode: records argv and the env the opencode arm hands it, and prints its event stream (the arm
+# tees stdout to the run log). OC_FAIL=1 = an error event and rc 1, the shape of a serving failure.
+cat > "$_t/bin/opencode" <<STUB
+#!/usr/bin/env bash
+{ echo "CALL opencode argc=\$# [OPENCODE_CONFIG_CONTENT=\${OPENCODE_CONFIG_CONTENT-} PROJECT_CONFIG_OFF=\${OPENCODE_DISABLE_PROJECT_CONFIG:-no}]"
+  i=0; for a in "\$@"; do i=\$((i + 1)); printf 'ARG%d %s\n' "\$i" "\$a"; done
+  printf 'AGENTS-MD %s\n' "\$(head -n1 "\$HOME/.config/opencode/AGENTS.md" | cut -c1-60)"; } >> "$REPLAY_ACTIONS"
+if [ "${OC_FAIL:-0}" = 1 ]; then
+  echo '{"type":"error","sessionID":"ses_1","error":{"type":"provider.internal","message":"boom upstream"}}'
+  exit 1
+fi
+printf '%s\n' '{"type":"text","sessionID":"ses_1","part":{"text":"tick done"}}' \
+  '{"type":"step_finish","sessionID":"ses_1","part":{"tokens":{"input":10,"output":2}}}'
+STUB
+chmod +x "$_t/bin/opencode"
+export HOME="$_t/home"; unset XDG_CONFIG_HOME
 PATH="$_t/bin:$PATH"; COORD_HOMELAB="$_t"; TMPDIR="$_t/tmp"
 AGENT_GATEWAY_CALLER_TOKEN_FILE="$_t/caller-token"
 [ "$TOKEN_PRESENT" = 1 ] && printf 'fake-caller-token-projected' > "$AGENT_GATEWAY_CALLER_TOKEN_FILE"
@@ -50,6 +66,7 @@ curl() {
 [ -z "${BRIEF_FILE_BODY:-}" ] || { printf '%s' "$BRIEF_FILE_BODY" > "$_t/brief.md"; CS_BRIEF_OVERRIDE="$_t/brief.md"; }
 eval "$COORD_GW_FN"
 [ -z "${CS_BRIEF_OVERRIDE:-}" ] || CS_BRIEF="$CS_BRIEF_OVERRIDE"
+[ -z "${NO_OPENCODE:-}" ] || { rm "$_t/bin/opencode"; command() { case "$*" in "-v opencode") return 1;; *) builtin command "$@";; esac; }; }
 export REPLAY_WORLD
 coord_gw_claude; rc=$?
 echo "rc=${rc} CS_DEFERRED='${CS_DEFERRED:-}' MODEL='${MODEL}' env file left: $([ -e "$_t/tmp/coord-gw.env" ] && echo yes || echo no)"

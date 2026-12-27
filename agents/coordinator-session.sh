@@ -349,6 +349,10 @@ upload_transcripts() {
             find "${CODEX_HOME:-/home/node/.codex}/sessions" -name 'rollout-*.jsonl*' -newer /work/session-start 2>/dev/null)
     FILES=$(printf '%s\n' "$FILES" | sed '/^$/d')
   fi
+  # An opencode ride (the shared opencode arm): its `run --format json` event stream.
+  if [ "${CS_HARNESS:-claude}" = "opencode" ]; then
+    FILES=""; f="${TMPDIR:-/tmp}/opencode-run.jsonl"; [ -s "$f" ] && FILES="$f"
+  fi
   [ -n "$FILES" ] || { echo "transcripts: no new session files — nothing to upload"; return 0; }
   TS=$(date -u +%Y%m%dT%H%M%SZ)
   # FU-061: project = the stack's MAIN repo (not the STACK name — the old oracle/tick-* split
@@ -361,7 +365,7 @@ upload_transcripts() {
         --arg harness "${CS_HARNESS:-claude}" \
         '{role:$role, project:$project, task:$task, stack:$stack, round:1, model:$model, session_key:$key, pod:$pod,
           files:($files|split("\n")|map(sub(".*/";""))), grafana_query:("{pod=\""+$pod+"\"}")}
-         + (if $harness == "codex" then {harness:$harness} else {} end)' > /tmp/manifest.json
+         + (if $harness != "claude" then {harness:$harness} else {} end)' > /tmp/manifest.json
   for f in $FILES; do
     s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp "$f" "${PREFIX}/$(basename "$f")" || echo "transcripts: upload FAILED for $f (non-fatal)"
   done
@@ -382,12 +386,18 @@ SNIP
 # release after the harness is the fast path.
 # The harness follows the cell (gateway/specs/endpoints/sessions.md §The harness follows the cell):
 # the request names NO harness, so the walk follows roles.coordinator.rails, and `--harnesses
-# claude,codex` is what this pod runs. A codex cell runs the shared codex arm (harness-run.sh): the brief is
+# claude,codex,opencode` is what this pod runs. An opencode cell (an openai-dialect Go model) runs the
+# shared opencode arm: the brief is its AGENTS.md, the run prompt its message. A codex cell runs the shared codex arm (harness-run.sh): the brief is
 # PREPENDED to the prompt in a file argv points at (codex has no --append-system-prompt-file), approvals/sandbox bypassed
 # (the claude arm's bypassPermissions), commands in a non-login shell, reasoning effort medium; its
-# JSONL stays in the run log, the pod log gets the final message. Known gap: the pod's FU-088 label
-# is set launcher-side, before this in-pod admission, so a codex ride still carries
-# `subscription-session: claude` — it over-counts the Anthropic semaphore by one, never under.
+# JSONL stays in the run log, the pod log gets the final message.
+# THE LABEL: the launcher sets the pod's rail label from the scan's --model, before this in-pod
+# admission, so the pod corrects it to the admitted rail (coord_gw_label). ⚠ That needs `patch` on
+# pods, which the coordinator identities do not hold yet (homelab#5602): until granted it warns, and a pod the
+# launcher did not label Go keeps `subscription-session: claude` (over-counts that semaphore by one).
+# THE OUTCOME (GW-SESSIONS-OUTCOME): each session reports how it ended before the release, for every
+# harness: exit 0 = clean, 124 = timeout, else harness-death. An end that says nothing about the
+# model reports nothing: the harness never ran (2, 126, 127) or was signalled from outside (130, 143).
 # Gated like the worker's knob (GW_KNOB_ENV below — the same set test, gw_stack_in_set): a STACK in the /sessions set and
 # a HEADLESS claude session (an interactive exec has no pod command to admit in; a --launch pod runs
 # no LLM, unchanged). The model is the gateway's (role coordinator; a goal-decompose / -checkpoint
@@ -415,27 +425,63 @@ if [ -n "$GW_COORD" ]; then
   COORD_GW_FN="CS_GW_STACK='${STACK}'; CS_GW_TASK='${POD}'; CS_GW_TIER='${_gw_tier}'; CS_REST_FLAGS='${REST_FLAGS}'; CS_BRIEF='${BRIEF_PATH}'
 $(cat "$_hrun_file")
 $(cat <<'SNIP'
-coord_gw_claude() {
+coord_gw_label() {   # the pod's rail label follows the admitted rail (header: THE LABEL)
+  local -a _l=()
+  case "${GW_RAIL:-}" in
+    opencode) _l=(homelab.teststuff.net/subscription-session- homelab.teststuff.net/rail=opencode-go);;
+    codex)    _l=(homelab.teststuff.net/subscription-session- homelab.teststuff.net/rail=codex);;
+    *) case "${MODEL:-}" in opencode-go/*) _l=(homelab.teststuff.net/subscription-session=claude homelab.teststuff.net/rail-);; *) return 0;; esac;;
+  esac
+  kubectl label pod "$CS_GW_TASK" --overwrite "${_l[@]}" >/dev/null 2>&1 \
+    || echo "WARN gateway(sessions): could not relabel pod ${CS_GW_TASK} for rail ${GW_RAIL} — its semaphore label stays the launcher's" >&2
+}
+coord_gw_end() {   # <harness rc> — report the outcome, release the session, return that rc
+  local _c="" _s="" _res=""
+  case "$1" in
+    0) _c=clean; _s=tick;;
+    2|126|127|130|143) ;;
+    124) _c=timeout;;
+    *) _c=harness-death; _s="rc=$1";;
+  esac
+  if [ -z "$_c" ]; then
+    echo "→ gateway(sessions): no outcome reported for ${GW_SESSION_ID} (exit $1) — this end is no verdict on the ride"
+  elif _res="$(curl -fsS --max-time 10 -H 'Content-Type: application/json' -H @<(gw_auth_header) -X POST \
+        "${GW_URL}/sessions/${GW_SESSION_ID}/outcome" \
+        -d "$(jq -nc --arg c "$_c" --arg s "$_s" '{class: $c} + (if $s != "" then {subclass: $s} else {} end)')" 2>/dev/null)"; then
+    echo "→ gateway(sessions): outcome ${_c}${_s:+ (${_s})} reported for ${GW_SESSION_ID}"
+  else
+    echo "WARN gateway(sessions): outcome ${_c} for ${GW_SESSION_ID} NOT reported — no strike counted from this ride" >&2
+  fi
+  gw_release
+  return "$1"
+}
+coord_gw_claude() {   # the gateway session, on whichever harness the admission names
   local _rc=0 _envf="${TMPDIR:-/tmp}/coord-gw.env" _e=() _why=""
   if ! . "${COORD_HOMELAB:-/work/homelab}/agents/gateway-admit.sh"; then _rc=2; _why="agents/gateway-admit.sh did not load"
   elif ! gw_preflight_caller; then _rc=2; _why="no usable gateway caller token"
   else
     gw_admit --stack "$CS_GW_STACK" --role coordinator --task "$CS_GW_TASK" --tier "$CS_GW_TIER" \
-      --harnesses claude,codex --env-file "$_envf" || _rc=$?
+      --harnesses claude,codex,opencode --env-file "$_envf" || _rc=$?
   fi
   case "$_rc" in
     0)
       mapfile -t _e < "$_envf"; rm -f "$_envf"
+      coord_gw_label
       MODEL="$GW_MODEL"; CS_HARNESS="$GW_HARNESS"   # the transcript manifest's provenance
       if [ "$GW_HARNESS" = "codex" ]; then
         HRUN_CALLER=coordinator HRUN_SYSFILE="${CS_BRIEF:-}" HRUN_PROMPT_FILE=/work/coord-run \
           HRUN_RESULT_FILE="" harness_run codex "${_e[@]}"
-        _rc=$?; gw_release; return "$_rc"
+        coord_gw_end $?; return
+      fi
+      if [ "$GW_HARNESS" = "opencode" ]; then
+        HRUN_CALLER=coordinator HRUN_MODEL="$GW_WIRE_MODEL" HRUN_SYSFILE="${CS_BRIEF:-}" HRUN_PROMPT_FILE=/work/coord-run \
+          HRUN_RESULT_FILE="" harness_run opencode "${_e[@]}"
+        coord_gw_end $?; return
       fi
       [ -z "${GW_CONTEXT_TOKENS:-}" ] || _e+=("CLAUDE_CODE_MAX_CONTEXT_TOKENS=${GW_CONTEXT_TOKENS}")
       HRUN_CALLER=coordinator HRUN_MODEL="$GW_WIRE_MODEL" HRUN_CLAUDE_FLAGS="$CS_REST_FLAGS" \
         HRUN_PROMPT_FILE=/work/coord-run HRUN_RESULT_FILE="" harness_run claude "${_e[@]}"
-      _rc=$?; gw_release; return "$_rc";;
+      coord_gw_end $?; return;;
     1)
       CS_DEFERRED=1
       echo "→ coordinator tick deferred — gateway: ${GW_DEFER_REASON} (retry_after=${GW_RETRY_AFTER}s)"

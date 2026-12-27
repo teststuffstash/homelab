@@ -1,0 +1,12 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"coordinator","task":"coordinator-homelab-issue-2700","round":0}
+CALL kubectl label pod coordinator-homelab-issue-2700 --overwrite homelab.teststuff.net/subscription-session- homelab.teststuff.net/rail=opencode-go
+CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-coord-3 [auth: Bearer fake-caller-token-projected]
+OUT GW_COORD='1'
+OUT RUNNER coord_gw_claude; RC=$?; upload_transcripts
+OUT → gateway(sessions): dispatch opencode-go/kimi-k3.1-pro [rail=opencode,harness=opencode,session=s-coord-3,context_tokens=null] (task=coordinator-homelab-issue-2700, round=0) — unbound; env OPENCODE_CONFIG_CONTENT written to $TMP/coordinator-gateway-session.opencode-missing.fx/world/pod/tmp/coord-gw.env; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
+OUT → gateway(sessions): no outcome reported for s-coord-3 (exit 127) — this end is no verdict on the ride
+OUT → gateway(sessions): released s-coord-3
+OUT rc=127 CS_DEFERRED='' MODEL='opencode-go/kimi-k3.1-pro' env file left: no
+OUT REACHED: end
+ERR FATAL: the gateway admitted this session on the opencode harness, but opencode is not on PATH — no session runs (bump AGENT_COORDINATOR_IMAGE if the image lacks it)
+RC 0

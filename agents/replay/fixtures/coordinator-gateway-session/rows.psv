@@ -4,6 +4,9 @@
 dispatch                |       |       |     | dispatch              |
 dispatch-codex          |       |       |     | dispatch-codex        |
 dispatch-codex-big-brief |      |       |     | dispatch-codex-big-brief |
+dispatch-opencode       |       |       |     | dispatch-opencode    |
+opencode-failed         |       |       |     | opencode-failed     |
+opencode-missing        |       |       |     | opencode-missing    |
 goal-heavy-tier         |       |       |     | goal-heavy-tier       |
 defer                   |       |       |     | defer                 |
 http-503-wait           |       |       |     | http-503-wait         |
