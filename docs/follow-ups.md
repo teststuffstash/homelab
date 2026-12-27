@@ -7,7 +7,7 @@ tracker.
 **Conventions (the contract):**
 
 - Every item has a stable id **`FU-NNN`** (3 digits, sequential, **never reused**).
-  Next free id: **FU-336**. The counter line carries the number and nothing else: why an id was
+  Next free id: **FU-337**. The counter line carries the number and nothing else: why an id was
   minted is the item's own text and `git log`. Ids never issued or retracted the day they were
   filed: **FU-122 burned**, **FU-141 burned**, **FU-175 burned**, **FU-226 burned**.
 - **An archive entry may stamp the date after the id or at the end of the entry** — both
@@ -862,6 +862,16 @@ the block needs pruning, not more headings.
       later session. Trial by hand worked: [`spikes/specs-review-split.md`](spikes/specs-review-split.md). **Next:** trim
       the pack (changed worlds listed, not printed; unchanged rules named only), re-read #4987 in one session on the
       live model, then build the split in `agents/specs-reviewer-session.sh` if that is not enough.
+- [ ] **FU-336** — **The responder's and the deep dig's instructions and their real access do not match.** Found
+      reading the code for the rescuer spike (`docs/spikes/rescuer.md`, PR #5595; 2026-12-27): `responder-ledger` grants
+      get/list/create/patch on EVERY ConfigMap in `agent-coordinator` (the declared-window record and the upgrade
+      leases live there), `responder-hubble-exec` grants `pods/exec` on any `kube-system` pod, the deep dig runs as
+      the `agent-coordinator` ServiceAccount (cluster-wide pod create/delete), and the git token writes to every agent
+      repo — while the briefs say ledger only, hubble only, no kubectl mutations. Only ADR-165's guard is held at the
+      apiserver. Operator, 2026-12-27: "make the instructions and actual access match". The generated list
+      (`agents/kube-reads.sh`) showed reads only; printing the write verbs is being built now, not tracked here.
+      **Next:** per grant, narrow the RBAC to the brief (`resourceNames`, an own ServiceAccount for the dig) or keep
+      it and let the generated list say so — each is a ruling on a loop component, read against its owning slice.
 
 ## Hardware & nodes
 
