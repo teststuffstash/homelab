@@ -16928,3 +16928,72 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   design); the lanes and intake admit claude only. A session slipped through each time the anthropic reading aged past 900 s.
 - #4659 rewritten as the Goal; children #5554–#5559, seat item #5553 (image) blocks #5556. Nothing queued.
 - Operator: the tier is the bar for any role on any rail; levelling sooner (#2977); no worker rail re-order as a stopgap.
+
+## 2026-12-26 22:55Z → 12-27 01:40Z — Talos v1.14.8 box-run rollout, first run of the reworked reconciler (seat, FU-319)
+
+- #5571 merged 22:57Z (armed after the sentinel plan read: 14 in-place config updates, no VM replaced). Box applied 23:04Z, post-check
+  clean; reconciler confirmed the diff and started the canary 23:15Z.
+- 23:17Z HALTED `workload-health` on `arc-runners/DaemonSet/runner-image-prepull-pve` (init `pool-gate`, nx-02 thin pool 77 % ≥ 75 %).
+  Not broken → `touch /var/lib/mgmt/reconcile/workload-health.ack` 23:19Z, consumed 23:24Z.
+- Box refused the Matchbox step (`ansible-check-failed`, the asset dir does not exist in `--check`) → #5576 (HEAD probe in check
+  mode), merged; box applied the assets 23:54Z.
+- Canaries done by 00:17Z; evidence recorded 00:31Z; fleet: wk-metal-03, wk-metal-04, then nx-01 at 00:47Z.
+- nx-01 booted v1.14.8 into maintenance mode: `scsi 4:0:0:0 attempting task abort … Inquiry`, `mpt3sas_cm0: removing handle(0x0009)`
+  00:49:11Z — no boot disk, no STATE. `talosctl … get disks --insecure` shows the two NVMes only. No BMC password in the wallet
+  (FU-288), so no power cycle from the seat. Rollout stays at 7/14 behind the verb's WIP 1.
+- 01:47Z the verb timed out: nx-01 PARKED `verb-failed`, and the rollout HALTED `workload-health` on what only nx-01 runs
+  (`idp-reference` tara + test-pki, and its cilium, cilium-envoy, alloy, node-exporter pods). Correct hold, NOT acked.
+- Open PRs merged with master and pushed (#5578, #5575, #5579, #3056). `renovate-lane-lint` on #5578 aborted twice on Ansible
+  Galaxy 503 (`oxlorg/opnsense` lookup) — nothing asserted, re-run owed.
+- 07:42Z operator: the BMC is on the vendor default — `IPMI_PASSWORD=… devbox run bmc -- nx-01 chassis power cycle`; Ready 07:45Z on
+  v1.14.8, `sda` attached, no abort lines. Uncordoned by hand; park + hold cleared at the 07:54Z tick. wk-01, hp-01 next.
+- 08:44Z HALTED `workload-health` (dex init OOMKilled on hp-01, a sensor, an ingester on a registry 503) then `unreadable`
+  (Prometheus Pending: only wk-04 has the CPU). Two recovered alone; dex pod deleted → Running on wk-04. wk-04 08:55–08:58Z took
+  Grafana, Prometheus, Forgejo, Infisical and the registry with it. Control planes after; DONE 14/14 by 09:35Z.
+- `maint compare` vs the 22:55Z baseline: nodes, 252 targets, cilium backend ok; new alerts = rollout consequences
+  (`NodeRebooted`, `PodSigkilled`) + `MgmtBeltCheckFailing tofu:provisioning` → applied the boot profile (replan empty).
+
+## 2026-12-27 ~09:45–10:30Z — wk-04's single home: wk-01 and wk-02 to 8 cores (seat, FU-319; operator: "it needs to be stable")
+
+- Measured: untainted pool without wk-04 = 15.7 cores allocatable vs 15.5 requested; pve 28 threads, 7-day p95 8.7 busy, max 11.7;
+  26 vCPUs + 2 (matchbox) allocated. Operator: no overcommit against the workers; ci-runner-01 / cp-01 / small guests cover it.
+- #5584 merged 10:02Z (review caught: the proxmox provider restarts every running VM whose cores it changes → one VM per plan).
+  wk-02: window, `FORCE=1 node-maintenance down`, `mgmt-tf plan -exclude=…["wk-01"]` (1 update), apply, `up` — Ready in ~2 min;
+  verify waited ~10 min on Garage's budget (by design). wk-01 the same at 10:20Z. Main plan after: No changes. Pool now 23.7.
+- Fallout: three `island-intake` pods on wk-04 failed once at 10:04Z (devbox install while nix-cache / devbox-search moved off
+  wk-02) — wk-02's window closed `--force` over them.
+- Filed teststuffstash/oracle-fleet#1208 (ingester `gateway`: 3 cores requested, 0.14 used). #5575 Cilium box row MERGED (shadow).
+  #5585 nx-01 `kexec: false` approved, merging; the box applies it.
+
+## 2026-12-27 ~10:40–12:45Z — Galaxy outage: Renovate silenced, router checks wedged; idp delegation (seat)
+
+- `galaxy.ansible.com` 503 on every path since ~12-26 21:00Z (OpenShift "Application is not available" behind Cloudflare; direct,
+  nothing of ours in between). Renovate (45.55.0, not 44) aborts the WHOLE repository on a galaxy 5xx: the 21:16Z and 03:49Z runs
+  logged `external-host-error`, the workflow stayed green, homelab got no proposals. No config makes it non-fatal
+  (renovatebot/renovate discussion #49273). Operator: yes to a temporary rule → `.github/renovate-global.json` `hostRules`
+  galaxy `enabled: false` + `pruneStaleBranches: false` (029391c59, lane lint 25 branches OK); run 52106242587: 15 repos done,
+  #5587 + #5588 opened. REMOVE BOTH when `https://galaxy.ansible.com/api/` answers 200. Open: the certifi vulnerability branch
+  commits empty; "Config needs migrating" warning untraced.
+- Lasting fix built, NOT landed: #5589 package cache saved/restored via a new `renovate-cache` bucket (stale-on-error ≤ 7 d for
+  galaxy, terraform-provider, git refs, gitea tags, docker digests, Docker Hub tags — not ghcr/quay tags, helm, github, npm, pypi).
+  Guarded path → operator/seat lands it; then host-side `github-secrets-sync`.
+- Handoffs idp 1323 + 1325 answered (done/): #5586 MERGED 12:33Z — `idp-trial` namespace (general workers, NOT nx-01), AppProject
+  destination, `*.idp.teststuff.net` (VIP 192.168.3.37 ↔ 192.168.40.37). Un-wedged direct on master (36ee814de, operator-approved):
+  the `idp-trial` row in the sentinel baseline (the sentinel judges with master's exceptions) and a pinned local-copy fallback in
+  `scripts/opnsense-test-vm.sh` (the harness installs the collection from galaxy per ref) — the check PASSED with it.
+- Router window 12:43–12:58Z: jail seeded with the box's oxlorg.opnsense 26.1.11; `opnsense-acme.yml` (wildcard, notAfter
+  2027-03-27), `opnsense-haproxy.yml` (alias, `idp-gw`, Unbound wildcard) on both routers; existing VIPs answered; check clean.
+  `tara.idp` times out until idp-iac creates its Gateway on 192.168.40.37.
+
+## 2026-12-27 ~13:00–16:30Z — the substrate window designed (ADR-180); package cache reviewed (seat)
+
+- Operator: substrate PRs stay open and merge inside a fixed window, twice a month; no third required check — the hold goes into
+  `management-sentinel`. Measured minutark edge traffic by Tallinn hour of week (27 d): Sun 00:00–06:00 = 443 requests, the
+  quietest weekend night. Design = #5591 (ADR-180, docs/management-box.md §MB6), merged after eight review rounds.
+  Rulings recorded there: slot Sun 00:00–06:00 after the 1st/3rd Saturday; `pending` sentinel counts as passing for review
+  dispatch; hand release by the operator or a seat; proposing day stays that Saturday; `max_releases` not ruled (1); on without a
+  hard-coded bar, first windows attended. NOT ruled: the apply-loop second gate + `admit` verb, the scan's PR cap exclusion, the
+  updater treating held as parked, `MgmtSentinelLoopStale` before `mode: on`. Nothing built.
+- #5589 package cache: seat review round 1 REQUEST_CHANGES (the Garage backup would sync the new bucket), round 2 APPROVE at
+  aed64f33; dispatched CI 52115734312 success. Waits for the operator's admin merge, then host-side `github-secrets-sync`.
+

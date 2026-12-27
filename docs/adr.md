@@ -3439,3 +3439,24 @@ that is never behind is the publisher's.
 stays the revert and `version-sets/claude-code.pin` holds a version back. An unreadable pointer
 keeps the committed entry on the schedule and fails a hand run. Nothing yet ties the gateway's
 model list to the stamped version: a model moved before a re-stamp still runs on an old harness.
+
+### ADR-180 — Substrate bumps merge only in a fixed window, and `management-sentinel` is what withholds them (2026-12-27)
+**Status:** Accepted (operator, 2026-12-27: the five founding rulings and the rulings on the design's questions, both
+quoted in [management-box.md §MB6](management-box.md)). Built: the classifier (build order 1) and the slot's policy block, calendar
+and Renovate-cron lint (build order 2) — nothing is withheld yet. Still open: `max_releases` above 1. Tracker: FU-319.
+**Decision:** the sentinel classifies a head from its PLAN, by what the head changes beyond master's own pending plan (a
+Talos version move, the Cilium chart version, the Kubernetes version), and posts `pending` — "plan ok, held" — on its
+one existing context. Inside the window the box releases one PR at a time, each when the previous one is done by the
+box's own evidence and its estimate fits (or the window is under 30 min old); only a patch of a component with a proven unattended box path
+is released by the clock — Talos alone at first, Cilium once its apply row is `on`. Minors, and every Kubernetes bump,
+are released by a person. The slot is declared once, in `policy/mgmt/plan-input.yaml`: the night after the 1st and 3rd
+Saturday, Sunday 00:00–06:00 Europe/Tallinn.
+**Considered:** Renovate's `schedule` as the gate (our merges are GitHub auto-merge, which it does not hold); merge at
+once and let the box wait (ruled out: PRs stay open); a separate required context (ruled out: no third check);
+un-arming until the window (no reader); a path rule for "substrate" (holds comment edits, misses overrides).
+**Why:** a substrate merge is the one merge that drains nodes, and nothing decided when it happens; the sentinel already
+plans every head and owns the required status. The slot is the measured quietest weekend night (table in §MB6).
+**Consequences:** a required status that stays `pending` for up to three weeks: of sixteen readers seven need a change,
+all ruled (the agent loop's four review predicates, `pr-wait`, the scan's PR cap, the updater's leg 1).
+Every writer of the status classifies, `mgmt-human-plan` included; the apply loop defers a substrate change that reached
+master unreleased. `MgmtSubstrateBehind` turns window-aware; two new alerts; the Kubernetes draft convention becomes a hold.
