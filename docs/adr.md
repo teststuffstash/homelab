@@ -3451,7 +3451,7 @@ the PRs open if they are not applied at once, let them merge when the window is 
 **Decision:** the sentinel classifies a head from its PLAN (a Talos version move, the Cilium chart version, the
 Kubernetes version) and posts `pending` — "plan ok, held" — on its one existing context. Inside the window it releases
 one PR at a time (Cilium, Talos, Kubernetes), each when the previous one is done by the box's own evidence and the time
-left covers its estimate. The slot is declared once, in `policy/mgmt/plan-input.yaml`; recommended: the night after the
+left covers its estimate. The slot is declared once, in `policy/mgmt/plan-input.yaml`: the night after the
 1st and 3rd Saturday, Sunday 00:00–06:00 Europe/Tallinn. Minors and every Kubernetes bump are released by a person.
 **Considered:** Renovate's `schedule` as the gate (our merges are GitHub auto-merge, which it does not hold); merge at
 once and let the box wait (ruling 3); a separate required context (ruling 4); un-arming until the window (an un-armed
@@ -3459,5 +3459,5 @@ patch has no reader); a path rule for "substrate" (holds comment edits, misses p
 **Why:** a substrate merge is the one merge that drains nodes, and nothing decided when it happens; the sentinel already
 plans every head and owns the required status. The slot is the measured quietest weekend night (table in §MB6).
 **Consequences:** a required status that stays `pending` for up to three weeks: of thirteen readers six need a change,
-five of them the agent loop's review predicates — a loop change that needs its own ruling. `MgmtSubstrateBehind`'s clock
+five of them the agent loop's review predicates — ruled yes the same day, with the slot (§MB6 rulings). `MgmtSubstrateBehind`'s clock
 becomes window-aware; one new alert; Kubernetes' "keep the PR a draft" becomes an enforced hold (ADR-110 unchanged).

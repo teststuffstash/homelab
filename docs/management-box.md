@@ -2424,7 +2424,7 @@ person-released under ruling 1, for every component.
 | Case | What happens |
 |---|---|
 | The box or the sentinel is down during the window | nothing is released — `pending` stays, the PRs carry over. Fail closed; `MgmtBoxDown` and the held-past-window signal say so |
-| An urgent security patch outside the slot | a hand release: `devbox run mgmt-window -- release <pr> --reason "<why>"` — the `mgmt-human-plan` shape (ssh to the box, the exact head sha confirmed, `--yes` for a seat). It posts `success` marked `RELEASED BY HAND` with the reason, adds the same line to the verdict comment, and counts in `mgmt_substrate_window_hand_release_total`. The person then watches the rollout as an attended one, in a declared window that admits the box. Who may order it is an open question below |
+| An urgent security patch outside the slot | a hand release: `devbox run mgmt-window -- release <pr> --reason "<why>"` — the `mgmt-human-plan` shape (ssh to the box, the exact head sha confirmed, `--yes` for a seat). It posts `success` marked `RELEASED BY HAND` with the reason, adds the same line to the verdict comment, and counts in `mgmt_substrate_window_hand_release_total`. The person then watches the rollout as an attended one, in a declared window that admits the box. Who may order it: the operator, or a seat in an operator-started session (ruling 3 below) |
 | A revert of a substrate bump | a downgrade is `attended` class: a human commit (§MB4 "The rollout policy"), hand-released |
 | A rollout still running when the window closes | it finishes under §MB4's rules; no further release |
 | A person's declared window is live at 00:00 | no release while it stands — the apply loop would defer on it, and a merged, unapplied bump is the state ruling 3 rejects. The box's own windows (a helm bracket, a reconciler sync) are its in-flight work, not a person's |
@@ -2458,21 +2458,21 @@ Each step is its own PR and is safe alone. Nothing withholds a merge before step
 | 6 | `mode: on` with `max_releases: 1`: the sentinel posts `pending`, the sequencer releases; the hand-release verb | `mgmt-policy-test` over a fake clock: every precondition, carry-over, a rebased head, stop on halt. The first live window attended |
 | 7 | `max_releases: 2` after three clean windows; Kubernetes patches to `patch` class after the `upgrade-k8s` verb's first attended success | the capability ledger's rows |
 
-### Open questions — the operator's
+### Rulings on the open questions (operator, 2026-12-27)
 
-1. **The slot.** Sunday 00:00–06:00 after the 1st and 3rd Saturday, with work done by 08:00 — or
-   a later opening that avoids the Saturday-22:00 burst's tail at the price of a morning finish.
-2. **The loop change** (§Review before the window): may a present `pending` `management-sentinel`
-   count as passing for review dispatch, in the five places named?
-3. **Who may hand-release**: the operator only, or also a seat in an operator-started session
-   (the `mgmt-human-plan --yes` precedent)?
-4. **The proposing day.** Born on the window's own Saturday (#5578), a PR has four Renovate runs
-   and at most 22 hours to be reviewed before the slot; one that misses waits 14 or 21 days. Accept
-   that, or propose earlier and pay for rebases of a held PR?
-5. **One per window to start** (`max_releases: 1`), and three clean windows before two?
-6. **Ruling 5's stability bar**: what must be true before `mode: on` — this design proposes one
-   more clean attended Talos rollout plus a clean shadow window. The CPU-overcommit half of the
-   ruling is VM sizing and has no mechanism here.
+1. **The slot: as recommended.** Sunday 00:00–06:00 Europe/Tallinn after the 1st and 3rd Saturday.
+2. **The loop change: yes.** A present `pending` `management-sentinel` counts as passing for review
+   dispatch, in the five places named (§Review before the window). Each lands with its owner's
+   spec, fixtures and narrative.
+3. **Who may hand-release: both** — the operator, and a seat in an operator-started session.
+4. **The proposing day stays the window's own Saturday** (#5578). A PR that misses its review
+   waits for the next window.
+5. **`max_releases`: not ruled** ("no idea about this"). It starts at 1, this design's default, and
+   the step to 2 is put to the operator with the evidence of the first clean windows.
+6. **The bar before `mode: on`: switch it on, and attend the first windows.** A seat session is
+   left open to watch them; nothing about that is hard-coded, and no count of clean rollouts or
+   shadow windows gates the flip. Shadow mode remains the first build step, as a way to read what
+   the sentinel WOULD hold before it withholds anything.
 
 Unverified, stated so: how the sentinel judges a real Renovate Talos patch head (#5578 says the
 same — that bump also touches the plan-only `provisioning` root and the Matchbox play, whose
