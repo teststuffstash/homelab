@@ -458,19 +458,19 @@ ANSWERS = "answering"
 PASSED_OVER = [
     pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, "5/0/2", ANSWERS, "defer", "rail-capacity", 60,
                  "rail opencode needs opencode (role reviewer runs claude, codex)",
-                 id="the role's list passes a rail over and the defer on the other rails names it"),
+                 id="the role's list passes a rail over and the defer on the other rails names it ⚖"),
     pytest.param("policy-codex", "reviewer", DASH, "light", "codex", POLICY, "0/0/2", ANSWERS, "defer", "rail-capacity", 60,
                  "rail anthropic needs claude, rail opencode needs opencode (the body names codex)",
-                 id="the body's harness passes rails over and the defer on the remaining rail names each"),
+                 id="the body's harness passes rails over and the defer on the remaining rail names each ⚖"),
     pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, "opencode", "0/0/0", ANSWERS, "defer", "role-rail-denied", 60,
                  "rail opencode needs opencode (role reviewer runs claude, codex)",
-                 id="the role's list leaves the walk no cell and the defer names the rail"),
+                 id="the role's list leaves the walk no cell and the defer names the rail ⚖"),
     pytest.param("policy-codex", "prober", DASH, POLICY, "opencode", POLICY, "0/0/0", ANSWERS, "defer", "role-rail-denied", 60,
                  "rail anthropic needs claude, rail codex needs codex (the body names opencode)",
-                 id="the body's harness leaves the walk no rail and the defer names the rail"),
+                 id="the body's harness leaves the walk no rail and the defer names the rail ⚖"),
     pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, "0/0/0", "gone in the walk", "defer",
                  "store-unavailable", 60, "rail opencode needs opencode (role reviewer runs claude, codex)",
-                 id="the store stops answering during the walk and the defer still names the rail"),
+                 id="the store stops answering during the walk and the defer still names the rail ⚖"),
 ]
 
 

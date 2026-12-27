@@ -390,7 +390,7 @@ A role may name the harnesses its pods run: **`roles.<role>.harnesses`**, a list
 
 ⚖ An explicit `harness` in the body is taken as the body names it, whether or not the role's list holds it. Not taken: refusing or deferring an explicit harness outside the list. A caller that names its harness has said what its pod runs (the specs reviewer's shadow cells ask as role `reviewer` with `opencode` or `goose`), and the list answers only the question the body left open.
 
-⚖ The load refuses a `harnesses` that is not a list, that is empty, that holds a name that is no harness, or that does not hold the role's own `roles.<role>.harness`, with a `PolicyError` naming `roles.<role>.harnesses`. Not taken: loading a list without the role's harness, which would skip every cell that §The harness follows the cell says keeps the role's harness.
+⚖ The load refuses a `harnesses` that is not a list, that is empty, that holds a name that is no harness, or that does not hold the role's own `roles.<role>.harness`, with a `PolicyError` naming `roles.<role>.harnesses` (the refusal of a `harnesses` that is not a list is unverified — expected to refuse the same way: no row drives it). Not taken: loading a list without the role's harness, which would skip every cell that §The harness follows the cell says keeps the role's harness.
 
 ⚖ The list is read against the ONE harness the walk names for a cell (§The harness follows the cell: the role's harness where the cell speaks it, else the cell's own dialect's — anthropic → `claude`, openai → `opencode`, responses → `codex`), never against every harness that could speak the cell. A list that holds `goose` and not `opencode` therefore skips an openai cell the role's harness does not speak: the walk names `opencode` for it. Not taken: riding that cell on `goose` because the list holds a harness of its dialect — the walk would then choose among the list's harnesses, a second rule beside "one harness per dialect", and no deployed role is shaped so.
 
@@ -430,9 +430,11 @@ Legend: `role_harnesses` = the `roles.reviewer.harnesses` added to the world's p
 
 #### A passed-over rail is named
 
-A walk passes over an allowed rail for want of a harness in two cases: no cell of its tier list runs on a harness of the role's list ([§A role's harnesses](#a-roles-harnesses)), or no cell of it speaks the body's explicit `harness` ([§Explicit tier, harness and rail](#explicit-tier-harness-and-rail)). Every `defer` of that walk, whatever its reason, ends its message, which is the text of its `session: defer` log line, with `passed over for want of a harness:`, then each such rail with the harness its cells need, then in brackets the harnesses the caller has. The harness a cell needs is the one [§The harness follows the cell](#the-harness-follows-the-cell) names for the role; a rail whose cells need several names each. A rail with no derivation, or with no model for the tier, is not named: no harness would give it a cell.
+A walk passes over an allowed rail for want of a harness in two cases: no cell of its tier list runs on a harness of the role's list ([§A role's harnesses](#a-roles-harnesses)), or no cell of it speaks the body's explicit `harness` ([§Explicit tier, harness and rail](#explicit-tier-harness-and-rail)). Every `defer` of that walk, whatever its reason, ends its message, which is the text of its `session: defer` log line, with `passed over for want of a harness:`, then each such rail with the harness its cells need, then in brackets the harnesses the caller has. The harness a cell needs is the one [§The harness follows the cell](#the-harness-follows-the-cell) names for the role; a rail whose cells need several names each (unverified — expected to: no row drives a rail whose cells need more than one harness). A rail with no derivation, or with no model for the tier, is not named: no harness would give it a cell (unverified — expected to hold: no row drives such a rail).
 
 ⚖ Naming the rail changes nothing else: `reason` and `retry_after_s` are what they are without it, because a passed-over rail is neither blocked nor exhausted.
+
+⚖ A `role-rail-denied` defer carries `retry_after_s` = the policy's `defer_retry_s` (60). Not taken: no `retry_after_s`, or a different wait for this reason.
 
 ⚖ The message is the log's: the wire `defer` carries `decision`, `reason` and `retry_after_s` only. Not taken: a message key in the answer, which is a change to the wire contract.
 
@@ -440,11 +442,11 @@ A walk passes over an allowed rail for want of a harness in two cases: no cell o
 
 | description | world | role | role_harnesses | tier | harness | rail | active | walk_store | decision? | reason? | retry_after_s? | passed_over? |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| the role's list passes a rail over and the defer on the other rails names it | policy-codex | reviewer | [claude, codex] | light | (policy) | (policy) | 5/0/2 | answering | defer | rail-capacity | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
-| the body's harness passes rails over and the defer on the remaining rail names each | policy-codex | reviewer | — | light | codex | (policy) | 0/0/2 | answering | defer | rail-capacity | 60 | rail anthropic needs claude, rail opencode needs opencode (the body names codex) |
-| the role's list leaves the walk no cell and the defer names the rail | policy-codex | reviewer | [claude, codex] | light | (policy) | opencode | 0/0/0 | answering | defer | role-rail-denied | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
-| the body's harness leaves the walk no rail and the defer names the rail | policy-codex | prober | — | (policy) | opencode | (policy) | 0/0/0 | answering | defer | role-rail-denied | 60 | rail anthropic needs claude, rail codex needs codex (the body names opencode) |
-| the store stops answering during the walk and the defer still names the rail | policy-codex | reviewer | [claude, codex] | light | (policy) | (policy) | 0/0/0 | gone in the walk | defer | store-unavailable | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
+| the role's list passes a rail over and the defer on the other rails names it ⚖ | policy-codex | reviewer | [claude, codex] | light | (policy) | (policy) | 5/0/2 | answering | defer | rail-capacity | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
+| the body's harness passes rails over and the defer on the remaining rail names each ⚖ | policy-codex | reviewer | — | light | codex | (policy) | 0/0/2 | answering | defer | rail-capacity | 60 | rail anthropic needs claude, rail opencode needs opencode (the body names codex) |
+| the role's list leaves the walk no cell and the defer names the rail ⚖ | policy-codex | reviewer | [claude, codex] | light | (policy) | opencode | 0/0/0 | answering | defer | role-rail-denied | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
+| the body's harness leaves the walk no rail and the defer names the rail ⚖ | policy-codex | prober | — | (policy) | opencode | (policy) | 0/0/0 | answering | defer | role-rail-denied | 60 | rail anthropic needs claude, rail codex needs codex (the body names opencode) |
+| the store stops answering during the walk and the defer still names the rail ⚖ | policy-codex | reviewer | [claude, codex] | light | (policy) | (policy) | 0/0/0 | gone in the walk | defer | store-unavailable | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
 
 #### The preferred end of the list
 
@@ -668,7 +670,7 @@ after it.
 
 | description | input | v0 answer | the gap |
 |---|---|---|---|
-| ⚑ gap: labels, urgency, budget class | body carries none, none read | — | the ADR-096 ladder's inputs; `tier` is the only size knob |
+| ⚑ gap: labels, urgency, budget class | body carries no labels, urgency or budget class; none is read | — | the ADR-096 ladder's inputs; `tier` is the only size knob |
 | ⚑ gap: `POST /route` | `POST /route`, any body | 404 | not served by this gateway — consumers move to `/sessions`; the old proxy keeps serving it |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
