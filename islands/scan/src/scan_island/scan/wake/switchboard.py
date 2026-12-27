@@ -7,11 +7,11 @@ the shape `review_tick.py` reads); each ring is one `POST <AGENT_LOOP_WEBHOOK>/c
 GitHub state, reads no wake kind and no latch.
 
 - a ring that carries a `loop_ns`: nothing rung (routed per stack already);
-- a capacity ring (`source` `capacity`): each graduated stack is rung with `{source, rail, stack, loop_ns}`;
-- a unit ring (a `unit` other than `-`): the repo of the unit resolves to its graduated stack, rung with the same `unit`;
-  a repo of no graduated stack rings nothing and prints `report switchboard-unrouted <repo>`;
-- a full ring: each graduated stack is rung with `{stack, loop_ns, unit: "-"}`; an ungraduated stack prints a warning on
-  standard error that no scan path serves it.
+- a capacity ring (`source` `capacity`): each stack of the file is rung with `{source, rail, stack, loop_ns}`; an empty
+  `rail` rings nothing;
+- a unit ring (a `unit` other than `-`): the repo of the unit resolves to the stack that lists it, rung with the same
+  `unit`; a repo no stack lists rings nothing and prints `report switchboard-unrouted <repo>`;
+- a full ring: each stack of the file is rung with `{stack, loop_ns, unit: "-"}`.
 
 A stack's `loop_ns` is `<stack>-agents`. A refused ring prints `report switchboard-ring-refused <stack>`; the other
 stacks are still rung. The exit is 0 in every case; an unreadable stacks file exits 4.
@@ -43,10 +43,6 @@ def load_stacks() -> list[dict]:
     return stacks
 
 
-def graduated(stack: dict) -> bool:
-    return stack.get("graduated") is True
-
-
 def ring(stack: str, body: dict) -> None:
     url = os.environ.get("AGENT_LOOP_WEBHOOK") or DEFAULT_WEBHOOK
     req = urllib.request.Request(
@@ -73,22 +69,18 @@ def main(argv: list[str] | None = None) -> int:
     if a.source == "capacity":
         if a.rail:
             for s in stacks:
-                if graduated(s):
-                    ring(s["name"], {"source": "capacity", "rail": a.rail, "stack": s["name"], "loop_ns": f"{s['name']}-agents"})
+                ring(s["name"], {"source": "capacity", "rail": a.rail, "stack": s["name"], "loop_ns": f"{s['name']}-agents"})
         return 0
     if a.unit not in ("", "-"):
         repo = a.unit.split("|")[1] if "|" in a.unit else ""
-        owner = next((s for s in stacks if graduated(s) and repo in (s.get("repos") or [])), None)
+        owner = next((s for s in stacks if repo in (s.get("repos") or [])), None)
         if owner is None:
             print(f"report switchboard-unrouted {repo}")
         else:
             ring(owner["name"], {"stack": owner["name"], "loop_ns": f"{owner['name']}-agents", "unit": a.unit})
         return 0
     for s in stacks:
-        if graduated(s):
-            ring(s["name"], {"stack": s["name"], "loop_ns": f"{s['name']}-agents", "unit": "-"})
-        else:
-            print(f"⚠ switchboard: stack {s['name']} is NOT graduated — no scan path serves it", file=sys.stderr)
+        ring(s["name"], {"stack": s["name"], "loop_ns": f"{s['name']}-agents", "unit": "-"})
     return 0
 
 

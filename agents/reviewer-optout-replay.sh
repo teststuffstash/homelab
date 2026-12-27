@@ -257,12 +257,12 @@ refused  "S3: every repo of the opted-out stack, not just the first"
 _go gate oracle-fleet 234
 dispatched "S4: a stack with no reviewer block is unaffected"
 
-# The global `review` WorkflowTemplate defers on `graduated`, which is a DIFFERENT field for a
-# DIFFERENT purpose — it is why site 3 looked safe (platform is graduated, so it never fired).
+# The global `review` WorkflowTemplate defers every repository a stack lists, which answers a
+# DIFFERENT question (which reviewer owns the PR) — it is why site 3 looked safe.
 # A NON-graduated stack with reviewer.enabled=false must still be refused, at the choke point.
 fx '.items += [{"metadata":{"name":"fledgling"},"spec":{"reviewer":{"enabled":false},"repos":[{"name":"new-thing"}]}}]'
 _go gate new-thing 1
-refused  "S5: a NON-graduated opted-out stack is refused too (graduated ≠ the knob)"
+refused  "S5: an opted-out stack is refused too (the stack-list deferral ≠ the knob)"
 fx_base
 
 # ── 4 ── FAIL-CLOSED. The pre-decided posture, and the half that was latent in the tick. ────────

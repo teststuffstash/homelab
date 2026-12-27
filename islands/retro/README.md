@@ -33,7 +33,7 @@ The old members — the running retro. A build reads them to explain a differenc
 | manifests | `agents/coordinator/retro-argo.yaml` (WorkflowTemplate `retro-session` + CronWorkflows `retro-session`, `retro-feedback-triage`), `agents/coordinator/retro-activity-argo.yaml` (`retro-activity` + `retro-activity-collect` */30 + `retro-findings-reconcile` 07:30), `agents/coordinator/retro-git.yaml` (the read-only fleet token) — all listed in `agents/coordinator/kustomization.yaml` |
 | runtime-read templates (stay in place) | `docs/agents/retros/BRIEF.md`, `docs/agents/retros/CROSS-REVIEW.md`, `docs/agents/retros/SERIES-BRIEF.md` — `retro-session.sh` substitutes them; the rest of `docs/agents/retros/` is the series' output, historical, never edited |
 | detector | `RetroReportOverdue` in `argocd/resources/pushgateway/prometheusrule.yaml` (a shared file — the retro owns the three rules `RetroReportOverdue`, `RetroIslandMemberErred` and `RetroReconcileStale` in it) + `argocd/resources/pushgateway/retro-report.promtool-{rules,test}` |
-| replay fixtures | `agents/replay/fixtures/retro-quiet-guard`, `retro-gateway-cell`, `retro-key/*`, `retro-cell-report/*`, `retro-harvest`, `retro-harvest-push`, `retro-push-belt`, `retro-activity-window`, `retro-rank-snapshot-exclusion` |
+| replay fixtures | `agents/replay/fixtures/retro-quiet-guard`, `retro-gateway-cell`, `retro-cell-report/*`, `retro-harvest`, `retro-harvest-push`, `retro-push-belt`, `retro-activity-window`, `retro-rank-snapshot-exclusion` |
 | fixtures it shares with the launch island | `retro-gh-token-env/*`, `retro-pg-env` (pin `agent-session.sh`'s rendering of `RETRO_GH_SECRET` / `RETRO_PG_SECRET`), `argv-payload/retro-handoff` (pins the argv ceiling at the retro hand-off) — the code is the launch island's |
 
 Not members, though named alike: `agents/ledger.py` + the `ledger-reflex` (the emitter the retro
@@ -50,7 +50,7 @@ notice the switch-over.
 | what | from | how |
 |---|---|---|
 | `POST /sessions` for role `retro` (caller `agent-coordinator:agent-coordinator`, bind into the ride namespace) | the gateway island — [`gateway/specs/endpoints/sessions.md`](../../gateway/specs/endpoints/sessions.md), [`access.md`](../../gateway/specs/access.md) | through `agent-session.sh` + `agents/gateway-admit.sh` (`AGENT_GATEWAY=sessions`); the served model comes back on the ride log's dispatch line |
-| the ride itself (pod, env rendering, `RETRO_GH_TOKEN`, `PGUSER`/`PGPASSWORD`, `pr-open`) | the launch island — `agents/agent-session.sh` | `--harness`, `--task`, `--run`; the old-proxy branch also `--model`, `--openrouter-secret` |
+| the ride itself (pod, env rendering, `RETRO_GH_TOKEN`, `PGUSER`/`PGPASSWORD`, `pr-open`) | the launch island — `agents/agent-session.sh` | `--harness`, `--task`, `--run` |
 | the task ledger `s3://agent-transcripts/_ledger.jsonl` | the ledger emitter — `agents/ledger.py` | read whole, windowed by `ts` ([RETRO-LEDGER-WINDOW](specs/pipeline.md#retro-ledger-window)) |
 | GitHub activity (issues, timelines, reviews, check runs, agent-summary markers) | GitHub via `retro-git` (read-only) | [RETRO-ACTIVITY-COLLECT](specs/activity.md#retro-activity-collect) |
 | repo scope | the AgentStack claims (live) over `agents/stacks.json` | `kubectl get agentstacks` |
@@ -103,8 +103,8 @@ templates (it floats) and reverts only by rebuilding it. The detector is `RetroR
   `RETRO-ACTIVITY-SCORE`, `RETRO-ACTIVITY-PRUNE`, `RETRO-COLLECT-RUN`, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT` and `RETRO-LEDGER-WINDOW`, and packs them with `scripts/evidence.sh` (Goal #3384); nothing is published
   (specs §Rule 5).
 - The old-proxy transition path — the self-routing sites, the key mint, `retroKeySecret` and the
-  `subscription-capacity` semaphore — is old contract; the new build mints no key and rides the old proxy only where
-  [RETRO-CELL-PATH](specs/cell.md#retro-cell-path) says. The retro-cell's `subscription` input is declared and read by nothing.
+  `subscription-capacity` semaphore — is old contract; the new build mints no key and rides no old proxy
+  ([RETRO-CELL-PATH](specs/cell.md#retro-cell-path)). The retro-cell's `subscription` input is declared and read by nothing.
 - `retro-rank.py`, its suite and fixture have no live caller.
 - The bucket-A count is estimated per cell, computed nowhere; the cells disagree.
 - `retro_queue.py` finds its own issues by scanning every issue of the target repo (`state=all`, all

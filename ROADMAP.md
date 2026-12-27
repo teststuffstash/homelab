@@ -321,19 +321,20 @@ Order, lowest blast first; each step is a lease-wrapped box run and a capability
    converge CONFIRMED on #2955 (docs/management-box.md §Router config converge — the rolling path).
    **The full rolling path built 2026-12-21**: the MASTER step in the same bracket (after the BACKUP
    confirmed; CARP maintenance, the canary `check` on the converged peer, the node-local restore armed in
-   maintenance), policy `master:` landed `shadow`. Next: clean shadow reads, the operator flips `on`, the
-   first box-run MASTER converge attended.
+   maintenance), policy `master:` landed `shadow`. Next: `ans_master_step` STOPs when a
+   CARP toggle cannot be confirmed (`ans_carp_maint` rc 2, as the firmware leg's `fwm_maint` does; #5550 review), clean
+   shadow reads, the operator flips `on`, the first box-run MASTER converge attended.
 4. **Firmware along the same rolling path** — test VM (roll back to baseline, update, harness, move
    the baseline) → BACKUP (snapshot, update, `check`) → MASTER (maintenance, update, `check`, leave),
    one lease renewed per node. Majors: box-run after ONE attended drill along this path (the ADR-149
    shape); the next major is 27.1, so nothing is pending — when it is offered, the leg (mode `on`) runs the
    report-only **major trial** on the drill VM first (docs/opnsense-test-vm.md §The major trial). **Test-VM leg built 2026-12-02**
    (`mgmt-router-firmware`, daily; offer → candidate → master's harness → promote | discard; landed
-   `shadow`, **`on` since 2026-12-04** (#4086) — docs/management-box.md §MB3 "Router firmware — the test-VM leg"). Next:
-   the first box-run promote; the BACKUP leg is built (`router_firmware.backup`, `on` since 2026-12-13 after two clean shadow passes —
-   docs/management-box.md §MB3 "Router firmware — the BACKUP leg"); next: its first box-run update, attended. The MASTER leg is built
-   (`router_firmware.master`, landed `shadow`: maintenance → canary on the peer → snapshot → update → confirm → leave —
-   docs/management-box.md §MB3 "Router firmware — the MASTER leg"); next: clean shadow passes, the operator's `on` flip. Every router fetches from the LAN mirror on the box,
+   `shadow`, **`on` since 2026-12-04** (#4086) — docs/management-box.md §MB3 "Router firmware — the test-VM leg"). The
+   BACKUP leg is built (`router_firmware.backup`, `on` since 2026-12-13 after two clean shadow passes —
+   docs/management-box.md §MB3 "Router firmware — the BACKUP leg"); attended 12-13, unattended 12-19. The MASTER leg is built
+   (`router_firmware.master`, `on` since 2026-12-26, the first update held for an attended grant: maintenance → canary on the peer → snapshot → update → confirm → leave —
+   docs/management-box.md §MB3 "Router firmware — the MASTER leg"); first run attended. Every router fetches from the LAN mirror on the box,
    set by the leg (FU-297 (1), docs/management-box.md §The router package mirror).
 
 Not in the program: Proxmox hosts (attended until FU-306 + compute HA), substrate through Renovate

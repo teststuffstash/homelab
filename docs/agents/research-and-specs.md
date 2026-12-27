@@ -86,22 +86,22 @@ tokens while growing in leverage, so unit cost may rise:
 
 | step | token volume | selection (bands: §M13 pools) |
 |---|---|---|
-| fan-out arms | largest (N × full tree) | `regular` pool, slots 1..N — diversity is the product |
+| fan-out arms | largest (N × full tree) | the agent-gateway, one admission for role `researcher` per arm |
 | downstream proxy | small × N | `instrument` — one fixed cheap model, constant by construction |
 | judges | medium | `premium`, slots 1..K — tier ≥ strongest arm (reviewer≥author decorrelation) |
 | weave assist / synthesis | smallest | `ultra` — top tier, subscription |
 
-Callers name **zero models** — `class` + `slot` + `jitter:false` against the curated pools
-(§M13; the draw verb + pools build shipped 2026-08-11 in homelab#290, FU-162). The
-bands are disjoint *by curation convention*, which structurally prevents run-1's two selection
-slips (below) without router enforcement.
+Callers name **zero models**: each fan-out arm is ONE agent-gateway admission for role
+`researcher`, on every stack, and the gateway picks its model. The class bands above are the
+intent per step; `agents/research-fanout.sh` passes none, so nothing in the script keeps the arms'
+models apart.
 
 In practice, for step 1: `bash agents/research-fanout.sh <project> <mission-issue> --arms 7`
-(`--dry-run` draws the roster and stops). A slot whose model is unavailable comes back a typed
-defer and stays EMPTY — over-provision covers it; nothing is substituted. Record the arm table it
-prints, `pool-version` included: that triple is what re-draws the mission. ⚠ The hand-seeded
-`regular` band is 6 deep today, so a 7-arm ask visibly defers its last slot until a PR deepens it
-(the scout's planned weekly refresh, §M7 leg 5, retired unbuilt with the scout on 2026-11-01).
+(`--dry-run` dispatches nothing). The caller is the loop account of the stack that claims the
+project (`AGENT_GATEWAY_CALLER_SA` overrides it); a project no stack claims is refused. An arm
+whose admission is refused or deferred reads `no ride (<cause>)` and stays empty —
+over-provision covers it; nothing is substituted. Record the arm table it prints: it names the
+model each arm was served.
 
 ## Principles (rulings, 2026-08-10)
 
@@ -112,8 +112,8 @@ prints, `pool-version` included: that triple is what re-draws the mission. ⚠ T
   judgment point (un-armed PRs, human weave, human harvest). Enforcement machinery (roster
   validation, exclusion invariants, retry protocols) belongs to autonomous lanes where nobody
   watches; here it would be doctrine-weight without a watcher to replace.
-- **Failure = over-provision + depth.** A dead arm waits, relaunches (the draw is idempotent),
-  or takes `slot=N+1`. No retry protocol anywhere.
+- **Failure = over-provision + depth.** A dead arm waits, relaunches (a new admission, which may be
+  served another model), or takes `slot=N+1` (`--start-slot`). No retry protocol anywhere.
 - **Experiments do not jitter.** The jitter band is exploration budget for high-volume dispatch;
   inside a ~13-call mission it is corruption (ADR-104).
 - **Provenance is part of the artifact**: arm tables with exact slugs, per-section source chips
@@ -141,8 +141,7 @@ prints, `pool-version` included: that triple is what re-draws the mission. ⚠ T
 
 ## Unsettled register (run 2 — idp, FU-126 — answers these)
 
-- **Budget**: per-ride caps + `FANOUT_APPROVE_ESCALATE` + the subscription leg are the
-  primitives; a mission-level `Budget:` line (Goal-shaped) is expected but NOT designed. Run-1
+- **Budget**: the gateway holds each arm's budget; a mission-level `Budget:` line (Goal-shaped) is expected but NOT designed. Run-1
   data: kimi $4.33, others <$2, opus on subscription.
 - **Dispatch automation**: missions are operator-manual (FU-090(c) is the graduation shape).
 - ~~The `goal` label / mission naming — FU-163~~ — **resolved 2026-08-23 (S4 #766)**: the

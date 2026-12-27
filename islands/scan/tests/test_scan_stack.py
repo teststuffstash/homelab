@@ -1,4 +1,4 @@
-"""SCAN-LANE-WALK, the stack's run and its pod stage (specs/scan-decision.md §What does one run of a stack start? and the two tables after it).
+"""SCAN-LANE-WALK, the stack's run and its pod stage (specs/scan-decision.md §What does one run of a stack start?, the janitor call's table and the pod stage's two).
 
 One case per row; the description cell is the case id verbatim, every other header cell a parameter (tests/page.py).
 The run is `python -m scan_island.scan.stack --spawn` in a copy of the checkout in which every process it starts is a
@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,8 @@ from .rules import ISLAND, SPECS, rule
 
 TABLES = tables(SPECS / "scan-decision.md")
 ARGS, ROWS = params(TABLES, "What does one run of a stack start?")
+CO_ARGS, CO_ROWS = params(TABLES, "Which passes of a stack's run are told that the repository runs no workers?")
+JAN_ARGS, JAN_ROWS = params(TABLES, "What does a janitor call of a stack's run start?")
 STAND = '''"""A stand-in process of the stack's run (tests/test_scan_stack.py): NOT a component."""
 import json
 import os
@@ -44,7 +47,8 @@ def go(who, args):
     mine = spec.get(key, {})
     with open(os.environ["STANDIN_LOG"], "a", encoding="utf-8") as f:
         f.write(json.dumps({"key": key, "args": args, "stdin": stdin,
-                            "pushgateway": os.environ.get("AGENT_PUSHGATEWAY_URL")}) + "\\n")
+                            "pushgateway": os.environ.get("AGENT_PUSHGATEWAY_URL"),
+                            "rings": os.environ.get("SCAN_RINGS_ABSORBED")}) + "\\n")
     sys.stdout.write(mine.get("stdout", ""))
     return mine.get("rc", 0)
 '''
@@ -77,8 +81,8 @@ def copy() -> Path:
     return root
 
 
-def claim_doc(state: str) -> str:
-    repos = [{"name": "homelab"}, {"name": "agent-runtime"}]
+def claim_doc(state: str, workers: tuple[str, ...] = REPOS) -> str:
+    repos = [{"name": n, "fixer": {"docker": False}} if n in workers else {"name": n} for n in REPOS]
     return json.dumps({"items": [{"metadata": {"name": "oracle"}, "spec": {"repos": [{"name": "x"}], "coordinator": {"enabled": True}}},
                                  {"metadata": {"name": "platform"}, "spec": {"repos": repos, "mainRepo": "homelab", "coordinator": {"enabled": state == "enabled"}}}]})
 
@@ -86,6 +90,8 @@ def claim_doc(state: str) -> str:
 def decode_faults(cell: str) -> dict[str, dict]:
     if cell == "none":
         return {}
+    if cell == "collapse prints two deleted lines":
+        return {"collapse": {"stdout": "".join(f"report doorbell-collapse-deleted platform-agents coordinate-perstack-{x}\n" for x in ("nk26h", "pm9cg"))}}
     if m := re.fullmatch(r"(\w+)(?:\(([\w-]+)\))? exits (\d+)", cell):
         return {f"{m[1]}:{m[2]}" if m[2] else m[1]: {"rc": int(m[3])}}
     if cell.startswith("fast prints a `spawn` line"):
@@ -118,7 +124,7 @@ def decode_starts(cell: str) -> list[str]:
 
 @rule("SCAN-LANE-WALK")
 @pytest.mark.parametrize(ARGS, ROWS)
-def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, expected_lines, expected_warnings, expected_exit, tmp_path):
+def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, expected_rings_given_to_the_launch, expected_lines, expected_warnings, expected_exit, tmp_path):
     with allure.step(f"Given {world}: unit {scan_unit}, claim {claim}, fault {fault}"):
         assert world == "none"
         [unit] = ticks(scan_unit)
@@ -142,9 +148,11 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
             f.chmod(0o755)
         env = {**os.environ, "PYTHONPATH": str(root / "islands" / "scan" / "src"), "PATH": f"{bindir}:{os.environ['PATH']}", "KUBECTL": str(kube),
                "SCAN_STACK": "platform", "LOOP_NS": "platform-agents", "SCAN_UNIT": unit, "HOSTNAME": "coordinate-perstack-x1",
-               "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log), "SCAN_ISLAND_STACKS_FILE": str(mirror), "AGENT_PUSHGATEWAY_URL": GATEWAY}
+               "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log), "SCAN_ISLAND_STACKS_FILE": str(mirror), "AGENT_PUSHGATEWAY_URL": GATEWAY,
+               "SCAN_RINGS_ABSORBED": "9"}  # an inherited value: every launch gets the run's own
         env.pop("KUBE", None)
         env.pop("SCAN_ISLAND_SIGNALS", None)
+        env.pop("SCAN_JANITOR", None)
     with allure.step("When the stack's run runs"):
         run = subprocess.run([sys.executable, "-m", "scan_island.scan.stack", "--spawn"], env=env, stdin=subprocess.DEVNULL,
                              capture_output=True, text=True, cwd=tmp_path, check=False)
@@ -153,13 +161,21 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
     with allure.step(f"Then it starts {expected_starts}, prints {expected_lines}, warns {expected_warnings}, exits {expected_exit}"):
         assert [c["key"] for c in calls] == decode_starts(expected_starts), run.stderr
         assert "old" not in [c["key"] for c in calls], run.stderr
-        printed = [x for x in run.stdout.splitlines() if x not in {s.get("stdout", "").strip() for s in decode_faults(fault).values()}]
+        stood = [x for s in decode_faults(fault).values() for x in s.get("stdout", "").splitlines()]
+        for line in decode_faults(fault).get("collapse", {}).get("stdout", "").splitlines():
+            assert run.stdout.splitlines().count(line) == 1, run.stdout
+        printed = [x for x in run.stdout.splitlines() if x not in stood]
         assert printed == ([] if expected_lines == "none" else ticks(expected_lines))
         assert run.returncode == int(expected_exit), run.stderr
         prefix = "scan-island: stack: "
         warnings = [x.removeprefix(prefix) for x in run.stderr.splitlines() if x.startswith(prefix)]
         assert warnings == ([] if expected_warnings == "none" else ticks(expected_warnings)), run.stderr
     with allure.step("And each process is given what the page says"):
+        given = [c["rings"] for c in calls if c["key"].startswith("launch:")]
+        if expected_rings_given_to_the_launch == "—":
+            assert given == []
+        else:
+            assert given and set(given) == set(ticks(expected_rings_given_to_the_launch)), given
         for c in calls:
             if c["key"] == "collapse":
                 want = ["platform-agents", "--self", "coordinate-perstack-x1", *([] if unit == "-" else ["--unit", unit])]
@@ -185,6 +201,117 @@ def test_one_run_of_a_stack(world, scan_unit, claim, fault, expected_starts, exp
                 assert c["args"][:4] == [f"teststuffstash/{name}", "--default-branch", "master", "--facts"]
             if c["key"].startswith("dead:"):
                 assert c["args"] == [c["key"].split(":")[1]]
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(CO_ARGS, CO_ROWS)
+def test_which_passes_are_told_context_only(world, claim, fixer_block, expected_context_only_passes, tmp_path):
+    with allure.step(f"Given {world}: claim {claim}, a fixer block on {fixer_block}"):
+        assert world == "none" and claim in ("enabled", "unreadable; mirror enabled")
+        workers = () if fixer_block == "none" else tuple(fixer_block.split(", "))
+        root = copy()
+        spec, log, bindir = tmp_path / "spec.json", tmp_path / "log", tmp_path / "bin"
+        spec.write_text(json.dumps(printing()), "utf-8")
+        bindir.mkdir()
+        kube, gh = bindir / "kubectl", bindir / "gh"
+        kube.write_text("#!/bin/sh\n" + (f"cat <<'EOF'\n{claim_doc('enabled', workers)}\nEOF\n" if claim == "enabled" else "exit 1\n"), "utf-8")
+        gh.write_text("#!/bin/sh\necho master\n", "utf-8")
+        for f in (kube, gh):
+            f.chmod(0o755)
+        mirror = tmp_path / "stacks.json"
+        mirror.write_text(json.dumps({"stacks": [{"name": "platform", "repos": list(REPOS), "mainRepo": "homelab", "coordinatorEnabled": True}]}), "utf-8")
+        env = {**os.environ, "PYTHONPATH": str(root / "islands" / "scan" / "src"), "PATH": f"{bindir}:{os.environ['PATH']}", "KUBECTL": str(kube),
+               "SCAN_STACK": "platform", "LOOP_NS": "platform-agents", "SCAN_UNIT": "-", "HOSTNAME": "coordinate-perstack-x1",
+               "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log), "SCAN_ISLAND_STACKS_FILE": str(mirror), "AGENT_PUSHGATEWAY_URL": GATEWAY}
+        env.pop("KUBE", None)
+        env.pop("SCAN_ISLAND_SIGNALS", None)
+        env.pop("SCAN_JANITOR", None)
+    with allure.step("When the stack's run runs"):
+        run = subprocess.run([sys.executable, "-m", "scan_island.scan.stack", "--spawn"], env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, cwd=tmp_path, check=False)
+    with allure.step(f"Then the passes told so are: {expected_context_only_passes}"):
+        assert run.returncode == 0, run.stderr
+        passes = {c["key"].split(":")[1]: c["args"][5:] for c in map(json.loads, log.read_text("utf-8").splitlines()) if c["key"].startswith("pass:")}
+        assert list(passes) == list(REPOS)
+        told = [n for n, rest in passes.items() if rest == ["--context-only"]]
+        assert told == ([] if expected_context_only_passes == "none" else expected_context_only_passes.split(", "))
+        assert all(rest in ([], ["--context-only"]) for rest in passes.values())
+
+
+LAUNCHER = """#!/usr/bin/env bash
+printf '%s\\0' "$@" >>"$LAUNCHER_LOG"
+exit "$LAUNCHER_RC"
+"""
+
+
+def janitor_call(tmp_path: Path, root: Path, janitor: str, unit: str, claim: str, launcher_rc: str) -> tuple[subprocess.CompletedProcess[str], list[str], Path]:
+    """One run over the copy `root`: (the run, the keys of the processes it started beside the launcher, the default branch read's record)."""
+    state, _, mirror_state = claim.partition("; mirror ")
+    assert state in ("enabled", "off", "unreadable") and mirror_state in ("", "enabled")
+    spec, log, bindir, read = tmp_path / "spec.json", tmp_path / "log", tmp_path / "bin", tmp_path / "gh-called"
+    spec.write_text(json.dumps(printing()), "utf-8")
+    bindir.mkdir()
+    kube, gh = bindir / "kubectl", bindir / "gh"
+    kube.write_text("#!/bin/sh\n" + ("exit 1\n" if state == "unreadable" else f"cat <<'EOF'\n{claim_doc(state)}\nEOF\n"), "utf-8")
+    gh.write_text(f"#!/bin/sh\ntouch '{read}'\necho master\n", "utf-8")
+    for f in (kube, gh):
+        f.chmod(0o755)
+    mirror = tmp_path / "stacks.json"
+    mirror.write_text(json.dumps({"stacks": [{"name": "platform", "repos": list(REPOS), "mainRepo": "homelab", "coordinatorEnabled": True}]}), "utf-8")
+    env = {**os.environ, "PYTHONPATH": str(root / "islands" / "scan" / "src"), "PATH": f"{bindir}:{os.environ['PATH']}", "KUBECTL": str(kube),
+           "SCAN_STACK": "platform", "LOOP_NS": "platform-agents", "SCAN_JANITOR": janitor, "SCAN_UNIT": unit, "HOSTNAME": "coordinate-perstack-x1",
+           "STANDIN_SPEC": str(spec), "STANDIN_LOG": str(log), "SCAN_ISLAND_STACKS_FILE": str(mirror), "AGENT_PUSHGATEWAY_URL": GATEWAY,
+           "LAUNCHER_LOG": str(tmp_path / "launcher-log"), "LAUNCHER_RC": "0" if launcher_rc == "—" else launcher_rc}
+    env.pop("KUBE", None)
+    env.pop("SCAN_ISLAND_SIGNALS", None)
+    env.pop("SCAN_ISLAND_LAUNCHER", None)
+    stand = root / "agents" / "coordinator-session.sh"
+    if not stand.exists():  # the rows name their launcher; the copy of the default path is the unlabelled case's own
+        named = tmp_path / "launcher.sh"
+        named.write_text(LAUNCHER, "utf-8")
+        env["SCAN_ISLAND_LAUNCHER"] = f"bash {named}"
+    run = subprocess.run([sys.executable, "-m", "scan_island.scan.stack", "--spawn"], env=env, stdin=subprocess.DEVNULL,
+                         capture_output=True, text=True, cwd=tmp_path, check=False)
+    allure.attach(run.stdout + run.stderr, "output", allure.attachment_type.TEXT)
+    others = [json.loads(x)["key"] for x in log.read_text("utf-8").splitlines()] if log.exists() else []
+    return run, others, read
+
+
+def launched(tmp_path: Path) -> list[str] | None:
+    """The argument list of the launcher's calls, None when there was none."""
+    log = tmp_path / "launcher-log"
+    return log.read_text("utf-8").split("\0")[:-1] if log.exists() else None
+
+
+@rule("SCAN-LANE-WALK")
+@pytest.mark.parametrize(JAN_ARGS, JAN_ROWS)
+def test_a_janitor_call(world, scan_janitor, scan_unit, claim, launcher_exits, expected_launcher_arguments, expected_other_processes, expected_warnings, expected_exit, tmp_path):
+    with allure.step(f"Given {world}: SCAN_JANITOR {scan_janitor}, unit {scan_unit}, claim {claim}, launcher exits {launcher_exits}"):
+        assert world == "none"
+        [janitor], [unit] = ticks(scan_janitor), ticks(scan_unit)
+    with allure.step("When the stack's run runs"):
+        run, others, read = janitor_call(tmp_path, copy(), janitor, unit, claim, launcher_exits)
+    with allure.step(f"Then it calls the launcher with {expected_launcher_arguments}, starts {expected_other_processes}, warns {expected_warnings}, exits {expected_exit}"):
+        want = None if expected_launcher_arguments == "no call" else shlex.split(ticks(expected_launcher_arguments)[0])
+        assert launched(tmp_path) == want, run.stderr  # one call: a second one would lengthen the list
+        assert expected_other_processes in ("none", "a full run's")
+        full = expected_other_processes == "a full run's"
+        assert others == (decode_starts("collapse, repo(homelab), repo(agent-runtime), board, fleet, pods") if full else []), run.stderr
+        assert read.exists() == full
+        assert run.returncode == int(expected_exit), run.stderr
+        prefix = "scan-island: stack: "
+        warnings = [x.removeprefix(prefix) for x in run.stderr.splitlines() if x.startswith(prefix)]
+        assert warnings == ([] if expected_warnings == "none" else ticks(expected_warnings)), run.stderr
+
+
+def test_the_janitor_launcher_by_default(tmp_path):
+    """Without `SCAN_ISLAND_LAUNCHER` the janitor call starts the checkout's `agents/coordinator-session.sh`."""
+    root = tmp_path / "checkout"
+    shutil.copytree(copy(), root)
+    (root / "agents" / "coordinator-session.sh").write_text(LAUNCHER, "utf-8")
+    run, others, _ = janitor_call(tmp_path, root, "1", "-", "enabled", "0")
+    assert run.returncode == 0 and others == [], run.stderr
+    assert launched(tmp_path) == ["--stack", "platform", "--repos", "homelab agent-runtime", "--main-repo", "homelab", "--loop-ns", "platform-agents", "--janitor", "--detach"]
 
 
 def test_the_stack_is_named_by_the_environment(tmp_path):

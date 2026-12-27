@@ -2,7 +2,12 @@
 
     python -m scan_island.scan.stack --spawn
 
-The environment is the old script's: `SCAN_STACK`, `LOOP_NS`, `SCAN_UNIT`, `HOSTNAME`. A full run (`SCAN_UNIT` empty or `-`) starts with
+The environment is the old script's: `SCAN_STACK`, `LOOP_NS`, `SCAN_UNIT`, `HOSTNAME`, `SCAN_JANITOR`.
+
+`SCAN_JANITOR=1` is the janitor call: after the claim's read it starts one process, the launcher with `--janitor --detach`, and exits with its
+code (other than 0: one warning); a stack whose claim does not enable the coordinator gets none. What follows is said of a run that is not one.
+
+A full run (`SCAN_UNIT` empty or `-`) starts with
 the doorbell's collapse; a unit ring runs the fast path first (a `spawn` line goes to the launch and the run ends, a `fast-path-held`
 line ends it, a `fast-path-fallthrough` line or a failed fast path goes on to the full run). Then, for each repository of the stack's claim in order, the
 dead-ride record, the default branch, the facts, the pass, the launch and, after a launch that exited 0, the classification
@@ -15,7 +20,14 @@ warning when it exits other than 0). No process of the old script is started: a 
 enable the coordinator runs the collapse only and the run exits 0. A full run exits with the first code other than 0 it met: a stopped
 repository's, a launch's, a classification's, a fleet stage's, else the pod stage's.
 
-Two of the processes it starts are named by the environment: `SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`)
+Every launch is given `SCAN_RINGS_ABSORBED`, the number of `report doorbell-collapse-deleted` lines the run's collapse printed, `0` when
+it ran none before the launch or the collapse deleted nothing; an inherited value is replaced.
+
+A repository whose claim entry has no `fixer` block runs no workers: its pass is given `--context-only`. The mirror does not say, so a run that uses
+it gives no pass the flag.
+
+Three of the processes it starts are named by the environment: `SCAN_ISLAND_LAUNCHER` (the janitor call's, default
+`bash <checkout>/agents/coordinator-session.sh`), `SCAN_ISLAND_RIDE_ENDED` (default `bash <checkout>/agents/ride-ended.sh`)
 and `SCAN_ISLAND_SIGNALS` (default `python -m scan_island.signals`), each split as a shell word list; the stack's claim is read with
 `$KUBECTL` (default `kubectl`) and the mirror is `SCAN_ISLAND_STACKS_FILE` (default `agents/stacks.json`).
 """
@@ -50,8 +62,9 @@ def py(module: str) -> list[str]:
 
 
 class Stack:
-    def __init__(self, name: str, repos: list[str], main_repo: str, enabled: bool) -> None:
+    def __init__(self, name: str, repos: list[str], main_repo: str, enabled: bool, context_only: frozenset[str] = frozenset()) -> None:
         self.name, self.repos, self.main_repo, self.enabled = name, repos, main_repo, enabled
+        self.context_only = context_only  # the repositories that run no workers
 
 
 def from_claim(name: str) -> Stack | None:
@@ -64,7 +77,8 @@ def from_claim(name: str) -> Stack | None:
             if item["metadata"]["name"] == name:
                 spec = item["spec"]
                 return Stack(name, [r["name"] for r in spec["repos"]], spec.get("mainRepo") or "homelab",
-                             ((spec.get("coordinator") or {}).get("enabled")) is True)
+                             ((spec.get("coordinator") or {}).get("enabled")) is True,
+                             frozenset(r["name"] for r in spec["repos"] if "fixer" not in r))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     return None
@@ -94,6 +108,7 @@ class Run:
     def __init__(self, stack: Stack, loop_ns: str) -> None:
         self.stack, self.loop_ns = stack, loop_ns
         self.start = int(time.time())
+        self.rings = 0  # the pending rings this run's collapse deleted
         self.ride_ended = words("SCAN_ISLAND_RIDE_ENDED", ["bash", str(ROOT / "agents" / "ride-ended.sh")])
         self.signals = words("SCAN_ISLAND_SIGNALS", py("scan_island.signals"))
 
@@ -101,7 +116,8 @@ class Run:
         a = [*py("scan_island.scan.launch"), f"{OWNER}/{name}", "--stack", self.stack.name, "--repos", " ".join(self.stack.repos),
              "--main-repo", self.stack.main_repo, "--loop-ns", self.loop_ns, "--scan-start", str(self.start)]
         sys.stdout.flush()
-        return subprocess.run(a, input=text, text=True, check=False).returncode
+        env = {**os.environ, "SCAN_RINGS_ABSORBED": str(self.rings)}
+        return subprocess.run(a, input=text, text=True, env=env, check=False).returncode
 
     def default_branch(self, slug: str) -> str | None:
         p = subprocess.run(["gh", "api", f"repos/{slug}", "--jq", ".default_branch"], capture_output=True, text=True, check=False)
@@ -125,7 +141,8 @@ class Run:
             sys.stderr.write(f.stderr)
             return self.stopped(slug, f.returncode), False, None
         facts.write_text(f.stdout, "utf-8")
-        p = subprocess.run([*py("scan_island.scan.run"), slug, "--default-branch", branch, "--facts", str(facts)],
+        p = subprocess.run([*py("scan_island.scan.run"), slug, "--default-branch", branch, "--facts", str(facts),
+                            *(["--context-only"] if name in self.stack.context_only else [])],
                            capture_output=True, text=True, check=False)
         sys.stderr.write(p.stderr)
         if p.returncode:
@@ -151,6 +168,16 @@ class Run:
         sys.stdout.flush()
         subprocess.run([*self.signals, "board", "--reads-ok"], input=rows, text=True, check=False)
 
+    def janitor(self) -> int:
+        """The janitor call (SCAN-LANE-WALK): the stack's janitor session and no scan."""
+        launcher = words("SCAN_ISLAND_LAUNCHER", ["bash", str(ROOT / "agents" / "coordinator-session.sh")])
+        sys.stdout.flush()
+        rc = subprocess.run([*launcher, "--stack", self.stack.name, "--repos", " ".join(self.stack.repos), "--main-repo", self.stack.main_repo,
+                             "--loop-ns", self.loop_ns, "--janitor", "--detach"], check=False).returncode
+        if rc:
+            warn(f"the janitor launch exited {rc}")
+        return rc
+
     @staticmethod
     def stopped(slug: str, rc: int) -> int:
         print(f"report repo-stopped {slug} exit={rc}", flush=True)
@@ -161,7 +188,9 @@ class Run:
         if unit not in ("", "-"):
             cmd += ["--unit", unit]
         sys.stdout.flush()
-        subprocess.run(cmd, check=False)
+        out = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, check=False).stdout
+        print(out, end="", flush=True)
+        self.rings = sum(x.startswith("report doorbell-collapse-deleted ") for x in out.splitlines())
 
     def fast(self, unit: str) -> tuple[bool, int]:
         """(whether the run ends here, its exit)."""
@@ -224,6 +253,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"scan-island: stack: no stack {name!r} in the claims or agents/stacks.json", file=sys.stderr)
         return 2
     run = Run(stack, os.environ.get("LOOP_NS") or "agent-coordinator")
+    if os.environ.get("SCAN_JANITOR") == "1":
+        return run.janitor() if stack.enabled else 0
     unit = os.environ.get("SCAN_UNIT", "")
     if not stack.enabled:
         run.collapse(unit)

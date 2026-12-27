@@ -1,0 +1,15 @@
+# ring-stack/reviewer — the body of the reviewer launcher's ring after a verdict (#5543).
+#
+# THE CONTRACT: a repo that a stack of stacks.json lists rings {repo, stack, loop_ns} whether the
+# stack holds `graduated: false` or no such key (and `true`); a repo no stack lists rings {repo}.
+# CHANGES_REQUESTED adds the unit, any other verdict does not. Its own family, not `doorbell`:
+# that one is the old scan script's, and the scan island's comparison reads it.
+name: ring-stack/reviewer
+mode: table
+source: agents/reviewer-session.sh
+world: stacks
+parts:
+  - file:bridge.sh
+  - block:reviewer-ring-door
+  - file:post.sh
+rows: rows.psv

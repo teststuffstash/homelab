@@ -342,7 +342,7 @@ no upstream body; `retry_after?` = the answer's `retry-after` header (`(none)` =
 A [session](../glossary.md#session) pins one model; **no caller names a model**. The body's
 `model` is resolved against the session: it must name the session's model as the harness spells it — the wire id (on the anthropic rail, a member of the family, below); the policy spelling with its rail prefix is not the harness's and is refused, else 403 `model-not-session`, logged with the session id and both names. The
 [wire id](../glossary.md#wire-id) sent upstream is the policy id with its rail prefix removed —
-`opencode-go/x` → `x` on the Go rail; an openrouter id is already bare. ⚖ On the `anthropic` rail the policy names a family (`claude/sonnet`, as `model-classes.json` spells it), and the session is dispatched on an exact version of it ([GW-MODEL-VERSION](catalog-anthropic.md#gw-model-version)) or, when none is known, on the bare alias the claude CLI resolves. The check there stays by **family**: a body passes when it names the bare alias or an id that starts with `claude-<alias>-` (`sonnet` and `claude-sonnet-4-6` for `claude/sonnet`). So a CLI, or a sub-agent, that uses another version of the family is served, never refused; the alternative, an exact check, would end a ride over a version difference. The body is forwarded **untouched** (the old proxy's "anthropic leg: model untouched", kept). ⚖ A rail may
+`opencode-go/x` → `x` on the Go rail; an openrouter id is already bare. ⚖ On the `anthropic` rail the policy names a family (`claude/sonnet`), and the session is dispatched on an exact version of it ([GW-MODEL-VERSION](catalog-anthropic.md#gw-model-version)) or, when none is known, on the bare alias the claude CLI resolves. The check there stays by **family**: a body passes when it names the bare alias or an id that starts with `claude-<alias>-` (`sonnet` and `claude-sonnet-4-6` for `claude/sonnet`). So a CLI, or a sub-agent, that uses another version of the family is served, never refused; the alternative, an exact check, would end a ride over a version difference. The body is forwarded **untouched** (the old proxy's "anthropic leg: model untouched", kept). ⚖ A rail may
 declare `side_models` in [policy](../glossary.md#policy) — the families a harness's own side-calls
 name regardless of the session's model: claude-code makes small calls on the haiku family
 (`ANTHROPIC_SMALL_FAST_MODEL`'s default) under a sonnet session, so the anthropic rail admits the
@@ -364,16 +364,23 @@ a gap ([below](#gaps-the-adr-096-ladder)); strikes and cooldowns are
 `agent-gateway-policy` configMapGenerator's source) loads under the island's loader with the worlds'
 shape — the [`policy-codex`](../worlds/README.md#policy-worlds) world's rails (`policy-default`'s
 plus `codex`, the rail lit 2026-10-22, FU-270), `policy-default`'s roles, every rail's tiers
-`light` / `standard` / `heavy` — and every id it names is **known** ⚖: every anthropic model and
-side-model id is a `models.*.ids` value of `model-classes.json` (the `claude/<alias>` spelling the
-subscription rail resolves); ⚖ no opencode, openrouter or codex id is checked against
-`model-classes.json`, the old proxy's table, which carries no Go or codex id (operator, 2026-10-17),
-nor against a committed candidate set — none is committed since homelab#3309: the admission walks
+`light` / `standard` / `heavy` — and every anthropic id it names is **known**: every anthropic model and
+side-model id is an id the [`policy-codex`](../worlds/README.md#policy-worlds) world's anthropic rail
+names (`claude/haiku`, `claude/sonnet`, `claude/opus`, `claude/fable`), so a family reaches the
+deployed policy only after a world names it; ⚖ no opencode, openrouter or codex id is checked against
+a committed candidate set — none is committed since homelab#3309: the admission walks
 the [tier evidence](../glossary.md#tier-evidence)'s runtime derivation
 ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)), whose candidates are the gateway's own catalog reads
 on the priced rails and the policy's ids on `codex`; the priced rails' lists order nothing and leave
 the deployed policy in the Goal's post-launch step ([homelab#3305](https://github.com/teststuffstash/homelab/issues/3305)). The opencode rail's
-`max_sessions` is `model-classes.json`'s `rails.opencode-go.concurrency`.
+`max_sessions` is 3, the Go rail's concurrency bound: the old proxy's model table declared it
+(`rails.opencode-go.concurrency`), and the deployed policy declares it now.
+
+⚖ The known anthropic ids are the `policy-codex` world's, the world this paragraph already takes the
+rails from. The alternatives not taken: a check of the `claude/<alias>` shape alone, which passes a
+misspelled family (`claude/sonet`) that the claude CLI cannot resolve; and a list file of known ids,
+which would be a second home for the ids. The old proxy's model table held this set; it retires with
+the old proxy (homelab#4822).
 
 **World: [`policy-default`](../worlds/README.md#policy-worlds)**, every fake upstream at
 `upstream-ok`; a session's (rail, policy model) pair is reached through the admission that lands
@@ -447,12 +454,13 @@ bytes` = identical).
 
 Legend: `policy_document` = the deployed document, relative to the repo root; `shape?` = its
 rails, roles and tiers against the worlds' (`the worlds' shape` as the prose above states it);
-`unknown_ids?` = the deployed anthropic ids not spelled as `model-classes.json` (`(none)`); `opencode_max_sessions?` =
-`rails.opencode.max_sessions`, which equals `model-classes.json`'s `rails.opencode-go.concurrency` (3).
+`unknown_ids?` = the deployed anthropic model and side-model ids that the `policy-codex` world's
+anthropic rail does not name (`(none)`; the rail names an id when one of its `models` lists or its
+`side_models` holds it); `opencode_max_sessions?` = `rails.opencode.max_sessions` (3).
 
 | description | policy_document | shape? | unknown_ids? | opencode_max_sessions? |
 |---|---|---|---|---|
-| the deployed policy loads under the island's loader, every id known ⚖ | `argocd/resources/agent-gateway/policy.json` | `the worlds' shape` | `(none)` | `3` |
+| the deployed policy loads under the island's loader, every anthropic id known ⚖ | `argocd/resources/agent-gateway/policy.json` | `the worlds' shape` | `(none)` | `3` |
 
 ### Gaps: the ADR-096 ladder
 

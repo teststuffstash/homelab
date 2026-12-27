@@ -10,18 +10,45 @@ from retro_island.accept_queue import AcceptRefused, plan
 from retro_island.findings_reconcile import ReconcileRefused, reconcile
 
 
+_ABSENT = object()
+
+
+def _finding(f) -> bool:
+    return isinstance(f, dict) and isinstance(f.get("id"), str) and isinstance(f.get("related_work"), list) and all(isinstance(u, str) for u in f["related_work"])
+
+
+def _findings(state) -> list:
+    if state is _ABSENT:
+        return []
+    findings = state.get("findings") if isinstance(state, dict) else None
+    if not isinstance(findings, list) or not all(_finding(f) for f in findings):
+        raise ValueError("the finding state is not an object whose findings each hold a text id and a list of related_work texts")
+    return findings
+
+
+def _object(value, name: str) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError(f"the stored {name} is not a JSON object")
+    return dict(value)
+
+
 def accept(series: str, given: dict, store, gh, block, batch_url: str | None, apply: bool, now: str) -> dict:
     answer = {"plan": None, "writes": [], "error": None}
-    state = store.get(series + "/findings.json", None)
-    findings = [] if state is None else state["findings"]
-    decisions = dict(store.get(series + "/decisions.json", {}))
+    state = store.get(series + "/findings.json", _ABSENT)
+    stored = store.get(series + "/decisions.json", {})
+    held = store.get(series + "/acceptance-receipts.json", {})
+    findings = _findings(state)
+    decisions = _object(stored, "decisions.json")
     decisions.update(given)
-    receipts = dict(store.get(series + "/acceptance-receipts.json", {}))
+    receipts = _object(held, "acceptance-receipts.json")
 
     def lay():
         for key in receipts:
-            if key in decisions:
-                decisions[key] = {**decisions[key], "canonical_issue": receipts[key]}
+            if key not in decisions:
+                continue
+            if not isinstance(decisions[key], dict):  # `null` included: the reconciliation reads it as `{}`
+                raise AcceptRefused("decision must be an object")
+            decisions[key] = {**decisions[key], "canonical_issue": receipts[key]}
 
     def save(values):
         nonlocal receipts

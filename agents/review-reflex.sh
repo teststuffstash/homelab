@@ -39,33 +39,33 @@ ORG="${ORG:-teststuffstash}"
 # the reflex runs from a fresh homelab clone each tick, so the stack list is always current
 # (found live: PR oracle-fleet#5 sat green+armed+unapproved for 90min because this list was
 # hardcoded to the sleep repos; TICK-LOG 2026-07-09).
+# >>>REPLAY:reflex-stack-scope>>>
 if [ -n "${AGENT_REPOS:-}" ]; then
   REPOS="$AGENT_REPOS"
 else
-  _HERE=$(cd "$(dirname "$0")" && pwd)
-  REPOS=$(jq -r '.stacks[].repos[]' "$_HERE/stacks.json" 2>/dev/null | sort -u | tr '
+  REPOS=$(jq -r '.stacks[].repos[]' "$HERE/stacks.json" 2>/dev/null | sort -u | tr '
 ' ' ')
   REPOS="${REPOS:-sleep-tracking snore-recorder}"
 fi
-# FU-080 per-stack review cutover (mirror of coordinator-scan's graduated skip): a GRADUATED stack
-# is reviewed by its OWN per-stack reflex — SCAN_STACK set → scope to that stack's repos and dispatch
-# the reviewer pod INTO <stack>-agents as agentstack-loop (--loop-ns, broker role=reviewer). The
-# GLOBAL reflex (SCAN_STACK unset) SKIPS graduated stacks so the two never double-review. graduated
-# from stacks.json (the committed mirror — always present here; the reviewer.enabled knob below is
-# orthogonal: "review at all" vs "review here-vs-per-stack").
-_HERE="${_HERE:-$(cd "$(dirname "$0")" && pwd)}"
+# FU-080 per-stack review: every stack of stacks.json is reviewed by its OWN per-stack reflex —
+# SCAN_STACK set → scope to that stack's repos and dispatch the reviewer pod INTO <stack>-agents as
+# agentstack-loop (--loop-ns, broker role=reviewer). The GLOBAL run (SCAN_STACK unset) leaves every
+# stack of the stacks file to the stack's own reflex, so the two never double-review; only a repo no
+# stack lists is left (AGENT_REPOS can name one). An unreadable stacks file drops nothing. The
+# reviewer.enabled knob below is orthogonal: "review at all" vs "review here-vs-per-stack".
 LOOP_NS_ARG=""
 if [ -n "${SCAN_STACK:-}" ]; then
-  REPOS=$(jq -r --arg s "$SCAN_STACK" '.stacks[]|select(.name==$s)|.repos[]' "$_HERE/stacks.json" 2>/dev/null | sort -u | tr '\n' ' ')
+  REPOS=$(jq -r --arg s "$SCAN_STACK" '.stacks[]|select(.name==$s)|.repos[]' "$HERE/stacks.json" 2>/dev/null | sort -u | tr '\n' ' ')
   LOOP_NS_ARG="${SCAN_STACK}-agents"
 else
-  grad_repos=$(jq -r '.stacks[]|select((.graduated // false)==true)|.repos[]' "$_HERE/stacks.json" 2>/dev/null | sort -u | tr '\n' ' ')
-  if [ -n "$grad_repos" ]; then
+  stack_repos=$(jq -r '.stacks[].repos[]' "$HERE/stacks.json" 2>/dev/null | sort -u | tr '\n' ' ') || stack_repos=""
+  if [ -n "$stack_repos" ]; then
     kept=""
-    for r in $REPOS; do case " $grad_repos " in *" $r "*) ;; *) kept="$kept $r";; esac; done
+    for r in $REPOS; do case " $stack_repos " in *" $r "*) ;; *) kept="$kept $r";; esac; done
     REPOS="$kept"
   fi
 fi
+# <<<REPLAY:reflex-stack-scope<<<
 
 # FU-104 TEETH: a stack whose error budget is BURNT gets its auto-merge lane parked — this
 # reflex simply stops dispatching reviews for its repos (no bot approval ⇒ auto-merge never
@@ -85,9 +85,6 @@ if [ -z "${REPOS// /}" ]; then
   exit 0
 fi
 # <<<REPLAY:slo-teeth-filter<<<
-# The egress proxy — same value subscription-latch.sh/agent-session.sh use for POST /route,
-# GET /report/latest (the #803 decorrelate-from lookup at L319), /report, etc.
-PROXY_URL="${AGENT_EGRESS_PROXY:-${AGENT_OPENROUTER_PROXY:-http://openrouter-proxy.agent-egress.svc.cluster.local:8080}}"
 K="${REVIEW_CONCURRENCY:-2}"
 NS="${REVIEWER_NS:-${LOOP_NS_ARG:-agent-coordinator}}"
 REVIEWER_LOGIN="${REVIEWER_LOGIN:-homelab-reviewer}"   # the reviewer App's bot identity
@@ -101,11 +98,9 @@ ROUNDS_MAX="${REVIEW_ROUNDS_MAX:-12}"                  # circuit breaker: max bo
 KUBECTL="$(command -v kubectl || echo kubectl)"
 
 # >>>REPLAY:reflex-tick-gate>>>
-# 0a. FU-088(a) reactive latch: the first 429 anywhere on the subscription latches the egress
-#     proxy — skip the whole tick while latched (this reflex only ever spawns subscription
-#     reviewers; level-triggered, so the next tick simply re-checks).
-#     homelab#439: --pick-rail mode — when ANY rail is clear the tick proceeds; each
-#     reviewer-session it dispatches runs its own #424 ladder downstream.
+# 0a. subscription-latch.sh answers clear (#5485): it asks nothing, so the tick always proceeds.
+#     Whether a reviewer session may run is the agent-gateway's admission answer, asked by each
+#     reviewer-session this tick dispatches.
 rail="$(SUBSCRIPTION_TIER=dispatch bash "$HERE/subscription-latch.sh" --pick-rail)" || rail=""
 if [ -z "$rail" ]; then
   log "tick skipped — both rails latched (FU-088 latch)"
@@ -156,7 +151,7 @@ for phase in Succeeded Failed; do
     --field-selector "status.phase==${phase}" --ignore-not-found >/dev/null 2>&1 || true
 done
 
-dispatch=()   # "repo pr head [decorrelate-arg]" tuples, at most one per (repo, base) LANE per tick
+dispatch=()   # "repo pr head" tuples, at most one per (repo, base) LANE per tick
 
 for repo in $REPOS; do
   slug="$ORG/$repo"
@@ -427,27 +422,6 @@ EOF_C9
   [ -n "$pick" ] || continue
   log "[$repo] lane=$pick_base pick=#$pick"
 
-  # ── Decorrelation: resolve the newest round's SERVED model for this task ────────────────
-  # The dispatch resolves the M5 evidence row (the served model, never the requested id) from
-  # the run-report store and passes it as --decorrelate-from so the router excludes that family
-  # across rails (#516's primitive). The proxy stores run_reports via POST /report from every
-  # worker session; query the latest here.
-  # >>>REPLAY:decorrelate-resolution>>>
-  decorrelate_arg=""
-  if [ "$pick_issue" != "-" ] && [ -n "${PROXY_URL:-}" ]; then
-    _last_report="$(curl -fsS --max-time 3 \
-      "${PROXY_URL}/report/latest?task=issue-${pick_issue}" 2>/dev/null)" || _last_report=""
-    if [ -n "$_last_report" ]; then
-      _last_model="$(printf '%s' "$_last_report" | jq -r '.served_model // .model // ""' 2>/dev/null)" || _last_model=""
-      if [ -n "$_last_model" ]; then
-        decorrelate_arg="--decorrelate-from $_last_model"
-        log "[$repo] decorrelate_from: $_last_model (issue #${pick_issue})"
-      fi
-    fi
-  fi
-  [ -n "$decorrelate_arg" ] || log "[$repo] decorrelate_from: not available (run-report query skipped or unreachable)"
-  # <<<REPLAY:decorrelate-resolution<<<
-
   # Breaker: a legit pick has ZERO bot approvals at head (the predicate filters those), <2 bot
   # verdicts at head, and fewer than ROUNDS_MAX verdicts ever ON ITS ISSUE — see the issue-keyed
   # ceiling below; the at-head checks stay strictly per-PR (beyond that it's a worker↔reviewer
@@ -537,7 +511,7 @@ EOF_C9
     continue
   fi
 
-  dispatch+=("$repo $pick $pick_head $decorrelate_arg")
+  dispatch+=("$repo $pick $pick_head")
   # The lane loop's body is deliberately left at the enclosing indentation: re-flowing ~130 lines
   # would bury the one change (per repo -> per lane) in a whitespace diff.
   done <<< "$picks"
@@ -551,12 +525,6 @@ running=0
 for pair in "${dispatch[@]}"; do
   # shellcheck disable=SC2086
   set -- $pair; repo="$1"; pr="$2"; phead="${3:-}"
-  # Fields 4+ are this pick's decorrelate flag (possibly absent). It rides the TUPLE because the
-  # loop above now resolves one per lane: reading the bare `decorrelate_arg` here would hand every
-  # dispatch whatever the last resolution left behind (already wrong across repos, and unmissable
-  # once a repo contributes several picks).
-  dcorr=""
-  if [ "$#" -gt 3 ]; then dcorr="${*:4}"; fi
   # A pick whose HEAD is goal/** is the ASSEMBLY PR (goal -> master, the review-goal.md shape) —
   # the one review the whole goal rests on, cumulative over several separately-reviewed slices.
   # It differs from any other review only in its RUBRIC (.agents/review-goal.md; reviewer-session
@@ -572,9 +540,9 @@ for pair in "${dispatch[@]}"; do
             log "→ assembly PR (head ${phead}): rubric review-goal.md, no model pin";;
   esac
   # <<<REPLAY:assembly-review-dispatch<<<
-  log "→ dispatch reviewer: ${repo} #${pr}${LOOP_NS_ARG:+ (loop-ns ${LOOP_NS_ARG})}${dcorr:+ (decorrelate-from ${dcorr#--decorrelate-from })}"
+  log "→ dispatch reviewer: ${repo} #${pr}${LOOP_NS_ARG:+ (loop-ns ${LOOP_NS_ARG})}"
   # shellcheck disable=SC2086
-  bash "$HERE/reviewer-session.sh" "$repo" "$pr" $extra $dcorr ${LOOP_NS_ARG:+--loop-ns "$LOOP_NS_ARG"} &
+  bash "$HERE/reviewer-session.sh" "$repo" "$pr" $extra ${LOOP_NS_ARG:+--loop-ns "$LOOP_NS_ARG"} &
   running=$((running + 1))
   if [ "$running" -ge "$K" ]; then wait -n || true; running=$((running - 1)); fi
 done

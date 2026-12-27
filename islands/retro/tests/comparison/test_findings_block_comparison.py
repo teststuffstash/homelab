@@ -9,7 +9,7 @@ import subprocess
 import pytest
 from conftest import REPO
 from rulings import check
-from test_findings_block import make_input
+from test_findings_block import BLOCK_ROWS, make_input, report_of
 
 from retro_island.findings_block import FindingsBlockError, extract
 
@@ -35,6 +35,8 @@ def outcome(fn, text):
         return json.dumps(fn(text), sort_keys=True)
     except (ValueError, FindingsBlockError) as e:
         return f"error: {e}"
+    except (AttributeError, KeyError, TypeError) as e:  # the old member on a value of another shape
+        return f"crash: {type(e).__name__}"
 
 
 def test_page_suite_green():
@@ -49,3 +51,9 @@ def test_page_suite_green():
 def test_extract_outcome(case):
     text = make_input(*INPUTS[case])
     check(REQ, case, outcome(_old_extract(), text), outcome(extract, text))
+
+
+@pytest.mark.parametrize("row", BLOCK_ROWS, ids=[r["id"] for r in BLOCK_ROWS])
+def test_block_table_outcome(row):
+    text = report_of(row["blocks"])
+    check(REQ, row["id"], outcome(_old_extract(), text), outcome(extract, text))

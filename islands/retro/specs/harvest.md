@@ -70,10 +70,9 @@ is digits, `<h>` is lower-case letters and digits, and a space ends the model. T
 leg's own harness. A log with neither line, and a log that was never written, give
 `<harness>:unserved`; the slug of such a leg is `unserved`, and it collides like any other slug.
 
-⚖ The old proxy's line is still read (the option not taken: the gateway's line alone, because the
-island admits only through the gateway. A cell that rode the old proxy after the hand-off's exit 75
-([RETRO-CELL-PATH](cell.md#retro-cell-path)), or on a stack off the platform, would then file its
-report as `unserved`).
+⚖ The old proxy's line is still read (the option not taken: the gateway's line alone. No launcher prints
+the other line any more ([RETRO-CELL-PATH](cell.md#retro-cell-path)), but the old harvest reads it, and
+the two must name one log alike until the old one is removed).
 
 ⚖ A slug the filter leaves empty is `cell-A` for leg A and `cell-B` for leg B (the option not taken:
 `unserved`, which would name a leg that was served).

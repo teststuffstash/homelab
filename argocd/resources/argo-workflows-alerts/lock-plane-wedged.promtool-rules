@@ -9,7 +9,7 @@ groups:
   - name: argo-workflows-lock-plane
     rules:
       - alert: ArgoLockPlaneWedged
-        expr: min(argo_workflows_locks_pending{lock_name="subscription-capacity/claude"}) > 0 and on() (max(argo_workflows_locks_held{lock_name="subscription-capacity/claude"}) < 15 or on() sum(gateway_sessions_active{rail="anthropic"}) == 0) and on() (max(gateway_subscription_utilization{rail="anthropic",window=~"5h|7d"}) or on() vector(0)) < 0.95
+        expr: min(argo_workflows_locks_pending{lock_name="subscription-capacity/claude"}) > 0 and on() (max(argo_workflows_locks_held{lock_name="subscription-capacity/claude"}) < 15 or on() sum(gateway_sessions_active{rail="anthropic"}) == 0) and on() (max(gateway_subscription_utilization{rail="anthropic",window=~"5h|7d"}) or on() vector(0)) < 0.99
         for: 30m
         labels:
           severity: warning

@@ -1,4 +1,0 @@
-CALL curl http://openrouter-proxy.agent-egress.svc.cluster.local:8080/opencode-limit
-OUT opencode-go/deepseek-v4-flash
-ERR → Anthropic latched — Go rail clear (opencode-go/deepseek-v4-flash)
-RC 0

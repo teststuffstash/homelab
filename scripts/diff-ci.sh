@@ -69,18 +69,20 @@ PROM_PATHS='^(argocd/|tofu/|scripts/prometheus-rules-lint\.sh|devbox\.(json|lock
 # The var-run-argo suite (homelab#4204) scans every Argo manifest: the two outside agents/ and the lint ride too.
 CLAUSE_PATHS='^(agents/|argocd/components/agent-images/|argocd/resources/(agentstack/composition|version-sets/probe-argo)\.yaml$|scripts/var-run-argo-lint\.py$|devbox\.(json|lock)$)'
 # The agent-gateway island's suite + everything it feeds (gateway-ci, gateway-evidence and its
-# bucket publish): gateway/ plus the two JSON files outside it the tests read, and the shared
-# `uv sync` retry helper its ci.sh calls. ONE copy — the
+# bucket publish): gateway/, the shared `uv sync` retry helper its ci.sh calls, and the
+# deployed policy the suite loads. ONE copy — the
 # PR-close purge (gateway-specs-pr-purge.yaml) deliberately has no paths filter so it cannot drift.
-GATEWAY_PATHS='^(gateway/|scripts/uv-sync-retry\.sh$|argocd/resources/agent-gateway/policy\.json$|argocd/resources/openrouter-proxy/model-classes\.json$)'
+GATEWAY_PATHS='^(gateway/|scripts/uv-sync-retry\.sh$|argocd/resources/agent-gateway/policy\.json$)'
 # #1315: the Composition, the two cluster pins it renders with (functions + provider version),
 # the gate's own script/fixtures, and the devbox closure that ships the nix provider.
 PUBLICROUTE_PATHS='^(argocd/resources/publicroute/|argocd/resources/crossplane/(providerconfig|functions)\.yaml$|argocd/platform/crossplane\.yaml$|scripts/publicroute-tf-validate\.sh$|scripts/xr-render-lib\.sh$|scripts/fixtures/publicroute/|devbox\.(json|lock)$)'
 # xr-render (G4 class gate): every XRD/Composition + the committed XRs/claims it discovers + the two
 # cluster pins it renders with + the tool itself. Claims outside these dirs are the master-push net's.
 XR_RENDER_PATHS='^(argocd/resources/(agentstack|publicroute|crossplane)/|argocd/platform/crossplane\.yaml$|agents/fixer/.*agentstack\.yaml$|scripts/xr-render|scripts/fixtures/(publicroute|agentstack-provision)/|devbox\.(json|lock)$)'
-# the management box's policy + its readers (ADR-131): the stage-1 fixtures + the fail-closed reads
-MGMT_PATHS='^(policy/mgmt/|mgmt/scripts/mgmt-[a-z-]*\.sh$|mgmt/scripts/mgmt-root-env/|scripts/iac-sentinel\.sh$|scripts/maintenance-window\.sh$|devbox\.(json|lock)$)'
+# the management box's policy + its readers (ADR-131): the stage-1 fixtures + the fail-closed reads.
+# + Renovate's config and the substrate-window lint (ADR-180): mgmt-window-test.sh runs that lint over
+# the committed pair, so a schedule edit reaches GitHub's `ci` through the existing step.
+MGMT_PATHS='^(policy/mgmt/|mgmt/scripts/mgmt-[a-z-]*\.sh$|mgmt/scripts/mgmt-root-env/|scripts/iac-sentinel\.sh$|scripts/maintenance-window\.sh$|scripts/substrate-window-lint\.sh$|\.github/renovate-global\.json$|devbox\.(json|lock)$)'
 
 # task:trigger-regex (first `:` splits; task may carry args and is word-split at run time).
 # Buckets are deliberately COARSE (agents/ runs the whole agents suite, ~10 quick tasks) —
@@ -98,6 +100,11 @@ MAP=(
   "agentstack-rbac-lint:^argocd/resources/(agentstack|crossplane)/"
   "sentinel-smoke:^(policy/iac(-audit)?/|scripts/iac-sentinel(-test)?\.sh|scripts/iac-policy-test\.sh|scripts/fixtures/iac-policy/|devbox\.(json|lock)$)"
   "mgmt-policy-test:$MGMT_PATHS"
+  # Renovate's substrate schedule names the substrate window's own Saturdays (ADR-180, management-box.md
+  # §MB6 "The slot"): ~2 s, offline. `.github/renovate-global.json` is operator-direct, and
+  # mgmt-policy-test is PUSH_HEAVY, so THIS row is what the pre-push hook runs on a schedule edit.
+  # No ci.yaml step: GitHub's `ci` runs the same lint inside mgmt-policy-test (mgmt-window-test.sh).
+  "substrate-window-lint:^(\\.github/renovate-global\\.json$|policy/mgmt/plan-input\\.yaml$|scripts/substrate-window-lint\\.sh$|mgmt/scripts/mgmt-(lib|tools)\\.sh$)"
   "prometheus-rules-lint:$PROM_PATHS"
   "exporter-self-test:^argocd/resources/github-exporter/"
   # the chart-revert receiver's unittest suite (fu-1990 design Parts 4 + 7). Until 2026-12-21 no gate
@@ -123,8 +130,7 @@ MAP=(
   # The gateway island's ONE gate (gateway/scripts/ci.sh via its own devbox: uv sync, ruff, pytest
   # + evidence, spec gate) — ADR-139 / context-and-autonomy.md P2. Scoped to the island dir plus
   # the deployed policy the suite loads (test_model_resolve / test_codex_oauth read
-  # argocd/resources/agent-gateway/policy.json, and test_model_resolve checks every id against
-  # openrouter-proxy/model-classes.json — an edit to either must run the rows that check it).
+  # argocd/resources/agent-gateway/policy.json — an edit to it must run the rows that check it).
   "gateway-ci:$GATEWAY_PATHS"
   # The island's specs-site publish (gateway/scripts/specs-publish.sh — mkdocs build + mirror to the
   # gateway-specs bucket; soft-skips without GATEWAY_SPECS_S3_* creds, so locally it is the dogfood
@@ -226,6 +232,9 @@ MAP=(
   # pre-push hook's --push-gates run these rows; GitHub's `ci` does not.
   "-- bash argocd/resources/garage-meta-rotation/meta-rotate-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate|scripts/garage-meta-seed)"
   "-- bash scripts/garage-meta-seed-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate\.sh$|scripts/garage-meta-seed)"
+  # the runner-image pre-pull pool gate: the script daemonset.yaml deploys, run once per zone against a
+  # stand-in Prometheus (it must HOLD when it must). No ci.yaml step yet (operator-direct), as above.
+  "-- bash argocd/resources/runner-image-prepull/gate-test.sh:^argocd/resources/runner-image-prepull/"
   # the GitHub → Forgejo mirror script against local bare repos + a stub API (no prune, no repo
   # creation, the metrics contract). ci.yaml runs it as the "github-mirror script test" step.
   "github-mirror-test:^argocd/resources/github-mirror/mirror(-test)?\.sh$"
@@ -256,7 +265,7 @@ MAP=(
   "-- tofu fmt -check -recursive tofu/:^tofu/"
   # the retro island's tests root (Goal #3384): uv sync --frozen + ruff + pytest over the replay oracle.
   # CI runs it as the "Retro island suite" step (#3391).
-  "-- bash islands/retro/scripts/ci.sh:^(islands/retro/|scripts/uv-sync-retry\.sh$|agents/(issue_body|retro_activity|retro_findings|retro_guard_expr|retro_pipeline|retro_queue)\.py$|agents/(retro-project|retro-report-floor|retro-session|retro-cadence-test)\.sh$|agents/retro-(activity|findings|pipeline)-test\.py$|agents/coordinator/retro-argo\.yaml$|agents/replay/(run\.sh$|stubs/|fixtures/retro-(quiet-guard|cell-report|activity-window|harvest|harvest-push|harvest-publish|push-belt)/)|docs/agents/retros/2026-11-16-platform-r12-opus\.md$|gateway/scripts/lib/snippets\.sh$|docs/agents/retros/(BRIEF|SERIES-BRIEF|CROSS-REVIEW)\.md$|agents/coordinator/README\.md$|agents/estimate_budget\.py$|agents/(argv-guard|kube|resolve-model)\.sh$)"
+  "-- bash islands/retro/scripts/ci.sh:^(islands/retro/|scripts/uv-sync-retry\.sh$|agents/(issue_body|retro_activity|retro_findings|retro_guard_expr|retro_pipeline|retro_queue)\.py$|agents/(retro-project|retro-report-floor|retro-session|retro-cadence-test)\.sh$|agents/retro-(activity|findings|pipeline)-test\.py$|agents/coordinator/retro-argo\.yaml$|agents/replay/(run\.sh$|stubs/|fixtures/retro-(quiet-guard|cell-report|activity-window|harvest|harvest-push|harvest-publish|push-belt)/)|docs/agents/retros/2026-11-16-platform-r12-opus\.md$|gateway/scripts/lib/snippets\.sh$|docs/agents/retros/(BRIEF|SERIES-BRIEF|CROSS-REVIEW)\.md$|agents/coordinator/README\.md$|agents/estimate_budget\.py$|agents/(argv-guard|kube)\.sh$)"
   "follow-ups-lint:^docs/"
   # docs-graph-lint's INPUTS are wider than .md: checks #4/#4b read §-code refs out of
   # *.md/*.sh/*.py/*.yaml/*.yml (code comments included) and resolve them against living .md,
@@ -278,6 +287,14 @@ MAP=(
   # runs the full lint.
   "-- python3 scripts/lock-intake-lint.py --uv-floor:(^|/)uv\.lock$"
   "image-clock-test:^scripts/image-clock"
+  # The Renovate package cache's restore/save (docs/renovate.md §The package cache): both verbs
+  # against a directory store and a stub aws, ~2 s, no network. The `-- <cmd>` form because the
+  # root devbox.json is codeowner-author; no ci.yaml step yet (ci.yaml is operator-direct) — until
+  # then `devbox run diff-ci` and the pre-push hook run this row, GitHub's `ci` does not.
+  "-- bash scripts/renovate-cache.sh --self-test:^scripts/renovate-cache\.sh$"
+  # the cnpg-operator PreSync backup hook's script: the Job it builds and how it reads a Job's
+  # status, no API call. Same `-- <cmd>` form and the same gap: no ci.yaml step yet.
+  "-- python3 argocd/resources/cnpg-operator/hooks/presync-backup.py --self-test:^argocd/resources/cnpg-operator/hooks/presync-backup\.py$"
   # request-flow-self-test renders docs/patterns/request-flow/{platform,example-*}.yaml with
   # scripts/request-flow-render.py and byte-compares the committed example-*-rendered.md — those
   # are its only inputs (#1390; the round-5 worker on PR#1386 proposed an `agents/` arm too, which

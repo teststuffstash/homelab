@@ -2,6 +2,7 @@
 cell of the row or a constant its legend names, and the one call is `main` of the command over a store directory of a
 temporary directory. Nothing reaches GitHub or the bucket."""
 
+import hashlib
 import json
 import os
 
@@ -29,6 +30,10 @@ ROWS = [
     ("a report file that does not exist writes nothing", "—", "--bundle b.json --report opus=opus.md --pr <pr>", "the bundle", "—", 1, "—", "—", "—", "`retro pipeline failed: …`"),
     ("⚖ a run without `--pr` is a usage error", "—", "--bundle b.json --report opus=opus.md", "the bundle", "opus.md (block)", 2, "—", "—", "—", "a usage error"),
     ("⚖ a report without `=` is a usage error", "—", "--bundle b.json --report opus.md --pr <pr>", "the bundle", "opus.md (block)", 2, "—", "—", "—", "a usage error"),
+    ("a report with no model is a usage error", "—", "--bundle b.json --report =opus.md --pr <pr>", "the bundle", "opus.md (block)", 2, "—", "—", "—", "a usage error"),
+    ("a report with no path is a usage error", "—", "--bundle b.json --report opus= --pr <pr>", "the bundle", "opus.md (block)", 2, "—", "—", "—", "a usage error"),
+    ("a bundle file that does not exist writes nothing", "—", "--bundle b.json --report opus=opus.md --pr <pr>", "—", "opus.md (block)", 1, "—", "—", "—", "`retro pipeline failed: …`"),
+    ("a bundle without a `run_id` writes nothing", "—", "--bundle b.json --report opus=opus.md --pr <pr>", "no run id", "opus.md (block)", 1, "—", "—", "—", "`retro pipeline failed: …`"),
 ]
 
 
@@ -41,8 +46,13 @@ def prepare(tmp_path, arguments, bundle_file, report_files):
         text = "not json"
     else:
         series = "feedback-triage" if bundle_file == "another series" else "platform"
-        text = json.dumps(make_bundle(series, SINCE, UNTIL, "re-hashes"))
-    (work / "b.json").write_text(text, encoding="utf-8")
+        bundle = make_bundle(series, SINCE, UNTIL, "re-hashes")
+        if bundle_file == "no run id":
+            del bundle["run_id"], bundle["bundle_id"]
+            bundle["bundle_id"] = hashlib.sha256(json.dumps(bundle, sort_keys=True).encode("utf-8")).hexdigest()
+        text = json.dumps(bundle)
+    if bundle_file != "—":
+        (work / "b.json").write_text(text, encoding="utf-8")
     if report_files != "—":
         for part in report_files.split(", "):
             name, kind = part.split(" (")

@@ -7,7 +7,7 @@ tracker.
 **Conventions (the contract):**
 
 - Every item has a stable id **`FU-NNN`** (3 digits, sequential, **never reused**).
-  Next free id: **FU-335**. The counter line carries the number and nothing else: why an id was
+  Next free id: **FU-336**. The counter line carries the number and nothing else: why an id was
   minted is the item's own text and `git log`. Ids never issued or retracted the day they were
   filed: **FU-122 burned**, **FU-141 burned**, **FU-175 burned**, **FU-226 burned**.
 - **An archive entry may stamp the date after the id or at the end of the entry** — both
@@ -132,19 +132,19 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       (1) `acme_account` `register()` POSTs `acmeclient/accounts/register` without the uuid → 404 (the controller
       wants `register/<uuid>`; unchanged in 26.7.11); prod hides it, the test-VM harness pre-registers (#2105).
       (2) os-frr 2.0 dropped the neighbour `multiprotocol` field, so 26.1.11's `frr_bgp_neighbor` fails — the bgp
-      role writes neighbours via `raw` since 10-26 (prod: pve on os-frr 2.1_1 since 12-19, nx02 1.55). Upstream
+      role writes neighbours via `raw` since 10-26. Upstream
       #487 MERGED 12-15, released in 26.7.11 (12-16: 26.7-only, modules not backward-compatible, needs `httpx[http2]`).
-      **Next:** (a) once nx02 leaves os-frr 1.55 (the firmware MASTER leg), bump the pin to 26.7.11 through the
+      **Next:** (a) READY (both nodes on os-frr 2.1_1 since 12-26): bump the pin to 26.7.11 through the
       test-VM harness and drop the `raw` neighbour tasks; (b) the operator files (1) upstream (operator 12-21: next week, ~12-28) — unreported there,
       jail tokens cannot reach O-X-L; draft issue in TICK-LOG 2026-12-21.
 - [ ] **FU-297** — **OPNsense test VM + rebuild drill + the CARP pair: POINTER.** Router-config PRs validated on
       VM 9110, box-posted on every head (ADR-152 step 1); a weekly from-nothing drill scores prod's click-ops residue —
       [`opnsense-test-vm.md`](opnsense-test-vm.md) (§The realism score, §The major trial); pair history: [`router-move.md`](router-move.md) §Status.
       Routers fetch from the box's LAN mirror since 12-04 (#4096,
-      [`management-box.md`](management-box.md) §The router package mirror); BACKUP firmware leg `on` since 12-13 (#4458;
-      first live update opnsense-pve 26.7.5 → 26.7.11p1 confirmed). Drill builds at prod's MASTER release since 12-13 (#4497).
-      BACKUP leg's first UNATTENDED update 12-19 05:13Z (opnsense-pve 26.7.11p1 → 26.7.11p3); drill read 12-21: realism 1, `version_match` 1.
-      **Next:** (1) the MASTER leg (building 12-21, lands `shadow`; nx02 on 26.7.5, `MgmtRouterFirmwareBehind` firing); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
+      [`management-box.md`](management-box.md) §The router package mirror); firmware legs `on`: BACKUP 12-13 (#4458),
+      MASTER 12-26 (#5552; attended, both nodes on 26.7.11p3). Drill read 12-21: realism 1, `version_match` 1.
+      **Next:** (1) read the first UNATTENDED MASTER pass; (2) the converge MASTER step's uncertain-toggle STOP, then its flip
+      (ROADMAP §Deploy paths step 3), and the WAN `no-sync` read (router-move.md, "The NAT states"); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM
@@ -534,7 +534,7 @@ the block needs pruning, not more headings.
       **Review-and-repair LIVE 11-15** (#3378/#3381, spike §Run 4), `gap` + `escape` sources, scan/launch/retro intake islands (`docs/intake/`);
       **learning loop 11-19** (ADR-164); **own island 11-20** (#3570, Goal #3574 → #3598, [`CONTRACT.md`](../islands/intake/CONTRACT.md));
       **own App 11-22** (`homelab-intake`, #3676/#3677/#3682). Ordered not-started list: [`spikes/island-ladder/README.md`](spikes/island-ladder/README.md) §Direction since the spike.
-      **Next:** spend — price one whole delivery before any intake limit (meta-state pickup 12-21; five proposed rulings in TICK-LOG 12-21 second-jail entry); post-#4793 read DONE 12-22 (ADR-176): 33 bodies #4795–#4872 carry 0 code blocks (#4789 had ~58 python blocks), 26 PRs merged, 5 got CHANGES_REQUESTED (1 round each; row-level spec findings + one real worker bug #4818, none from a missing requirement) — residual: spec bodies still 10–25 KB of verbatim page prose; the replay runner + the edit-PR leg (unbuilt).
+      **Next:** spend — price one whole delivery before any intake limit (meta-state pickup 12-21; five proposed rulings in TICK-LOG 12-21 second-jail entry); post-#4793 read DONE 12-22 (ADR-176): 33 bodies #4795–#4872 carry 0 code blocks (#4789 had ~58 python blocks), 26 PRs merged, 5 got CHANGES_REQUESTED (1 round each; row-level spec findings + one real worker bug #4818, none from a missing requirement) — residual: spec bodies still 10–25 KB of verbatim page prose; the replay runner + the edit-PR leg (unbuilt). **Design owed (operator 2026-12-25):** intake always queues — it never holds small related items to build one Goal, and nothing in the loop suggests it (24 h: coordinators $156 for $42 of worker rides, 49 master merges).
       oracle-fleet as second island RULED (facts in the stack repo, ADR-160, #3209). Settle: bot-filing → `agent/queued`
       ≈ 0 days, two weeks, rides ≤ 2 rounds. Relates FU-270, FU-249, ADR-139, ADR-155/156, ADR-122.
 - [ ] **FU-220** — **Locked python rides no longer use the PyPI cache; recovering it needs a
@@ -667,7 +667,8 @@ the block needs pruning, not more headings.
       EtcdBackendCommitSlow, >1 % of a member's ops over 128 ms in 30 m, floor 100, `for: 30m`, dig; replay silent,
       positive control at 0.1 %/10 returns cp-01/cp-02; cp-01 runs 16–57 ms 1-hour p99, cp-02 tracks wk-04 disk load on
       nx-02). **Next:** the Talos ingress firewall for `:2381` (`cp_cluster_patch` in `tofu/talos.tf`; a Talos apply per
-      CP, inside a window).
+      CP, inside a window). In the same window `talosctl etcd defrag`, one CP at a time, leader last:
+      `etcdDatabaseHighFragmentationRatio` repeats since 2026-12-24 (~140 of 285 MB in use, quota 2 GB: no pressure).
 
 - [ ] **FU-228** — **`agent-transcripts` has no retention — 5Gi → 20Gi bought time, not a policy.**
       The bucket sat at 98 % (5.3 GB, 26.7k objects, ~1 GB/week of ride exhaust) the hour
@@ -677,7 +678,7 @@ the block needs pruning, not more headings.
       to 20Gi (#1579) ≈ 4 months at today's rate. **Next:** decide what to keep (per-issue tail? the
       retro's window? everything, and a bigger claim?) and implement it as an S3 lifecycle rule or a
       sync-job sweep — the design question belongs to `docs/agents/observability-and-retro.md`.
-      Read 2026-11-23: 12.62 GB / 20 GiB (59 %), ~0.64 GB/wk → runway to ~early March (operator 11-21: keep 30 d, grow storage). Sibling `allure-reports` (now 20Gi, 12 %) is oracle-iac's.
+      Read 2026-11-23: 12.62 GB / 20 GiB (59 %), ~0.64 GB/wk → runway to ~early March (operator 11-21: keep 30 d, grow storage). 2026-12-25: 91 %, 1–1.5 GB/day → 40Gi (#5422), ~2 weeks; the 30-day retention is the next action. Sibling `allure-reports` (now 20Gi, 12 %) is oracle-iac's.
 - [ ] **FU-187** — **Quiet-stall detection: a Running agent pod with a silent rail is invisible
       to every belt** (issue-272-r1, 2026-08-26: opencode slept ~3h on a black-holed proxy IP,
       0-byte run.log, until the 4h activeDeadline reap — which ALSO skips finalize: no strike,
@@ -845,16 +846,19 @@ the block needs pruning, not more headings.
       cilium 13/13; 11-21 cp-02) — but that probe cannot see one of three backends dropped. Owed: spike step 1's
       `cilium-dbg service list` / `bpf lb list` on 3 nodes at the next deliberate apiserver restart (the FU-315
       refill window); no repro → step 3, close. Relates FU-246, FU-253.
-- [ ] **FU-319** — **Class-6 substrate bumps have no owner: cilium → kubernetes → talos.** `MgmtSubstrateBehind`
-      fires on cilium and kubernetes since 2026-10-11/13 (`triage: none` — a roadmap bump, not a fault); Talos 1.15
-      flips to `MgmtSubstrateUnsupported` with no grace (docs/management-box.md §MB2). Order: Cilium, Kubernetes, Talos
-      before its EOL; each an attended window (operator); Renovate class 6 = #1988's substrate row, AFTER these.
-      **CILIUM DONE 2026-10-31** (#3061 → #3054, recipe in runbook §Class-6 bump: Cilium). Kubernetes 1.37 = #3056 DRAFT (build + dry-run only; waits for a Cilium that e2e-tests 1.37 — a Kubernetes minor has no rollback).
-      **Next:** soak closed clean (only `component=kubernetes` still `MgmtSubstrateBehind`, 13/13 Cilium agents up).
-      #3056 waits for Cilium 1.21 GA (pre.4 11-02); Talos 1.15 (beta.0 11-10) before 1.14's EOL. Relates FU-258, #1988.
+- [ ] **FU-319** — **Class-6 substrate (Talos, Kubernetes, Cilium): patches automatic, minors as `major` PRs in attended windows.**
+      Operator 2026-12-27: Renovate proposes, the box applies, weekend slot once or twice a month; a substrate minor is a major
+      (ADR-166 amended: 7-day floor). `MgmtSubstrateBehind` fires 14 d after an upstream minor (docs/management-box.md §MB2).
+      Done: Cilium 1.20.4 (2026-10-31). Talos v1.14.8 (#5571, box-run rollout 2026-12-26 23:15Z → 12-27 09:35Z, 14/14; nx-01 needed a cold power cycle — TICK-LOG). Built, not landed: Renovate
+      lane #5578, the box Helm row for Cilium patches #5575 (`mode: shadow`), the Kubernetes recipe #5572, 1.36.8 DRAFT #5579.
+      **Kubernetes 1.37 = #3056 DRAFT (v1.37.4), on HOLD** for kubernetes#145006 (1.37 apiserver memory regression) against our
+      apiservers at ~5 GiB of a 5000 MiB limit — operator: wait for the revert, add headroom, or accept. "Wait for Cilium 1.21"
+      is dropped (research 12-27: no 1.37-specific incompatibility; the ecosystem ships the pair).
+      **Next:** 1.36.8 attended (proves the recipe) → a box verb for `upgrade-k8s`; Cilium 1.20.6 attended as the row's first run;
+      Talos 1.15.x mid-January; the pre-pull pool gate reads BOTH hypervisors' pools and held the rollout. Slot: management-box.md §MB6 (ADR-180) — build orders 1–2 built (#5592 the classifier's comment line, #5593 the policy block + calendar + Renovate-cron lint; nothing held), next is order 3. Relates FU-258, FU-328, #1988.
 
 - [ ] **FU-334** — **The specs reviewer cannot review a pull request larger than one session's read.** It posts
-      `PARTIAL READ` and holds the pull request (first: #4987, 21 rules). Operator 2026-12-23: a requirement, for a
+      `PARTIAL READ` and holds the pull request (first: #4987, 21 rules; second: #5319, 57 lines, 14 rules → pack trim filed as #5329). Operator 2026-12-23: a requirement, for a
       later session. Trial by hand worked: [`spikes/specs-review-split.md`](spikes/specs-review-split.md). **Next:** trim
       the pack (changed worlds listed, not printed; unchanged rules named only), re-read #4987 in one session on the
       live model, then build the split in `agents/specs-reviewer-session.sh` if that is not enough.
@@ -869,7 +873,14 @@ the block needs pruning, not more headings.
       closed) — re-read 12-22: nvme1 ~131 GB/day (was ~273), wk-04 sda ~78 (was ~227). Operator 12-14: NO disk change before the writers are cut. Then: oracle-fleet
       scratch (stack issue); placement off wk-04 only if still needed; image-GC leg (~7–25 GB/day, `imageMinimumGCAge`
       is 2m live); one pin file DONE (#4298/#4299); `ImagePinDrift` fires since 12-13 on arc-runner 2026.10.7 in oracle-iac `infra/workflow-*.yaml` (outbound notice); replacement ≥ ~1 TB / ≥ ~1.3 PB
-      rated — hardware repo R2 (operator's buy).
+      rated — hardware repo R2 (operator's buy). Not nx-01's 7600p: it stays there as the scratch disk (12-25).
+- [ ] **FU-335** — **nx-01's system disk (BC711 256 GB) wears out in ~160 days at the current write rate.**
+      2.1 TB in the 24 h to 2026-12-25 20:00Z (0.1–0.4 TB/day before ~12-21); `live/disks.md` puts it at 100 % in
+      163 d, under the 180 d target. Per day: arc-runners ~1,010 GB, ride `agent` containers ~420 GB, ~1,700 GB
+      attributed to no container (image unpack and kata overhead are guesses). Deferred: moving work dirs onto
+      scratch volumes spreads the wear and does not lower it. **Next:** attribute the unattributed writes on
+      `nvme1n1`; then pick memory-backed runner work dirs, a scratch-class volume, or a bigger drive. Latency
+      half: [`ephemeral-trim-cadence`](spikes/ephemeral-trim-cadence.md) + FU-093; nx-02's twin is FU-328.
 - [ ] **FU-329** — **longhorn-csi-plugin on wk-04 throttles on `coordinator-transcripts` mount churn.**
       `CPUThrottlingHigh` (limit 300m) daily ~06Z: 159 NodeStageVolume in 3 h for ONE RWX PVC that every
       per-namespace coordinator/janitor/crashnet pod mounts. Deferred: a design pick. **Next:** cheap leg = the
@@ -909,7 +920,8 @@ the block needs pruning, not more headings.
       check in [`runbook.md`](runbook.md) §Reading a fleet disk's identity and health. Relates FU-222, FU-093.
 - [ ] **FU-288** — **Maintenance verbs lack a usable BMC path** (BMC boxes from `machines.yaml` `remote_power`).
       Half landed 2026-10-09: `host-maintenance up nx-02` powers on via ipmitool keyed to wallet entry
-      `nx-02-bmc-password` (#2401) — the entry does not exist, so the 10-09 window hand-typed it again.
+      `nx-02-bmc-password` (#2401) — the entry does not exist, so the 10-09 window hand-typed it again. Resight 2026-12-27:
+      nx-01 hung in maintenance mode mid-rollout and the seat could not power-cycle it (no `nx-01-bmc-password` either).
       `node-maintenance.sh` (nx-01) has no BMC path; CPs have no `down` verb (GAPS `maintenance-window-G2`).
       Design: [`management-box.md`](management-box.md) §MB4 item 7. **Next:** wallet entries for both
       BMCs (operator; rotation rides the management-segment move), then `--bmc` in node-maintenance
@@ -945,16 +957,6 @@ the block needs pruning, not more headings.
       memcg OOM-killer `Call Trace:` dumps, not oopses — RESOLVED 2026-10-10 (#2428: the marker is now
       `RIP: 0010:`, kmsg fixture in `prometheus-rules-lint`; OOMs stay `PodSigkilled`'s). **Next (install-time, the console half):** nx-01's BMC SOL is `ttyS1`, the metal image
       ships `console=tty0` only — add `console=ttyS1,115200` to the image-factory `extraKernelArgs`. Relates FU-155.
-- [ ] **FU-234** — **Ride scratch and the `fast` tier: HOMED 2026-09-24, one loose end left.**
-      `fast` had no backing disk from 2026-09-12 (the Optane pair left with `thinkcentre`) until
-      nx-01's freed Intel 7600p took the tag — chosen over `bulk` because `bulk` is also read by
-      `longhorn-bulk` (replica-2) and that would have made the RIDE/ARC box a service replica host
-      (operator, 2026-09-24). **Open:** `longhorn-scratch` (best-effort/`bulk`) and `longhorn-fast`
-      (strict-local/`fast`) are **one replica-1 class too many**; retiring one needs a consumer
-      migration, not a tag. **Dropped 2026-09-24 (operator): the Optane pair is NOT fitted.** Each
-      M10 is 16 GB (~13 G after the 25 % floor), a ride's docker-lib claim is a fixed 20Gi that cannot
-      span disks, `longhorn-fast` has no claims, and `fast` has a 238 G home. They'd cost wk-metal-04's
-      two free root ports for nothing. Detail: [`docs/storage-ledger.md`](storage-ledger.md) §the scratch class rides `bulk`.
 - [ ] **FU-235** — **Declared node state vs live: detected on every axis but one.** The box belt's
       `mgmt_node_drift{node,axis}` (#1828/#1831/#1859/#1861) covers reachable/version/schematic/
       registered/labels/taints/ephemeral_disk, alerting via `MgmtNodeMissing`/`LiveStateDrift`/

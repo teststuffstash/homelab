@@ -30,7 +30,7 @@ The old members — the running scan family. A build reads them to explain a dif
 
 | File | Role |
 |---|---|
-| [`agents/coordinator-scan.sh`](../../agents/coordinator-scan.sh) | the scan — report, `--spawn` (per stack), `--switchboard` (global resolver, [ADR-120](../../docs/adr.md#adr-120--the-global-coordinate-surface-is-the-switchboard-a-sensor-edge-resolver-its-cron-retired-2026-08-31)), the unit fast path, every clause, every hold, the lane walk, the signals — its three signal blocks (`scan-phase`, `item-class`, `dispatch-phase`) call [`bin/signals.sh`](bin/signals.sh) since Goal #4141, the old bodies kept behind `SCAN_ISLAND_FALLBACK`; the platform stack's scan runs [`bin/scan.sh`](bin/scan.sh) since Goal #4944, and starts no process of this script; every other stack, the janitor and `SCAN_ISLAND_FALLBACK` run this script |
+| [`agents/coordinator-scan.sh`](../../agents/coordinator-scan.sh) | the scan — report, `--spawn` (per stack), `--switchboard` (global resolver, [ADR-120](../../docs/adr.md#adr-120--the-global-coordinate-surface-is-the-switchboard-a-sensor-edge-resolver-its-cron-retired-2026-08-31)), the unit fast path, every clause, every hold, the lane walk, the signals — its three signal blocks (`scan-phase`, `item-class`, `dispatch-phase`) call [`bin/signals.sh`](bin/signals.sh) since Goal #4141, the old bodies kept behind `SCAN_ISLAND_FALLBACK`; the scan of each stack on `SCAN_ISLAND_STACKS` ([`bin/member.sh`](bin/member.sh)) is the island's, through [`bin/scan.sh`](bin/scan.sh) since Goal #4944, and starts no process of this script; a stack that is not on the list, the janitor and `SCAN_ISLAND_FALLBACK` run this script |
 | [`agents/coordinator-session.sh`](../../agents/coordinator-session.sh) | the scan's dispatch arm: renders the item-keyed coordinator pod (`--item … --detach`), the atomic `(repo, item)` gate, and the `--launch` no-LLM re-run pod — for an item session in a pod its gate and create run [`bin/dispatch.sh`](bin/dispatch.sh) since Goal #4305, the old lines kept behind `SCAN_ISLAND_FALLBACK` |
 | [`agents/update-pr-branch.sh`](../../agents/update-pr-branch.sh) | the updater (legs 1–3 + the Renovate carve-out) — the fallback since Goal #3874; production runs [`bin/update-pr-branch.sh`](bin/update-pr-branch.sh) |
 | [`agents/review-reflex.sh`](../../agents/review-reflex.sh) | the review reflex backstop (pick, breakers, C9 re-arm) — the fallback for the platform stack since Goal #4140, which runs [`bin/review-reflex.sh`](bin/review-reflex.sh); every other stack still runs it |
@@ -51,7 +51,7 @@ Replay fixtures (`agents/replay/fixtures/<dir>/`, read-only — the comparison f
 [specs/README.md](specs/README.md#index). Families: `clause-coverage`, `queued-*`, `scan-*`,
 `c4c5-*`, `ci-red-*`, `changes-requested*`, `merge-conflict`, `unarmed-major`, `arbitrate`,
 `fleet-*`, `goal*`, `harvest`, `doorbell`, `dispatch-phase`, `fu146-*`, `session-*`,
-`coordinator-*`, `updater`, `review-pick`, `reflex-*`, `c9-rearm`, `decorrelate-resolution`,
+`coordinator-*`, `updater`, `review-pick`, `reflex-*`, `c9-rearm`,
 `major-handoff`, `item-class*`, `scan-phase-marker`, `scan-wedge-alert`, `state-fp`.
 
 **Not members** (read for the decision, owned elsewhere): `agents/coordinator/fix-debounce-argo.yaml`
@@ -80,8 +80,7 @@ notice the switch-over:
 **Consumes:** the machine block parser `agents/issue_body.py` and the REST label transport
 `agents/machine-comment.sh` (shared libraries, P3 of §The plan); the claim mirror
 `agents/stacks.json`; the gateway island's `POST /sessions` **through the launch island's**
-`agents/gateway-admit.sh` (platform stack only today — never `/route` in the redrawn contract;
-today the other stacks' coordinator still resolves via `resolve-model.sh` → `/route`, and the scan
+`agents/gateway-admit.sh` (never `/route` in the redrawn contract; the old scan
 itself still probes `subscription-latch.sh --pick-rail`: ⚑ gaps on
 [specs/dispatch.md](specs/dispatch.md)); `slo-teeth.sh` + `reviewer-optout.sh` (the review island's
 knobs); `scripts/pin-only-lint.sh` / `scripts/governance-lint.sh` declarations (read, never
@@ -102,7 +101,7 @@ decision logic. Never `docs/agents/` wholesale.
 
 ## Revert class
 
-**The members [specs/switch-over.md](specs/switch-over.md) names run from this directory** in every pod that clones master (that page names each member's caller), with the image's own `python3` and no install. A bad change to them is reverted by a revert pull request, or at once by `SCAN_ISLAND_FALLBACK`: the default line in `bin/member.sh` for every member, or the variable where a member's caller sets it (that page names each). The detector is `ScanIslandMemberErred`. **Everything else here** deploys nothing and is read by nothing live; its detector and drill are unbuilt (⚑ [SCAN-SIGNAL-REVERT](specs/signals.md#scan-signal-revert)).
+**The members [specs/switch-over.md](specs/switch-over.md) names with a caller run from this directory** in every pod that clones master (that page names each member's caller), with the image's own `python3` and no install. A bad change to them is reverted by a revert pull request, or at once by `SCAN_ISLAND_FALLBACK`: the default line in `bin/member.sh` for every member, or the variable where a member's caller sets it (that page names each). The detector is `ScanIslandMemberErred`. **Everything else here** deploys nothing and is read by nothing live; its detector and drill are unbuilt (⚑ [SCAN-SIGNAL-REVERT](specs/signals.md#scan-signal-revert)).
 
 ## Open
 
@@ -115,8 +114,8 @@ decision logic. Never `docs/agents/` wholesale.
   nothing reaches the specs reviewer, so every requirement stays `🚧 WIP` / `⚑ gap`
   ([specs/README.md](specs/README.md) §Rule 5).
 - **Self-routing in the old scan** (`coordinator_rail`, `rail_model`, the goal-lane Go deferral,
-  the reflex's tick gate via `subscription-latch.sh`, the `/router-status` and `/report/latest`
-  reads): each is a ⚑ gap on its page. The new build admits through the gateway and carries none
+  the reflex's tick gate via `subscription-latch.sh`, the `/router-status`
+  read): each is a ⚑ gap on its page. The new build admits through the gateway and carries none
   of them.
 - **`coordinator-session.sh` is in neither row of the spike's cut by name** — it is the scan's dispatch arm here;
   its LLM admission is the launch island's helper.

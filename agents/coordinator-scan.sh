@@ -58,12 +58,12 @@ ISSUE_LIST_LIMIT="${ISSUE_LIST_LIMIT:-200}"
 # responder-argo.yaml and fix-debounce-argo.yaml have all used `--pick-rail` since #439, so on
 # 2026-09-18 — Anthropic 7d at 0.95, Go 7d at 0.03 — every other role failed over to the Go rail
 # while the coordinator alone deferred, and a coordinator that never spawns stops dispatch for the
-# WHOLE loop (PR#1755 sat CHANGES_REQUESTED with CI green and no fix round). Same ladder, and the
-# Go model id keeps its ONE home in agents/subscription-latch.sh — no model literal enters here.
+# WHOLE loop (PR#1755 sat CHANGES_REQUESTED with CI green and no fix round). Same call today, but
+# agents/subscription-latch.sh only answers clear: capacity is the gateway's admission (#5485).
 # In THIS block, not beside the dispatch sites, for the reason stated above: run.sh prepends it to
 # every composition, so the extracted clauses get the helpers without a per-fixture copy.
 #
-# coordinator_rail: echoes "anthropic" or an `opencode-go/<model>` id; exit 1 = BOTH rails latched.
+# coordinator_rail: prints `anthropic` and exits 0.
 coordinator_rail() {
   SUBSCRIPTION_TIER=dispatch bash "${HERE}/subscription-latch.sh" --pick-rail
 }
@@ -107,10 +107,11 @@ dispatch_model() {
   if goal_lane_clause "${1:-}" && goal_lane_gateway "${3:-}"; then printf '%s' "${4:-}"; else rail_model "${2:-}" "${4:-}"; fi
 }   # homelab#840: gh's unstated 30-result default silently hid queued #110 for 24 days (46 open issues, window floor #840). 200 is well above any repo's open-issue count; the scan prints a loud TRUNCATED warning if the fetch fills the limit.
 # Goal #1640 acceptance 5: the router's `/router-status` — the ONE home of live CELL state
-# (`pair_cooldowns`, `serving_classes`, `generations_24h`). ClusterIP-local, unauthenticated, the
-# same endpoint the launcher's FU-088 probe reads. The fleet reader ASKS it; it never rebuilds the
-# state from a comment timeline. An unreadable status is fail-closed (rule #6).
-ROUTER_STATUS_URL="${ROUTER_STATUS_URL:-${AGENT_EGRESS_PROXY:-${AGENT_OPENROUTER_PROXY:-http://openrouter-proxy.agent-egress.svc.cluster.local:8080}}}"
+# (`pair_cooldowns`, `serving_classes`, `generations_24h`). This script gives NO address for it
+# (homelab#5564, the old proxy's retirement): the fleet reader runs only where ROUTER_STATUS_URL is
+# set, as its replay families set it. Where it runs it ASKS the endpoint, never rebuilds the state
+# from a comment timeline, and an unreadable status is fail-closed (rule #6).
+ROUTER_STATUS_URL="${ROUTER_STATUS_URL:-}"
 # ── the ONE issue-body parser (ADR-122 (3), homelab#1431) ──────────────────────────────────────
 # Every body-grammar READ in this file goes through `agents/issue_body.py`; no reader here carries
 # its own line-anchored regex any more (`Touches:` alone had four spellings in this file). The
@@ -410,13 +411,13 @@ unit_lane_default_record() {   # unit_lane_default_record <repo> <default-branch
 
 unit_lane_default() {   # unit_lane_default <repo> → its default branch, `master` when unrecorded
   local d
-  d="$(printf '%s' "$REPO_DEFAULT_BRANCHES" | awk -F'|' -v r="${1:-}" '$1 == r { print $2; exit }')"
+  d="$(printf '%s' "$REPO_DEFAULT_BRANCHES" | awk -F'|' -v r="${1:-}" '!f && $1 == r { print $2; f = 1 }')"
   printf '%s' "${d:-master}"
 }
 
 unit_lane_of() {   # unit_lane_of <repo> <item> → the lane's base branch (never empty)
   local b
-  b="$(printf '%s' "$UNIT_LANES" | awk -F'|' -v r="${1:-}" -v i="${2:-}" '$1 == r && $2 == i { print $3; exit }')"
+  b="$(printf '%s' "$UNIT_LANES" | awk -F'|' -v r="${1:-}" -v i="${2:-}" '!f && $1 == r && $2 == i { print $3; f = 1 }')"
   [ -n "$b" ] || b="$(unit_lane_default "${1:-}")"
   printf '%s' "$b"
 }
@@ -1489,8 +1490,10 @@ stacks_json() {
   local file cluster
   file="$(cat "$STACKS_FILE")"
   if cluster="$($KUBECTL $KUBE get agentstacks.platform.teststuff.net -o json 2>/dev/null)"; then
-    STACKS_CACHE="$(jq -n --argjson c "$cluster" --argjson f "$file" '
-      (($c.items // []) | map({
+    # Both documents go in on stdin, never as an argument: the kernel caps ONE argument at 128 KiB
+    # and the claims of five stacks are over it (2026-12-25: every scan read an empty stack list).
+    STACKS_CACHE="$(printf '%s\n%s\n' "$cluster" "$file" | jq -n '
+      input as $c | input as $f | (($c.items // []) | map({
         name: .metadata.name,
         repos: [.spec.repos[].name],
         mainRepo: (.spec.mainRepo // "homelab"),
@@ -1528,6 +1531,11 @@ stacks_json() {
 # Populate the cache HERE, in the main shell — every later call sites inside $(…) subshells, where
 # an assignment would not survive. One cluster read per scan, not one per jq lookup.
 STACKS_CACHE="$(stacks_json)"
+# An empty list is a failed read, never a quiet board: said and exited non-zero, so the run is red.
+if ! jq -e '(.stacks | length) > 0' >/dev/null 2>&1 <<<"$STACKS_CACHE"; then
+  echo "FATAL coordinator-scan: the stack list is empty (claims merge failed) — nothing scanned" >&2
+  exit 1
+fi
 
 # ── FU-144 RECEIVER-SIDE FAN-OUT (ruled 2026-08-12; builds with the collapse per ADR-106 (5)) ───
 # An emitter that edits a repo must not need to know stack mechanics — `{repo}` is the honest
@@ -3259,14 +3267,14 @@ EOF_GOVERNANCE
       # merge-conflict, …) are exempt: they REDUCE the count.
       # FU-199 / #1240 CAP SPLIT: per_base_armed counts only machine-flowing PRs
       # (reviewDecision == "APPROVED"). Codeowner-parked PRs count toward REPO_BLOCKPARK_CAP.
-      qbase_armed="$(printf '%s' "$per_base_armed" | awk -F'|' -v b="$qbase" '$1 == b {print $2; exit}' || echo 0)"
+      qbase_armed="$(printf '%s' "$per_base_armed" | awk -F'|' -v b="$qbase" '!f && $1 == b {print $2; f = 1}' || echo 0)"
       if [ "${qbase_armed:-0}" -ge "$REPO_PR_CAP" ]; then
         orphans="${orphans}[$repo] ⏳ PR budget (${qbase_armed} machine-flowing PRs against ${qbase} ≥ cap ${REPO_PR_CAP} — TRACKS rule 1, updater churn):\n  issue #${qnum} — ${qtitle}\n"
         item_class_push "$repo" "issue-${qnum}" "cap-held" "operator" "${qbase:-}"
         continue
       fi
       # FU-199 / #1240 CAP SPLIT: codeowner-parked PRs have their own larger bound.
-      qbase_blockpark="$(printf '%s' "$per_base_blockpark" | awk -F'|' -v b="$qbase" '$1 == b {print $2; exit}' || echo 0)"
+      qbase_blockpark="$(printf '%s' "$per_base_blockpark" | awk -F'|' -v b="$qbase" '!f && $1 == b {print $2; f = 1}' || echo 0)"
       if [ "${qbase_blockpark:-0}" -ge "$REPO_BLOCKPARK_CAP" ]; then
         orphans="${orphans}[$repo] ⏳ BLOCKPARK budget (${qbase_blockpark} codeowner-parked PRs against ${qbase} ≥ cap ${REPO_BLOCKPARK_CAP} — FU-199):\n  issue #${qnum} — ${qtitle}\n"
         item_class_push "$repo" "issue-${qnum}" "blockpark" "operator" "${qbase:-}"
@@ -3928,7 +3936,7 @@ EOF_GOVERNANCE
         fi
         gfbody="$GF_BODY"
         gbd="${gopen_n} open / ${gclosed_n} closed of ${gtotal_n} descendants"
-        gcur="$(printf '%s\n' "$gfbody" | awk '/^burn-down:/{sub(/^burn-down: /,""); print; exit}')"
+        gcur="$(printf '%s\n' "$gfbody" | awk '!f && /^burn-down:/{sub(/^burn-down: /,""); print; f = 1}')"
         # gf_rc=2 (comments UNREADABLE) skips the write outright: the `-` sentinel means
         # CONFIRMED absent, and a blind create risks a second store comment (PR#398 r2).
         if [ "$gcur" != "$gbd" ] && [ "${gf_rc:-2}" != "2" ]; then
@@ -5957,7 +5965,9 @@ EOF_GTHEMES_OPEN
     #
     #   (class, provider) — a repeated serving strike on one provider LATCHES THE PROVIDER. The
     #       router's (model, provider) pair cooldown IS that state (`/router-status` →
-    #       `pair_cooldowns`); the scan ASKS for it, it does not rebuild it from a timeline.
+    #       `pair_cooldowns`); the scan ASKS for it, it does not rebuild it from a timeline. It asks
+    #       only where ROUTER_STATUS_URL is set (none by default, homelab#5564): in production the
+    #       scan island's fleet stage (SCAN-CLAUSE-FLEET) is what attributes strikes.
     #   (class, model)    — a repeated serving strike ACROSS providers NOMINATES THE MODEL for the
     #       ledger: a record, never a label.
     #   neither           — the "us" case: our recipe, our repo, our task. This, and ONLY this,
@@ -5988,7 +5998,7 @@ EOF_GTHEMES_OPEN
     fleet_strike_issues=""       # us-case: "error_class=issue_nums" → label + comment + file
     fleet_model_nominations=""   # model-case: "model=providers" → a record (filing), never a label
     fleet_provider_latches=""    # provider-case: "model|provider" → report only (the router owns it)
-    if [ -n "$dispatchable" ]; then
+    if [ -n "$dispatchable" ] && [ -n "$ROUTER_STATUS_URL" ]; then   # no router address, no reader
       # ── ASK THE ROUTER FIRST (rule #6: fail-closed and loud) ────────────────────────────────
       router_status="$(curl -fsS --max-time 5 "${ROUTER_STATUS_URL}/router-status" 2>/dev/null)" || router_status=""
       if ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"${router_status:-null}"; then
@@ -7613,11 +7623,9 @@ EOF
     # "Sonnet is sufficient here; opus is available for a genuinely high-stakes PR via --model, but
     # it is not the default." A review is a review. Escalate a SPECIFIC hard goal with GOAL_MODEL,
     # do not raise the floor for the whole clause.
-    # G-A 8 (#781): this case map is DEAD — replaced by the goal-decompose class policy in
-    # model-classes.json. coordinator-session.sh now calls resolve-model.sh with --role coordinator
-    # and the clause-derived class (goal-decompose for goal-decompose/goal-checkpoint, dispatch
-    # for everything else via role_defaults). GOAL_MODEL survives as the env escape hatch in
-    # coordinator-session.sh. The comment above is left as a historical marker (ADR-094).
+    # G-A 8 (#781): this case map is DEAD. coordinator-session.sh reads the clause from --item itself
+    # (goal-decompose for goal-decompose/goal-checkpoint: the gateway's heavy tier). GOAL_MODEL
+    # survives as the env escape hatch there. The comment above is a historical marker (ADR-094).
     # ADR-097: the launcher-owned AGENT_WIP_LIMIT for this repo (live workers + 1, ceiling-capped;
     # 1 on probe failure). Computed by the scan, carried as pod env — never LLM-assembled.
     uwip="$(printf '%b' "$wipmap" | awk -v r="$urepo" '$1==r{print $2}' | sed -n 1p)"
@@ -8010,9 +8018,6 @@ EOF
       done
     done
     # <<<REPLAY:fu146-dispatch-loop<<<
-  else
-    echo "  run it (interactive, supervised):"
-    echo "    devbox run coordinator-session -- --stack ${name} --repos \"${repos% }\" --main-repo ${mainrepo} --tick"
   fi
 done
 

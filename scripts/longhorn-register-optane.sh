@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Register a node's two Optane drives as Longhorn "fast"-tagged disks.
 #
+# ⚠ NO CLASS SELECTS `fast` since 2026-12-25 (`longhorn-fast` is retired, docs/storage-ledger.md
+# §Amendment, 2026-12-25) and the Optane pair is shelved. Kept as the registration recipe; pick a
+# live tag before running it.
+#
 # ⚠ The NODE IS AN ARGUMENT and there is no default any more: the drives were thinkcentre's until
 # it left cluster duty (2026-09-12) and a merge-patch against a nonexistent node.longhorn.io CR
 # fails loudly only if you read the output. They are queued to move to wk-metal-04 (FU-234), so

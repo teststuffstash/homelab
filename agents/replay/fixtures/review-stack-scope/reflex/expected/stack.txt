@@ -1,0 +1,2 @@
+OUT repos=[alpha-app alpha-iac] loop_ns=[alpha-agents]
+RC 0

@@ -243,7 +243,7 @@ latency (they queue); at ~4–8 min per review on an autonomous pipeline, that's
 staling chain above only ever runs between PRs sharing a base, so the reflex picks one PR per lane
 and the updater's main leg updates one per lane — the default branch is one lane, every `goal/**`
 base is another, and a master merge cannot dismiss a goal-lane approval. `REVIEW_CONCURRENCY` and
-the FU-088 subscription latch are untouched and stay the fleet-wide ceiling; lanes buy parallelism
+the gateway's admission are the fleet-wide ceiling; lanes buy parallelism
 inside it. The same currency reading retired **BEHIND as a first-review precondition**: an
 update-branch merge does NOT dismiss a review (GitHub re-points the review's `commit_id` —
 approvals survived 4 updater merges on PR#1386, 2026-09-05), while the skip starved real work
@@ -473,8 +473,9 @@ floor only policy and scheduling help, which is why the O(N²) options above are
   there the budget IS a dispatch bound, which is what the breakers enforce.
 - **Subscription/OpenRouter capacity — the FU-088 dispatch gates.** Orthogonal to the breakers
   above: those bound *how often* a buggy predicate can dispatch, these bound dispatch against
-  the *shared account's headroom*. Every subscription launcher probes the latch pre-spawn and
-  defers report-only. The ONE home of the full story (latch, thresholds, semaphore layering,
+  the *shared account's headroom*. A session's capacity is the agent-gateway's admission answer
+  (`POST /sessions`, GW-SESSIONS-ADMIT); `agents/subscription-latch.sh` answers clear to the callers
+  that still ask and probes nothing. The ONE home of the full story (admission, semaphore layering,
   credit floor, alerts) is [`workflow.md`](workflow.md) §Capacity gates.
 - **Flaky CI** — a flaky red steals the PR's queue slot (next PR gets updated first). Acceptable:
   FIFO is a fairness preference, not a correctness requirement.

@@ -1,7 +1,7 @@
 """Command-line shim from the `goal-budget-gate` replay clause to `goal_step.goal_step`.
 
-  <slug> <issue> <goal> <ledger> <parser>
-      the dispatched issue is `<slug>#<issue>`; <goal> is the bridge's GOAL_PARENT; <ledger> is what its `gb_ledger` printed (lines
+  <slug> <issue> <goal> <parser>, and the ledger on descriptor 3
+      the dispatched issue is `<slug>#<issue>`; <goal> is the bridge's GOAL_PARENT; the ledger is what its `gb_ledger` printed (lines
       `<project> <issue> <usd>`); <parser> is the path of `agents/issue_body.py`, called in place.
 
 The reads are the old launcher's calls, made through the `gh` on PATH (the harness's stub):
@@ -41,7 +41,9 @@ def _gh(*args: str) -> str:
 
 
 def main(argv: list[str]) -> int:
-    slug, issue, goal, ledger_text, parser = argv
+    slug, issue, goal, parser = argv
+    with open(3, encoding="utf-8") as handle:
+        ledger_text = handle.read()
     org = slug.split("/")[0]
     parent_asked: list[str] = []
 

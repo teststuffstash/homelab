@@ -18,6 +18,9 @@ ROWS = [
     pytest.param('—', 'platform', '2026-09-30T13:00:00Z', 'feedback-triage', '2026-09-28T00:00:00Z', '2026-09-21T00:00:00Z', '2026-09-28T00:00:00Z', 'window', id="another series' checkpoint never moves this window"),
     pytest.param('—', 'feedback-triage', '2026-09-30T13:00:00Z', 'feedback-triage', '2026-09-14T00:00:00Z', '2026-09-14T00:00:00Z', '2026-09-28T00:00:00Z', 'window', id='a series reads its own checkpoint'),
     pytest.param('—', 'platform', '2026-09-30T13:00:00Z', 'platform', '(none)', '—', '—', 'raises', id='⚖ a checkpoint without an `until` is never a first run'),
+    pytest.param('—', 'platform', '2026-09-30T13:00:00Z', 'platform', '2026-09-16T12:00:00Z', '2026-09-16T12:00:00Z', '2026-09-28T00:00:00Z', 'window', id='⚖ a checkpoint inside a week starts the window there'),
+    pytest.param('—', 'platform', '2026-09-30T13:00:00Z', 'platform', '2026-09-14', '—', '—', 'raises', id='⚖ an `until` that is a date alone raises'),
+    pytest.param('—', 'platform', '2026-09-30T13:00:00Z', 'platform', '(a list)', '—', '—', 'raises', id='⚖ a checkpoint that is no object raises'),
 ]
 
 
@@ -36,7 +39,8 @@ class RecordingStore:
 def seeded(series, checkpoint_of, checkpoint_until):
     if checkpoint_of == "—":
         return {}
-    value = {} if checkpoint_until == "(none)" else {"until": checkpoint_until}
+    shapes = {"(none)": {}, "(a list)": []}
+    value = shapes.get(checkpoint_until, {"until": checkpoint_until})
     return {f"{checkpoint_of}/checkpoint.json": value}
 
 

@@ -28,6 +28,7 @@ chmod +x "$_t/bin/agent-codex"
 PATH="$_t/bin:$PATH"; COORD_HOMELAB="$_t"; TMPDIR="$_t/tmp"
 AGENT_GATEWAY_CALLER_TOKEN_FILE="$_t/caller-token"
 [ "$TOKEN_PRESENT" = 1 ] && printf 'fake-caller-token-projected' > "$AGENT_GATEWAY_CALLER_TOKEN_FILE"
+# an ambient environment the dispatch env must override (the manifest carries neither)
 export ANTHROPIC_BASE_URL="http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic"
 export ANTHROPIC_AUTH_TOKEN="ref:agent-coordinator/coordinator-claude"
 export MODEL

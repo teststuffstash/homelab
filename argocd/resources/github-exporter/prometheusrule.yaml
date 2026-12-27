@@ -1060,11 +1060,14 @@ spec:
         # end-to-end proof is older than proof_recent_days (90) has silently re-opened — the owner
         # left and nothing has exercised the chain since. Incomplete classes are the table's
         # business (github_dependency_coverage_gap_rows), not this alert's.
+        # homelab#5529: an exporter rollout must not restart `for: 1d`. `max by (class, class_name)`
+        # drops the pod identity (newest proof wins; complete if either pod says so) and the 1h
+        # look-back bridges the 3-13 min scrape hole between two pods. Both halves are needed.
         - alert: DependencyClassProofStale
           expr: |-
-            (github_dependency_coverage_complete == 1)
+            (max by (class, class_name) (last_over_time(github_dependency_coverage_complete[1h])) == 1)
               and on (class, class_name)
-            (time() - github_dependency_coverage_last_proven_timestamp) > 90 * 86400
+            (time() - max by (class, class_name) (last_over_time(github_dependency_coverage_last_proven_timestamp[1h]))) > 90 * 86400
           for: 1d
           labels:
             severity: warning
@@ -1073,7 +1076,7 @@ spec:
             triage: dig
           annotations:
             summary: "Dependency class {{ $labels.class }} ({{ $labels.class_name }}) is complete but its proof is over 90 days old"
-            description: 'docs/dependency-upgrades.md §The dependency inventory marks class {{ $labels.class }} ({{ $labels.class_name }}) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml.'
+            description: 'docs/dependency-upgrades.md §The dependency inventory marks class {{ $labels.class }} ({{ $labels.class_name }}) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml. A class whose proof is a capability-ledger row (ledger_row in docs/dependency-classes.yaml — class 6) moves only when that row''s date in docs/management-box.md §The capability ledger moves: the next rollout of that surface, not a regeneration.'
         - alert: AgentModelDrift
           expr: max by (project, role) (max_over_time(agent_model_drift[10m])) > 0
           for: 30m

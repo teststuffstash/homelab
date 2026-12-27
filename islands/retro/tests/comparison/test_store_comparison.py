@@ -140,12 +140,16 @@ def test_bucket_ledger(request, stand_ins, world, exit, stdout, stderr, expected
     def old_run(*args, env=None, **kw):
         used = "reader" if env["AWS_ACCESS_KEY_ID"] == STAND_INS["AGENT_TS_READER_ID"] else "writer"
         seen_old.append((" ".join(args[3:]), used))
+        if exit == "none":
+            raise FileNotFoundError("s5cmd")
         if int(exit) != 0:
             raise subprocess.CalledProcessError(int(exit), list(args), "", "" if stderr == "—" else stderr)
         return lines(stdout)
 
     def new_run(args, key_used):
         seen_new.append((" ".join(args), key_used))
+        if exit == "none":
+            return None
         return int(exit), lines(stdout), "" if stderr == "—" else stderr
 
     old.run = old_run

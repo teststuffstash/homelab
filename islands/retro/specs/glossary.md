@@ -48,10 +48,8 @@ source and fails the run.
 
 ## cell
 
-One ride of a run, named by its **harness** (`claude`, `goose`), never by a model on the platform
-stack. On the platform stack a cell is one gateway admission for role `retro`; the gateway serves the
-model. Off-platform (and on a refused platform admission) a cell rides the old proxy on its
-harness's **transition model**.
+One ride of a run, named by its **harness** (`claude`, `goose`), never by a model. On every stack a cell
+is one gateway admission for role `retro`; the gateway serves the model.
 
 ## served model
 

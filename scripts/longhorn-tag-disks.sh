@@ -13,13 +13,12 @@
 #          shares the partition with) + hp-01's and wk-04's SN530, registered here explicitly.
 #          wk-02 left this tier on 2026-08-07 (ADR-089); wk-metal-04's `intel1` on 2026-12-08
 #          (it is `garage` now).
-#   fast — **nx-01's Intel 7600p since 2026-09-24** (registered below), which ends the HOMELESS
-#          stretch that began 2026-09-12 when the Optane pair left with thinkcentre and every
-#          longhorn-fast PVC went Pending (FU-234). The Optane pair is still unhomed and still
-#          belongs to longhorn-register-optane.sh, untouched here.
-#          ⚠ `fast` is now also a FENCE, not just a tier: it is the only tag nx-01 carries, and
-#          that is what keeps the replica-2 classes (`longhorn-bulk`) off the RIDE/ARC box while
-#          replica-1 ride scratch still lands locally. Do not add `bulk` to an nx-01 disk.
+#   scratch — ride scratch (`longhorn-scratch`, replica-1): **nx-01's Intel 7600p**, alone, and
+#          wk-metal-01's MX500 beside `bulk`. A ride node's disk carries it; hp-01 and wk-04 do
+#          not (no kata, no rides). ⚠ On nx-01 it is also the FENCE: `scratch` is the only tag
+#          that disk carries, which keeps the replica-2 classes (`longhorn-bulk`) off the
+#          RIDE/ARC box. Do not add `bulk` to an nx-01 disk. (`fast`, the tag it carried from
+#          2026-09-24, is retired with `longhorn-fast`; the Optane pair stays shelved.)
 #   garage — the Garage zone disks, a FENCE (docs/glossary.md): m70s `pm961` and wk-metal-04
 #          `intel1` carry it ALONE (dedicated — no tier class can select them), and so does wk-02
 #          `intel0` (2026-12-09, a passed-through NVMe — its block below), where
@@ -171,7 +170,7 @@ fi
 # m70s: register the PM961 (the ADR-114 zone's DEDICATED data disk, fitted 2026-09-12 on a
 # Gembird PEX-M2-01 in the x16 LP slot — the box's only x4-capable slot). Talos mounts it at
 # /var/lib/longhorn/pm961 from machines.yaml's `longhorn_disks`; this is what makes Longhorn aware
-# of it. Tagged `garage` ALONE: no tier class (std/bulk/fast) can select it, and garage-1's
+# of it. Tagged `garage` ALONE: no tier class (std/bulk/scratch) can select it, and garage-1's
 # volume CRs select it by name (the backfill below) — `longhorn-local-xfs` itself is still
 # selector-less, so the class alone does not keep a zone on this disk. storageReserved 0: unlike the node's
 # default disk this one carries nothing but Longhorn data — no Talos, no container image store,
@@ -193,22 +192,22 @@ fi
 # wk-metal-01: register the MX500 (system disk; 100Gi reserved for Talos + compute-tier
 # scratch). The node CR exists even while longhorn-manager is still scheduling onto the
 # tainted node — the disk mounts once the manager pod arrives (taintToleration, longhorn.tf).
-# `bulk` alone: it also carried `garage` while the garage-2 zone lived here (2026-12-08 → 12-09,
-# until the rotation onto wk-02 `intel0`).
+# `bulk` + `scratch`: a kata node, so its rides keep their scratch local; `longhorn-bulk` reads
+# the same disk. (It also carried `garage` while the garage-2 zone lived here, 2026-12-08 → 12-09.)
 # Registered already → only the tags are reconciled (a full re-patch mid disk-sync trips the
 # longhorn validator).
 if kubectl -n longhorn-system get nodes.longhorn.io wk-metal-01 -o jsonpath='{.spec.disks.mx500.path}' 2>/dev/null | grep -q .; then
-  tag wk-metal-01 mx500 '["bulk"]'
+  tag wk-metal-01 mx500 '["bulk","scratch"]'
 else
 lh_patch nodes.longhorn.io wk-metal-01 '{
   "spec": {
     "allowScheduling": true,
     "disks": {
-      "mx500": {"path":"/var/lib/longhorn","allowScheduling":true,"evictionRequested":false,"storageReserved":107374182400,"tags":["bulk"],"diskType":"filesystem"}
+      "mx500": {"path":"/var/lib/longhorn","allowScheduling":true,"evictionRequested":false,"storageReserved":107374182400,"tags":["bulk","scratch"],"diskType":"filesystem"}
     }
   }
 }'
-echo "  wk-metal-01/mx500 registered (bulk, 100Gi reserved)"
+echo "  wk-metal-01/mx500 registered (bulk + scratch, 100Gi reserved)"
 fi
 
 # wk-metal-04: the THIRD bulk zone (2026-08-07). Same shape as wk-metal-01 — a tainted,
@@ -311,26 +310,24 @@ else
   echo "  hp-01/sn530 registered (bulk)"
 fi
 
-# nx-01's freed Intel 7600p (2026-09-24), registered **fast** — the tier's first backing disk since
-# the Optane pair left with thinkcentre on 2026-09-12 (FU-234), so `longhorn-fast` stops being a
-# class whose PVCs hang Pending. `fast` and NOT `bulk` is the whole point: `bulk` is read by
-# `longhorn-bulk` (replica-2 — the registry mirrors, FU-280's store) as well as by
-# `longhorn-scratch`, and nx-01's role fence is "ride-local scratch only, never a service"
-# (machines.yaml, the ⚠ block on this node). A diskSelector is inclusive-AND with no negation, so
-# the tag IS the fence. FU-159 already scopes `fast` to exactly this use.
+# nx-01's Intel 7600p, tagged **scratch** alone: local ride scratch for the biggest ride node, and
+# the fence that keeps `longhorn-bulk` (replica-2 — the registry mirrors, FU-280's store) off the
+# RIDE/ARC box (machines.yaml, the ⚠ block on this node). It carried `fast` from 2026-09-24 until
+# `longhorn-scratch` got its own tag.
 # storageReserved 0: this disk carries Longhorn scratch only — EPHEMERAL (Talos /var + the
-# containerd image store + ride scratch) lives on the BC711, pinned by serial.
+# containerd image store) lives on the BC711, pinned by serial.
+# Registered already → only the tags are reconciled (same guard as wk-metal-01/mx500).
 if kubectl -n longhorn-system get nodes.longhorn.io nx-01 -o jsonpath='{.spec.disks.intel7600p.path}' 2>/dev/null | grep -q .; then
-  echo "  nx-01/intel7600p already registered — skip"
+  tag nx-01 intel7600p '["scratch"]'
 else
   lh_patch nodes.longhorn.io nx-01 '{
     "spec": {
       "disks": {
-        "intel7600p": {"path":"/var/lib/longhorn/intel7600p","allowScheduling":true,"evictionRequested":false,"storageReserved":0,"tags":["fast"],"diskType":"filesystem"}
+        "intel7600p": {"path":"/var/lib/longhorn/intel7600p","allowScheduling":true,"evictionRequested":false,"storageReserved":0,"tags":["scratch"],"diskType":"filesystem"}
       }
     }
   }'
-  echo "  nx-01/intel7600p registered (fast)"
+  echo "  nx-01/intel7600p registered (scratch)"
 fi
 
 # wk-04's WD SN530 (2026-09-24), registered **bulk** — the FIRST Longhorn disk on a VM node that is
@@ -340,7 +337,7 @@ fi
 # Pairs with hp-01's SN530 above: two identical drives, which is what FU-280's registry trial runs
 # on so the measurement has one variable.
 # ⚠ Zone: wk-04 is zone `nx-02`, one half of the twin chassis shared with nx-01. Safe because this
-# is `bulk`'s ONLY member in that chassis (nx-01 carries `fast` alone), so longhorn-bulk cannot put
+# is `bulk`'s ONLY member in that chassis (nx-01 carries `scratch` alone), so longhorn-bulk cannot put
 # both replicas of a volume inside the twin. Re-ask if a second bulk disk lands on an nx node.
 # Skip when already registered: re-patching mid disk-sync trips the longhorn validator.
 if kubectl -n longhorn-system get nodes.longhorn.io wk-04 -o jsonpath='{.spec.disks.sn530.path}' 2>/dev/null | grep -q .; then

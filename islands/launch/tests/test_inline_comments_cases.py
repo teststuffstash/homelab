@@ -1,7 +1,8 @@
-"""The 7 labelled LAUNCH-BUNDLE-FIX-ROUND cases of "Inline comments": the recorded world
+"""The 10 labelled LAUNCH-BUNDLE-FIX-ROUND cases of "Inline comments": the recorded world
 `homelab-4193-fix-round`, with the inline-comments answer each row states.
 
-id = the row's description cell. Empty lines are left out of the compared lines; the gate test holds them.
+id = the row's description cell. A letter followed by `(no author_association)` or `(no user)` is that
+comment with the key removed, on a copy. Empty lines are left out of the compared lines; the gate test holds them.
 """
 
 from __future__ import annotations
@@ -54,6 +55,15 @@ STATED = {
 }
 
 
+def stated(entry: str) -> dict:
+    """The comment an `inline_read` entry names: a letter, and the key removed from it, if any."""
+    letter, _, removed = entry.partition(" (no ")
+    comment = dict(STATED[letter])
+    if removed:
+        del comment[removed.removesuffix(")")]
+    return comment
+
+
 @pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-BUNDLE-FIX-ROUND"), id=i) for i in CASE_IDS])
 def test_inline_comments(case_id: str) -> None:
     row = CASES[case_id]
@@ -71,7 +81,7 @@ def test_inline_comments(case_id: str) -> None:
                 return world.answer(c)
             if cell == "the read fails":
                 raise RuntimeError("boom")
-            return [STATED[letter] for letter in cell.split(", ")]
+            return [stated(entry) for entry in cell.split(", ")]
         return world.answer(c)
 
     with allure.step(f"when the inline-comments read answers {cell}"):

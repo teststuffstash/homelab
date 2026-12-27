@@ -1,11 +1,15 @@
 """RETRO-ACCEPT-QUEUE (specs/findings.md) — no world. One case per row of the page's table: every input is a
-cell of the row, and the one call of the component is `decide`."""
+cell of the row, and the one call of the component is `decide`. The table "What does the plan say of one finding?" is
+read from the page: its one call is `plan`, over a stand-in for GitHub and the checkout's `agents/issue_body.py`."""
+
+import importlib.util
 
 import allure
 import pytest
-from conftest import rule
+from conftest import REPO, SPECS, rule
+from switch_support import rows
 
-from retro_island.accept_queue import decide
+from retro_island.accept_queue import AcceptRefused, decide, plan
 from retro_island.findings_reconcile import reconcile
 
 pytestmark = rule("RETRO-ACCEPT-QUEUE")
@@ -79,3 +83,83 @@ def act(decision, batch, issue_state, touches, apply, block):
 def test_accept_queue(world, decision, batch, issue_state, touches, apply, expected_action, expected_labels_written, expected_error):
     allure.dynamic.parameter("world", world)
     assert act(decision, batch, issue_state, touches, apply, block) == (expected_action, expected_labels_written, expected_error)
+
+
+PLAN_ROWS = rows("What does the plan say of one finding?", SPECS / "findings.md")
+PLAN_HEADERS = "world, accepted, disposition, matched_work, canonical, related, issue, expected_action, expected_error"
+OTHER = "https://github.com/o/r/issues/4"
+PULL = "https://github.com/o/r/pull/5"
+RELATED = "https://github.com/o/r/issues/6"
+MATCHED = {"—": [], "canonical": [CANONICAL], "canonical, open pull request": [CANONICAL, PULL], "another open issue": [OTHER]}
+
+
+def parser():
+    """`parse_block` of the checkout's `agents/issue_body.py`, the parser the command is given."""
+    spec = importlib.util.spec_from_file_location("issue_body_of_plan_rows", REPO / "agents" / "issue_body.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.parse_block
+
+
+def new_issue(cell):
+    """The decision's `issue` for an `issue` cell: that of `accepted new work` with the change the cell names."""
+    issue = {"repo": "o/r", "title": "a finding", "body": BODY, "labels": ["task/build"]}
+    if cell == "the text x":
+        issue = "x"
+    elif cell.endswith(" the number 1") and not cell.startswith("labels "):
+        issue[cell.removesuffix(" the number 1")] = 1
+    elif cell.startswith("without "):
+        del issue[cell.removeprefix("without ")]
+    elif cell.startswith("body without "):
+        key = cell.removeprefix("body without ")
+        issue["body"] = "".join(line for line in BODY.splitlines(True) if not line.startswith(key + ":"))
+    elif cell.startswith("body with "):
+        key, value = cell.removeprefix("body with ").split(": ")
+        issue["body"] = BODY.replace(f"{key}: master", f"{key}: {value}")
+    elif cell.startswith("labels "):
+        issue["labels"] = [1 if x == "the number 1" else x for x in cell.removeprefix("labels ").split(", ")]
+    else:
+        pytest.fail(f"unknown issue cell {cell!r}")
+    assert issue != {"repo": "o/r", "title": "a finding", "body": BODY, "labels": ["task/build"]}
+    return issue
+
+
+def build_plan(accepted, disposition, matched_work, canonical, related, issue):
+    """(decision, related_work, fetch) for one row's input cells."""
+    d = {"disposition": "verified" if disposition == "verified" else "new_work_needed", "evidence": ["https://github.com/o/r/issues/1"]}
+    d.update({k: v for k, v in (("accepted_by", "seat"), ("accepted_at", NOW)) if accepted in ("both", k.removeprefix("accepted_") + " only")})
+    assert accepted in ("both", "by only", "at only"), accepted
+    reads = {}
+    if canonical != "—":
+        d["canonical_issue"] = CANONICAL
+        reads[CANONICAL] = {"error": "status 500"} if canonical == "errored" else {"state": canonical}
+    if matched_work != "—":
+        d["matched_work"] = MATCHED[matched_work]
+        reads.update({u: {"state": "open"} for u in d["matched_work"] if u != CANONICAL})
+    assert related in ("—", "errored"), related
+    related_work = [] if related == "—" else [RELATED]
+    reads.update({u: {"error": "status 500"} for u in related_work})
+    if issue != "—":
+        d["issue"] = new_issue(issue)
+
+    def fetch(url):
+        assert url in reads, f"unexpected read of {url}"
+        answer = reads[url]
+        return dict(answer) if "error" in answer else {"merged_at": None, "updated_at": None, "labels": [], **answer}
+
+    return d, related_work, fetch
+
+
+@pytest.mark.parametrize(PLAN_HEADERS, [pytest.param(
+    r["world"], r["accepted"], r["disposition"], r["matched_work"], r["canonical"], r["related"], r["issue"], r["action?"], r["error?"],
+    id=r["id"]) for r in PLAN_ROWS])
+def test_accept_plan(world, accepted, disposition, matched_work, canonical, related, issue, expected_action, expected_error):
+    allure.dynamic.parameter("world", world)
+    d, related_work, fetch = build_plan(accepted, disposition, matched_work, canonical, related, issue)
+    reconciliation = reconcile(related_work, d, fetch, NOW)
+    assert reconciliation["disposition"] == disposition
+    try:
+        got = plan(FID, d, reconciliation, parser())["action"], "—"
+    except AcceptRefused as e:
+        got = "—", str(e)
+    assert got == (expected_action, expected_error)

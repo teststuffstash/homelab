@@ -123,7 +123,7 @@ Pragmatic stand-ins that already run, structured to become the above:
   context to the tick prompt, sets `STACK`/`AGENT_REPOS`/`MAIN_REPO` pod env). It **clones every `--repos`
   entry** shallow into `/work/<repo>` (private oracle-* repos via the pod's `GH_TOKEN`, `gh repo clone`;
   a failed optional clone is loud-but-non-fatal) and **cd's into `--main-repo`** before launching Claude.
-  `--tick`/`--run-tick` share one `TICK_PROMPT` so an interactive first run == the future reflex's call.
+  `--run-tick` injects `TICK_PROMPT`; an interactive mode (`--tick` included) is refused, because the agent-gateway admits headless sessions only.
   - **`mainRepo` (stack policy).** A stack's **main repo** is the coordinator's cwd — the repo whose
     `CLAUDE.md` + specs should load as the session's natural context. It is the stack's *home of coordination
     knowledge*: `oracle-fleet` for the oracle stack (its `specs/TRACKS.md` = the lane/WIP rules the
@@ -323,7 +323,7 @@ openrouterkeys (drive the session-key mint→observe→delete its loop needs) �
 `loop.perStack`/`loop.graduated`) — the per-stack loops run there as that SA holding only `ref:`
 creds + broker-fetched stack-scoped git tokens, so the namespace-admin workbench controls the
 loop by construction, zero cluster-scoped grant, zero cross-namespace reach. Oracle graduated
-2026-07-18; sleep + platform 2026-07-26; the global belts skip graduated stacks; the per-stack
+2026-07-18; sleep + platform 2026-07-26; the global scan skips graduated stacks, and the global review leaves every stack to its own review cron; the per-stack
 review edge (FU-100) closed the last latency gap 2026-07-27.
 
 **The workbench's reach into the loop home** is the Composition's `agentstack-workbench` Role in

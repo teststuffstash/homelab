@@ -134,14 +134,14 @@ its anchor and its evidence:
   same-family pick.
   - anchor: `router.py:route` + `router.py:vendor_family`.
   - evidence: decision row `skipped[{reason: "decorrelate:<family>"}]`; `devbox run
-    router-self-test` (the decorrelate rows); replay
-    `agents/replay/fixtures/decorrelate-resolution` (the caller side that supplies it).
+    router-self-test` (the decorrelate rows). No caller
+    supplies `decorrelate_from` since homelab#5540.
 - **A slot draw is a pure pool lookup that then rides the ORDINARY filters as a one-entry chain**
   — a drawn-but-unusable slot answers with its usual typed defer and never slides to the next
   model; the caller walks to `slot=N+1` in the open.
   - anchor: `router.py:draw_slot`; pools in `model-classes.json` → `pools` (`version` + bands).
-  - evidence: `/route` response fields `pool`/`pool_version`; replay
-    `agents/replay/fixtures/research-draw-roster`.
+  - evidence: `/route` response fields `pool`/`pool_version` (no replay row: the research
+    fan-out, its launcher-side caller, is admitted by the gateway since #5386).
 
 ### Cell rules (price + pin)
 
@@ -160,8 +160,7 @@ its anchor and its evidence:
   jitter band** (`selection.jitter_band_pct`) — the exploration budget that keeps cell evidence
   accruing. `jitter: false` zeroes the band and replaces the uniform pick with a stable tie-break.
   - anchor: `router.py:route` (`jitter`, `pick_fn`); `model-classes.json` → `selection`.
-  - evidence: decision row `jitter` + `jitter_pool`; replay
-    `agents/replay/fixtures/research-draw-roster`.
+  - evidence: decision row `jitter` + `jitter_pool`.
 - **The provider pin is injected per `(session, model)`** — cache lives at the provider, so a
   per-request bounce destroys it. `provider.order` matches the endpoint tag's BASE slug (a display
   name silently no-ops) and carries an uptime floor. The cache is swept and hard-capped at
@@ -329,10 +328,15 @@ scope.
     `generations_24h`) and keys the group — a cooled pair ⇒ provider latch (report only), a model
     struck across providers ⇒ ONE `model-nomination:` record issue, neither ⇒ `agent/error` +
     ONE `fleet-strike:` issue with a `fleet-strike-fp:` marker; an unreadable router status is
-    fail-closed and loud.
+    fail-closed and loud. Since homelab#5564 the script names no router address, so the reader runs
+    only where `ROUTER_STATUS_URL` is set (its replay families); a production pass skips it, and the
+    scan island's fleet stage (`SCAN-CLAUSE-FLEET`,
+    [`islands/scan/specs/scan-decision.md`](../../islands/scan/specs/scan-decision.md)) attributes
+    strikes on the gateway's cooled cells.
   - evidence: replay `agents/replay/fixtures/fleet-reader-rekey` (the three branches, the clean-retry
     refutation, the unreadable router, the FU-202 key-class exclusion) +
-    `agents/replay/fixtures/fleet-strike-reader` (the us-case ticks); the `fleet-strike:` /
+    `agents/replay/fixtures/fleet-strike-reader` (the us-case ticks) +
+    `agents/replay/fixtures/fleet-reader-no-address` (no address, no reader); the `fleet-strike:` /
     `model-nomination:` issue titles.
 - **The strike comment remains the store FOR NOW, with a named debt**: migrate the strike READERS
   (the chain-walk, the ≥2-in-24h rule) to the router store's `strikes` table, then demote the
@@ -376,20 +380,27 @@ and `subscription-fallback` (the §M12 degrade). The folded accounting view is i
   - anchor: `agents/agent-session.sh` (the `GET /router-status` read).
   - evidence: replay `agents/replay/fixtures/rail-degrade` (CAP5 the stale-`reason` trap, CAP4 the
     lost payload).
-- **The coordinator/retro override rules (ADR-094, settled #810):** an explicit CLI
-  `--model` is an override (route skipped); a scan-supplied default (`coordinatorModel`) is a
-  constraint with a fail-OPEN fallback; a retro `--cell` model is an explicit override (cells are
-  experiment ARMS — the router may never collapse the A/B axis); `AGENT_MODEL` is the universal
-  override. The reviewer has no override and consults no route: it refuses an explicit `--model`
-  (exit 2 — the gateway serves the model). ADR-094 holds throughout: routing verbs are labels,
-  never model ids.
-  - anchor: `agents/resolve-model.sh`; `agents/coordinator-session.sh`,
-    `agents/retro-session.sh`; the refusal: `agents/reviewer-session.sh`.
-  - evidence: replays `agents/replay/fixtures/resolve-model`,
+- **The coordinator/retro override rules (ADR-094, settled #810):** a coordinator session consults
+  no route; the agent-gateway serves its model (role `coordinator`, the heavy tier for a
+  goal-decompose or goal-checkpoint item) and the launcher refuses a session the gateway would not
+  admit. An explicit `--model` or a scan-supplied `coordinatorModel` sets only the launcher's own
+  `MODEL` variable (normalised by `agents/model_id.py`), never the model the session runs on. A
+  retro `--cell` names a harness only (a model in it is refused; the gateway serves the model for
+  role `retro`). The reviewer has no override and consults no route: it refuses an explicit
+  `--model` (exit 2 — the gateway serves the model). ADR-094 holds throughout: routing verbs are
+  labels, never model ids.
+  - anchor: `agents/coordinator-session.sh` (the blocks `coordinator-route-skip` and
+    `coordinator-gateway-session`); the refusals:
+    `agents/retro-session.sh`, `agents/reviewer-session.sh`.
+  - evidence: replays `agents/replay/fixtures/coordinator-route-skip`,
+    `agents/replay/fixtures/coordinator-adopt-model`,
+    `agents/replay/fixtures/coordinator-gateway-session`,
+    `agents/replay/fixtures/retro-gateway-cell`,
     `agents/replay/fixtures/reviewer-gateway-admit`.
-- **Every role routes.** `goal-decompose`, the dispatch units and the responder/retro
-  launchers all call `/route` (the reviewer is admitted by the agent-gateway's `/sessions` instead);
-  a class that must stay on one rail says so in
+- **Every role routes.** The dispatch units call `/route`; a coordinator session of any clause,
+  and the responder, retro and reviewer launchers, are admitted by the agent-gateway's `/sessions`
+  instead. On
+  `/route`, a class that must stay on one rail says so in
   `classes.<cls>.chain_head`/`rails` (`audit`/`research` pin `rails: ["openrouter"]` with a fusion
   head; `review` carries `chain_head: ["claude/sonnet"]`; `coding` carries
   `chain_head: ["deepseek/deepseek-v4-flash", "deepseek/deepseek-v4.1-flash"]` — the platform
@@ -455,7 +466,7 @@ owner per fact; every other consumer ASKS:
 
 | fact | owner | rule | anchor / evidence |
 |---|---|---|---|
-| live cell state — the `(model, provider)` cooldown + the per-cell hold | **the router** (`router.py`), served on `GET /router-status` and `/metrics` | the scan *asks* the router which cells are cooled; it never walks strike comments to reconstruct it (Goal #1640 acceptance 5's reader half — the fleet reader reads `/router-status` → `pair_cooldowns` each pass and fails closed when it cannot) | anchor: `router.py:pair_cooldowns`, `router.py:status_summary`, `agents/coordinator-scan.sh` (the fleet reader's `/router-status` ask); evidence: replay `fleet-reader-rekey`, `router_cell_cooldown{model,provider}`, `/router-status` → `pair_cooldowns` |
+| live cell state — the `(model, provider)` cooldown + the per-cell hold | **the router** (`router.py`), served on `GET /router-status` and `/metrics` | the scan *asks* the router which cells are cooled; it never walks strike comments to reconstruct it (Goal #1640 acceptance 5's reader half — the fleet reader reads `/router-status` → `pair_cooldowns` on a pass that has a router address (none in production since homelab#5564) and fails closed when it cannot) | anchor: `router.py:pair_cooldowns`, `router.py:status_summary`, `agents/coordinator-scan.sh` (the fleet reader's `/router-status` ask); evidence: replay `fleet-reader-rekey`, `router_cell_cooldown{model,provider}`, `/router-status` → `pair_cooldowns` |
 | the GitHub-side facts (labels, PR state, checks) | **github-exporter** — and only these | the monitoring surface for routing is the router's own gauge, not a GitHub-derived one | anchor: `argocd/` github-exporter resources; evidence: `router_cell_cooldown` scrape |
 | key and budget lifecycle (mint, cap, credit, top-up) | **openrouter-operator** | nothing else mints or budgets a key; the proxy only *reads* the resulting balance | anchor: `agents/fixer/openrouter-operator/`; evidence: `router_account_credit_usd` |
 | durable history (what happened, per run) | **the ledger / the router store** | history is never a live signal: a decision reads the cooldown/strike state, never "what the comments said" | anchor: `agents/ledger.py`; evidence: `/router-status` → `rows`, `generations_24h` |

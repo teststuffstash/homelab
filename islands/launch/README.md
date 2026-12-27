@@ -6,7 +6,8 @@ launcher it replaces — the way [`gateway/`](../../gateway/README.md) replaced 
 against the pages in [specs/](specs/README.md). The location is **provisional** (the final home is
 the operator's call). The files under [What this replaces](#what-this-replaces--still-live) are
 the running launcher and stay authoritative, member by member, until the change that switches each
-over. **One thing here runs in production:** on every bound call `gw_admit` in `agents/gateway-admit.sh`
+over. **Two things here run in production:** the launcher of every worker ride it can take ([`bin/launcher.sh`](bin/launcher.sh),
+[specs/launcher-switch.md](specs/launcher-switch.md)), and the admission of the other launches: on every bound call `gw_admit` in `agents/gateway-admit.sh`
 sources [`bin/member.sh`](bin/member.sh), and this island's admission answers it; the old one is the
 fallback, one line away ([specs/switch-over.md](specs/switch-over.md), #5021). Carved from the spike PR #3147
 (`agents/islands/launch/`, 2026-11-07/08); index: [islands/README.md](../README.md).
@@ -22,7 +23,7 @@ everything a worker sees before its first tool call. Island cut: the one measure
 
 ## What this replaces — still live
 
-The old members — the running launcher. A build reads them to explain a difference, never as its source
+The old members — the launcher of every launch the island does not make, and the fallback of the rest. A build reads them to explain a difference, never as its source
 ([Built from the specs](../README.md#built-from-the-specs-never-copied); their replay families are the comparison); this directory edits none of them. "Runtime-read" marks the
 files the new component will read in place, never copy. `scripts/old-launcher-lint.sh` reads its
 member list from this table ([ADR-178](../../docs/adr.md)): a row that leaves ends the check for its files.
@@ -37,17 +38,15 @@ member list from this table ([ADR-178](../../docs/adr.md)): a row that leaves en
 | [`agents/model_id.py`](../../agents/model_id.py) + [`agents/model-id-test.sh`](../../agents/model-id-test.sh) | the one model-id parser (old contract — see [specs/admission.md](specs/admission.md#launch-admit-no-model)) | imported |
 | [`agents/ground-rules.md`](../../agents/ground-rules.md) | universal worker rules, injected verbatim into every env card | **yes — never move** |
 | [`.agents/fix.yaml`](../../.agents/fix.yaml), [`.agents/build.yaml`](../../.agents/build.yaml), [`.agents/probe.md`](../../.agents/probe.md) | homelab's own recipes (fixer, build class, prober) | **yes — never edit from here** |
-| replay families (source = a member above; read-only — the comparison) | `agents/replay/fixtures/{argv-max-turns, base-arm-*, major-arm-guard-*, preflight-malformed-block, goal-ancestor, goal-budget-gate, goal-budget-refusal, gateway-admit, gateway-sessions, gateway-sessions-island, gateway-env-pull, gateway-outcome, harness-enforce-default, harness-run-cmd, cred-inject-unconditional, context-prefetch*, agent-session-paginated-reviews, ci-failure-run-select, pf-cm-init, fu042-*, env-card-*, specs-process, image-volumes, context-repos-prelude, opencode-session-config, opencode-hostaliases, nix-registry-env, python-profile-env, ride-size, argv-payload, run-phase-metric, transcript-mirror-probe, post-merge-push, strike-quota-classifier, router-report-*, strike-retry, model-id-carrier, go-rail-latch, fu088-ladder, route-request, resolve-model, pick-rail}` | — |
+| replay families (source = a member above; read-only — the comparison) | `agents/replay/fixtures/{argv-max-turns, base-arm-*, major-arm-guard-*, preflight-malformed-block, goal-ancestor, goal-budget-gate, goal-budget-refusal, gateway-admit, gateway-sessions, gateway-sessions-island, gateway-env-pull, gateway-outcome, harness-enforce-default, harness-run-cmd, cred-inject-unconditional, context-prefetch*, agent-session-paginated-reviews, ci-failure-run-select, pf-cm-init, fu042-*, env-card-*, specs-process, image-volumes, context-repos-prelude, opencode-session-config, opencode-hostaliases, nix-registry-env, python-profile-env, ride-size, argv-payload, run-phase-metric, transcript-mirror-probe, post-merge-push, strike-quota-classifier, router-report-*, strike-retry, model-id-carrier, go-rail-latch, fu088-ladder, route-request, pick-rail}` | — |
 
 **Not members, though the spike's cut grouped them here** (consumed, owned elsewhere):
-[`agents/resolve-model.sh`](../../agents/resolve-model.sh) — the launcher never calls it (0 call sites);
-its callers are the coordinator, scan, retro, dig, intake, responder and fix-debounce launchers.
 [`agents/subscription-latch.sh`](../../agents/subscription-latch.sh) — the launcher calls it once (the
 `--pick-rail` ladder); review-reflex, reviewer-session, coordinator-session and four manifests
 call it too. [`agents/machine-comment.sh`](../../agents/machine-comment.sh) and
 [`agents/goal-budget.sh`](../../agents/goal-budget.sh) — shared with the scan (the one machine channel;
-the `Budget:` arithmetic). All four are seam libraries in §Interfaces' sense; both routing ones
-are old contract that the gateway retires.
+the `Budget:` arithmetic). All three are seam libraries in §Interfaces' sense; the routing one
+is old contract that the gateway retires.
 
 ## Consumer contracts
 
@@ -63,7 +62,7 @@ notice the switch-over.
 | the worker pod — env per harness, harness command, labels | agent-runtime (finalize), the gateway's env pull, monitoring | [specs/pod.md](specs/pod.md) |
 | the context bundle (`/work/context/*`) and the environment card | the worker (any harness), the recipe author | [specs/context.md](specs/context.md) |
 | the ride outcome — the gateway outcome, the doorbell and `agent_run_phase_seconds` only (the strike comment and the router report are not built) | gateway (strikes), scan (fleet reader, doorbell), monitoring | [specs/outcome.md](specs/outcome.md) |
-| the budget estimate — what the Goal gate reserves for a child (`estimate_budget.py`'s estimate; no key CR) | coordinator brief, retro-session, research-fanout, goal-budget | [specs/budget.md](specs/budget.md) |
+| the budget estimate — what the Goal gate reserves for a child (`estimate_budget.py`'s estimate; no key CR) | coordinator brief, goal-budget | [specs/budget.md](specs/budget.md) |
 
 **Consumes:**
 
@@ -90,20 +89,22 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 
 ## Revert class
 
-**Today:** `bin/member.sh` and the admission under `src/launch/` answer every bound launch, from the
-launcher pod's fresh `master` checkout — a **revert PR** (`LAUNCH_ISLAND_FALLBACK_DEFAULT=1`), in
-force from each pod's next start. `bin/launcher.sh`, the plan run and the comparison run beside every
-gateway ride the island's launcher could make, a recipe's or a command's, and change nothing of it: `LAUNCH_ISLAND_RIDE_SHADOW=0` in the launcher's
-environment stops them, a **revert PR** of the hook in `agents/agent-session.sh` removes them. Everything
+**Today:** `bin/member.sh` and the admission under `src/launch/` answer every bound launch that does not go
+to the island's launcher, from the launcher pod's fresh `master` checkout — a **revert PR**
+(`LAUNCH_ISLAND_FALLBACK_DEFAULT=1`), in force from each pod's next start. That flag does not reach a ride
+the island's launcher takes, and `LaunchIslandMemberErred` does not see its admission. `bin/launcher.sh` gives every
+gateway ride the island's launcher can make, a recipe's or a command's, to the launch run: a **revert PR**
+(`LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`), in force from each launcher's next start, gives them back to the
+old launcher, with the plan run and the comparison beside it. A ride under way keeps the launcher it has. Everything
 else here is read by nothing live.
 
-**The launcher:** [`bin/launcher.sh`](bin/launcher.sh) (whose launcher a ride gets, the comparison of the two pods, the report — [specs/launcher-switch.md](specs/launcher-switch.md)). `agents/agent-session.sh` sources it: every ride it could take is compared, and the old launcher still makes the pod.
+**The launcher:** [`bin/launcher.sh`](bin/launcher.sh) (whose launcher a ride gets, the comparison of the two pods, the report — [specs/launcher-switch.md](specs/launcher-switch.md)). `agents/agent-session.sh` sources it and hands it every ride it can take; the old launcher makes the others, and is the fallback, one line away (#5021).
 
-**The card:** [`bin/card.sh`](bin/card.sh) (whose environment card a ride gets, the shadow comparison, the report — [specs/card-switch.md](specs/card-switch.md)) and the card run `python3 -m launch.card_run` ([specs/card-run.md](specs/card-run.md)) exist. Nothing live sources them: the old launcher's `render_env_card` card stands until the seat's hook in `agents/agent-session.sh` and the flip of `LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT` ([#5117](https://github.com/teststuffstash/homelab/issues/5117)).
+**The card:** [`bin/card.sh`](bin/card.sh) (whose environment card a ride gets, the shadow comparison, the report — [specs/card-switch.md](specs/card-switch.md)) and the card run `python3 -m launch.card_run` ([specs/card-run.md](specs/card-run.md)) exist. A recipe ride the island's launcher takes gets the island's card, written by the card run's module inside the dispatch run; it goes back to the old card with the ride (`LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`). `bin/card.sh` and its flag `LAUNCH_ISLAND_CARD_FALLBACK_DEFAULT` are for the rides the old launcher makes, and nothing live sources them: those rides keep the old launcher's `render_env_card` card ([#5117](https://github.com/teststuffstash/homelab/issues/5117)).
 The old launcher runs from the coordinator pod's fresh `master` checkout (`gateway-admit.sh` is
 sourced from the same checkout), so a bad change to it is also a **revert PR** (no image pin);
-recipes in stack repos revert in their own repo. **At switch-over** (a later, separate change —
-`seat`): the new launcher inherits that class unless its build adds an image.
+recipes in stack repos revert in their own repo. The island's launcher runs from the same checkout and is
+of the same class.
 
 ## Open
 
@@ -147,7 +148,7 @@ recipes in stack repos revert in their own repo. **At switch-over** (a later, se
   launcher's `REPLAY:goal-budget-refusal` clause and `budget_refusal.py` given the refusal `goal_step.refusal_body` states, every
   difference ruled in `tests/compare/goal-budget-refusal.rulings.tsv` (the adapter makes the old launcher's comment-list, create and
   patch calls, so the comparison does not show which calls the island makes), and
-  the `goal-budget-gate` family (12 rows) as a comparison between the old launcher's `REPLAY:goal-budget-gate` clause and
+  the `goal-budget-gate` family (13 rows) as a comparison between the old launcher's `REPLAY:goal-budget-gate` clause and
   `goal_step.py`, every difference ruled in `tests/compare/goal-budget-gate.rulings.tsv` (the adapter makes the old launcher's
   reads and writes and hands each sub-issue item on with a `body` of 2 000 characters, the item reserved the $2 of the
   fixture's `gb_cap`, so the comparison shows neither which calls the island makes nor a child's own cap), and

@@ -193,10 +193,10 @@ tests:
                 No pve_lvm_thin_pool_data_percent series from nx-02 for 15m: node_exporter there is
                 down, the ScrapeConfig lost its target, or the textfile is missing. Every pool alert
                 for that box is blind while this fires, and the runner-image-prepull gate holds
-                pool-VM pulls (fail closed, on the max across BOTH pools). Check `curl
-                <host>:9100/metrics | grep pve_lvm` from the LAN (pve 192.168.2.3, nx-02
-                192.168.2.59), then the ScrapeConfig (`kubectl -n monitoring get scrapeconfig
-                pve-node`) and Prometheus targets.
+                every pull onto that box's VMs (fail closed; the other hypervisor's VMs are not
+                held). Check `curl <host>:9100/metrics | grep pve_lvm` from the LAN (pve
+                192.168.2.3, nx-02 192.168.2.59), then the ScrapeConfig (`kubectl -n monitoring get
+                scrapeconfig pve-node`) and Prometheus targets.
 
   # No series at all (Prometheus lost the whole job): BOTH arms fire, one alert per hypervisor.
   - interval: 1m
@@ -215,10 +215,10 @@ tests:
                 No pve_lvm_thin_pool_data_percent series from pve for 15m: node_exporter there is
                 down, the ScrapeConfig lost its target, or the textfile is missing. Every pool alert
                 for that box is blind while this fires, and the runner-image-prepull gate holds
-                pool-VM pulls (fail closed, on the max across BOTH pools). Check `curl
-                <host>:9100/metrics | grep pve_lvm` from the LAN (pve 192.168.2.3, nx-02
-                192.168.2.59), then the ScrapeConfig (`kubectl -n monitoring get scrapeconfig
-                pve-node`) and Prometheus targets.
+                every pull onto that box's VMs (fail closed; the other hypervisor's VMs are not
+                held). Check `curl <host>:9100/metrics | grep pve_lvm` from the LAN (pve
+                192.168.2.3, nx-02 192.168.2.59), then the ScrapeConfig (`kubectl -n monitoring get
+                scrapeconfig pve-node`) and Prometheus targets.
           - exp_labels: { severity: warning, job: pve-node, host: nx-02 , triage: dig}
             exp_annotations:
               summary: "nx-02 thin-pool meter absent — that pool is unmetered again"
@@ -226,10 +226,10 @@ tests:
                 No pve_lvm_thin_pool_data_percent series from nx-02 for 15m: node_exporter there is
                 down, the ScrapeConfig lost its target, or the textfile is missing. Every pool alert
                 for that box is blind while this fires, and the runner-image-prepull gate holds
-                pool-VM pulls (fail closed, on the max across BOTH pools). Check `curl
-                <host>:9100/metrics | grep pve_lvm` from the LAN (pve 192.168.2.3, nx-02
-                192.168.2.59), then the ScrapeConfig (`kubectl -n monitoring get scrapeconfig
-                pve-node`) and Prometheus targets.
+                every pull onto that box's VMs (fail closed; the other hypervisor's VMs are not
+                held). Check `curl <host>:9100/metrics | grep pve_lvm` from the LAN (pve
+                192.168.2.3, nx-02 192.168.2.59), then the ScrapeConfig (`kubectl -n monitoring get
+                scrapeconfig pve-node`) and Prometheus targets.
 
   # Host memory: 12GiB available, then a KSM collapse to 2GiB. Warning only after 15m under
   # 3GiB; clears when it comes back. The pool alerts stay quiet on a calm 60% throughout.

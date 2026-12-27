@@ -68,7 +68,7 @@ jobs:
       # devbox-update.yaml pattern); this job's own GITHUB_TOKEN is homelab-scoped.
       # ⚠ The list below is the homelab-renovate App INSTALLATION set, not the wishlist:
       # minting for an uninstalled repo 422s the whole step (the exporter /apps page has the live matrix).
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         if: steps.guard.outputs.skip != '1'
         id: app
         with:

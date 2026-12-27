@@ -7,9 +7,9 @@
 #   launch_island_ride_impl <launcher argv…>                                     prints `new` or `old`
 #   launch_island_ride <launcher argv…>                                          does not return
 #   launch_island_ride_shadow <old answer> <old manifest file> <launcher argv…>  always 0
-# The flip and its revert are the next line: set it to 0 and the island's launcher takes the ride;
-# set it to 1 and the old one does.
-LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1
+# The switch is the next line: at 0 the island's launcher takes every ride it can make, from each
+# launcher pod's next clone of master; set it to 1 (the revert) and the old one takes them.
+LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=0
 
 _LAUNCH_ISLAND_RIDE_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _LAUNCH_ISLAND_RIDE_ROOT="$(cd "$_LAUNCH_ISLAND_RIDE_BIN/../../.." && pwd)"

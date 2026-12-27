@@ -68,7 +68,7 @@
       "type": "object",
       "required": ["stack", "role", "task", "harness"],
       "properties": {
-        "stack": {"const": "platform", "description": "⚑ gap — only the platform stack admits through the gateway today"},
+        "stack": {"type": "string", "description": "a stack that GW_SESSIONS_STACKS (agents/gateway-admit.sh) lists"},
         "role": {"const": "coordinator"},
         "task": {"type": "string", "description": "the pod name coordinator-<repo>-<item-key>"},
         "tier": {"enum": ["", "heavy"], "description": "heavy for goal-decompose / goal-checkpoint items"},

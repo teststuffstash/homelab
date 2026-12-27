@@ -71,13 +71,15 @@
       "name": "idp",
       "repos": [
         "idp-iac",
-        "idp-system"
+        "idp-system",
+        "tara-reference"
       ],
       "mainRepo": "idp-system",
       "coordinatorModel": "sonnet",
       "routerMode": "authoritative",
       "dockerRepos": [
-        "idp-system"
+        "idp-system",
+        "tara-reference"
       ],
       "graduated": true,
       "coordinatorEnabled": true

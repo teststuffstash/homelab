@@ -17,7 +17,7 @@ schema: preflight-run.schema.json
 
 | Requirement | section | Status |
 |---|---|---|
-| [LAUNCH-PREFLIGHT-RUN](#launch-preflight-run) | the run | 🚧 WIP → #3861 (its rows are cases in `islands/launch/tests/preflight_run/`, passing locally against `islands/launch/src/launch/preflight_run.py`, with a stand-in `gh`, a stand-in `kubectl` and a stand-in Pushgateway; nothing published; no live launcher starts the run) |
+| [LAUNCH-PREFLIGHT-RUN](#launch-preflight-run) | the run | 🚧 WIP → #3861 (its rows are cases in `islands/launch/tests/preflight_run/`, passing locally against `islands/launch/src/launch/preflight_run.py`, with a stand-in `gh`, a stand-in `kubectl` and a stand-in Pushgateway; nothing published; the live launcher starts it for every ride that [LAUNCH-SWITCH-RIDE-SELECT](launcher-switch.md#launch-switch-ride-select) gives the island) |
 
 ### LAUNCH-PREFLIGHT-RUN
 

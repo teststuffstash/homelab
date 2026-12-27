@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 
 _REF = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/(issues|pull)/([0-9]+)")
 
@@ -46,6 +47,25 @@ def _canonical(value: object, kinds: tuple[str, ...] = ("issues", "pull")) -> bo
     return m is not None and m.group(2) in kinds
 
 
+def _instant(value: object) -> datetime | None:
+    """The instant an ISO 8601 date and time with a UTC offset names, else None."""
+    if not isinstance(value, str) or "T" not in value:  # `fromisoformat` takes any separator, and a date alone
+        return None
+    try:
+        at = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return at if at.utcoffset() is not None else None
+
+
+def _merged_after(merged_at: str | None, accepted_at: datetime | None) -> bool:
+    """A merge holds an acceptance back unless both name instants and the merge is not the later one."""
+    if not merged_at:
+        return False
+    merged = _instant(merged_at)
+    return accepted_at is None or merged is None or merged > accepted_at
+
+
 def reconcile(related_work: list[str], decision: dict | None, fetch, now: str) -> dict:
     if decision is None:
         decision = {}
@@ -80,8 +100,8 @@ def reconcile(related_work: list[str], decision: dict | None, fetch, now: str) -
         else:
             disposition, reason = "insufficient_evidence", "matched work closed without a merge"
     elif requested == "new_work_needed" and evidence:
-        accepted_at = decision.get("accepted_at") or ""
-        if any((work[u].get("merged_at") or "") > accepted_at for u in related_work):
+        accepted_at = _instant(decision.get("accepted_at"))
+        if any(_merged_after(work[u].get("merged_at"), accepted_at) for u in related_work):
             disposition, reason = "insufficient_evidence", "a related pull request merged after acceptance"
         else:
             disposition, reason = "new_work_needed", "the decision asks for new work, with evidence"

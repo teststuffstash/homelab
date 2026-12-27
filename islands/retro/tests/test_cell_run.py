@@ -1,7 +1,9 @@
 """RETRO-CELL-RUN (specs/cell.md) — world ride-logs for the rows whose hand-off prints a ride. One case per row of the page's
-two tables: the cells are read from the page and the command's `main` runs over a scratch checkout whose launcher is a recorder."""
+three tables: the cells are read from the page and the command's `main` runs over a scratch checkout whose launcher is a recorder."""
 
 import json
+import re
+import shlex
 
 import allure
 import pytest
@@ -16,9 +18,10 @@ pytestmark = rule("RETRO-CELL-RUN")
 PAGE = SPECS / "cell.md"
 BRIEFS = rows("Which brief does a cell ride on?", PAGE)
 RUNS = rows("What does a run of the cell do?", PAGE)
+USAGE = rows("Which arguments are a usage error?", PAGE)
 NAMESPACE = {"platform": "openrouter-operator", "oracle": "oracle-fleet"}
-GATEWAY_VARS = {"AGENT_GATEWAY": "sessions", "AGENT_GATEWAY_ROLE": "retro", "AGENT_GATEWAY_FALLBACK_EXIT": "75"}
-REFUSAL = "gateway admission refused rc=2 — old-proxy fallback\n"
+GATEWAY_VARS = {"AGENT_GATEWAY": "sessions", "AGENT_GATEWAY_ROLE": "retro"}
+REFUSAL = "gateway admission refused rc=2\n"
 EXCERPTS = {
     "[c]": excerpt("README.md", "c\n"),
     "[c60]": excerpt("README.md", "c\n" * 60),
@@ -58,10 +61,12 @@ def review_text(cell: str) -> str:
 
 
 def bundle_file(tmp, evidence: str) -> str:
-    """The `--bundle` path of an `evidence` cell: a JSON text, `r<N>` with an optional size, or `no file`."""
+    """The `--bundle` path of an `evidence` cell: a JSON text, `r<N>` with an optional size, `a list` or `no file`."""
     path = tmp / "bundle.json"
     if evidence.startswith("{"):
         path.write_text(evidence)
+    elif evidence == "a list":
+        path.write_text("[]")
     elif evidence != "no file":
         run_id, _, size = evidence.partition(", ")
         text = json.dumps({"run_id": run_id})
@@ -77,11 +82,12 @@ def bundle_file(tmp, evidence: str) -> str:
 def arguments(tmp, row: dict, cell: str) -> list[str]:
     argv = ["--stack", row["stack"], "--cell", "" if cell == "empty" else cell, "--log", str(tmp / "ride.log")]
     if row["series"] != "—":
-        argv += ["--series", row["series"]]
+        argv += ["--series", "" if row["series"] == "empty" else row["series"]]
     if row["evidence"] != "—":
         argv += ["--bundle", bundle_file(tmp, row["evidence"])]
     if row["review"] != "—":
-        (tmp / "review.md").write_text(review_text(row["review"]))
+        if row["review"] != "no file":
+            (tmp / "review.md").write_text(review_text(row["review"]))
         argv += ["--review", str(tmp / "review.md")]
     return argv
 
@@ -125,13 +131,15 @@ def test_which_brief(row, tmp_path):
 
 
 def handoff_word(start) -> str:
-    gateway = {k: start.env[k] for k in GATEWAY_VARS if k in start.env}
-    harness, model, secret = (start.option(n) for n in ("--harness", "--model", "--openrouter-secret"))
-    if gateway == GATEWAY_VARS:
-        assert model is None and secret is None
-        return f"gateway {harness}"
-    assert gateway == {}, gateway
-    return f"old-proxy {harness}/{model}" + (f" on {secret}" if secret else "")
+    assert {k: v for k, v in start.env.items() if k.startswith("AGENT_GATEWAY")} == GATEWAY_VARS
+    assert start.option("--model") is None and start.option("--openrouter-secret") is None
+    return f"gateway {start.option('--harness')}"
+
+
+def brief_of_the_bundle(bundle: str) -> str:
+    """The brief the stand-in `BRIEF.md` gives a platform cell of run r18, for a row on which no hand-off shows it."""
+    values = "S=platform R=r18 M=teststuffstash/homelab K=8"
+    return f"{values} L={bundle} H={EXCERPTS['[c]']}{EXCERPTS['[e]']}\n"
 
 
 @pytest.mark.parametrize("row", RUNS, ids=[r["id"] for r in RUNS])
@@ -140,16 +148,12 @@ def test_a_run_does(row, tmp_path, capsys):
     checkout = Checkout(tmp_path, ("platform-r17",))
     log = tmp_path / "ride.log"
     log.write_text(make_text(AS_RECORDED))
-    exits = [row["hand-off 1 exits"], row["hand-off 2 exits"]]
-    outputs = []
-    for n, code in enumerate(exits, 1):
-        if code == "—":
-            continue
-        outputs.append(REFUSAL if code == "75" else printed(row["input"]))
-        checkout.hand_off(n, int(code), outputs[-1])
-    env = {"RETRO_GH_SECRET": "retro-git", "RETRO_PG_SECRET": "pg", "AGENT_GATEWAY": "off"}
-    if row["pinned key"] != "—":
-        env["RETRO_OPENROUTER_SECRET"] = row["pinned key"]
+    code = row["hand-off exits"]
+    output = ""
+    if code != "—":
+        output = REFUSAL if code == "75" else printed(row["input"])
+        checkout.hand_off(1, int(code), output)
+    env = {"RETRO_GH_SECRET": "retro-git", "RETRO_PG_SECRET": "pg", "RETRO_OPENROUTER_SECRET": "k", "AGENT_GATEWAY": "off"}
 
     with allure.step("When: the cell runs"):
         rc = checkout.run(arguments(tmp_path, row, row["cell"]), **env)
@@ -160,11 +164,11 @@ def test_a_run_does(row, tmp_path, capsys):
         allure.attach(held or "—", "the log")
 
     with allure.step(f"Then: expected_handoffs = {row['handoffs?']}"):
-        assert (", then ".join(handoff_word(s) for s in started) or "none") == row["handoffs?"]
+        assert (", ".join(handoff_word(s) for s in started) or "none") == row["handoffs?"]
         assert all(s.argv[0] == NAMESPACE[row["stack"]] for s in started)
-        assert len(started) == len(outputs)
+        assert len(started) == (0 if code == "—" else 1)
     with allure.step(f"Then: expected_task = {row['task?']}"):
-        assert {s.option("--task") for s in started} == (set() if row["task?"] == "—" else {row["task?"]})
+        assert [s.option("--task") for s in started] == ([] if row["task?"] == "—" else [row["task?"]])
     with allure.step(f"Then: expected_env = {row['env?']}"):
         for s in started:
             seen = {k: s.env.get(k) for k in ("RETRO_GH_SECRET", "RETRO_PG_SECRET", "AGENT_PR_OPEN")}
@@ -175,15 +179,12 @@ def test_a_run_does(row, tmp_path, capsys):
         if row["log?"] == "—":
             assert held is None
         else:
-            stack = row["stack"]
             run_id = row["task?"].removesuffix("-xrev").rsplit("-", 1)[1]
             size = len(started[0].brief.encode("utf-8"))
-            old = [s for s in started if s.option("--model")]
             parts = {
-                "G": f"→ {stack} {run_id} cell {row['cell']} (role retro — the gateway serves the model) — brief {size} bytes\n",
-                "X": "".join(f"→ {stack} {run_id} cell {s.option('--harness')}:{s.option('--model')} — brief {size} bytes\n" for s in old),
+                "G": f"→ {row['stack']} {run_id} cell {row['cell']} (role retro — the gateway serves the model) — brief {size} bytes\n",
                 "R": REFUSAL,
-                "O": "" if row["input"] == "—" else printed(row["input"]),
+                "O": output,
             }
             assert held == "".join(parts[p] for p in row["log?"].split(", "))
             assert said.out.startswith(held)
@@ -193,10 +194,45 @@ def test_a_run_does(row, tmp_path, capsys):
         words = ("cell self-check: ", "CELL FAILED: ", "CELL REFUSED: ")
         last_out = (said.out.splitlines() or [""])[-1]
         last_err = (said.err.splitlines() or [""])[-1]
-        if row["says?"] == "—":
+        says, _, named_inputs = row["says?"].partition(", ")
+        if says == "—":
             assert not [ln for ln in (said.out + said.err).splitlines() if ln.startswith(words)]
-        elif row["says?"].startswith("cell self-check: "):
-            what = "a report (23207 bytes)" if row["says?"].endswith("…") else row["says?"].split("… ", 1)[1]
+        elif says.startswith("cell self-check: "):
+            what = "a report (23207 bytes)" if says.endswith("…") else says.split("… ", 1)[1]
             assert last_out == f"cell self-check: {row['cell']} produced {what}"
         else:
-            assert last_err.startswith(row["says?"].removesuffix("…"))
+            assert last_err.startswith(says.removesuffix("…"))
+            if code not in ("—", "0"):
+                assert re.search(rf"\b{code}\b", last_err)
+        if named_inputs:
+            assert named_inputs == "the inputs named"
+            bundle = (tmp_path / "bundle.json").read_text()
+            size = len(brief_of_the_bundle(bundle).encode("utf-8"))
+            for part in ("r18", f"brief {size} bytes", "the bundle", "--deep-dive-k", "the harness excerpts", "the reviewed report"):
+                assert part in last_err
+    if row["evidence"] == "r18, 97 972 bytes":
+        assert len(started[0].ride.encode("utf-8")) == 131068
+    if row["evidence"] == "r18, 97 973 bytes":
+        assert "is 131072 bytes" in last_err
+
+
+@pytest.mark.parametrize("row", USAGE, ids=[r["id"] for r in USAGE])
+def test_a_usage_error(row, tmp_path, capsys, monkeypatch):
+    thread(row)
+    monkeypatch.chdir(tmp_path)  # no file `b` or `r` exists here
+    checkout = Checkout(tmp_path)
+    log = tmp_path / "ride.log"
+    log.write_text("earlier\n")
+
+    with allure.step("When: the command runs"):
+        rc = checkout.run(shlex.split(row["arguments"].replace("<log>", shlex.quote(str(log)))))
+        said = capsys.readouterr()
+        allure.attach(f"exit {rc}\n{said.err}", "exit code and stderr")
+
+    with allure.step(f"Then: expected_exit = {row['exit?']}"):
+        assert rc == int(row["exit?"])
+    with allure.step(f"Then: expected_says = {row['says?']}"):
+        assert said.err.splitlines()[-1].startswith(row["says?"].removesuffix("…"))
+    with allure.step(f"Then: expected_log = {row['log?']}"):
+        assert row["log?"] == "as it was"
+        assert log.read_text() == "earlier\n" and checkout.starts() == []

@@ -102,6 +102,8 @@ acme_cert_specs:                             # name + the service to reload post
   # homelab's OWN delegation (the platform as a stack, ADR-092): the agent-gateway island's specs
   # site is gateway-specs.homelab.teststuff.net first (homelab argocd/resources/homelab-gateway/).
   - { name: homelab.teststuff.net, alt_names: ["*.homelab.teststuff.net"], restart_action: "reload haproxy" }
+  # The idp stack's delegation: tara.idp / hydra.idp / client.idp first, routed by idp-iac.
+  - { name: idp.teststuff.net, alt_names: ["*.idp.teststuff.net"], restart_action: "reload haproxy" }
 
 # --- opnsense-haproxy : HTTPS reverse proxy for LAN-exposed cluster services ---
 # name -> object prefix + Unbound/cert hostname. Keep `ha` first/unchanged so the
@@ -182,6 +184,12 @@ stack_gateways:
   # homelab is the platform; first name = gateway-specs.homelab (the agent-gateway island's specs).
   - { name: homelab-gw, cert_domain: homelab.teststuff.net, wildcard_domain: homelab.teststuff.net,
       vip: 192.168.3.36, backend_ip: 192.168.40.36, backend_port: 80 }
+  # 3.37 ↔ 40.37: next free mirror pair — 40.10-40.36 all carry a live Service (read from the
+  # cluster 2026-12-27) and no 3.37/40.37 is declared in this file, SERVICES.md or docs/ip-plan.md.
+  # The idp stack's delegation; its Gateway (idp-iac) lives in ns idp-system, the stack's main-repo
+  # namespace like every other stack's, and holds 40.37.
+  - { name: idp-gw, cert_domain: idp.teststuff.net, wildcard_domain: idp.teststuff.net,
+      vip: 192.168.3.37, backend_ip: 192.168.40.37, backend_port: 80 }
 
 # --- opnsense-wireguard : road-warrior VPN (full-LAN remote access, ADR-090) ---
 # The server keypair is generated ON the router at first run (privkey never leaves it).

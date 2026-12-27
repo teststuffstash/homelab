@@ -1806,7 +1806,7 @@ done
 # `experiment` in its note cell. Expected: an island whose Sources has a row reading Prometheus marks at least
 # one, and a marked row's read is a Prometheus one; an island with no Prometheus row says so in one line under
 # the table and marks none. Which islands have no Prometheus row, read from the files at the issue's base:
-# launch, retro, scan (their one live-value row points at the agent loop's). intake (homelab#4333) joins
+# launch, retro, scan (their one live-value row names no series an experiment may read). intake (homelab#4333) joins
 # them by its facts file's own statement: its gauges row is no series an experiment may read.
 src_rows() { # <facts file> → the Sources table's data rows as `read<TAB>note`
   awk -F'|' '/^## /{sec=$0} sec=="## Sources" && /^\|/ && NF >= 5 && $2 !~ /^ *(question|-+) *$/ {print $3 "\t" $4}' "$1"; }

@@ -7,12 +7,12 @@
 # THE CONTRACT (the rule's header comment): the `subscription-capacity/claude` semaphore has waiters
 # (`argo_workflows_locks_pending` > 0) while it has free slots (`argo_workflows_locks_held` < the
 # ConfigMap's 15) — or holds all 15 with zero anthropic-rail gateway sessions — and the rail is not
-# latched (gateway window utilization < the policy's 0.95), for 30m.
+# latched (gateway window utilization < the policy's 0.99), for 30m.
 #
 # WHAT IS BEING PINNED:
 #   1. THE 2026-12-22 HEAD-OF-LINE BLOCK FIRES: 8 waiters, 1 of 15 held, utilization 0.6 — under the
 #      old Pending >= 10 floor; and `for: 30m` holds it quiet at 20m (case 1).
-#   2. THE LATCH IS NOT A WEDGE: all 15 held by latched holders, zero sessions, utilization 0.96 —
+#   2. THE LATCH IS NOT A WEDGE: all 15 held by latched holders, zero sessions, utilization 0.99 —
 #      the 2026-09-12 shape, quiet even though the phantom-full leg is true (case 2).
 #   3. A FULL POOL IS NOT A WEDGE: waiters behind 15 holders with live sessions (case 3).
 #   4. A SHORT BURST stays quiet: waiters for 10 min that drain (case 4).
@@ -64,7 +64,7 @@ tests:
       - series: 'gateway_sessions_active{job="agent-gateway",rail="anthropic"}'
         values: "0+0x60"
       - series: 'gateway_subscription_utilization{job="agent-gateway",rail="anthropic",window="7d"}'
-        values: "0.96+0x60"
+        values: "0.99+0x60"
     alert_rule_test:
       - eval_time: 45m
         alertname: ArgoLockPlaneWedged

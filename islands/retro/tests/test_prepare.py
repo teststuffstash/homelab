@@ -7,6 +7,7 @@ import json
 import allure
 import pytest
 from conftest import ISLAND, rule
+from switch_support import rows
 
 from retro_island.prepare import CoverageError, prepare
 from retro_island.store import DirStore
@@ -109,3 +110,20 @@ def test_prepare(tmp_path, world, series, checkpoint, activity_until, held, no_l
     assert got["bundle_id"] == hashlib.sha256(json.dumps(rest, sort_keys=True).encode("utf-8")).hexdigest()
     schema = json.loads((ISLAND / "specs" / "pipeline.schema.json").read_text(encoding="utf-8"))
     assert set(schema["$defs"]["bundle"]["required"]) <= set(got)
+
+
+CARRIED = rows("What does the bundle carry beside its samples?", ISLAND / "specs" / "pipeline.md")
+
+
+@pytest.mark.parametrize("row", CARRIED, ids=[r["id"] for r in CARRIED])
+def test_bundle_carries(tmp_path, row):
+    """Each row is the bundle of the row `a ledger-guarded run freezes the window's bundle`, with the one change `given` names."""
+    allure.dynamic.parameter("world", row["world"])
+    kind, _, text = row["given"].partition(" ")
+    assert kind in ("—", "sample", "finding")
+    seed(tmp_path, "platform", None, decode("—", ALL, "no", "no", "start", "—", "—")[1], False, None)
+    if kind == "finding":
+        _write(tmp_path, "platform/findings.json", {"findings": [json.loads(text)]})
+    sample = {**SAMPLE, **(json.loads(text) if kind == "sample" else {})}
+    got = prepare("platform", NOW, DirStore(tmp_path), sample=lambda *a: dict(sample), ledger=lambda: [START], reports=[], revision=REVISION)
+    assert got[row["field"]] == json.loads(row["value?"])

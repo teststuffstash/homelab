@@ -697,7 +697,11 @@ cmd_close() {
   else
     echo "close: no recorded window id — closing none; 'bash agents/seat-window.sh list' to find it" >&2
   fi
-  rm -rf "${STATE_DIR:?}/${SLOT:?}"
+  # Renamed first, then deleted: a watch's renew writes meta.json.n into the slot, and an `rm -rf` that
+  # meets that write ends with "Directory not empty" — the slot stays and the watch never sees the close.
+  local gone="${STATE_DIR:?}/.closed-${SLOT:?}-$$"
+  mv "${STATE_DIR:?}/${SLOT:?}" "$gone" || return 1
+  rm -rf "$gone" || echo "  ⚠ $gone was not deleted — the window IS closed; remove it by hand" >&2
 }
 
 # The lease (header): extend the declared window and its claims. Non-zero = the record is gone,

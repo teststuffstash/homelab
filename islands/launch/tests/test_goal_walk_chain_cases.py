@@ -1,4 +1,4 @@
-"""The 13 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "A chain the row states": the rows in `launcher-vars`.
+"""The 16 labelled LAUNCH-PREFLIGHT-GOAL-BUDGET cases of "A chain the row states": the rows in `launcher-vars`.
 
 id = the row's description cell; the `parent_reads` cell states the answer of every read the walk makes.
 """
@@ -36,9 +36,17 @@ def url_of(repo: str) -> str:
     return f"https://api.github.com/repos/{repo}"
 
 
+def ref_of(ref: str, dispatched_repo: str) -> tuple[str, int]:
+    """The repo and number of `#<k>`, `<repo>#<k>` or `<owner>/<repo>#<k>`."""
+    m = re.fullmatch(r"(?:(?:([a-z0-9-]+)/)?([a-z0-9-]+))?#([0-9]+)", ref)
+    assert m, ref
+    owner, name, n = m.groups()
+    return f"{owner or OWNER}/{name}" if name else dispatched_repo, int(n)
+
+
 def answers_of(cell: str, dispatched_repo: str = f"{OWNER}/homelab") -> list:
     """The answers of a `parent_reads` cell: `#<k>` is an issue of the dispatched issue's repo, `<repo>#<k>`
-    one of `teststuffstash/<repo>`."""
+    one of `teststuffstash/<repo>`, `<owner>/<repo>#<k>` one of `<owner>/<repo>`."""
     out: list = []
     for part in cell.split(" → "):
         if part == "no parent":
@@ -46,15 +54,19 @@ def answers_of(cell: str, dispatched_repo: str = f"{OWNER}/homelab") -> list:
         elif part == "the read fails":
             out.append("the read fails")
         else:
-            m = re.fullmatch(r"([a-z0-9-]+)?#([0-9]+) \((task/goal|Budget:|nothing|no body)\)", part)
-            assert m, part
+            ref, sep, carries = part.partition(" (")
+            assert sep and carries in ("task/goal)", "Budget:)", "nothing)", "no body)", "null body)"), part
+            carries = carries.removesuffix(")")
+            repo, n = ref_of(ref, dispatched_repo)
             answer = {
-                "number": int(m.group(2)),
-                "repository_url": url_of(f"{OWNER}/{m.group(1)}" if m.group(1) else dispatched_repo),
-                "labels": [{"name": "task/goal"}] if m.group(3) == "task/goal" else [],
+                "number": n,
+                "repository_url": url_of(repo),
+                "labels": [{"name": "task/goal"}] if carries == "task/goal" else [],
             }
-            if m.group(3) != "no body":
-                answer["body"] = BUDGET_BODY if m.group(3) == "Budget:" else "x\n"
+            if carries == "null body":
+                answer["body"] = None
+            elif carries != "no body":
+                answer["body"] = BUDGET_BODY if carries == "Budget:" else "x\n"
             out.append(answer)
     return out
 
@@ -102,7 +114,5 @@ def test_a_chain_the_row_states(case_id: str) -> None:
     elif (m := re.fullmatch(r"#([0-9]+) \(card only, no gate\)", gs)):
         assert row["hops?"] == "—" and result == Walk(f"{repo}#{m.group(1)}", False, None)
     else:
-        m = re.fullmatch(r"([a-z0-9-]+)?#([0-9]+)", gs)
-        assert m, gs
-        subject = f"{OWNER}/{m.group(1)}" if m.group(1) else repo
-        assert result == Walk(f"{subject}#{m.group(2)}", True, int(row["hops?"]))
+        subject, k = ref_of(gs, repo)
+        assert result == Walk(f"{subject}#{k}", True, int(row["hops?"]))

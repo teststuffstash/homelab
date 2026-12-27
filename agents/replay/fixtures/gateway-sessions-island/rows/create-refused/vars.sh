@@ -1,2 +1,3 @@
 # row create-refused
 CREATE_FAILS=1
+LAUNCH_ISLAND_RIDE_FALLBACK=1

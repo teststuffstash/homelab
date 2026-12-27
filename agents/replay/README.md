@@ -313,10 +313,6 @@ is stale, so it cannot drift the way the prose register did.
 | `cred-inject-unconditional/no-proxy-breakglass` | actions | - | `agents/agent-session.sh` | - |
 | `cred-inject-unconditional/opt-out-ignored` | actions | - | `agents/agent-session.sh` | - |
 | `dead-ride-record/dead-ride-record` | table | died | `agents/coordinator-scan.sh` | - |
-| `decorrelate-resolution/empty-report` | actions | - | `agents/review-reflex.sh` | - |
-| `decorrelate-resolution/malformed-json` | actions | - | `agents/review-reflex.sh` | - |
-| `decorrelate-resolution/no-model` | actions | - | `agents/review-reflex.sh` | - |
-| `decorrelate-resolution/served-model` | actions | - | `agents/review-reflex.sh` | - |
 | `depends-on-retired-format/depends-on-retired-format` | actions | - | `agents/coordinator-scan.sh` | IL-T04 |
 | `deploy-revert-candidate` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
 | `deploy-revert-judge` | actions | - | `agents/coordinator/deploy-revert-argo.yaml` | - |
@@ -362,6 +358,7 @@ is stale, so it cannot drift the way the prose register did.
 | `fleet-fault-unlatch-issue-no-pr` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fleet-fault-unlatch-no-marker` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fleet-fault-unlatch-probe-fail` | actions | - | `agents/coordinator-scan.sh` | - |
+| `fleet-reader-no-address` | actions | - | `agents/coordinator-scan.sh` | IL-T30 |
 | `fleet-reader-rekey` | table | - | `agents/coordinator-scan.sh` | IL-T30 |
 | `fleet-strike-reader` | actions | - | `agents/coordinator-scan.sh` | IL-T30 |
 | `footprint-conflict-predicate/footprint-conflict-predicate` | suite | - | `-` | - |
@@ -460,9 +457,7 @@ is stale, so it cannot drift the way the prose register did.
 | `parity-assertion-sigpipe` | actions | - | `agents/coordinator-scan.sh` | - |
 | `pf-cm-init/interactive` | actions | - | `agents/agent-session.sh` | - |
 | `pf-cm-init/preflight-off` | actions | - | `agents/agent-session.sh` | - |
-| `pick-rail/both` | actions | - | `agents/subscription-latch.sh` | - |
 | `pick-rail/clear` | actions | - | `agents/subscription-latch.sh` | - |
-| `pick-rail/go` | actions | - | `agents/subscription-latch.sh` | - |
 | `post-merge-push/detected` | actions | - | `agents/agent-session.sh` | - |
 | `post-merge-push/silent` | actions | - | `agents/agent-session.sh` | - |
 | `pr-cap-per-base` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -485,9 +480,7 @@ is stale, so it cannot drift the way the prose register did.
 | `renovate-rebase-tick-already-ticked` | actions | - | `agents/coordinator-scan.sh` | - |
 | `renovate-rebase-tick-no-checkbox` | actions | - | `agents/coordinator-scan.sh` | - |
 | `renovate-rebase-tick-unticked` | actions | - | `agents/coordinator-scan.sh` | - |
-| `research-draw-roster/research-draw-roster` | actions | - | `agents/research-fanout.sh` | - |
 | `research-gateway-arms` | table | - | `agents/research-fanout.sh` | - |
-| `resolve-model` | table | - | `agents/resolve-model.sh` | - |
 | `responder-behaviour/responder-behaviour` | suite | - | `agents/coordinator/responder-argo.yaml` | - |
 | `responder-capture/no-key` | actions | - | `agents/coordinator/responder-argo.yaml` | IL-T03 |
 | `responder-capture/remediation-would` | actions | - | `agents/coordinator/responder-argo.yaml` | - |
@@ -550,11 +543,6 @@ is stale, so it cannot drift the way the prose register did.
 | `retro-harvest-publish` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-harvest-push` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-harvest` | table | - | `agents/coordinator/retro-argo.yaml` | - |
-| `retro-key/minted-block-style` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/minted-labels-first` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/minted` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/pinned` | actions | - | `agents/retro-session.sh` | - |
-| `retro-key/subscription` | actions | - | `agents/retro-session.sh` | - |
 | `retro-pg-env` | table | - | `agents/agent-session.sh` | - |
 | `retro-push-belt` | table | - | `agents/coordinator/retro-argo.yaml` | - |
 | `retro-quiet-guard` | table | - | `agents/coordinator/retro-argo.yaml` | - |
@@ -581,6 +569,8 @@ is stale, so it cannot drift the way the prose register did.
 | `review-pick/same-lane-oldest` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/superseded-cancel-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/two-lanes-two-picks` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `review-stack-scope/reflex` | table | stacks | `agents/review-reflex.sh` | - |
+| `review-stack-scope/workflow` | table | stacks | `agents/coordinator/review-argo.yaml` | - |
 | `reviewer-codex-invoke/codex-missing` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-codex-invoke/flags-mcp-rubric` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-codex-invoke/no-mcp-warn` | actions | - | `agents/reviewer-session.sh` | - |
@@ -638,6 +628,9 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-touches/undeclared` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-verdict-pin` | table | - | `agents/reviewer-session.sh` | MP-T03 |
 | `ride-size` | actions | - | `agents/agent-session.sh` | - |
+| `ring-stack/coordinator` | table | stacks | `agents/coordinator-session.sh` | - |
+| `ring-stack/debouncer` | table | claims | `agents/coordinator/fix-debounce-argo.yaml` | - |
+| `ring-stack/reviewer` | table | stacks | `agents/reviewer-session.sh` | - |
 | `route-request/labels` | actions | - | `agents/agent-session.sh` | - |
 | `route-request/workbranch-tight` | actions | - | `agents/agent-session.sh` | - |
 | `router-report-adhoc` | actions | - | `agents/agent-session.sh` | - |
@@ -806,7 +799,8 @@ keeps is DOCTRINE — the reusable seam shapes and the rule each one encodes.
 
 > The `scout-*` fixtures cited in S4–S6 below left with `agents/model-scout.sh` when the model
 > scout retired (2026-11-01, superseded by the agent-gateway's entry canary — `GW-CATALOG-OR`);
-> the patterns stand, and the fixtures are in git history.
+> the patterns stand, and the fixtures are in git history. So is `retro-key/*` (S4), which left with
+> the retro's own key mint (homelab#5386).
 
 - **S4 — Shadow the TRANSPORT under the seam you are asserting.** `retro-key/*` (homelab#270)
   shadows `python3` itself so `estimate_budget.py`'s real pricing, tier choice and `emit_cr`
@@ -948,6 +942,8 @@ Log each instance here, so the next author sees a register rather than a precede
 **by CLASS** — the precedent is the class, the ids are the provenance (collapsed 2026-09-05, the
 S5 heat pass; the per-instance prose is in git and in the cited PRs):
 
+- **Comment-only** — the diff emits no action stream because no executed line changes. **homelab#5492 /
+  PR#5500** (the two `retroKeySecret` comments in `retro-argo.yaml`).
 - **Class A — a DECLARATION to the scheduler/kubelet/controller.** No clause reads the field, no
   branch turns on it, and the diff emits no action stream. Evidence rather than assertion: the
   full suite stays green with every `expected/actions.txt` untouched. Instances: **homelab#103**

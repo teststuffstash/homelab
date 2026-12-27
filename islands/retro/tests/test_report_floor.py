@@ -114,6 +114,7 @@ COMMAND_ROWS = [
     pytest.param("ride-logs", BLOCK_ALONE, "report", "the input", "—", 0, id="a report declared as a report is written as it is"),
     pytest.param("ride-logs", REMOVED, "log", "—", "empty", 1, id="⚖ an input that names no file is empty"),
     pytest.param("ride-logs", AS_RECORDED, "—", "—", "a usage line", 2, id="a missing argument is usage"),
+    pytest.param("ride-logs", AS_RECORDED, "review", "—", "a usage line", 2, id="a kind that is neither is usage"),
 ]
 
 

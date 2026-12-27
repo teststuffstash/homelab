@@ -93,7 +93,9 @@ _ans_api() {
 # _ans_node <ip> <sh…> — root on a router node over the seed key (= the pve key, opnsense-router-node.sh node_ssh)
 _ans_node() {
   local ip="$1"; shift
-  ssh -i "${PVE_SSH_KEY:-$HOME/.claude/homelab-pve-ssh/id_ed25519}" -o BatchMode=yes -o ConnectTimeout=10 \
+  local -a guard=()
+  if [ -n "${ANS_SSH_TIMEOUT:-}" ]; then guard=(timeout -s KILL "$ANS_SSH_TIMEOUT"); fi
+  "${guard[@]}" ssh -i "${PVE_SSH_KEY:-$HOME/.claude/homelab-pve-ssh/id_ed25519}" -o BatchMode=yes -o ConnectTimeout=10 \
     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "root@$ip" "$@"
 }
 # _ans_node_check <verb-node> — the read-only serving-rules check (opnsense-router-node.sh check)
@@ -354,29 +356,57 @@ ans_skew_preferred() {
 }
 # ans_skew <ip> → the node's CARP advskew (its ifconfig, root ssh); empty = unread
 ans_skew() { _ans_node "$1" 'ifconfig' 2>/dev/null | sed -n 's/.*carp: [A-Z]* vhid [0-9]* advbase [0-9]* advskew \([0-9]*\).*/\1/p' | head -1; }
-# ans_carp_maint <ip> <enter|leave> — CARP maintenance over the node's root ssh, state read first,
+_ans_maint_state() {
+  ANS_SSH_TIMEOUT="$2" _ans_node "$1" 'sysctl -n net.inet.carp.demotion && { grep -c "<virtualip_carp_maintenancemode" /conf/config.xml || test $? -eq 1; }' 2>/dev/null
+}
+# ans_carp_maint <ip> <enter|leave> [wait-seconds] — CARP maintenance over the node's root ssh, state read first,
 # demotion verified after. rc 0 = the node is in the goal state; rc 1 + why in ANS_MAINT_WHY. Called
 # directly, never in $(…) — its log lines are stdout.
 ans_carp_maint() {
   local ip="$1" goal="$2" r dem flg a i
   ANS_MAINT_WHY=""
-  r="$(_ans_node "$ip" 'sysctl -n net.inet.carp.demotion; grep -c "<virtualip_carp_maintenancemode" /conf/config.xml' 2>/dev/null)"
-  dem="$(sed -n 1p <<<"$r")"; flg="$(sed -n 2p <<<"$r")"
-  a="$(ans_maint_toggle "$goal" "$dem" "$flg")"
+  # Firmware handback may need to wait out a second 240 from pfsync.
+  # Decide from one paired read. Only reads are retryable, never the toggle.
+  local wait_s="${3:-0}" remaining deadline=$((SECONDS + ${3:-0}))
+  while :; do
+    remaining=$((deadline - SECONDS))
+    if (( wait_s > 0 && remaining <= 0 )); then
+      ANS_MAINT_WHY="maintenance $goal on $ip timed out waiting for readable state and pfsync"; return 1
+    fi
+    if (( remaining > 10 || wait_s == 0 )); then remaining=10; fi
+    r="$(_ans_maint_state "$ip" "$remaining")" || r=""
+    dem="$(sed -n 1p <<<"$r")"; flg="$(sed -n 2p <<<"$r")"
+    a="$(ans_maint_toggle "$goal" "$dem" "$flg")"
+    (( wait_s > 0 )) || break
+    remaining=$((deadline - SECONDS))
+    (( remaining > 0 )) || continue
+    if [ "$a" != unread ] && [ "$dem" != 480 ]; then
+      case "$dem" in 0|240) break ;; esac
+      ANS_MAINT_WHY="unexpected demotion on $ip: $dem"; return 1
+    fi
+    log "$ip: demotion ${dem:-unread}, waiting for readable state and pfsync"
+    _ans_sleep "$((remaining < 15 ? remaining : 15))"
+  done
   case "$a" in
     noop) log "$ip: already $( [ "$goal" = enter ] && echo in || echo out of) maintenance (demotion $dem) — not toggling"; return 0 ;;
     toggle) ;;
     *) ANS_MAINT_WHY="maintenance state on $ip $a (demotion '${dem:-?}', config flag '${flg:-?}') — not toggling"; return 1 ;;
   esac
-  _ans_node "$ip" '/usr/local/bin/php /usr/local/opnsense/scripts/interfaces/carp_set_status.php maintenance' >/dev/null 2>&1 ||
+  ANS_SSH_TIMEOUT=15 _ans_node "$ip" '/usr/local/bin/php /usr/local/opnsense/scripts/interfaces/carp_set_status.php maintenance' >/dev/null 2>&1 ||
     log "WARN the maintenance toggle on $ip returned non-zero — the demotion read decides"
-  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  # A lost reply can mean success. Only observe after the single attempt.
+  deadline=$((SECONDS + 25))
+  for ((i=1; i<=20; i++)); do
     _ans_sleep 1
-    r="$(_ans_node "$ip" 'sysctl -n net.inet.carp.demotion; grep -c "<virtualip_carp_maintenancemode" /conf/config.xml' 2>/dev/null)"
+    remaining=$((deadline - SECONDS))
+    (( remaining > 0 )) || break
+    if (( remaining > 5 )); then remaining=5; fi
+    r="$(_ans_maint_state "$ip" "$remaining")" || r=""
+    (( SECONDS < deadline )) || break
     dem="$(sed -n 1p <<<"$r")"; flg="$(sed -n 2p <<<"$r")"
-    [ "$(ans_maint_toggle "$goal" "$dem" "$flg")" = noop ] && { log "maintenance $goal on $ip: demotion $dem (after ${i}s)"; return 0; }
+    [ "$(ans_maint_toggle "$goal" "$dem" "$flg")" = noop ] && { log "maintenance $goal on $ip: demotion $dem (after $i probes)"; return 0; }
   done
-  ANS_MAINT_WHY="maintenance $goal on $ip did not settle (demotion '${dem:-?}', config flag '${flg:-?}')"; return 1
+  ANS_MAINT_WHY="maintenance $goal on $ip did not settle (demotion '${dem:-?}', config flag '${flg:-?}')"; return 2
 }
 # ans_live_judge <dns answer> <http code> <bgp established> <bgp baseline> → ok | why — the LIVE half of a
 #   router canary / as-MASTER confirm (the serving-rules `check` reads config only). The box rides `.1`: a DNS

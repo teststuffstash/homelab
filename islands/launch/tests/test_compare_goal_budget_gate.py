@@ -23,9 +23,9 @@ MEMBER = "agents/agent-session.sh"
 FAMILY = "goal-budget-gate"
 HELPERS = {f"agents/{f}": REPO / "agents" / f for f in ("goal-budget.sh", "machine-comment.sh", "issue_body.py")}
 ROWS = ["terminal-validated", "terminal-reverted", "terminal-abandoned", "post-launch-open", "open-over-budget",
-        "open-over-budget-degraded", "open-within", "cross-repo-within", "colliding-number-exhausted",
+        "open-over-budget-degraded", "open-within", "cross-repo-within", "long-ledger-within", "colliding-number-exhausted",
         "degraded-walk-midtree-fail", "subscription-ride-within", "subscription-ride-rows"]
-HOLDS = [rf"{FAMILY}/{r} \(actions\) — \d+ actions match" for r in ROWS] + [r"12 passed, 0 failed", r"Every clause fixture holds\."]
+HOLDS = [rf"{FAMILY}/{r} \(actions\) — \d+ actions match" for r in ROWS] + [rf"{len(ROWS)} passed, 0 failed", r"Every clause fixture holds\."]
 CONTROL = f"# >>>REPLAY:{FAMILY}>>>\n:\n# <<<REPLAY:{FAMILY}<<<\n"
 
 
@@ -43,7 +43,7 @@ def new() -> dict[str, list[str]]:
     return streams(COMPARE / "goal-budget-gate-adapter.sh", family=FAMILY, member=MEMBER, extra_files=HELPERS)
 
 
-def test_the_family_has_the_twelve_rows() -> None:
+def test_the_family_has_the_rows() -> None:
     assert row_ids(FAMILY) == ROWS
 
 

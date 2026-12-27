@@ -4,6 +4,8 @@
 stays on `"47 * * * *"` ([`fstrim.yaml`](../../argocd/resources/node-fstrim/fstrim.yaml)). The
 purchase ranking below stands, with spare area (capacity) first.
 
+**Tracked by:** FU-335 — the same drive's wear, which this spike does not cover.
+
 ## The question
 
 nx-01's EPHEMERAL disk (SK hynix BC711 256 GB, 128 MB DRAM, no host memory buffer; image store +

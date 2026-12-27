@@ -4,6 +4,12 @@ variable "org" {
   default     = "teststuffstash"
 }
 
+variable "operator_login" {
+  description = "GitHub login of the operator, a direct collaborator on every managed repo (collaborators.tf). Public: CODEOWNERS names it."
+  type        = string
+  default     = "RasmusSoot"
+}
+
 # Rollout. ⚠ "evaluate" (dry-run) AND its Insights are GitHub Enterprise-only — on Team the API accepts
 # evaluate but the ruleset is inert and uninspectable (looks protected, isn't). On Team the only
 # meaningful values are "active" and "disabled"; there is no observe-first mode. Default is "active":
@@ -133,6 +139,9 @@ variable "protected_repos" {
     # posts blocks every PR).
     idp-iac    = { required_checks = ["ci", "iac-sentinel"], require_approval = false, restrict_workflow_pushes = true }
     idp-system = { required_checks = ["ci"], require_code_owner_review = true }
+    # tara-reference: `e2e` = TARA installed in kind and logged into with test cards (job id; no path filter, no `if:`). Required
+    # because a red one did not stop #7 and #8 of idp-system, and the login was broken on master for a day.
+    tara-reference = { required_checks = ["ci", "e2e"], require_code_owner_review = true }
     # `e2e` required since 2026-09-16 (oracle-fleet#369, open since 09-02 as agent/blocked because
     # a ruleset write is outside worker scope). A red e2e did NOT block merge before: only `ci` was
     # required, and `ci` is the gate job that runs local tests with no e2e dependency — so #363's

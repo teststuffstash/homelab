@@ -1,12 +1,10 @@
-# pick-rail-clear (homelab#439) — Anthropic is clear, no Go probe needed.
+# pick-rail-clear (homelab#439, homelab#5485) — --pick-rail answers "anthropic", asking nobody.
 #
-# CONDITION: _anthropic_clear returns 0 (Anthropic clear).
-# EXPECTED: stdout "anthropic", exit 0, NO curl call to /opencode-limit.
+# CONDITION: --pick-rail was given.
+# EXPECTED: stdout "anthropic", exit 0, no curl call and no kubectl call.
 name: pick-rail-clear
 mode: actions
 source: agents/subscription-latch.sh
 parts:
   - file:bridge.sh
   - block:pick-rail-ladder
-env:
-  - STUB_ANTHROPIC_CLEAR=1

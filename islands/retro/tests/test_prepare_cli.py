@@ -33,6 +33,9 @@ ROWS = [
     ("coverage short of the cutoff fails the run", "—", "--min-tasks 8", "—", "2026-09-27T23:30:00Z", "no", "8 tasks", 1, "—", "—", "—", SAME, FAILED_CELL),
     ("a published week fails the run", "—", "--min-tasks 8", PUBLISHED, ALL, "no", "8 tasks", 1, "—", "—", "—", SAME, FAILED_CELL),
     ("a floor that is no number is a usage error", "—", "--min-tasks many", "—", ALL, "no", "8 tasks", 2, "—", "—", "—", SAME, "a usage error"),
+    ("a floor below 0 is a usage error", "—", "--min-tasks -1", "—", ALL, "no", "8 tasks", 2, "—", "—", "—", SAME, "a usage error"),
+    ("a thin week short of the cutoff is a failed run", "—", "--min-tasks 8", "—", "2026-09-27T23:30:00Z", "no", "3 tasks", 1, "—", "—", "—", SAME, FAILED_CELL),
+    ("a held value without a `bundle_id` is named `none`", "—", "--min-tasks 8", "—", ALL, "no id", "8 tasks", 0, "frozen activity bundle none", "the bundle", "—", SAME, "—"),
 ]
 
 
@@ -52,6 +55,8 @@ def lay_out(tmp_path, arguments, checkpoint, activity_until, held, ledger):
         write("activity.json", json.dumps({"version": 1, "events": [], "items": {}, "collected_until": activity_until, "observed_at": NOW}))
     if held == "yes":
         write(f"{KEY}/bundle.json", json.dumps(HELD))
+    elif held == "no id":
+        write(f"{KEY}/bundle.json", json.dumps({"series": "platform"}))
     if ledger != "—":
         count = int(ledger.split()[0])
         write("_ledger.jsonl", "".join(json.dumps({**START, "key": f"homelab#{2001 + i}"}) + "\n" for i in range(count)))
@@ -97,6 +102,6 @@ def test_prepare_command(tmp_path, capsys, world, arguments, checkpoint, activit
     assert text.endswith("\n") and text.count("\n") == 1
     bundle = json.loads(text)
     assert bundle == json.loads(after[f"{KEY}/bundle.json"])
-    assert out == expected_stdout.replace("<id>", bundle["bundle_id"]) + "\n"
+    assert out == expected_stdout.replace("<id>", bundle.get("bundle_id", "")) + "\n"
     count = bundle.get("ledger", {}).get("population", {}).get("task_count")
     assert ("—" if count is None else str(count)) == expected_task_count

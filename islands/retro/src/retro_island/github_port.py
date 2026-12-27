@@ -108,7 +108,8 @@ class GitHubPort(GitHubReads):
             raise Unsent("answer names no issue of the repo")
         return url
 
-    def bind(self, parent: str, url: str) -> None:
+    def bind(self, parent: str, url: str) -> bool:
+        """True: the bind was sent. False: the issue has a parent already, and nothing was sent."""
         parent_path = _issue_path(parent)
         path = _issue_path(url)
         status, body = self._get(path, {})
@@ -119,7 +120,10 @@ class GitHubPort(GitHubReads):
         ident = data.get("id") if isinstance(data, dict) else None
         if type(ident) is not int:
             raise Unread("no id")
+        if data.get("parent_issue_url") is not None:
+            return False
         self._post(parent_path + "/sub_issues", {"sub_issue_id": ident})
+        return True
 
     def label(self, url: str, labels) -> None:
         self._post(_issue_path(url) + "/labels", {"labels": list(labels)})

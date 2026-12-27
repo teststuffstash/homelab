@@ -47,8 +47,7 @@ def act(finding_id: str, related_work: list[str], decision: dict | None, receipt
                 answer["writes"].append("receipt")
                 d["canonical_issue"] = url
             answer["canonical_issue"] = d["canonical_issue"]
-            if d["canonical_issue"] not in gh.children(parent):
-                gh.bind(parent, d["canonical_issue"])
+            if d["canonical_issue"] not in gh.children(parent) and gh.bind(parent, d["canonical_issue"]):
                 answer["writes"].append("bind")
                 answer["parent"] = parent
             second, reconciliation = replan()

@@ -189,7 +189,7 @@ echo "nginx $(nginx -v 2>&1 | sed 's/.*nginx\///') on the deployed config, port 
 # that only LOOK like a scoped prefix (longer, shorter, nested under another name).
 REPOS=("${SCOPED[@]}" oracle-fleet/ert-corpus idp-system/tara-login agent-base agent-coordinator
        games-evil gamesx game school2 teststuff-site-x teststuff oracle-fleet-x oracle idp-system-x idp
-       idp-standards-x idp-standard evil/games)
+       idp-standards-x idp-standard tara-reference/tara-login tara-reference-x tara evil/games)
 
 echo "writes: every user × every repository (PUT manifest)"
 for u in "${USERS[@]}"; do
@@ -219,6 +219,7 @@ echo "writes: wrong credentials"
 req PUT "/v2/games/manifests/t" games "wrong";                      expect refuse "games, wrong password, PUT /v2/games/"
 req PUT "/v2/games/manifests/t" games "${TOKEN[school]}";           expect refuse "games with school's token, PUT /v2/games/"
 req PUT "/v2/idp-standards/manifests/t" idp-standards "${TOKEN[idp-system]}"; expect refuse "idp-standards with idp-system's token, PUT /v2/idp-standards/"
+req PUT "/v2/tara-reference/manifests/t" tara-reference "${TOKEN[idp-system]}"; expect refuse "tara-reference with idp-system's token, PUT /v2/tara-reference/"
 req PUT "/v2/games/manifests/t" nobody "${TOKEN[games]}";           expect refuse "unknown user PUT /v2/games/"
 req PUT "/v2/agent-base/manifests/t" releaser "wrong";              expect refuse "releaser, wrong password, PUT /v2/agent-base/"
 

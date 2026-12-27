@@ -19,7 +19,7 @@ from rulings import check, check_known
 from retro_island import cell
 
 REQ = "RETRO-CELL-RUN"
-COPIED = [f"agents/{n}" for n in ("retro-session.sh", "argv-guard.sh", "kube.sh", "retro-project.sh", "resolve-model.sh", "retro-report-floor.sh")]
+COPIED = [f"agents/{n}" for n in ("retro-session.sh", "argv-guard.sh", "kube.sh", "retro-project.sh", "retro-report-floor.sh")]
 COPIED += [README, ESTIMATE] + [f"{RETROS}/{n}" for n in ("BRIEF.md", "SERIES-BRIEF.md", "CROSS-REVIEW.md")]
 REPORTS = ("platform-r9", "feedback-triage-r3")  # counted: platform r10, feedback-triage r4
 REPORT = "# a report under review\n" + "".join(f"finding {i}: grounded\n" for i in range(25))
@@ -62,7 +62,7 @@ def hand_offs(tmp: Path, root: Path, side: str, case: str) -> list:
         given += [] if run_id is None else ["--ledger", str(bundle)]
         command = ["bash", str(root / "agents" / "retro-session.sh"), stack, "--cell", harness, *given]
         done = subprocess.run(command, env=env, capture_output=True, text=True, check=False, timeout=90)
-        assert done.returncode == 0, done.stderr
+        assert done.returncode == first_exit, done.stderr  # the old launcher ends with its one hand-off's status
     else:
         given += [] if run_id is None else ["--bundle", str(bundle)]
         cell.main(["--stack", stack, "--cell", harness, "--log", str(tmp / "ride.log"), *given], root=root, env=env)
@@ -97,7 +97,7 @@ def shape(brief: str) -> str:
 def test_old_vs_new(tmp_path, case):
     root = scratch(tmp_path)
     old, new = (facts(hand_offs(tmp_path, root, side, case)) for side in ("old", "new"))
-    assert int(old["starts"]) == (2 if CASES[case][4] == 75 else 1)
+    assert int(old["starts"]) == 1
     for item in ITEMS:
         a, b = old[item], new[item]
         if item == "brief" and a != b:

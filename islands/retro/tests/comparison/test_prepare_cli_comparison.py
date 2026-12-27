@@ -39,9 +39,10 @@ def describe(code, out, err, output, store, before):
     if output.exists():
         bundle = json.loads(output.read_text(encoding="utf-8"))
         rest = {k: v for k, v in bundle.items() if k != "bundle_id"}
-        hashes = bundle["bundle_id"] == hashlib.sha256(json.dumps(rest, sort_keys=True).encode()).hexdigest()
-        shown = f"schema_version {bundle.get('schema_version', 'none')}, bundle_id {'re-hashes' if hashes else 'as held'}"
-        out = out.replace(bundle["bundle_id"], "<its bundle_id>")
+        held_id = bundle.get("bundle_id")  # a held value may have none
+        hashes = held_id == hashlib.sha256(json.dumps(rest, sort_keys=True).encode()).hexdigest()
+        shown = f"schema_version {bundle.get('schema_version', 'none')}, bundle_id {'none' if held_id is None else 're-hashes' if hashes else 'as held'}"
+        out = out if held_id is None else out.replace(held_id, "<its bundle_id>")
         bundle = {k: v for k, v in bundle.items() if k not in ("schema_version", "bundle_id")}
     text = f"exit {code}; stdout {out.strip() or '—'}; stderr {_error(err)}; output {shown}; added {', '.join(added) or 'none'}; changed {', '.join(changed) or 'none'}"
     return text, bundle
@@ -62,7 +63,8 @@ def test_prepare_cli(tmp_path, capsys, row):
     out, err = capsys.readouterr()
     new, new_bundle = describe(code, out, err, output, store, before)
 
-    assert old_bundle == new_bundle
+    if old_bundle is not None and new_bundle is not None:  # one bundle alone shows in the `output` of the two texts
+        assert old_bundle == new_bundle
     check(REQ, description, old, new)
 
 

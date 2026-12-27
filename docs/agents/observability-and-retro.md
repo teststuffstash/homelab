@@ -554,7 +554,7 @@ requires renewed substance checking; a closed issue does not prove a fix. Receip
 finding markers prevent retry duplicates. Existing lifecycle holds are preserved.
 
 
-Guardrails: own budget-capped OpenRouterKey; read-only everywhere + PR-only writes; max-K
+Guardrails: gateway-admitted, no key of its own; read-only everywhere + PR-only writes; max-K
 transcripts per run; may touch **process files only** — never product repos' `specs/` (spec
 evolution belongs to the fixer/human loop, not the retro).
 
@@ -737,13 +737,7 @@ on the FU-057 ledger axes (which doubles as FU-095(b) evidence). Tooling parity 
 agent-base ships every harness plus the full toolkit, so retro-er and reviewer are freely mixable.
 Standing guardrails: outside the fixer namespace and WIP slot, bounded output tokens, reports land
 in `docs/agents/retros/` via PR, the retro token is the stack jail's read-only REPOS boundary, and
-**each OpenRouter cell rides an ephemeral key it mints itself** — `retro-session.sh` applies an
-`xs`/$0.50 `OpenRouterKey` per (run, cell) and refuses the ride if the operator does not stamp it
-(homelab#270). The cap is the lane's own measurement (an audit cell costs $0.02–0.08) × the
-estimator's ×2.0 buffer, NOT `estimate_budget.py`'s band — that band models a fixer round and would
-cap nothing at ~$0.54. Before #270 the key was an operator step with a warning behind it, and the
-ride fell back to the stack FIXER's standing budget key — which is what run 3's dead cell-b spent
-a provider retry against.
+a retro cell holds no key: the gateway holds the credentials and the budget.
 
 **On the gateway (FU-270, operator ruling 2026-11-01): the cells stop naming models.** A cell is a
 harness (`retro-argo.yaml` `harnessA=claude`, `harnessB=goose` — the ride command is
@@ -753,10 +747,10 @@ bound into the ride namespace), and the gateway picks the model per role/tier. T
 each report after the model its session was SERVED — read off the cell's ride log, from the
 admission's dispatch line — so the report filename and the published ledger key carry it. The
 controlled two-model comparison above is given up: two admissions may be served one model, and the
-report names record that instead of forcing them apart. Off-platform stacks, and a platform
-admission refused before any request or failed closed (FU-270: transition fallback), ride the old
-proxy on the harness's transition model (claude → opus, goose → deepseek-v4-pro;
-`agents/retro-session.sh`).
+report names record that instead of forcing them apart. This holds for every stack
+`agents/retro-project.sh` maps, and there is no other path: a cell whose admission is refused or
+deferred does not run and fails with the hand-off's exit status.
+
 
 ## Part C — the attention layer v1: derived-class export, board --machine, standing belt (#892)
 
@@ -778,12 +772,13 @@ health signal.
 |---|---|---|
 | `riding` | machine | A worker pod is actively riding this issue |
 | `phantom` | machine or operator | `agent/in-progress` with no live ride (`machine`: the scan sends it again), or `agent/review` with no open pull request (`operator`) |
-| `strike-held` | operator | C4/C5 goal-child held on strike evidence — undecidable state |
-| `parked-blocked` | operator | `agent/blocked` — human-gated |
-| `parked-infeasible` | operator | `AGENT_INFEASIBLE` — re-scope needed |
+| `strike-held` | machine or operator | C4/C5 goal-child held: on strike evidence, undecidable state (`operator`), or because its machine block does not parse (`machine`, the old script only) |
+| `parked-blocked` | machine or operator | `agent/queued`, held by an open native blocker. `machine`: the scan's reads show that the loop moves every blocker next, its open pull requests included; `operator`: anything else (SCAN-SIGNAL-CLASS, `islands/scan/specs/signals.md`). A stack the old script scans gets `operator` for every wait |
+| `parked-infeasible` | machine or operator | `AGENT_INFEASIBLE` — re-scope needed (`operator`), or a pull request with a merge conflict the scan queued a session for (`machine`) |
 | `arbitrate-standing` | operator | Escalated to human — `agent/arbitrate` |
 | `queued-held` | machine | Held by in-progress footprint |
 | `queued-held-by-ghost` | operator | Held by a phantom/infeasible blocker — the blocker's liveness is the question |
+| `queued-held-malformed-block` | operator | Queued issue whose machine block does not parse — repair the body |
 | `queued-ready` | machine | Dispatchable — next tick |
 | `deferred-capacity` | machine | Held by WIP ceiling |
 | `footprint-held` | operator | Queued issue held by an in-progress issue's `Touches` (ADR-097 intersection) |
@@ -791,8 +786,8 @@ health signal.
 | `blockpark` | operator | Queued issue held by the codeowner-parked PR budget (`REPO_BLOCKPARK_CAP`) |
 | `ci-red-held` | machine | Armed red PR held by the ci-red clause's fleet-class hold — the red is master's or a sibling-ruled infra/environment fault (homelab#1909); releases when master greens / the 24 h window lapses |
 | `guarded-path` | operator | Pin-only guarded path — operator push needed |
-| `orphan-unarmed` | operator | Open PR not on merge path — arm or park |
-| `container` | none | Post-launch bucket, container issue |
+| `orphan-unarmed` | machine or operator | Open PR that does not move by itself: the scan queued a session (`machine`: an un-armed major, or an armed one of the `deps-review` and `automerge` lanes), or arm or park it (`operator`; no writer gives this today) |
+| `container` | machine | Goal container: its decomposition or a checkpoint is due |
 | `backlog-aggregate` | operator | Suitable-unqueued backlog (ADR-109: count + oldest, never per-issue) |
 
 **Hold-chain propagation rule:** a `queued-held` item whose blocking item is itself
@@ -811,20 +806,25 @@ who=operator class=queued-held-by-ghost id=homelab#834 since=7h30m note="held by
 who=machine  class=riding id=homelab#889 age=6m
 who=operator class=phantom id=homelab#issue-835 since=7h30m note="agent/review with no open pull request — check for a merged one, then close or re-queue"
 who=machine  class=phantom id=homelab#issue-836 since=7h30m note="agent/in-progress with no live ride — the scan sends it again"
-who=none     class=container id=homelab#840 note="post-launch bucket, container"
+who=operator class=parked-blocked id=homelab#issue-837 since=7h30m note="agent/queued, waits on an open blocker the loop is not seen moving — look at the blocker"
+who=machine  class=parked-blocked id=homelab#issue-838 since=7h30m note="agent/queued, waits on an open blocker the loop is moving — nothing to do"
+who=machine  class=container id=homelab#issue-840 note="goal container — its decomposition or a checkpoint is due"
 who=operator class=backlog-aggregate id=homelab/aggregate note="suitable-unqueued backlog"
 ```
 
 **Rules:**
 - One line per item; anchored key=value tokens (the `AGENT_STRIKE:` culture)
 - Rows carry the join verdict + next action so no follow-up query is needed
-- A `phantom` row takes its `who` from the series, and its note from that `who`: `operator` is an
-  `agent/review` issue with no open pull request, `machine` an `agent/in-progress` issue with no
-  live ride. Any other `who` prints with no note
+- Every row prints the `who` its series carries: the scan decides whose move an item is, the board
+  never decides it a second time. The note belongs to the class and its `who` (the one `case` in
+  `agents/board.sh`); a pair the table there does not know prints with no note
 - Stable sort: who, class, repo, item
 - Freshness header is line 1
 - `--scope goal:<n>` resolves tree membership from the exporter's `goal_descendant_info`
-  series — never a fresh recursive API walk
+  series — never a fresh recursive API walk. It lists the issues of the goal's own
+  repository only: the series holds no pull request and no member in another repository; both are
+  on the stack's board, and the output says so. A query that failed, or a scan that has pushed
+  nothing, is named, never shown as a goal with nothing waiting
 
 **Prometheus endpoint:** in-cluster `http://kube-prometheus-stack-prometheus.monitoring.svc:9090`;
 from the jail `https://prometheus.teststuff.net` — the script must work in both (env-picked,

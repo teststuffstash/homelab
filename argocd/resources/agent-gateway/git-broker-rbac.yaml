@@ -23,6 +23,7 @@ rules:
       - agent-git-sleep-iac
       - agent-git-sleep-tracking
       - agent-git-snore-recorder
+      - agent-git-tara-reference
       - loop-git-circles
       - loop-git-idp
       - loop-git-oracle

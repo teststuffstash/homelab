@@ -1,2 +1,3 @@
 # row end-by-signal
 SIGNAL=1
+LAUNCH_ISLAND_RIDE_FALLBACK=1

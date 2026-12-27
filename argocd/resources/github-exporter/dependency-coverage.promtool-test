@@ -94,7 +94,7 @@ tests:
               triage: dig
             exp_annotations:
               summary: "Dependency class 8 (GitHub Actions) is complete but its proof is over 90 days old"
-              description: 'docs/dependency-upgrades.md §The dependency inventory marks class 8 (GitHub Actions) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml.'
+              description: 'docs/dependency-upgrades.md §The dependency inventory marks class 8 (GitHub Actions) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml. A class whose proof is a capability-ledger row (ledger_row in docs/dependency-classes.yaml — class 6) moves only when that row''s date in docs/management-box.md §The capability ledger moves: the next rollout of that surface, not a regeneration.'
 
   # ── DependencyClassProofStale, shape 2 — the proof REFRESHES (a regeneration moved the date to
   #    t=60 d at the 70-day mark): the age resets and the alert never fires. ─────────────────────
@@ -110,5 +110,154 @@ tests:
         alertname: DependencyClassProofStale
         exp_alerts: []
       - eval_time: 2300h
+        alertname: DependencyClassProofStale
+        exp_alerts: []
+
+  # ── homelab#5529 — the exporter pod is replaced under the alert. Samples every 5m, evaluation
+  #    hourly; the proof is -7740000 s: 90 d is crossed after t=10h (first true evaluation 11h, firing 35h).
+  #
+  # Shape 3 — two pod changes, each a 15m hole with an evaluation inside it: one while pending
+  # (20h), one while firing (40h). The wait is not restarted and no pod label reaches the alert.
+  - interval: 5m
+    input_series:
+      - series: 'github_dependency_coverage_complete{class="6",class_name="Talos / Kubernetes",pod="github-exporter-a",instance="10.0.0.1:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "1+0x239 stale"
+      - series: 'github_dependency_coverage_last_proven_timestamp{class="6",class_name="Talos / Kubernetes",pod="github-exporter-a",instance="10.0.0.1:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "-7740000+0x239 stale"
+      - series: 'github_dependency_coverage_complete{class="6",class_name="Talos / Kubernetes",pod="github-exporter-b",instance="10.0.0.2:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "_x243 1+0x236 stale"
+      - series: 'github_dependency_coverage_last_proven_timestamp{class="6",class_name="Talos / Kubernetes",pod="github-exporter-b",instance="10.0.0.2:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "_x243 -7740000+0x236 stale"
+      - series: 'github_dependency_coverage_complete{class="6",class_name="Talos / Kubernetes",pod="github-exporter-c",instance="10.0.0.3:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "_x483 1+0x117"
+      - series: 'github_dependency_coverage_last_proven_timestamp{class="6",class_name="Talos / Kubernetes",pod="github-exporter-c",instance="10.0.0.3:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "_x483 -7740000+0x117"
+    alert_rule_test:
+      - eval_time: 34h
+        alertname: DependencyClassProofStale
+        exp_alerts: []
+      - eval_time: 35h
+        alertname: DependencyClassProofStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              class: "6"
+              class_name: Talos / Kubernetes
+              triage: dig
+            exp_annotations:
+              summary: "Dependency class 6 (Talos / Kubernetes) is complete but its proof is over 90 days old"
+              description: 'docs/dependency-upgrades.md §The dependency inventory marks class 6 (Talos / Kubernetes) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml. A class whose proof is a capability-ledger row (ledger_row in docs/dependency-classes.yaml — class 6) moves only when that row''s date in docs/management-box.md §The capability ledger moves: the next rollout of that surface, not a regeneration.'
+      - eval_time: 40h
+        alertname: DependencyClassProofStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              class: "6"
+              class_name: Talos / Kubernetes
+              triage: dig
+            exp_annotations:
+              summary: "Dependency class 6 (Talos / Kubernetes) is complete but its proof is over 90 days old"
+              description: 'docs/dependency-upgrades.md §The dependency inventory marks class 6 (Talos / Kubernetes) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml. A class whose proof is a capability-ledger row (ledger_row in docs/dependency-classes.yaml — class 6) moves only when that row''s date in docs/management-box.md §The capability ledger moves: the next rollout of that surface, not a regeneration.'
+      - eval_time: 42h
+        alertname: DependencyClassProofStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              class: "6"
+              class_name: Talos / Kubernetes
+              triage: dig
+            exp_annotations:
+              summary: "Dependency class 6 (Talos / Kubernetes) is complete but its proof is over 90 days old"
+              description: 'docs/dependency-upgrades.md §The dependency inventory marks class 6 (Talos / Kubernetes) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml. A class whose proof is a capability-ledger row (ledger_row in docs/dependency-classes.yaml — class 6) moves only when that row''s date in docs/management-box.md §The capability ledger moves: the next rollout of that surface, not a regeneration.'
+
+  # Shape 4 — the second pod reports a proof inside the 90 days (t=0): the pending alert ends.
+  # The pods overlap (pod a reports its stale proof until 40h), so "newest proof wins" is compared.
+  - interval: 5m
+    input_series:
+      - series: 'github_dependency_coverage_complete{class="6",class_name="Talos / Kubernetes",pod="github-exporter-a",instance="10.0.0.1:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "1+0x480 stale"
+      - series: 'github_dependency_coverage_last_proven_timestamp{class="6",class_name="Talos / Kubernetes",pod="github-exporter-a",instance="10.0.0.1:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "-7740000+0x480 stale"
+      - series: 'github_dependency_coverage_complete{class="6",class_name="Talos / Kubernetes",pod="github-exporter-b",instance="10.0.0.2:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "_x243 1+0x357"
+      - series: 'github_dependency_coverage_last_proven_timestamp{class="6",class_name="Talos / Kubernetes",pod="github-exporter-b",instance="10.0.0.2:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "_x243 0+0x357"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="DependencyClassProofStale",alertstate="pending"})
+        eval_time: 20h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="DependencyClassProofStale"})
+        eval_time: 21h
+        exp_samples: []
+    alert_rule_test:
+      - eval_time: 35h
+        alertname: DependencyClassProofStale
+        exp_alerts: []
+      - eval_time: 45h
+        alertname: DependencyClassProofStale
+        exp_alerts: []
+
+  # Shape 5 — both series absent for 2h (last sample 19h55m, back 22h): the wait starts again.
+  - interval: 5m
+    input_series:
+      - series: 'github_dependency_coverage_complete{class="6",class_name="Talos / Kubernetes",pod="github-exporter-a",instance="10.0.0.1:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "1+0x239 stale"
+      - series: 'github_dependency_coverage_last_proven_timestamp{class="6",class_name="Talos / Kubernetes",pod="github-exporter-a",instance="10.0.0.1:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "-7740000+0x239 stale"
+      - series: 'github_dependency_coverage_complete{class="6",class_name="Talos / Kubernetes",pod="github-exporter-b",instance="10.0.0.2:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "_x264 1+0x336"
+      - series: 'github_dependency_coverage_last_proven_timestamp{class="6",class_name="Talos / Kubernetes",pod="github-exporter-b",instance="10.0.0.2:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "_x264 -7740000+0x336"
+    alert_rule_test:
+      - eval_time: 35h
+        alertname: DependencyClassProofStale
+        exp_alerts: []
+      - eval_time: 45h
+        alertname: DependencyClassProofStale
+        exp_alerts: []
+      - eval_time: 46h
+        alertname: DependencyClassProofStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              class: "6"
+              class_name: Talos / Kubernetes
+              triage: dig
+            exp_annotations:
+              summary: "Dependency class 6 (Talos / Kubernetes) is complete but its proof is over 90 days old"
+              description: 'docs/dependency-upgrades.md §The dependency inventory marks class 6 (Talos / Kubernetes) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml. A class whose proof is a capability-ledger row (ledger_row in docs/dependency-classes.yaml — class 6) moves only when that row''s date in docs/management-box.md §The capability ledger moves: the next rollout of that surface, not a regeneration.'
+
+  # Shape 6 — the class stops being complete across a pod change. The pods overlap and
+  # disagree at 40h (either pod saying 1 counts); 1h after the old pod's last 1 the alert is gone.
+  - interval: 5m
+    input_series:
+      - series: 'github_dependency_coverage_complete{class="6",class_name="Talos / Kubernetes",pod="github-exporter-a",instance="10.0.0.1:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "1+0x480 stale"
+      - series: 'github_dependency_coverage_last_proven_timestamp{class="6",class_name="Talos / Kubernetes",pod="github-exporter-a",instance="10.0.0.1:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "-7740000+0x480 stale"
+      - series: 'github_dependency_coverage_complete{class="6",class_name="Talos / Kubernetes",pod="github-exporter-b",instance="10.0.0.2:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "_x477 0+0x123"
+      - series: 'github_dependency_coverage_last_proven_timestamp{class="6",class_name="Talos / Kubernetes",pod="github-exporter-b",instance="10.0.0.2:9100",container="exporter",endpoint="metrics",job="github-exporter",namespace="monitoring",service="github-exporter"}'
+        values: "_x477 -7740000+0x123"
+    alert_rule_test:
+      - eval_time: 40h
+        alertname: DependencyClassProofStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              class: "6"
+              class_name: Talos / Kubernetes
+              triage: dig
+            exp_annotations:
+              summary: "Dependency class 6 (Talos / Kubernetes) is complete but its proof is over 90 days old"
+              description: 'docs/dependency-upgrades.md §The dependency inventory marks class 6 (Talos / Kubernetes) complete — no ⚠ column — but its newest end-to-end proof (a merged proposer PR, or the capability-ledger date) is older than 90 days: the owner may have left and nothing has exercised propose → gate → deploy since. Re-run `devbox run dependency-coverage` (it refreshes the proofs from GitHub); if the date does not move, the class has stalled — find why nothing proposed (docs/renovate.md) or re-add the owner in docs/dependency-classes.yaml. A class whose proof is a capability-ledger row (ledger_row in docs/dependency-classes.yaml — class 6) moves only when that row''s date in docs/management-box.md §The capability ledger moves: the next rollout of that surface, not a regeneration.'
+      - eval_time: 41h
         alertname: DependencyClassProofStale
         exp_alerts: []

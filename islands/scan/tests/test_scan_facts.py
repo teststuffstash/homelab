@@ -14,6 +14,7 @@ import pytest
 from .kube_world import KubeWorld
 from .page import params, tables, ticks
 from .rules import SPECS, rule
+from .world import UnrecordedCall
 
 TABLES = tables(SPECS / "scan-decision.md")
 QUESTION = "What does the facts file hold?"
@@ -100,3 +101,11 @@ def test_output_satisfies_the_schema():  # unverified, no row
 
     props = json.loads((SPECS / "scan-decision.schema.json").read_text("utf-8"))["properties"]
     jsonschema.validate(json.loads(run(*worlds()).stdout), props["facts_file"])
+
+
+def test_the_session_read_goes_to_the_stack_s_own_namespace():  # no row: no world holds another stack's sessions
+    w, k = worlds()
+    with pytest.raises(UnrecordedCall, match=r"kubectl -n circles-agents get pods -l app=agent-coordinator "):
+        w.run([sys.executable, "-m", MODULE, REPO], kube=k, env={"LOOP_NS": "circles-agents"})
+    r = w.run([sys.executable, "-m", MODULE, REPO], kube=k, env={"LOOP_NS": ""})
+    assert r.rc == 0

@@ -263,9 +263,40 @@ def workflow_index(name: str) -> int:
     return i
 
 
+@pytest.fixture(autouse=True)
+def no_inherited_rings(monkeypatch):
+    """`SCAN_RINGS_ABSORBED` is unset unless a case sets it."""
+    monkeypatch.delenv("SCAN_RINGS_ABSORBED", raising=False)
+
+
+def source_parameter_index(item: dict) -> int:
+    [i] = [i for i, p in enumerate(item["spec"]["arguments"]["parameters"]) if p["name"] == "source"]
+    return i
+
+
+def change_siblings(kw: KubeWorld, clause: str) -> None:
+    """`the phase of …` / `the `source` parameter of …` `<a>` and `<b>` is `<value>`."""
+    if clause.startswith("the phase of"):
+        first, second, value = ticks(clause)
+    else:
+        assert clause.startswith("the `source` parameter of"), clause
+        _, first, second, value = ticks(clause)
+    items = json.loads((WORLDS / "kube-workflows" / WF_FILE).read_text("utf-8"))["items"]
+    for name in (first, second):
+        i = workflow_index(name)
+        if clause.startswith("the phase of"):
+            kw.set(WF_FILE, ("items", i, "status", "phase"), value)
+        else:
+            path = ("spec", "arguments", "parameters", source_parameter_index(items[i]), "value")
+            kw.set(WF_FILE, ("items", i, *path), value)
+
+
 def dispatch_kube(list_cell: str, pod: str) -> KubeWorld:
     kw = KubeWorld("kube-workflows")
     if list_cell.startswith("as recorded, and a copy of"):
+        list_cell, _, clause = list_cell.partition("; ")
+        if clause:
+            change_siblings(kw, clause)
         src, name, label = ticks(list_cell)[0], ticks(list_cell)[1], ticks(list_cell)[3]
         assert ticks(list_cell)[2] == CRON_LABEL and name == pod
         kw.add(
@@ -342,12 +373,14 @@ WAKE_ARGS, WAKE_ROWS = params(TABLES, "What does a dispatch push for its wake?")
 @rule("SCAN-SIGNAL-DISPATCH")
 @pytest.mark.parametrize(WAKE_ARGS, WAKE_ROWS)
 def test_dispatch_wake(
+    monkeypatch,
     world,
     pod,
     workflow_list,
     scan_start,
     mark,
     scan_janitor,
+    scan_rings_absorbed,
     expected_first_request,
     expected_ring_to_scan,
     expected_scan,
@@ -357,6 +390,8 @@ def test_dispatch_wake(
 ):
     assert world == "kube-workflows, push-scan"
     pod = ticks(pod)[0]
+    if scan_rings_absorbed != "unset":
+        monkeypatch.setenv("SCAN_RINGS_ABSORBED", ticks(scan_rings_absorbed)[0])
     argv = [*DISPATCH, "homelab", "--scan-start", scan_start]
     if mark != "none":
         argv += ["--mark", mark]

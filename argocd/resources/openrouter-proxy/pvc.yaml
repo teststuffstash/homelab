@@ -9,6 +9,10 @@ metadata:
   name: openrouter-proxy-data
   labels:
     app: openrouter-proxy
+  # The Application is about to be deleted (#4822): this annotation keeps the claim (and
+  # router.db on it) out of that removal until the seat deletes it by hand.
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: longhorn

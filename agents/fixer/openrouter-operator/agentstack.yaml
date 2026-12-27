@@ -13,7 +13,7 @@ spec:
   # against the 0.95 latch — "revert to opus when the window resets") ended when the Go rail
   # retired that model: every coordinator session read `API Error: 410 Model deepseek-v4-flash
   # has been deprecated` (coordinator-homelab-issue-2933). The latch was clear at the revert.
-  # The claim model stays an explicit override (resolve-model: --model wins).
+  # The claim model stays an explicit override (for a coordinator session it sets no model: the agent-gateway serves it).
   # FU-080 graduation (2026-07-26, third stack): platform runs its own per-stack loop in
   # platform-agents. Thin by design — only openrouter-operator has a fixer block, and little
   # agentic activity happens here yet (operator note). coordinator.enabled + loop.perStack render
