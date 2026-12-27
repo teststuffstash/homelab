@@ -29,8 +29,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Matchbox group, it did not PXE-boot). The seat has NO remote power path (no BMC wallet entry, FU-288). **Operator: cold power-cycle
   nx-01** (`IPMI_PASSWORD=… devbox run bmc -- nx-01 chassis power cycle`, or the button). Boots and joins → it was the disk after a
   kexec; uncordon it and the box carries on with wk-01, wk-04, hp-01, then the control planes. Maintenance again → the 6.18.67 kernel
-  against this disk: pick the v1.14.1 fallback entry on the console and decide the pin. The box does not move on meanwhile (the verb's
-  WIP 1 refuses while a node is cordoned or NotReady). Down with it: `idp-reference` tara + test-pki (they select this node only) and
+  against this disk: pick the v1.14.1 fallback entry on the console and decide the pin. The box does not move on meanwhile: nx-01 is PARKED `verb-failed` and
+  the rollout HALTED `workload-health` at 01:47Z on the pods only nx-01 runs — do NOT ack it; it clears when the node is back. Down with it: `idp-reference` tara + test-pki (they select this node only) and
   ARC runner capacity. Earlier: workload-health HELD once on `runner-image-prepull-pve` (pool-gate, nx-02 pool 77 % ≥ 75 %), seat acked
   23:19Z. Merged: #5569 alert, #5576 Matchbox `--check`, #5572 Kubernetes recipe. Built, NOT armed: **#5578** Renovate lane (lane lint
   needs one as-is re-run; arm only after a clean rollout), **#5575** Cilium box row (`mode: shadow`; not while a rollout is open).

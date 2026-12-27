@@ -16941,4 +16941,8 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - nx-01 booted v1.14.8 into maintenance mode: `scsi 4:0:0:0 attempting task abort … Inquiry`, `mpt3sas_cm0: removing handle(0x0009)`
   00:49:11Z — no boot disk, no STATE. `talosctl … get disks --insecure` shows the two NVMes only. No BMC password in the wallet
   (FU-288), so no power cycle from the seat. Rollout stays at 7/14 behind the verb's WIP 1.
+- 01:47Z the verb timed out: nx-01 PARKED `verb-failed`, and the rollout HALTED `workload-health` on what only nx-01 runs
+  (`idp-reference` tara + test-pki, and its cilium, cilium-envoy, alloy, node-exporter pods). Correct hold, NOT acked.
+- Open PRs merged with master and pushed (#5578, #5575, #5579, #3056). `renovate-lane-lint` on #5578 aborted twice on Ansible
+  Galaxy 503 (`oxlorg/opnsense` lookup) — nothing asserted, re-run owed.
 
