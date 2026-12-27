@@ -176,7 +176,7 @@ mechanism. The probe set (`mgmt/scripts/mgmt-probe.sh`, run by a systemd timer o
 | **the node diff** (`check_nodes`, 2026-09-21; the Kubernetes-facing axes the same day) | DECLARED (`tofu output node_install_targets` — the same expression the upgrade verb passes as `--image` — with its `.ephemeral` install-time half, and `node_declared_k8s`: the labels/taints tofu itself sets, `tofu/outputs.tf`) vs LIVE, per node, seven axes: **reachable** / **version** / **schematic** (`talosctl version`, the `schematic` extension — each read endpointed at the node it reads, `-e <ip> -n <ip>` — why: the `talosconfig` bullet in [§Credentials](#credentials)), **registered** (a Node object exists — wk-metal-02's ~12 h, 2026-09-21) / **labels** / **taints** (the Node object, compared over the union of keys tofu declares, so an imperative `kubectl label` on one of those keys is drift too) and **ephemeral_disk** (`volumestatus EPHEMERAL` vs `systemdisk`, plus the selector's `disk.<field>` for the `disk.transport == "nvme"` form) | that the fleet runs what git says. This is §MB4 layer 1 — the diff install-time drift needs, because `talos_machine_configuration_apply` records DELIVERY and Talos honours install-time fields only on the next install, so state is truthful, `plan` is clean, and the node still runs the wrong image (nx-01 after #1717). ⚠ It REPORTS, never fails the probe: a version gap is the normal state of a rollout in progress, and a belt that reds the box on every window teaches everyone to ignore it. Publishes `mgmt_node_drift{node,axis}` (0 = checked and matched, which "no series" cannot say; a read failure publishes no series rather than a false 1). **Unreadable is never drift**, per axis: a `talosctl` read that exits non-zero — or a `get extensions` that returns no resource table — publishes nothing for that axis and is logged; only a read that SUCCEEDED and shows no `schematic` row, or another id, is schematic drift (the same for the EPHEMERAL disk reads). Until 2026-12-10 a failed extensions read fell into the "no schematic row" branch and was published as drift — one of the holes behind the 2026-12-09 sync loop. The `version` read stays the `reachable` axis: a node that does not answer at all is that axis's finding. The reconciler reads an absent axis as "not read this tick" (§MB4). **A failed read is still seen:** every read behind the two axes that go silent (schematic, ephemeral_disk) publishes `mgmt_node_read_failed{node,axis}` — 1 = failed this run, 0 = read — and **`MgmtNodeReadFailing`** fires when the same node and axis failed for 2 h (`MgmtNodeMissing`'s window; one good read resets it). A cause shared by the fleet (a talosctl bump that changes the `get extensions` table) fires it once per node. The "too long" judgement of a DRIFT belongs to the `MgmtNode*` alerts' `for:` (`argocd/resources/mgmt-metrics/`) |
 | **the talosconfig check** (`check_talosconfig`, 2026-12-10) | the `endpoints:` list of the box's own `talosconfig` equals the control planes the main STATE declares (`node_install_targets`, role `controlplane`) — text against text, no Talos call. `drift` names the addresses that are not declared and the ones missing; an unreadable declaration is a skip, never a drift. The file's lifecycle: §Credentials |
 | **the runner seed check** (`check_seeds`) | DECLARED (the snippet content `source_raw[0].data` each `proxmox_virtual_environment_vm.ci_runner*` references, read from the main root's STATE — not a plan, because after a human apply the state holds the new content while the VM booted the old) vs LIVE (the VM's own `ci_runner_seed_info{vm,sha256}`, the sha256 of `/var/lib/cloud/instance/user-data.txt` its cloud-init writes at boot to the `ci-runner-node` exporter) | that each runner booted the seed tofu now holds — the consumed-trigger case §Non-Talos VMs describes, which no plan shows. Reports, never fails (a read failure is `unparseable` and publishes no series). Publishes `mgmt_runner_seed_declared_info{vm,sha256}`, VM names from the state; `MgmtRunnerSeedDrift` (`argocd/resources/mgmt-metrics/`) owns the join and the `for:` |
-| **the substrate-currency check** (`check_substrate`, 2026-09-23 — FU-254) | DECLARED (the `default` of `talos_version_{controlplane,worker}` / `kubernetes_version` / `cilium_version` in `tofu/variables.tf`, read straight out of the checkout — deliberately not a `tofu output`: none carries the last two, and `node_install_targets` needs the main state and an initialised root) vs UPSTREAM (each project's GitHub releases, drafts and prereleases dropped). It asserts the one thing every other check here takes for granted: **that the declaration itself is still current** — Talos 1.13 left community support at the 1.14.0 release (2026-09-03) and the fleet learned it from a conversation, not a mechanism. Renovate cannot fill this: class 6 in [`dependency-upgrades.md`](dependency-upgrades.md) is deliberately "must not auto-deploy". Publishes `mgmt_substrate_minors_behind{component}` (0 = current), `mgmt_substrate_newer_minor_released_timestamp_seconds{component}` (the first release of the OLDEST upstream minor newer than the declared one — no series when current or when that time is unknown, never a 0), `mgmt_substrate_supported{component}` (0 = EOL) and a fetch-age series. **One alert, on our clock, not upstream's**: `MgmtSubstrateBehind` (`argocd/resources/mgmt-metrics/`) is held back only while that newer minor is KNOWN to be younger than 7 days — the floor [`adr.md`](adr.md) ADR-166 (as amended) sets for cluster substrate — and fires after 7 d of not being held back: 14 days after the upstream release, when we could and should have taken it (a release time the probe could not read counts as old — unknown fails toward alerting, 7 days after the component is first seen behind); once class-6 bumps are proposed automatically it reads "the proposed bump did not merge". The support gauge alerts nothing and is dashboard-only: an upstream that ends support for the previous minor on the day the next one ships made its alert fire for a release we would not take yet, and stay firing until a planned bump. Declared-vs-live is not this check's — that is the node diff above (`MgmtNode*Drift`). ⚠ **The support windows are hand-encoded constants** in the check (Talos: the CURRENT minor only — community support for 1.13 ended on the 1.14.0 release date, so one minor behind is already EOL; Kubernetes and Cilium: three minors) — nothing here discovers a policy, so an upstream that changes its window makes the EOL gauge lie quietly until that table is corrected. ⚠ The upstream answer is **cached 6 h**: the belt ticks every 15 min, and a fetch per tick would be ~288 GitHub API calls a day against a 60/hour anonymous per-IP budget for an answer that moves a few times a year. A component whose release list cannot be read publishes NO series rather than a false "current" |
+| **the substrate-currency check** (`check_substrate`, 2026-09-23 — FU-254) | DECLARED (the `default` of `talos_version_{controlplane,worker}` / `kubernetes_version` / `cilium_version` in `tofu/variables.tf`, read straight out of the checkout — deliberately not a `tofu output`: none carries the last two, and `node_install_targets` needs the main state and an initialised root) vs UPSTREAM (each project's GitHub releases, drafts and prereleases dropped). It asserts the one thing every other check here takes for granted: **that the declaration itself is still current** — Talos 1.13 left community support at the 1.14.0 release (2026-09-03) and the fleet learned it from a conversation, not a mechanism. Renovate cannot fill this: class 6 in [`dependency-upgrades.md`](dependency-upgrades.md) is deliberately "must not auto-deploy". Publishes `mgmt_substrate_minors_behind{component}` (0 = current), `mgmt_substrate_newer_minor_released_timestamp_seconds{component}` (the first release of the OLDEST upstream minor newer than the declared one — no series when current or when that time is unknown, never a 0), `mgmt_substrate_supported{component}` (0 = EOL) and a fetch-age series. **One alert per axis, on our clock, not upstream's**: `MgmtSubstrateBehind` (`argocd/resources/mgmt-metrics/`) is held back while that newer minor is KNOWN to be younger than 7 days — the floor [`adr.md`](adr.md) ADR-166 (as amended) sets for cluster substrate — and, since the substrate window (§MB6 "Detection", ADR-180), until the first window that opens at least 7 days after the release has closed (`mgmt_substrate_newer_minor_window_close_timestamp_seconds`, computed here from the policy's calendar; no calendar → no such series, and the release clock alone decides); it fires after 7 d of not being held back, when we could and should have taken it (a release time the probe could not read counts as old — unknown fails toward alerting, 7 days after the component is first seen behind). The PATCH axis is the same rule on its own series — `mgmt_substrate_patches_behind{component}` (upstream patches of the declared minor newer than the declared version), `mgmt_substrate_newer_patch_released_timestamp_seconds` and `…_window_close_timestamp_seconds` → `MgmtSubstratePatchBehind`; once class-6 bumps are proposed automatically it reads "the proposed bump did not merge". The support gauge alerts nothing and is dashboard-only: an upstream that ends support for the previous minor on the day the next one ships made its alert fire for a release we would not take yet, and stay firing until a planned bump. Declared-vs-live is not this check's — that is the node diff above (`MgmtNode*Drift`). ⚠ **The support windows are hand-encoded constants** in the check (Talos: the CURRENT minor only — community support for 1.13 ended on the 1.14.0 release date, so one minor behind is already EOL; Kubernetes and Cilium: three minors) — nothing here discovers a policy, so an upstream that changes its window makes the EOL gauge lie quietly until that table is corrected. ⚠ The upstream answer is **cached 6 h**: the belt ticks every 15 min, and a fetch per tick would be ~288 GitHub API calls a day against a 60/hour anonymous per-IP budget for an answer that moves a few times a year. A component whose release list cannot be read publishes NO series rather than a false "current" |
 | **the router firmware currency check** (`check_firmware`, 2026-11-17 — class 14, ADR-152 program step 1) | per CARP node (`ansible/router-nodes/inventory.yml`) and the test VM: is an update OFFERED, and since when? The router's own `firmware/check` is the authority ([`opnsense-test-vm.md`](opnsense-test-vm.md) §The official update path), and `GET core/firmware/status` is only that check's cached answer — a node nobody checked answers "requires to check for update first" (opnsense-pve, 2026-11-17) — so the belt **runs the check**: a `POST core/firmware/check` when the node's `last_check` is over 24 h old (config-neutral, ~3 s), at most once an hour per node, never while `firmware/running` says a job is busy, its poll bounded at 90 s per node and 180 s per tick (the unit's `TimeoutStartSec` is 30 min); it never calls `update`/`upgrade` (that is step 4). Identity: the dedicated `firmware` API user (`OPN_FIRMWARE_API_*`, held only by this box), never `automation` — OPNsense has ONE ACL for the whole firmware API (`page-system-firmware-manualupdate`, package installs included), so the identity every play runs as stays unable to install packages (operator, 2026-11-17; the ruling beside `opnsense_api_users`); no pair → the check skips `no-input` and `MgmtRouterFirmwareUnread` sees the missing series. The test VM reads with its own pair. Publishes `mgmt_router_firmware_read_ok{node,role}` for every router tried and, for a reading that counts, `…_info{version,offered}`, `…_update_available`, `…_update_needs_reboot`, `…_last_check_timestamp_seconds` and `…_update_offered_since_timestamp_seconds` (box-kept, seeded from the router's `last_check`). `MgmtRouterFirmwareBehind` (offered > 7 d — `MgmtSubstrateBehind`'s week) and `MgmtRouterFirmwareUnread` (no usable reading 6 h, or a check > 2 d old) judge `role="node"` only, in `argocd/resources/mgmt-metrics/router-firmware.yaml`. Reports, never fails the probe; an unread node publishes no currency series. **The same node loop reads each router's root filesystem** (2026-11-21, [`incidents/2026-11-20-nx-02-boot-disk.md`](incidents/2026-11-20-nx-02-boot-disk.md) — a full disk kept Unbound from starting and nothing alerted): `GET diagnostics/system/system_disk` (df's `/` row in bytes), as the same `firmware` user — its ACL is `page-system-login-logout` ("Lobby: Dashboard", read-only widget endpoints), granted beside its firmware privilege because no pair the box holds could read it. Publishes `mgmt_router_disk_read_ok{node,role}` and, for a reading that counts, `mgmt_router_disk_size_bytes` / `mgmt_router_disk_avail_bytes` (df's avail, negative past 100 %); `MgmtRouterDiskLow` (under 20 % available for 30 m) and `MgmtRouterDiskUnread` (no reading 6 h) judge `role="node"` only, in `argocd/resources/mgmt-metrics/router-disk.yaml`. `SKIP=firmware` skips both readings |
 | `ansible --check` on an OPNsense play + every `apply_ansible` group's plays (Matchbox, since 2026-10-26 — §Ansible applies) | the collection + the pinned httpx interpreter + the API credential still work, and the recap's `changed=` count is read for drift — class 9 in [`dependency-upgrades.md`](dependency-upgrades.md) is the sharpest unreconciled-surface gap. ⚠ **A partial belt, by construction:** `ansible-playbook --check` exits 0 even when tasks report `changed` (only a task *error* is non-zero), so the exit code alone proves plumbing, not currency — hence the recap parse; and `oxlorg.opnsense.raw` tasks with `action: post` return `changed=False` in check mode by design, so **advanced-settings drift stays invisible** no matter how the recap is parsed |
 | **the prometheus-operator CRD owner check** (`check_kps_crds`, 2026-10-07 — ADR-151, gap G16) | every `monitoring.coreos.com` CRD's `operator.prometheus.io/version` equals the running `kube-prometheus-stack-operator` image tag. The pair moves in one Renovate group, but a failed CRD sync, a stack bump merged outside the group, or a lease revert of the stack pin alone (ADR-150 never downgrades CRDs) leave the operator on a schema it did not ship — kube-state-metrics exports no CRD annotations, so the read is this kubectl probe; reason `skew` names the drifted CRDs |
@@ -366,13 +366,14 @@ and the apply loop also read; the split is FU-237 (c). The sentinel publishes no
 either, so a stalled sentinel shows only as PRs waiting on their required check — the
 `MgmtSentinelLoopStale` alert is FU-305's open deliverable.
 
-**The substrate window — designed; its classifier and its calendar are built.** The same status
-is designed to withhold a substrate bump (a Talos, Kubernetes or Cilium version) until a fixed slot
-twice a month: §MB6 ([ADR-180](adr.md), FU-319). Built so far: the verdict comment's
-**Substrate window** line — what the head changes of the three versions beyond master's own
-pending plan, and the class it would be held in (build order 1) — and the slot itself, declared
-in the policy with `mode: shadow` and computed by a calendar the sentinel does not call yet (build
-order 2). Neither changes a status.
+**The substrate window — designed; its classifier, its calendar and its shadow status are built.**
+The same status is designed to withhold a substrate bump (a Talos, Kubernetes or Cilium version)
+until a fixed slot twice a month: §MB6 ([ADR-180](adr.md), FU-319). Built so far: the verdict
+comment's **Substrate window** line — what the head changes of the three versions beyond master's
+own pending plan, and the class it would be held in (build order 1); the slot itself, declared in
+the policy with `mode: shadow` (build order 2); and the shadow status (build order 3) — a head the
+window would hold keeps its `success` and gains ` · would hold: …` at the end of its description.
+No state changes and nothing is withheld.
 
 **Build state** (FU-237): the policy file, the sentinel + its timer, status and comment posting
 under the App, the required context pinned to `homelab-sentinel`'s integration id in
@@ -2139,9 +2140,10 @@ drill, revert #2441 ([`dependency-upgrades.md`](dependency-upgrades.md) §Last p
 
 ## MB6. The substrate window — the sentinel withholds substrate bumps until a fixed slot (ADR-180)
 
-> **DESIGN — only build orders 1 and 2 are built** (the classifier, which writes one line into the
-> verdict comment, and the slot's policy block, calendar and Renovate-cron lint, which nothing on
-> the box calls yet; both withhold nothing — §Build order). The decision is [`adr.md`](adr.md) ADR-180; the
+> **DESIGN — only build orders 1 to 3 are built** (the classifier, which writes one line into the
+> verdict comment; the slot's policy block, calendar and Renovate-cron lint; and the shadow status —
+> a suffix on the description of a head the window would hold, the hold ledger, the metrics and the
+> two alert changes; all three withhold nothing — §Build order). The decision is [`adr.md`](adr.md) ADR-180; the
 > tracker is FU-319 ([`follow-ups.md`](follow-ups.md)). Until the rest of the build order lands, a
 > substrate bump merges and rolls exactly as §MB3 and §MB4 describe today.
 
@@ -2270,6 +2272,8 @@ Readings the build had to fix:
   environment; read 2026-12-27) and so does the devbox shell CI runs in. glibc does not fail on a
   zone it cannot find: it reads it as UTC. So every calendar call first checks that the zone
   resolved (an unresolved `Area/City` prints `Area` as its abbreviation), and refuses otherwise.
+  The area is letters only, as every IANA area is: glibc prints only the area's leading letters,
+  so `Europe_x/Tallinn` printed `Europe`, passed that check and was read as UTC (fixed in #5595).
 - **`release_hours` and `settle_hours` are elapsed hours from the opening**, the arithmetic of
   §The budget. They equal the wall-clock 06:00 and 08:00 only while no window contains a clock
   change — which the test asserts for the committed slot, so a slot edit that breaks it reds there.
@@ -2278,12 +2282,19 @@ Readings the build had to fix:
 - **`saturdays` admits 1–5.** A month with no 5th Saturday has no such window. The same-month and
   no-clock-change properties are proven for `[1, 3]` only; another choice re-runs the proof.
 - **What the lint reads.** The substrate dependencies Renovate proposes are the `customManagers`
-  whose `depNameTemplate` is `siderolabs/talos`, `kubernetes/kubernetes` or `cilium/cilium`; their
-  schedules are the `packageRules` that name one of them outright and carry `schedule` or
-  `automergeSchedule`. Each such list, on its own, must name exactly the next 24 windows'
-  Saturdays — a missing Saturday and an extra day both fail — and a proposed dependency with no
-  `schedule` fails. With nothing proposed and nothing scheduled (master until #5578 lands) it
-  passes and says "no substrate schedule declared yet". A cron is read as five numeric fields,
+  whose `depNameTemplate` is `siderolabs/talos`, `kubernetes/kubernetes` or `cilium/cilium`. Judged
+  is EVERY `packageRule` that carries `schedule` or `automergeSchedule` and is not shown unable to
+  match one of them — and such a key at the top level (widened in #5595: until then only a rule
+  that NAMED a dependency was judged, so a later rule reaching them through `matchManagers`,
+  `matchDepNames`, `matchDatasources` or a catch-all overrode the slot unseen; Renovate merges every
+  matching rule in order, the later one winning). A rule is shown unable to match only by a plain
+  name list in `matchPackageNames`, `matchDepNames`, `matchManagers` or `matchDatasources` that
+  excludes the dependency; a pattern and every other matcher exclude nothing. Each judged list,
+  on its own, must name exactly the next 24 windows' Saturdays — a missing Saturday and an extra
+  day both fail — so the order of the rules does not matter. And each proposed dependency must be
+  covered: a rule with `schedule` that names it and matches every update of it. With nothing
+  proposed and nothing scheduled (master until #5578 lands) it passes and says "no substrate
+  schedule declared yet". Rules that arrive through `extends` presets are not read. A cron is read as five numeric fields,
   day-of-month AND day-of-week (Renovate's reading, as #5578's rule states it from Renovate's
   source — not re-verified here), in UTC; a text schedule, a named day or another Renovate
   `timezone` cannot be read and fails. The hour field is not judged.
@@ -2370,8 +2381,8 @@ every plan with a node-impacting change (VM sizing and config applies are a huma
 **As built (build order 1, #5592).** `mgmt_substrate_shapes` → `mgmt_substrate_change` →
 `mgmt_substrate_line` in `mgmt/scripts/mgmt-lib.sh`; the sentinel calls them once per head whose
 `main` planned (`substrate_classify` in `mgmt/scripts/mgmt-sentinel.sh`, a human plan included)
-and appends ONE line to the verdict comment — *"**Substrate window** (ADR-180 — classification
-only; …): this head changes talos 1.14.8→1.14.9 (14 nodes) — class **patch**: the window's clock
+and appends ONE line to the verdict comment — *"**Substrate window** (ADR-180 — shadow mode:
+…): this head changes talos 1.14.8→1.14.9 (14 nodes) — class **patch**: the window's clock
 would release it."* Nothing else reads the classification, and it fails soft: whatever goes wrong
 inside it, the line reads "could not classify" and the status is the one the sentinel would have
 posted without it (`mgmt/scripts/mgmt-sentinel-test.sh` runs the real script end to end over every
@@ -2403,7 +2414,7 @@ fail-closed one:
 `management-sentinel` keeps one context and gains one state. The sentinel never posts `pending`
 today — an unjudged head has NO status — so a posted `pending` gets exactly one meaning.
 
-| State | Posted | Description (130-character cap, after the `[e:<rev>]` prefix) |
+| State | Posted | Description (cut at 130 bytes, the `[e:<rev>] ` tag included) |
 |---|---|---|
 | no substrate change | `success` | as today |
 | refused (stage 1, plan error, a non-empty provider pin) | `failure` / `error` | as today — a refusal wins over a hold |
@@ -2470,6 +2481,62 @@ on checks. Sixteen readers. Seven need a change, and all seven are ruled: 2, 4, 
 
 `agents/automerge-stamp.sh` and `agents/major-handoff.sh` read no check and are unaffected. Hits
 not opened: the launch and retro islands' check readers, which read FAILURE and report.
+
+**As built (build order 3, #5595) — the shadow status.** While the policy reads `mode: shadow`
+the sentinel posts the state and the description it posted before, and for a `success` whose
+classification holds something it appends ONE suffix to the description, in the held row's wording
+behind "would hold:". Nothing is `pending`; a `failure` or `error` gets no suffix (a refusal wins
+over a hold); a human plan gets the same suffix after its own text.
+
+| Class | Full form | Short form | Least |
+|---|---|---|---|
+| patch | ` · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00` — the next opening on the window's own wall clock; `window open now` while releases are open; `opens ?` when the calendar cannot be read | ` · would hold: talos patch, opens 01-03` | ` · would hold` |
+| attended | ` · would hold: kubernetes 1.36.1→1.36.8, attended: a person releases` — for several components `2 components`, for several Talos changes `talos 2 changes` | ` · would hold: kubernetes, attended` | ` · would hold` |
+
+- **The cut.** The sentinel cuts a description at 130 BYTES, engine tag included (`[e:<rev>] ` is
+  12 of them; `·` is two and `→` three). So the suffix is the first of the three forms that fits WHOLE under that cut, and
+  none when not even the least fits (a description of 117 bytes or more): what is posted always
+  begins with exactly the bytes posted before this step, and a suffix is never cut. The replay of
+  the 2026-12-26 Talos bump is the long case — 90 bytes with its `provisioning` half, so it carries
+  the short form, 130 bytes exactly.
+- **Who reads the description.** Found by grep for every read of a status `description` and of the
+  `commits/<sha>/status` / `statuses` endpoints over `agents/`, `scripts/`, `mgmt/`, `islands/`,
+  `argocd/`, the workflows, hooks and skills — two readers, neither of which can see the suffix
+  change anything: the sentinel's own memo (`verdicted`, `startswith` on the engine tag) and
+  `scripts/pr-wait.sh`, which prints the description of a `failure` or `error` only. Every other
+  reader in the table above reads state, context and times. `scripts/iac-sentinel.sh` matches the
+  END of a description (`[key:…]`), but only of its own `iac-sentinel` context.
+- **The hold ledger** is `/var/lib/mgmt/sentinel/held.json` (the sentinel's own directory, under
+  its lock): `{version: 1, held: {<key>: {components, what, changes, since, prs: {<number>:
+  {since, class, why, head, seen, state}}}}}`. The key is the classifier's — the sorted set of
+  (component, from, to) — never the head sha, so a new head of the same key keeps its `since` and
+  a new target starts again. The class is the PR's, not the key's (the same bump is `attended` on
+  a PR whose plan the box would not apply whole). In shadow every entry's `state` is `would-hold`.
+  An entry ends when a later head of the PR is judged with another key or with nothing held (a
+  head that plans nothing included), and when the PR is no longer open — merged or closed, which
+  this step does not tell apart: each pass ends the entries of every PR missing from the open list
+  it just read. Later steps ADD to the shape (other states, the release record, the `admitted`
+  map beside `held`); every write passes fields it does not know through.
+- **Fail soft.** The suffix, the ledger write and the metrics each run where their failure cannot
+  reach the verdict: whatever dies in them, the state and the description up to the suffix are the
+  ones posted without this step (`mgmt-sentinel-test.sh` kills each function in turn and compares).
+  A head whose classification could not be made gets no suffix and no entry; a ledger write that
+  fails after its status was posted is not retried until that PR's next head (the head is judged). A ledger that is not
+  the shape above is set aside as `held.json.corrupt` and an empty one starts — in shadow the
+  ledger is an observation, and losing it costs a `since`. **That is right for shadow only:** once
+  the ledger carries release or admitted records (build order 6) a silent restart loses them, so
+  that step must decide what an unreadable ledger means there.
+- **The metrics** are written by the sentinel at the end of every pass to the box's textfile
+  directory (`mgmt_substrate_window.prom`, the path every box loop uses):
+  `mgmt_substrate_window_held{class}` (the count), `…_held_since_timestamp_seconds{pr,component,class}`
+  (the age; `component` is the sorted set, `kubernetes+talos`), `…_next_open_timestamp_seconds`,
+  `…_last_open_…` and `…_last_close_timestamp_seconds` (the last CLOSED window; closed = the end of
+  the settle hours, the calendar's own `closed`), `…_mode{mode}` (`shadow`: held means WOULD hold),
+  `…_readable` and `…_ledger_readable` (0 = no window series / no held series — unknown is never a
+  zero) and `…_updated_timestamp_seconds`. No dashboard row yet.
+- **Not in this step:** a fork head is not yet classed `attended` by construction (only a human
+  plan judges one); the verdict comment does not yet carry the estimate, the queue position or the
+  next two openings.
 
 ### Review before the window
 
@@ -2678,6 +2745,28 @@ Built before the hold withholds anything (detection before fix).
 
 The dashboard "Management box — now" gains one row: held PRs, class, estimate, next opening.
 
+**As built (build order 3, #5595)** — `argocd/resources/mgmt-metrics/`, each with promtool
+fixtures (fire, not fire, the boundary):
+
+- **`MgmtSubstrateHeldPastWindow`** (`substrate-window.yaml`): a `patch`-class
+  `mgmt_substrate_window_held_since_timestamp_seconds` that is LESS than the last closed window's
+  opening, from 1 hour to 25 hours after that window closed. Both ends are in the expression, so it
+  fires once, for under a day, after each window a PR misses, and never stands. In shadow it reads
+  the would-hold ledger: nothing was withheld, so it says a patch PR stayed open across a whole
+  window. The summary cannot carry the sequencer's reason yet — there is no sequencer.
+- **`MgmtSubstrateBehind`'s clock** (`prometheusrule.yaml`): a second hold-back beside the 7-day
+  floor — until `mgmt_substrate_newer_minor_window_close_timestamp_seconds`, the close of the first
+  window that opens at least 7 days after the release, which the belt's `check_substrate` computes
+  from the policy's calendar (§MB2). **The `for: 7d` is kept and now starts at that close** — a
+  reading this build made: a minor is taken by a person in that weekend's daytime, after the night
+  slot closes, so the close itself is not yet "nobody took it". It fires 7 days after the window,
+  14 to 35 days after the release. With no window series (no calendar on the box) the rule is the
+  release clock it was, and every fixture written for that clock is unchanged.
+- **The patch axis is `MgmtSubstratePatchBehind`**, the same expression on
+  `mgmt_substrate_patches_behind` (upstream patches of the DECLARED minor newer than the declared
+  version) and its two time series. Its own name because the rules lint pins one expression per
+  alert name; a second rule under `MgmtSubstrateBehind` would have left one of the two unpinned.
+
 ### Build order
 
 Each step is its own PR and is safe alone. Nothing withholds a merge before step 6. A built step
@@ -2687,7 +2776,7 @@ carries ✅ and its PR.
 |---|---|---|
 | 1 | ✅ built 2026-12-27 (#5592) — the `kubernetes_version` output; the classifier in the sentinel (`mgmt_substrate_change` → component, from, to, class) writing only one extra line into the verdict comment | `mgmt-policy-test` fixtures: each shape, each not-held case; the 2026-12-26 Talos bump and #5579's Kubernetes head replayed — in `mgmt-sentinel-test.sh` (the real sentinel, end to end, every posted status asserted unchanged) and `mgmt-policy-test.sh` (the pure half). Both replays are rebuilt from the box's own verdict comments and posted descriptions of those heads: the sentinel keeps no plan of a judged head |
 | 2 | ✅ built 2026-12-27 (#5593) — `substrate_window` in the policy with `mode: shadow`; the calendar function (`mgmt_window_spec` / `_list` / `_state` / `_next`); the Renovate-cron lint (`substrate-window-lint`) | fixtures for 2027–2032: day sets, both DST seasons, the Saturday-in-the-same-month property — `mgmt-window-test.sh`, which also runs the lint over #5578's cron, over mutated ones, and over the committed file (§The slot "As built") |
-| 3 | Shadow status: `success` as today plus ` · would hold: talos patch, opens …` in the description; the hold ledger; the metrics; `MgmtSubstrateHeldPastWindow`; the `MgmtSubstrateBehind` clock | promtool fixtures; one real Renovate substrate PR read in shadow |
+| 3 | ✅ built 2026-12-27 (#5595) — shadow status: `success` as today plus ` · would hold: talos patch, opens …` in the description; the hold ledger; the metrics; `MgmtSubstrateHeldPastWindow`; the `MgmtSubstrateBehind` clock and its patch axis (`MgmtSubstratePatchBehind`) | promtool fixtures; `mgmt-sentinel-test.sh` (every status literal of step 1 still asserted, the suffix beside it, the ledger over two passes, each new function killed in turn); `mgmt-window-test.sh` and `mgmt-probe-test.sh` (the pure halves). **Still owed: one real Renovate substrate PR read in shadow** — none exists until #5578 lands and opens one (§The status contract "As built") |
 | 4 | The per-sync record and one line per rollout with its canary wait (`rollout-history.jsonl`, written by the reconciler — new recording; only the canary wait is in today's files), the estimate with its seed, its cap, the start lag and the exceeds-the-window rule, printed in the verdict comment | `mgmt-reconcile-test`: a halted and a stalled rollout leave the per-node time unchanged; an estimate over the window still releases at the opening, and so does one just UNDER what a whole window offers when the window has been open 10 minutes (the floor), while the same estimate at minute 31 does not. The estimate compared with the next real rollout |
 | 5 | The readers: the `pending` exception in the four per-context review predicates (readers 2, 4, 5, 6), `pr-wait`'s typed exit — ruled yes (§Rulings 2); the scan's PR cap leaves a held PR out (reader 14, §Rulings 8); the updater's leg 1 treats a held non-Renovate PR as a park (reader 9, §Rulings 9). Each lands with its owner's spec row, fixtures and narrative | replay fixtures `review-pick/sentinel-held-admitted` and `…-absent-held`; the spec row; `pr-wait-test`; a replay fixture each for the cap and for leg 1 |
 | 6 | `MgmtSentinelLoopStale` (FU-305's deliverable) first — a prerequisite, §Rulings 10. Then `mode: on` with `max_releases: 1`, Talos patches only: the sentinel posts `pending` on every writer path, `mgmt-human-plan` included; the sequencer releases; the apply loop defers an unadmitted substrate change and admits one merged under a live release record until it is applied (proof: a window release that merges and applies 50 minutes later, a hand release that merges, a direct push admitted by hand, and a bypass that is deferred); the hand-release and `admit` verbs with its keyed, expiring record. No count of clean rollouts or shadow windows gates the flip (§Rulings 6) | `mgmt-policy-test` over a fake clock: every precondition, master's own pending move not held, carry-over, a rebased head, a human plan of a held head (`pending`), a PR with two components and one whose plan the box would refuse (never released by the clock), an over-window estimate taking the first place, a release record expiring 45 minutes after a 05:50 release, a merge with no release record deferred by the apply loop, a merge whose `mergedAt` lies inside its record but which the tick first sees after the record expired (admitted, not deferred), a hand release across a new head and past its expiry, a released-but-unmerged head re-posted `pending` when its own 45-minute release record expires (a 05:50 release at 06:35, not at the 06:00 end of releases) AND at a hand release's expiry with no window open (the standing head, not a new one), stop on halt. The first windows attended by an open seat session |

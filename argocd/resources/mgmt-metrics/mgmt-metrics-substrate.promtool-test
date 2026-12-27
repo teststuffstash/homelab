@@ -16,6 +16,13 @@
 # component that is behind UNLESS its newer minor is known to be at most 7 d old (the floor — the
 # rule's comment), and the alert fires after it has been true for 7 d: 14 d after a known release,
 # 7 d after the start when the release time is unknown.
+#
+# THE WINDOW CLOCK (ADR-180, docs/management-box.md §MB6 "Detection"; the cases from "the window
+# clock" down): a third series, …_window_close_timestamp_seconds — when the first substrate window
+# that could have taken the release closed — holds the alert back until then, and the 7-day `for:`
+# starts there. The four cases above it carry NO window series, as a box without a calendar
+# publishes none: for them the rule is the release clock it was, and every expectation in them is
+# unchanged by the window clock. MgmtSubstratePatchBehind is the same rule on the patch series.
 rule_files:
   - mgmt-metrics-substrate.promtool-rules
 
@@ -141,3 +148,151 @@ tests:
         alertname: MgmtSubstrateBehind
         exp_alerts:
           - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: kubernetes , triage: none}
+
+  # ── the window clock (ADR-180) ──────────────────────────────────────────────────────────────────
+  # A minor released 6 d before the test starts; the first window that opens at least 7 d after
+  # the release closes at 10 d on the test clock (16 d after the release — windows lie 14 or 21 d
+  # apart). On the release clock alone this fired at 8 d (floor passed at 1 d, + 7 d): silent there
+  # now. The hold-back ends when the window has CLOSED — `time() <= close` — so the expr is first
+  # true at 10 d 1 m and the alert fires 7 d later: silent at 17 d exactly, firing at 17 d 1 m.
+  - interval: 5m
+    name: "the window clock: held back until the first window that could take the minor has closed, then 7d"
+    input_series:
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "1x4950"
+      - series: 'mgmt_substrate_newer_minor_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "-518400x4950"
+      - series: 'mgmt_substrate_newer_minor_window_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "864000x4950"
+    alert_rule_test:
+      - eval_time: 8d2h
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 10d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 16d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 17d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 17d1m
+        alertname: MgmtSubstrateBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: talos-worker , triage: none}
+      # the patch rule reads its own series: a component with no patch series never fires it
+      - eval_time: 17d1m
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts: []
+
+  # TAKEN in its window: the bump merges at 9 d 20 h (the window that closes at 10 d), the
+  # component reads current from then on and its time series end. Nothing fires, at any horizon.
+  # 2832 five-minute steps = 9 d 20 h.
+  - interval: 5m
+    name: "the window clock: a minor taken in its window never fires"
+    input_series:
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="cilium"}'
+        values: "1x2831 0x2100"
+      - series: 'mgmt_substrate_newer_minor_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="cilium"}'
+        values: "-518400x2831"
+      - series: 'mgmt_substrate_newer_minor_window_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="cilium"}'
+        values: "864000x2831"
+    alert_rule_test:
+      - eval_time: 9d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 17d1m
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+
+  # A window that closed LONG AGO (a minor 40 d old whose first window closed 20 d before the test
+  # starts): nothing holds the alert back, so it fires after the 7-day `for:` alone — as the
+  # unknown-time case does.
+  - interval: 5m
+    name: "the window clock: a minor whose window closed long ago fires after the 7d for: alone"
+    input_series:
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "2x2100"
+      - series: 'mgmt_substrate_newer_minor_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "-3456000x2100"
+      - series: 'mgmt_substrate_newer_minor_window_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "-1728000x2100"
+    alert_rule_test:
+      - eval_time: 6d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 7d2h
+        alertname: MgmtSubstrateBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: kubernetes , triage: none}
+
+  # ── the patch axis (MgmtSubstratePatchBehind) — the same rule, on the patch series ─────────────
+  # A Talos patch released 6 d before the test starts, its first window closing at 10 d: silent at
+  # 8 d 2 h and at 17 d, firing at 17 d 1 m — the minor case's clock exactly. Kubernetes is on its
+  # newest patch (0, a positive statement) and never fires. Neither component is a MINOR behind, so
+  # MgmtSubstrateBehind stays silent: the two axes do not read each other's series.
+  - interval: 5m
+    name: "the patch axis: a patch a window could have taken fires 7d after that window closed; a current component never"
+    input_series:
+      - series: 'mgmt_substrate_patches_behind{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "2x4950"
+      - series: 'mgmt_substrate_newer_patch_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "-518400x4950"
+      - series: 'mgmt_substrate_newer_patch_window_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "864000x4950"
+      - series: 'mgmt_substrate_patches_behind{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "0x4950"
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "0x4950"
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "0x4950"
+    alert_rule_test:
+      - eval_time: 8d2h
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts: []
+      - eval_time: 17d
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts: []
+      - eval_time: 17d1m
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: talos-worker , triage: none}
+      - eval_time: 17d1m
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+
+  # The patch TAKEN in its window (Renovate's PR merged at 9 d 20 h, released by the window that
+  # closes at 10 d): current from then on, nothing fires.
+  - interval: 5m
+    name: "the patch axis: a patch taken in its window never fires"
+    input_series:
+      - series: 'mgmt_substrate_patches_behind{job="mgmt-node",instance="192.168.2.53:9100",component="talos-controlplane"}'
+        values: "1x2831 0x2100"
+      - series: 'mgmt_substrate_newer_patch_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-controlplane"}'
+        values: "-518400x2831"
+      - series: 'mgmt_substrate_newer_patch_window_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-controlplane"}'
+        values: "864000x2831"
+    alert_rule_test:
+      - eval_time: 9d
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts: []
+      - eval_time: 17d1m
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts: []
+
+  # No calendar and no release time (the box could not compute a window; the patch has no readable
+  # time): unknown fails toward alerting — after the 7-day `for:` alone, silent at 6 d.
+  - interval: 5m
+    name: "the patch axis: behind with no time and no window series is treated as old — 7d"
+    input_series:
+      - series: 'mgmt_substrate_patches_behind{job="mgmt-node",instance="192.168.2.53:9100",component="cilium"}'
+        values: "1x2100"
+    alert_rule_test:
+      - eval_time: 6d
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts: []
+      - eval_time: 7d2h
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: cilium , triage: none}

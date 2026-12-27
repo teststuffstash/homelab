@@ -50,6 +50,15 @@ bad "tz a UTC offset"             '.substrate_window.tz = "+02:00"'
 bad "tz a bare abbreviation"      '.substrate_window.tz = "EET"'
 bad "tz that tzdata does not know" '.substrate_window.tz = "Europe/Nowhere"'
 bad "tz absent"                   'del(.substrate_window.tz)'
+# #5593's review: an underscore in the AREA. glibc reads `Europe_x/Tallinn` as UTC and prints only the
+# area's leading letters ("Europe") as the abbreviation, which is not the area — so the "the
+# abbreviation is the area" control passed it as resolved. An area is letters only.
+bad "tz with an underscore in the area (read as UTC by glibc)" '.substrate_window.tz = "Europe_x/Tallinn"'
+eq "(control) glibc reads that zone as UTC, abbreviation 'Europe'" "$(TZ=Europe_x/Tallinn date -d @0 '+%Z %z')" "Europe +0000"
+_mgmt_window_tz_ok "Europe_x/Tallinn" && no "tz_ok refuses an underscore in the area" "passed" || ok "tz_ok refuses an underscore in the area"
+_mgmt_window_tz_ok "America/Argentina/Buenos_Aires" && ok "tz_ok still takes an underscore after the area (America/Argentina/Buenos_Aires)" || no "tz_ok: underscore after the area" "refused"
+got="$(mgmt_window_list "Europe_x/Tallinn${TAB}1,3${TAB}24:00${TAB}6${TAB}2" 1798761600 1 2>/dev/null)"; rc=$?
+[ "$rc" = 1 ] && [ -z "$got" ] && ok "list refuses that zone too" || no "list refuses Europe_x/Tallinn" "rc=$rc out='$got'"
 bad "saturdays empty"             '.substrate_window.saturdays = []'
 bad "saturdays 0"                 '.substrate_window.saturdays = [0, 3]'
 bad "saturdays 6"                 '.substrate_window.saturdays = [1, 6]'
@@ -252,7 +261,8 @@ rn() {  # <file> <schedule json> [<automergeSchedule json>] [<extra top-level jq
       ({matchManagers: ["custom.regex"], matchPackageNames: ["siderolabs/talos", "kubernetes/kubernetes", "cilium/cilium"]} + (if $s == null then {} else {schedule: $s} end)),
       ({matchPackageNames: ["siderolabs/talos"], matchUpdateTypes: ["patch"], automerge: true} + (if $a == null then {} else {automergeSchedule: $a} end))
     ],
-    customManagers: [{depNameTemplate: "siderolabs/talos"}, {depNameTemplate: "kubernetes/kubernetes"}, {depNameTemplate: "cilium/cilium"}, {depNameTemplate: "crossplane/crossplane"}]
+    customManagers: [("siderolabs/talos", "kubernetes/kubernetes", "cilium/cilium") as $d | {customType: "regex", datasourceTemplate: "github-releases", depNameTemplate: $d}]
+      + [{customType: "regex", datasourceTemplate: "docker", depNameTemplate: "crossplane/crossplane"}]
   } '"${4:-}" >"$T/$1"
 }
 lint() {  # <name> <want rc> <file> <grep in output>
@@ -297,6 +307,65 @@ out="$(bash "$LINT" --renovate "$T/ok.json" --policy "$T/bad.yaml" --now "$Y27" 
 out="$(bash "$LINT" --now "$Y27" --windows 144 2>&1)"; rc=$?
 [ "$rc" = 0 ] && ok "lint: the committed .github/renovate-global.json against the committed policy — $(grep -c . <<<"$out") line(s): $(head -1 <<<"$out" | cut -c1-110)…" || no "lint: the committed pair" "rc=$rc: $out"
 
+# ── a schedule that reaches a substrate dependency WITHOUT naming it (#5593's review) ─────────────
+# Renovate merges every matching rule in order, a later one overriding an earlier one's option, and
+# within a rule every `match…` field must match (its docs, `packageRules`). So the slot rule above is
+# overridden by any later rule that matches a substrate dependency through another matcher and sets
+# `schedule` or `automergeSchedule`. Each rule below is APPENDED to the passing file (so it is the
+# later one), and carries a schedule that is not the window's. `later <name> <rc> <rule json> <grep>`.
+later() {
+  rn "later.json" "$SLOT" "$SLOT" "| .packageRules += [$3]"
+  lint "$1" "$2" later.json "$4"
+}
+ANYDAY='["* * * * *"]'
+later "a later rule by manager alone (matchManagers custom.regex) is judged, and fails" 1 "{matchManagers: [\"custom.regex\"], schedule: $ANYDAY}" \
+  'packageRules\[3\]\.schedule (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) .* does not name'
+later "… and the output says why a rule that names nothing is judged" 1 "{matchManagers: [\"custom.regex\"], schedule: $ANYDAY}" \
+  'does not name cilium/cilium,kubernetes/kubernetes,siderolabs/talos, and nothing in it shows it cannot match'
+later "the old manager name (regex) is read as the same manager" 1 "{matchManagers: [\"regex\"], schedule: $ANYDAY}" 'packageRules\[3\]\.schedule .* does not name'
+later "a later rule by datasource is judged (automergeSchedule)" 1 "{matchDatasources: [\"github-releases\"], automergeSchedule: $ANYDAY}" \
+  'packageRules\[3\]\.automergeSchedule (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) .* does not name'
+later "a later rule by matchDepNames is judged — and a text schedule there cannot be read" 2 '{matchDepNames: ["siderolabs/talos"], schedule: ["every weekend"]}' \
+  'packageRules\[3\]\.schedule (siderolabs/talos): cannot read "every weekend"'
+later "a catch-all by update type (no matcher the lint can decide) is judged" 1 "{matchUpdateTypes: [\"patch\"], automergeSchedule: $ANYDAY}" \
+  'packageRules\[3\]\.automergeSchedule (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) .* does not name'
+later "a glob in matchPackageNames excludes nothing" 1 "{matchPackageNames: [\"siderolabs/**\"], schedule: $ANYDAY}" 'packageRules\[3\]\.schedule .* does not name'
+later "a regex in matchPackageNames excludes nothing" 1 "{matchPackageNames: [\"/talos/\"], schedule: $ANYDAY}" 'packageRules\[3\]\.schedule .* does not name'
+later "a negated pattern excludes nothing either" 1 "{matchPackageNames: [\"!ghcr.io/**\"], schedule: $ANYDAY}" 'packageRules\[3\]\.schedule .* does not name'
+later "excluding only two of the three leaves the third judged" 1 "{matchPackageNames: [\"!siderolabs/talos\", \"!cilium/cilium\"], schedule: $ANYDAY}" \
+  'packageRules\[3\]\.schedule (kubernetes/kubernetes) .* does not name'
+later "a file matcher beside a manager that matches is judged" 1 "{matchManagers: [\"custom.regex\"], matchFileNames: [\"tofu/**\"], schedule: $ANYDAY}" 'packageRules\[3\]\.schedule .* does not name'
+# … and a later rule that reaches them but names the window's own days passes: the slot is not overridden
+later "a later rule that may match them and names the window's days passes" 0 "{matchManagers: [\"custom.regex\"], schedule: $SLOT}" \
+  'packageRules\[3\]\.schedule (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) .* names exactly the 144'
+# NOT judged — shown unable to match any proposed substrate dependency, so any schedule is theirs to choose:
+notj() { rn "later.json" "$SLOT" "$SLOT" "| .packageRules += [$2]"; out="$(bash "$LINT" --renovate "$T/later.json" --now "$Y27" --windows 144 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ! grep -q 'packageRules\[3\]' <<<"$out" && ok "lint: not judged — $1" || no "lint: not judged — $1" "rc=$rc: $out"; }
+notj "another manager"                     '{matchManagers: ["argocd", "terraform"], schedule: ["before 4am"]}'
+notj "another datasource"                  '{matchDatasources: ["docker", "helm"], schedule: ["before 4am"]}'
+notj "other packages, named outright"      '{matchPackageNames: ["crossplane/crossplane"], schedule: ["before 4am"]}'
+notj "all three excluded by name"          '{matchDepNames: ["!siderolabs/talos", "!kubernetes/kubernetes", "!cilium/cilium"], schedule: ["before 4am"]}'
+notj "all three excluded, another case (Renovate compares case-insensitively)" '{matchPackageNames: ["!Siderolabs/Talos", "!kubernetes/kubernetes", "!cilium/cilium"], schedule: ["before 4am"]}'
+notj "the custom manager excluded"         '{matchManagers: ["!custom.regex"], schedule: ["before 4am"]}'
+notj "one deciding matcher is enough beside others" '{matchManagers: ["argocd"], matchUpdateTypes: ["patch"], matchFileNames: ["**"], schedule: ["before 4am"]}'
+notj "a rule that reaches them but sets no schedule" '{matchManagers: ["custom.regex"], automerge: false, minimumReleaseAge: "9 days"}'
+# the top level matches everything
+rn top.json "$SLOT" "$SLOT" "| .schedule = $ANYDAY"
+lint "a top-level schedule is judged" 1 top.json 'the top-level `schedule` (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) .* does not name'
+rn top.json "$SLOT" "$SLOT" '| .automergeSchedule = ["before 4am"]'
+lint "a top-level automergeSchedule is judged" 2 top.json 'the top-level `automergeSchedule` (cilium/cilium,kubernetes/kubernetes,siderolabs/talos): cannot read "before 4am"'
+jq -n '{schedule: ["before 4am"], packageRules: [], customManagers: [{customType: "regex", depNameTemplate: "crossplane/crossplane"}]}' >"$T/top-none.json"
+lint "a top-level schedule with no substrate dependency proposed is nobody's" 0 top-none.json 'no substrate schedule declared yet'
+# the COVERING rule must match every update of the dependency it names
+rn cover.json "$SLOT" "$SLOT" '| .packageRules[1].matchUpdateTypes = ["patch"]'
+lint "a slot rule narrowed to patch updates covers nothing: minors would be proposed on any day" 1 cover.json 'Renovate proposes siderolabs/talos .* no packageRule that names it carries a `schedule` for every update of it'
+rn cover.json "$SLOT" "$SLOT" '| .packageRules[1].matchManagers = ["argocd"]'
+lint "a slot rule on another manager covers nothing" 1 cover.json 'Renovate proposes cilium/cilium .* no packageRule that names it carries a `schedule`'
+rn cover.json "$SLOT" "$SLOT" '| .customManagers |= map(del(.customType))'
+lint "a manager the lint cannot name is not shown to be matched: not covered" 1 cover.json 'Renovate proposes kubernetes/kubernetes .* no packageRule that names it carries a `schedule`'
+rn cover.json "$SLOT" "$SLOT" '| del(.packageRules[1].matchManagers)'
+lint "a slot rule with matchPackageNames alone covers" 0 cover.json 'packageRules\[1\]\.schedule .* names exactly the 144'
+
 # ── an unknown top-level key breaks no reader of the policy ───────────────────────────────────
 # The box's loops read this file from master on every tick. Their reads go through these functions;
 # each must answer the same with the new block, without it, and with a key nobody knows.
@@ -316,6 +385,174 @@ base="$(reads "$T/without.yaml" 2>&1)"
 [ "$(grep -c . <<<"$base")" -ge 20 ] && ! grep -q 'rc=[1-9]' <<<"$base" && ok "(control) the generic reads return content ($(grep -c . <<<"$base") lines, every rc 0)" || no "(control) generic reads" "$base"
 eq "readers: the same answers with substrate_window as without it" "$(reads "$POL" 2>&1)" "$base"
 eq "readers: the same answers with a key nobody knows" "$(reads "$T/unknown.yaml" 2>&1)" "$base"
+
+# ── the shadow status, the hold ledger and the metrics (build order 3) — the pure half ────────
+# The real sentinel runs them end to end in mgmt-sentinel-test.sh; here each function alone, over
+# hand-written rows in mgmt_substrate_change's format. Expected values from the contract: §MB6 "The
+# status contract" (the held row's wording: `talos 1.14.8→1.14.9 · … · opens Sun 01-03 00:00`,
+# `kubernetes 1.36.1→1.36.8 · attended: a person releases`, `2 components · attended: …`) and build
+# order row 3 (` · would hold: talos patch, opens …`).
+R_TALOS="held${TAB}talos${TAB}1.14.8${TAB}1.14.9${TAB}patch${TAB}${TAB}14"$'\n'"pr${TAB}patch${TAB}${TAB}talos 1.14.8→1.14.9"
+R_K8S="held${TAB}kubernetes${TAB}1.36.1${TAB}1.36.8${TAB}attended${TAB}a patch, but no unattended box path${TAB}"$'\n'"pr${TAB}attended${TAB}kubernetes: a patch, but no unattended box path${TAB}kubernetes 1.36.1→1.36.8"
+R_TWO="held${TAB}kubernetes${TAB}1.36.1${TAB}1.36.8${TAB}attended${TAB}x${TAB}"$'\n'"held${TAB}talos${TAB}1.14.8${TAB}1.14.9${TAB}patch${TAB}${TAB}14"$'\n'"master${TAB}cilium${TAB}1.20.6"$'\n'"pr${TAB}attended${TAB}2 components — one release is one component${TAB}kubernetes 1.36.1→1.36.8 + talos 1.14.8→1.14.9"
+R_TT="held${TAB}talos${TAB}1.14.8${TAB}1.14.9${TAB}patch${TAB}${TAB}13"$'\n'"held${TAB}talos${TAB}1.14.8${TAB}1.14.10${TAB}patch${TAB}${TAB}1"$'\n'"pr${TAB}patch${TAB}${TAB}talos 1.14.8→1.14.10 + talos 1.14.8→1.14.9"
+H_TALOS="$(printf '%s\n' "$R_TALOS" | mgmt_substrate_hold)"
+eq "hold: one Talos patch" "$H_TALOS" "patch${TAB}talos${TAB}talos 1.14.8→1.14.9${TAB}talos 1.14.8→1.14.9${TAB}"
+H_K8S="$(printf '%s\n' "$R_K8S" | mgmt_substrate_hold)"
+eq "hold: Kubernetes, attended, the reason last" "$H_K8S" "attended${TAB}kubernetes${TAB}kubernetes 1.36.1→1.36.8${TAB}kubernetes 1.36.1→1.36.8${TAB}kubernetes: a patch, but no unattended box path"
+H_TWO="$(printf '%s\n' "$R_TWO" | mgmt_substrate_hold)"
+eq "hold: two components — the label is the sorted set, master's own move is not held" "$H_TWO" "attended${TAB}kubernetes+talos${TAB}2 components${TAB}kubernetes 1.36.1→1.36.8 + talos 1.14.8→1.14.9${TAB}2 components — one release is one component"
+eq "hold: two Talos changes are one component" "$(printf '%s\n' "$R_TT" | mgmt_substrate_hold | cut -f1-3)" "patch${TAB}talos${TAB}talos 2 changes"
+got="$(printf 'master\ttalos\t1.14.9\n' | mgmt_substrate_hold)"; rc=$?
+[ "$rc" = 0 ] && [ -z "$got" ] && ok "hold: only master's own move → nothing held" || no "hold: master only" "rc=$rc out='$got'"
+got="$(mgmt_substrate_hold </dev/null)"; rc=$?
+[ "$rc" = 0 ] && [ -z "$got" ] && ok "hold: no lines → nothing held" || no "hold: empty" "rc=$rc out='$got'"
+hbad() {  # <name> <rows> — refused: rc 1, nothing printed
+  local got hrc; got="$(printf '%s\n' "$2" | mgmt_substrate_hold)"; hrc=$?
+  [ "$hrc" = 1 ] && [ -z "$got" ] && ok "hold refused: $1" || no "hold refused: $1" "rc=$hrc out='$got'"
+}
+hbad "a held line with no pr line" "held${TAB}talos${TAB}1.14.8${TAB}1.14.9${TAB}patch${TAB}${TAB}14"
+hbad "a version that is not a plain token" "held${TAB}talos${TAB}1.14.8${TAB}1.14.9 <b>${TAB}patch${TAB}${TAB}14"$'\n'"pr${TAB}patch${TAB}${TAB}k"
+hbad "an unknown component" "held${TAB}etcd${TAB}1${TAB}2${TAB}patch${TAB}${TAB}"$'\n'"pr${TAB}patch${TAB}${TAB}k"
+hbad "a class that is neither patch nor attended" "held${TAB}talos${TAB}1.14.8${TAB}1.14.9${TAB}patch${TAB}${TAB}14"$'\n'"pr${TAB}maybe${TAB}${TAB}k"
+hbad "a line of another kind" "held${TAB}talos${TAB}1.14.8${TAB}1.14.9${TAB}patch${TAB}${TAB}14"$'\n'"pr${TAB}patch${TAB}${TAB}k"$'\n'"oops"
+
+# the suffixes. Monday 2026-12-28 00:00Z = 1798761600 − 4·86400 = 1798416000: closed, the next window is
+# window 1 above — Sun Jan 3 00:00 Tallinn. §MB6's own example reads "opens Sun 01-03 00:00".
+NOW0=$((Y27 - 4 * 86400))
+eq "suffixes: a patch, closed — the next opening on the window's own wall clock" "$(mgmt_substrate_shadow_suffixes "$H_TALOS" "$SPEC" "$NOW0")" \
+  " · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00"$'\n'" · would hold: talos patch, opens 01-03"$'\n'" · would hold"
+eq "suffixes: the ambient TZ changes nothing" "$(export TZ=America/Los_Angeles; mgmt_substrate_shadow_suffixes "$H_TALOS" "$SPEC" "$NOW0" | head -1)" " · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00"
+# O1 + 1 h: the window's release hours are open
+eq "suffixes: a patch while the window is open" "$(mgmt_substrate_shadow_suffixes "$H_TALOS" "$SPEC" $((O1 + 3600)) | head -2)" \
+  " · would hold: talos 1.14.8→1.14.9, window open now"$'\n'" · would hold: talos patch, open now"
+# R1 + 1 h: settle (release hours over) — nothing is released in it, so the NEXT window: Jan 16's, Sun Jan 17
+eq "suffixes: a patch in the settle hours names the next window, not this one" "$(mgmt_substrate_shadow_suffixes "$H_TALOS" "$SPEC" $((R1 + 3600)) | head -1)" \
+  " · would hold: talos 1.14.8→1.14.9, opens Sun 01-17 00:00"
+eq "suffixes: a patch with no readable calendar still says it would hold" "$(mgmt_substrate_shadow_suffixes "$H_TALOS" "" "$NOW0" | head -2)" \
+  " · would hold: talos 1.14.8→1.14.9, opens ?"$'\n'" · would hold: talos patch, opens ?"
+eq "suffixes: attended — a person, no clock" "$(mgmt_substrate_shadow_suffixes "$H_K8S" "$SPEC" "$NOW0")" \
+  " · would hold: kubernetes 1.36.1→1.36.8, attended: a person releases"$'\n'" · would hold: kubernetes, attended"$'\n'" · would hold"
+eq "suffixes: two components" "$(mgmt_substrate_shadow_suffixes "$H_TWO" "$SPEC" "$NOW0" | head -2)" \
+  " · would hold: 2 components, attended: a person releases"$'\n'" · would hold: 2 components, attended"
+got="$(mgmt_substrate_shadow_suffixes "" "$SPEC" "$NOW0")"; rc=$?
+[ "$rc" = 1 ] && [ -z "$got" ] && ok "suffixes: an empty hold line is refused" || no "suffixes: empty hold" "rc=$rc out='$got'"
+
+# the fit: bytes, not characters. MGMT_STATUS_DESC_MAX is mgmt_post_status's own cut (130).
+eq "(control) the cut is 130 bytes" "$MGMT_STATUS_DESC_MAX" 130
+bytes() { local LC_ALL=C; printf '%s' "${#1}"; }
+SFX="$(mgmt_substrate_shadow_suffixes "$H_TALOS" "$SPEC" "$NOW0")"
+# full = 16 (" · would hold: ", the dot is 2 bytes) + 21 ("talos 1.14.8→1.14.9", the arrow is 3) + 23 = 60; short = 16 + 11 + 13 = 40; least = 14
+eq "(control) the three candidates are 60, 40 and 14 bytes" "$(while IFS= read -r l; do bytes "$l"; echo; done <<<"$SFX" | tr '\n' ' ')" "60 40 14 "
+fit() { printf '%s\n' "$SFX" | mgmt_desc_fit "$1"; }
+pad() { printf '%*s' "$1" '' | tr ' ' x; }
+eq "fit: 70 bytes so far → the full suffix (70 + 60 = 130, the last byte that fits)" "$(fit "$(pad 70)")" " · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00"
+eq "fit: 71 → the short one" "$(fit "$(pad 71)")" " · would hold: talos patch, opens 01-03"
+eq "fit: 90 → still the short one (90 + 40 = 130)" "$(fit "$(pad 90)")" " · would hold: talos patch, opens 01-03"
+eq "fit: 91 → the least" "$(fit "$(pad 91)")" " · would hold"
+eq "fit: 116 → the least (116 + 14 = 130)" "$(fit "$(pad 116)")" " · would hold"
+eq "fit: 117 → nothing: a suffix is never cut" "$(fit "$(pad 117)")" ""
+eq "fit: a description already over the cut → nothing" "$(fit "$(pad 200)")" ""
+# multi-byte characters in the description count as bytes: 23 arrows = 69 bytes + 1 = 70 → full; 24 arrows = 72 → short
+eq "fit: the description's own multi-byte characters are counted in bytes" "$(fit "$(printf '→%.0s' $(seq 23))x")|$(fit "$(printf '→%.0s' $(seq 24))")" \
+  " · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00| · would hold: talos patch, opens 01-03"
+# and what mgmt_post_status then cuts is nothing: the fitted description survives `head -c 130` whole
+d="$(pad 90)$(fit "$(pad 90)")"; eq "fit: the fitted description is what the status cut leaves" "$(head -c "$MGMT_STATUS_DESC_MAX" <<<"$d")" "$d"
+
+# the ledger
+L="$T/ledger/held.json"; mkdir -p "$T/ledger"
+printf '%s\n' "$R_TALOS" >"$T/r-talos"; printf '%s\n' "$R_K8S" >"$T/r-k8s"; printf '%s\n' "$R_TWO" >"$T/r-two"; : >"$T/r-none"
+led() { jq -cS "$1" "$L"; }
+mgmt_substrate_ledger_judge "$L" 101 aaaa "$NOW0" "$T/r-none"; rc=$?
+[ "$rc" = 0 ] && [ ! -e "$L" ] && ok "ledger: nothing held and no ledger → no file is made" || no "ledger: nothing held" "rc=$rc"
+mgmt_substrate_ledger_judge "$L" 101 aaaa "$NOW0" "$T/r-talos"; rc=$?
+eq "ledger: a first hold (rc)" "$rc" 0
+eq "ledger: … is an entry under its key, would-hold since now" "$(led '.')" \
+  "{\"held\":{\"talos 1.14.8→1.14.9\":{\"changes\":[{\"component\":\"talos\",\"from\":\"1.14.8\",\"nodes\":14,\"to\":\"1.14.9\"}],\"components\":\"talos\",\"prs\":{\"101\":{\"class\":\"patch\",\"head\":\"aaaa\",\"seen\":$NOW0,\"since\":$NOW0,\"state\":\"would-hold\",\"why\":\"\"}},\"since\":$NOW0,\"what\":\"talos 1.14.8→1.14.9\"}},\"version\":1}"
+# a rebase: a new head of the same key an hour later keeps `since`, moves `head` and `seen`
+mgmt_substrate_ledger_judge "$L" 101 bbbb $((NOW0 + 3600)) "$T/r-talos"
+eq "ledger: a new head of the same key keeps its since" "$(led '.held["talos 1.14.8→1.14.9"].prs["101"]')" "{\"class\":\"patch\",\"head\":\"bbbb\",\"seen\":$((NOW0 + 3600)),\"since\":$NOW0,\"state\":\"would-hold\",\"why\":\"\"}"
+# a second PR with the same key: its own since, the key's since stays the first
+mgmt_substrate_ledger_judge "$L" 102 cccc $((NOW0 + 7200)) "$T/r-talos"
+eq "ledger: a second PR under the same key has its own since" "$(led '.held["talos 1.14.8→1.14.9"] | [.since, .prs["101"].since, .prs["102"].since]')" "[$NOW0,$NOW0,$((NOW0 + 7200))]"
+# the class is the PR's, not the key's: the same bump on a PR whose plan the box would refuse is attended
+sed "s/^pr${TAB}patch${TAB}/pr${TAB}attended${TAB}the box would not apply this plan whole/" "$T/r-talos" >"$T/r-talos-att"
+mgmt_substrate_ledger_judge "$L" 105 abab $((NOW0 + 8000)) "$T/r-talos-att"
+eq "ledger: one key, two PRs, two classes" "$(led '.held["talos 1.14.8→1.14.9"].prs | map_values(.class)')" '{"101":"patch","102":"patch","105":"attended"}'
+printf '101\n102\n' | mgmt_substrate_ledger_sweep "$L" >/dev/null
+# a changed target: PR 101 now holds two components — a new key, a fresh since; it leaves the old key
+mgmt_substrate_ledger_judge "$L" 101 dddd $((NOW0 + 9000)) "$T/r-two"
+eq "ledger: a changed target is a new key and starts again; the old key keeps the other PR" "$(led '[.held | to_entries[] | {k: .key, c: (.value.prs | map(.class) | unique | join(",")), l: .value.components, p: (.value.prs | map_values(.since))}] | sort_by(.k)')" \
+  "[{\"c\":\"attended\",\"k\":\"kubernetes 1.36.1→1.36.8 + talos 1.14.8→1.14.9\",\"l\":\"kubernetes+talos\",\"p\":{\"101\":$((NOW0 + 9000))}},{\"c\":\"patch\",\"k\":\"talos 1.14.8→1.14.9\",\"l\":\"talos\",\"p\":{\"102\":$((NOW0 + 7200))}}]"
+# a head that holds nothing any more ends the PR's entry; a key with no PR left is dropped
+mgmt_substrate_ledger_judge "$L" 101 eeee $((NOW0 + 9100)) "$T/r-none"
+eq "ledger: a head that holds nothing ends its entry" "$(led '.held | keys')" '["talos 1.14.8→1.14.9"]'
+# unknown fields pass through every write (what the later build steps add)
+jq -c '.admitted = {"x": 1} | .held["talos 1.14.8→1.14.9"].prs["102"].release = {"until": 5}' "$L" >"$T/l.tmp" && mv "$T/l.tmp" "$L"
+mgmt_substrate_ledger_judge "$L" 103 ffff $((NOW0 + 9200)) "$T/r-k8s"
+eq "ledger: fields this step does not know survive a write" "$(led '[.admitted, .held["talos 1.14.8→1.14.9"].prs["102"].release]')" '[{"x":1},{"until":5}]'
+# the sweep: 102 is no longer open (merged or closed), 103 is
+ended="$(printf '103\n999\n' | mgmt_substrate_ledger_sweep "$L")"; rc=$?
+eq "ledger sweep: a PR that is no longer open ends, and is named" "$rc|$ended" "0|102${TAB}talos 1.14.8→1.14.9${TAB}$((NOW0 + 7200))"
+eq "ledger sweep: the open PR's entry stays" "$(led '.held | map_values(.prs | keys)')" '{"kubernetes 1.36.1→1.36.8":["103"]}'
+ended="$(printf '103\n' | mgmt_substrate_ledger_sweep "$L")"
+eq "ledger sweep: nothing to end → nothing printed" "$ended" ""
+# refused inputs write nothing
+cp "$L" "$T/l.before"
+printf 'held\ttalos\t1\t2 <b>\tpatch\t\t1\npr\tpatch\t\tk\n' >"$T/r-bad"
+mgmt_substrate_ledger_judge "$L" 103 abcd "$NOW0" "$T/r-bad"; rc=$?
+[ "$rc" = 1 ] && cmp -s "$L" "$T/l.before" && ok "ledger: unusable rows → rc 1, the ledger untouched" || no "ledger: unusable rows" "rc=$rc"
+mgmt_substrate_ledger_judge "$L" "10;3" abcd "$NOW0" "$T/r-k8s"; rc=$?
+[ "$rc" = 1 ] && cmp -s "$L" "$T/l.before" && ok "ledger: a PR number that is not a number → rc 1, untouched" || no "ledger: bad pr" "rc=$rc"
+# a corrupt ledger is set aside and an empty one starts — the write that found it still lands
+for c in '{' '[]' '{"version":2,"held":{}}' '{"version":1,"held":{"k":{"since":1,"components":"talos","prs":{"x; rm":{"since":1,"class":"patch"}}}}}' \
+         '{"version":1,"held":{"k":{"since":1,"components":"talos","prs":{"7":{"since":1,"class":"x\"} 1"}}}}}' \
+         '{"version":1,"held":{"k":{"since":1,"components":"ta\"los","prs":{}}}}'; do
+  printf '%s\n' "$c" >"$L"; rm -f "$L.corrupt"
+  mgmt_substrate_ledger_judge "$L" 104 abcd "$NOW0" "$T/r-talos" 2>"$T/l.err"; rc=$?
+  [ "$rc" = 0 ] && [ "$(cat "$L.corrupt" 2>/dev/null)" = "$c" ] && [ "$(led '.held | keys')" = '["talos 1.14.8→1.14.9"]' ] && grep -q 'set aside' "$T/l.err" \
+    && ok "ledger: a corrupt file is set aside, an empty one starts — $(cut -c1-30 <<<"$c")" || no "ledger: corrupt '$c'" "rc=$rc $(cat "$T/l.err") $(cat "$L")"
+done
+# an unwritable place: rc 1, nothing else
+mgmt_substrate_ledger_judge "$T/no-such-dir/held.json" 104 abcd "$NOW0" "$T/r-talos" 2>/dev/null; rc=$?
+eq "ledger: an unwritable ledger → rc 1" "$rc" 1
+
+# the metrics. A fresh ledger: PR 201 a Talos patch since NOW0, PR 202 Kubernetes (attended) an hour later.
+rm -f "$L" "$L.corrupt"
+mgmt_substrate_ledger_judge "$L" 201 aaaa "$NOW0" "$T/r-talos"; mgmt_substrate_ledger_judge "$L" 202 bbbb $((NOW0 + 3600)) "$T/r-k8s"
+# At NOW0 the last CLOSED window is the one of Dec 19 (window 1 − 14 days): opened O1 − 14·86400 =
+# 1797717600, closed (settle end, +8 h) 1797746400; the next opens at O1.
+LO=$((O1 - 14 * 86400)); LC=$((LO + 28800))
+prom="$(mgmt_substrate_window_prom "$L" "$SPEC" "$NOW0" | grep -v '^#')"
+eq "prom: the calendar, the mode and the held PRs" "$prom" "mgmt_substrate_window_updated_timestamp_seconds $NOW0
+mgmt_substrate_window_readable 1
+mgmt_substrate_window_mode{mode=\"shadow\"} 1
+mgmt_substrate_window_next_open_timestamp_seconds $O1
+mgmt_substrate_window_last_open_timestamp_seconds $LO
+mgmt_substrate_window_last_close_timestamp_seconds $LC
+mgmt_substrate_window_ledger_readable 1
+mgmt_substrate_window_held{class=\"patch\"} 1
+mgmt_substrate_window_held{class=\"attended\"} 1
+mgmt_substrate_window_held_since_timestamp_seconds{pr=\"201\",component=\"talos\",class=\"patch\"} $NOW0
+mgmt_substrate_window_held_since_timestamp_seconds{pr=\"202\",component=\"kubernetes\",class=\"attended\"} $((NOW0 + 3600))"
+eq "prom: every series has its HELP and TYPE" "$(mgmt_substrate_window_prom "$L" "$SPEC" "$NOW0" | grep -c '^# TYPE mgmt_substrate_window_[a-z_]* gauge$')" 9
+# the last window flips at its CLOSE (the settle end), not at its opening or at the end of releases:
+# one second before window 1's settle end the last closed window is still December's
+eq "prom: the last window is the last CLOSED one — a second before window 1 closes" "$(mgmt_substrate_window_prom "$L" "$SPEC" $((S1 - 1)) | grep '^mgmt_substrate_window_last_')" \
+  "mgmt_substrate_window_last_open_timestamp_seconds $LO"$'\n'"mgmt_substrate_window_last_close_timestamp_seconds $LC"
+eq "prom: … and at its close it is window 1, the next is window 2" "$(mgmt_substrate_window_prom "$L" "$SPEC" "$S1" | grep '^mgmt_substrate_window_\(last\|next\)_')" \
+  "mgmt_substrate_window_next_open_timestamp_seconds $O2"$'\n'"mgmt_substrate_window_last_open_timestamp_seconds $O1"$'\n'"mgmt_substrate_window_last_close_timestamp_seconds $S1"
+eq "prom: while window 1 is open the next opening is window 2's" "$(mgmt_substrate_window_prom "$L" "$SPEC" $((O1 + 60)) | grep '^mgmt_substrate_window_next_')" "mgmt_substrate_window_next_open_timestamp_seconds $O2"
+# unknown is no series: no calendar → readable 0 and no window series; the held series stay
+eq "prom: no calendar → readable 0, no window series, the held ones stay" "$(mgmt_substrate_window_prom "$L" "" "$NOW0" | grep -v '^#' | cut -d' ' -f1 | sed 's/{.*//' | sort -u | tr '\n' ' ')" \
+  "mgmt_substrate_window_held mgmt_substrate_window_held_since_timestamp_seconds mgmt_substrate_window_ledger_readable mgmt_substrate_window_readable mgmt_substrate_window_updated_timestamp_seconds "
+eq "prom: … readable is 0" "$(mgmt_substrate_window_prom "$L" "" "$NOW0" | grep '^mgmt_substrate_window_readable')" "mgmt_substrate_window_readable 0"
+# no ledger yet = nothing held, said as zeros; a corrupt one = ledger_readable 0 and NO held series, and it is not touched
+eq "prom: no ledger yet → readable, zero held" "$(mgmt_substrate_window_prom "$T/ledger/none.json" "$SPEC" "$NOW0" | grep '^mgmt_substrate_window_\(ledger\|held\)')" \
+  "mgmt_substrate_window_ledger_readable 1"$'\n'"mgmt_substrate_window_held{class=\"patch\"} 0"$'\n'"mgmt_substrate_window_held{class=\"attended\"} 0"
+echo '{' >"$L"
+eq "prom: a corrupt ledger → ledger_readable 0 and no held series" "$(mgmt_substrate_window_prom "$L" "$SPEC" "$NOW0" | grep '^mgmt_substrate_window_\(ledger\|held\)')" "mgmt_substrate_window_ledger_readable 0"
+[ "$(cat "$L")" = '{' ] && [ ! -e "$L.corrupt" ] && ok "prom: … and the metrics writer never touches the ledger" || no "prom: ledger touched" "$(cat "$L")"
 
 echo "mgmt-window-test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

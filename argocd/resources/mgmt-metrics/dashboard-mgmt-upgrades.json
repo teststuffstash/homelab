@@ -597,7 +597,7 @@
             "index": 41
            },
            "132": {
-            "text": "minors behind upstream — MgmtSubstrateBehind once the next minor is 14 d old (7 d floor + 7 d)",
+            "text": "minors behind upstream — MgmtSubstrateBehind 7 d after the first substrate window that could take the next minor closed",
             "color": "orange",
             "index": 42
            },

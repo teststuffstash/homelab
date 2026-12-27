@@ -404,7 +404,16 @@ spec:
     # silent here.
     # THE CLOCK is ours, not upstream's: 7 days = the floor ADR-166 (as amended) sets for cluster
     # substrate, class 6 — a newer minor younger than that is one we would not take yet — then
-    # `for: 7d` of nobody taking it: it fires 14 days after the upstream release.
+    # `for: 7d` of nobody taking it: 14 days after the upstream release, on the release clock alone.
+    # THE WINDOW (ADR-180, docs/management-box.md §MB6 "Detection"): a substrate bump merges only
+    # in a substrate window, and windows lie 14 or 21 days apart — on the release clock alone this
+    # fired for nearly every minor before a window in which to take it had existed. So the second
+    # hold-back: until the first window that opens at least 7 days after the release has CLOSED
+    # (mgmt_substrate_newer_minor_window_close_timestamp_seconds, computed by the same probe from
+    # the policy's `substrate_window`). The `for: 7d` stays and now starts there: a minor is an
+    # attended change, taken by a person in that weekend's daytime — AFTER the night slot closes —
+    # so "the window closed" is not yet "nobody took it"; a week later it is. With the window
+    # series absent (no calendar on the box) the rule is the release clock above, unchanged.
     # UNKNOWN RELEASE TIME FAILS TOWARD ALERTING: the expr is `unless <known to be young>`, not
     # `and <known to be old>`. A component that is behind while the probe could not date the newer
     # minor (no time series) is treated as old and fires after the 7-day `for:`; only a newer
@@ -420,17 +429,21 @@ spec:
             mgmt_substrate_minors_behind >= 1
               unless on (component)
             (time() - mgmt_substrate_newer_minor_released_timestamp_seconds) <= 7 * 86400
+              unless on (component)
+            time() <= mgmt_substrate_newer_minor_window_close_timestamp_seconds
           for: 7d
           # triage none: audit 2026-10-03: a roadmap version bump, not an in-cluster fault
           labels: { severity: warning, triage: none }
           annotations:
-            summary: "{{ $labels.component }} is {{ $value }} upstream minor(s) behind — a newer minor is past its 7-day floor and has not been taken"
+            summary: "{{ $labels.component }} is {{ $value }} upstream minor(s) behind — a substrate window that could have taken the newer minor closed a week ago"
             description: >-
               What `tofu/variables.tf` declares for {{ $labels.component }} is {{ $value }} minor
-              release(s) behind upstream, and for a week no newer minor has been known to be
-              under the 7-day floor for cluster substrate (ADR-166) — old enough that we could and
-              should have taken it. A newer minor whose release time the probe could not read
-              counts as old. Next step:
+              release(s) behind upstream, and for a week the newer minor has been neither under
+              the 7-day floor for cluster substrate (ADR-166) nor still waiting for its first
+              substrate window (ADR-180: the first window that opens at least 7 days after the
+              release) — old enough that we could and should have taken it. A newer minor whose
+              release time the probe could not read counts as old, and without a window calendar
+              on the box the release clock alone decides. Next step:
               a class-6 bump PR, a maintenance-window act and never an auto-deploy
               (docs/dependency-upgrades.md). Where bumps of this class are proposed
               automatically, this alert means the proposed bump did not merge — find that PR and
@@ -438,6 +451,39 @@ spec:
               what is declared is the `MgmtNode*Drift` alerts' job. The declared and upstream
               versions are in the box's belt log: `journalctl -u mgmt-belt | grep substrate` on
               192.168.2.53.
+        # THE PATCH AXIS (ADR-180, §MB6 "Detection") — the same rule on the patch series:
+        # mgmt_substrate_patches_behind{component} counts the upstream patch releases of the
+        # DECLARED minor newer than the declared version. Renovate proposes those and, for a
+        # component in the patch class, the window's clock releases them — so a patch that is past
+        # the floor, whose first window closed a week ago, means the proposer or the hold is stuck,
+        # and without this rule that is silence. Its own alert name, not a second MgmtSubstrateBehind:
+        # the drift pin (prometheus-rules-lint) holds ONE (expr, for) per name. Unknown fails toward
+        # alerting exactly as above; a component with no patch list publishes no series and is silent.
+        - alert: MgmtSubstratePatchBehind
+          expr: |
+            mgmt_substrate_patches_behind >= 1
+              unless on (component)
+            (time() - mgmt_substrate_newer_patch_released_timestamp_seconds) <= 7 * 86400
+              unless on (component)
+            time() <= mgmt_substrate_newer_patch_window_close_timestamp_seconds
+          for: 7d
+          # triage none: a version bump that did not happen — the cause is a PR or the proposer, not an in-cluster fault
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "{{ $labels.component }} is {{ $value }} upstream patch(es) behind — a substrate window that could have taken the first of them closed a week ago"
+            description: >-
+              Upstream has released {{ $value }} patch(es) of the minor `tofu/variables.tf` declares
+              for {{ $labels.component }} that are newer than the declared version, and the oldest
+              of them has been past the 7-day floor (ADR-166) and past its first substrate window
+              (ADR-180) for a week. Renovate proposes substrate patches on the window's own
+              Saturday, so either no PR was opened (the Dependency Dashboard issue; the Renovate
+              run's log) or one is open and did not merge — `mgmt_substrate_window_held_since_timestamp_seconds`
+              names a PR the window holds, and its `management-sentinel` status and verdict comment
+              say why. For a component whose patches a person releases (Kubernetes, Cilium while
+              its box path is off) this is the reminder that the attended change is due. The
+              declared and upstream versions are in the box's belt log:
+              `journalctl -u mgmt-belt | grep substrate` on 192.168.2.53. Design:
+              docs/management-box.md §MB6 "Detection".
     # ADR-132 §MB4 layers 3–5 — the node reconciler (mgmt/scripts/mgmt-reconcile.sh, a box loop every
     # 10 min). mgmt_reconcile_node_state{node,state} is one-hot per `reconcile: auto` node over
     # idle|pending|syncing|parked; mgmt_reconcile_sync_started_timestamp_seconds{node} is the

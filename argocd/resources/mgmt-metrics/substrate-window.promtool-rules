@@ -1,0 +1,24 @@
+# The mgmt-substrate-window group, lifted VERBATIM out of substrate-window.yaml (annotations
+# stripped — the manifest is their one home) — the rules file substrate-window.promtool-test loads.
+# DRIFT-PINNED by `devbox run prometheus-rules-lint`. Re-copy after every expr edit:
+#
+#   yq -o=json '{"groups": [.spec.groups[] | .rules |= map(del(.annotations))]}' argocd/resources/mgmt-metrics/substrate-window.yaml | yq -P '.'
+#
+groups:
+  - name: mgmt-substrate-window
+    rules:
+      - alert: MgmtSubstrateHeldPastWindow
+        expr: |
+          (
+            mgmt_substrate_window_held_since_timestamp_seconds{class="patch"}
+              < on (job, instance) group_left ()
+            mgmt_substrate_window_last_open_timestamp_seconds
+          )
+            and on (job, instance)
+          ((time() - mgmt_substrate_window_last_close_timestamp_seconds) > 3600)
+            and on (job, instance)
+          ((time() - mgmt_substrate_window_last_close_timestamp_seconds) < 25 * 3600)
+        for: 5m
+        labels:
+          severity: warning
+          triage: none
