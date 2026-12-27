@@ -3453,10 +3453,10 @@ are released by a person. The slot is declared once, in `policy/mgmt/plan-input.
 Saturday, Sunday 00:00–06:00 Europe/Tallinn.
 **Considered:** Renovate's `schedule` as the gate (our merges are GitHub auto-merge, which it does not hold); merge at
 once and let the box wait (ruled out: PRs stay open); a separate required context (ruled out: no third check);
-un-arming until the window (an un-armed patch has no reader); a path rule for "substrate" (holds comment edits,
-misses per-node overrides).
+un-arming until the window (no reader); a path rule for "substrate" (holds comment edits, misses overrides).
 **Why:** a substrate merge is the one merge that drains nodes, and nothing decided when it happens; the sentinel already
 plans every head and owns the required status. The slot is the measured quietest weekend night (table in §MB6).
-**Consequences:** a required status that stays `pending` for up to three weeks: of thirteen readers five need a change,
-four of them the agent loop's per-context review predicates (ruled yes). `MgmtSubstrateBehind`'s clock becomes
-window-aware; one new alert; Kubernetes' "keep the PR a draft" becomes an enforced hold (ADR-110 unchanged).
+**Consequences:** a required status that stays `pending` for up to three weeks: of sixteen readers five need a ruled
+change (four are the agent loop's review predicates) and two more wait on the operator (the scan's PR cap, the updater).
+Every writer of the status classifies, `mgmt-human-plan` included; the apply loop defers a substrate change that reached
+master unreleased. `MgmtSubstrateBehind` turns window-aware; two new alerts; the Kubernetes draft convention becomes a hold.
