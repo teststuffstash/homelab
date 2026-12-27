@@ -99,9 +99,12 @@ mgmt_same_repo_heads() {
 }
 
 # mgmt_post_status <sha> <context> <state> <description> — the enforcement write. Shadow = log only.
+# The description is cut at MGMT_STATUS_DESC_MAX BYTES, engine tag included (GitHub's cap is 140
+# characters); mgmt_desc_fit reads the same number, so a suffix is appended whole or not at all.
+MGMT_STATUS_DESC_MAX=130
 mgmt_post_status() {
   local sha="$1" ctx="$2" state="$3" desc="$4"
-  desc="$(head -c 130 <<< "$desc")"   # GitHub caps description at 140
+  desc="$(head -c "$MGMT_STATUS_DESC_MAX" <<< "$desc")"   # GitHub caps description at 140
   if [ "${MGMT_SHADOW:-0}" = 1 ]; then
     log "[shadow] status $ctx=$state on ${sha:0:8}: $desc"; return 0
   fi
@@ -1072,9 +1075,9 @@ mgmt_helm_apply_note() {
 # ── the substrate window's classifier (ADR-180, docs/management-box.md §MB6 "What counts as a substrate
 # PR"; build order 1) ───────────────────────────────────────────────────────────────────────────────
 # What a head changes of the cluster substrate — a Talos, Cilium or Kubernetes VERSION — read from the
-# plan the sentinel already makes, never from file paths. Build order 1 only CLASSIFIES: the sentinel
-# prints one line into its verdict comment and nothing else reads these functions. No status, no
-# hold, no ledger.
+# plan the sentinel already makes, never from file paths. These functions only CLASSIFY: the sentinel
+# prints one line into its verdict comment from them (build order 1), and the shadow status and the
+# hold ledger further down read the same rows (build order 3). Nothing here withholds anything.
 MGMT_SUBSTRATE_CILIUM="helm_release.cilium"   # the Cilium release's address in `main` (tofu/cilium.tf)
 
 # _mgmt_sub_ver <raw> → the version as it may leave the box: a leading `v` dropped, and `?` for
@@ -1230,7 +1233,7 @@ mgmt_substrate_change() {
 # carries in build order 1. Component names, versions (through _mgmt_sub_ver) and counts only.
 # The "no change" wording says what was CHECKED, not "no version moves": a declared Talos version can
 # move without a shape — on a node live already runs it on, or in a reinstall-class window (§MB6).
-MGMT_SUBSTRATE_HEAD='**Substrate window** (ADR-180 — classification only; nothing is held and this context is unchanged):'
+MGMT_SUBSTRATE_HEAD='**Substrate window** (ADR-180 — shadow mode: nothing is held and this context keeps its state):'
 mgmt_substrate_line() {
   awk -F'\t' -v head="$MGMT_SUBSTRATE_HEAD" '
     $1 == "held"   { h = h (h == "" ? "" : ", ") $2 " " $3 "→" $4 ($7 != "" ? " (" $7 " node" ($7 == 1 ? "" : "s") ")" : "") }
@@ -1252,9 +1255,9 @@ mgmt_substrate_unread() {
 
 # ── the substrate window's calendar (ADR-180, docs/management-box.md §MB6 "The slot"; build order 2) ──
 # WHEN the slot is: `substrate_window` in the policy names it in a local time zone, these answer in
-# epoch seconds (so in UTC). Build order 2 only COMPUTES: nothing on the box calls these yet, and
-# nothing reads `mode` to change behaviour. No function here reads the clock — the instant is always
-# an argument; a caller passes `date +%s`, a test passes a fixed one.
+# epoch seconds (so in UTC). They only COMPUTE: their callers are the shadow status below (build
+# order 3) and the belt's substrate check; nothing reads `mode` to change behaviour yet. No function
+# here reads the clock — the instant is always an argument; a caller passes `date +%s`, a test a fixed one.
 # Time zone and daylight saving are tzdata's, reached through `TZ=<zone> date` (GNU coreutils; on the
 # box tzdata comes from the closure via systemd's TZDIR) — no rule about the last Sunday of a month
 # is written here. Two things are fail-closed on purpose:
@@ -1271,9 +1274,13 @@ mgmt_substrate_unread() {
 # mgmt-window-test.sh proves that for the committed policy over 2027–2032 and fails when it stops.
 
 # _mgmt_window_tz_ok <zone> → rc 0 when the zone is an IANA Area/Location name that tzdata resolves.
+# The AREA (before the first `/`) is letters only, as every IANA area is: the control below compares
+# glibc's abbreviation with the area, and for an unresolved zone glibc prints only the area's leading
+# LETTERS — so `Europe_x/Tallinn` printed `Europe`, differed from `Europe_x`, and passed as resolved
+# while being read as UTC (#5593's review).
 _mgmt_window_tz_ok() {
   local z="$1" a
-  [[ "$z" =~ ^[A-Za-z_]+(/[A-Za-z0-9_+-]+)+$ ]] || return 1
+  [[ "$z" =~ ^[A-Za-z]+(/[A-Za-z0-9_+-]+)+$ ]] || return 1
   a="$(TZ="$z" date -d @0 +%Z 2>/dev/null)" || return 1
   [ -n "$a" ] && [ "$a" != "${z%%/*}" ]
 }
@@ -1287,7 +1294,7 @@ mgmt_window_spec() {
   json="$(_yq -o=json -I=0 '.substrate_window // null' "$pol")" || { echo "policy: substrate_window unreadable ($pol)" >&2; return 1; }
   row="$(jq -r 'def int: type == "number" and . == floor;
       if type != "object" then "bad\tthe block is absent"
-      elif ((.tz | type) != "string") or (.tz | test("^[A-Za-z_]+(/[A-Za-z0-9_+-]+)+$") | not) then "bad\ttz is not an IANA Area/Location name"
+      elif ((.tz | type) != "string") or (.tz | test("^[A-Za-z]+(/[A-Za-z0-9_+-]+)+$") | not) then "bad\ttz is not an IANA Area/Location name"
       elif ((.saturdays | type) != "array") or (.saturdays | length) == 0 or (.saturdays | all(int and . >= 1 and . <= 5) | not)
            or ((.saturdays | unique | length) != (.saturdays | length)) then "bad\tsaturdays is not a list of distinct numbers 1-5"
       elif ((.opens | type) != "string") or (.opens | test("^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$") | not) then "bad\topens is not \"HH:MM\" (00:00-24:00, quoted)"
@@ -1369,6 +1376,242 @@ mgmt_window_next() {
   local now="$2" lines
   lines="$(mgmt_window_list "$1" "$now" 2)" || return 1
   awk -F'\t' -v now="$now" '$2 > now { print; f = 1; exit } END { exit !f }' <<<"$lines"
+}
+
+# ── the substrate window's shadow status, hold ledger and metrics (ADR-180, docs/management-box.md §MB6
+# "The status contract"; build order 3) ───────────────────────────────────────────────────────────
+# `mode: shadow`: the sentinel posts the state and the description it posts today, and for a head the
+# window WOULD hold it appends one suffix to the description, records the would-be hold in a ledger
+# on the box and publishes it as metrics. Nothing is `pending`, nothing is withheld. Every function
+# here is called by the sentinel inside a `$(…)` or behind `||`: whatever fails in them, the status
+# is the one the sentinel would have posted without them.
+
+# mgmt_substrate_hold <mgmt_substrate_change's lines on stdin> → what the window would hold of this
+# head, as ONE line: "class<TAB>components<TAB>what<TAB>key<TAB>why"
+#   class       patch | attended — the PR's one class (the `pr` line)
+#   components  the held components, sorted and joined with `+` (a metric label: `talos`, `kubernetes+talos`)
+#   what        the status wording: "talos 1.14.8→1.14.9" for one change, "talos 2 changes" for
+#               several of one component, "2 components" for more than one component
+#   key         the hold's key — the sorted set of (component, from, to), as mgmt_substrate_change prints it
+#   why         why the class is attended (empty for patch); last, because `read` folds empty tab fields
+# Nothing printed = nothing held. rc 1 = the lines are not what mgmt_substrate_change prints (a
+# component or a version that is not a plain token, no `pr` line beside a held one) — never a guess.
+mgmt_substrate_hold() {
+  awk -F'\t' '
+    function plain(v) { return v ~ /^[0-9A-Za-z?][0-9A-Za-z.+-]*$/ }
+    $0 == "" { next }
+    $1 == "held" {
+      if ($2 !~ /^(cilium|kubernetes|talos)$/ || !plain($3) || !plain($4)) bad = 1
+      n++; seen[$2] = 1; one = $2 " " $3 "→" $4; next }
+    $1 == "master" { next }
+    $1 == "pr" { npr++; cls = $2; why = $3; key = $4; next }
+    { bad = 1 }
+    END {
+      if (bad) exit 1
+      if (n == 0) exit (npr == 0 ? 0 : 1)
+      if (npr != 1 || (cls != "patch" && cls != "attended") || key == "" || key ~ /["\\]/) exit 1
+      nc = split("cilium kubernetes talos", order, " "); comps = ""; c = 0
+      for (i = 1; i <= nc; i++) if (order[i] in seen) { comps = comps (comps == "" ? "" : "+") order[i]; c++ }
+      what = (c > 1 ? c " components" : (n > 1 ? comps " " n " changes" : one))
+      printf "%s\t%s\t%s\t%s\t%s\n", cls, comps, what, key, why
+    }'
+}
+# mgmt_substrate_shadow_suffixes <mgmt_substrate_hold's line> <mgmt_window_spec's line, or ""> <now>
+# → the description suffixes for that hold, one per line, the fullest first (§MB6 "The status
+# contract": the held row's wording after "HELD plan ok", behind "would hold:"):
+#   patch      " · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00"   (the next opening, on the
+#              window's own wall clock; "open until Sun 01-03 06:00" while releases are open; "opens ?"
+#              when the policy block or the calendar cannot be read — the hold does not depend on it)
+#              " · would hold: talos patch, opens 01-03"   ("open until 06:00")
+#              Always an INSTANT, never "now": a status is posted once per head and engine revision,
+#              so its text is read days later — a date that has passed says so itself.
+#   attended   " · would hold: kubernetes 1.36.1→1.36.8, attended: a person releases"
+#              " · would hold: kubernetes, attended"
+#   both       " · would hold"
+# mgmt_desc_fit picks the first that fits: a suffix is posted whole or not at all. Pure — the clock is
+# an argument. rc 1 = the hold line is unusable.
+mgmt_substrate_shadow_suffixes() {
+  local hold="$1" spec="$2" now="$3" cls comps what _key _why tz st line open="" rend="" when="opens ?" short="opens ?" w s
+  IFS=$'\t' read -r cls comps what _key _why <<<"$hold"
+  [ -n "$comps" ] && [ -n "$what" ] || return 1
+  case "$cls" in
+    patch)
+      if [ -n "$spec" ] && line="$(mgmt_window_state "$spec" "$now" 2>/dev/null)"; then
+        tz="${spec%%$'\t'*}"
+        IFS=$'\t' read -r st _ open rend _ <<<"$line"
+        # settle: the window named is still this one, already past its release hours — the next one opens
+        [ "$st" != settle ] || { open=""; line="$(mgmt_window_next "$spec" "$now" 2>/dev/null)" && IFS=$'\t' read -r _ open _ <<<"$line"; }
+        if [ "$st" = open ]; then   # releases are open: until when
+          if [[ "$rend" =~ ^[0-9]+$ ]] && w="$(LC_ALL=C TZ="$tz" date -d "@$rend" '+open until %a %m-%d %H:%M' 2>/dev/null)" \
+             && s="$(LC_ALL=C TZ="$tz" date -d "@$rend" '+open until %H:%M' 2>/dev/null)" && [ -n "$w" ] && [ -n "$s" ]; then when="$w"; short="$s"; fi
+        elif [[ "$open" =~ ^[0-9]+$ ]] && w="$(LC_ALL=C TZ="$tz" date -d "@$open" '+opens %a %m-%d %H:%M' 2>/dev/null)" \
+             && s="$(LC_ALL=C TZ="$tz" date -d "@$open" '+opens %m-%d' 2>/dev/null)" && [ -n "$w" ] && [ -n "$s" ]; then when="$w"; short="$s"; fi
+      fi
+      printf ' · would hold: %s, %s\n' "$what" "$when"
+      printf ' · would hold: %s patch, %s\n' "$comps" "$short" ;;
+    attended)
+      printf ' · would hold: %s, attended: a person releases\n' "$what"
+      case "$what" in *" components") s="$what" ;; *) s="$comps" ;; esac
+      printf ' · would hold: %s, attended\n' "$s" ;;
+    *) return 1 ;;
+  esac
+  printf ' · would hold\n'
+}
+# mgmt_desc_fit <the description so far, engine tag included> <candidate suffixes on stdin, best first>
+# → the first candidate that fits WHOLE under mgmt_post_status's cut (MGMT_STATUS_DESC_MAX bytes), or
+# nothing. So what is posted always starts with exactly what would have been posted without a suffix,
+# and a suffix is never cut in the middle (or in the middle of a multi-byte character).
+mgmt_desc_fit() {
+  local base="$1" c got="" LC_ALL=C   # C: ${#…} counts BYTES — `·` is two, `→` three
+  # every line is read, also after the one that fits: a reader that leaves early kills its writer
+  # with SIGPIPE, and under `pipefail` the caller then discards the answer it was given
+  while IFS= read -r c; do
+    [ -n "$c" ] && [ -z "$got" ] || continue
+    [ $((${#base} + ${#c})) -gt "$MGMT_STATUS_DESC_MAX" ] || got="$c"
+  done
+  printf '%s' "$got"
+}
+
+# THE HOLD LEDGER — $MGMT_SENTINEL_DIR/held.json (§MB6 "The memo changes"). One JSON object:
+#   { "version": 1,
+#     "held": { "<key>": {                      the hold's key: the sorted set of (component, from, to)
+#         "components": "talos",                the metric label (mgmt_substrate_hold)
+#         "what": "talos 1.14.8→1.14.9",        the status wording
+#         "changes": [ { "component", "from", "to", "nodes" } ],
+#         "since": <epoch>,                     when the key was first seen on any PR
+#         "prs": { "<number>": { "since": <epoch>,   when THIS PR was first seen with this key
+#                                "class": "patch" | "attended", "why": "",   the PR's class as last
+#                                                judged, and why attended — the PR's, not the key's:
+#                                                the same bump is attended on a PR whose plan the box
+#                                                would not apply whole
+#                                "head": "<sha>", "seen": <epoch>,   the last head judged, and when
+#                                "state": "would-hold" } } } } }      all `mode: shadow` writes
+# Keyed by WHAT changes, never by the head sha: a rebase or an updater merge is a new head of the same
+# key and keeps its `since`; a new target version is a new key and starts again. An entry ends — its
+# PR leaves `prs`, and a key with no PR left is dropped — when the PR is no longer open (merged or
+# closed: mgmt_substrate_ledger_sweep), or when a later head of it is judged with another key or with
+# nothing held (mgmt_substrate_ledger_judge). Build order 3 writes only `held` and only "would-hold";
+# the later steps ADD to this shape (other `state` values, a release record and an `admitted` map
+# beside `held`) without changing a field above, and every write here passes unknown fields through.
+# A file that is not this shape is set aside as held.json.corrupt and an empty ledger starts: in
+# shadow the ledger is an observation, and losing it costs a `since`, never a verdict.
+MGMT_SUBSTRATE_LEDGER_EMPTY='{"version":1,"held":{}}'
+_MGMT_SUBSTRATE_LEDGER_OK='type == "object" and .version == 1 and (.held | type) == "object"
+  and (.held | all(.[]; type == "object" and (.since | type) == "number" and (.prs | type) == "object"
+        and ((.components | type) == "string") and (.components | test("^[a-z]+([+][a-z]+)*$"))
+        and (.prs | to_entries | all(.[]; (.key | test("^[0-9]+$")) and (.value | type) == "object" and (.value.since | type) == "number"
+                                          and (.value.class == "patch" or .value.class == "attended")))))'
+# _mgmt_substrate_ledger_read <file> → the ledger on stdout, compact. No file = the empty ledger.
+_mgmt_substrate_ledger_read() {
+  local f="$1" j
+  [ -e "$f" ] || { printf '%s\n' "$MGMT_SUBSTRATE_LEDGER_EMPTY"; return 0; }
+  if j="$(jq -c "select($_MGMT_SUBSTRATE_LEDGER_OK)" "$f" 2>/dev/null)" && [ -n "$j" ] && [ "$(grep -c . <<<"$j")" = 1 ]; then
+    printf '%s\n' "$j"; return 0
+  fi
+  log "substrate ledger: $f is not a readable version-1 ledger — set aside as ${f##*/}.corrupt, an empty one starts" >&2
+  mv -f "$f" "$f.corrupt" || return 1
+  printf '%s\n' "$MGMT_SUBSTRATE_LEDGER_EMPTY"
+}
+_mgmt_substrate_ledger_write() {  # <file> <ledger JSON> — whole file or nothing (a rename in its own directory)
+  local f="$1" tmp
+  tmp="$(mktemp "$f.XXXXXX")" || return 1
+  if printf '%s\n' "$2" >"$tmp" && mv -f "$tmp" "$f"; then return 0; fi
+  rm -f "$tmp"; return 1
+}
+# mgmt_substrate_ledger_judge <ledger file> <pr> <head sha> <now> <file of mgmt_substrate_change's lines>
+# → records what was just judged for this PR: its entry under the key it holds now (created with
+# `since` = now, or kept), and its entries under every other key ended. No held line in the file — or
+# no file named ("": a head that planned nothing, so can move no version) — = the head holds nothing:
+# only the ending. rc 1 = nothing written (unusable lines, an unwritable ledger).
+mgmt_substrate_ledger_judge() {
+  local f="$1" pr="$2" sha="$3" now="$4" rowsf="${5:-}" hold="" cur new cls="" comps="" what="" key="" why="" changes
+  [[ "$pr" =~ ^[0-9]+$ ]] && [[ "$now" =~ ^[0-9]+$ ]] && [[ "$sha" =~ ^[0-9a-f]+$ ]] || return 1
+  [ -z "$rowsf" ] || [ -f "$rowsf" ] || return 1
+  [ -z "$rowsf" ] || hold="$(mgmt_substrate_hold <"$rowsf")" || return 1
+  [ -z "$hold" ] || IFS=$'\t' read -r cls comps what key why <<<"$hold"
+  [ -n "$key" ] || [ -e "$f" ] || return 0          # nothing held and no ledger yet: nothing to end
+  changes="$(awk -F'\t' '$1 == "held"' "${rowsf:-/dev/null}" | jq -Rnc '[inputs | split("\t")
+      | {component: .[1], from: .[2], to: .[3], nodes: ((.[6] // "") | if test("^[0-9]+$") then tonumber else null end)}]')" || return 1
+  cur="$(_mgmt_substrate_ledger_read "$f")" || return 1
+  new="$(jq -c --arg pr "$pr" --arg sha "$sha" --argjson now "$now" --arg key "$key" --arg cls "$cls" --arg comps "$comps" \
+            --arg what "$what" --arg why "$why" --argjson changes "$changes" '
+      .held |= (with_entries(if .key != $key then .value.prs |= del(.[$pr]) else . end) | with_entries(select((.value.prs | length) > 0)))
+      | if $key == "" then . else
+          .held[$key] = ((.held[$key] // {since: $now, prs: {}})
+            | .components = $comps | .what = $what | .changes = $changes
+            | .prs[$pr] = ((.prs[$pr] // {since: $now}) | .class = $cls | .why = $why | .head = $sha | .seen = $now | .state = "would-hold"))
+        end' <<<"$cur")" && [ -n "$new" ] || return 1
+  [ "$new" = "$cur" ] || _mgmt_substrate_ledger_write "$f" "$new"
+}
+# mgmt_substrate_ledger_sweep <ledger file> <the numbers of the open PRs, one per line, on stdin>
+# → ends the entry of every PR that is no longer open (merged or closed — the ledger does not tell them
+# apart in build order 3), and prints one "pr<TAB>key<TAB>since" per entry ended. The caller passes
+# the list only after it READ it: an empty list ends everything. No ledger = nothing to do.
+mgmt_substrate_ledger_sweep() {
+  local f="$1" open cur new
+  open="$(jq -Rnc '[inputs | select(test("^[0-9]+$"))]')" || return 1
+  [ -e "$f" ] || return 0
+  cur="$(_mgmt_substrate_ledger_read "$f")" || return 1
+  jq -r --argjson open "$open" '.held | to_entries[] | .key as $k | .value.prs | to_entries[]
+      | select(.key as $p | $open | index($p) | not) | [.key, $k, .value.since] | @tsv' <<<"$cur" || return 1
+  new="$(jq -c --argjson open "$open" '.held |= (with_entries(.value.prs |= with_entries(select(.key as $p | $open | index($p))))
+      | with_entries(select((.value.prs | length) > 0)))' <<<"$cur")" && [ -n "$new" ] || return 1
+  [ "$new" = "$cur" ] || _mgmt_substrate_ledger_write "$f" "$new"
+}
+# mgmt_substrate_window_prom <ledger file> <mgmt_window_spec's line, or ""> <now> → the body of
+# mgmt_substrate_window.prom (node_exporter's textfile collector; argocd/resources/mgmt-metrics/ reads it).
+# The same rule as every box gauge: a 0 is a statement, an unknown is NO series —
+#   the calendar unreadable (no spec, or no window computed) → `…_readable 0` and no window series
+#   the ledger unreadable                                     → `…_ledger_readable 0` and no held series
+# "Closed" is the end of the settle hours (mgmt_window_state's own `closed`): the LAST window is the
+# newest one whose settle end is not after <now>. Reads only; the ledger is never written from here.
+mgmt_substrate_window_prom() {
+  local f="$1" spec="$2" now="$3" led="$MGMT_SUBSTRATE_LEDGER_EMPTY" lok=1 wok=0 mode="" nxt="" last="" lopen="" lclose=""
+  if [ -e "$f" ]; then
+    led="$(jq -c "select($_MGMT_SUBSTRATE_LEDGER_OK)" "$f" 2>/dev/null)" && [ -n "$led" ] && [ "$(grep -c . <<<"$led")" = 1 ] || { lok=0; led=""; }
+  fi
+  if [ -n "$spec" ] && [[ "$now" =~ ^[0-9]+$ ]]; then
+    mode="${spec##*$'\t'}"
+    nxt="$(mgmt_window_next "$spec" "$now" 2>/dev/null | cut -f2)" || nxt=""
+    # the last window that has closed: 32 windows from 200 days back cover every admitted slot (two
+    # windows of a `saturdays: [5]` slot lie up to four months apart; all five Saturdays are 29 in 200 days)
+    last="$(mgmt_window_list "$spec" $((now > 17280000 ? now - 17280000 : 0)) 32 2>/dev/null \
+            | awk -F'\t' -v now="$now" '$4 <= now { o = $2; c = $4 } END { if (o != "") print o "\t" c }')" || last=""
+    IFS=$'\t' read -r lopen lclose <<<"$last"
+    if [[ "$nxt" =~ ^[0-9]+$ ]] && [[ "$lopen" =~ ^[0-9]+$ ]] && [[ "$lclose" =~ ^[0-9]+$ ]] && [[ "$mode" =~ ^(shadow|on)$ ]]; then wok=1; fi
+  fi
+  echo "# HELP mgmt_substrate_window_updated_timestamp_seconds Unix time the sentinel last wrote these series (ADR-180, docs/management-box.md §MB6)."
+  echo "# TYPE mgmt_substrate_window_updated_timestamp_seconds gauge"
+  echo "mgmt_substrate_window_updated_timestamp_seconds $now"
+  echo "# HELP mgmt_substrate_window_readable 1 = the policy's substrate_window block was read and its calendar computed; 0 = not (no window series then)."
+  echo "# TYPE mgmt_substrate_window_readable gauge"
+  echo "mgmt_substrate_window_readable $wok"
+  if [ $wok = 1 ]; then
+    echo "# HELP mgmt_substrate_window_mode The substrate window's mode from the policy: shadow = the sentinel only records what it would hold, on = it withholds."
+    echo "# TYPE mgmt_substrate_window_mode gauge"
+    echo "mgmt_substrate_window_mode{mode=\"$mode\"} 1"
+    echo "# HELP mgmt_substrate_window_next_open_timestamp_seconds Unix time the next substrate window opens."
+    echo "# TYPE mgmt_substrate_window_next_open_timestamp_seconds gauge"
+    echo "mgmt_substrate_window_next_open_timestamp_seconds $nxt"
+    echo "# HELP mgmt_substrate_window_last_open_timestamp_seconds Unix time the last CLOSED substrate window opened."
+    echo "# TYPE mgmt_substrate_window_last_open_timestamp_seconds gauge"
+    echo "mgmt_substrate_window_last_open_timestamp_seconds $lopen"
+    echo "# HELP mgmt_substrate_window_last_close_timestamp_seconds Unix time the last substrate window closed (the end of its settle hours)."
+    echo "# TYPE mgmt_substrate_window_last_close_timestamp_seconds gauge"
+    echo "mgmt_substrate_window_last_close_timestamp_seconds $lclose"
+  fi
+  echo "# HELP mgmt_substrate_window_ledger_readable 1 = the hold ledger was read (or does not exist yet: nothing held); 0 = unreadable (no held series then)."
+  echo "# TYPE mgmt_substrate_window_ledger_readable gauge"
+  echo "mgmt_substrate_window_ledger_readable $lok"
+  [ $lok = 1 ] || return 0
+  echo "# HELP mgmt_substrate_window_held Open PRs the substrate window holds, by class — in mode shadow: WOULD hold (nothing is withheld)."
+  echo "# TYPE mgmt_substrate_window_held gauge"
+  jq -r '[.held[] | .prs[] | .class] as $all
+    | ("patch", "attended") as $c | "mgmt_substrate_window_held{class=\"\($c)\"} \([$all[] | select(. == $c)] | length)"' <<<"$led" || return 1
+  echo "# HELP mgmt_substrate_window_held_since_timestamp_seconds Unix time a PR was first seen holding its key (component, from, to) — in mode shadow: would hold."
+  echo "# TYPE mgmt_substrate_window_held_since_timestamp_seconds gauge"
+  jq -r '[.held[] | . as $e | .prs | to_entries[] | {pr: (.key | tonumber), c: $e.components, k: .value.class, t: .value.since}] | sort_by(.pr, .c)[]
+    | "mgmt_substrate_window_held_since_timestamp_seconds{pr=\"\(.pr)\",component=\"\(.c)\",class=\"\(.k)\"} \(.t)"' <<<"$led"
 }
 
 # mgmt_split_step <helm-gate hits> <plan-out>.helm <changes "address<TAB>actions" on stdin> → the ONE step

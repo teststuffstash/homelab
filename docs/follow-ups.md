@@ -848,14 +848,14 @@ the block needs pruning, not more headings.
       refill window); no repro → step 3, close. Relates FU-246, FU-253.
 - [ ] **FU-319** — **Class-6 substrate (Talos, Kubernetes, Cilium): patches automatic, minors as `major` PRs in attended windows.**
       Operator 2026-12-27: Renovate proposes, the box applies, weekend slot once or twice a month; a substrate minor is a major
-      (ADR-166 amended: 7-day floor). `MgmtSubstrateBehind` fires 14 d after an upstream minor (docs/management-box.md §MB2).
+      (ADR-166 amended: 7-day floor). `MgmtSubstrateBehind` fires once a minor has been adoptable for 7 d — past the floor and its first window (docs/management-box.md §MB2).
       Done: Cilium 1.20.4 (2026-10-31). Talos v1.14.8 (#5571, box-run rollout 2026-12-26 23:15Z → 12-27 09:35Z, 14/14; nx-01 needed a cold power cycle — TICK-LOG). Built, not landed: Renovate
       lane #5578, the box Helm row for Cilium patches #5575 (`mode: shadow`), the Kubernetes recipe #5572, 1.36.8 DRAFT #5579.
       **Kubernetes 1.37 = #3056 DRAFT (v1.37.4), on HOLD** for kubernetes#145006 (1.37 apiserver memory regression) against our
       apiservers at ~5 GiB of a 5000 MiB limit — operator: wait for the revert, add headroom, or accept. "Wait for Cilium 1.21"
       is dropped (research 12-27: no 1.37-specific incompatibility; the ecosystem ships the pair).
       **Next:** 1.36.8 attended (proves the recipe) → a box verb for `upgrade-k8s`; Cilium 1.20.6 attended as the row's first run;
-      Talos 1.15.x mid-January; the pre-pull pool gate reads BOTH hypervisors' pools and held the rollout. Slot: management-box.md §MB6 (ADR-180) — build orders 1–2 built (#5592 the classifier's comment line, #5593 the policy block + calendar + Renovate-cron lint; nothing held), next is order 3. Relates FU-258, FU-328, #1988.
+      Talos 1.15.x mid-January; the pre-pull pool gate reads BOTH hypervisors' pools and held the rollout. Slot: management-box.md §MB6 (ADR-180) — build orders 1–3 built (#5592 the classifier's comment line, #5593 the policy block + calendar + Renovate-cron lint, #5596 the shadow status + hold ledger + metrics + alerts; nothing held), next is order 4. Relates FU-258, FU-328, #1988.
 
 - [ ] **FU-334** — **The specs reviewer cannot review a pull request larger than one session's read.** It posts
       `PARTIAL READ` and holds the pull request (first: #4987, 21 rules; second: #5319, 57 lines, 14 rules → pack trim filed as #5329). Operator 2026-12-23: a requirement, for a

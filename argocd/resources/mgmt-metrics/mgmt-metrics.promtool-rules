@@ -146,6 +146,19 @@ groups:
           mgmt_substrate_minors_behind >= 1
             unless on (component)
           (time() - mgmt_substrate_newer_minor_released_timestamp_seconds) <= 7 * 86400
+            unless on (component)
+          time() <= mgmt_substrate_newer_minor_window_close_timestamp_seconds
+        for: 7d
+        labels:
+          severity: warning
+          triage: none
+      - alert: MgmtSubstratePatchBehind
+        expr: |
+          mgmt_substrate_patches_behind >= 1
+            unless on (component)
+          (time() - mgmt_substrate_newer_patch_released_timestamp_seconds) <= 7 * 86400
+            unless on (component)
+          time() <= mgmt_substrate_newer_patch_window_close_timestamp_seconds
         for: 7d
         labels:
           severity: warning

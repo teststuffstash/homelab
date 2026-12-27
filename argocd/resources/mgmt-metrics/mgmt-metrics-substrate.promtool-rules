@@ -1,6 +1,6 @@
 # The mgmt-substrate group ALONE, lifted VERBATIM out of prometheusrule.yaml (annotations
 # stripped — the manifest is their one home) — the rules file mgmt-metrics-substrate.promtool-test
-# loads (its cases run the eval clock to 18d, so the file carries one rule, not the whole set — see
+# loads (its cases run the eval clock to 18d, so the file carries one group, not the whole set — see
 # the test's header). DRIFT-PINNED by `devbox run prometheus-rules-lint`. Re-copy after an expr edit:
 #
 #   yq -o=json '{"groups": [.spec.groups[] | select(.name == "mgmt-substrate") | .rules |= map(del(.annotations))]}' argocd/resources/mgmt-metrics/prometheusrule.yaml | yq -P '.'
@@ -13,6 +13,19 @@ groups:
           mgmt_substrate_minors_behind >= 1
             unless on (component)
           (time() - mgmt_substrate_newer_minor_released_timestamp_seconds) <= 7 * 86400
+            unless on (component)
+          time() <= mgmt_substrate_newer_minor_window_close_timestamp_seconds
+        for: 7d
+        labels:
+          severity: warning
+          triage: none
+      - alert: MgmtSubstratePatchBehind
+        expr: |
+          mgmt_substrate_patches_behind >= 1
+            unless on (component)
+          (time() - mgmt_substrate_newer_patch_released_timestamp_seconds) <= 7 * 86400
+            unless on (component)
+          time() <= mgmt_substrate_newer_patch_window_close_timestamp_seconds
         for: 7d
         labels:
           severity: warning
