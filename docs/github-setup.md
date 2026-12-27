@@ -197,7 +197,10 @@ devbox run github-secrets-sync -- --check   # inventory + source probe (jail-saf
 ```
 
 A stack that grows a publish/release workflow adds its ROW to the script's mapping in the same
-change (new-stack.sh step G says so). **Forgejo Actions copies ride the same table**: a row whose
+change (new-stack.sh step G says so). A row may name an **environment** in a sixth column: the copy
+is then a secret of that environment (`release` = master-only jobs), not of the repo — the scope for
+a key a pull-request run must not read (the `RENOVATE_CACHE_S3` row,
+[`renovate.md`](renovate.md) §The package cache). **Forgejo Actions copies ride the same table**: a row whose
 repo is `forgejo:<owner>/<repo>` is written through the Forgejo API with a per-run token of the
 owner identity ([`secrets.md`](secrets.md) §Forgejo access), so those rows run from the jail
 (`devbox run github-secrets-sync -- --forge forgejo`), and `--check` lists their secret names as proof the copy exists. After any Garage metadata restore, run the sync — copies
