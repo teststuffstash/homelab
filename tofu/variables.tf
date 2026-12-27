@@ -244,7 +244,10 @@ variable "nodes" {
     # cores 4→8 on wk-01 and wk-02 (2026-12-27): the untainted pool was four 4-core nodes booked 98–100 % by CPU
     # requests plus wk-04, so a wk-04 drain left Prometheus, Grafana, Forgejo, Infisical and the registry Pending
     # (3–10 min, twice, in the v1.14.8 rollout) and the rollout halted on it. pve has 28 threads at a 7-day p95 of
-    # 31 % busy (max 43 %). Like memory, a core count lands only at a FULL VM stop/start.
+    # 31 % busy (max 43 %). ⚠ Apply ONE VM per plan: the proxmox provider restarts every running VM whose core count it
+    # changes (`reboot_after_update` defaults to true), so a plan holding both restarts both. Per VM, in its own window:
+    # `node-maintenance down <vm>` → `mgmt-tf -- plan '-exclude=proxmox_virtual_environment_vm.node["<the other>"]'` →
+    # read it → `apply <plan-id>` → `up` → verify; then a fresh plan for the other.
     wk-01 = { role = "worker", vm_id = 8111, ip_cidr = "192.168.2.61/24", cores = 8, memory_mb = 32768, disk_gb = 80, longhorn = true }
     # disk 240→80 (2026-09-14, operator): the 240 G was the ADR-089 bulk pairing with wk-metal-01;
     # wk-02 left the bulk tier and then std altogether (PR#1683 — the pve box is compute-only, its
