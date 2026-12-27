@@ -35,8 +35,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   `/proc/sys/kernel/kexec_load_disabled` = 1 after the box applies it; its cold-reboot effect is untested until nx-01's next reboot.
   **#5578** Renovate lane NOT armed (operator arms it once stable; its lint passed only with galaxy disabled). **Galaxy outage
   (503 since 12-26 ~21:00Z): TEMPORARY `hostRules` + `pruneStaleBranches: false` in `.github/renovate-global.json` — remove both
-  when `https://galaxy.ansible.com/api/` is 200 again.** #5589 (Renovate package cache, guarded path): seat-reviewed APPROVE at aed64f33, full CI green — waits for the
-  operator's admin merge, then host-side `github-secrets-sync`, then one dispatched run to read the cache steps. **Substrate window
+  when `https://galaxy.ansible.com/api/` is 200 again.** #5589 (Renovate package cache): merged, secrets synced, proven live 12-27 (two dry
+  runs: saved 331 entries, restored them; stale-on-outage serving unproven until a covered registry fails). **Substrate window
   designed (ADR-180 / §MB6, #5591); build order 1 built in #5592 (the classifier: one comment line, no hold). The four open points
   are ruled yes, 12-27 (§MB6 Rulings 7–10). Build order 2 built in #5593 (the policy block, the calendar, the Renovate-cron lint; no hold). Build order 3 built in #5596 (the shadow status, the hold ledger, the metrics, the alerts; no hold). Next: build order 4.** #5578 is armed only once the window can hold its PRs. idp: #5586 merged + router step done 12-27; four older idp
   handoffs (12-23 ×2, 12-25 ×2) still in `/workspace/.handoff/idp/inbox/` — operator not yet asked to rule on order.
