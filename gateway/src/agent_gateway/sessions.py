@@ -135,6 +135,7 @@ class Admission:
     rail_override: str | None
     bind: Bind | None = None
     harness_explicit: bool = False  # GW-SESSIONS-ADMIT §The harness follows the cell: the body named it
+    passed_over: str = ""  # GW-SESSIONS-ADMIT §A passed-over rail is named: appended to every defer of this walk
     canary: tuple[str, str] | None = None  # GW-CATALOG-OR: (model, provider) — a canary session on that cell
     caller: str | None = None  # GW-SESSIONS-AUTH: the reviewed caller identity, stored on the row
     caller_pod: str | None = None  # GW-SESSIONS-LIVENESS: the caller's pod (a pod-bound caller token)
@@ -401,6 +402,15 @@ class SessionService:
             return self._defer(adm, "stack-unknown", f"stack {adm.stack.name!r} is not in policy")
         if adm.canary is not None:
             return await self._admit_canary(adm)
+        adm = replace(adm, passed_over=self._passed_over(adm))
+        try:
+            return await self._walk(adm)
+        except self.store.unavailable as e:  # the walk raised: its defer names the passed-over rails too
+            self.ride.lost(e, "an admission")
+            return self._defer(adm, "store-unavailable", "the store does not answer")
+
+    async def _walk(self, adm: Admission) -> JSONResponse:
+        """The walk of `admit`, after the passed-over rails are read."""
         if adm.rail_override:
             log.info("session: explicit rail override %s for %s/%s (operator)", adm.rail_override, adm.stack.name, adm.task)
             if adm.rail_override not in adm.role.rails:
@@ -659,6 +669,27 @@ class SessionService:
         h = harness_for_cell(self._cell_dialects(rail, model), adm.harness)
         return adm if h == adm.harness else replace(adm, harness=h)
 
+    def _passed_over(self, adm: Admission) -> str:
+        """GW-SESSIONS-ADMIT §A passed-over rail is named: the allowed rails the walk asks for no cell of, because
+        none runs on a harness the caller has, each with the harness its cells need; "" = none. A rail with no
+        derivation or an empty tier list is not one: no harness would give it a cell."""
+        if not adm.harness_explicit and adm.role.harnesses is None:
+            return ""
+        rails = [r for r in adm.role.rails if adm.rail_override in (None, r)]
+        named = []
+        for r in rails:
+            cells = self.tier_models(r, adm.tier, self._axis(adm))
+            if not cells or any(self._cell_speaks(r, m, adm.harness) if adm.harness_explicit else self._role_runs(adm, r, m)
+                                for m in cells):
+                continue
+            needs = dict.fromkeys(harness_for_cell(self._cell_dialects(r, m), adm.role.harness) for m in cells)
+            named.append(f"rail {r} needs {' or '.join(needs)}")
+        if not named:
+            return ""
+        has = (f"the body names {adm.harness}" if adm.harness_explicit
+               else f"role {adm.role.name} runs {', '.join(adm.role.harnesses)}")
+        return f"; passed over for want of a harness: {', '.join(named)} ({has})"
+
     def _role_runs(self, adm: Admission, rail: str, model: str) -> bool:
         """GW-SESSIONS-ADMIT §A role's harnesses: may the walk take this cell? Read against the ONE harness
         the walk names for it; an explicit `harness`, or a role with no list, admits every cell."""
@@ -869,6 +900,7 @@ class SessionService:
     def _defer(self, adm: Admission, reason: str, detail: str, retry_after_s: int | None = None,
                escalate: bool = False) -> JSONResponse:
         self.metrics.session_decision("none", adm.role.name, adm.stack.name, "defer")
+        detail += adm.passed_over
         if escalate:  # cells-exhausted: no retry_after_s — waiting does not help, a human / the coordinator decides
             log.info("session: defer %s (escalate) stack=%s role=%s task=%s attempt=%d — %s",
                      reason, adm.stack.name, adm.role.name, adm.task, adm.attempt, detail)
