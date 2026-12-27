@@ -17014,4 +17014,9 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - Rescuer: `docs/spikes/rescuer.md` merged (#5595) with the operator's framing — the last non-deterministic step of a
   dependency upgrade; deterministic part first. FU-336 filed (responder / deep-dig brief vs real access); the generated
   access list's write half is being built (subagent, `agents/kube-reads.sh`).
+- Substrate window build (subagents, one PR each): order 1 #5592 (classifier; seen live on #5579/#3056 as a comment line), order
+  2 #5593 (slot in the policy, calendar, Renovate-cron lint; the design's 144-window claims re-derived and true), order 3 #5596
+  (shadow status suffix, hold ledger, metrics, `MgmtSubstrateHeldPastWindow`, window-aware `MgmtSubstrateBehind`, new
+  `MgmtSubstratePatchBehind`; three review rounds). Operator on the patch alert: "we do k8s and cilium and then decide the
+  alerting". #5598: `agents/kube-reads.sh` prints write grants. Wound down ~22:15Z.
 

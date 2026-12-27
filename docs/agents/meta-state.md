@@ -17,33 +17,34 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ IN FLIGHT (2026-12-27 night — S9 class-6 automation, FU-319 / #1988; operator: "start overnight unattended").** Rulings in
-  memory `substrate-upgrade-cadence`. Order: (1) Talos v1.14.8 box-run rollout = **#5571** (un-armed until the sentinel plan is read;
-  1.14.9 is under the 7-day floor); (2) Renovate substrate lane (subagent, `.github/` — arm only after (1) ends clean); (3) box Helm row
-  for Cilium patches (subagent PR, seat reads before arming; first live run = 1.20.6, attended, later); (4) Kubernetes: recipe PR,
-  1.36.8 DRAFT, #3056 rebuilt to 1.37.4 DRAFT + `major/awaiting-human` (subagent) — **never arm a Kubernetes bump** (a merge outside a
-  window restarts all apiservers). Alert rework = #5569 MERGED. **State 09:45Z — ROLLOUT DONE, 14/14 on v1.14.8** (22:57Z → 09:35Z;
-  ~6 h of it nx-01 waiting for a power cycle the seat could have done — BMCs are on the vendor default, memory
-  `bmc-power-cycle-seat-can`). What it showed: (a) nx-01's SATA boot SSD hung across the upgrade's kexec and returned on a cold
-  cycle — operator reads it as nx-02's boot-disk class (docs/incidents/2026-11-20-nx-02-boot-disk.md); the next Talos patch will
-  kexec it again; (b) workload-health held three times (pool-gate pre-pull, nx-01's own pods, post-drain settling on hp-01) and the
-  `unreadable` gate once — Prometheus, Grafana, Forgejo, Infisical and the registry only fit wk-04, so its drain takes them all
-  down for 3–10 min; (c) Dex's 128 MiB init was OOM-killed on hp-01, fine on wk-04. `tofu/provisioning` applied (boot profile →
-  v1.14.8, replan empty). Merged: #5569, #5571, #5576, #5572. **#5575** Cilium box row MERGED (`mode: shadow`). Stability first
-  (operator 12-27, before any unattended Talos patch): wk-01 + wk-02 → 8 cores DONE (#5584, pool without wk-04 15.7 → 23.7);
-  oracle-fleet#1208 filed (ingester over-request); **#5585** nx-01 `kexec: false` approved/merging — verify
-  `/proc/sys/kernel/kexec_load_disabled` = 1 after the box applies it; its cold-reboot effect is untested until nx-01's next reboot.
-  **#5578** Renovate lane NOT armed (operator arms it once stable; its lint passed only with galaxy disabled). **Galaxy outage
-  (503 since 12-26 ~21:00Z): TEMPORARY `hostRules` + `pruneStaleBranches: false` in `.github/renovate-global.json` — remove both
-  when `https://galaxy.ansible.com/api/` is 200 again.** #5589 (Renovate package cache): merged, secrets synced, proven live 12-27 (two dry
-  runs: saved 331 entries, restored them; stale-on-outage serving unproven until a covered registry fails). **Substrate window
-  designed (ADR-180 / §MB6, #5591); build order 1 built in #5592 (the classifier: one comment line, no hold). The four open points
-  are ruled yes, 12-27 (§MB6 Rulings 7–10). Build order 2 built in #5593 (the policy block, the calendar, the Renovate-cron lint; no hold). Build order 3 built in #5596 (the shadow status, the hold ledger, the metrics, the alerts; no hold). Next: build order 4.** #5578 is armed only once the window can hold its PRs. idp: #5586 merged + router step done 12-27; four older idp
-  handoffs (12-23 ×2, 12-25 ×2) still in `/workspace/.handoff/idp/inbox/` — operator not yet asked to rule on order.
-  Kubernetes: **#5579** 1.36.8 DRAFT, **#3056** 1.37.4 DRAFT `major` + `major/awaiting-human` on a lens **HOLD**: kubernetes#145006
-  (1.37 apiserver memory regression) vs our apiservers at ~4.8–5.0 GiB of a 5000 MiB GOMEMLIMIT — never arm either. Unowned new
-  alerts at 09:40Z: `DiskHealthCounterUnrepresentable` nx-01 nvme0 `media_errors` (08:50Z), `OpnsenseConfigUnattributedRevision`
-  `(root)` (08:46Z). Scratch clones kept while #5575/#5578/#5579/#3056 are open.
+- **⚑ PICKUP (S9 class-6 automation, FU-319 / #1988; wound down 2026-12-27 ~22:15Z).** Rulings: memory
+  `substrate-upgrade-cadence`, ADR-180, `docs/management-box.md` §MB6 Rulings 1–10. Cluster: Talos v1.14.8 14/14, CNPG operator
+  1.31.0 (#5439, with the new PreSync backup hook #5594), wk-01/wk-02 at 8 cores, nx-01 `kexec: false` (its cold-reboot effect is
+  untested until its next reboot).
+  - **Substrate window: build orders 1–3 are merged (#5592, #5593, #5596) — classifier, slot + calendar + cron lint, shadow status
+    + ledger + metrics + alerts. Nothing is held yet. NEXT: build order 4** (the per-sync record `rollout-history.jsonl` and the
+    estimate), then 5 (the `pending` exception in the four review predicates + `pr-wait`, the scan's PR cap, the updater), then 6
+    (`MgmtSentinelLoopStale` first, then `mode: on`; first windows attended by an open seat session). Each as one PR by a
+    subagent briefed from §MB6; the row's own proof is in the build-order table.
+  - **Operator, 12-27: "we do k8s and cilium and then decide the alerting"** — `MgmtSubstratePatchBehind` (new in #5596) will
+    fire ~a week after its series appears for Kubernetes and Cilium; do the two attended bumps first (Cilium 1.20.x patch through
+    the box row, still `mode: shadow`, #5575; Kubernetes 1.36.8 = **#5579** DRAFT via `talosctl upgrade-k8s` in a window), then
+    ask the operator how that alert should behave. **#3056** (1.37.4 DRAFT, `major` + `major/awaiting-human`) is on a lens HOLD:
+    kubernetes#145006 vs our apiservers at ~4.8–5.0 GiB of a 5000 MiB GOMEMLIMIT. **Never arm a Kubernetes bump.**
+  - **#5578** Renovate substrate lane: NOT armed; needs a merge of master first (#5593 and #5596 touched `scripts/diff-ci.sh` and
+    `docs/renovate.md`); the operator arms it — by ruling 4 it proposes on the window's own Saturday.
+  - **Galaxy (503 since 12-26 ~21:00Z): TEMPORARY `hostRules` + `pruneStaleBranches: false` in `.github/renovate-global.json` —
+    remove both when `https://galaxy.ansible.com/api/` is 200 again** (nothing reminds anyone). The package cache (#5589) is live
+    and proven for save/restore; stale-on-outage serving is unproven.
+  - Rescuer: `docs/spikes/rescuer.md` (#5595) — the last non-deterministic step of a dependency upgrade; operator: deterministic
+    part first, nothing to build. FU-336: responder / deep-dig briefs vs real access — per-grant rulings owed (the dig's
+    cluster-wide exec and ConfigMap writes first); `agents/kube-reads.sh` prints the write grants since #5598, not yet seen in a
+    live brief.
+  - Unexamined: `DiskHealthCounterUnrepresentable` nx-01 nvme0 `media_errors` (12-27 08:50Z); `OpnsenseConfigUnattributedRevision`
+    `(root)` (08:46Z); all four platform CNPG primaries sit on hp-01 after the operator roll; a plugin restore on CNPG 1.31 is
+    untested; four older idp handoffs (12-23 ×2, 12-25 ×2) in `/workspace/.handoff/idp/inbox/` — operator not yet ruled on order.
+  - Scratch clones kept under the session scratchpad for the open PRs only: `renovate-substrate`, `rs2` (#5578), `k8s-bumps`
+    (#5579, #3056).
 - **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
   same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):
   `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
