@@ -29,8 +29,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
   kexec it again; (b) workload-health held three times (pool-gate pre-pull, nx-01's own pods, post-drain settling on hp-01) and the
   `unreadable` gate once — Prometheus, Grafana, Forgejo, Infisical and the registry only fit wk-04, so its drain takes them all
   down for 3–10 min; (c) Dex's 128 MiB init was OOM-killed on hp-01, fine on wk-04. `tofu/provisioning` applied (boot profile →
-  v1.14.8, replan empty). Merged: #5569, #5571, #5576, #5572. **#5575** Cilium box row (`mode: shadow`) armed 09:45Z. **#5578**
-  Renovate lane NOT armed: `renovate-lane-lint` un-asserted (Ansible Galaxy 503 ×2) and the operator should decide after (a)–(b).
+  v1.14.8, replan empty). Merged: #5569, #5571, #5576, #5572. **#5575** Cilium box row MERGED (`mode: shadow`). Stability first
+  (operator 12-27, before any unattended Talos patch): wk-01 + wk-02 → 8 cores DONE (#5584, pool without wk-04 15.7 → 23.7);
+  oracle-fleet#1208 filed (ingester over-request); **#5585** nx-01 `kexec: false` approved/merging — verify
+  `/proc/sys/kernel/kexec_load_disabled` = 1 after the box applies it; its cold-reboot effect is untested until nx-01's next reboot.
+  **#5578** Renovate lane NOT armed: `renovate-lane-lint` un-asserted (Ansible Galaxy 503) — the operator arms it once stable.
   Kubernetes: **#5579** 1.36.8 DRAFT, **#3056** 1.37.4 DRAFT `major` + `major/awaiting-human` on a lens **HOLD**: kubernetes#145006
   (1.37 apiserver memory regression) vs our apiservers at ~4.8–5.0 GiB of a 5000 MiB GOMEMLIMIT — never arm either. Unowned new
   alerts at 09:40Z: `DiskHealthCounterUnrepresentable` nx-01 nvme0 `media_errors` (08:50Z), `OpnsenseConfigUnattributedRevision`

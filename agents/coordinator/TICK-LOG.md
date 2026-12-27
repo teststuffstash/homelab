@@ -16953,3 +16953,15 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - `maint compare` vs the 22:55Z baseline: nodes, 252 targets, cilium backend ok; new alerts = rollout consequences
   (`NodeRebooted`, `PodSigkilled`) + `MgmtBeltCheckFailing tofu:provisioning` → applied the boot profile (replan empty).
 
+## 2026-12-27 ~09:45–10:30Z — wk-04's single home: wk-01 and wk-02 to 8 cores (seat, FU-319; operator: "it needs to be stable")
+
+- Measured: untainted pool without wk-04 = 15.7 cores allocatable vs 15.5 requested; pve 28 threads, 7-day p95 8.7 busy, max 11.7;
+  26 vCPUs + 2 (matchbox) allocated. Operator: no overcommit against the workers; ci-runner-01 / cp-01 / small guests cover it.
+- #5584 merged 10:02Z (review caught: the proxmox provider restarts every running VM whose cores it changes → one VM per plan).
+  wk-02: window, `FORCE=1 node-maintenance down`, `mgmt-tf plan -exclude=…["wk-01"]` (1 update), apply, `up` — Ready in ~2 min;
+  verify waited ~10 min on Garage's budget (by design). wk-01 the same at 10:20Z. Main plan after: No changes. Pool now 23.7.
+- Fallout: three `island-intake` pods on wk-04 failed once at 10:04Z (devbox install while nix-cache / devbox-search moved off
+  wk-02) — wk-02's window closed `--force` over them.
+- Filed teststuffstash/oracle-fleet#1208 (ingester `gateway`: 3 cores requested, 0.14 used). #5575 Cilium box row MERGED (shadow).
+  #5585 nx-01 `kexec: false` approved, merging; the box applies it.
+
