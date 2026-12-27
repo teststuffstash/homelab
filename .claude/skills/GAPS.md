@@ -316,6 +316,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       `## Spec changes`. Fix home is likely the island rules (`islands/intake/rules/intake.md` §A queue-ready body,
       spec shape: "new rows live under `## Spec changes`"), not this skill's text.
 
+- [ ] intake-G4 — sighted 2026-12-27 (#5599): a seat-run sitting bound its new issue under a live Goal and held
+      the labels for the lenses; the Goal's checkpoint adopted the undispositioned member and queued it, and the item
+      was dispatched before the repaired body landed. "Write, do not label" does not hold under someone else's
+      Goal. Fix shape (skill step 4 + island-drive §Sittings): bind a filed issue to its Goal only in the repair
+      pass, after the labels; until then name the Goal in prose.
+
 ## maintenance-window
 
 - [x] maintenance-window-G1 — a fix that addressed only the instances in view, reported as the

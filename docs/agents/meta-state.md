@@ -48,12 +48,14 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
   same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):
   `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
-- **⚑ PICKUP (2026-12-27 — Goal #4659, every caller on every subscription).** The limits reset 12-26 22:00Z. #5554 and
-  #5555 rode and merged into the Goal branch; #5556 → #5557 → #5558 are queued and the scan holds them on #5553
-  (`queued-blocked waiting=#5553`). #5553's image PR is agent-coordinator#40 (opened 12-27, operator-merged); after its
-  merge: the deploy pin PR on homelab, then acceptance 4 (one `opencode run` and one `goose run` from a pod), then close
-  #5553 and the chain rides. Still owed: #5570 (the `ci.yaml` ratchet line, before or at assembly); #5559's ruling
-  (the seat builds the `sitting.sh` change, or a ride may).
+- **⚑ PICKUP (2026-12-27 — Goal #4659, every caller on every subscription).** #5554, #5555 merged into the Goal branch.
+  #5553 CLOSED 12-27: image `agent-coordinator:2026.12.27-ge0860651e925` (agent-coordinator#40, pin #5600) carries
+  opencode (the `-baseline` build) and goose; one tool call each from a pod on `hp-01` (no AVX2) on a gateway session.
+  #5556 dispatched 12-27 ~22:55Z; #5557 and #5558 follow it in order — check they ride. #5599 (spec page for
+  `islands/intake/scripts/sitting.sh`, admission first; operator: "page first") rides as a Goal child; #5559 waits on it
+  (`blocked-on: issue=5599`) with two open points for its re-read (the lens's tool bound on codex; background subagents
+  in one codex session). Still owed: #5570 (the `ci.yaml` ratchet line, operator lane, before or at assembly); the
+  workflows' runtime smoke in agent-coordinator starts neither codex, opencode nor goose (operator lane).
 - **⚑ LEVELLING SOONER (operator, 2026-12-26):** the gateway's levelling across subscriptions is wanted before the January
   baseline, and instead of putting opencode first for workers (declined). Next: its design sitting, brief in #2977's 12-26 comment.
 - **⚑ ANTHROPIC PROMO 2026-12-21 → 2027-01-03 (operator, verbatim):** "As a holiday gift, you get up to 2x usage until

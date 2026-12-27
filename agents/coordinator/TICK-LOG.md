@@ -17023,3 +17023,21 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   hold: kubernetes …, attended: a person releases`; `held.json` has both keys, `state: would-hold`; the window metrics read
   shadow, 2 attended held, next opening 2027-01-02T22:00Z (Sun 01-03 00:00 Tallinn). #5578: no box-held surface touched.
 
+## 2026-12-27 ~22:00–23:00Z — island intake quiet for a day; Goal #4659's chain released (seat)
+
+- Operator: "island intake has done pretty much nothing in the last 24 hours?" Receipts 12-26 22Z → 12-27 22Z: 19 sittings,
+  23 inputs, 6 queued (all six rode and closed), the rest re-reads, wait reads and `seat`. Nothing queued after 06Z: every
+  source empty, six islands idle. What is left is waits, `seat` rulings and Goals at `goal/post-launch`, which only a drive or
+  the operator moves. Last drive log line 12-26 10:34Z.
+- The "wear levelling issues" = Goal #4659's children. Already queued by the checkpoint 12-26 19:58Z; the scan held
+  #5556/#5557/#5558 `queued-blocked waiting=#5553` (Loki, tenant `platform-agents`, via a port-forward: the LAN door is 401
+  without a token). Limits had reset 12-26 22:00Z (anthropic 7d 0.24).
+- #5553 built: agent-coordinator#40 (opencode + goose release binaries at the worker lock's versions). Bot review caught
+  that the default opencode build needs AVX2 → `-baseline`. Operator: "Arm it"; merged 22:33Z, pin #5600 merged 22:45Z.
+  Checked from a pod on `hp-01` (no AVX2): four `--version`s, then one `opencode run` and one `goose run` on unbound worker
+  sessions (`opencode-go/kimi-k3.2-flash`), each a shell tool call returning a random probe. #5553 closed; `ring platform`.
+- Operator on #5559's `seat` ruling ("sitting.sh has no spec page"): "seems like a specs problem?" → "page first". Seat
+  sitting on the intake island filed #5599 (`islands/intake/specs/sitting.md`, `INTAKE-SITTING-ADMIT`, seven rows) under
+  Goal #4659 and re-pointed #5559 at it. Lenses: 4 blocking, 9 advisory; 12 changed, 1 declined. The Goal's checkpoint
+  queued #5599 before the repair (GAPS intake-G4); the repaired body landed 22:42Z, before any worker pod existed.
+
