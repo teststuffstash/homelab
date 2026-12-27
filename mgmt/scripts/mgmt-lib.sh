@@ -1250,6 +1250,127 @@ mgmt_substrate_unread() {
   printf '%s could not classify this head%s — the verdict above is as it would be without this line.\n' "$MGMT_SUBSTRATE_HEAD" "${1:+ ($1)}"
 }
 
+# ── the substrate window's calendar (ADR-180, docs/management-box.md §MB6 "The slot"; build order 2) ──
+# WHEN the slot is: `substrate_window` in the policy names it in a local time zone, these answer in
+# epoch seconds (so in UTC). Build order 2 only COMPUTES: nothing on the box calls these yet, and
+# nothing reads `mode` to change behaviour. No function here reads the clock — the instant is always
+# an argument; a caller passes `date +%s`, a test passes a fixed one.
+# Time zone and daylight saving are tzdata's, reached through `TZ=<zone> date` (GNU coreutils; on the
+# box tzdata comes from the closure via systemd's TZDIR) — no rule about the last Sunday of a month
+# is written here. Two things are fail-closed on purpose:
+#   an unresolvable zone   glibc does not fail on one: it reads it as UTC and prints the name's
+#                          leading letters as the abbreviation ("Europe"). _mgmt_window_tz_ok is the
+#                          positive control every calendar call makes first.
+#   a local time that does not exist (inside a spring-forward gap)   `date` refuses it → rc 1.
+# A window is anchored on its SATURDAY (§MB6: "named by its Saturday, never by its Sunday"): the k-th
+# Saturday of a month is the Saturday with day-of-month 7(k-1)+1 … 7k.
+#   opens        that Saturday at `opens` local; "24:00" = the day's end = the next day 00:00 local
+#   release end  opens + release_hours   (elapsed hours — the budget's arithmetic, §MB6 "The budget")
+#   settle end   release end + settle_hours
+# Elapsed and wall-clock hours are the same thing as long as no window contains a clock change;
+# mgmt-window-test.sh proves that for the committed policy over 2027–2032 and fails when it stops.
+
+# _mgmt_window_tz_ok <zone> → rc 0 when the zone is an IANA Area/Location name that tzdata resolves.
+_mgmt_window_tz_ok() {
+  local z="$1" a
+  [[ "$z" =~ ^[A-Za-z_]+(/[A-Za-z0-9_+-]+)+$ ]] || return 1
+  a="$(TZ="$z" date -d @0 +%Z 2>/dev/null)" || return 1
+  [ -n "$a" ] && [ "$a" != "${z%%/*}" ]
+}
+# mgmt_window_spec <policy> → the `substrate_window` block as ONE line:
+#   "tz<TAB>saturdays<TAB>opens<TAB>release_hours<TAB>settle_hours<TAB>max_releases<TAB>talos_node_minutes<TAB>mode"
+# (saturdays sorted, comma-joined). rc 1 + the reason on stderr when the block is absent, a field is
+# absent or malformed, or the zone does not resolve — the whole block is refused, never half of it
+# (§MB6: "the policy file is unreadable, or the window cannot be computed" is a hold, not a guess).
+mgmt_window_spec() {
+  local pol="$1" json row
+  json="$(_yq -o=json -I=0 '.substrate_window // null' "$pol")" || { echo "policy: substrate_window unreadable ($pol)" >&2; return 1; }
+  row="$(jq -r 'def int: type == "number" and . == floor;
+      if type != "object" then "bad\tthe block is absent"
+      elif ((.tz | type) != "string") or (.tz | test("^[A-Za-z_]+(/[A-Za-z0-9_+-]+)+$") | not) then "bad\ttz is not an IANA Area/Location name"
+      elif ((.saturdays | type) != "array") or (.saturdays | length) == 0 or (.saturdays | all(int and . >= 1 and . <= 5) | not)
+           or ((.saturdays | unique | length) != (.saturdays | length)) then "bad\tsaturdays is not a list of distinct numbers 1-5"
+      elif ((.opens | type) != "string") or (.opens | test("^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$") | not) then "bad\topens is not \"HH:MM\" (00:00-24:00, quoted)"
+      elif (.release_hours | (int and . >= 1 and . <= 24) | not) then "bad\trelease_hours is not a whole number 1-24"
+      elif (.settle_hours | (int and . >= 0 and . <= 24) | not) then "bad\tsettle_hours is not a whole number 0-24"
+      elif (.max_releases | (int and . >= 1) | not) then "bad\tmax_releases is not a whole number from 1"
+      elif (.talos_node_minutes | (int and . >= 1) | not) then "bad\ttalos_node_minutes is not a whole number from 1"
+      elif (.mode != "shadow" and .mode != "on") then "bad\tmode is not shadow|on"
+      else ["ok", .tz, (.saturdays | sort | map(tostring) | join(",")), .opens, .release_hours, .settle_hours, .max_releases, .talos_node_minutes, .mode] | @tsv end' <<<"$json")" \
+    || { echo "policy: substrate_window unreadable ($pol)" >&2; return 1; }
+  case "$row" in
+    ok$'\t'*) row="${row#ok$'\t'}" ;;
+    *) echo "policy: substrate_window refused — ${row#bad$'\t'}" >&2; return 1 ;;
+  esac
+  _mgmt_window_tz_ok "${row%%$'\t'*}" || { echo "policy: substrate_window refused — tz '${row%%$'\t'*}' does not resolve (no tzdata for it here)" >&2; return 1; }
+  printf '%s\n' "$row"
+}
+# mgmt_window_list <spec> <from: epoch seconds> <count> → the first <count> windows whose settle end
+# lies AFTER <from>, oldest first, one per line:
+#   "saturday (YYYY-MM-DD, local)<TAB>opens<TAB>release end<TAB>settle end"   (the three in epoch seconds)
+# <spec> is mgmt_window_spec's line. Pure: the clock is never read. rc 1 = the zone does not resolve
+# or an opening time does not exist on its day.
+mgmt_window_list() {
+  local spec="$1" from="$2" want="$3" tz sats opens rel settle _rest y m u first mlen k dom od oy om got open rend n=0 months=0
+  IFS=$'\t' read -r tz sats opens rel settle _rest <<<"$spec"
+  [[ "$from" =~ ^[0-9]+$ ]] && [[ "$want" =~ ^[0-9]+$ ]] && [[ "$rel" =~ ^[0-9]+$ ]] && [[ "$settle" =~ ^[0-9]+$ ]] \
+    && [[ "$sats" =~ ^[1-5](,[1-5])*$ ]] || { echo "window: unusable spec or instant" >&2; return 1; }
+  _mgmt_window_tz_ok "$tz" || { echo "window: time zone '$tz' does not resolve (no tzdata for it here)" >&2; return 1; }
+  # Start one month before the instant's local month: a window anchored on a month's last Saturday
+  # may open, and end, in the next month.
+  read -r y m < <(TZ="$tz" date -d "@$from" '+%Y %-m') || return 1
+  [ -n "$m" ] || return 1
+  m=$((m - 1)); [ "$m" -ge 1 ] || { m=12; y=$((y - 1)); }
+  while [ "$n" -lt "$want" ]; do
+    # a slot with no Saturday in 14 months (5th Saturdays exist every year) is a bug, not a wait
+    months=$((months + 1)); [ "$months" -le $((want * 14 + 14)) ] || { echo "window: no window found" >&2; return 1; }
+    u="$(date -u -d "$(printf '%04d-%02d-01' "$y" "$m") 12:00" +%u)" || return 1   # the 1st's weekday, 1 = Monday … 7 = Sunday (the calendar only: no zone)
+    first=$(( (13 - u) % 7 + 1 ))                                                 # day-of-month of the month's first Saturday
+    case "$m" in
+      4|6|9|11) mlen=30 ;;
+      2) if [ $((y % 4)) -eq 0 ] && { [ $((y % 100)) -ne 0 ] || [ $((y % 400)) -eq 0 ]; }; then mlen=29; else mlen=28; fi ;;
+      *) mlen=31 ;;
+    esac
+    for k in ${sats//,/ }; do
+      dom=$((first + 7 * (k - 1)))
+      [ "$dom" -le "$mlen" ] || continue                                          # this month has no k-th Saturday
+      oy="$y"; om="$m"; od="$dom"
+      if [ "$opens" = "24:00" ]; then                                             # the Saturday's end = the next day's 00:00
+        od=$((dom + 1))
+        if [ "$od" -gt "$mlen" ]; then od=1; om=$((m + 1)); [ "$om" -le 12 ] || { om=1; oy=$((y + 1)); }; fi
+      fi
+      od="$(printf '%04d-%02d-%02d %s' "$oy" "$om" "$od" "$([ "$opens" = "24:00" ] && echo 00:00 || echo "$opens")")"
+      # local wall time → the instant, by tzdata; read back in the same call so a time `date`
+      # normalised into another one is refused rather than used
+      got="$(TZ="$tz" date -d "$od" '+%s %Y-%m-%d %H:%M' 2>/dev/null)" && [ "${got#* }" = "$od" ] \
+        || { echo "window: '$od' does not exist in $tz" >&2; return 1; }
+      open="${got%% *}"; rend=$((open + rel * 3600))
+      [ $((rend + settle * 3600)) -gt "$from" ] || continue
+      printf '%04d-%02d-%02d\t%s\t%s\t%s\n' "$y" "$m" "$dom" "$open" "$rend" $((rend + settle * 3600))
+      n=$((n + 1)); [ "$n" -lt "$want" ] || break
+    done
+    m=$((m + 1)); [ "$m" -le 12 ] || { m=1; y=$((y + 1)); }
+  done
+}
+# mgmt_window_state <spec> <now: epoch seconds> → "state<TAB>saturday<TAB>opens<TAB>release end<TAB>settle end":
+#   open     opens ≤ now < release end   — the window named is this one; a PR may be released
+#   settle   release end ≤ now < settle end — this one still; nothing is released in it (§MB6 Carry-over)
+#   closed   otherwise                   — the window named is the NEXT one
+mgmt_window_state() {
+  local now="$2" line open rend st=closed
+  line="$(mgmt_window_list "$1" "$now" 1)" && [ -n "$line" ] || return 1
+  IFS=$'\t' read -r _ open rend _ <<<"$line"
+  if [ "$now" -ge "$rend" ]; then st=settle; elif [ "$now" -ge "$open" ]; then st=open; fi
+  printf '%s\t%s\n' "$st" "$line"
+}
+# mgmt_window_next <spec> <now: epoch seconds> → "saturday<TAB>opens<TAB>release end<TAB>settle end" of the
+# first window that opens AFTER now (while one is open or settling, the one after it).
+mgmt_window_next() {
+  local now="$2" lines
+  lines="$(mgmt_window_list "$1" "$now" 2)" || return 1
+  awk -F'\t' -v now="$now" '$2 > now { print; f = 1; exit } END { exit !f }' <<<"$lines"
+}
+
 # mgmt_split_step <helm-gate hits> <plan-out>.helm <changes "address<TAB>actions" on stdin> → the ONE step
 # the apply loop takes this tick for a plan whose only gate hit is `helm-not-alone` (docs/management-box.md
 # §MB3 "Helm release applies"; switch: mgmt_root_split). The rule itself stands — the loop meets it by

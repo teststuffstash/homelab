@@ -79,8 +79,10 @@ PUBLICROUTE_PATHS='^(argocd/resources/publicroute/|argocd/resources/crossplane/(
 # xr-render (G4 class gate): every XRD/Composition + the committed XRs/claims it discovers + the two
 # cluster pins it renders with + the tool itself. Claims outside these dirs are the master-push net's.
 XR_RENDER_PATHS='^(argocd/resources/(agentstack|publicroute|crossplane)/|argocd/platform/crossplane\.yaml$|agents/fixer/.*agentstack\.yaml$|scripts/xr-render|scripts/fixtures/(publicroute|agentstack-provision)/|devbox\.(json|lock)$)'
-# the management box's policy + its readers (ADR-131): the stage-1 fixtures + the fail-closed reads
-MGMT_PATHS='^(policy/mgmt/|mgmt/scripts/mgmt-[a-z-]*\.sh$|mgmt/scripts/mgmt-root-env/|scripts/iac-sentinel\.sh$|scripts/maintenance-window\.sh$|devbox\.(json|lock)$)'
+# the management box's policy + its readers (ADR-131): the stage-1 fixtures + the fail-closed reads.
+# + Renovate's config and the substrate-window lint (ADR-180): mgmt-window-test.sh runs that lint over
+# the committed pair, so a schedule edit reaches GitHub's `ci` through the existing step.
+MGMT_PATHS='^(policy/mgmt/|mgmt/scripts/mgmt-[a-z-]*\.sh$|mgmt/scripts/mgmt-root-env/|scripts/iac-sentinel\.sh$|scripts/maintenance-window\.sh$|scripts/substrate-window-lint\.sh$|\.github/renovate-global\.json$|devbox\.(json|lock)$)'
 
 # task:trigger-regex (first `:` splits; task may carry args and is word-split at run time).
 # Buckets are deliberately COARSE (agents/ runs the whole agents suite, ~10 quick tasks) —
@@ -98,6 +100,11 @@ MAP=(
   "agentstack-rbac-lint:^argocd/resources/(agentstack|crossplane)/"
   "sentinel-smoke:^(policy/iac(-audit)?/|scripts/iac-sentinel(-test)?\.sh|scripts/iac-policy-test\.sh|scripts/fixtures/iac-policy/|devbox\.(json|lock)$)"
   "mgmt-policy-test:$MGMT_PATHS"
+  # Renovate's substrate schedule names the substrate window's own Saturdays (ADR-180, management-box.md
+  # §MB6 "The slot"): ~2 s, offline. `.github/renovate-global.json` is operator-direct, and
+  # mgmt-policy-test is PUSH_HEAVY, so THIS row is what the pre-push hook runs on a schedule edit.
+  # No ci.yaml step: GitHub's `ci` runs the same lint inside mgmt-policy-test (mgmt-window-test.sh).
+  "substrate-window-lint:^(\\.github/renovate-global\\.json$|policy/mgmt/plan-input\\.yaml$|scripts/substrate-window-lint\\.sh$|mgmt/scripts/mgmt-(lib|tools)\\.sh$)"
   "prometheus-rules-lint:$PROM_PATHS"
   "exporter-self-test:^argocd/resources/github-exporter/"
   # the chart-revert receiver's unittest suite (fu-1990 design Parts 4 + 7). Until 2026-12-21 no gate

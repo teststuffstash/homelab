@@ -3442,8 +3442,8 @@ model list to the stamped version: a model moved before a re-stamp still runs on
 
 ### ADR-180 — Substrate bumps merge only in a fixed window, and `management-sentinel` is what withholds them (2026-12-27)
 **Status:** Accepted (operator, 2026-12-27: the five founding rulings and the rulings on the design's questions, both
-quoted in [management-box.md §MB6](management-box.md)). Built: the classifier only (build order 1) — nothing is
-withheld yet. Still open: `max_releases` above 1. Tracker: FU-319.
+quoted in [management-box.md §MB6](management-box.md)). Built: the classifier (build order 1) and the slot's policy block, calendar
+and Renovate-cron lint (build order 2) — nothing is withheld yet. Still open: `max_releases` above 1. Tracker: FU-319.
 **Decision:** the sentinel classifies a head from its PLAN, by what the head changes beyond master's own pending plan (a
 Talos version move, the Cilium chart version, the Kubernetes version), and posts `pending` — "plan ok, held" — on its
 one existing context. Inside the window the box releases one PR at a time, each when the previous one is done by the

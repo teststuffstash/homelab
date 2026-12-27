@@ -296,6 +296,11 @@ hand in the same week (FU-240).
 
 ## Gotchas
 
+- **The substrate schedule and the substrate window are two hand edits: `devbox run
+  substrate-window-lint`.** The class-6 `schedule` / `automergeSchedule` crons must name the same
+  Saturdays as `substrate_window` in `policy/mgmt/plan-input.yaml`
+  ([management-box.md §MB6](management-box.md) "The slot", ADR-180). Offline, ~2 s; the pre-push
+  hook runs it on an edit of either file, and `mgmt-policy-test` runs it in `ci`.
 - **Validate the LANES, not just the syntax: `devbox run renovate-lane-lint`** before landing a change
   to `renovate-global.json`. Renovate arms a grouped branch only when EVERY member has
   `automerge: true` while labels are the UNION — a rule gap on one member produces a lane-labelled,

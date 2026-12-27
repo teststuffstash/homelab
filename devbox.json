@@ -464,6 +464,9 @@
       "renovate-lane-lint": [
         "bash scripts/renovate-lane-lint.sh \"$@\""
       ],
+      "substrate-window-lint": [
+        "bash scripts/substrate-window-lint.sh \"$@\""
+      ],
       "lock-intake-lint": [
         "python3 scripts/lock-intake-lint.py \"$@\""
       ],

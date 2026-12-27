@@ -403,3 +403,25 @@ apply_vm_recreate:          # proxmox VMs the box may RECREATE unattended throug
     - address: "proxmox_virtual_environment_vm.ci_runner*"
       verb: runner-maintenance
       mode: "on"            # operator: on 2026-11-14 after a clean shadow tick
+substrate_window:           # the fixed slot for substrate bumps — a Talos, Kubernetes or Cilium version (ADR-180;
+  # docs/management-box.md §MB6 "The slot"). Read by mgmt_window_spec (mgmt/scripts/mgmt-lib.sh), which refuses
+  # the whole block when one field is absent or malformed. Build order 2: the block, the calendar and the
+  # Renovate-cron lint (`devbox run substrate-window-lint`). NOTHING reads `mode` to change behaviour yet.
+  #   tz                  an IANA zone name, never a UTC offset — the box computes the slot in it (tzdata)
+  #   saturdays           the weekends whose SATURDAY is the 1st / 3rd Saturday of the month. Named by the
+  #                       Saturday, never the Sunday: the window Sunday is then always in the same month
+  #   opens               local time on that Saturday; "24:00" = its end = Sunday 00:00 local
+  #   release_hours       a PR may be released until opens + this (Sunday 06:00)
+  #   settle_hours        a release must be estimated to finish by release end + this (Sunday 08:00)
+  #   max_releases        PRs released per window; a higher value is the operator's (§MB6 Rulings 5)
+  #   talos_node_minutes  the estimate's seed until three syncs of a node type are on record
+  #   mode                shadow | on. The OPERATOR flips it (build order 6).
+  # `.github/renovate-global.json`'s class-6 schedule is LINTED against `saturdays`, not generated from it.
+  tz: Europe/Tallinn
+  saturdays: [1, 3]
+  opens: "24:00"
+  release_hours: 6
+  settle_hours: 2
+  max_releases: 1
+  talos_node_minutes: 19
+  mode: shadow
