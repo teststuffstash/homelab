@@ -22,7 +22,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   1.31.0 (#5439, with the new PreSync backup hook #5594), wk-01/wk-02 at 8 cores, nx-01 `kexec: false` (its cold-reboot effect is
   untested until its next reboot).
   - **Substrate window: build orders 1–3 are merged (#5592, #5593, #5596) — classifier, slot + calendar + cron lint, shadow status
-    + ledger + metrics + alerts. Nothing is held yet. NEXT: build order 4** (the per-sync record `rollout-history.jsonl` and the
+    + ledger + metrics + alerts; seen live on the box 12-27 22:11Z (#5579, #3056 `would hold … attended`). Nothing is held yet. NEXT: build order 4** (the per-sync record `rollout-history.jsonl` and the
     estimate), then 5 (the `pending` exception in the four review predicates + `pr-wait`, the scan's PR cap, the updater), then 6
     (`MgmtSentinelLoopStale` first, then `mode: on`; first windows attended by an open seat session). Each as one PR by a
     subagent briefed from §MB6; the row's own proof is in the build-order table.

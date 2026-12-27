@@ -17019,4 +17019,7 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   (shadow status suffix, hold ledger, metrics, `MgmtSubstrateHeldPastWindow`, window-aware `MgmtSubstrateBehind`, new
   `MgmtSubstratePatchBehind`; three review rounds). Operator on the patch alert: "we do k8s and cilium and then decide the
   alerting". #5598: `agents/kube-reads.sh` prints write grants. Wound down ~22:15Z.
+- 22:11Z build order 3 seen live on the box (engine `e:93b93a5`, after the 22:07Z pull): #5579 and #3056 `success … · would
+  hold: kubernetes …, attended: a person releases`; `held.json` has both keys, `state: would-hold`; the window metrics read
+  shadow, 2 attended held, next opening 2027-01-02T22:00Z (Sun 01-03 00:00 Tallinn). #5578: no box-held surface touched.
 
