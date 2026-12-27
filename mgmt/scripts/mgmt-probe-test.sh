@@ -14,7 +14,7 @@ export MGMT_TEXTFILE_DIR="$T/text" DRY_RUN=0 MODE=belt
 
 fails=0 n=0
 # shellcheck disable=SC2034  # read by the sourced probe (passed/failed/skipped, publish)
-reset() { RESULTS=(); PASS=0 FAIL=0 SKIPPED=0; SEEDS=(); FIRMWARE=(); DISK=(); READ_FAILED=(); READ_OK=(); }
+reset() { RESULTS=(); PASS=0 FAIL=0 SKIPPED=0; SEEDS=(); FIRMWARE=(); DISK=(); READ_FAILED=(); READ_OK=(); SUBSTRATE=(); }
 check() {  # check <name> <expected "status reason"> — against the single RESULTS row
   n=$((n+1))
   local got="${RESULTS[0]#* }"
@@ -618,6 +618,135 @@ tcc "$TS/stale" "$TS/state"; publish >/dev/null 2>&1
 n=$((n+1)); if grep -qx 'mgmt_probe_check{mode="belt",check="talosconfig",status="fail",reason="drift"} 1' "$T/text/mgmt_probe_belt.prom"; then
   echo "ok   talosconfig: published as mgmt_probe_check{check=\"talosconfig\",status=\"fail\",reason=\"drift\"}"; else
   echo "FAIL talosconfig publish: $(grep talosconfig "$T/text/mgmt_probe_belt.prom")"; fails=$((fails+1)); fi
+
+# ── check_substrate: WHEN the next minor shipped (FU-254; the alert's adoption clock) ────────────
+# The contract (check_substrate's header + substrate_upstream_minors'): besides the count, publish
+# mgmt_substrate_newer_minor_released_timestamp_seconds{component} = the FIRST release time of the
+# OLDEST upstream minor newer than the declared one; no series when current, none when the time is
+# unknown. Canned release pages in the GitHub API's shape, trimmed to the four fields read; the
+# declaration is a fixture variables.tf (talos v1.14.1, kubernetes v1.36.1, cilium 1.20.4).
+#   talos:      1.15.1 is listed BEFORE 1.15.0 and is later → the minor's time is 1.15.0's (the
+#               EARLIEST of the minor, not the first row). v1.16.0-rc.0 is a prerelease upstream
+#               forgot to flag, v1.16.0-alpha.1 a flagged one, v1.16.0 a draft → none is a minor.
+#   kubernetes: nothing newer than 1.36 → current.
+#   cilium:     1.21 AND 1.22 are newer → the time is 1.21's (the OLDEST newer minor, not the newest).
+SB="$T/substrate"; mkdir -p "$SB/repo/tofu" "$SB/up" "$SB/cache"
+cat >"$SB/repo/tofu/variables.tf" <<'TF'
+variable "talos_version_controlplane" {
+  default     = "v1.14.1"
+}
+variable "talos_version_worker" {
+  default     = "v1.14.1"
+}
+variable "kubernetes_version" {
+  default     = "v1.36.1"
+}
+variable "cilium_version" {
+  default     = "1.20.4"
+}
+TF
+cat >"$SB/up/siderolabs_talos" <<'JSON'
+[{"tag_name":"v1.16.0","draft":true,"prerelease":false,"published_at":"2026-12-27T09:00:00Z"},
+ {"tag_name":"v1.16.0-rc.0","draft":false,"prerelease":false,"published_at":"2026-12-26T09:00:00Z"},
+ {"tag_name":"v1.16.0-alpha.1","draft":false,"prerelease":true,"published_at":"2026-12-25T09:00:00Z"},
+ {"tag_name":"v1.15.1","draft":false,"prerelease":false,"published_at":"2026-12-26T12:00:00Z"},
+ {"tag_name":"v1.15.0","draft":false,"prerelease":false,"published_at":"2026-12-23T10:00:00Z"},
+ {"tag_name":"v1.14.1","draft":false,"prerelease":false,"published_at":"2026-09-20T10:00:00Z"},
+ {"tag_name":"v1.14.0","draft":false,"prerelease":false,"published_at":"2026-09-03T10:00:00Z"}]
+JSON
+cat >"$SB/up/kubernetes_kubernetes" <<'JSON'
+[{"tag_name":"v1.37.0-alpha.2","draft":false,"prerelease":true,"published_at":"2026-12-10T10:00:00Z"},
+ {"tag_name":"v1.36.1","draft":false,"prerelease":false,"published_at":"2026-05-20T10:00:00Z"},
+ {"tag_name":"v1.36.0","draft":false,"prerelease":false,"published_at":"2026-04-22T10:00:00Z"},
+ {"tag_name":"v1.35.4","draft":false,"prerelease":false,"published_at":"2026-05-19T10:00:00Z"}]
+JSON
+cat >"$SB/up/cilium_cilium" <<'JSON'
+[{"tag_name":"v1.22.0","draft":false,"prerelease":false,"published_at":"2026-11-30T10:00:00Z"},
+ {"tag_name":"v1.21.2","draft":false,"prerelease":false,"published_at":"2026-10-15T10:00:00Z"},
+ {"tag_name":"v1.21.0","draft":false,"prerelease":false,"published_at":"2026-08-11T10:00:00Z"},
+ {"tag_name":"v1.20.4","draft":false,"prerelease":false,"published_at":"2026-07-01T10:00:00Z"}]
+JSON
+SB_TALOS="$(date -u -d '2026-12-23T10:00:00Z' +%s)"    # v1.15.0, the earliest 1.15 release
+SB_CILIUM="$(date -u -d '2026-08-11T10:00:00Z' +%s)"   # v1.21.0, the oldest minor newer than 1.20
+# The network seam: the last argument is the releases URL; an absent page = the fetch failed.
+_substrate_curl() {
+  local u="${*: -1}" r
+  r="${u#https://api.github.com/repos/}"; r="${r%%/releases*}"
+  echo "$r" >>"$SB/calls"
+  cat "$SB/up/${r//\//_}" 2>/dev/null
+}
+# shellcheck disable=SC2034  # read by the sourced probe (check_substrate, substrate_upstream_minors, publish)
+sb_run() {  # check_substrate + publish against the fixture declaration; result row → $SB/res
+  : >"$SB/calls"
+  ( REPO="$SB/repo"; SUBSTRATE_CACHE_DIR="$SB/cache"; SUBSTRATE_CACHE_TTL=21600; unset GITHUB_TOKEN
+    RESULTS=(); PASS=0 FAIL=0 SKIPPED=0; SUBSTRATE=()
+    check_substrate >/dev/null 2>&1; echo "rc=$?" >"$SB/rc"
+    publish >/dev/null 2>&1; printf '%s\n' "${RESULTS[@]}" >"$SB/res" )
+}
+sb_series() { grep -E "^mgmt_substrate_$1\{" "$prom" 2>/dev/null; }
+sb_is() {  # sb_is <name> <metric suffix> <expected series text>
+  n=$((n+1)); local got; got="$(sb_series "$2")"
+  if [ "$got" = "$3" ] && [ "$(cat "$SB/res")" = "substrate pass ok" ]; then echo "ok   $1"; else
+    echo "FAIL $1: want
+$3
+got ($(cat "$SB/res" 2>/dev/null); $(cat "$SB/rc" 2>/dev/null))
+$got"; fails=$((fails+1)); fi
+}
+SB_TIMES="mgmt_substrate_newer_minor_released_timestamp_seconds{component=\"talos-controlplane\"} $SB_TALOS
+mgmt_substrate_newer_minor_released_timestamp_seconds{component=\"talos-worker\"} $SB_TALOS
+mgmt_substrate_newer_minor_released_timestamp_seconds{component=\"cilium\"} $SB_CILIUM"
+SB_BEHIND='mgmt_substrate_minors_behind{component="talos-controlplane"} 1
+mgmt_substrate_minors_behind{component="talos-worker"} 1
+mgmt_substrate_minors_behind{component="kubernetes"} 0
+mgmt_substrate_minors_behind{component="cilium"} 2'
+
+# S1. a fresh fetch: a newer minor with a time → the series; the current component → none; the
+#     mislabelled rc, the flagged alpha and the draft are not minors (talos stays ONE behind).
+sb_run
+sb_is "substrate: newer minor → its first-release time; current (kubernetes) → no time series" newer_minor_released_timestamp_seconds "$SB_TIMES"
+sb_is "substrate: the count is unchanged — an rc without the prerelease flag, an alpha and a draft are no minor" minors_behind "$SB_BEHIND"
+sb_is "substrate: supported is unchanged (talos window 1 → 0 at one behind; cilium window 3 → 1 at two)" supported 'mgmt_substrate_supported{component="talos-controlplane"} 0
+mgmt_substrate_supported{component="talos-worker"} 0
+mgmt_substrate_supported{component="kubernetes"} 1
+mgmt_substrate_supported{component="cilium"} 1'
+n=$((n+1)); if [ "$(cat "$SB/cache/siderolabs_talos.minors")" = "1.14 $(date -u -d '2026-09-03T10:00:00Z' +%s)
+1.15 $SB_TALOS" ]; then echo "ok   substrate: the cache carries each minor's first-release time"; else
+  echo "FAIL substrate cache: $(cat "$SB/cache/siderolabs_talos.minors")"; fails=$((fails+1)); fi
+
+# S2. a fresh new-format cache is served: no upstream call at all, the same answer.
+sb_run
+n=$((n+1)); if [ ! -s "$SB/calls" ]; then echo "ok   substrate: a fresh cache with times → no upstream call"; else
+  echo "FAIL substrate: fetched despite a fresh cache: $(tr '\n' ' ' <"$SB/calls")"; fails=$((fails+1)); fi
+sb_is "substrate: …and the cached answer publishes the same time series" newer_minor_released_timestamp_seconds "$SB_TIMES"
+
+# S3. an OLD-FORMAT cache (minors only, written before the time column), still inside its TTL, is
+#     stale by shape: refetched, and the times appear.
+printf '1.14\n1.15\n' >"$SB/cache/siderolabs_talos.minors"
+sb_run
+n=$((n+1)); if [ "$(cat "$SB/calls")" = "siderolabs/talos" ]; then echo "ok   substrate: an old-format cache is refetched (once, that repo only)"; else
+  echo "FAIL substrate: old-format cache calls: $(tr '\n' ' ' <"$SB/calls")"; fails=$((fails+1)); fi
+sb_is "substrate: …and the refetch brings the time series back" newer_minor_released_timestamp_seconds "$SB_TIMES"
+
+# S4. an old-format cache AND upstream unreachable: no crash — the minors are served without
+#     times, so talos keeps its count and publishes NO time series (never 0); cilium, whose cache
+#     has times, keeps its own.
+printf '1.14\n1.15\n' >"$SB/cache/siderolabs_talos.minors"
+mv "$SB/up/siderolabs_talos" "$SB/up/siderolabs_talos.off"
+sb_run
+sb_is "substrate: old-format cache + failed refetch → no time series for talos, cilium's stays" newer_minor_released_timestamp_seconds \
+  "mgmt_substrate_newer_minor_released_timestamp_seconds{component=\"cilium\"} $SB_CILIUM"
+sb_is "substrate: …while the count is still published for every component" minors_behind "$SB_BEHIND"
+mv "$SB/up/siderolabs_talos.off" "$SB/up/siderolabs_talos"
+
+# S5. a newer minor whose releases carry no readable published_at: the count, and no time series.
+rm -f "$SB/cache"/*
+jq -c 'map(if (.tag_name | startswith("v1.21.")) then .published_at = null else . end)' "$SB/up/cilium_cilium" >"$SB/up/cilium.tmp" \
+  && mv "$SB/up/cilium.tmp" "$SB/up/cilium_cilium"
+sb_run
+sb_is "substrate: the oldest newer minor has no release time → no series for it (not 1.22's, not 0)" newer_minor_released_timestamp_seconds \
+  "mgmt_substrate_newer_minor_released_timestamp_seconds{component=\"talos-controlplane\"} $SB_TALOS
+mgmt_substrate_newer_minor_released_timestamp_seconds{component=\"talos-worker\"} $SB_TALOS"
+sb_is "substrate: …and cilium is still counted two behind" minors_behind "$SB_BEHIND"
 
 echo "mgmt-probe-test: $((n-fails))/$n passed"
 [ "$fails" -eq 0 ]

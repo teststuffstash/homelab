@@ -324,12 +324,13 @@ overrides:
     proposer: {status: gap, text: "DISABLED for this root (renovate-global.json, #2026): `tofu/cloudflare-token` is the one-shot admin-token root the box never plans — moved by hand with a jail plan"}
   argo-events:
     proposer: {status: gap, text: "HELD — `allowedVersions <2.4.29` (renovate-global.json, #4687): Renovate proposes no argo-events chart while argoproj/argo-events#4313 is open (the TLS-status race, fix PR argoproj/argo-events#4314, and the consumer stores that fail to load after the v1.9.12 store-key change); remove this override with the rule, when a chart ships the fix or the upgrade is taken as an attended window"}
-  Kubernetes:
-    deploy_edge: {status: human, text: "NOT box-rolled — merged outside a declared window the box applies the new images to every node in one parallel config apply (all apiservers restart together; homelab#3056's finding). A person merges inside a window around `talosctl upgrade-k8s`; the box has no verb for it (capability ledger, docs/management-box.md)"}
   "siderolabs/talos (PXE assets)":
     proposer: {status: ok, text: "moves in the class-6 Talos PR — the same Renovate dependency, one commit (`machines-lint` holds the lockstep)"}
   Cilium:
     deploy_edge: {status: human, text: "NOT box-applied — a merge is not the deploy edge for Cilium: the seat runs the bump in a declared window through `helm-evidence` (docs/runbook.md §\"Class-6 bump: Cilium\", FU-319); last done 2026-10-31 (#3061 1.19.10, then #3054 1.20.4)"}
+  Kubernetes:
+    deploy_edge: {status: human, text: "the merge IS a deploy edge, and the wrong one: the box would apply the new version to every node in one parallel config apply, so the PR is never armed outside a window. The seat rolls it with `talosctl upgrade-k8s` inside a declared window that holds the box; `mgmt-reconcile` has no part (docs/runbook.md §\"Class-6 bump: Kubernetes\", FU-319). Never run yet — the proof column is the class's Talos rollout, not a Kubernetes bump"}
+    canary: {status: human, text: "no canary node — the per-node `talos_version` lever carries no Kubernetes version: `upgrade-k8s` takes the control planes one at a time, attended, then the kubelets; a minor is preceded by the `wk-03` recreate-from-git drill"}
   cchv-server:
     proposer: {status: gap, text: "a hand pin — the viewer image is built from the upstream cchv tag by hand (agents/coordinator/transcripts-viewer.yaml header); no deploy-pin job, no Renovate manager for a first-party tag"}
   NixOS/nix:

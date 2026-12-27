@@ -5,7 +5,7 @@ Provisions the Talos Linux Kubernetes cluster (VMs on the Proxmox hosts `pve` `1
 carries the platform substrate that ArgoCD can't manage for itself (ADR-005): storage, monitoring,
 Garage, Forgejo, ArgoCD + its bootstrap seeds. Grew out of ROADMAP.md Phases 1–2.
 
-> **Status: APPLIED & LIVE.** Talos `v1.14.1` / Kubernetes `v1.36.1`, Cilium `1.20.4`
+> **Status: APPLIED & LIVE.** Talos `v1.14.8` / Kubernetes `v1.36.1`, Cilium `1.20.4`
 > (kube-proxy-free). Nodes: VMs on **pve** cp-01 `.51` / wk-01 `.61` / wk-02 `.62` / wk-03 `.63`,
 > VMs on **nx-02** (the second hypervisor) cp-02 `.65` / wk-04 `.64`, **+ bare-metal**
 > cp-03 `.57` (EliteBook 830 G6, a control plane), hp-01 `.54`, nx-01 `.58` (NX-6035-G5 node 1), wk-metal-01 `.182` (X240), wk-metal-02 `.183` (X250),
@@ -27,7 +27,7 @@ Garage, Forgejo, ArgoCD + its bootstrap seeds. Grew out of ROADMAP.md Phases 1�
 
 | Thing | Version |
 |---|---|
-| Talos Linux | `v1.14.1` (Kubernetes `v1.36.1`) |
+| Talos Linux | `v1.14.8` (Kubernetes `v1.36.1`) |
 | Cilium (CNI) | `1.20.4` (`var.cilium_version`) |
 | providers | constraints in `versions.tf`, exact versions in `.terraform.lock.hcl` (Renovate-bumped — no copy here) |
 
