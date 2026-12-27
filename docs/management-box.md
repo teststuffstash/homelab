@@ -2167,8 +2167,9 @@ withholds or gives a status; GitHub's auto-merge does the merge.
 
 ### The slot
 
-**Recommended: the night after the 1st and the 3rd Saturday of the month — Sunday 00:00 to 06:00
-Europe/Tallinn for releases, with work expected to be finished by 08:00.**
+**The night after the 1st and the 3rd Saturday of the month — Sunday 00:00 to 06:00
+Europe/Tallinn for releases, with work expected to be finished by 08:00** (ruled as recommended,
+§Rulings 1).
 
 Measured 2026-12-27: `sum(increase(cloudflare_edge_requests_total{host=~"(mcp\\.|www\\.)?minutark\\.ee"}[1h]))`
 over 26.8 days, 218,716 requests, bucketed by Europe/Tallinn hour of week. The sample is thin (3–4
@@ -2207,7 +2208,8 @@ substrate_window:
   opens: "24:00"          # the end of that Saturday = Sunday 00:00 local
   release_hours: 6        # a PR may be released until Sunday 06:00
   settle_hours: 2         # a release must be estimated to finish by Sunday 08:00
-  max_releases: 1         # PRs released per window; raised on evidence (build order)
+  max_releases: 1         # PRs released per window; a higher value is the operator's (§Rulings 5)
+  talos_node_minutes: 19  # the estimate's seed until three syncs of a node type are on record
   mode: shadow            # shadow | on
 ```
 
@@ -2249,8 +2251,41 @@ comment edit in `tofu/variables.tf` and misses a per-node override in another fi
 | Cilium | `helm_release.cilium` changes its chart version | the `$out.helm` side channel, §MB3 "Helm release applies" |
 | Kubernetes | the planned value of a new `kubernetes_version` output differs from the applied one | `.output_changes` — the output does not exist yet (build order 1); the plan otherwise shows only fourteen config applies whose content never leaves the box |
 
-Each held change gets a **class** from its two versions: `patch` (same minor, higher patch) or
-`attended` (a minor, a major, a downgrade, anything unparseable — and every Kubernetes change).
+**A head is classified by what IT changes, never by what master still owes.** The sentinel plans
+the head merged onto master against the APPLIED state (§MB3 stage 2), and the install-impact line's
+"before" is the applied declaration too. So a substrate bump that is merged but not yet applied —
+the minutes before the apply tick, a declared window deferring the loop, a refused master, an
+attended bump waiting for its person — shows in the plan of EVERY head that plans `main`. Read
+naively, each unrelated PR would be posted `pending`, and for the `attended` class no clock would
+ever release it. The sentinel already solved this once, for provider pins: "empty" there is read
+relative to master's own pending plan (§MB3 "The provider-pin shape"). The classifier uses the same
+second plan:
+
+- When a head's plan shows any of the three shapes, the sentinel plans **master alone** (the
+  pin path's `mgmt_plan_root` on a master worktree) and reads the same three values from it.
+- A component whose planned value is the SAME in both plans is master's own pending move, not this
+  head's: it is not a substrate change of this head, and the verdict comment says so ("master
+  already carries talos 1.14.9, not yet applied").
+- A component whose value differs is this head's change, with `from` = what master declares (the
+  master plan's value, or the applied one when master plans no move) and `to` = the head's.
+- Master's plan unreadable → `error`, the engine's existing fail-closed state that the next tick
+  heals — never `pending`, which would park an unrelated PR on a calendar.
+
+The extra plan costs one `main` plan per master commit while a substrate move is pending, not one
+per head: it is keyed by (master sha, state serial) and reused. Once the apply loop has applied the
+bump, the applied declaration is the new one, no head's plan shows it, and the second plan is not
+made. **While a released bump is rolling** — applied, nodes still moving — an unrelated head is
+judged as on any other day: its install-impact rows exist only for nodes whose declaration the
+head itself moves, so the fleet being behind its declaration holds nobody (that gap is the belt's,
+§MB2). Unrelated PRs keep merging during a rollout; the apply loop's own gates (declared windows,
+the box verdict, `apply_split`) decide what is applied when, as today.
+
+Each held change gets a **class** from its two versions and from what the box can do today:
+`patch` — same minor, higher patch, AND the component has a proven unattended box path — or
+`attended` — a minor, a major, a downgrade, anything unparseable, and every component without that
+path. The path is read from the switches that already exist, not from a new one: Talos has one
+(`reconcile_rollout.enabled` in `machines/machines.yaml`); Cilium has one only when its `apply_helm` row reads `mode: on` (it
+reads `shadow` today); Kubernetes has none until a row for its verb exists (§Kubernetes).
 
 **Not held**, explicitly: a Talos config change with no version move (§MB3 "Talos config applies");
 a schematic-only change (the reconciler already parks it `needs-human`, §MB4); the reinstall-class
@@ -2292,19 +2327,20 @@ Three rules keep the long `pending` cheap for everything that reads it:
   (`/var/lib/mgmt/sentinel/held.json`), not in the `done/` memo.
 
 **Who reads this status** — enumerated by grep over the non-fixture code for `management-sentinel`,
-`statusCheckRollup`, `commits/<sha>/status` and `check-runs`. Thirteen readers:
+`statusCheckRollup`, `commits/<sha>/status` and `check-runs`. Thirteen readers; five need a change
+(2, 4, 5, 6 and 7):
 
 | # | Reader | What a long `pending` does to it | Needs |
 |---|---|---|---|
 | 1 | GitHub's ruleset and auto-merge | the merge waits — the purpose | nothing |
 | 2 | [`agents/review-reflex.sh`](../agents/review-reflex.sh) `green` (the `*/15` backstop) | the PR is not green, so no reviewer is dispatched | **a change** (§Review before the window) |
-| 3 | the github-exporter's review edge (`maybe_dispatch_review`, `ci_state == "success"`) | the same, on the fast path | **a change** |
+| 3 | the github-exporter's review edge (`maybe_dispatch_review`, `ci_state == "success"`) | never rings for a held PR | **no change, by design**: its GraphQL walk reads only the head's AGGREGATE rollup state (`statusCheckRollup { state }`), which cannot tell a held sentinel from CI still running — admitting `pending` there would dispatch reviewers onto running CI, and a per-context read would grow a query that has already hit GitHub's resource ceiling once. A held PR is picked up by reader 2 within 15 minutes, which is nothing against a wait of days |
 | 4 | [`agents/reviewer-session.sh`](../agents/reviewer-session.sh) STEP 0 (`checks-pending`) | a dispatched reviewer stands aside | **a change** |
 | 5 | [`agents/specs-reviewer-session.sh`](../agents/specs-reviewer-session.sh) `green` — homelab's second required approval (ADR-155) | `ci-not-green — waiting` | **a change** |
 | 6 | the scan island's reflex ([`review-reflex.md`](../islands/scan/specs/review-reflex.md) §SCAN-REFLEX-PICK and its Python member) | the same predicate; "a commit status PENDING" is listed there as unverified, no row | **a change** (the rule and a row) |
 | 7 | [`scripts/pr-wait.sh`](../scripts/pr-wait.sh) | pending is "keep waiting": exit 5 after 30 minutes | **a change**: a typed "held for the window" exit |
 | 8 | the scan's `unarmed-major` unit (`pr_rollup_settling`, the `STATE_FP_JQ_UNARMED` fold) | holds 30 minutes per pending post, then ignores it; the lens reads an un-armed `major` in any state | no change — the no-heartbeat rule |
-| 9 | the updater ([`agents/update-pr-branch.sh`](../agents/update-pr-branch.sh), `renovate-currency.sh`) | an untouched Renovate PR that is not green is left to Renovate; hand-back fires on red only | no change — see §The sequencer for currency at release |
+| 9 | the updater ([`agents/update-pr-branch.sh`](../agents/update-pr-branch.sh) leg 1 and its sweep, `renovate-currency.sh`) | `renovate_green` reads `pending` as not green. An untouched Renovate PR that is not green is left to Renovate. One that also carries an updater merge commit — a PR that was released, brought current by the updater, then missed its window and is held again — is HANDED BACK by leg 1 after the next master move (the rebase box is ticked; Renovate rebuilds the branch). The sweep's hand-back fires on a concluded red only | no change — the hand-back is the right owner for a PR that will wait two or three weeks. Its price is stated in §The sequencer: the rebuilt head may have lost its approval |
 | 10 | the exporter's park and reflex-wait series → `CodeownerParkWaiting`, `BlockingCodeownerParkWaiting` | no row (they need `ci_state` success) — silent | no change |
 | 11 | the seat's watchers (`agents/meta-needs-attention.sh`, `agents/meta-events.sh`) | silent, for the same reason | no change; the seat sees a held PR on the dashboard (§Detection) |
 | 12 | `.claude/skills/codeowner-read/parked.sh` | not listed (needs every check green) | no change |
@@ -2315,29 +2351,32 @@ not opened: the launch and retro islands' check readers, which read FAILURE and 
 
 ### Review before the window
 
-Readers 2–6 are one predicate in five places: a PR is reviewed only when every check is green. So a
-held PR would get its first review when the window opens, and a `CHANGES_REQUESTED` at 00:10 costs
-the whole window and two more weeks.
+Readers 2–6 are one predicate, "a PR is reviewed only when every check is green", in five places.
+So a held PR would get its first review when the window opens, and a `CHANGES_REQUESTED` at 00:10
+costs the whole window and two or three more weeks.
 
-**The smallest change: in those five places, a `management-sentinel` status that is PRESENT with
-state `pending` counts as passing.** No description is parsed, no label is added, no extra API call
-is made — the reflex's list query already carries the state. It is safe to read that way because
-the sentinel posts `pending` for nothing else, and an unjudged head has no status at all (the
-reflex already treats an absent required context as not green). The reviewer's STEP 0 gains the
-same exception and reads the status description and the verdict comment, so the review knows it is
-reading a plan that is accepted and waiting. A forged `pending` buys an early review and no merge.
+**The smallest change: in four of them — readers 2, 4, 5 and 6 — a `management-sentinel` status
+that is PRESENT with state `pending` counts as passing.** Each of the four reads the head's checks
+per context already (the reflex's list query, the reviewer's own `gh pr view`, the specs
+reviewer's rollup), so no description is parsed, no label is added and no API call is added there.
+The fifth, the exporter's edge (reader 3), sees only an aggregate and stays as it is; a held PR
+reaches its review through the `*/15` backstop. It is safe to read `pending` that way because the
+sentinel posts it for nothing else, and an unjudged head has no status at all (the reflex already
+treats an absent required context as not green). The reviewer's STEP 0 gains the same exception
+and reads the status description and the verdict comment, so the review knows it is reading a plan
+that is accepted and waiting. A forged `pending` buys an early review and no merge.
 
 Rejected: a label the sentinel sets (a second signal that can disagree with the status); a second
 context for "plan ok" (ruling 4); posting `success` until the approval lands and withholding
 afterwards (the approval and the merge are the same instant — the race is lost by construction).
 
-**This is a change to a loop component.** The review reflex and the reviewer session are the agent
-loop's; this design only states what it needs from them. It needs the operator's ruling and the
-owner's records updated in the same change: the rule and a row in
+**This is a change to a loop component, ruled yes on 2026-12-27** (§Rulings 2). The review reflex
+and the reviewer sessions are the agent loop's; this design only states what it needs from them.
+Each of the four lands with its owner's records in the same change: the rule and a row in
 [`review-reflex.md`](../islands/scan/specs/review-reflex.md), the replay fixtures under
 `agents/replay/fixtures/review-pick/`, and the narrative in
 [`agents/merge-path.md`](agents/merge-path.md) §Chosen design. Grounding for this subsection: the
-five files of readers 2–6 at the predicate, `agents/coordinator/review-argo.yaml`'s header, and
+files of readers 2–6 at the predicate, `agents/coordinator/review-argo.yaml`'s header, and
 §Chosen design item 3 — not the rest of the agent-platform corpus.
 
 An un-armed `major` PR needs none of this: the scan's `unarmed-major` unit dispatches the migration
@@ -2348,7 +2387,14 @@ lens in every check state, and `major-handoff.sh` parks it for a person.
 A box loop step inside the sentinel tick (`*:0/5`), run only while a window is open and
 `mode: on`. It releases **one PR at a time**.
 
-**Order: Cilium, then Talos, then Kubernetes.**
+**Order: Cilium, then Talos, then Kubernetes — among the components that are in the `patch` class.
+On the day this is switched on that is Talos alone.** Cilium joins the sequence only after three
+things, none of which this design does: its `apply_helm` row is flipped to `mode: on` after a clean
+shadow read (§MB3 "The Cilium row"), that first `on` run has been attended and has closed clean,
+and Renovate's lane arms a Cilium patch (#5578 opens it as an un-armed `major`; the lane file is
+operator-direct). Until then a Cilium bump is `attended` and released by a person, like
+Kubernetes. Releasing it by the clock earlier would merge a bump the box then refuses
+(`helm-shadow`) — a merged, unapplied bump, the state ruling 3 rejects.
 
 - *Kubernetes last* follows upstream: each Talos release supports a range of Kubernetes versions
   ([upgrading Kubernetes](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/upgrading-kubernetes),
@@ -2366,12 +2412,13 @@ A box loop step inside the sentinel tick (`*:0/5`), run only while a window is o
   box's own verb enforces it (`node-maintenance.sh` refuses a skipped minor, exit 4).
 
 **Before a release** every one of these must hold, read by the box itself: the PR is in the `patch`
-class, armed, approved, not DIRTY, every other required context green; the
+class (so its component has a box path that is on), armed, approved, not DIRTY, every other
+required context green; the
 [box verdict](#the-box-verdict--the-boxs-own-read-of-the-cluster) reads `ok`; no declared window is
 live that the apply loop would defer on; no [upgrade lease](glossary.md) stands; no rollout is in
 flight; no stop or park marker stands (`helm-stopped`, `post-check-failed`, a parked node); master
 is fully applied (no `refused-rev`) — a release onto a refused master only joins its residue; and
-the budget fits.
+the budget fits, or the estimate exceeds every window (below).
 
 **The budget.** `now + merge lead + estimate ≤ opens + release_hours + settle_hours`.
 
@@ -2380,14 +2427,27 @@ the budget fits.
   merge-ready exception brings it current within its 15-minute pass, CI runs again, and the
   sentinel passes the new head on its next tick because the key is unchanged and it is still this
   PR's turn.
-- *Talos estimate*: nodes not on the target × the per-node time of the last three completed
-  rollouts (the largest of them) × 1.25. The reconciler already records what is needed
-  (`rollout.json`: `started_at`, per-node `synced_at`, the halted spans); it appends one line per
-  completed rollout to a `rollout-history.json`, so every rollout corrects the number. Seed,
-  measured 2026-12-27: the v1.14.1 → v1.14.8 rollout of 2026-12-26/27 moved 14 nodes in about
-  4.5 h of rolling — 19 minutes a node — not counting a 6 h stall on nx-01 (its SATA boot disk hung
-  across the upgrade's kexec; fixed since, `kexec: false`, #5585). That gives 5.6 h: with the lead,
-  a full-fleet rollout fits only when released before about 01:35.
+- *Talos estimate*: nodes not on the target × a per-node time × 1.25. **The data for the per-node
+  time is not recorded today.** `rollout.json` holds `started_at`, `stage_since`, the current
+  `halt_reason` / `halted_from` (overwritten at each halt) and one `synced_at` per node;
+  `state.json` holds a sync's start only while it runs. Wall time from those includes every halt
+  and stall: the rollout of 2026-12-26/27 (measured 2026-12-27: 14 nodes, about 4.5 h of rolling,
+  plus a 6 h stall on nx-01 — its SATA boot disk hung across the upgrade's kexec; fixed since,
+  `kexec: false`, #5585) reads as about 45 minutes a node from them, 13 h for the fleet, which fits
+  no window. So the recording is new work (build order 4): at each sync's end the reconciler
+  appends one line to `rollout-history.jsonl` — node, type, target, the sync's start and end, the
+  outcome — and nothing about halts, because time spent halted is not time a node takes. The
+  per-node time is the median of a node type's last three `ok` syncs, each capped at 60 minutes (a
+  longer sync is a stall: `MgmtReconcileSyncStuck`'s business, not a planning number), plus one
+  10-minute tick per node. Until three syncs of a type are on record the policy's seed is used:
+  19 minutes a node, from the 4.5 h above. With the seed a full fleet is 5.6 h: with the lead it
+  fits only when released before about 01:35.
+- *An estimate that fits no window must not hold the PR for ever.* No release means no rollout,
+  no new history, and the same estimate next time. So the budget only stops LATE starts: when the
+  estimate exceeds what a whole window offers (`release_hours + settle_hours − lead`), the PR is
+  released in the window's first 30 minutes anyway, with `estimate exceeds the window` in the
+  status description and `mgmt_substrate_window_estimate_exceeds` set. A rollout is never
+  interrupted at the close as it is, and its 24-hour deadline alerts own the overrun.
 - *Cilium estimate*: the row's `cap_min` (60 minutes) — the lease's own bound.
 
 **Done** is the box's own evidence, never a merge event. Cilium: `management-apply` success with
@@ -2404,7 +2464,10 @@ workload-health hold and once `unreadable` (Prometheus was Pending while wk-04 d
 #5584); each of those would have ended the window's releases, which is the intent.
 
 **Carry-over.** A PR not released when `release_hours` end stays held, its status re-posted once
-with the next opening. A rollout still running at 08:00 is not interrupted — the reconciler's own
+with the next opening. A PR that WAS released and did not merge in its turn (CI went red, master
+moved twice) is held again at the close; if it is a Renovate PR carrying the updater's merge, the
+updater hands it back to Renovate after the next master move (reader 9) and the rebuilt head may
+need its review again — which the `pending` exception gives it, long before the next window. A rollout still running at 08:00 is not interrupted — the reconciler's own
 rules and its 24-hour deadline alerts own it — and its overrun goes into the history that sizes the
 next estimate.
 
@@ -2424,7 +2487,7 @@ person-released under ruling 1, for every component.
 | Case | What happens |
 |---|---|
 | The box or the sentinel is down during the window | nothing is released — `pending` stays, the PRs carry over. Fail closed; `MgmtBoxDown` and the held-past-window signal say so |
-| An urgent security patch outside the slot | a hand release: `devbox run mgmt-window -- release <pr> --reason "<why>"` — the `mgmt-human-plan` shape (ssh to the box, the exact head sha confirmed, `--yes` for a seat). It posts `success` marked `RELEASED BY HAND` with the reason, adds the same line to the verdict comment, and counts in `mgmt_substrate_window_hand_release_total`. The person then watches the rollout as an attended one, in a declared window that admits the box. Who may order it: the operator, or a seat in an operator-started session (ruling 3 below) |
+| An urgent security patch outside the slot | a hand release: `devbox run mgmt-window -- release <pr> --reason "<why>" [--hours N]` — the `mgmt-human-plan` shape (ssh to the box, the head sha confirmed, `--yes` for a seat). **It is recorded in the hold ledger under the hold's own key — (component, from, to) — with an expiry, 24 hours unless `--hours` says otherwise; it is not a status on one head.** The ruleset is strict, so a BEHIND PR gets a new head before it can merge; while the record stands the sentinel posts `success` marked `RELEASED BY HAND · <reason>` on every head of that PR whose plan carries the same key. The record ends at the merge, at its expiry, or when the target version changes; after that the next head is `pending` again. The reason goes into the verdict comment and `mgmt_substrate_window_hand_release_total`. The person watches the rollout as an attended one, in a declared window that admits the box. Who may order it: the operator, or a seat in an operator-started session (§Rulings 3) |
 | A revert of a substrate bump | a downgrade is `attended` class: a human commit (§MB4 "The rollout policy"), hand-released |
 | A rollout still running when the window closes | it finishes under §MB4's rules; no further release |
 | A person's declared window is live at 00:00 | no release while it stands — the apply loop would defer on it, and a merged, unapplied bump is the state ruling 3 rejects. The box's own windows (a helm bracket, a reconciler sync) are its in-flight work, not a person's |
@@ -2453,17 +2516,19 @@ Each step is its own PR and is safe alone. Nothing withholds a merge before step
 | 1 | The `kubernetes_version` output; the classifier in the sentinel (`mgmt_substrate_change` → component, from, to, class) writing only one extra line into the verdict comment | `mgmt-policy-test` fixtures: each shape, each not-held case; the 2026-12-26 Talos bump and #5579's Kubernetes head replayed |
 | 2 | `substrate_window` in the policy with `mode: shadow`; the calendar function; the Renovate-cron lint | fixtures for 2027–2032: day sets, both DST seasons, the Saturday-in-the-same-month property |
 | 3 | Shadow status: `success` as today plus ` · would hold: talos patch, opens …` in the description; the hold ledger; the metrics; `MgmtSubstrateHeldPastWindow`; the `MgmtSubstrateBehind` clock | promtool fixtures; one real Renovate substrate PR read in shadow |
-| 4 | `rollout-history.json` and the estimate, printed in the verdict comment | `mgmt-reconcile-test`; the estimate compared with the next real rollout |
-| 5 | The readers: the `pending` exception in the five review predicates, `pr-wait`'s typed exit — **after the operator's ruling** | replay fixtures `review-pick/sentinel-held-admitted` and `…-absent-held`; the spec row; `pr-wait-test` |
-| 6 | `mode: on` with `max_releases: 1`: the sentinel posts `pending`, the sequencer releases; the hand-release verb | `mgmt-policy-test` over a fake clock: every precondition, carry-over, a rebased head, stop on halt. The first live window attended |
-| 7 | `max_releases: 2` after three clean windows; Kubernetes patches to `patch` class after the `upgrade-k8s` verb's first attended success | the capability ledger's rows |
+| 4 | The per-sync record (`rollout-history.jsonl`, written by the reconciler — new recording, nothing derives it from today's files), the estimate with its seed, its cap and the exceeds-the-window rule, printed in the verdict comment | `mgmt-reconcile-test`: a halted and a stalled rollout leave the per-node time unchanged; an estimate over the window still releases at the opening. The estimate compared with the next real rollout |
+| 5 | The readers: the `pending` exception in the four per-context review predicates (readers 2, 4, 5, 6), `pr-wait`'s typed exit — ruled yes (§Rulings 2); each lands with its owner's spec row, fixtures and narrative | replay fixtures `review-pick/sentinel-held-admitted` and `…-absent-held`; the spec row; `pr-wait-test` |
+| 6 | `mode: on` with `max_releases: 1`, Talos patches only: the sentinel posts `pending`, the sequencer releases; the hand-release verb with its keyed, expiring record. No count of clean rollouts or shadow windows gates the flip (§Rulings 6) | `mgmt-policy-test` over a fake clock: every precondition, master's own pending move not held, carry-over, a rebased head, a hand release across a new head and past its expiry, stop on halt. The first windows attended by an open seat session |
+| 7 | Cilium patches join the sequence: the `apply_helm` row at `mode: on` with its first attended run closed clean (§MB3 "The Cilium row"), and the Renovate lane arming a Cilium patch — both outside this design, both operator acts | the capability ledger's Cilium patch row reads unattended |
+| 8 | Kubernetes patches to the `patch` class after the `upgrade-k8s` box verb's first attended success. `max_releases` above 1 is put to the operator with the evidence of the first clean windows (§Rulings 5) | the capability ledger's rows |
 
 ### Rulings on the open questions (operator, 2026-12-27)
 
 1. **The slot: as recommended.** Sunday 00:00–06:00 Europe/Tallinn after the 1st and 3rd Saturday.
 2. **The loop change: yes.** A present `pending` `management-sentinel` counts as passing for review
-   dispatch, in the five places named (§Review before the window). Each lands with its owner's
-   spec, fixtures and narrative.
+   dispatch (§Review before the window). The ruling was given on five places; the review of this
+   design found that the fifth, the exporter's edge, reads only an aggregate state and cannot
+   apply it, so it lands in four. Each lands with its owner's spec, fixtures and narrative.
 3. **Who may hand-release: both** — the operator, and a seat in an operator-started session.
 4. **The proposing day stays the window's own Saturday** (#5578). A PR that misses its review
    waits for the next window.

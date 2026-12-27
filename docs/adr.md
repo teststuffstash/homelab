@@ -3441,23 +3441,22 @@ keeps the committed entry on the schedule and fails a hand run. Nothing yet ties
 model list to the stamped version: a model moved before a re-stamp still runs on an old harness.
 
 ### ADR-180 — Substrate bumps merge only in a fixed window, and `management-sentinel` is what withholds them (2026-12-27)
-**Status:** Accepted as the shape (operator, 2026-12-27). DESIGN only — nothing is built, and the open points are
-the operator's: [management-box.md §MB6](management-box.md). Tracker: FU-319.
-**Rulings (operator, 2026-12-27):** (1) substrate = Talos, Kubernetes, Cilium (class 6); patches update automatically, a
-minor is handled as a major — a `major` PR, the migration-lens read, merged by a person in an attended window; the floor
-is Renovate's 7 days (ADR-166 amended). (2) A fixed window, twice a month, on the weekend. (3) "I would rather leave
-the PRs open if they are not applied at once, let them merge when the window is open." (4) No third required check:
-`management-sentinel` "is then responsible for calculating the downtime hours and when something can merge." (5) "It needs to be stable" first.
-**Decision:** the sentinel classifies a head from its PLAN (a Talos version move, the Cilium chart version, the
-Kubernetes version) and posts `pending` — "plan ok, held" — on its one existing context. Inside the window it releases
-one PR at a time (Cilium, Talos, Kubernetes), each when the previous one is done by the box's own evidence and the time
-left covers its estimate. The slot is declared once, in `policy/mgmt/plan-input.yaml`: the night after the
-1st and 3rd Saturday, Sunday 00:00–06:00 Europe/Tallinn. Minors and every Kubernetes bump are released by a person.
+**Status:** Accepted (operator, 2026-12-27: the five founding rulings and the rulings on the design's questions, both
+quoted in [management-box.md §MB6](management-box.md)). DESIGN only — nothing is built. Still open: `max_releases`
+above 1. Tracker: FU-319.
+**Decision:** the sentinel classifies a head from its PLAN, by what the head changes beyond master's own pending plan (a
+Talos version move, the Cilium chart version, the Kubernetes version), and posts `pending` — "plan ok, held" — on its
+one existing context. Inside the window the box releases one PR at a time, each when the previous one is done by the
+box's own evidence and the time left covers its estimate; only a patch of a component with a proven unattended box path
+is released by the clock — Talos alone at first, Cilium once its apply row is `on`. Minors, and every Kubernetes bump,
+are released by a person. The slot is declared once, in `policy/mgmt/plan-input.yaml`: the night after the 1st and 3rd
+Saturday, Sunday 00:00–06:00 Europe/Tallinn.
 **Considered:** Renovate's `schedule` as the gate (our merges are GitHub auto-merge, which it does not hold); merge at
-once and let the box wait (ruling 3); a separate required context (ruling 4); un-arming until the window (an un-armed
-patch has no reader); a path rule for "substrate" (holds comment edits, misses per-node overrides).
+once and let the box wait (ruled out: PRs stay open); a separate required context (ruled out: no third check);
+un-arming until the window (an un-armed patch has no reader); a path rule for "substrate" (holds comment edits,
+misses per-node overrides).
 **Why:** a substrate merge is the one merge that drains nodes, and nothing decided when it happens; the sentinel already
 plans every head and owns the required status. The slot is the measured quietest weekend night (table in §MB6).
-**Consequences:** a required status that stays `pending` for up to three weeks: of thirteen readers six need a change,
-five of them the agent loop's review predicates — ruled yes the same day, with the slot (§MB6 rulings). `MgmtSubstrateBehind`'s clock
-becomes window-aware; one new alert; Kubernetes' "keep the PR a draft" becomes an enforced hold (ADR-110 unchanged).
+**Consequences:** a required status that stays `pending` for up to three weeks: of thirteen readers five need a change,
+four of them the agent loop's per-context review predicates (ruled yes). `MgmtSubstrateBehind`'s clock becomes
+window-aware; one new alert; Kubernetes' "keep the PR a draft" becomes an enforced hold (ADR-110 unchanged).
