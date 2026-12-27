@@ -16985,3 +16985,15 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   2027-03-27), `opnsense-haproxy.yml` (alias, `idp-gw`, Unbound wildcard) on both routers; existing VIPs answered; check clean.
   `tara.idp` times out until idp-iac creates its Gateway on 192.168.40.37.
 
+## 2026-12-27 ~13:00–16:30Z — the substrate window designed (ADR-180); package cache reviewed (seat)
+
+- Operator: substrate PRs stay open and merge inside a fixed window, twice a month; no third required check — the hold goes into
+  `management-sentinel`. Measured minutark edge traffic by Tallinn hour of week (27 d): Sun 00:00–06:00 = 443 requests, the
+  quietest weekend night. Design = #5591 (ADR-180, docs/management-box.md §MB6), merged after eight review rounds.
+  Rulings recorded there: slot Sun 00:00–06:00 after the 1st/3rd Saturday; `pending` sentinel counts as passing for review
+  dispatch; hand release by the operator or a seat; proposing day stays that Saturday; `max_releases` not ruled (1); on without a
+  hard-coded bar, first windows attended. NOT ruled: the apply-loop second gate + `admit` verb, the scan's PR cap exclusion, the
+  updater treating held as parked, `MgmtSentinelLoopStale` before `mode: on`. Nothing built.
+- #5589 package cache: seat review round 1 REQUEST_CHANGES (the Garage backup would sync the new bucket), round 2 APPROVE at
+  aed64f33; dispatched CI 52115734312 success. Waits for the operator's admin merge, then host-side `github-secrets-sync`.
+
