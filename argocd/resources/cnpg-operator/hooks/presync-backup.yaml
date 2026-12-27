@@ -16,6 +16,7 @@ metadata:
     argocd.argoproj.io/hook: PreSync
     argocd.argoproj.io/sync-wave: "-1"
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+automountServiceAccountToken: false # the Job's pod asks for its token itself
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -64,6 +65,7 @@ spec:
     spec:
       restartPolicy: Never
       serviceAccountName: cnpg-presync-backup
+      automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
