@@ -1,0 +1,22 @@
+# fleet-reader-no-address — homelab#5564 (the old proxy's retirement, homelab#4822).
+#
+# CONDITION UNDER REPLAY. The scan is given NO router address: ROUTER_STATUS_URL is empty. The world
+# is the four-strike world of fleet-strike-reader's first tick (#326-#329, error_class=unknown, inside
+# 24h), which a reader that runs labels, comments and files on.
+#
+# THE CONTRACT. No `curl` call, no `gh` call, so no label, comment or issue, and no report line. The
+# two other variables hold an address the script must NOT take one from: a script that still reads
+# either calls `curl` and fails the case.
+pins:
+  - IL-T30
+name: fleet-reader-no-address
+mode: actions
+source: agents/coordinator-scan.sh
+env:
+  - ROUTER_STATUS_URL=
+  - AGENT_EGRESS_PROXY=http://egress.invalid:8080
+  - AGENT_OPENROUTER_PROXY=http://router.invalid:8080
+parts:
+  - file:bridge.sh
+  - block:fleet-strike-reader
+  - file:post.sh
