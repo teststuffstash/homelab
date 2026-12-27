@@ -863,15 +863,15 @@ the block needs pruning, not more headings.
       the pack (changed worlds listed, not printed; unchanged rules named only), re-read #4987 in one session on the
       live model, then build the split in `agents/specs-reviewer-session.sh` if that is not enough.
 - [ ] **FU-336** — **The responder's and the deep dig's instructions and their real access do not match.** Found
-      reading the code for the rescuer spike (`docs/spikes/rescuer.md`, PR #5595; 2026-12-27): `responder-ledger` grants
-      get/list/create/patch on EVERY ConfigMap in `agent-coordinator` (the declared-window record and the upgrade
-      leases live there), `responder-hubble-exec` grants `pods/exec` on any `kube-system` pod, the deep dig runs as
-      the `agent-coordinator` ServiceAccount (cluster-wide pod create/delete), and the git token writes to every agent
-      repo — while the briefs say ledger only, hubble only, no kubectl mutations. Only ADR-165's guard is held at the
-      apiserver. Operator, 2026-12-27: "make the instructions and actual access match". The generated list
-      (`agents/kube-reads.sh`) showed reads only; printing the write verbs is being built now, not tracked here.
-      **Next:** per grant, narrow the RBAC to the brief (`resourceNames`, an own ServiceAccount for the dig) or keep
-      it and let the generated list say so — each is a ruling on a loop component, read against its owning slice.
+      reading the code for the rescuer spike (`docs/spikes/rescuer.md`, PR #5595; 2026-12-27). The generated list
+      (`agents/kube-reads.sh`) prints the WRITE grants too since #5598, so each brief now carries them: the responder
+      — create/patch on every ConfigMap in `agent-coordinator` (the declared-window record and the upgrade leases live
+      there), `pods/exec` in `kube-system`, `workflows` create in `oracle-fleet` (ADR-165); the deep dig, as the
+      `agent-coordinator` ServiceAccount — cluster-wide pods create/delete, `pods/exec`, ConfigMaps
+      create/delete/patch, openrouterkeys writes. The briefs' rules still say ledger only, hubble only, no kubectl
+      mutations; the git token writes to every agent repo. Operator, 2026-12-27: "make the instructions and actual
+      access match". **Next:** per grant, narrow the RBAC to the brief (`resourceNames`, an own ServiceAccount for the
+      dig) or keep it and say why — each is a ruling on a loop component, read against its owning slice.
 
 ## Hardware & nodes
 
