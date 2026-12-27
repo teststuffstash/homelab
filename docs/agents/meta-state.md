@@ -48,10 +48,12 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
   same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):
   `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
-- **⚑ PICKUP (2026-12-27 — Goal #4659, every caller on every subscription).** Authored 12-26, nothing queued: the operator
-  said to wait for the limit reset (anthropic 7d 12-26 22:00Z, codex 5h 22:17Z; read `gateway_subscription_utilization` first).
-  Then: (1) label #5554–#5558 `agent-fix` + `agent/queued` (`goal-lint` first); (2) seat PR for #5553 in `agent-coordinator`
-  (opencode + goose in the image, operator-merged; blocks #5556); (3) #5559 stays unqueued until its two open questions are settled.
+- **⚑ PICKUP (2026-12-27 — Goal #4659, every caller on every subscription).** The limits reset 12-26 22:00Z. #5554 and
+  #5555 rode and merged into the Goal branch; #5556 → #5557 → #5558 are queued and the scan holds them on #5553
+  (`queued-blocked waiting=#5553`). #5553's image PR is agent-coordinator#40 (opened 12-27, operator-merged); after its
+  merge: the deploy pin PR on homelab, then acceptance 4 (one `opencode run` and one `goose run` from a pod), then close
+  #5553 and the chain rides. Still owed: #5570 (the `ci.yaml` ratchet line, before or at assembly); #5559's ruling
+  (the seat builds the `sitting.sh` change, or a ride may).
 - **⚑ LEVELLING SOONER (operator, 2026-12-26):** the gateway's levelling across subscriptions is wanted before the January
   baseline, and instead of putting opencode first for workers (declined). Next: its design sitting, brief in #2977's 12-26 comment.
 - **⚑ ANTHROPIC PROMO 2026-12-21 → 2027-01-03 (operator, verbatim):** "As a holiday gift, you get up to 2x usage until
