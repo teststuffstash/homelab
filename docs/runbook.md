@@ -806,8 +806,14 @@ The bump PR moves `kubernetes_version` and everything rendered from it: re-run
    The verb's own tail is unproven live (the ledger row "Talos worker VM recreate"), so this run is
    also its first proof. Afterwards a full `mgmt-tf -- plan` reads `No changes` again.
 2. **Open the window:** `devbox run maint -- open --reason "kubernetes <v>"` — no `--admit-apply` —
-   with `maint -- watch --id <id>` in the background: the watch renews the lease, and a lapsed
-   window releases the box onto the merged config mid-roll. Then the only net of a minor:
+   with `maint -- watch --id <id>` in the background. The window is a 30-minute lease that the
+   watch renews every tick (`check` and `maint -- renew --id <id>` renew it too); a lapsed lease
+   is no longer a live window, so the box's next tick applies master to every node — mid-roll,
+   that is the split-state hazard of step 7. The guard: keep the watch alive for the whole run and
+   read `until` in `devbox run maint -- list` before any pause; if the session must stop,
+   `--hours <n>` on `open` sets a fixed floor under the lease (a renewal never shortens it). A
+   lapsed window cannot be renewed — open a new one at once, again without `--admit-apply`.
+   Then the etcd snapshot — disaster recovery only (step 7):
    `mkdir -p -m 700 ~/.claude/etcd-snapshots`, then
    `devbox run -- talosctl -n <cp-ip> etcd snapshot ~/.claude/etcd-snapshots/etcd-pre-<v>.db`, and
    check the file is not empty — a directory that outlives the session, never a scratch directory
@@ -827,28 +833,47 @@ The bump PR moves `kubernetes_version` and everything rendered from it: re-run
 5. **Kubelets:** the same command without `--upgrade-kubelet=false` (the control-plane components
    read as done and are skipped). Then every node reports `<v>` in
    `devbox run -- kubectl --kubeconfig tofu/kubeconfig get nodes`, `cilium-check` 0, `maint -- check` clean.
-6. **Close:** a full `devbox run mgmt-tf -- plan` shows only the in-place config applies of step 0
-   → `devbox run maint -- close`; the box applies them as no-ops, and its post-check must read
-   clean. `kubectl` follows on its own: the weekly `devbox-update` stamp rebinds
+6. **Close — only when every node runs the version master declares.** Closing releases the box,
+   which applies master's version to all nodes in one parallel apply; that is a no-op only if
+   they already run it. Three reads, all three required:
+   - kubelets: `devbox run -- kubectl --kubeconfig tofu/kubeconfig get nodes` — the VERSION column
+     of all 14 nodes is the declared version;
+   - control-plane components:
+     `devbox run -- kubectl --kubeconfig tofu/kubeconfig -n kube-system get pods -l tier=control-plane -o custom-columns=POD:.metadata.name,IMAGE:.spec.containers[0].image`
+     — nine pods (apiserver, controller-manager, scheduler × three), every image tag the declared version;
+   - a full `devbox run mgmt-tf -- plan` of master: after a completed roll, exactly the in-place
+     config applies of step 0 and nothing else; after a move back (step 7), `No changes`. The
+     plan cannot show that an apply is a no-op (`machine_configuration_input` is sensitive) — the
+     two reads above are that proof.
+
+   Then `devbox run maint -- close`; the box applies the config as no-ops, and its post-check
+   must read clean. `kubectl` follows on its own: the weekly `devbox-update` stamp rebinds
    `version-sets/devbox.lock` to the new fleet minor, and `VersionSetKubectlSkew` tolerates one
    minor either way until then ([`dependency-upgrades.md`](dependency-upgrades.md) §Version SETS).
 7. **STOP** (operator decides): `upgrade-k8s` fails again after one resume (the same command — it
    continues where it stopped); `cilium-check` exit 2 after one roll, or exit 3; a node NotReady
    for 10 min; any `maint -- check` regression; CoreDNS not back to its replica count.
-   **After the merge the window is the only thing holding the box** off one parallel apply of the
-   new version to the nodes not yet rolled. So from step 3 on, the watch keeps running (the lease
-   lapses 30 min after its last renewal) and the window closes on exactly two conditions: the roll
-   is complete (step 6), or master declares the version the nodes run again — the revert of the
-   bump merged. Never close it, or let it lapse, in between.
-   **Rollback — a patch:** merge the revert of the bump commit FIRST, then steps 4–5 with
-   `--to <old>` (`upgrade-k8s` accepts a move back inside one minor — dry-run 2026-12-27; never
-   done live), then close. **A minor: none.** A control-plane minor does not downgrade (only inside a
-   [KEP-4330](https://github.com/kubernetes/enhancements/tree/master/keps/sig-architecture/4330-compatibility-versions)
-   emulated-version two-step, which `upgrade-k8s` is not): forward-fix. The last resort is the
-   step-2 snapshot — merge the revert FIRST (a restore under a master that still declares the new
-   version is re-applied at close), then Talos's
-   [etcd recovery](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery);
-   it has never been run on this cluster.
+   **A STOP leaves a split state, and the window is the only thing holding the box.** Master
+   declares one version, some nodes run another; a window that closes or lapses there lets the
+   box apply master's version to every node at once. With the bump on master that is the parallel
+   apiserver restart of the intro; with the revert on master and any node already rolled it is a
+   downgrade of that node — for a minor, a control-plane downgrade. So the window is never
+   closed and never left to lapse until step 6's three reads pass. Merging the revert does not
+   make it safe to close; only the nodes matching master does. Two exits:
+   - **A patch — forward or back.** Forward: fix the cause, finish steps 4–5, close by step 6.
+     Back: FIRST move every rolled node back, steps 4–5 with `--to <old>` (`upgrade-k8s` accepts
+     a move back inside one minor — dry-run 2026-12-27; never done live), THEN merge the revert
+     of the bump commit, then step 6's reads against `<old>`, then close.
+   - **A minor — forward only.** A rolled control plane has no way back: a control-plane minor does
+     not downgrade (only inside a
+     [KEP-4330](https://github.com/kubernetes/enhancements/tree/master/keps/sig-architecture/4330-compatibility-versions)
+     emulated-version two-step, which `upgrade-k8s` is not). The window stays open, renewed, for
+     as long as the forward fix takes, and the revert is never merged while any control plane
+     runs the new minor. If the STOP came before step 4 touched a node, the revert may be merged
+     and the window closed by step 6's reads against `<old>`. The step-2 snapshot is disaster
+     recovery for a lost etcd (Talos's
+     [etcd recovery](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery),
+     never run on this cluster), not a way back to the old minor: it does not change a component image.
 8. **Soak — 24 h before the next class-6 step:** `cilium-check` clean at +1 h and +24 h,
    `MgmtNode*Drift` quiet, no new alert.
 
