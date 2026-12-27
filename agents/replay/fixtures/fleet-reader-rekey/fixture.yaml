@@ -60,6 +60,10 @@ pins:
 name: fleet-reader-rekey
 mode: table
 source: agents/coordinator-scan.sh
+# The declared condition "this pass has a router address" (homelab#5564: the script gives none). `curl`
+# is stubbed and recorded in the bridge; nothing is reached.
+env:
+  - ROUTER_STATUS_URL=http://openrouter-proxy.agent-egress.svc.cluster.local:8080
 parts:
   - file:bridge.sh
   - block:fleet-strike-reader
