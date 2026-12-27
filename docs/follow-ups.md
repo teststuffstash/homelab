@@ -846,13 +846,16 @@ the block needs pruning, not more headings.
       cilium 13/13; 11-21 cp-02) — but that probe cannot see one of three backends dropped. Owed: spike step 1's
       `cilium-dbg service list` / `bpf lb list` on 3 nodes at the next deliberate apiserver restart (the FU-315
       refill window); no repro → step 3, close. Relates FU-246, FU-253.
-- [ ] **FU-319** — **Class-6 substrate bumps have no owner: cilium → kubernetes → talos.** `MgmtSubstrateBehind`
-      fires on cilium and kubernetes since 2026-10-11/13 (`triage: none` — a roadmap bump, not a fault); Talos 1.15
-      flips to `MgmtSubstrateUnsupported` with no grace (docs/management-box.md §MB2). Order: Cilium, Kubernetes, Talos
-      before its EOL; each an attended window (operator); Renovate class 6 = #1988's substrate row, AFTER these.
-      **CILIUM DONE 2026-10-31** (#3061 → #3054, recipe in runbook §Class-6 bump: Cilium). Kubernetes 1.37 = #3056 DRAFT (build + dry-run only; waits for a Cilium that e2e-tests 1.37 — a Kubernetes minor has no rollback).
-      **Next:** soak closed clean (only `component=kubernetes` still `MgmtSubstrateBehind`, 13/13 Cilium agents up).
-      #3056 waits for Cilium 1.21 GA (pre.4 11-02); Talos 1.15 (beta.0 11-10) before 1.14's EOL. Relates FU-258, #1988.
+- [ ] **FU-319** — **Class-6 substrate (Talos, Kubernetes, Cilium): patches automatic, minors as `major` PRs in attended windows.**
+      Operator 2026-12-27: Renovate proposes, the box applies, weekend slot once or twice a month; a substrate minor is a major
+      (ADR-166 amended: 7-day floor). `MgmtSubstrateBehind` fires 14 d after an upstream minor (docs/management-box.md §MB2).
+      Done: Cilium 1.20.4 (2026-10-31). Talos v1.14.8 (#5571, box-run rollout 2026-12-26 23:15Z → 12-27 09:35Z, 14/14; nx-01 needed a cold power cycle — TICK-LOG). Built, not landed: Renovate
+      lane #5578, the box Helm row for Cilium patches #5575 (`mode: shadow`), the Kubernetes recipe #5572, 1.36.8 DRAFT #5579.
+      **Kubernetes 1.37 = #3056 DRAFT (v1.37.4), on HOLD** for kubernetes#145006 (1.37 apiserver memory regression) against our
+      apiservers at ~5 GiB of a 5000 MiB limit — operator: wait for the revert, add headroom, or accept. "Wait for Cilium 1.21"
+      is dropped (research 12-27: no 1.37-specific incompatibility; the ecosystem ships the pair).
+      **Next:** 1.36.8 attended (proves the recipe) → a box verb for `upgrade-k8s`; Cilium 1.20.6 attended as the row's first run;
+      Talos 1.15.x mid-January; the pre-pull pool gate reads BOTH hypervisors' pools and held the rollout. Slot: management-box.md §MB6 (ADR-180) — build orders 1–2 built (#5592 the classifier's comment line, #5593 the policy block + calendar + Renovate-cron lint; nothing held), next is order 3. Relates FU-258, FU-328, #1988.
 
 - [ ] **FU-334** — **The specs reviewer cannot review a pull request larger than one session's read.** It posts
       `PARTIAL READ` and holds the pull request (first: #4987, 21 rules; second: #5319, 57 lines, 14 rules → pack trim filed as #5329). Operator 2026-12-23: a requirement, for a
@@ -917,7 +920,8 @@ the block needs pruning, not more headings.
       check in [`runbook.md`](runbook.md) §Reading a fleet disk's identity and health. Relates FU-222, FU-093.
 - [ ] **FU-288** — **Maintenance verbs lack a usable BMC path** (BMC boxes from `machines.yaml` `remote_power`).
       Half landed 2026-10-09: `host-maintenance up nx-02` powers on via ipmitool keyed to wallet entry
-      `nx-02-bmc-password` (#2401) — the entry does not exist, so the 10-09 window hand-typed it again.
+      `nx-02-bmc-password` (#2401) — the entry does not exist, so the 10-09 window hand-typed it again. Resight 2026-12-27:
+      nx-01 hung in maintenance mode mid-rollout and the seat could not power-cycle it (no `nx-01-bmc-password` either).
       `node-maintenance.sh` (nx-01) has no BMC path; CPs have no `down` verb (GAPS `maintenance-window-G2`).
       Design: [`management-box.md`](management-box.md) §MB4 item 7. **Next:** wallet entries for both
       BMCs (operator; rotation rides the management-segment move), then `--bmc` in node-maintenance

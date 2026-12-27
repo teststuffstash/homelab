@@ -1661,6 +1661,8 @@ with a fail-open degrade, not window accounting — new designs don't get to cit
 stays the single window authority; operator console usage stays unmetered by declared practice
 (operator: paid rides go through claude-go; the opencode TUI is for free-model play only).
 
+**Addendum (2026-12-26, homelab#5565):** the receiver of half (1), the old proxy's ingest listener and window ledger, retires with the old proxy (operator rulings on homelab#4746 and homelab#4822), so from this change the jail's shim meters nothing and pushes nothing. This narrows the scope of half (1) to a meter that exists. Its rule is unchanged: the jail's toolchain depends on nothing in the cluster, and a meter of the jail's usage pushes its rows and is never a route. Half (2) stands.
+
 ### ADR-106 — Goal lane v1.2: single-mode feature goals, origin lineage, the findings store, a demoted fence, a freed mutex
 
 **Status:** Accepted (operator design session 2026-08-12 — the A3 sitting; evidence =
@@ -3238,6 +3240,15 @@ use, so the platform runs its own first-seen clock ([renovate.md §The image
 clock](renovate.md#the-image-clock)); a prod pin absent from git gives the stacks nothing to read
 (Postgres, FU-323). Revisit: shrink to 10 days if stacks routinely land the bump within a few.
 
+**Amended 2026-12-27 (operator): cluster substrate is exempt from the 14-day offset.** Talos,
+Kubernetes and Cilium (dependency class 6) wait the global 7-day cooldown, not 14: the offset buys
+stacks time to run a platform component in their own test clusters, and no stack runs Talos or
+Cilium there, nor in practice pins the Kubernetes version. The Consequences line naming Cilium
+among the manual lanes floored by the offset is superseded for class 6. No Renovate manager reads
+the substrate pins today; the rule that exempts these packages lands with the class-6 proposer
+(FU-319, homelab#1988). First consumer: `MgmtSubstrateBehind`'s clock
+([management-box.md](management-box.md) §MB2).
+
 ### ADR-167 — Jail clusters: a jail's kind/k3d gate runs in a throwaway kata+dind pod on nx-01, never on the jail host (2026-11-22)
 **Status:** Proposed (2026-11-22; cap, priority and egress are defaults for the operator to confirm).
 **Decision:** a jail session or its subagent that needs a Docker daemon runs `scripts/jail-cluster.sh`:
@@ -3428,3 +3439,24 @@ that is never behind is the publisher's.
 stays the revert and `version-sets/claude-code.pin` holds a version back. An unreadable pointer
 keeps the committed entry on the schedule and fails a hand run. Nothing yet ties the gateway's
 model list to the stamped version: a model moved before a re-stamp still runs on an old harness.
+
+### ADR-180 — Substrate bumps merge only in a fixed window, and `management-sentinel` is what withholds them (2026-12-27)
+**Status:** Accepted (operator, 2026-12-27: the five founding rulings and the rulings on the design's questions, both
+quoted in [management-box.md §MB6](management-box.md)). Built: the classifier (build order 1) and the slot's policy block, calendar
+and Renovate-cron lint (build order 2) — nothing is withheld yet. Still open: `max_releases` above 1. Tracker: FU-319.
+**Decision:** the sentinel classifies a head from its PLAN, by what the head changes beyond master's own pending plan (a
+Talos version move, the Cilium chart version, the Kubernetes version), and posts `pending` — "plan ok, held" — on its
+one existing context. Inside the window the box releases one PR at a time, each when the previous one is done by the
+box's own evidence and its estimate fits (or the window is under 30 min old); only a patch of a component with a proven unattended box path
+is released by the clock — Talos alone at first, Cilium once its apply row is `on`. Minors, and every Kubernetes bump,
+are released by a person. The slot is declared once, in `policy/mgmt/plan-input.yaml`: the night after the 1st and 3rd
+Saturday, Sunday 00:00–06:00 Europe/Tallinn.
+**Considered:** Renovate's `schedule` as the gate (our merges are GitHub auto-merge, which it does not hold); merge at
+once and let the box wait (ruled out: PRs stay open); a separate required context (ruled out: no third check);
+un-arming until the window (no reader); a path rule for "substrate" (holds comment edits, misses overrides).
+**Why:** a substrate merge is the one merge that drains nodes, and nothing decided when it happens; the sentinel already
+plans every head and owns the required status. The slot is the measured quietest weekend night (table in §MB6).
+**Consequences:** a required status that stays `pending` for up to three weeks: of sixteen readers seven need a change,
+all ruled (the agent loop's four review predicates, `pr-wait`, the scan's PR cap, the updater's leg 1).
+Every writer of the status classifies, `mgmt-human-plan` included; the apply loop defers a substrate change that reached
+master unreleased. `MgmtSubstrateBehind` turns window-aware; two new alerts; the Kubernetes draft convention becomes a hold.

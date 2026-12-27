@@ -334,16 +334,28 @@ prep_ref() { # prep_ref base|head <sha>
   # weekly drill died on 2026-10-04 ("Missing expected 'results' in ansible-galaxy cache" — a
   # partial entry written by a flaky galaxy.ansible.com answer; the pin itself was fine). One
   # retry covers the flake that wrote it.
-  local try
+  # Galaxy down (2026-12-26/27: galaxy.ansible.com answered 503 on every path for 15 h+, and every
+  # router PR errored here): after the two tries, take the copy the PROD wrapper already runs the
+  # real routers with (OPN_COLLECTION_FALLBACK, default ~/.ansible/collections) — only when its
+  # MANIFEST version is exactly this ref's pin, and say so in the run's output. A ref that MOVES
+  # the pin still needs galaxy: no local copy of the new version exists, and that stays a die.
+  local try fb="${OPN_COLLECTION_FALLBACK:-${HOME:-/root}/.ansible/collections}/ansible_collections/oxlorg/opnsense" fbv
+  want="$(yq -r '.collections[] | select(.name == "oxlorg.opnsense") | .version' "$wt/ansible/collections/requirements.yml")"
   mkdir -p "$col"; own "$col"
   for try in 1 2; do
     x env ANSIBLE_COLLECTIONS_PATH="$col" \
       ansible-galaxy collection install --no-cache -r "$wt/ansible/collections/requirements.yml" -p "$col" \
       > "$LOG/$name-galaxy.log" 2>&1 && break
     [ "$try" = 1 ] && { echo "collection install for $name failed (try 1) — retrying in 20 s" >&2; sleep 20; continue; }
-    die "collection install for $name failed twice — $LOG/$name-galaxy.log: $(grep -m1 ERROR "$LOG/$name-galaxy.log" | cut -c1-200)"
+    fbv="$(jq -r '.collection_info.version // empty' "$fb/MANIFEST.json" 2>/dev/null || true)"
+    if [ -n "$want" ] && [ "$fbv" = "$want" ]; then
+      echo "collection install for $name failed twice ($(grep -m1 ERROR "$LOG/$name-galaxy.log" | cut -c1-120)) — GALAXY UNAVAILABLE: using the local copy $fb (oxlorg.opnsense $fbv = the pin)" >&2
+      rm -rf "$col/ansible_collections/oxlorg/opnsense"; mkdir -p "$col/ansible_collections/oxlorg"
+      cp -a "$fb" "$col/ansible_collections/oxlorg/opnsense"; own "$col"
+      break
+    fi
+    die "collection install for $name failed twice — $LOG/$name-galaxy.log: $(grep -m1 ERROR "$LOG/$name-galaxy.log" | cut -c1-200) (local copy at $fb holds '${fbv:-none}', the pin is '$want' — no fallback)"
   done
-  want="$(yq -r '.collections[] | select(.name == "oxlorg.opnsense") | .version' "$wt/ansible/collections/requirements.yml")"
   got="$(jq -r .collection_info.version "$col/ansible_collections/oxlorg/opnsense/MANIFEST.json")"
   [ "$want" = "$got" ] || die "$name: requirements pin $want but $col holds $got"
   WT[$name]="$wt"; COL[$name]="$col"; CVER[$name]="$got"
