@@ -1,0 +1,86 @@
+# idp-trial — where the idp stack's SECOND TARA runs: unmodified TARA-Login and its own hydra, trusting
+# the real issuing CAs only (no test PKI), plus a demo client, so that a person logs in with a real
+# ID-card from a LAN browser. Stateless: state is emptyDir and hydra keeps its data in memory.
+# The workload comes from idp-iac; this file is the platform's half, the bounds.
+#
+# WHERE: the untainted general workers, by plain scheduling. The pods carry NO nodeSelector, NO
+# `homelab.io/ephemeral` toleration and NO priorityClassName, so the ephemeral taint keeps them off
+# nx-01 and the other ride/CI nodes. This is the one deliberate difference from idp-reference.yaml:
+# that namespace is pinned to nx-01 at priority -500 so that it loses to every ride, which is right
+# for a reference only a scripted prober reads and wrong for a page a person is logging in to (a
+# pending ride would evict it mid-login, and hydra's sessions are in memory). nx-01's role is rides
+# and CI, nothing that has to stay up (machines/machines.yaml, the nx-01 notes).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: idp-trial
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+---
+# The cap on a RUNNING trial. idp-reference's numbers, kept: the declared workload is TARA
+# 768Mi/1792Mi + hydra 64Mi/256Mi + the client (estimated 512Mi/1Gi) = 1344Mi requests / 3072Mi
+# limits, and a rolling update holds a second TARA for a while (2112Mi / 4864Mi). No PVC.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: idp-trial
+  namespace: idp-trial
+spec:
+  hard:
+    pods: "8"
+    requests.cpu: "2"
+    requests.memory: 4Gi
+    limits.memory: 6Gi
+    requests.ephemeral-storage: 4Gi
+    limits.ephemeral-storage: 12Gi
+    persistentvolumeclaims: "0"
+---
+# The quota needs a request/limit on every container; upstream charts may set none.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: idp-trial
+  namespace: idp-trial
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 50m, memory: 128Mi, ephemeral-storage: 128Mi }
+      default: { memory: 512Mi, ephemeral-storage: 1Gi }
+---
+# Ingress only from pods of this namespace: no other namespace's pod reaches TARA, hydra or the
+# client directly.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-cross-namespace-ingress
+  namespace: idp-trial
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+---
+# The door for the stack's Gateway (ADR-092). Traffic a Cilium Gateway forwards arrives at the pod
+# with the `ingress` identity, which is no pod of any namespace: the policy above drops it, and a
+# namespaceSelector for the Gateway's namespace would not match it either. The same rule serves
+# circles' pocket-id behind its Gateway (circles-iac, CiliumNetworkPolicy pocket-id-ingress).
+#
+# Whole namespace, no port list, unlike idp-reference: there the test PKI's key-dispensing API had
+# to stay closed whatever got routed. Here nothing of that kind runs, and what the Gateway forwards
+# is exactly what idp-iac routes: an HTTPRoute, in this namespace or allowed in by a ReferenceGrant
+# written into this namespace. A port list here would make each new route a homelab change, which
+# is what ADR-092 removes. hydra's admin port stays closed because it listens on localhost.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: allow-gateway
+  namespace: idp-trial
+spec:
+  endpointSelector: {}
+  ingress:
+    - fromEntities: [ingress]

@@ -16965,3 +16965,23 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - Filed teststuffstash/oracle-fleet#1208 (ingester `gateway`: 3 cores requested, 0.14 used). #5575 Cilium box row MERGED (shadow).
   #5585 nx-01 `kexec: false` approved, merging; the box applies it.
 
+## 2026-12-27 ~10:40–12:45Z — Galaxy outage: Renovate silenced, router checks wedged; idp delegation (seat)
+
+- `galaxy.ansible.com` 503 on every path since ~12-26 21:00Z (OpenShift "Application is not available" behind Cloudflare; direct,
+  nothing of ours in between). Renovate (45.55.0, not 44) aborts the WHOLE repository on a galaxy 5xx: the 21:16Z and 03:49Z runs
+  logged `external-host-error`, the workflow stayed green, homelab got no proposals. No config makes it non-fatal
+  (renovatebot/renovate discussion #49273). Operator: yes to a temporary rule → `.github/renovate-global.json` `hostRules`
+  galaxy `enabled: false` + `pruneStaleBranches: false` (029391c59, lane lint 25 branches OK); run 52106242587: 15 repos done,
+  #5587 + #5588 opened. REMOVE BOTH when `https://galaxy.ansible.com/api/` answers 200. Open: the certifi vulnerability branch
+  commits empty; "Config needs migrating" warning untraced.
+- Lasting fix built, NOT landed: #5589 package cache saved/restored via a new `renovate-cache` bucket (stale-on-error ≤ 7 d for
+  galaxy, terraform-provider, git refs, gitea tags, docker digests, Docker Hub tags — not ghcr/quay tags, helm, github, npm, pypi).
+  Guarded path → operator/seat lands it; then host-side `github-secrets-sync`.
+- Handoffs idp 1323 + 1325 answered (done/): #5586 MERGED 12:33Z — `idp-trial` namespace (general workers, NOT nx-01), AppProject
+  destination, `*.idp.teststuff.net` (VIP 192.168.3.37 ↔ 192.168.40.37). Un-wedged direct on master (36ee814de, operator-approved):
+  the `idp-trial` row in the sentinel baseline (the sentinel judges with master's exceptions) and a pinned local-copy fallback in
+  `scripts/opnsense-test-vm.sh` (the harness installs the collection from galaxy per ref) — the check PASSED with it.
+- Router window 12:43–12:58Z: jail seeded with the box's oxlorg.opnsense 26.1.11; `opnsense-acme.yml` (wildcard, notAfter
+  2027-03-27), `opnsense-haproxy.yml` (alias, `idp-gw`, Unbound wildcard) on both routers; existing VIPs answered; check clean.
+  `tara.idp` times out until idp-iac creates its Gateway on 192.168.40.37.
+

@@ -33,7 +33,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
   (operator 12-27, before any unattended Talos patch): wk-01 + wk-02 → 8 cores DONE (#5584, pool without wk-04 15.7 → 23.7);
   oracle-fleet#1208 filed (ingester over-request); **#5585** nx-01 `kexec: false` approved/merging — verify
   `/proc/sys/kernel/kexec_load_disabled` = 1 after the box applies it; its cold-reboot effect is untested until nx-01's next reboot.
-  **#5578** Renovate lane NOT armed: `renovate-lane-lint` un-asserted (Ansible Galaxy 503) — the operator arms it once stable.
+  **#5578** Renovate lane NOT armed (operator arms it once stable; its lint passed only with galaxy disabled). **Galaxy outage
+  (503 since 12-26 ~21:00Z): TEMPORARY `hostRules` + `pruneStaleBranches: false` in `.github/renovate-global.json` — remove both
+  when `https://galaxy.ansible.com/api/` is 200 again.** #5589 (Renovate package cache, guarded path) waits for the operator's
+  word to hand-review + land, then host-side `github-secrets-sync`. idp: #5586 merged + router step done 12-27; four older idp
+  handoffs (12-23 ×2, 12-25 ×2) still in `/workspace/.handoff/idp/inbox/` — operator not yet asked to rule on order.
   Kubernetes: **#5579** 1.36.8 DRAFT, **#3056** 1.37.4 DRAFT `major` + `major/awaiting-human` on a lens **HOLD**: kubernetes#145006
   (1.37 apiserver memory regression) vs our apiservers at ~4.8–5.0 GiB of a 5000 MiB GOMEMLIMIT — never arm either. Unowned new
   alerts at 09:40Z: `DiskHealthCounterUnrepresentable` nx-01 nvme0 `media_errors` (08:50Z), `OpnsenseConfigUnattributedRevision`
