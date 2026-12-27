@@ -20,7 +20,7 @@ spec:
         # (seeded from the router's own last_check, so a reading that already offered the update at
         # an old check counts from then), and published only while the offer stands — so a read
         # that fails for a tick pauses this alert instead of restarting a week-long `for:`.
-        # 7 days = MgmtSubstrateBehind's: "a newer release exists and nobody has taken it" in the
+        # 7 days = MgmtSubstrateBehind's `for:`: "a newer release exists and nobody has taken it" in the
         # same shape (a window not yet taken vs nobody's turn).
         - alert: MgmtRouterFirmwareBehind
           expr: |

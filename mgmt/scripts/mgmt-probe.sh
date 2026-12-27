@@ -100,8 +100,10 @@ declare -a DRIFT=() DRIFT_OK=()
 # fails (schematic, ephemeral_disk): READ_FAILED = the read failed this run, READ_OK = it was read.
 # Published as mgmt_node_read_failed 1/0 — "unreadable is never drift" must not mean "unseen".
 declare -a READ_FAILED=() READ_OK=()
-# The substrate-currency check (FU-254) accumulates one "<component> <behind> <supported> <fetched>"
-# row per component it could actually compare; a component it could not fetch contributes none.
+# The substrate-currency check (FU-254) accumulates one "<component> <behind> <supported> <fetched>
+# <newer>" row per component it could actually compare; a component it could not fetch contributes
+# none. <newer> = the first-release unix time of the OLDEST upstream minor newer than the declared
+# one, or `-` (current, or the time is unknown).
 declare -a SUBSTRATE=()
 
 log()  { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
@@ -598,10 +600,16 @@ check_seeds() {
 # dropped, and again by an `X.Y.Z`-only tag match so an `-rc`/`-beta` tag mislabelled upstream
 # cannot sneak in). Cached on disk with a TTL — see SUBSTRATE_CACHE_TTL below.
 #
+# WHEN the next minor shipped is published beside the count
+# (mgmt_substrate_newer_minor_released_timestamp_seconds): the alert's clock is that minor's age
+# against our own floor for cluster substrate (ADR-166), not upstream's end-of-support date — a
+# minor we would not take yet is not a reason to page. A component that is behind with NO time
+# published is treated as old by the rule (unknown fails toward alerting).
+#
 # ⚠ It REPORTS, it never FAILS the probe — the check_nodes rule. "A minor behind" is the normal
 # state of a fleet between windows, and a belt that reds the box for it teaches everyone to ignore
-# it. The judgement of "too long" belongs to the `for:` of MgmtSubstrateBehind /
-# MgmtSubstrateUnsupported (argocd/resources/mgmt-metrics/).
+# it. The judgement of "too long" belongs to MgmtSubstrateBehind's expr and `for:`
+# (argocd/resources/mgmt-metrics/).
 check_substrate() {
   skip_requested substrate && { skipped substrate requested "SKIP requested"; return; }
 
@@ -614,9 +622,10 @@ check_substrate() {
   #                           (and 1.12's as 1.13.0's). One minor behind is already EOL — which is
   #                           precisely the 2026-09-03 case this check exists for, so a `2` here
   #                           would miss it by a whole release cycle (review finding, #1949).
-  #                           Consequence, deliberate: Talos can never be `Behind`-but-supported,
-  #                           so it skips MgmtSubstrateBehind's 7-day grace and goes straight to
-  #                           MgmtSubstrateUnsupported. That is what the policy says.
+  #                           Consequence: for Talos `supported` drops to 0 the day the next
+  #                           minor ships. That is what the policy says, and it is a GAUGE only —
+  #                           no alert reads it; MgmtSubstrateBehind's clock is the newer minor's
+  #                           age (below), the same for every component.
   #   kubernetes/kubernetes 3 — the three most recent minors receive patch releases (EOL at n-3).
   #   cilium/cilium       3 — the three most recent minors receive fixes (EOL at n-3).
   # Columns: component label | GitHub repo | tofu variable | supported minors.
@@ -629,7 +638,7 @@ check_substrate() {
 
   [ -f "$REPO/tofu/variables.tf" ] || { skipped substrate no-input "no tofu/variables.tf in this checkout"; return; }
 
-  local row comp repo var window declared ours upstream minors fetched behind supported
+  local row comp repo var window declared ours upstream minors fetched behind supported newer
   local n=0 nbehind=0 neol=0 unread=() detail=""
   for row in "${components[@]}"; do
     IFS='|' read -r comp repo var window <<< "$row"
@@ -655,13 +664,25 @@ check_substrate() {
     # How many distinct upstream minors are strictly newer than ours. ⚠ Bounded by the release
     # page (100 entries): if our minor predates the whole page this is a LOWER bound — which only
     # under-reports when we are already many minors past EOL, where the EOL gauge is 0 regardless.
-    behind="$(printf '%s\n' "$minors" | awk -F. -v om="$ours" '
-      BEGIN { split(om, o, ".") }
-      NF == 2 && (($1 + 0) > (o[1] + 0) || (($1 + 0) == (o[1] + 0) && ($2 + 0) > (o[2] + 0))) { c++ }
-      END { print c + 0 }')"
+    # Each line is "X.Y [<first-release unix time>|-]" (the time is absent on an old-format cache
+    # served after a failed refresh). `newer` = the time of the OLDEST minor newer than ours — the
+    # one we should have taken first — or `-` when there is none or its time is not a number:
+    # unknown publishes no series, never a 0 or a guess.
+    read -r behind newer < <(printf '%s\n' "$minors" | awk -v om="$ours" '
+      BEGIN { split(om, o, "."); t = "-" }
+      {
+        if (split($1, m, ".") != 2) next
+        if (!((m[1] + 0) > (o[1] + 0) || ((m[1] + 0) == (o[1] + 0) && (m[2] + 0) > (o[2] + 0)))) next
+        c++
+        if (!have || (m[1] + 0) < bx || ((m[1] + 0) == bx && (m[2] + 0) < by)) {
+          have = 1; bx = m[1] + 0; by = m[2] + 0
+          t = ($2 ~ /^[0-9]+$/) ? $2 : "-"
+        }
+      }
+      END { print c + 0, t }')
     supported=1
     [ "$behind" -ge "$window" ] && supported=0
-    SUBSTRATE+=("$comp $behind $supported $fetched")
+    SUBSTRATE+=("$comp $behind $supported $fetched $newer")
     n=$((n + 1))
     [ "$behind" -gt 0 ] && { nbehind=$((nbehind + 1)); detail="$detail, $comp $declared is $behind minor(s) behind"; }
     [ "$supported" -eq 0 ] && { neol=$((neol + 1)); log "substrate: $comp $declared is EOL — $behind minor(s) behind, upstream supports $window"; }
@@ -698,14 +719,26 @@ substrate_declared() {
 # ~288 GitHub API calls a day for an answer that changes a few times a YEAR, and unauthenticated
 # the per-IP budget is 60/hour for the whole box. **6 h** (below): 3 repos × 4 refreshes = 12 calls
 # a day, and a new upstream minor is at most 6 h old before the belt sees it — two orders of
-# magnitude finer than MgmtSubstrateBehind's 7-day `for:`, so the TTL is never the limiting term.
+# magnitude finer than MgmtSubstrateBehind's 7-day floor and 7-day `for:`, so the TTL is never the
+# limiting term.
 SUBSTRATE_CACHE_TTL="${SUBSTRATE_CACHE_TTL:-21600}"   # 6 h, in seconds
 SUBSTRATE_CACHE_DIR="${SUBSTRATE_CACHE_DIR:-${MGMT_CACHE_DIR:-/var/lib/mgmt/cache}}"
 
 # <owner/repo> → the unix time the answer was fetched on the FIRST line, then the distinct
-# released MINORs ("X.Y", one per line). One stream, because the caller reads it through a command
+# released MINORs, one per line as "X.Y <t>": <t> = the unix time of that minor's FIRST release
+# (the earliest `published_at` among its X.Y.Z releases on the fetched page), or `-` when no
+# release of it carries a readable time. One stream, because the caller reads it through a command
 # substitution and a subshell cannot hand a variable back. Non-zero exit = no answer at all (no
 # network AND no cache), which the caller turns into "no series", never a value.
+#
+# ⚠ The first-release time is bounded by the release page like the minor count: a minor whose
+# X.Y.0 has scrolled off the 100 entries reads LATER than it truly shipped. That errs toward
+# silence, and only for a minor already many releases old.
+#
+# The cache file carries the same "X.Y <t>" lines. A file from before the time column ("X.Y"
+# alone) is treated as STALE whatever its age, so the first run after the change refetches; if
+# that refetch fails the old lines are served as they are — minors without times, for which the
+# caller publishes the count and no time series.
 #
 # A refresh that FAILS while a cached answer exists serves the cache: the answer is at most one
 # TTL stale, and its true age is published as mgmt_substrate_upstream_fetched_timestamp_seconds —
@@ -718,7 +751,7 @@ substrate_upstream_minors() {
   now="$(date -u +%s)"
   if [ -s "$cache" ]; then
     age=$((now - $(stat -c %Y "$cache" 2>/dev/null || echo 0)))
-    if [ "$age" -lt "$SUBSTRATE_CACHE_TTL" ]; then
+    if [ "$age" -lt "$SUBSTRATE_CACHE_TTL" ] && ! grep -qvE '^[0-9]+\.[0-9]+ ([0-9]+|-)$' "$cache"; then
       stat -c %Y "$cache" 2>/dev/null || echo 0
       cat "$cache"; return 0
     fi
@@ -740,9 +773,14 @@ substrate_upstream_minors() {
     # because an upstream that forgets the prerelease flag on an `-rc` tag would otherwise read as
     # a new minor and page the fleet over a release candidate.
     parsed="$(printf '%s' "$raw" | _substrate_jq -r '
-        .[]? | select((.draft // false) == false and (.prerelease // false) == false) | .tag_name' 2>/dev/null \
-      | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | awk -F. '{ print $1 "." $2 }' \
-      | sort -u -t. -k1,1n -k2,2n)"
+        .[]? | select((.draft // false) == false and (.prerelease // false) == false)
+        | "\(.tag_name) \((.published_at | fromdateiso8601?) // "-")"' 2>/dev/null \
+      | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+ ([0-9]+|-)$' \
+      | awk '{ split($1, v, "."); k = v[1] "." v[2]
+               if (!(k in t)) t[k] = "-"
+               if ($2 != "-" && (t[k] == "-" || ($2 + 0) < (t[k] + 0))) t[k] = $2 }
+             END { for (k in t) print k, t[k] }' \
+      | sort -t. -k1,1n -k2,2n)"
   fi
   if [ -n "$parsed" ]; then
     printf '%s\n' "$parsed" >"$cache" 2>/dev/null || true
@@ -1307,27 +1345,39 @@ publish() {
   fi
   # FU-254 — the substrate-currency gauges. Same rule as mgmt_node_drift: a 0 is a POSITIVE
   # statement ("compared, and current" / "compared, and supported"), which "no series" cannot make,
-  # so every component that was actually compared publishes all three; a component whose upstream
-  # answer could not be obtained publishes none.
+  # so every component that was actually compared publishes the first three; a component whose
+  # upstream answer could not be obtained publishes none. The fourth
+  # (mgmt_substrate_newer_minor_released_timestamp_seconds) exists ONLY for a component that is
+  # behind AND whose next minor's first-release time is known — absent, never 0, otherwise.
   if [ ${#SUBSTRATE[@]} -gt 0 ]; then
     body+="# HELP mgmt_substrate_minors_behind Upstream MINOR releases newer than the declared version (0 = current)."$'\n'
     body+="# TYPE mgmt_substrate_minors_behind gauge"$'\n'
-    local srow scomp sbehind ssup sfetched
+    local srow scomp sbehind ssup sfetched snewer snewer_head=0
     for srow in "${SUBSTRATE[@]}"; do
-      read -r scomp sbehind ssup sfetched <<< "$srow"
+      read -r scomp sbehind ssup sfetched snewer <<< "$srow"
       body+="mgmt_substrate_minors_behind{component=\"$scomp\"} $sbehind"$'\n'
     done
     body+="# HELP mgmt_substrate_supported 1 = the declared minor is inside the project's support window, 0 = EOL."$'\n'
     body+="# TYPE mgmt_substrate_supported gauge"$'\n'
     for srow in "${SUBSTRATE[@]}"; do
-      read -r scomp sbehind ssup sfetched <<< "$srow"
+      read -r scomp sbehind ssup sfetched snewer <<< "$srow"
       body+="mgmt_substrate_supported{component=\"$scomp\"} $ssup"$'\n'
     done
     body+="# HELP mgmt_substrate_upstream_fetched_timestamp_seconds Unix time the cached upstream release list was fetched."$'\n'
     body+="# TYPE mgmt_substrate_upstream_fetched_timestamp_seconds gauge"$'\n'
     for srow in "${SUBSTRATE[@]}"; do
-      read -r scomp sbehind ssup sfetched <<< "$srow"
+      read -r scomp sbehind ssup sfetched snewer <<< "$srow"
       body+="mgmt_substrate_upstream_fetched_timestamp_seconds{component=\"$scomp\"} $sfetched"$'\n'
+    done
+    for srow in "${SUBSTRATE[@]}"; do
+      read -r scomp sbehind ssup sfetched snewer <<< "$srow"
+      case "${snewer:-}" in ""|*[!0-9]*) continue ;; esac
+      if [ "$snewer_head" -eq 0 ]; then
+        snewer_head=1
+        body+="# HELP mgmt_substrate_newer_minor_released_timestamp_seconds Unix time of the first release of the oldest upstream minor newer than the declared one (absent = current, or unknown)."$'\n'
+        body+="# TYPE mgmt_substrate_newer_minor_released_timestamp_seconds gauge"$'\n'
+      fi
+      body+="mgmt_substrate_newer_minor_released_timestamp_seconds{component=\"$scomp\"} $snewer"$'\n'
     done
   fi
   # Class 14 — the router firmware currency gauges (check_firmware). read_ok is published for every
