@@ -17001,3 +17001,17 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   5m22s warm. Stale-on-outage serving is unproven until a covered registry fails. Operator ruled yes on the window's four late
   points (apply gate + `admit`, PR cap, updater, MgmtSentinelLoopStale first); build row 1 dispatched to a subagent.
 
+## 2026-12-27 ~19:50–21:05Z — CNPG operator 1.30.2 → 1.31.0 with a new PreSync backup hook; the rescuer spike (seat)
+
+- Operator: no hand-typed `pg-backup-now` — built the `cnpg-operator` Application's PreSync hook (#5594: starts a Job from
+  cronjob/pg-backup, fails the sync on a failed backup, continues when the operator has no available replica; three review
+  rounds). Tested by hand-applying the rendered hook three times (35 s, five backups each).
+- #5439 (chart 0.30.0) landed in window seat-1798401605-527 on the operator's word: merged 20:56:49Z; hook 20:57:14–20:57:49Z
+  (five `presync` backups completed) BEFORE the operator moved; operator on 1.31.0 at 20:58:05Z; replicas restarted 20:58:14Z;
+  switchovers 20:58:50–20:58:58Z; all five clusters 2/2 healthy by 20:59:58Z. Metrics show no writable primary for ≤20 s on
+  agent-gateway-pg and grafana-pg, 5 s on oracle-pg, none on forgejo-pg and infisical-pg (bounded by the scrape interval); no
+  LAN probe failed; no new alert; window check clean, closed. Afterwards all four platform primaries sit on hp-01.
+- Rescuer: `docs/spikes/rescuer.md` merged (#5595) with the operator's framing — the last non-deterministic step of a
+  dependency upgrade; deterministic part first. FU-336 filed (responder / deep-dig brief vs real access); the generated
+  access list's write half is being built (subagent, `agents/kube-reads.sh`).
+
