@@ -343,7 +343,9 @@ never harder posture on quiet ones.
   undefined** (IAC-G10 — [`iac-lane.md`](iac-lane.md) §Who owns a symptom).
   **Self-referential gate BUILT 2026-08-04** (`responder-argo.yaml`, deterministic — the alert
   label `platform_machinery: "true"` ∨ a platform namespace ∨ alertname `Agent*`): those alerts
-  cap the outcome at report-only and stamp `self-referential: true` on the issue, **because the
+  are capped on MERGING, not on working — the session may author a fix PR and have it reviewed, and
+  must never arm auto-merge on it (refined 2026-08-04; the brief string in `responder-argo.yaml` is
+  the binding rule) — and stamp `self-referential: true` on the issue, **because the
   alerts most likely to want a fixer are the ones that disable it** — the pod, the pull, the PVC
   attach, the git token or the CI runners it needs are the broken thing. Verified against 11 alert
   shapes from the corpus (7 self, 4 dispatchable).
