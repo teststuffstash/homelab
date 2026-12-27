@@ -366,11 +366,13 @@ and the apply loop also read; the split is FU-237 (c). The sentinel publishes no
 either, so a stalled sentinel shows only as PRs waiting on their required check — the
 `MgmtSentinelLoopStale` alert is FU-305's open deliverable.
 
-**The substrate window — designed; only its classifier is built.** The same status is designed
-to withhold a substrate bump (a Talos, Kubernetes or Cilium version) until a fixed slot twice a
-month: §MB6 ([ADR-180](adr.md), FU-319). Built so far (build order 1): the verdict comment's
+**The substrate window — designed; its classifier and its calendar are built.** The same status
+is designed to withhold a substrate bump (a Talos, Kubernetes or Cilium version) until a fixed slot
+twice a month: §MB6 ([ADR-180](adr.md), FU-319). Built so far: the verdict comment's
 **Substrate window** line — what the head changes of the three versions beyond master's own
-pending plan, and the class it would be held in. It changes no status.
+pending plan, and the class it would be held in (build order 1) — and the slot itself, declared
+in the policy with `mode: shadow` and computed by a calendar the sentinel does not call yet (build
+order 2). Neither changes a status.
 
 **Build state** (FU-237): the policy file, the sentinel + its timer, status and comment posting
 under the App, the required context pinned to `homelab-sentinel`'s integration id in
@@ -2137,8 +2139,9 @@ drill, revert #2441 ([`dependency-upgrades.md`](dependency-upgrades.md) §Last p
 
 ## MB6. The substrate window — the sentinel withholds substrate bumps until a fixed slot (ADR-180)
 
-> **DESIGN — only build order 1 is built** (the classifier, which writes one line into the verdict
-> comment and withholds nothing; §Build order). The decision is [`adr.md`](adr.md) ADR-180; the
+> **DESIGN — only build orders 1 and 2 are built** (the classifier, which writes one line into the
+> verdict comment, and the slot's policy block, calendar and Renovate-cron lint, which nothing on
+> the box calls yet; both withhold nothing — §Build order). The decision is [`adr.md`](adr.md) ADR-180; the
 > tracker is FU-319 ([`follow-ups.md`](follow-ups.md)). Until the rest of the build order lands, a
 > substrate bump merges and rolls exactly as §MB3 and §MB4 describe today.
 
@@ -2237,6 +2240,53 @@ substrate_window:
   states, from Renovate's source, that with `platformAutomerge` GitHub auto-merge is armed at PR
   creation and `automergeSchedule` neither delays nor cancels it. That reading was not re-verified
   for this design; the design does not depend on it, because the hold is the sentinel's.
+
+**As built (build order 2, #5593).** The block above is in `policy/mgmt/plan-input.yaml` as written,
+`mode: shadow`; nothing reads `mode` to change behaviour. The calendar is four functions in
+`mgmt/scripts/mgmt-lib.sh`, none of which reads the clock — the instant is an argument, in epoch
+seconds, and so are the answers:
+
+| Function | Answers |
+|---|---|
+| `mgmt_window_spec <policy>` | the block as one validated line, or a refusal of the WHOLE block (a field absent or malformed, a zone tzdata does not know) |
+| `mgmt_window_list <spec> <from> <n>` | the next n windows whose settle end is after `from`: the Saturday, and the instants it opens, its release hours end and its settle ends |
+| `mgmt_window_state <spec> <now>` | `open` (a PR may be released), `settle` (release hours over, settle not) or `closed`, with the window meant — the next one when closed |
+| `mgmt_window_next <spec> <now>` | the first window that opens after `now` |
+
+`mgmt/scripts/mgmt-window-test.sh` (part of `mgmt-policy-test`) proves them over 2027–2032 with
+the committed policy, re-deriving this section's claims from tzdata instead of quoting them: 144
+windows, two in each of the 72 months; every anchor a Saturday on day 1–7 or 15–21; every window
+Sunday in its Saturday's month, on day 2–8 or 16–22; in UTC every opening on its own Saturday, 84
+at 21:00 (April–October) and 60 at 22:00; release end at 06:00 and settle end at 08:00 on the wall
+clock in all 144; the 143 gaps are 14 days (118) or 21 days (25); the 12 clock changes are all on a
+Sunday of day 25–31, none on a window's Saturday or Sunday, the nearest 7 days from a window
+Sunday; and 9 of the 72 months begin on a Sunday. The lint is `scripts/substrate-window-lint.sh`
+(`devbox run substrate-window-lint`; the same script runs inside `mgmt-policy-test` over the
+committed pair, and as a `diff-ci` row the pre-push hook selects on an edit of either file).
+Readings the build had to fix:
+
+- **Time zone and clock changes are tzdata's, through `TZ=<zone> date`** — no rule about a last
+  Sunday is written in the code. The box has it (tzdata in the closure, `TZDIR` in systemd's
+  environment; read 2026-12-27) and so does the devbox shell CI runs in. glibc does not fail on a
+  zone it cannot find: it reads it as UTC. So every calendar call first checks that the zone
+  resolved (an unresolved `Area/City` prints `Area` as its abbreviation), and refuses otherwise.
+- **`release_hours` and `settle_hours` are elapsed hours from the opening**, the arithmetic of
+  §The budget. They equal the wall-clock 06:00 and 08:00 only while no window contains a clock
+  change — which the test asserts for the committed slot, so a slot edit that breaks it reds there.
+- **`opens` is a time on the Saturday**, `"24:00"` being its end. An opening that does not exist
+  on its day (inside a spring-forward gap) is refused, not moved.
+- **`saturdays` admits 1–5.** A month with no 5th Saturday has no such window. The same-month and
+  no-clock-change properties are proven for `[1, 3]` only; another choice re-runs the proof.
+- **What the lint reads.** The substrate dependencies Renovate proposes are the `customManagers`
+  whose `depNameTemplate` is `siderolabs/talos`, `kubernetes/kubernetes` or `cilium/cilium`; their
+  schedules are the `packageRules` that name one of them outright and carry `schedule` or
+  `automergeSchedule`. Each such list, on its own, must name exactly the next 24 windows'
+  Saturdays — a missing Saturday and an extra day both fail — and a proposed dependency with no
+  `schedule` fails. With nothing proposed and nothing scheduled (master until #5578 lands) it
+  passes and says "no substrate schedule declared yet". A cron is read as five numeric fields,
+  day-of-month AND day-of-week (Renovate's reading, as #5578's rule states it from Renovate's
+  source — not re-verified here), in UTC; a text schedule, a named day or another Renovate
+  `timezone` cannot be read and fails. The hour field is not judged.
 
 **Attended changes do not use the night slot.** A minor, a major, and every Kubernetes bump need a
 person (rulings 1 and §Kubernetes below). Their slot is the same weekend's daytime, and it is
@@ -2636,7 +2686,7 @@ carries ✅ and its PR.
 | # | Step | Proof |
 |---|---|---|
 | 1 | ✅ built 2026-12-27 (#5592) — the `kubernetes_version` output; the classifier in the sentinel (`mgmt_substrate_change` → component, from, to, class) writing only one extra line into the verdict comment | `mgmt-policy-test` fixtures: each shape, each not-held case; the 2026-12-26 Talos bump and #5579's Kubernetes head replayed — in `mgmt-sentinel-test.sh` (the real sentinel, end to end, every posted status asserted unchanged) and `mgmt-policy-test.sh` (the pure half). Both replays are rebuilt from the box's own verdict comments and posted descriptions of those heads: the sentinel keeps no plan of a judged head |
-| 2 | `substrate_window` in the policy with `mode: shadow`; the calendar function; the Renovate-cron lint | fixtures for 2027–2032: day sets, both DST seasons, the Saturday-in-the-same-month property |
+| 2 | ✅ built 2026-12-27 (#5593) — `substrate_window` in the policy with `mode: shadow`; the calendar function (`mgmt_window_spec` / `_list` / `_state` / `_next`); the Renovate-cron lint (`substrate-window-lint`) | fixtures for 2027–2032: day sets, both DST seasons, the Saturday-in-the-same-month property — `mgmt-window-test.sh`, which also runs the lint over #5578's cron, over mutated ones, and over the committed file (§The slot "As built") |
 | 3 | Shadow status: `success` as today plus ` · would hold: talos patch, opens …` in the description; the hold ledger; the metrics; `MgmtSubstrateHeldPastWindow`; the `MgmtSubstrateBehind` clock | promtool fixtures; one real Renovate substrate PR read in shadow |
 | 4 | The per-sync record and one line per rollout with its canary wait (`rollout-history.jsonl`, written by the reconciler — new recording; only the canary wait is in today's files), the estimate with its seed, its cap, the start lag and the exceeds-the-window rule, printed in the verdict comment | `mgmt-reconcile-test`: a halted and a stalled rollout leave the per-node time unchanged; an estimate over the window still releases at the opening, and so does one just UNDER what a whole window offers when the window has been open 10 minutes (the floor), while the same estimate at minute 31 does not. The estimate compared with the next real rollout |
 | 5 | The readers: the `pending` exception in the four per-context review predicates (readers 2, 4, 5, 6), `pr-wait`'s typed exit — ruled yes (§Rulings 2); the scan's PR cap leaves a held PR out (reader 14, §Rulings 8); the updater's leg 1 treats a held non-Renovate PR as a park (reader 9, §Rulings 9). Each lands with its owner's spec row, fixtures and narrative | replay fixtures `review-pick/sentinel-held-admitted` and `…-absent-held`; the spec row; `pr-wait-test`; a replay fixture each for the cap and for leg 1 |
@@ -2794,7 +2844,7 @@ still a human" is §The capability ledger.
 | Open | State | Tracked by |
 |---|---|---|
 | Box-scoped credentials — today's entries are the jail's; first a scoped read-only kubeconfig for the box's plans | not minted | FU-012 |
-| The substrate window: `management-sentinel` holds substrate bumps for a fixed slot and releases them one at a time | designed (§MB6, ADR-180), not built | FU-319 |
+| The substrate window: `management-sentinel` holds substrate bumps for a fixed slot and releases them one at a time | designed (§MB6, ADR-180); build orders 1–2 built, nothing withheld yet | FU-319 |
 | The sentinel's per-role unix user + env file; the doorbell edge | designed (§MB3), not built | FU-237 (c), (d) |
 | `MgmtSentinelLoopStale`; `pkgs.devbox` off the `mgmt-belt` unit's `path` | not built | FU-305 |
 | The `install_disk` axis of the node diff | not built | FU-235 |
