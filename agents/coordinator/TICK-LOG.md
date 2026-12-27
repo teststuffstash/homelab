@@ -16945,4 +16945,11 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   (`idp-reference` tara + test-pki, and its cilium, cilium-envoy, alloy, node-exporter pods). Correct hold, NOT acked.
 - Open PRs merged with master and pushed (#5578, #5575, #5579, #3056). `renovate-lane-lint` on #5578 aborted twice on Ansible
   Galaxy 503 (`oxlorg/opnsense` lookup) — nothing asserted, re-run owed.
+- 07:42Z operator: the BMC is on the vendor default — `IPMI_PASSWORD=… devbox run bmc -- nx-01 chassis power cycle`; Ready 07:45Z on
+  v1.14.8, `sda` attached, no abort lines. Uncordoned by hand; park + hold cleared at the 07:54Z tick. wk-01, hp-01 next.
+- 08:44Z HALTED `workload-health` (dex init OOMKilled on hp-01, a sensor, an ingester on a registry 503) then `unreadable`
+  (Prometheus Pending: only wk-04 has the CPU). Two recovered alone; dex pod deleted → Running on wk-04. wk-04 08:55–08:58Z took
+  Grafana, Prometheus, Forgejo, Infisical and the registry with it. Control planes after; DONE 14/14 by 09:35Z.
+- `maint compare` vs the 22:55Z baseline: nodes, 252 targets, cilium backend ok; new alerts = rollout consequences
+  (`NodeRebooted`, `PodSigkilled`) + `MgmtBeltCheckFailing tofu:provisioning` → applied the boot profile (replan empty).
 

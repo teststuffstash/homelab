@@ -849,7 +849,7 @@ the block needs pruning, not more headings.
 - [ ] **FU-319** — **Class-6 substrate (Talos, Kubernetes, Cilium): patches automatic, minors as `major` PRs in attended windows.**
       Operator 2026-12-27: Renovate proposes, the box applies, weekend slot once or twice a month; a substrate minor is a major
       (ADR-166 amended: 7-day floor). `MgmtSubstrateBehind` fires 14 d after an upstream minor (docs/management-box.md §MB2).
-      Done: Cilium 1.20.4 (2026-10-31). Talos v1.14.8 box-run rollout (#5571, 2026-12-26 23:15Z) HELD at 7/14: nx-01 lost its boot disk at the upgrade reboot (meta-state). Built, not landed: Renovate
+      Done: Cilium 1.20.4 (2026-10-31). Talos v1.14.8 (#5571, box-run rollout 2026-12-26 23:15Z → 12-27 09:35Z, 14/14; nx-01 needed a cold power cycle — TICK-LOG). Built, not landed: Renovate
       lane #5578, the box Helm row for Cilium patches #5575 (`mode: shadow`), the Kubernetes recipe #5572, 1.36.8 DRAFT #5579.
       **Kubernetes 1.37 = #3056 DRAFT (v1.37.4), on HOLD** for kubernetes#145006 (1.37 apiserver memory regression) against our
       apiservers at ~5 GiB of a 5000 MiB limit — operator: wait for the revert, add headroom, or accept. "Wait for Cilium 1.21"
