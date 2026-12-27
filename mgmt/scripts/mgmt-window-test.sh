@@ -368,6 +368,11 @@ later "a preset inside a rule that can match a substrate dependency fails, whate
   'packageRules\[3\]\.extends (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) \["schedule:weekends"\]: a preset is not read'
 later "… a preset with another name too" 2 '{matchDatasources: ["github-releases"], extends: [":automergePatch"]}' 'packageRules\[3\]\.extends .* a preset is not read'
 notj "a preset in a rule shown unable to match" '{matchManagers: ["argocd"], extends: ["schedule:weekends"]}'
+# … at any depth, as a schedule is (the second review of #5596: a preset nested in a rule's patch block passed)
+later "a preset nested in a rule's patch block fails too" 2 '{matchManagers: ["custom.regex"], patch: {extends: ["schedule:weekends"]}}' \
+  'packageRules\[3\]\.patch\.extends (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) \["schedule:weekends"\]: a preset is not read'
+later "… whatever it names, at any depth" 2 '{matchUpdateTypes: ["minor"], minor: {pin: {extends: [":automergeMinor"]}}}' 'packageRules\[3\]\.minor\.pin\.extends .* a preset is not read'
+notj "a nested preset in a rule shown unable to match" '{matchManagers: ["argocd"], patch: {extends: ["schedule:weekends"]}}'
 # the top level matches everything
 rn top.json "$SLOT" "$SLOT" "| .patch = {automergeSchedule: $ANYDAY}"
 lint "a schedule nested in a top-level patch block is judged" 1 top.json 'the top-level `patch.automergeSchedule` (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) .* does not name'
@@ -375,8 +380,10 @@ rn top.json "$SLOT" "$SLOT" '| .regex = {schedule: ["before 4am"]}'
 lint "… and one in any other top-level block (a manager block)" 2 top.json 'the top-level `regex.schedule` .*: cannot read "before 4am"'
 rn top.json "$SLOT" "$SLOT" '| .extends = ["config:recommended", "schedule:nonOfficeHours"]'
 lint "a top-level schedule: preset fails while a substrate dependency is proposed" 2 top.json 'the top-level `extends` (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) \["schedule:nonOfficeHours"\]: a preset is not read'
-rn top.json "$SLOT" "$SLOT" '| .extends = ["config:recommended"] | .lockFileMaintenance = {schedule: ["before 4am on monday"]}'
-lint "the presets named today and a lockFileMaintenance schedule are not judged" 0 top.json 'packageRules\[1\]\.schedule .* names exactly the 144'
+rn top.json "$SLOT" "$SLOT" '| .patch = {extends: [":automergePatch", "schedule:weekends"]}'
+lint "a schedule: preset nested in a top-level block fails too" 2 top.json 'the top-level `patch.extends` (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) \["schedule:weekends"\]: a preset is not read'
+rn top.json "$SLOT" "$SLOT" '| .extends = ["config:recommended"] | .patch = {extends: [":automergePatch"]} | .lockFileMaintenance = {schedule: ["before 4am on monday"], extends: ["schedule:weekly"]}'
+lint "the presets named today, another nested preset and a lockFileMaintenance block are not judged" 0 top.json 'packageRules\[1\]\.schedule .* names exactly the 144'
 out="$(bash "$LINT" --renovate "$T/top.json" --now "$Y27" --windows 144 2>&1)"; grep -q 'top-level' <<<"$out" && no "lint: nothing top-level is judged in that file" "$out" || ok "lint: nothing top-level is judged in that file"
 rn top.json "$SLOT" "$SLOT" "| .schedule = $ANYDAY"
 lint "a top-level schedule is judged" 1 top.json 'the top-level `schedule` (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) .* does not name'

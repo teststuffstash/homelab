@@ -435,7 +435,7 @@ spec:
           # triage none: audit 2026-10-03: a roadmap version bump, not an in-cluster fault
           labels: { severity: warning, triage: none }
           annotations:
-            summary: "{{ $labels.component }} is {{ $value }} upstream minor(s) behind — a substrate window that could have taken the newer minor closed a week ago"
+            summary: "{{ $labels.component }} is {{ $value }} upstream minor(s) behind — a newer minor has been adoptable for a week and has not been taken"
             description: >-
               What `tofu/variables.tf` declares for {{ $labels.component }} is {{ $value }} minor
               release(s) behind upstream, and for a week the newer minor has been neither under
@@ -457,9 +457,11 @@ spec:
         # lane, #5578) and the window's clock releases the patch class, a patch that is past the
         # floor, whose first window closed a week ago, means the proposer or the hold is stuck — and
         # without this rule that is silence. Until that lane lands nothing proposes a substrate
-        # patch: the bump is a hand-written PR, and this alert is the reminder that one is due (it
-        # fires for every component whose declared patch is older than upstream's, a week after its
-        # first sample). Its own alert name, not a second MgmtSubstrateBehind:
+        # patch: the bump is a hand-written PR, and this alert is the reminder that one is due. It
+        # fires for a component whose declared patch is older than upstream's a week after the first
+        # window that could take the newer patch closed — a week after the component's first sample
+        # when that window has already closed, or when the patch's time or the calendar is unknown.
+        # Its own alert name, not a second MgmtSubstrateBehind:
         # the drift pin (prometheus-rules-lint) holds ONE (expr, for) per name. Unknown fails toward
         # alerting exactly as above; a component with no patch list publishes no series and is silent.
         - alert: MgmtSubstratePatchBehind
@@ -473,12 +475,15 @@ spec:
           # triage none: a version bump that did not happen — the cause is a PR or the proposer, not an in-cluster fault
           labels: { severity: warning, triage: none }
           annotations:
-            summary: "{{ $labels.component }} is {{ $value }} upstream patch(es) behind — a substrate window that could have taken the first of them closed a week ago"
+            summary: "{{ $labels.component }} is {{ $value }} upstream patch(es) behind — the first of them has been adoptable for a week and has not been taken"
             description: >-
               Upstream has released {{ $value }} patch(es) of the minor `tofu/variables.tf` declares
-              for {{ $labels.component }} that are newer than the declared version, and the oldest
-              of them has been past the 7-day floor (ADR-166) and past its first substrate window
-              (ADR-180) for a week: a patch we could have taken and have not. First look for an
+              for {{ $labels.component }} that are newer than the declared version, and for a week
+              the oldest of them has been neither under the 7-day floor (ADR-166) nor still waiting
+              for its first substrate window (ADR-180: the first window that opens at least 7 days
+              after its release): a patch we could have taken and have not. A patch whose release
+              time the probe could not read counts as old, and without a window calendar on the
+              box the release clock alone decides. First look for an
               open PR that bumps it — `mgmt_substrate_window_held_since_timestamp_seconds` names
               a PR the window holds, and that PR's `management-sentinel` status and verdict
               comment say why it has not merged. With no such PR, nobody proposed the bump: where

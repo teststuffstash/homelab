@@ -44,11 +44,12 @@
 #     the rules does not matter: whichever of them wins for an update, it names the window's days.
 #     An explicit `null` is judged too (it resets a schedule to "at any time") and fails.
 #   - a preset cannot be read from this file, and a preset can carry a schedule. So `extends` INSIDE
-#     a packageRule that can reach a substrate dependency FAILS, whatever it names; and a top-level
-#     `extends` entry of the `schedule:` family (`schedule:weekends`, …) FAILS while a substrate
-#     dependency is proposed.
-# Not read: the other top-level `extends` presets (`config:recommended`, …) — they are not in this
-# file; that none of them sets a schedule is not verified here against their source. And a
+#     a packageRule that can reach a substrate dependency FAILS, whatever it names and at any depth
+#     (the rule's own, or `patch: {extends: […]}`); and outside packageRules an `extends` entry of
+#     the `schedule:` family (`schedule:weekends`, …) FAILS while a substrate dependency is
+#     proposed — the top level's own list, or one nested in a top-level block.
+# Not read: the other `extends` presets outside packageRules (`config:recommended`, …) — they are not
+# in this file; that none of them sets a schedule is not verified here against their source. And a
 # top-level `lockFileMaintenance` block: its schedule is a lock-file refresh's, never a dependency's.
 # How a cron is read: five fields, numbers only (`*`, `a`, `a-b`, lists, `/step`); a day matches when
 # day-of-month AND month AND day-of-week all match — Renovate ANDs day-of-month with day-of-week
@@ -120,10 +121,11 @@ rules="$(jq -r --argjson deps "$SUBSTRATE_DEPS" '
       | ([$r | keys[] | select(startswith("match")) | select(IN("matchPackageNames", "matchDepNames", "matchManagers", "matchDatasources") | not)] | length) as $other
       | if any($v[]; . == "no") then "no" elif $other == 0 and ($v | length) > 0 and all($v[]; . == "yes") then "yes" else "maybe" end;
     def dash: if length == 0 then "-" else join(",") end;
-    # every `schedule` / `automergeSchedule` key at any depth of the input, as [path, value] — a null
-    # value included (an explicit null resets the schedule to "at any time")
-    def sched: . as $o | [paths | select((.[-1] | type) == "string" and (.[-1] == "schedule" or .[-1] == "automergeSchedule"))]
-               | map([(map(tostring) | join(".")), (. as $p | $o | getpath($p))]) | .[];
+    # every `schedule` / `automergeSchedule` / `extends` key at any depth of the input, as [path, value]
+    # — a null value included (an explicit null resets a schedule to "at any time")
+    def judged: . as $o | [paths | select((.[-1] | type) == "string" and (.[-1] as $k | ["schedule", "automergeSchedule", "extends"] | index($k)))]
+                | map([(map(tostring) | join(".")), (. as $p | $o | getpath($p))]) | .[];
+    def is_ext: test("(^|\\.)extends$");
     [.customManagers[]? | select(.depNameTemplate as $d | $deps | index($d))
       | {name: .depNameTemplate, pkg: ((.packageNameTemplate // .depNameTemplate) | tmpl), ds: (.datasourceTemplate | tmpl),
          mgr: (if (.customType | type) == "string" then "custom." + .customType else null end)}] as $prop
@@ -133,11 +135,13 @@ rules="$(jq -r --argjson deps "$SUBSTRATE_DEPS" '
         | ([$prop[] | select(verdict($r; .) != "no") | .name] | unique) as $may
         | ([$named[] | select(. as $n | [$prop[] | select(.name == $n)] | length > 0 and all(.[]; verdict($r; .) == "yes"))]) as $sure
         | select((($named + $may) | length) > 0)
-        | (($r | sched), (if $r | has("extends") then ["extends", $r.extends] else empty end)) as $e
+        | ($r | judged) as $e
         | [$i, $e[0], (($named + $may) | unique | join(",")), ($e[1] | tojson), (($may - $named) | dash), ($sure | dash)] | @tsv),
       (select(($prop | length) > 0)
-        | ((del(.packageRules, .customManagers, .lockFileMaintenance) | sched),
-           (([.extends[]? | select(type == "string" and startswith("schedule:"))]) as $x | if ($x | length) > 0 then ["extends", $x] else empty end)) as $e
+        | (del(.packageRules, .customManagers, .lockFileMaintenance) | judged) as $j
+        # outside packageRules only the `schedule:` family of presets is judged (see "Not read" in the header)
+        | (if ($j[0] | is_ext) then [$j[0], [$j[1][]? | select(type == "string" and startswith("schedule:"))]] else $j end) as $e
+        | select(($e[0] | is_ext | not) or (($e[1] | length) > 0))
         | ["top", $e[0], ([$prop[].name] | unique | join(",")), ($e[1] | tojson), ([$prop[].name] | unique | dash), "-"] | @tsv)' "$cfg")" || die "$cfg: packageRules unreadable"
 
 where="policy saturdays [$sats], $tz"

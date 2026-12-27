@@ -674,6 +674,10 @@ check_substrate() {
 
   local row comp repo var window declared ours upstream minors fetched behind supported newer
   local n=0 nbehind=0 neol=0 unread=() detail="" wspec="" pf dv pbehind pnewer npatch=0
+  # The cache directory is settled HERE, once: substrate_upstream_minors falls back to a directory
+  # under TMPDIR when this one cannot be made, but it runs in a `$(…)`, so its choice never reaches
+  # the patch list's reader below — which then looked in the directory that does not exist.
+  mkdir -p "$SUBSTRATE_CACHE_DIR" 2>/dev/null || SUBSTRATE_CACHE_DIR="${TMPDIR:-/tmp}/mgmt-substrate-cache"
   # the substrate window's calendar, once (a subshell: the library's names stay out of this probe)
   # shellcheck source=mgmt-lib.sh
   wspec="$( . "$PROBE_LIB" >/dev/null 2>&1 || exit 1; mgmt_window_spec "$REPO/policy/mgmt/plan-input.yaml" 2>/dev/null )" || wspec=""

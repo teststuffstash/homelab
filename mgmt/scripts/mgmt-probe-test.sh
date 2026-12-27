@@ -678,7 +678,7 @@ _substrate_curl() {
 # shellcheck disable=SC2034  # read by the sourced probe (check_substrate, substrate_upstream_minors, publish)
 sb_run() {  # check_substrate + publish against the fixture declaration; result row → $SB/res
   : >"$SB/calls"
-  ( REPO="$SB/repo"; SUBSTRATE_CACHE_DIR="$SB/cache"; SUBSTRATE_CACHE_TTL=21600; unset GITHUB_TOKEN
+  ( REPO="$SB/repo"; SUBSTRATE_CACHE_DIR="${SB_CACHE:-$SB/cache}"; SUBSTRATE_CACHE_TTL=21600; unset GITHUB_TOKEN
     RESULTS=(); PASS=0 FAIL=0 SKIPPED=0; SUBSTRATE=()
     check_substrate >/dev/null 2>&1; echo "rc=$?" >"$SB/rc"
     publish >/dev/null 2>&1; printf '%s\n' "${RESULTS[@]}" >"$SB/res" )
@@ -820,6 +820,17 @@ mgmt_substrate_newer_patch_released_timestamp_seconds{component=\"talos-worker\"
 sed -i 's|default     = "1.20.4"|default     = "1.20"|' "$SB/repo/tofu/variables.tf"
 sb_run
 sb_is "substrate: a declared version without a patch number → no patch series for it" patches_behind 'mgmt_substrate_patches_behind{component="talos-controlplane"} 2
+mgmt_substrate_patches_behind{component="talos-worker"} 2
+mgmt_substrate_patches_behind{component="kubernetes"} 0'
+
+# S10. the cache directory cannot be made (its parent is a FILE), so the fetch falls back to a
+#      directory under TMPDIR. The patch list is read from THAT directory: the patch axis is still
+#      published (it was read from the directory that does not exist, and vanished — #5596's review).
+: >"$SB/not-a-dir"; mkdir -p "$SB/tmp"
+SB_CACHE="$SB/not-a-dir/cache" TMPDIR="$SB/tmp" sb_run
+n=$((n+1)); if [ -s "$SB/tmp/mgmt-substrate-cache/siderolabs_talos.patches" ] && [ ! -e "$SB/not-a-dir/cache" ]; then echo "ok   (control) the fetch fell back to the directory under TMPDIR"; else
+  echo "FAIL (control) no fallback cache: $(ls "$SB/tmp" 2>&1)"; fails=$((fails+1)); fi
+sb_is "substrate: with the cache under TMPDIR the patch axis is still published" patches_behind 'mgmt_substrate_patches_behind{component="talos-controlplane"} 2
 mgmt_substrate_patches_behind{component="talos-worker"} 2
 mgmt_substrate_patches_behind{component="kubernetes"} 0'
 

@@ -2292,7 +2292,8 @@ Readings the build had to fix:
   A rule is shown unable to match only by a plain
   name list in `matchPackageNames`, `matchDepNames`, `matchManagers` or `matchDatasources` that
   excludes the dependency; a pattern and every other matcher exclude nothing. A preset (`extends`)
-  inside a rule that can match fails, as does a top-level `schedule:` preset: neither can be read. Each judged list,
+  inside a rule that can match fails, at any depth, as does a `schedule:` preset outside
+  `packageRules`: neither can be read. Each judged list,
   on its own, must name exactly the next 24 windows' Saturdays — a missing Saturday and an extra
   day both fail — so the order of the rules does not matter. And each proposed dependency must be
   covered: a rule with `schedule` that names it and matches every update of it. With nothing
@@ -2529,7 +2530,13 @@ over a hold); a human plan gets the same suffix after its own text.
   reach the verdict: whatever dies in them, the state and the description up to the suffix are the
   ones posted without this step (`mgmt-sentinel-test.sh` kills each function in turn and compares).
   A head whose classification could not be made gets no suffix and no entry; a ledger write that
-  fails after its status was posted is not retried until that PR's next head (the head is judged). A ledger that is not
+  fails after its status was posted is not retried until that PR's next head (the head is judged).
+- **What the ledger does not follow, in shadow.** Only a `success` writes: a head that is refused,
+  errors or cannot be classified leaves the PR's previous entry as it was, so the metrics can name
+  a hold that the PR's current head no longer shows. And a PR closed and reopened on the SAME head
+  is not recorded again until its next head or the next engine revision (the head is already
+  judged). Both cost at most a misleading reminder here; build order 6 decides them together with
+  the corrupt-ledger rule, because there the ledger is what the status is posted from. A ledger that is not
   the shape above is set aside as `held.json.corrupt` and an empty one starts — in shadow the
   ledger is an observation, and losing it costs a `since`. **That is right for shadow only:** once
   the ledger carries release or admitted records (build order 6) a silent restart loses them, so
@@ -2775,9 +2782,10 @@ fixtures (fire, not fire, the boundary):
   version) and its two time series. Its own name because the rules lint pins one expression per
   alert name; a second rule under `MgmtSubstrateBehind` would have left one of the two unpinned.
   Until Renovate's class-6 lane lands (#5578) nothing proposes a substrate patch, so the alert is
-  the reminder that a hand-written bump is due — and it fires a week after its first sample for
-  every component already a patch behind (Kubernetes and Cilium on 2026-12-27, FU-319's next two
-  attended bumps), standing until each is taken, as `MgmtSubstrateBehind` does for a minor.
+  the reminder that a hand-written bump is due. It fires a week after the first window that could
+  take the newer patch closed — a week after the component's first sample when that window has
+  already closed, which is the case for Kubernetes and Cilium on 2026-12-27 (FU-319's next two
+  attended bumps) — and stands until the bump is taken, as `MgmtSubstrateBehind` does for a minor.
 
 ### Build order
 
