@@ -3447,7 +3447,7 @@ above 1. Tracker: FU-319.
 **Decision:** the sentinel classifies a head from its PLAN, by what the head changes beyond master's own pending plan (a
 Talos version move, the Cilium chart version, the Kubernetes version), and posts `pending` — "plan ok, held" — on its
 one existing context. Inside the window the box releases one PR at a time, each when the previous one is done by the
-box's own evidence and the time left covers its estimate; only a patch of a component with a proven unattended box path
+box's own evidence and its estimate fits (or the window is under 30 min old); only a patch of a component with a proven unattended box path
 is released by the clock — Talos alone at first, Cilium once its apply row is `on`. Minors, and every Kubernetes bump,
 are released by a person. The slot is declared once, in `policy/mgmt/plan-input.yaml`: the night after the 1st and 3rd
 Saturday, Sunday 00:00–06:00 Europe/Tallinn.
