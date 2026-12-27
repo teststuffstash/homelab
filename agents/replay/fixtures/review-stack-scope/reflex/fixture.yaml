@@ -1,0 +1,17 @@
+# review-stack-scope/reflex — which repos a review reflex run keeps (#5566).
+#
+# THE CONTRACT: a run without SCAN_STACK drops every repo a stack of stacks.json lists, whether the
+# stack holds `graduated: false`, no such key or `true`; what is left is a repo no stack lists, which
+# only AGENT_REPOS can name. An unreadable stacks file drops nothing. A run with SCAN_STACK keeps
+# that stack's repos and dispatches into <stack>-agents.
+name: review-stack-scope/reflex
+mode: table
+source: agents/review-reflex.sh
+world: stacks
+parts:
+  - file:bridge.sh
+  - block:reflex-stack-scope
+  - file:post.sh
+env:
+  - SCAN_STACK=
+rows: rows.psv

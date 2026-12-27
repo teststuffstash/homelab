@@ -1,0 +1,13 @@
+# review-stack-scope/workflow — the global `review` workflow's step: defer or start a reviewer (#5566).
+#
+# THE CONTRACT: a repo a stack of stacks.json lists is deferred to the stack's own review, whether
+# the stack holds `graduated: false`, no such key or `true`. A repo no stack lists, or an unreadable
+# stacks file, starts the reviewer session.
+name: review-stack-scope/workflow
+mode: table
+source: agents/coordinator/review-argo.yaml
+world: stacks
+parts:
+  - file:bridge.sh
+  - block:review-stack-deferral
+rows: rows.psv
