@@ -82,12 +82,13 @@
       "gap_cells": [],
       "gap_rows": 0,
       "human_cells": [
+        "canary",
         "deploy_edge",
         "merge_gate",
         "proposer",
         "revert"
       ],
-      "human_rows": 1,
+      "human_rows": 2,
       "id": 6,
       "last_proven": "2026-09-22T00:00:00Z",
       "last_proven_pr": null,
@@ -1673,7 +1674,7 @@
       "key": "6:Talos (control planes)",
       "last_proven": "2026-09-22T00:00:00Z",
       "name": "Talos (control planes)",
-      "version": "v1.14.1",
+      "version": "v1.14.8",
       "where": [
         "tofu/variables.tf"
       ]
@@ -1684,7 +1685,7 @@
       "key": "6:Talos (workers)",
       "last_proven": "2026-09-22T00:00:00Z",
       "name": "Talos (workers)",
-      "version": "v1.14.1",
+      "version": "v1.14.8",
       "where": [
         "tofu/variables.tf"
       ]
@@ -2390,7 +2391,7 @@
       "key": "15:siderolabs/talos (PXE assets)",
       "last_proven": null,
       "name": "siderolabs/talos (PXE assets)",
-      "version": "v1.14.1",
+      "version": "v1.14.8",
       "where": [
         "ansible/group_vars/matchbox.yml"
       ]
