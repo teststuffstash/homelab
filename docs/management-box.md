@@ -326,7 +326,8 @@ state's shape, so it stays in the journal. What leaves: the `management-sentinel
 (the `post_status` shape of `scripts/iac-sentinel.sh`) and one PR comment listing changed resource
 ADDRESSES with add/change/destroy counts from `tofu show -json` — plus, on the same terms, the
 NAMES of the outputs whose value the plan changes (that same JSON's `.output_changes` key, read
-into the summary's `$out.outputs` side channel) — never values, both under the
+into the summary's `$out.outputs` side channel) — never values (one exception, §MB6: the Talos,
+Cilium and Kubernetes VERSIONS a head moves, each echoed only as a short plain token), both under the
 `homelab-sentinel` App (ADR-130; the App row in [`github-apps.yaml`](github-apps.yaml) already
 grants `statuses`+`pull_requests` write for this). The box holds that App's private key as one more
 wallet-provisioned root-only file (§Credentials), so the key sits in two stores — Infisical for the
@@ -365,9 +366,11 @@ and the apply loop also read; the split is FU-237 (c). The sentinel publishes no
 either, so a stalled sentinel shows only as PRs waiting on their required check — the
 `MgmtSentinelLoopStale` alert is FU-305's open deliverable.
 
-**Designed, not built — the substrate window.** The same status is designed to withhold a
-substrate bump (a Talos, Kubernetes or Cilium version) until a fixed slot twice a month: §MB6
-([ADR-180](adr.md), FU-319).
+**The substrate window — designed; only its classifier is built.** The same status is designed
+to withhold a substrate bump (a Talos, Kubernetes or Cilium version) until a fixed slot twice a
+month: §MB6 ([ADR-180](adr.md), FU-319). Built so far (build order 1): the verdict comment's
+**Substrate window** line — what the head changes of the three versions beyond master's own
+pending plan, and the class it would be held in. It changes no status.
 
 **Build state** (FU-237): the policy file, the sentinel + its timer, status and comment posting
 under the App, the required context pinned to `homelab-sentinel`'s integration id in
@@ -2134,8 +2137,9 @@ drill, revert #2441 ([`dependency-upgrades.md`](dependency-upgrades.md) §Last p
 
 ## MB6. The substrate window — the sentinel withholds substrate bumps until a fixed slot (ADR-180)
 
-> **DESIGN — nothing in this section is built.** The decision is [`adr.md`](adr.md) ADR-180; the
-> tracker is FU-319 ([`follow-ups.md`](follow-ups.md)). Until the build order below lands, a
+> **DESIGN — only build order 1 is built** (the classifier, which writes one line into the verdict
+> comment and withholds nothing; §Build order). The decision is [`adr.md`](adr.md) ADR-180; the
+> tracker is FU-319 ([`follow-ups.md`](follow-ups.md)). Until the rest of the build order lands, a
 > substrate bump merges and rolls exactly as §MB3 and §MB4 describe today.
 
 A substrate bump — a new Talos, Kubernetes or Cilium version (dependency class 6,
@@ -2249,7 +2253,7 @@ comment edit in `tofu/variables.tf` and misses a per-node override in another fi
 |---|---|---|
 | Talos | the install-impact line names a node whose `version` axis moves and differs from LIVE (window kind **upgrade**) — the fleet default or one node's `talos_version` override | `node_install_targets`, §MB3 "The install-impact line" |
 | Cilium | `helm_release.cilium` changes its chart version | the `$out.helm` side channel, §MB3 "Helm release applies" |
-| Kubernetes | the planned value of a new `kubernetes_version` output differs from the applied one | `.output_changes` — the output does not exist yet (build order 1); the plan otherwise shows only fourteen config applies whose content never leaves the box |
+| Kubernetes | the planned value of the `kubernetes_version` output differs from the applied one | `.output_changes` — the output exists since build order 1 (`tofu/outputs.tf`); without it the plan shows only fourteen config applies whose content never leaves the box |
 
 **A head is classified by what IT changes, never by what master still owes.** The sentinel plans
 the head merged onto master against the APPLIED state (§MB3 stage 2), and the install-impact line's
@@ -2313,6 +2317,35 @@ Rejected: holding by Renovate branch name or label (a hand-written bump would pa
 every plan with a node-impacting change (VM sizing and config applies are a human's or are
 `no_reboot` — the hold would only add a wait to work that already has a gate).
 
+**As built (build order 1, PR#BUILD1PR).** `mgmt_substrate_shapes` → `mgmt_substrate_change` →
+`mgmt_substrate_line` in `mgmt/scripts/mgmt-lib.sh`; the sentinel calls them once per head whose
+`main` planned (`substrate_classify` in `mgmt/scripts/mgmt-sentinel.sh`, a human plan included)
+and appends ONE line to the verdict comment — *"**Substrate window** (ADR-180 — classification
+only; …): this head changes talos 1.14.8→1.14.9 (14 nodes) — class **patch**: the window's clock
+would release it."* Nothing else reads the classification, and it fails soft: whatever goes wrong
+inside it, the line reads "could not classify" and the status is the one the sentinel would have
+posted without it (`mgmt/scripts/mgmt-sentinel-test.sh` runs the real script end to end over every
+shape above, both replays, and a classifier made to crash). Master's own plan is made only for a
+head that shows a shape, and kept per (master sha, state serial) under
+`/var/lib/mgmt/sentinel/substrate-master/`. Four readings the build had to fix, each the
+fail-closed one:
+
+- **The Talos shape is one node at a time, and a head may hold several Talos changes.** The nodes
+  are the install-impact rows of window kind upgrade whose `version` axis moves and is not what
+  live runs (a row live could not be read for counts as moving). Each distinct (from, to) among
+  them is one held change — a fleet bump beside one node's override is two — and they are one
+  component.
+- **`from` and `to` are echoed only as short plain tokens** (`[0-9A-Za-z.+-]`, the leading `v`
+  dropped). A version is PR-controlled text in a public comment; anything else prints `?`, and a
+  `?` on either side is "unparseable", so `attended`.
+- **A `kubernetes_version` output with no applied value** (the commit that adds the output, until
+  the box has applied it) is master's own pending move on every head that merely carries it; a
+  head that sets a different value meanwhile moves from what master declares. Where neither the
+  state nor master has a value, `from` is `?` — `attended`, never "no change".
+- **"Would the box apply the plan whole" is the verdict comment's own apply line**, with one
+  difference: a VM recreate the box runs itself (`apply_vm_recreate`) still counts as outside the
+  allowlist here, so a patch beside one is `attended`.
+
 ### The status contract
 
 `management-sentinel` keeps one context and gains one state. The sentinel never posts `pending`
@@ -2361,8 +2394,8 @@ post this context sits in two seats (§MB3); the in-cluster seat's code has path
 **Who reads this status** — enumerated by grep over the non-fixture code for `management-sentinel`,
 `statusCheckRollup`, `commits/<sha>/status` and `check-runs`, and, after the review found one the
 grep could not see, a second sweep for readers that key on `reviewDecision` or the arm instead of
-on checks. Sixteen readers. Five need a change that is ruled (2, 4, 5, 6 and 7); two more changes
-are recommended and wait for the operator's word (9 and 14):
+on checks. Sixteen readers. Seven need a change, and all seven are ruled: 2, 4, 5, 6 and 7
+(§Rulings 2), 14 (§Rulings 8) and 9 (§Rulings 9):
 
 | # | Reader | What a long `pending` does to it | Needs |
 |---|---|---|---|
@@ -2374,12 +2407,12 @@ are recommended and wait for the operator's word (9 and 14):
 | 6 | the scan island's reflex ([`review-reflex.md`](../islands/scan/specs/review-reflex.md) §SCAN-REFLEX-PICK and its Python member) | the same predicate; "a commit status PENDING" is listed there as unverified, no row | **a change** (the rule and a row) |
 | 7 | [`scripts/pr-wait.sh`](../scripts/pr-wait.sh) | pending is "keep waiting": exit 5 after 30 minutes | **a change**: a typed "held for the window" exit |
 | 8 | the scan's `unarmed-major` unit (`pr_rollup_settling`, the `STATE_FP_JQ_UNARMED` fold) | holds 30 minutes per pending post, then ignores it; the lens reads an un-armed `major` in any state | no change — the no-heartbeat rule |
-| 9 | the updater ([`agents/update-pr-branch.sh`](../agents/update-pr-branch.sh) leg 1 and its sweep, `renovate-currency.sh`) | Two cases. **A Renovate PR**: `renovate_green` reads `pending` as not green, so an untouched one is left to Renovate; one that also carries an updater merge commit — released, brought current, then held again — is HANDED BACK by leg 1 after the next master move (the rebase box is ticked; Renovate rebuilds the branch). The sweep's hand-back fires on a concluded red only. **Any other author**: leg 1 takes an armed, BEHIND, `APPROVED` PR as merge-ready on the snapshot alone, with no check read — so a held, approved, hand-written substrate PR would get master merged into it on every master move for up to three weeks, a CI run and a `main` plan each time (the #887 cost: 36 merge commits on a PR whose content never changed) | Renovate: no change — the hand-back is the right owner for a PR that will wait weeks; its price is in §The sequencer. Other authors: **a change is recommended and is the operator's to rule** — leg 1 treats a held PR as a park (it is not merge-ready), beside its codeowner-park skip. Until it lands, the interim rule costs nothing: a hand-written substrate PR stays un-armed while held, and the person arms it at the hand release |
+| 9 | the updater ([`agents/update-pr-branch.sh`](../agents/update-pr-branch.sh) leg 1 and its sweep, `renovate-currency.sh`) | Two cases. **A Renovate PR**: `renovate_green` reads `pending` as not green, so an untouched one is left to Renovate; one that also carries an updater merge commit — released, brought current, then held again — is HANDED BACK by leg 1 after the next master move (the rebase box is ticked; Renovate rebuilds the branch). The sweep's hand-back fires on a concluded red only. **Any other author**: leg 1 takes an armed, BEHIND, `APPROVED` PR as merge-ready on the snapshot alone, with no check read — so a held, approved, hand-written substrate PR would get master merged into it on every master move for up to three weeks, a CI run and a `main` plan each time (the #887 cost: 36 merge commits on a PR whose content never changed) | Renovate: no change — the hand-back is the right owner for a PR that will wait weeks; its price is in §The sequencer. Other authors: **a change** (§Rulings 9) — leg 1 treats a held PR as a park (it is not merge-ready), beside its codeowner-park skip. Until it lands (build order 5), the interim rule costs nothing: a hand-written substrate PR stays un-armed while held, and the person arms it at the hand release |
 | 10 | the exporter's park and reflex-wait series → `CodeownerParkWaiting`, `BlockingCodeownerParkWaiting` | no row (they need `ci_state` success) — silent | no change |
 | 11 | the seat's watchers (`agents/meta-needs-attention.sh`, `agents/meta-events.sh`) | silent, for the same reason | no change; the seat sees a held PR on the dashboard (§Detection) |
 | 12 | `.claude/skills/codeowner-read/parked.sh` | not listed (needs every check green) | no change |
 | 13 | `WorkerPrNoActorStalled` (a `fix/issue-*` head untouched 3 h) | would fire on a WORKER-authored held PR | no change while substrate PRs are Renovate's; named so the first hand-written one is not a surprise |
-| 14 | the scan's PR budget ([`agents/coordinator-scan.sh`](../agents/coordinator-scan.sh) `per_base_armed` against `REPO_PR_CAP`, default 3 per base) | counts every armed, `APPROVED` PR as machine-flowing. With the early review this design asks for, a held Talos PR holds one of master's three slots for up to 21 days; with Cilium in the sequence, two of three — new work on homelab is held at the cap | **a change is recommended and is the operator's to rule** (§Rulings 2 covers review dispatch, not this): a held PR is a park — it waits on a calendar as a codeowner park waits on a person, and the cap split already keeps parks out of this count. Until ruled the cost is accepted and stated: one slot of three from day one |
+| 14 | the scan's PR budget ([`agents/coordinator-scan.sh`](../agents/coordinator-scan.sh) `per_base_armed` against `REPO_PR_CAP`, default 3 per base) | counts every armed, `APPROVED` PR as machine-flowing. With the early review this design asks for, a held Talos PR holds one of master's three slots for up to 21 days; with Cilium in the sequence, two of three — new work on homelab is held at the cap | **a change** (§Rulings 8): a held PR is a park — it waits on a calendar as a codeowner park waits on a person, and the cap split already keeps parks out of this count, so `per_base_armed` leaves it out (build order 5) |
 | 15 | the scan's frozen-PR belt (armed, `APPROVED`, green, BEHIND, unmoved) | silent — it requires green, and its own note says pending is not green | no change |
 | 16 | the seat's displays (`agents/board.sh`, `agents/meta-watch-loop.sh`) | show the PR armed and approved, with no reason why it does not merge | no change; the dashboard row (§Detection) carries the reason |
 
@@ -2570,7 +2603,7 @@ person-released under ruling 1, for every component.
 | Case | What happens |
 |---|---|
 | The box or the sentinel is down during the window | nothing is released — `pending` stays, the PRs carry over. Fail closed; `MgmtBoxDown` and the held-past-window signal say so |
-| The box dies, or its sentinel tick wedges, AFTER posting a release `success` and before taking it back | **the one place this design fails open, and nothing on the box can close it** — a dead box runs no dead-man. Two things bound it. (1) What the stale `success` can do: a WINDOW release is posted only on a head that is approved with every other check green, so it either merges within the minute (the intended merge) or the PR is BEHIND and needs a new head, which has NO status while the box is down and cannot merge. A HAND release has no such precondition — it may be posted on a head still waiting for its review — so its stale `success` is bounded only by the person who ordered it watching the PR, and by gate (2). What is left in both cases is a current head whose other state flips later — an approval dismissed and given again, a red check re-run green — with the box still down: that PR merges outside the window. (2) What a merge outside a release can do: **the apply loop is the second gate.** A master span whose plan carries a substrate change that the ledger does not ADMIT for its key is DEFERRED — no apply, no rollout, the existing deferral shape (§MB3 "Declared windows hold the apply loop") with reason `substrate-unreleased` → `MgmtApplyDeferredUnreleasedSubstrate` after 1 hour. **Admission is not the release record, which is gone by then** (a window release lasts 45 minutes, a hand release ends at the merge): when a PR has merged while its release record was live — judged by the MERGE's own time (GitHub's `mergedAt`) against the record's interval, never by when a tick happened to see it, so a merge in the record's last minute that the next tick sees after expiry is still admitted — the sentinel writes an `admitted` entry for that key and the merge commit, and that entry stands until the box has applied the change and the rollout for that target is done — only then is it closed. A merge with no live record at that moment gets no entry. A person admits a change that is already on master — the bypass case, and a direct push, which has no PR for the release verb to take — with `devbox run mgmt-window -- admit <master-sha> --reason "<why>"` (the same people, the same confirmation as a hand release), or reverts it. The match is on the whole key, and a key is the set of held changes in the unapplied span: two separately admitted bumps that are both still unapplied (a hand release merged while an earlier one waits on a declared window) form a span that matches neither entry and needs `admit` — it fails closed. That gate also catches every other road around the status: an administrator's merge, a direct push, a forged status. It leaves a merged, unapplied bump — the state ruling 3 rejects for the normal path, accepted here as the failure state because the alternative is a fleet rollout at an unplanned hour. A wedged tick with the box alive is `MgmtSentinelLoopStale`, which is FU-305's open deliverable and is built before `mode: on` (build order 6) |
+| The box dies, or its sentinel tick wedges, AFTER posting a release `success` and before taking it back | **the one place this design fails open, and nothing on the box can close it** — a dead box runs no dead-man. Two things bound it. (1) What the stale `success` can do: a WINDOW release is posted only on a head that is approved with every other check green, so it either merges within the minute (the intended merge) or the PR is BEHIND and needs a new head, which has NO status while the box is down and cannot merge. A HAND release has no such precondition — it may be posted on a head still waiting for its review — so its stale `success` is bounded only by the person who ordered it watching the PR, and by gate (2). What is left in both cases is a current head whose other state flips later — an approval dismissed and given again, a red check re-run green — with the box still down: that PR merges outside the window. (2) What a merge outside a release can do: **the apply loop is the second gate.** A master span whose plan carries a substrate change that the ledger does not ADMIT for its key is DEFERRED — no apply, no rollout, the existing deferral shape (§MB3 "Declared windows hold the apply loop") with reason `substrate-unreleased` → `MgmtApplyDeferredUnreleasedSubstrate` after 1 hour. **Admission is not the release record, which is gone by then** (a window release lasts 45 minutes, a hand release ends at the merge): when a PR has merged while its release record was live — judged by the MERGE's own time (GitHub's `mergedAt`) against the record's interval, never by when a tick happened to see it, so a merge in the record's last minute that the next tick sees after expiry is still admitted — the sentinel writes an `admitted` entry for that key and the merge commit, and that entry stands until the box has applied the change and the rollout for that target is done — only then is it closed. A merge with no live record at that moment gets no entry. A person admits a change that is already on master — the bypass case, and a direct push, which has no PR for the release verb to take — with `devbox run mgmt-window -- admit <master-sha> --reason "<why>"` (the same people, the same confirmation as a hand release), or reverts it. The match is on the whole key, and a key is the set of held changes in the unapplied span: two separately admitted bumps that are both still unapplied (a hand release merged while an earlier one waits on a declared window) form a span that matches neither entry and needs `admit` — it fails closed. That gate also catches every other road around the status: an administrator's merge, a direct push, a forged status. It leaves a merged, unapplied bump — the state ruling 3 rejects for the normal path, accepted here as the failure state because the alternative is a fleet rollout at an unplanned hour. A wedged tick with the box alive is `MgmtSentinelLoopStale`, which is FU-305's open deliverable and is built before `mode: on` (build order 6, §Rulings 10) |
 | An urgent security patch outside the slot | a hand release: `devbox run mgmt-window -- release <pr> --reason "<why>" [--hours N]` — the `mgmt-human-plan` shape (ssh to the box, the head sha confirmed, `--yes` for a seat). **It is recorded in the hold ledger under the hold's own key — (component, from, to) — with an expiry, 24 hours unless `--hours` says otherwise; it is not a status on one head.** The ruleset is strict, so a BEHIND PR gets a new head before it can merge; while the record stands the sentinel posts `success` marked `RELEASED BY HAND · <reason>` on every head of that PR whose plan carries the same key. The record ends at the merge, at its expiry, or when the target version changes. **A release that ends un-merged is taken back on the head that carries it:** the sentinel's own tick — every tick, window open or not, since the sequencer step runs only inside one — re-posts `pending` on the STANDING head the moment its record is gone. A `success` left on a head that is current with master but still waiting for an approval or a red check would otherwise auto-merge days later, outside any window. Until that re-post has been read back, the tick counts the release as live and alerts as a failed status write does. The reason goes into the verdict comment and `mgmt_substrate_window_hand_release_total`. The person watches the rollout as an attended one, in a declared window that admits the box. Who may order it: the operator, or a seat in an operator-started session (§Rulings 3) |
 | A revert of a substrate bump | a downgrade is `attended` class: a human commit (§MB4 "The rollout policy"), hand-released |
 | A rollout still running when the window closes | it finishes under §MB4's rules; no further release |
@@ -2589,22 +2622,23 @@ Built before the hold withholds anything (detection before fix).
 | A window passed and a `patch` PR is still held | **new: `MgmtSubstrateHeldPastWindow`** — the box publishes `mgmt_substrate_window_held_since_timestamp_seconds{pr,component,class}` and `mgmt_substrate_window_last_close_timestamp_seconds`; it fires for a `patch`-class PR held since before the last window OPENED, an hour after that window closed. At most one firing per PR per window; the summary carries the reason the sequencer logged (not approved, budget, a stop marker). Lifecycle of the box's own gate, which is the class of signal the box may carry (§MB3, the observability ruling) |
 | An update is adoptable and has not been taken | existing `MgmtSubstrateBehind`, **with its clock changed**: today it fires 14 days after an upstream minor (§MB2). With windows 14 or 21 days apart it would fire on nearly every minor before a window in which to take it had existed. The new hold-back: until the first window that opens at least 7 days after the release has closed. `check_substrate` gains the patch axis on the same rule, so a broken Renovate proposer shows as "a patch a window could have taken" and not as silence |
 | A substrate change reached master without a release | **new: `MgmtApplyDeferredUnreleasedSubstrate`** — the apply loop's deferral above, standing for an hour. Fires only on a real bypass or a box that died mid-release |
-| The sentinel itself stopped | not covered today: `MgmtSentinelLoopStale` is FU-305's open deliverable. A long `pending` makes it more important — a wedged sentinel and a held PR look the same on the PR |
+| The sentinel itself stopped | not covered today: `MgmtSentinelLoopStale` is FU-305's open deliverable, and a prerequisite of `mode: on` (§Rulings 10). A long `pending` makes it more important — a wedged sentinel and a held PR look the same on the PR |
 
 The dashboard "Management box — now" gains one row: held PRs, class, estimate, next opening.
 
 ### Build order
 
-Each step is its own PR and is safe alone. Nothing withholds a merge before step 6.
+Each step is its own PR and is safe alone. Nothing withholds a merge before step 6. A built step
+carries ✅ and its PR.
 
 | # | Step | Proof |
 |---|---|---|
-| 1 | The `kubernetes_version` output; the classifier in the sentinel (`mgmt_substrate_change` → component, from, to, class) writing only one extra line into the verdict comment | `mgmt-policy-test` fixtures: each shape, each not-held case; the 2026-12-26 Talos bump and #5579's Kubernetes head replayed |
+| 1 | ✅ built 2026-12-27 (PR#BUILD1PR) — the `kubernetes_version` output; the classifier in the sentinel (`mgmt_substrate_change` → component, from, to, class) writing only one extra line into the verdict comment | `mgmt-policy-test` fixtures: each shape, each not-held case; the 2026-12-26 Talos bump and #5579's Kubernetes head replayed — in `mgmt-sentinel-test.sh` (the real sentinel, end to end, every posted status asserted unchanged) and `mgmt-policy-test.sh` (the pure half). Both replays are rebuilt from the box's own verdict comments and posted descriptions of those heads: the sentinel keeps no plan of a judged head |
 | 2 | `substrate_window` in the policy with `mode: shadow`; the calendar function; the Renovate-cron lint | fixtures for 2027–2032: day sets, both DST seasons, the Saturday-in-the-same-month property |
 | 3 | Shadow status: `success` as today plus ` · would hold: talos patch, opens …` in the description; the hold ledger; the metrics; `MgmtSubstrateHeldPastWindow`; the `MgmtSubstrateBehind` clock | promtool fixtures; one real Renovate substrate PR read in shadow |
 | 4 | The per-sync record and one line per rollout with its canary wait (`rollout-history.jsonl`, written by the reconciler — new recording; only the canary wait is in today's files), the estimate with its seed, its cap, the start lag and the exceeds-the-window rule, printed in the verdict comment | `mgmt-reconcile-test`: a halted and a stalled rollout leave the per-node time unchanged; an estimate over the window still releases at the opening, and so does one just UNDER what a whole window offers when the window has been open 10 minutes (the floor), while the same estimate at minute 31 does not. The estimate compared with the next real rollout |
-| 5 | The readers: the `pending` exception in the four per-context review predicates (readers 2, 4, 5, 6), `pr-wait`'s typed exit — ruled yes (§Rulings 2); each lands with its owner's spec row, fixtures and narrative | replay fixtures `review-pick/sentinel-held-admitted` and `…-absent-held`; the spec row; `pr-wait-test` |
-| 6 | `MgmtSentinelLoopStale` (FU-305's deliverable) first. Then `mode: on` with `max_releases: 1`, Talos patches only: the sentinel posts `pending` on every writer path, `mgmt-human-plan` included; the sequencer releases; the apply loop defers an unadmitted substrate change and admits one merged under a live release record until it is applied (proof: a window release that merges and applies 50 minutes later, a hand release that merges, a direct push admitted by hand, and a bypass that is deferred); the hand-release and `admit` verbs with its keyed, expiring record. No count of clean rollouts or shadow windows gates the flip (§Rulings 6) | `mgmt-policy-test` over a fake clock: every precondition, master's own pending move not held, carry-over, a rebased head, a human plan of a held head (`pending`), a PR with two components and one whose plan the box would refuse (never released by the clock), an over-window estimate taking the first place, a release record expiring 45 minutes after a 05:50 release, a merge with no release record deferred by the apply loop, a merge whose `mergedAt` lies inside its record but which the tick first sees after the record expired (admitted, not deferred), a hand release across a new head and past its expiry, a released-but-unmerged head re-posted `pending` when its own 45-minute release record expires (a 05:50 release at 06:35, not at the 06:00 end of releases) AND at a hand release's expiry with no window open (the standing head, not a new one), stop on halt. The first windows attended by an open seat session |
+| 5 | The readers: the `pending` exception in the four per-context review predicates (readers 2, 4, 5, 6), `pr-wait`'s typed exit — ruled yes (§Rulings 2); the scan's PR cap leaves a held PR out (reader 14, §Rulings 8); the updater's leg 1 treats a held non-Renovate PR as a park (reader 9, §Rulings 9). Each lands with its owner's spec row, fixtures and narrative | replay fixtures `review-pick/sentinel-held-admitted` and `…-absent-held`; the spec row; `pr-wait-test`; a replay fixture each for the cap and for leg 1 |
+| 6 | `MgmtSentinelLoopStale` (FU-305's deliverable) first — a prerequisite, §Rulings 10. Then `mode: on` with `max_releases: 1`, Talos patches only: the sentinel posts `pending` on every writer path, `mgmt-human-plan` included; the sequencer releases; the apply loop defers an unadmitted substrate change and admits one merged under a live release record until it is applied (proof: a window release that merges and applies 50 minutes later, a hand release that merges, a direct push admitted by hand, and a bypass that is deferred); the hand-release and `admit` verbs with its keyed, expiring record. No count of clean rollouts or shadow windows gates the flip (§Rulings 6) | `mgmt-policy-test` over a fake clock: every precondition, master's own pending move not held, carry-over, a rebased head, a human plan of a held head (`pending`), a PR with two components and one whose plan the box would refuse (never released by the clock), an over-window estimate taking the first place, a release record expiring 45 minutes after a 05:50 release, a merge with no release record deferred by the apply loop, a merge whose `mergedAt` lies inside its record but which the tick first sees after the record expired (admitted, not deferred), a hand release across a new head and past its expiry, a released-but-unmerged head re-posted `pending` when its own 45-minute release record expires (a 05:50 release at 06:35, not at the 06:00 end of releases) AND at a hand release's expiry with no window open (the standing head, not a new one), stop on halt. The first windows attended by an open seat session |
 | 7 | Cilium patches join the sequence: the `apply_helm` row at `mode: on` with its first attended run closed clean (§MB3 "The Cilium row"), and the Renovate lane arming a Cilium patch — both outside this design, both operator acts | the capability ledger's Cilium patch row reads unattended |
 | 8 | Kubernetes patches to the `patch` class after the `upgrade-k8s` box verb's first attended success. `max_releases` above 1 is put to the operator with the evidence of the first clean windows (§Rulings 5) | the capability ledger's rows |
 
@@ -2624,6 +2658,13 @@ Each step is its own PR and is safe alone. Nothing withholds a merge before step
    left open to watch them; nothing about that is hard-coded, and no count of clean rollouts or
    shadow windows gates the flip. Shadow mode remains the first build step, as a way to read what
    the sentinel WOULD hold before it withholds anything.
+7. **The apply loop's second gate and the `admit` verb: keep — yes.** The `substrate-unreleased`
+   deferral, the `admitted` entry and `mgmt-window admit` stay as §Failure and escape hatches
+   describes them (build order 6).
+8. **The scan's PR cap leaves held PRs out: yes.** `per_base_armed` against `REPO_PR_CAP` counts a
+   held PR as a park (reader 14).
+9. **The updater's leg 1 treats a held non-Renovate PR as a park: yes** (reader 9).
+10. **`MgmtSentinelLoopStale` (FU-305) is a prerequisite of `mode: on`: yes** (build order 6).
 
 Unverified, stated so: how the sentinel judges a real Renovate Talos patch head (#5578 says the
 same — that bump also touches the plan-only `provisioning` root and the Matchbox play, whose

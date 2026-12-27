@@ -132,14 +132,17 @@ human_stamp=""
 # declaration is then diffed against LIVE by mgmt-probe.sh's own check_nodes (NODE_TARGETS_JSON),
 # so a head that only codifies what already runs costs no window. Node + field NAMES leave the
 # box, never values (the #1635 rule — the schematic ids and disk selectors stay in the journal).
-impact_desc=""
+# It also names, for the substrate classifier below, the nodes whose VERSION axis this head moves
+# off what live runs in an upgrade window ($impact_talos), and whether the install impact could be
+# read at all ($impact_talos_unread) — two variables nothing else reads.
+impact_desc=""; impact_talos=(); impact_talos_unread=0
 install_impact() {
-  local out="$1" sha="$2" rows node kind fields unk nodes=() drift="" line w win reinstall=0 upgrade=0 install=0 gone=0 codified=0
+  local out="$1" sha="$2" rows node kind fields unk nodes=() drift="" line w win reinstall=0 upgrade=0 install=0 gone=0 codified=0 vmove
   local -a lines=() headline=()
-  impact_desc=""
+  impact_desc=""; impact_talos=(); impact_talos_unread=0
   if ! rows="$(mgmt_install_impact "$out")"; then
     { echo; echo "**Install impact: UNREADABLE** — this plan carries no \`node_install_targets\` output, so the install-time diff (schematic, install disk, EPHEMERAL, role) was not computed. Read the head's \`machines/machines.yaml\` / \`image.tf\` changes by hand."; } >>"$bodyf"
-    impact_desc=" · install: UNREADABLE"; return 0
+    impact_desc=" · install: UNREADABLE"; impact_talos_unread=1; return 0
   fi
   if [ -z "$rows" ]; then
     { echo; echo "**Install impact: none** — no node's install-time declaration (schematic, installer, version, install disk, EPHEMERAL, role) changes at this head."; } >>"$bodyf"
@@ -147,7 +150,7 @@ install_impact() {
   fi
   if [ "$rows" = "$(printf '*\tunknown\t\t')" ]; then
     { echo; echo "**Install impact: UNKNOWN until apply** — the whole \`node_install_targets\` output is computed at apply time on this head; every node may move. Read the plan by hand."; } >>"$bodyf"
-    impact_desc=" · install: UNKNOWN"; return 0
+    impact_desc=" · install: UNKNOWN"; impact_talos_unread=1; return 0
   fi
   while IFS=$'\t' read -r node kind fields unk; do [ "$kind" = changed ] && nodes+=("$node"); done <<<"$rows"
   # the live half: only the changed nodes, only their fully-known head values
@@ -168,7 +171,7 @@ install_impact() {
       new)  install=$((install+1)); lines+=("| \`$node\` | new node | — | install |"); headline+=("$node (new)") ;;
       gone) gone=$((gone+1));       lines+=("| \`$node\` | leaves the declaration | — | none (the plan's destroys, above) |") ;;
       changed)
-        w=upgrade; live=""
+        w=upgrade; live=""; vmove=0
         case ", $fields," in *", install disk,"*|*", EPHEMERAL,"*|*", role,"*) w=reinstall ;; esac
         if [ "$w" = upgrade ]; then
           # schematic/version are the axes check_nodes compares; an installer-only change (the
@@ -178,9 +181,10 @@ install_impact() {
           case ", $fields," in *", version,"*) sv+=(version) ;; esac
           [ ${#sv[@]} -gt 0 ] || allok=0   # installer alone: no live reader for the platform half
           for a in "${sv[@]}"; do
-            case ", $unk," in *", $a,"*) allok=0; anyunread=1; continue ;; esac
+            case ", $unk," in *", $a,"*) allok=0; anyunread=1; [ "$a" = version ] && vmove=1; continue ;; esac
             lv="$(live_axis "$node" "$a")"
             [ "$lv" = ok ] || allok=0; [ "$lv" = unread ] && anyunread=1
+            [ "$a" = version ] && [ "$lv" != ok ] && vmove=1   # the version axis moves and live does not run it (or was not read)
           done
           if [ ${#sv[@]} = 0 ]; then live="not compared (installer/platform)"
           elif [ $allok = 1 ]; then w="none — live already runs it"; live="matches the head"
@@ -192,7 +196,7 @@ install_impact() {
         [ -n "$unk" ] && fields="$fields (known after apply: $unk)"
         case "$w" in
           reinstall) reinstall=$((reinstall+1)); headline+=("$node ($fields)") ;;
-          upgrade)   upgrade=$((upgrade+1));     headline+=("$node ($fields)") ;;
+          upgrade)   upgrade=$((upgrade+1));     headline+=("$node ($fields)"); [ $vmove = 1 ] && impact_talos+=("$node") ;;
           *)         codified=$((codified+1)) ;;
         esac
         lines+=("| \`$node\` | $fields | $live | $w |") ;;
@@ -219,6 +223,57 @@ install_impact() {
     if [ ${#headline[@]} = 1 ]; then impact_desc=" · install: ${headline[0]%% (*} $( [ $reinstall = 1 ] && echo reinstall || { [ $upgrade = 1 ] && echo upgrade || echo install; })"
     else impact_desc=" · install: $win windows"; fi
   fi
+}
+
+# ── the substrate window's classifier (ADR-180, docs/management-box.md §MB6; build order 1) ─────────
+# What this head changes of the cluster substrate (a Talos, Cilium or Kubernetes version), beyond
+# master's own pending plan. Build order 1: its ONLY effect is one line in the verdict comment. It
+# never touches $state or $desc — both functions run inside a command substitution, so nothing they
+# set survives, and any failure in them becomes the "could not classify" line (fail SOFT: this is a
+# required context on every PR, and a classifier bug must not red or green one).
+#
+# substrate_master_plan → the plan-out prefix of MASTER ALONE planned for `main` (the provider-pin
+# path's second plan), its side channels kept under $SDIR/substrate-master keyed by (master sha,
+# state serial) and reused: one extra plan per master commit while a substrate move shows, not one
+# per head. rc 1 = master's plan could not be made or read. Logs to stderr only (stdout is the path).
+substrate_master_plan() {
+  local m serial="" key cdir="$SDIR/substrate-master" w mo rc ok=0
+  m="$(git -C "$REPO" rev-parse origin/master 2>/dev/null)" && [ -n "$m" ] || return 1
+  [ -n "${MGMT_STATE_DIR:-}" ] && serial="$(jq -r '.serial // empty' "$MGMT_STATE_DIR/main/terraform.tfstate" 2>/dev/null)"
+  case "$serial" in ''|*[!0-9]*) serial="" ;; esac
+  key="$m-${serial:-noserial}"
+  if [ -n "$serial" ] && [ -f "$cdir/$key.helm" ] && [ -s "$cdir/$key.kver" ] && [ -s "$cdir/$key.install.json" ]; then
+    printf '%s' "$cdir/$key"; return 0
+  fi
+  w="$SDIR/wtm-${m:0:8}"; rm -rf "$w"; git -C "$REPO" worktree prune
+  git -C "$REPO" worktree add --quiet --detach "$w" origin/master >&2 || return 1
+  mo="$w/.mgmt-plan-main.bin"
+  mgmt_plan_root "$w" "$POL" main "$mo" false; rc=$?
+  if [ $rc != 1 ] && mgmt_plan_changes "$w" "$POL" main "$mo" >/dev/null; then
+    mkdir -p "$cdir" && rm -f "${cdir:?}"/* \
+      && cp -f "$mo.helm" "$cdir/$key.helm" && cp -f "$mo.kver" "$cdir/$key.kver" && cp -f "$mo.install.json" "$cdir/$key.install.json" && ok=1
+  else
+    log "substrate: master@${m:0:8} alone did not plan (rc $rc) — $(tail -1 "$mo.log" 2>/dev/null | head -c 200)" >&2
+  fi
+  git -C "$REPO" worktree remove --force "$w" 2>/dev/null || rm -rf "$w"
+  [ $ok = 1 ] || return 1
+  printf '%s' "$cdir/$key"
+}
+# substrate_classify <main's plan-out> <its changes "address<TAB>actions" on stdin> → the one line.
+# rc≠0 or nothing printed = the caller writes the "could not classify" line.
+substrate_classify() {
+  local out="$1" changes shapes mout rollout rows
+  changes="$(cat)"
+  [ "$impact_talos_unread" = 0 ] || { mgmt_substrate_unread "the install impact could not be read"; return 0; }
+  shapes="$(mgmt_substrate_shapes "$out" ${impact_talos[@]+"${impact_talos[@]}"})" || { mgmt_substrate_unread "this plan's version values could not be read"; return 0; }
+  if [ -z "$shapes" ]; then mgmt_substrate_line </dev/null; return 0; fi
+  # the head's plan shows a substrate shape: is it this head's, or master's own pending move?
+  mout="$(substrate_master_plan)" || { mgmt_substrate_unread "master's own plan could not be read"; return 0; }
+  # the Talos box path's switch, from MASTER's inventory — never the head's copy
+  rollout="$(git -C "$REPO" show origin/master:machines/machines.yaml 2>/dev/null | _yq -r '.reconcile_rollout.enabled // false' - 2>/dev/null)" || rollout=""
+  rows="$(printf '%s\n' "$changes" | mgmt_substrate_change "$POL" main "$out" "$mout" "$rollout" ${impact_talos[@]+"${impact_talos[@]}"})" \
+    || { mgmt_substrate_unread "this plan and master's own could not be compared"; return 0; }
+  printf '%s\n' "$rows" | mgmt_substrate_line
 }
 
 while IFS=$'\t' read -r pr sha bref; do
@@ -316,6 +371,7 @@ while IFS=$'\t' read -r pr sha bref; do
       { echo; echo "**Provider-pin head** — stage 1 admitted the \`provider-pin\` shape (only version / constraint / hash lines change, every provider source unchanged; ADR-131 amended 2026-09-27) in: $(awk -F'\t' -v bt='`' '{printf "%s%s%s ", bt, $2, bt}' <<<"$admitted"). The plan ran with the head's providers, verified against its lockfile hashes and the registry's signatures. **A bump must plan empty** — relative to master's own pending plan, or be a default backfill (attributes the new provider introduced with a static default, null → default and nothing else; ADR-131 amended 2026-10-04) — anything else below fails this context and is the evidence a human reads."; } >>"$bodyf"
     fi
   fi
+  sub_out=""; sub_changes=""
   for root in "${roots[@]}"; do
     backfill_desc=""
     out="$wt/.mgmt-plan-$root.bin"
@@ -478,7 +534,7 @@ while IFS=$'\t' read -r pr sha bref; do
       fi
     } >>"$bodyf"
     # the install-impact line: only a root whose plan carries node_install_targets (main)
-    if [ "$root" = main ]; then install_impact "$out" "$sha"; [ -n "$impact_desc" ] && desc="${desc% }${impact_desc} "; fi
+    if [ "$root" = main ]; then install_impact "$out" "$sha"; [ -n "$impact_desc" ] && desc="${desc% }${impact_desc} "; sub_out="$out"; sub_changes="$changes"; fi
     log "[#$pr] $root: +$a ~$c -$d ${rs}${os}${impact_desc}"
   done
   if [ "$state" = failure ]; then
@@ -488,6 +544,16 @@ while IFS=$'\t' read -r pr sha bref; do
   fi
   pin_changed=""; pin_state=""
   [ -n "$wtb" ] && { git -C "$REPO" worktree remove --force "$wtb" 2>/dev/null || rm -rf "$wtb"; }
+  # the substrate classifier's line (build order 1: comment only) — when `main` was planned and summarized
+  if [ -n "$sub_out" ]; then
+    # everything the classifier does happens inside this $(…); what follows only checks that the answer
+    # is ONE line that starts as the line must, and writes it — `:-` so no name here can be unbound
+    subl="$(printf '%s\n' "$sub_changes" | substrate_classify "$sub_out")" || subl=""
+    case "$subl" in *$'\n'*) subl="" ;; esac
+    case "$subl" in "${MGMT_SUBSTRATE_HEAD:-**Substrate window**}"*) ;; *) subl="$(mgmt_substrate_unread 2>/dev/null)" ;; esac
+    { echo; printf '%s\n' "$subl"; } >>"$bodyf"
+    log "[#$pr] substrate: ${subl#"${MGMT_SUBSTRATE_HEAD:-}" }"
+  fi
   if [ -n "$overridden" ] && [ "$state" = success ]; then
     desc="${desc% } — stage 1 overridden: $(awk -F'\t' 'NR==1{f=$2; sub(".*/","",f); printf "%s %s", $1, f}' <<<"$overridden")"
   fi
