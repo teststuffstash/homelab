@@ -4,8 +4,8 @@
 is decided. It grows from evidence (§Evidence log). "Rescuer" is a provisional name — it is not in
 the [glossary](../glossary.md) and gets no row until something exists to name.
 
-**The idea, in the operator's words (2026-12-27, while the Talos v1.14.8 rollout was being
-landed):** "I might need to think of an LLM rescuer type thing - I have deterministic rollback
+**The idea, in the operator's words (2026-12-27, the day after the Talos v1.14.8 rollout, while a
+CloudNativePG operator bump was being landed):** "I might need to think of an LLM rescuer type thing - I have deterministic rollback
 scripts but when those fail an automated LLM session like the responder but with more access to fix
 things would make sense. Will probably need to experience real downtime before I get to actually
 building it."
