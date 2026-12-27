@@ -456,8 +456,7 @@ bounded build); handoff-G4 waits on claude-jail#11.
       dispatch CI on the branch, read the PR-only skipped steps against the diff, record both.
       Resight 2026-11-29 (skill-retro, #3869): handed over as red by `pin-only-lint` while the red gate was the
       ADR-103 ratchet replay. "Red by design" names every failed step and means only the guarded check.
-      Resight 2026-12-27 (#5589): dispatched CI at the review's start as this entry says — it took 50+ min on a busy
-      runner pool and was still running when round 1 returned, so the merge hand-off waited on it. Three dates: promote.
+      Resight 2026-12-27 (#5589): dispatched at the start; 50+ min on a busy pool, the hand-off waited. Promote.
 - [ ] seat-review-G2 — dates 2026-11-21, 2026-12-09 (skill-retro): the scope line ("a change the bot cannot review
       … by design") made the seat refuse two legitimate uses until overridden: the reviewer rail latched for hours
       ("seat review, dont stop because of the latch") and a draft PR the bot skips. Fix shape: both join the
