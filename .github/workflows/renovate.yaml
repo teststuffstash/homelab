@@ -20,6 +20,11 @@ on:
       logLevel:
         description: "log level"
         default: "info"
+      packageCache:
+        description: "package cache: use it, reset (delete the stored one, start fresh) or off"
+        type: choice
+        default: use
+        options: [use, reset, off]
 
 permissions: {} # Renovate authenticates as the App token minted below, not GITHUB_TOKEN
 
@@ -66,6 +71,23 @@ jobs:
           devbox run image-clock -- rules --store /tmp/image-clock \
             --base "$GITHUB_WORKSPACE/.github/renovate-global.json" --out "$RUNNER_TEMP/renovate-effective.json"
 
+      # The PACKAGE CACHE (scripts/renovate-cache.sh; docs/renovate.md §The package cache): Renovate's
+      # datasource cache lives in a `--rm` container, so every run started with none and a registry
+      # outage ended the repository's run. This step puts the last run's cache — one object in the
+      # `renovate-cache` Garage bucket — into the directory mounted below; the step after Renovate
+      # stores it back. Fails OPEN: no credential, no object or an S3 error is one logged line and an
+      # empty directory, i.e. a run as before. The key is a `release` ENVIRONMENT secret (master only,
+      # like the App key) and is named in these two steps only — never at job level, where the
+      # action would forward a RENOVATE_* variable into the container.
+      - name: Package cache — restore
+        timeout-minutes: 10
+        env:
+          RENOVATE_CACHE_S3_ENDPOINT: http://garage.garage.svc.cluster.local:3900
+          RENOVATE_CACHE_S3_ACCESS_KEY_ID: ${{ secrets.RENOVATE_CACHE_S3_ACCESS_KEY_ID }}
+          RENOVATE_CACHE_S3_SECRET_ACCESS_KEY: ${{ secrets.RENOVATE_CACHE_S3_SECRET_ACCESS_KEY }}
+          RENOVATE_CACHE_MODE: ${{ inputs.packageCache || 'use' }}
+        run: devbox run -- bash scripts/renovate-cache.sh restore "$RUNNER_TEMP/renovate-cache/renovate-cache-v1"
+
       - name: Renovate
         uses: renovatebot/github-action@cd01a7e29b5091242878d716318b19d554f7ee30 # v48.0.3
         with:
@@ -74,7 +96,13 @@ jobs:
           # SIDECAR's filesystem, and only the _work tree (runner.temp included) is shared — the
           # action's default /tmp:/tmp mount is the sidecar's own /tmp (run 44948377325: "Error
           # parsing config file" on a valid /tmp config). Hence runner.temp; the report dir is world-writable.
-          docker-volumes: ${{ runner.temp }}/renovate-out:${{ runner.temp }}/renovate-out
+          # The second mount is the package cache, onto the directory Renovate's file cache uses under
+          # its default cacheDir (/tmp/renovate/cache — the image creates the parents world-writable).
+          # Only that directory: the rest of cacheDir (containerbase, repository cache) stays in the
+          # container, so RENOVATE_CACHE_DIR is deliberately not set.
+          docker-volumes: |
+            ${{ runner.temp }}/renovate-out:${{ runner.temp }}/renovate-out ;
+            ${{ runner.temp }}/renovate-cache/renovate-cache-v1:/tmp/renovate/cache/renovate/renovate-cache-v1
         env:
           RENOVATE_PLATFORM: github
           RENOVATE_AUTODISCOVER: "true"
@@ -83,6 +111,20 @@ jobs:
           RENOVATE_REPORT_PATH: ${{ runner.temp }}/renovate-out/report.json
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
           RENOVATE_DRY_RUN: ${{ inputs.dryRun && 'full' || '' }}
+
+      # Store the cache even when Renovate failed: what it fetched before failing is still true, and
+      # a run that restored nothing readable does not replace the stored archive (the script's rule).
+      # Skipped only when the restore step itself did not run. Never fails the job.
+      - name: Package cache — save
+        timeout-minutes: 10
+        if: always() && steps.clock.outcome == 'success'
+        continue-on-error: true
+        env:
+          RENOVATE_CACHE_S3_ENDPOINT: http://garage.garage.svc.cluster.local:3900
+          RENOVATE_CACHE_S3_ACCESS_KEY_ID: ${{ secrets.RENOVATE_CACHE_S3_ACCESS_KEY_ID }}
+          RENOVATE_CACHE_S3_SECRET_ACCESS_KEY: ${{ secrets.RENOVATE_CACHE_S3_SECRET_ACCESS_KEY }}
+          RENOVATE_CACHE_MODE: ${{ inputs.packageCache || 'use' }}
+        run: devbox run -- bash scripts/renovate-cache.sh save "$RUNNER_TEMP/renovate-cache/renovate-cache-v1"
 
       # Push the clock even when Renovate failed (the sightings are still true); a missing report
       # leaves the universe as it was. A dry run pushes too — that is how the first universe lands.

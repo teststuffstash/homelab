@@ -106,6 +106,17 @@
 #                     tofu/talos.tf declines it for exactly this reason). Same boot-from-git
 #                     pattern as `avx2`: the label rides the machine config and survives a
 #                     reinstall, unlike the imperative `kubectl label` on wk-metal-01/-02.
+#   kexec             false ⇒ the node NEVER reboots by kexec: the Talos machine config carries
+#                     machine.sysctls kernel.kexec_load_disabled=1, so Talos's kexec load is
+#                     refused and EVERY reboot (upgrade, `talosctl reboot`, a config-change
+#                     reboot) goes through the firmware instead. Default true (Talos's own
+#                     default: kexec straight into the new kernel, firmware skipped). For a box
+#                     whose boot controller only comes up right after a firmware init — nx-01,
+#                     2026-12-27: the v1.14.8 upgrade's kexec left the SAS3008 unable to reach
+#                     the boot disk, and the node sat in maintenance mode until a BMC power
+#                     cycle. Applies LIVE (a sysctl), no reboot. ⚠ ONE-WAY until the next boot:
+#                     the kernel refuses to set it back to 0, so dropping the flag takes effect
+#                     only after the node's next (firmware) reboot.
 #   reconcile         auto | manual (default manual) — ADR-132 §MB4 layer 3. `auto` hands the node's
 #                     INSTALL (Talos version + schematic, from node_install_targets) to the management
 #                     box's reconciler (mgmt/scripts/mgmt-reconcile.sh, docs/management-box.md §MB4): when the
@@ -708,6 +719,13 @@ machines:
     # laptops fit either one microVM or one runner, which is why tofu/talos.tf declines to label
     # them. This box IS the storage-ledger's "RIDE/ARC box" row, so it carries both (FU-218 (a)).
     arc: true            # join the ARC runner pool (homelab.io/ephemeral LABEL, not the taint)
+    # 2026-12-27: the Talos v1.14.1 → v1.14.8 upgrade rebooted this node by kexec and the new
+    # kernel could not reach the boot disk behind the SAS3008 (`scsi 4:0:0:0: attempting task
+    # abort … CDB: Inquiry`, then `mpt3sas_cm0: removing handle(0x0009)` 23 s after boot) — no
+    # STATE partition, Talos in maintenance mode, the node down 7 h. A BMC `chassis power cycle`
+    # brought it back on v1.14.8 with the disk attached and no abort lines. So this box always
+    # reboots through the firmware, which costs it one firmware POST per reboot.
+    kexec: false         # every reboot is a firmware reboot (kernel.kexec_load_disabled=1)
     # EPHEMERAL (containerd image store + ride scratch) goes on an NVMe, NOT the system disk.
     # Boot stays on the SATA bay drive above: these boards boot LEGACY and a passive M.2 adapter
     # has no option ROM, so an NVMe cannot be a boot device — but it can carry EPHEMERAL, which is

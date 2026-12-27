@@ -699,8 +699,11 @@ Incident: [`2026-09-16-targeted-apply-replaced-three-vms.md`](incidents/2026-09-
 
 ### Class-6 bump: Cilium — attended, evidence-bracketed (FU-319)
 
-Cilium is class 6 by ruling ([`dependency-upgrades.md`](dependency-upgrades.md) row 6): the box never
-applies it (no `apply_helm` row — [`management-box.md`](management-box.md) §Helm release applies), so
+**This recipe is for a Cilium MINOR or MAJOR** (and for a values change of the release). A **patch**
+upgrade is the box's own (operator 2026-12-27): its `apply_helm` row admits `X.Y.Z → X.Y.Z'` only and
+runs the bracket of [`management-box.md`](management-box.md) §The Cilium row — while that row is
+`mode: shadow` the box only reads a merged patch and refuses it, and a patch is run through steps 1–5
+here like any other. A minor or major the box refuses (`helm-bump`), whatever the row's mode, so
 the seat runs it with the operator present (first run: 1.19.10, 2026-10-31 — clean: 28 pods, 0 restarts,
 BGP 20/20 within 2 min). Read the target minor's [upgrade notes](https://docs.cilium.io/en/v1.20/operations/upgrade/)
 first; the PR carries every set member they require (1.20: Gateway API CRDs ≥ v1.6.1 —
@@ -724,7 +727,8 @@ unexplained key is a STOP before the window.
    a hand merge fails `require_code_owner_review` (the reviewer takes ARMED PRs only,
    [`merge-path.md`](agents/merge-path.md) §Chosen design), and unarmed, strict checks on a moving master
    force an `update-branch` + re-check loop and a sentinel `+0 ~1 -0` re-read per head. Safe: the merge is not
-   the deploy edge (no box row) — unlike the Kubernetes bump, whose merge IS in the box's allowlist (its window
+   the deploy edge (the box refuses a minor or major — `helm-bump`; the sentinel's comment on the PR says
+   "the box will NOT apply it after merge") — unlike the Kubernetes bump, whose merge IS in the box's allowlist (its window
    opens WITHOUT `--admit-apply` first). Set members Synced/Healthy (`argocd app get gateway-api-crds`) first.
 4. **Plan + apply:** `devbox run mgmt-tf -- plan` must show exactly one change — `helm_release.cilium`
    updated in place, version old → new (read it: `mgmt-tf -- show -json /var/lib/mgmt/plan/<id>.bin`,

@@ -1,6 +1,7 @@
 # Platform-precreated namespaces for the idp tenant (pattern: oracle-namespaces.yaml). homelab owns
 # namespace lifecycle; the `idp` AppProject only allowlists destinations, and child apps run
-# CreateNamespace=false. The namespace idp-reference is in idp-reference.yaml with its bounds.
+# CreateNamespace=false. The namespaces idp-reference and idp-trial are in idp-reference.yaml and
+# idp-trial.yaml, each with its bounds.
 apiVersion: v1
 kind: Namespace
 metadata:
