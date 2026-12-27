@@ -100,7 +100,7 @@
    "1.12.10"
   ],
   "ghcr.io/astral-sh/uv": [
-   "0.13.17"
+   "0.14.0"
   ],
   "ghcr.io/lablabs/cloudflare_exporter": [
    "0.2.3"
