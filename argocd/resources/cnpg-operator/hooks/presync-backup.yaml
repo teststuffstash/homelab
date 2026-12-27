@@ -5,7 +5,8 @@
 # self-heal of drift is a selective sync and runs no hooks, so it is not covered.
 # The way out when the hook itself is what blocks a fix: with the operator down the script
 # continues without a backup on its own (none can be taken); when one Cluster's backup fails for
-# its own reasons, a selective sync skips hooks (docs/postgres.md §Backups). Logic: presync-backup.py.
+# its own reasons, end the retrying sync and run a selective one, which skips hooks (docs/postgres.md
+# §Backups). Logic: presync-backup.py.
 #
 # The ServiceAccount, its Role and the script ConfigMap (kustomization.yaml) are PreSync hooks
 # themselves, one wave ahead of the Job: a hook runs before every Sync-phase resource of its own
