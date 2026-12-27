@@ -128,7 +128,11 @@ expect unreachable proxmox hold none
 expect unreachable nx-02 hold none
 UNREACHABLE=
 
-echo "7. the zone split"
+echo "7. a value that is not a number beside a low one"
+series "nx-02 nvme-thin +Inf" "nx-02 pve 2.2"
+expect not-a-number nx-02 hold none
+
+echo "8. the zone split"
 zones_of() { ds "$1" ".spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[].matchExpressions[] | select(.key == \"topology.kubernetes.io/zone\") | .operator + \" \" + (.values | sort | join(\",\"))"; }
 all=""
 for row in $ZONES; do

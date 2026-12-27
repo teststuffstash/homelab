@@ -91,7 +91,7 @@ data:
   # if nobody can say. Runs in the gated DaemonSets' init container (busybox: wget + sed + awk);
   # POOL_HOST names the hypervisor. Threshold sits under the PveThinPoolFillingUp warning (80 %) so a
   # warm-up never pushes a pool into the alert band. The query returns every pool of that host and the
-  # fullest one decides. Another hypervisor's pool is never read: a pull does not write to it.
+  # fullest one decides; a value that is not a number counts as no sample. Another hypervisor's pool is never read: a pull does not write to it.
   gate.sh: |
     #!/bin/sh
     set -u
@@ -103,8 +103,8 @@ data:
     Q="$PROM/api/v1/query?query=pve_lvm_thin_pool_data_percent%7Bhost%3D%22${HOST}%22%7D"
     while :; do
       v="$(wget -qO- -T 10 "$Q" 2>/dev/null | tr '{' '\n' \
-        | sed -n 's/.*"value":\[[^,]*,"\([0-9][0-9]*\(\.[0-9]*\)\{0,1\}\)".*/\1/p' \
-        | awk 'NR == 1 || $1 + 0 > m + 0 { m = $1 } END { if (NR) print m }')"
+        | sed -n 's/.*"value":\[[^,]*,"\([^"]*\)".*/\1/p' \
+        | awk '!/^[0-9]+(\.[0-9]*)?$/ { bad = 1 } NR == 1 || $1 + 0 > m + 0 { m = $1 } END { if (NR && !bad) print m }')"
       if [ -z "${v:-}" ]; then
         echo "pool-gate: host ${HOST}: no pve_lvm_thin_pool_data_percent sample from $PROM (meter down or stale) — holding the pull on ${NODE}, fail closed"
       elif awk -v v="$v" -v max="$MAX" 'BEGIN { exit !(v + 0 < max + 0) }'; then
