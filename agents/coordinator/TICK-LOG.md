@@ -16996,4 +16996,8 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   updater treating held as parked, `MgmtSentinelLoopStale` before `mode: on`. Nothing built.
 - #5589 package cache: seat review round 1 REQUEST_CHANGES (the Garage backup would sync the new bucket), round 2 APPROVE at
   aed64f33; dispatched CI 52115734312 success. Waits for the operator's admin merge, then host-side `github-secrets-sync`.
+- 17:20–17:34Z package cache proven live (#5589 merged, secrets synced by the operator): dry run 52143996517 restored nothing,
+  saved 3.6 MiB / 331 entries; dry run 52145047427 restored those 331 ("saved 0.0 h ago"), saved 332. Renovate step 5m50s cold,
+  5m22s warm. Stale-on-outage serving is unproven until a covered registry fails. Operator ruled yes on the window's four late
+  points (apply gate + `admit`, PR cap, updater, MgmtSentinelLoopStale first); build row 1 dispatched to a subagent.
 
