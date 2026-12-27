@@ -1420,26 +1420,30 @@ mgmt_substrate_hold() {
 # → the description suffixes for that hold, one per line, the fullest first (§MB6 "The status
 # contract": the held row's wording after "HELD plan ok", behind "would hold:"):
 #   patch      " · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00"   (the next opening, on the
-#              window's own wall clock; "window open now" while releases are open; "opens ?" when the
-#              policy block or the calendar cannot be read — the hold does not depend on the calendar)
-#              " · would hold: talos patch, opens 01-03"
+#              window's own wall clock; "open until Sun 01-03 06:00" while releases are open; "opens ?"
+#              when the policy block or the calendar cannot be read — the hold does not depend on it)
+#              " · would hold: talos patch, opens 01-03"   ("open until 06:00")
+#              Always an INSTANT, never "now": a status is posted once per head and engine revision,
+#              so its text is read days later — a date that has passed says so itself.
 #   attended   " · would hold: kubernetes 1.36.1→1.36.8, attended: a person releases"
 #              " · would hold: kubernetes, attended"
 #   both       " · would hold"
 # mgmt_desc_fit picks the first that fits: a suffix is posted whole or not at all. Pure — the clock is
 # an argument. rc 1 = the hold line is unusable.
 mgmt_substrate_shadow_suffixes() {
-  local hold="$1" spec="$2" now="$3" cls comps what _key _why tz st line open="" when="opens ?" short="opens ?" w s
+  local hold="$1" spec="$2" now="$3" cls comps what _key _why tz st line open="" rend="" when="opens ?" short="opens ?" w s
   IFS=$'\t' read -r cls comps what _key _why <<<"$hold"
   [ -n "$comps" ] && [ -n "$what" ] || return 1
   case "$cls" in
     patch)
       if [ -n "$spec" ] && line="$(mgmt_window_state "$spec" "$now" 2>/dev/null)"; then
         tz="${spec%%$'\t'*}"
-        IFS=$'\t' read -r st _ open _ <<<"$line"
+        IFS=$'\t' read -r st _ open rend _ <<<"$line"
         # settle: the window named is still this one, already past its release hours — the next one opens
         [ "$st" != settle ] || { open=""; line="$(mgmt_window_next "$spec" "$now" 2>/dev/null)" && IFS=$'\t' read -r _ open _ <<<"$line"; }
-        if [ "$st" = open ]; then when="window open now"; short="open now"
+        if [ "$st" = open ]; then   # releases are open: until when
+          if [[ "$rend" =~ ^[0-9]+$ ]] && w="$(LC_ALL=C TZ="$tz" date -d "@$rend" '+open until %a %m-%d %H:%M' 2>/dev/null)" \
+             && s="$(LC_ALL=C TZ="$tz" date -d "@$rend" '+open until %H:%M' 2>/dev/null)" && [ -n "$w" ] && [ -n "$s" ]; then when="$w"; short="$s"; fi
         elif [[ "$open" =~ ^[0-9]+$ ]] && w="$(LC_ALL=C TZ="$tz" date -d "@$open" '+opens %a %m-%d %H:%M' 2>/dev/null)" \
              && s="$(LC_ALL=C TZ="$tz" date -d "@$open" '+opens %m-%d' 2>/dev/null)" && [ -n "$w" ] && [ -n "$s" ]; then when="$w"; short="$s"; fi
       fi

@@ -553,18 +553,22 @@ if [ $OTHER = 0 ]; then
   plan_pr 51 w4-k8s v1.14.1 v1.14.8 1.36.1 1.36.8 1.20.4 1.20.4
   plan_pr 52 w4-cilium v1.14.1 v1.14.8 1.36.1 1.36.1 1.20.4 1.20.6
   plan_pr 53 w4-closed v1.14.1 v1.14.10 1.36.1 1.36.1 1.20.4 1.20.4
+  plan_pr 54 w4-other-root v1.14.1 v1.14.11 1.36.1 1.36.1 1.20.4 1.20.4
   run_pass w4
   eq "w4:pass-rc" 0 "$(cat "$T/w4.rc")"
   w4_led() { jq -r '.held | to_entries | sort_by(.key)[] | .key as $k | .value.prs | to_entries[] | "\($k)|\(.key)|\(.value.class)|\(.value.since)|\(.value.head[0:8])"' "$T/sdir-w4/held.json"; }
-  eq "w4:first pass: four would-hold entries since its clock" \
+  eq "w4:first pass: five would-hold entries since its clock" \
     "cilium 1.20.4→1.20.6|52|attended|$NOW0|${SHA[w4-cilium]:0:8}
 kubernetes 1.36.1→1.36.8|51|attended|$NOW0|${SHA[w4-k8s]:0:8}
 talos 1.14.8→1.14.10|53|patch|$NOW0|${SHA[w4-closed]:0:8}
+talos 1.14.8→1.14.11|54|patch|$NOW0|${SHA[w4-other-root]:0:8}
 talos 1.14.8→1.14.9|50|patch|$NOW0|${SHA[w4-talos]:0:8}" "$(w4_led)"
   cp "$T/w4.log" "$T/w4-first.log"
   # one hour later, the same box state: 50 gets a new head with the SAME plan (a rebase, an updater
   # merge); 51 moves its target to 1.36.9; 52 drops its Cilium change — and with it every difference
-  # from master under tofu/, so it gets the no-plan success; 53 is no longer open.
+  # from master under tofu/, so it gets the no-plan success; 53 is no longer open; 54 drops its Talos
+  # bump and changes `provisioning` instead — a head that plans a root, gets a success, and never
+  # plans `main`, so no classification runs for it (the review of #5596 found its entry left standing).
   # push_head <number> <name> <shell> — a further commit on that PR's branch, as its new head
   push_head() {
     local n="$1" name="$2" s
@@ -577,6 +581,7 @@ talos 1.14.8→1.14.9|50|patch|$NOW0|${SHA[w4-talos]:0:8}" "$(w4_led)"
   push_head 50 w4-talos-rebased 'echo "# a comment: the same plan on a new head" >> tofu/main.tf'
   mkplan v1.14.1 v1.14.8 1.36.1 1.36.9 1.20.4 1.20.4 >"$T/plan-51b.json"; push_head 51 w4-k8s-retargeted "cp '$T/plan-51b.json' tofu/fake-plan.json"
   push_head 52 w4-cilium-dropped "cp '$T/plan-6.json' tofu/fake-plan.json"
+  push_head 54 w4-other-root-dropped "cp '$T/plan-6.json' tofu/fake-plan.json; printf '%s\n' '$MATCHBOX_REPLACE' > tofu/provisioning/fake-plan.json"
   PRS="$(jq -c 'map(select(.number != 53))' <<<"$PRS")"
   NOW=$((NOW0 + 3600)) run_pass w4
   eq "w4:second-pass-rc" 0 "$(cat "$T/w4.rc")"
@@ -587,8 +592,12 @@ talos 1.14.8→1.14.9|50|patch|$NOW0|${SHA[w4-talos]:0:8}" "$(w4_led)"
     "$HEAD_L this head changes kubernetes 1.36.1→1.36.9 — class **attended** (kubernetes: a patch, but no unattended box path): a person would release it; master already carries talos 1.14.8, not yet applied (not this head's change)." \
     " · would hold: kubernetes, attended"
   expect w4 52 w4-cilium-dropped "success|no box-held surface touched" ""
+  # `provisioning` alone is planned (one replace — the literal of the Talos replay's second half); no
+  # `main`, so no Substrate window line and no suffix
+  expect w4 54 w4-other-root-dropped "success|provisioning: +0 ~0 -0 ×1" ""
   # 50: the same key, `since` still the FIRST pass's clock, the head the new one. 51: a new key since the
-  # second pass's clock, the old key gone. 52: gone (a head that plans nothing can move no version). 53: gone (not open).
+  # second pass's clock, the old key gone. 52: gone (a head that plans nothing can move no version). 53:
+  # gone (not open). 54: gone (a head that plans only another root can move no version either).
   eq "w4:second pass: the same key keeps its since; a changed target starts again; the rest ended" \
     "kubernetes 1.36.1→1.36.9|51|attended|$((NOW0 + 3600))|${SHA[w4-k8s-retargeted]:0:8}
 talos 1.14.8→1.14.9|50|patch|$NOW0|${SHA[w4-talos-rebased]:0:8}" "$(w4_led)"

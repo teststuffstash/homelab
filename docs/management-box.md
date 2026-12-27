@@ -2287,14 +2287,17 @@ Readings the build had to fix:
   match one of them — and such a key at the top level (widened in #5596: until then only a rule
   that NAMED a dependency was judged, so a later rule reaching them through `matchManagers`,
   `matchDepNames`, `matchDatasources` or a catch-all overrode the slot unseen; Renovate merges every
-  matching rule in order, the later one winning). A rule is shown unable to match only by a plain
+  matching rule in order, the later one winning). The key is read at any depth — a rule's own, or
+  one nested in a block such as `patch: {schedule: […]}`, and outside `packageRules` any block's.
+  A rule is shown unable to match only by a plain
   name list in `matchPackageNames`, `matchDepNames`, `matchManagers` or `matchDatasources` that
-  excludes the dependency; a pattern and every other matcher exclude nothing. Each judged list,
+  excludes the dependency; a pattern and every other matcher exclude nothing. A preset (`extends`)
+  inside a rule that can match fails, as does a top-level `schedule:` preset: neither can be read. Each judged list,
   on its own, must name exactly the next 24 windows' Saturdays — a missing Saturday and an extra
   day both fail — so the order of the rules does not matter. And each proposed dependency must be
   covered: a rule with `schedule` that names it and matches every update of it. With nothing
   proposed and nothing scheduled (master until #5578 lands) it passes and says "no substrate
-  schedule declared yet". Rules that arrive through `extends` presets are not read. A cron is read as five numeric fields,
+  schedule declared yet". What the other top-level presets (`config:recommended`, …) carry is not read. A cron is read as five numeric fields,
   day-of-month AND day-of-week (Renovate's reading, as #5578's rule states it from Renovate's
   source — not re-verified here), in UTC; a text schedule, a named day or another Renovate
   `timezone` cannot be read and fails. The hour field is not judged.
@@ -2490,9 +2493,13 @@ over a hold); a human plan gets the same suffix after its own text.
 
 | Class | Full form | Short form | Least |
 |---|---|---|---|
-| patch | ` · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00` — the next opening on the window's own wall clock; `window open now` while releases are open; `opens ?` when the calendar cannot be read | ` · would hold: talos patch, opens 01-03` | ` · would hold` |
+| patch | ` · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00` — the next opening on the window's own wall clock; `open until Sun 01-03 06:00` while releases are open; `opens ?` when the calendar cannot be read | ` · would hold: talos patch, opens 01-03` | ` · would hold` |
 | attended | ` · would hold: kubernetes 1.36.1→1.36.8, attended: a person releases` — for several components `2 components`, for several Talos changes `talos 2 changes` | ` · would hold: kubernetes, attended` | ` · would hold` |
 
+- **An instant, never "now".** A status is posted once per head and engine revision, so the
+  suffix is read days after it was written: it names the opening (or the end of the release hours)
+  as it stood when the head was judged, and is not re-posted when that window passes. The live
+  calendar is the metrics'.
 - **The cut.** The sentinel cuts a description at 130 BYTES, engine tag included (`[e:<rev>] ` is
   12 of them; `·` is two and `→` three). So the suffix is the first of the three forms that fits WHOLE under that cut, and
   none when not even the least fits (a description of 117 bytes or more): what is posted always
@@ -2513,7 +2520,8 @@ over a hold); a human plan gets the same suffix after its own text.
   a new target starts again. The class is the PR's, not the key's (the same bump is `attended` on
   a PR whose plan the box would not apply whole). In shadow every entry's `state` is `would-hold`.
   An entry ends when a later head of the PR is judged with another key or with nothing held (a
-  head that plans nothing included), and when the PR is no longer open — merged or closed, which
+  head that plans nothing, or only a root other than `main`, included — the three pins are inputs
+  of `main`), and when the PR is no longer open — merged or closed, which
   this step does not tell apart: each pass ends the entries of every PR missing from the open list
   it just read. Later steps ADD to the shape (other states, the release record, the `admitted`
   map beside `held`); every write passes fields it does not know through.
@@ -2766,6 +2774,10 @@ fixtures (fire, not fire, the boundary):
   `mgmt_substrate_patches_behind` (upstream patches of the DECLARED minor newer than the declared
   version) and its two time series. Its own name because the rules lint pins one expression per
   alert name; a second rule under `MgmtSubstrateBehind` would have left one of the two unpinned.
+  Until Renovate's class-6 lane lands (#5578) nothing proposes a substrate patch, so the alert is
+  the reminder that a hand-written bump is due — and it fires a week after its first sample for
+  every component already a patch behind (Kubernetes and Cilium on 2026-12-27, FU-319's next two
+  attended bumps), standing until each is taken, as `MgmtSubstrateBehind` does for a minor.
 
 ### Build order
 

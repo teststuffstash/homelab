@@ -453,10 +453,13 @@ spec:
               192.168.2.53.
         # THE PATCH AXIS (ADR-180, §MB6 "Detection") — the same rule on the patch series:
         # mgmt_substrate_patches_behind{component} counts the upstream patch releases of the
-        # DECLARED minor newer than the declared version. Renovate proposes those and, for a
-        # component in the patch class, the window's clock releases them — so a patch that is past
-        # the floor, whose first window closed a week ago, means the proposer or the hold is stuck,
-        # and without this rule that is silence. Its own alert name, not a second MgmtSubstrateBehind:
+        # DECLARED minor newer than the declared version. Once Renovate proposes those (the class-6
+        # lane, #5578) and the window's clock releases the patch class, a patch that is past the
+        # floor, whose first window closed a week ago, means the proposer or the hold is stuck — and
+        # without this rule that is silence. Until that lane lands nothing proposes a substrate
+        # patch: the bump is a hand-written PR, and this alert is the reminder that one is due (it
+        # fires for every component whose declared patch is older than upstream's, a week after its
+        # first sample). Its own alert name, not a second MgmtSubstrateBehind:
         # the drift pin (prometheus-rules-lint) holds ONE (expr, for) per name. Unknown fails toward
         # alerting exactly as above; a component with no patch list publishes no series and is silent.
         - alert: MgmtSubstratePatchBehind
@@ -475,12 +478,16 @@ spec:
               Upstream has released {{ $value }} patch(es) of the minor `tofu/variables.tf` declares
               for {{ $labels.component }} that are newer than the declared version, and the oldest
               of them has been past the 7-day floor (ADR-166) and past its first substrate window
-              (ADR-180) for a week. Renovate proposes substrate patches on the window's own
-              Saturday, so either no PR was opened (the Dependency Dashboard issue; the Renovate
-              run's log) or one is open and did not merge — `mgmt_substrate_window_held_since_timestamp_seconds`
-              names a PR the window holds, and its `management-sentinel` status and verdict comment
-              say why. For a component whose patches a person releases (Kubernetes, Cilium while
-              its box path is off) this is the reminder that the attended change is due. The
+              (ADR-180) for a week: a patch we could have taken and have not. First look for an
+              open PR that bumps it — `mgmt_substrate_window_held_since_timestamp_seconds` names
+              a PR the window holds, and that PR's `management-sentinel` status and verdict
+              comment say why it has not merged. With no such PR, nobody proposed the bump: where
+              substrate patches are proposed automatically (`.github/renovate-global.json` carries
+              a customManager for the component — it does not until the class-6 lane lands) read
+              the Dependency Dashboard issue and the Renovate run's log; otherwise the bump is a
+              hand-written PR (docs/dependency-upgrades.md, class 6). For a component whose
+              patches a person releases (Kubernetes, Cilium while its box path is off) this is
+              the reminder that the attended change is due. The
               declared and upstream versions are in the box's belt log:
               `journalctl -u mgmt-belt | grep substrate` on 192.168.2.53. Design:
               docs/management-box.md §MB6 "Detection".

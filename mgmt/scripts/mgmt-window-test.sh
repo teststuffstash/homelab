@@ -349,7 +349,35 @@ notj "all three excluded, another case (Renovate compares case-insensitively)" '
 notj "the custom manager excluded"         '{matchManagers: ["!custom.regex"], schedule: ["before 4am"]}'
 notj "one deciding matcher is enough beside others" '{matchManagers: ["argocd"], matchUpdateTypes: ["patch"], matchFileNames: ["**"], schedule: ["before 4am"]}'
 notj "a rule that reaches them but sets no schedule" '{matchManagers: ["custom.regex"], automerge: false, minimumReleaseAge: "9 days"}'
+# NESTED schedules (the review of #5596): Renovate reads `schedule` inside an update-type block —
+# `patch: {schedule: […]}` — of a rule or of the top level, and it overrides the slot exactly as the
+# rule's own key does. Every `schedule` / `automergeSchedule` at any depth is judged.
+later "a schedule nested in a rule's patch block is judged" 1 "{matchManagers: [\"custom.regex\"], patch: {schedule: $ANYDAY}}" \
+  'packageRules\[3\]\.patch\.schedule (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) .* does not name'
+later "… a nested automergeSchedule too, in a rule that NAMES the dependency" 1 "{matchPackageNames: [\"siderolabs/talos\"], minor: {automergeSchedule: $ANYDAY}}" \
+  'packageRules\[3\]\.minor\.automergeSchedule (siderolabs/talos) .* does not name'
+later "… at any depth" 2 '{matchUpdateTypes: ["patch"], major: {pin: {schedule: ["on friday"]}}}' 'packageRules\[3\]\.major\.pin\.schedule .*: cannot read "on friday"'
+later "a nested schedule that names the window's days passes" 0 "{matchManagers: [\"custom.regex\"], patch: {schedule: $SLOT}}" 'packageRules\[3\]\.patch\.schedule .* names exactly the 144'
+later "an explicit null schedule (a reset to any time) on a rule that can match is judged" 2 '{matchManagers: ["custom.regex"], schedule: null}' 'packageRules\[3\]\.schedule .* is not a non-empty list of strings'
+notj "a nested schedule in a rule shown unable to match" '{matchManagers: ["argocd"], patch: {schedule: ["before 4am"]}}'
+# a nested schedule does not COVER: the slot rule's own `schedule` moved into its patch block leaves minors unscheduled
+rn cover.json null "$SLOT" "| .packageRules[1].patch = {schedule: $SLOT}"
+lint "a slot rule whose schedule sits only in its patch block covers nothing" 1 cover.json 'Renovate proposes siderolabs/talos .* no packageRule that names it carries a `schedule` for every update of it'
+# a preset inside a rule that can match is not readable — and can carry a schedule
+later "a preset inside a rule that can match a substrate dependency fails, whatever it names" 2 '{matchManagers: ["custom.regex"], extends: ["schedule:weekends"]}' \
+  'packageRules\[3\]\.extends (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) \["schedule:weekends"\]: a preset is not read'
+later "… a preset with another name too" 2 '{matchDatasources: ["github-releases"], extends: [":automergePatch"]}' 'packageRules\[3\]\.extends .* a preset is not read'
+notj "a preset in a rule shown unable to match" '{matchManagers: ["argocd"], extends: ["schedule:weekends"]}'
 # the top level matches everything
+rn top.json "$SLOT" "$SLOT" "| .patch = {automergeSchedule: $ANYDAY}"
+lint "a schedule nested in a top-level patch block is judged" 1 top.json 'the top-level `patch.automergeSchedule` (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) .* does not name'
+rn top.json "$SLOT" "$SLOT" '| .regex = {schedule: ["before 4am"]}'
+lint "… and one in any other top-level block (a manager block)" 2 top.json 'the top-level `regex.schedule` .*: cannot read "before 4am"'
+rn top.json "$SLOT" "$SLOT" '| .extends = ["config:recommended", "schedule:nonOfficeHours"]'
+lint "a top-level schedule: preset fails while a substrate dependency is proposed" 2 top.json 'the top-level `extends` (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) \["schedule:nonOfficeHours"\]: a preset is not read'
+rn top.json "$SLOT" "$SLOT" '| .extends = ["config:recommended"] | .lockFileMaintenance = {schedule: ["before 4am on monday"]}'
+lint "the presets named today and a lockFileMaintenance schedule are not judged" 0 top.json 'packageRules\[1\]\.schedule .* names exactly the 144'
+out="$(bash "$LINT" --renovate "$T/top.json" --now "$Y27" --windows 144 2>&1)"; grep -q 'top-level' <<<"$out" && no "lint: nothing top-level is judged in that file" "$out" || ok "lint: nothing top-level is judged in that file"
 rn top.json "$SLOT" "$SLOT" "| .schedule = $ANYDAY"
 lint "a top-level schedule is judged" 1 top.json 'the top-level `schedule` (cilium/cilium,kubernetes/kubernetes,siderolabs/talos) .* does not name'
 rn top.json "$SLOT" "$SLOT" '| .automergeSchedule = ["before 4am"]'
@@ -423,9 +451,11 @@ NOW0=$((Y27 - 4 * 86400))
 eq "suffixes: a patch, closed — the next opening on the window's own wall clock" "$(mgmt_substrate_shadow_suffixes "$H_TALOS" "$SPEC" "$NOW0")" \
   " · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00"$'\n'" · would hold: talos patch, opens 01-03"$'\n'" · would hold"
 eq "suffixes: the ambient TZ changes nothing" "$(export TZ=America/Los_Angeles; mgmt_substrate_shadow_suffixes "$H_TALOS" "$SPEC" "$NOW0" | head -1)" " · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00"
-# O1 + 1 h: the window's release hours are open
-eq "suffixes: a patch while the window is open" "$(mgmt_substrate_shadow_suffixes "$H_TALOS" "$SPEC" $((O1 + 3600)) | head -2)" \
-  " · would hold: talos 1.14.8→1.14.9, window open now"$'\n'" · would hold: talos patch, open now"
+# O1 + 1 h: the window's release hours are open — until R1, Sun Jan 3 06:00 Tallinn. An instant, never
+# "now": the status is posted once per head and read days later.
+eq "suffixes: a patch while the window is open names the end of its release hours" "$(mgmt_substrate_shadow_suffixes "$H_TALOS" "$SPEC" $((O1 + 3600)) | head -2)" \
+  " · would hold: talos 1.14.8→1.14.9, open until Sun 01-03 06:00"$'\n'" · would hold: talos patch, open until 06:00"
+eq "suffixes: no form says 'now'" "$(for t in "$NOW0" $((O1 + 3600)) $((R1 + 3600)); do mgmt_substrate_shadow_suffixes "$H_TALOS" "$SPEC" "$t"; mgmt_substrate_shadow_suffixes "$H_K8S" "$SPEC" "$t"; done | grep -c 'now')" 0
 # R1 + 1 h: settle (release hours over) — nothing is released in it, so the NEXT window: Jan 16's, Sun Jan 17
 eq "suffixes: a patch in the settle hours names the next window, not this one" "$(mgmt_substrate_shadow_suffixes "$H_TALOS" "$SPEC" $((R1 + 3600)) | head -1)" \
   " · would hold: talos 1.14.8→1.14.9, opens Sun 01-17 00:00"

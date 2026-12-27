@@ -13,9 +13,13 @@
 #                                                  SUBSTRATE_DEPS below — each with its manager
 #                                                  (`custom.<customType>`), datasource and package name
 #   the schedules that can reach them              EVERY packageRule that carries `schedule` or
-#                                                  `automergeSchedule` and is not SHOWN unable to match
-#                                                  a proposed substrate dependency — and such a key at
-#                                                  the top level, which matches everything
+#                                                  `automergeSchedule` — at ANY depth: a rule's own
+#                                                  key, or one nested in a block of it such as
+#                                                  `patch: {schedule: […]}` — and is not SHOWN unable
+#                                                  to match a proposed substrate dependency; and such
+#                                                  a key anywhere OUTSIDE packageRules (the top level,
+#                                                  a top-level `patch` / `minor` / manager block),
+#                                                  which is read as matching everything
 # Which rules can reach a substrate dependency (Renovate applies every matching rule in order, a later
 # one overriding an earlier one's option; within a rule every `match…` field must match — its
 # configuration-options page, `packageRules`). A rule is shown UNABLE to match a dependency only by
@@ -38,8 +42,14 @@
 #     windows' Saturdays, computed by mgmt_window_list (mgmt/scripts/mgmt-lib.sh) from the policy.
 #     A missing Saturday and an extra day both fail, each printed. Each on its own, so the ORDER of
 #     the rules does not matter: whichever of them wins for an update, it names the window's days.
-# Not read: rules that arrive through `extends` presets (they are not in this file; none of the
-# presets named today sets a schedule — not verified here against their source).
+#     An explicit `null` is judged too (it resets a schedule to "at any time") and fails.
+#   - a preset cannot be read from this file, and a preset can carry a schedule. So `extends` INSIDE
+#     a packageRule that can reach a substrate dependency FAILS, whatever it names; and a top-level
+#     `extends` entry of the `schedule:` family (`schedule:weekends`, …) FAILS while a substrate
+#     dependency is proposed.
+# Not read: the other top-level `extends` presets (`config:recommended`, …) — they are not in this
+# file; that none of them sets a schedule is not verified here against their source. And a
+# top-level `lockFileMaintenance` block: its schedule is a lock-file refresh's, never a dependency's.
 # How a cron is read: five fields, numbers only (`*`, `a`, `a-b`, lists, `/step`); a day matches when
 # day-of-month AND month AND day-of-week all match — Renovate ANDs day-of-month with day-of-week
 # (stated in #5578's rule from Renovate's source, croner `domAndDow`; not re-verified here). The
@@ -86,8 +96,10 @@ rtz="$(jq -r '.timezone // ""' "$cfg")" || die "$cfg: timezone unreadable"
 proposed="$(jq -r --argjson deps "$SUBSTRATE_DEPS" '[.customManagers[]? | .depNameTemplate | select(. as $d | $deps | index($d))] | unique | .[]' "$cfg")" \
   || die "$cfg: customManagers unreadable"
 # one line per judged (rule, key):
-#   "index|top<TAB>key<TAB>the dependencies it names or may match<TAB>its entries, as a JSON array
+#   "index|top<TAB>key<TAB>the dependencies it names or may match<TAB>its value, as JSON
 #    <TAB>those it may match WITHOUT naming them, or -<TAB>those it names and matches every update of, or -"
+# key = the key's path inside the rule (or the file, for `top`): `schedule`, `patch.automergeSchedule`,
+# `extends` — only the rule's OWN `schedule` (no dot) counts for the coverage check below.
 rules="$(jq -r --argjson deps "$SUBSTRATE_DEPS" '
     def tmpl: if type == "string" and (contains("{{") | not) then . else null end;
     def norm: if . == "regex" then "custom.regex" elif . == "!regex" then "!custom.regex" else . end;
@@ -108,6 +120,10 @@ rules="$(jq -r --argjson deps "$SUBSTRATE_DEPS" '
       | ([$r | keys[] | select(startswith("match")) | select(IN("matchPackageNames", "matchDepNames", "matchManagers", "matchDatasources") | not)] | length) as $other
       | if any($v[]; . == "no") then "no" elif $other == 0 and ($v | length) > 0 and all($v[]; . == "yes") then "yes" else "maybe" end;
     def dash: if length == 0 then "-" else join(",") end;
+    # every `schedule` / `automergeSchedule` key at any depth of the input, as [path, value] — a null
+    # value included (an explicit null resets the schedule to "at any time")
+    def sched: . as $o | [paths | select((.[-1] | type) == "string" and (.[-1] == "schedule" or .[-1] == "automergeSchedule"))]
+               | map([(map(tostring) | join(".")), (. as $p | $o | getpath($p))]) | .[];
     [.customManagers[]? | select(.depNameTemplate as $d | $deps | index($d))
       | {name: .depNameTemplate, pkg: ((.packageNameTemplate // .depNameTemplate) | tmpl), ds: (.datasourceTemplate | tmpl),
          mgr: (if (.customType | type) == "string" then "custom." + .customType else null end)}] as $prop
@@ -117,11 +133,12 @@ rules="$(jq -r --argjson deps "$SUBSTRATE_DEPS" '
         | ([$prop[] | select(verdict($r; .) != "no") | .name] | unique) as $may
         | ([$named[] | select(. as $n | [$prop[] | select(.name == $n)] | length > 0 and all(.[]; verdict($r; .) == "yes"))]) as $sure
         | select((($named + $may) | length) > 0)
-        | ("schedule", "automergeSchedule") as $k
-        | select($r[$k] != null)
-        | [$i, $k, (($named + $may) | unique | join(",")), ($r[$k] | tojson), (($may - $named) | dash), ($sure | dash)] | @tsv),
-      (select(($prop | length) > 0) | ("schedule", "automergeSchedule") as $k | select(.[$k] != null)
-        | ["top", $k, ([$prop[].name] | unique | join(",")), (.[$k] | tojson), ([$prop[].name] | unique | dash), "-"] | @tsv)' "$cfg")" || die "$cfg: packageRules unreadable"
+        | (($r | sched), (if $r | has("extends") then ["extends", $r.extends] else empty end)) as $e
+        | [$i, $e[0], (($named + $may) | unique | join(",")), ($e[1] | tojson), (($may - $named) | dash), ($sure | dash)] | @tsv),
+      (select(($prop | length) > 0)
+        | ((del(.packageRules, .customManagers, .lockFileMaintenance) | sched),
+           (([.extends[]? | select(type == "string" and startswith("schedule:"))]) as $x | if ($x | length) > 0 then ["extends", $x] else empty end)) as $e
+        | ["top", $e[0], ([$prop[].name] | unique | join(",")), ($e[1] | tojson), ([$prop[].name] | unique | dash), "-"] | @tsv)' "$cfg")" || die "$cfg: packageRules unreadable"
 
 where="policy saturdays [$sats], $tz"
 if [ -z "$proposed" ] && [ -z "$rules" ]; then
@@ -151,8 +168,13 @@ if [ -n "$rules" ]; then
     why=""
     if [ "$idx" = top ]; then why=" It matches every dependency, the substrate ones included ($unnamed) — the lint does not work out which rule overrides it for which update. Put that schedule in a packageRule that excludes them (\`matchPackageNames: [\"!siderolabs/talos\", \"!kubernetes/kubernetes\", \"!cilium/cilium\"]\`), or give it the window's days."
     elif [ "$unnamed" != - ]; then why=" This rule does not name $unnamed, and nothing in it shows it cannot match: where it matches, its \`$key\` overrides the slot's. Exclude the substrate dependencies from it (\`matchPackageNames: [\"!siderolabs/talos\", \"!kubernetes/kubernetes\", \"!cilium/cilium\"]\` — plain names in matchPackageNames, matchDepNames, matchManagers or matchDatasources are what the lint can read), or give it the window's days."; fi
+    case "$key" in
+      extends|*.extends)   # a preset: not in this file, so not read — and a preset can carry a schedule
+        echo "substrate-window-lint: FAIL — $at ($named) $(jq -c . <<<"$entries" 2>/dev/null): a preset is not read by this lint and can carry a schedule. Write the schedule out as crons where it can be judged, or keep the preset out of a rule that can match a substrate dependency.$why" >&2
+        [ "$rc" = 1 ] || rc=2; continue ;;
+    esac
     crons="$(jq -r 'if type == "array" and length > 0 and all(type == "string") then .[] else error("not a list of strings") end' <<<"$entries" 2>/dev/null)" \
-      || { echo "substrate-window-lint: FAIL — $at ($named) is not a non-empty list of strings.$why" >&2; rc=2; continue; }
+      || { echo "substrate-window-lint: FAIL — $at ($named) is not a non-empty list of strings.$why" >&2; [ "$rc" = 1 ] || rc=2; continue; }
     out="$(awk -v crons="$crons" '
       # field(spec, lo, hi, set) → fills set[v] for every value the cron field names; 0 = unreadable
       function field(spec, lo, hi, set,    n, parts, i, p, step, a, b, r, v) {

@@ -306,7 +306,8 @@ substrate_shadow_suffix() {
   mgmt_desc_fit "$2" <<<"$cands"
 }
 # substrate_forget <pr> <sha> — a head that got a success without a plan of `main` (no box-held surface,
-# a goal base) can move no version: whatever the ledger held of this PR ends. No ledger = nothing done.
+# a goal base, or only other roots: provisioning, github, cloudflare) can move no version — the three
+# pins are inputs of `main` — so whatever the ledger held of this PR ends. No ledger = nothing done.
 substrate_forget() {
   [ -e "$LEDGER" ] || return 0
   ( mgmt_substrate_ledger_judge "$LEDGER" "$1" "$2" "$(substrate_now)" "" ) \
@@ -630,10 +631,13 @@ while IFS=$'\t' read -r pr sha bref; do
   # the hold ledger records what was POSTED: a success whose classification was made (a file with no
   # held line ends this PR's entries). A failed post is retried next tick, and so is the record; a
   # record that fails after a post that succeeded waits for this PR's next head (the head is judged).
-  if post_verdict "$sha" "$state" "${desc% }${hold_sfx}" && [ "$state" = success ] && [ -n "$sub_out" ] && [ -f "$sub_out.substrate" ]; then
-    ( mgmt_substrate_ledger_judge "$LEDGER" "$pr" "$sha" "$(substrate_now)" "$sub_out.substrate" ) \
-      || log "[#$pr] substrate ledger: not updated for ${sha:0:8} (the verdict stands; a later head of this PR writes it)"
-    [ -z "$hold_sfx" ] || log "[#$pr] substrate: shadow —${hold_sfx# ·}"
+  if post_verdict "$sha" "$state" "${desc% }${hold_sfx}" && [ "$state" = success ]; then
+    if [ -z "$sub_out" ]; then substrate_forget "$pr" "$sha"   # `main` was not among this head's roots
+    elif [ -f "$sub_out.substrate" ]; then
+      ( mgmt_substrate_ledger_judge "$LEDGER" "$pr" "$sha" "$(substrate_now)" "$sub_out.substrate" ) \
+        || log "[#$pr] substrate ledger: not updated for ${sha:0:8} (the verdict stands; a later head of this PR writes it)"
+      [ -z "$hold_sfx" ] || log "[#$pr] substrate: shadow —${hold_sfx# ·}"
+    fi
   fi
   [ $HUMAN = 1 ] && human_stamp="$state"
   git -C "$REPO" worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"
