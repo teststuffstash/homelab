@@ -1228,6 +1228,8 @@ mgmt_substrate_change() {
 }
 # mgmt_substrate_line <mgmt_substrate_change's lines on stdin> → the ONE line the verdict comment
 # carries in build order 1. Component names, versions (through _mgmt_sub_ver) and counts only.
+# The "no change" wording says what was CHECKED, not "no version moves": a declared Talos version can
+# move without a shape — on a node live already runs it on, or in a reinstall-class window (§MB6).
 MGMT_SUBSTRATE_HEAD='**Substrate window** (ADR-180 — classification only; nothing is held and this context is unchanged):'
 mgmt_substrate_line() {
   awk -F'\t' -v head="$MGMT_SUBSTRATE_HEAD" '
@@ -1236,7 +1238,7 @@ mgmt_substrate_line() {
     $1 == "pr"     { cls = $2; why = $3 }
     END {
       own = (m == "" ? "" : "master already carries " m ", not yet applied (not this head\047s change)")
-      if (h == "") { printf "%s no substrate change at this head%s.\n", head, (own == "" ? " (no Talos, Cilium or Kubernetes version moves)" : " — " own); exit }
+      if (h == "") { printf "%s no substrate change at this head%s.\n", head, (own == "" ? " (nothing the window would hold: no node\047s Talos upgrade to a version live does not run, no Cilium chart version move, no Kubernetes version move)" : " — " own); exit }
       if (cls == "patch") rel = "class **patch**: the window\047s clock would release it"
       else rel = "class **attended**" (why == "" ? "" : " (" why ")") ": a person would release it"
       printf "%s this head changes %s — %s%s.\n", head, h, rel, (own == "" ? "" : "; " own)

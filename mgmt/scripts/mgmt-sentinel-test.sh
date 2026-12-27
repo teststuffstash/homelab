@@ -193,7 +193,7 @@ line_of() {
     | grep -F '**Substrate window**' || true
 }
 HEAD_L='**Substrate window** (ADR-180 — classification only; nothing is held and this context is unchanged):'
-NONE_L="$HEAD_L no substrate change at this head (no Talos, Cilium or Kubernetes version moves)."
+NONE_L="$HEAD_L no substrate change at this head (nothing the window would hold: no node's Talos upgrade to a version live does not run, no Cilium chart version move, no Kubernetes version move)."
 UNREAD_L="$HEAD_L could not classify this head — the verdict above is as it would be without this line."
 # expect <world> <pr number> <name> <status literal> <line literal>
 expect() {
@@ -238,6 +238,7 @@ plan_pr 21 codifies-live v1.14.1 v1.14.1 1.36.1 1.36.1 1.20.4 1.20.4 '{"over":{"
 plan_pr 22 one-node-override v1.14.1 v1.14.1 1.36.1 1.36.1 1.20.4 1.20.4 '{"over":{"wk-03":"v1.14.2"}}'
 plan_pr 23 k8s-minor v1.14.1 v1.14.1 1.36.1 1.37.0 1.20.4 1.20.4
 plan_pr 24 cilium-minor v1.14.1 v1.14.1 1.36.1 1.36.1 1.20.4 1.21.0
+plan_pr 26 version-and-disk v1.14.1 v1.14.1 1.36.1 1.36.1 1.20.4 1.20.4 '{"over":{"nx-01":"v1.14.8"},"disk":{"nx-01":"/dev/b"}}'
 plan_pr 25 install-unknown v1.14.1 v1.14.8 1.36.1 1.36.1 1.20.4 1.20.4 '{"nit_unknown":true}'
 run_pass w1
 eq "w1:pass-rc" 0 "$(cat "$T/w1.rc")"
@@ -289,6 +290,9 @@ expect w1 21 codifies-live   "success|main: +0 ~1 -0  ⇢1 output" "$NONE_L"
 # one node's talos_version override is a Talos change like the fleet default
 expect w1 22 one-node-override "success|main: +0 ~1 -0  ⇢1 output · install: wk-03 upgrade" \
   "$HEAD_L this head changes talos 1.14.1→1.14.2 (1 node) — class **patch**: the window's clock would release it."
+# NOT HELD, and the line must not claim "no version moves": nx-01's version AND install disk move — a
+# reinstall-class window (a human's by construction, §MB6), so no Talos shape; the line names what was checked
+expect w1 26 version-and-disk "success|main: +0 ~1 -0  ⇢1 output · install: nx-01 reinstall" "$NONE_L"
 expect w1 23 k8s-minor       "success|main: +0 ~14 -0  ⇢1 output" \
   "$HEAD_L this head changes kubernetes 1.36.1→1.37.0 — class **attended** (kubernetes: a minor): a person would release it."
 expect w1 24 cilium-minor    "success|main: +0 ~1 -0 " \
@@ -298,7 +302,7 @@ expect w1 25 install-unknown "success|main: +4 ~14 -4  ⇢1 output · install: U
 if [ $OTHER = 0 ]; then
   eq "w1:hostile-version-never-echoed-by-the-line" "" "$(line_of w1 20 | grep -o 'evil\|<b>\|@')"
   # master's own plan is made ONCE for the pass (keyed by master sha + state serial), not once per
-  # head that shows a shape (heads 6 7 9 10 12 13 19 20 22 23 24 = eleven)
+  # head that shows a shape (heads 6 7 9 10 12 13 19 20 22 23 24 = eleven; 26's move is no shape)
   eq "w1:master-planned-once" 1 "$(grep -c . "$FAKE/master-plans-w1")"
 fi
 status_dump() { local n; for n in "${!SHA[@]}"; do printf '%s\t%s\n' "$n" "$(status_of "$1" "$n")"; done | LC_ALL=C sort; }
@@ -309,17 +313,17 @@ status_dump w1 >"$T/w1.statuses"
 # variable (the script runs `set -u`) — put first in a classifier function, at three depths: the
 # first lib call, the sentinel's own glue, the renderer. Each pass must end 0, post the SAME status on
 # every head as the unmutated pass above, and say "could not classify" where the classifier died.
-# Of world 1's 25 heads, 21 plan and summarize `main` (not docs-only, goal-child, stage1-refused,
+# Of world 1's 26 heads, 22 plan and summarize `main` (not docs-only, goal-child, stage1-refused,
 # plan-errors) and carry exactly one line each. The three passes run side by side (own state dirs).
 if [ $OTHER = 0 ]; then
   SHAPES_L="$HEAD_L could not classify this head (this plan's version values could not be read) — the verdict above is as it would be without this line."
   # <world>|<file>|<function>|<statement put first in it>|<heads that carry the line>|<the line>
   # shapes: every planned head but install-unknown, which stops earlier on the install impact's own
-  #   line (20). glue: all 21. renderer: the heads that reach it — not install-unknown, not
-  #   k8s-replay-no-output, which both stop on a line of their own (19).
-  MUTS="soft-shapes|mgmt-lib.sh|mgmt_substrate_shapes|exit 7|20|$SHAPES_L
-soft-glue|mgmt-sentinel.sh|substrate_classify|echo \"\$__no_such_variable__\"|21|$UNREAD_L
-soft-render|mgmt-lib.sh|mgmt_substrate_line|exit 7|19|$UNREAD_L"
+  #   line (21). glue: all 22. renderer: the heads that reach it — not install-unknown, not
+  #   k8s-replay-no-output, which both stop on a line of their own (20).
+  MUTS="soft-shapes|mgmt-lib.sh|mgmt_substrate_shapes|exit 7|21|$SHAPES_L
+soft-glue|mgmt-sentinel.sh|substrate_classify|echo \"\$__no_such_variable__\"|22|$UNREAD_L
+soft-render|mgmt-lib.sh|mgmt_substrate_line|exit 7|20|$UNREAD_L"
   while IFS='|' read -r w mf mfn mut _ _; do
     m="$T/$w.d"; mkdir -p "$m"; cp "$HERE/mgmt-sentinel.sh" "$HERE/mgmt-lib.sh" "$HERE/mgmt-tools.sh" "$m/"
     MUT="$mut" FN="$mfn" awk '{ print } $0 == (ENVIRON["FN"] "() {") { print "  " ENVIRON["MUT"]; n++ } END { exit n != 1 }' "$HERE/$mf" >"$m/$mf" \
@@ -331,9 +335,9 @@ soft-render|mgmt-lib.sh|mgmt_substrate_line|exit 7|19|$UNREAD_L"
     eq "$w:pass-rc" 0 "$(cat "$T/$w.rc" 2>/dev/null)"
     status_dump "$w" >"$T/$w.statuses"
     eq "$w:every-status-identical" "" "$(diff "$T/w1.statuses" "$T/$w.statuses")"
-    eq "$w:statuses-posted" 25 "$(grep -c . "$T/$w.statuses")"
+    eq "$w:statuses-posted" 26 "$(grep -c . "$T/$w.statuses")"
     eq "$w:line-could-not-classify" "$mn" "$(grep -cxF "    $mline" "$T/$w.log")"
-    eq "$w:one-line-per-planned-head" 21 "$(grep -cF '**Substrate window**' "$T/$w.log")"
+    eq "$w:one-line-per-planned-head" 22 "$(grep -cF '**Substrate window**' "$T/$w.log")"
   done <<<"$MUTS"
 fi
 

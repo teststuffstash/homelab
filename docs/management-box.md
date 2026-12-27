@@ -2334,7 +2334,9 @@ fail-closed one:
   are the install-impact rows of window kind upgrade whose `version` axis moves and is not what
   live runs (a row live could not be read for counts as moving). Each distinct (from, to) among
   them is one held change — a fleet bump beside one node's override is two — and they are one
-  component.
+  component. A declared version that moves on a reinstall-class row, or to what live already
+  runs, is no shape; so the "no substrate change" line names what was checked and never says
+  that no version moves.
 - **`from` and `to` are echoed only as short plain tokens** (`[0-9A-Za-z.+-]`, the leading `v`
   dropped). A version is PR-controlled text in a public comment; anything else prints `?`, and a
   `?` on either side is "unparseable", so `attended`.
