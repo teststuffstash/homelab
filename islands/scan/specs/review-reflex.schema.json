@@ -30,7 +30,7 @@
       "type": "object",
       "properties": {
         "AGENT_REPOS": {"type": "string"},
-        "SCAN_STACK": {"type": "string", "description": "set = the per-stack instance (graduated stack, --loop-ns <stack>-agents); unset = global, skips graduated stacks"},
+        "SCAN_STACK": {"type": "string", "description": "set = the per-stack instance (--loop-ns <stack>-agents); unset = global, leaves every stack of the stacks file to its own instance"},
         "REVIEW_CONCURRENCY": {"type": "integer", "default": 2},
         "REVIEW_ROUNDS_MAX": {"type": "integer", "default": 12},
         "REVIEWER_LOGIN": {"type": "string", "default": "homelab-reviewer"},
