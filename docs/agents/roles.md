@@ -494,7 +494,10 @@ never harder posture on quiet ones.
   [`../loki-tenancy.md`](../loki-tenancy.md) §Tightening says must land its three moves together —
   open on FU-249), kubectl READS under the coordinator SA (the brief names no
   permission: [`agents/kube-reads.sh`](../../agents/kube-reads.sh) lists the SA's reads when the brief is
-  rendered, with the `kubectl auth can-i` check for anything else; a read it cannot make that
+  rendered, with the `kubectl auth can-i` check for anything else, and after them every CHANGE RBAC
+  grants the SA — any verb other than get/list/watch, cluster-wide and per namespace, read from
+  `auth can-i --list` in every namespace, with the sentence that a listed grant is not permission to
+  act; the same output is the responder's and island intake's kube paragraph; a read it cannot make that
   mattered is a `TOOL_GAP` line), gh, the fresh clone. belt =
   `deep_dig_*` gauges (job `deep_dig`) + `DeepDigStale` (2 d, restart-gap hardened like
   `RetroReportOverdue`); `meta-alert-crosscheck.sh` names the firing `dig` set once per sweep as
