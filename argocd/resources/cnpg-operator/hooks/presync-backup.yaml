@@ -1,0 +1,88 @@
+# PreSync — a restore point before the CNPG operator changes (docs/postgres.md §Backups). An
+# operator upgrade rolls every Cluster, so every sync of the cnpg-operator Application first runs
+# the platform's backup job (a Job from cronjob/pg-backup, ADR-147) and fails — nothing applied —
+# when a backup fails. Logic: presync-backup.py.
+#
+# The ServiceAccount, its Role and the script ConfigMap (kustomization.yaml) are PreSync hooks
+# themselves, one wave ahead of the Job: a hook runs before every Sync-phase resource of its own
+# Application, so as ordinary resources they would not exist on the first sync and the Job's pod
+# could never start. On a cluster being built from git the script finds no cronjob/pg-backup yet
+# and exits 0.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cnpg-presync-backup
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cnpg-presync-backup
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+rules:
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    resourceNames: [pg-backup]
+    verbs: [get]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cnpg-presync-backup
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: cnpg-presync-backup }
+subjects:
+  - { kind: ServiceAccount, name: cnpg-presync-backup, namespace: cnpg-system }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cnpg-presync-backup
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/sync-wave: "0"
+    # HookFailed too: a Failed Job of this name would be read as the NEXT sync's hook result (the
+    # kube-prometheus-stack lease hook's lesson); the log survives in Loki.
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookFailed
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 2100 # the script's own 1800 s wait, plus slack
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: cnpg-presync-backup
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: presync-backup
+          # The pg-backup CronJob's own image (stdlib-only Python, already on the nodes).
+          image: docker.io/library/python:3.15-slim@sha256:fd698d23392d9b50163cb9b688dd99d3efeffbbfcc652804bbdf881ded8bb377
+          command: ["python3", "-u", "/job/presync-backup.py"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: job, mountPath: /job, readOnly: true }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 64Mi }
+      volumes:
+        - name: job
+          configMap: { name: cnpg-presync-backup }

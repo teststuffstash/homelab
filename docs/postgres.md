@@ -99,6 +99,7 @@ bucket and key; no tenant can read another's backups.
 | an EXISTING cluster in a newly-stored namespace wired | the seat runs `devbox run pg-backup-wire -- <ns>/<cluster>` in a maintenance window — never a bare re-apply (below) |
 | no backups for a throwaway cluster | annotate it `homelab.io/pg-backup: disabled` |
 | a backup NOW (before a risky change) | the seat runs `devbox run pg-backup-now` — every cluster, waits, exit 0 only if all completed |
+| a backup before a CNPG OPERATOR upgrade | nothing — the `cnpg-operator` Application's PreSync hook runs the same job before every sync and fails the sync if a backup fails (`argocd/resources/cnpg-operator/hooks/`). The upgrade still rolls every cluster: one switchover each |
 | a namespace that has no store yet | ask the platform: a `store-<ns>.yaml` in `argocd/resources/pg-backup/` + the bucket. Until then the daily job reports your cluster UNCOVERED and fails, so it is seen |
 
 **When the backup target is down, the database is what fills up.** Postgres keeps every WAL segment
