@@ -106,6 +106,9 @@ locals {
       # ARC runner-pool membership: the homelab.io/ephemeral LABEL (the scale set's nodeSelector),
       # which is NOT the homelab.io/ephemeral taint the `ephemeral` flag drives. Opt-in per node.
       arc = try(m.arc, false) == true
+      # `kexec: false` ⇒ kernel.kexec_load_disabled=1 in metal.tf: every reboot of the node goes
+      # through the firmware. Compared to `false` so an absent or null flag keeps Talos's default.
+      no_kexec = try(m.kexec, true) == false
       # Install-disk partitioning (INSTALL-TIME ONLY — Talos never re-partitions a provisioned
       # volume, and XFS cannot shrink, so changing either needs a wipe + reinstall).
       ephemeral_max_size = try(m.ephemeral_max_size, null) # cap /var so user volumes get space
