@@ -150,10 +150,8 @@ tokens, badge-halved) plus the FU-088-pattern **concurrency semaphore** — the 
 Running `rail=opencode-go` pods cluster-wide, `OPENCODE_MAX_RUNNING` (explicit 5 in the
 deployment, mirroring the anthropic bound), composed into the endpoint's top-level `limited`
 so every consumer (the worker gate) inherits it with zero launcher changes
-(PR#484). Fail-open on an unreadable count, like every capacity gate here. Jail Go burn
-self-meters into the same ledger via the shim's token-gated ingest (ADR-108) — ⚠ the metering
-code rides the RUNNING shim process, so a shim started before a metering fix keeps under-counting
-until relaunched (the 2026-08-17 drift: six hours at ~7% of true draw).
+(PR#484). Fail-open on an unreadable count, like every capacity gate here. The jail's shim meters and pushes
+nothing (ADR-108 addendum, homelab#5565), so the window does not include jail usage.
 
 **This section is the ONE home of the FU-088 capacity story** — README/merge-path link here.
 

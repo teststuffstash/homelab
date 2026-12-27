@@ -82,12 +82,13 @@
       "gap_cells": [],
       "gap_rows": 0,
       "human_cells": [
+        "canary",
         "deploy_edge",
         "merge_gate",
         "proposer",
         "revert"
       ],
-      "human_rows": 1,
+      "human_rows": 2,
       "id": 6,
       "last_proven": "2026-09-22T00:00:00Z",
       "last_proven_pr": null,

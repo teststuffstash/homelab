@@ -1661,6 +1661,8 @@ with a fail-open degrade, not window accounting — new designs don't get to cit
 stays the single window authority; operator console usage stays unmetered by declared practice
 (operator: paid rides go through claude-go; the opencode TUI is for free-model play only).
 
+**Addendum (2026-12-26, homelab#5565):** the receiver of half (1), the old proxy's ingest listener and window ledger, retires with the old proxy (operator rulings on homelab#4746 and homelab#4822), so from this change the jail's shim meters nothing and pushes nothing. This narrows the scope of half (1) to a meter that exists. Its rule is unchanged: the jail's toolchain depends on nothing in the cluster, and a meter of the jail's usage pushes its rows and is never a route. Half (2) stands.
+
 ### ADR-106 — Goal lane v1.2: single-mode feature goals, origin lineage, the findings store, a demoted fence, a freed mutex
 
 **Status:** Accepted (operator design session 2026-08-12 — the A3 sitting; evidence =
@@ -3237,6 +3239,15 @@ minor, Cilium) are floored by the offset, never faster. Docker has no release ti
 use, so the platform runs its own first-seen clock ([renovate.md §The image
 clock](renovate.md#the-image-clock)); a prod pin absent from git gives the stacks nothing to read
 (Postgres, FU-323). Revisit: shrink to 10 days if stacks routinely land the bump within a few.
+
+**Amended 2026-12-27 (operator): cluster substrate is exempt from the 14-day offset.** Talos,
+Kubernetes and Cilium (dependency class 6) wait the global 7-day cooldown, not 14: the offset buys
+stacks time to run a platform component in their own test clusters, and no stack runs Talos or
+Cilium there, nor in practice pins the Kubernetes version. The Consequences line naming Cilium
+among the manual lanes floored by the offset is superseded for class 6. No Renovate manager reads
+the substrate pins today; the rule that exempts these packages lands with the class-6 proposer
+(FU-319, homelab#1988). First consumer: `MgmtSubstrateBehind`'s clock
+([management-box.md](management-box.md) §MB2).
 
 ### ADR-167 — Jail clusters: a jail's kind/k3d gate runs in a throwaway kata+dind pod on nx-01, never on the jail host (2026-11-22)
 **Status:** Proposed (2026-11-22; cap, priority and egress are defaults for the operator to confirm).
