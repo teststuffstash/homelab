@@ -724,17 +724,32 @@ The main root owns four substrate `helm_release`s (Cilium, Longhorn, argo-cd, ar
 [`dependency-upgrades.md`](dependency-upgrades.md) class 4). The ruling (operator, 2026-10-10,
 "for now"): **the box MAY apply a reviewed helm bump — forward only, evidence-bracketed, stop and
 alert on a bad verdict, never revert / retry / remediate** — nothing acts on a substrate failure
-until breakage data exists. Three releases are rows. Cilium is class 6 and attended by ruling: a
-human runs `scripts/helm-release-evidence.sh` under a window ([runbook](runbook.md) §"Class-6
-bump: Cilium"), so it is simply not a row.
+until breakage data exists. All four are rows; Cilium's admits **patch upgrades only**
+(§[The Cilium row](#the-cilium-row--patch-upgrades-only) below): a Cilium minor or major stays an
+attended, human-merged act — a human runs `scripts/helm-release-evidence.sh` under a window
+([runbook](runbook.md) §"Class-6 bump: Cilium").
 
 **What admits a release.** `policy/mgmt/plan-input.yaml` `apply_helm.main` — one row per release
 (`address`, `cap_min` = the ⚓ lease's deadline, Longhorn's `engine_order`), codeowner-gated like the
 rest of the file; the rows widen `mgmt_apply_allowed`, and `mgmt_helm_gate` (`mgmt/scripts/mgmt-lib.sh`)
 narrows it again: the change must be an in-place `update` (`helm-action` — an install or uninstall of a
-substrate release is human) and the ONLY change in the plan (`helm-not-alone` — two changes in one
-window make both records worthless, and a second release would need its own lease). Plan side channel
-`$out.helm`: address, release, namespace, from/to chart version — never values.
+substrate release is human), a patch upgrade where the row says `bump: patch` (`helm-bump` — the chart
+version moves X.Y.Z → X.Y.Z' with Z' > Z and the release's values stay as they are; a minor, a major, a
+downgrade, a pre-release or a values change is human), and the ONLY change in the plan (`helm-not-alone`
+— two changes in one window make both records worthless, and a second release would need its own
+lease). Plan side channel `$out.helm`: address, release, namespace, from/to chart version and one word
+on the values (`same`/`changed`) — never values. Two more row fields: `require_ok` names
+[box verdict](#the-box-verdict--the-boxs-own-read-of-the-cluster) checks that must read `ok` before and
+after, whatever the verdict's rank; `mode: shadow` (absent = on) runs the gate and every preflight
+READ, journals them, and then refuses the release to a human (`helm-shadow`) as if it had no row — no
+window, no lease, no apply, nothing created in the cluster. A shadow row widens the allowlist only
+for a plan whose **single** change is that release (the plan the shadow read is about): beside any
+other change its address is outside the allowlist, as before the row, so the whole plan is refused —
+`apply_split` below never applies the rest of such a plan, and a VM recreate beside it stands down
+(`mgmt_apply_allowed`; the gate repeats it as `helm-shadow`, a rule `mgmt_split_step` does not take
+apart). The sentinel's PR comment says so too: a
+release the gate or its row's mode keeps from the box reads "inside the apply allowlist, but the box
+will NOT apply it after merge", never "the box applies after merge" (`mgmt_helm_apply_note`).
 
 **A mixed plan is applied in steps (`apply_split`, operator 2026-12-10).** The rule is unchanged — one
 release, alone, per bracket — but a plan that fails ONLY `helm-not-alone` no longer waits for a human
@@ -767,7 +782,9 @@ first (it exits the tick before the helm gate is read).
    hash; the refreshed plan cannot answer this, its `before` already reads live); for Longhorn also
    `lh-settings-drift` (a declared `defaultSettings` key ≠ its live Setting; a per-engine value
    `{"v1":"2","v2":"2"}` matches a scalar 2), `lh-volume-unhealthy` (faulted/degraded, or attached and
-   not healthy) and `lh-backup` — **a fresh restore point** (Longhorn refuses downgrades, so restore IS
+   not healthy); for a row with `require_ok`, `verdict-not-ok` (a named box-verdict check is not `ok`; a
+   verdict that could not run is a read failure, retried next tick); for Cilium `cilium-unsettled` and
+   `cilium-preflight` (§The Cilium row); and for Longhorn `lh-backup` — **a fresh restore point** (Longhorn refuses downgrades, so restore IS
    its rollback, [`longhorn-backup.md`](longhorn-backup.md)): an on-demand Backup of every daily-class
    volume on the backup Garage (the §Restore recipe; label `homelab.io/restore-point: fu301`) plus
    `scripts/pg-backup.sh now`. The long half runs off the loops' shared lock; the saved plan is the
@@ -831,7 +848,8 @@ first (it exits the tick before the helm gate is read).
    the applied release rolled (observed = generation, ready = updated = desired) with every pod Ready;
    BGP established ≥ before; no Longhorn volume newly faulted or more degraded; Healthy Applications
    ≥ before and none newly Degraded/Missing. The box verdict is polled (`mgmt_verdict_poll`) until it
-   ranks no worse than its baseline. It REPLACED the maintenance-window `compare` (the declared swap,
+   ranks no worse than its baseline — and, for a row with `require_ok`, until every named check reads
+   `ok` (the rank alone passes degraded → degraded: Prometheus not ready before, a BGP session down after). It REPLACED the maintenance-window `compare` (the declared swap,
    2026-10-10): drill 1 stopped a clean roll on a Prometheus alert name (`GithubRateLimitLow`, GitHub's
    API quota), and a cone-scope of alert names (#2459) was the interim. **Good** → lease deleted, window closed, `management-apply` success
    "helm verdict clean". **Bad** (or an errored apply) → **STOP**: the lease and the window are KEPT,
@@ -899,6 +917,37 @@ together. The in-flight record already lives in the cluster (the ⚓ leases, MB5
 box was their evaluation (`mgmt_lease_active`/`_expired` are box textfile metrics) — hence the cluster-side
 lease reader (MB5). The record stays off the box (the backup Garage + the `management-apply` commit status).
 
+#### The Cilium row — patch upgrades only
+
+Cilium was out of the box's rows by ruling alone (operator 2026-10-10: class 6, attended), not by a
+mechanism the bracket lacked: the box sits outside the change's cone
+([`dependency-upgrades.md`](dependency-upgrades.md) §the dependency-cone rule) — the kube API through
+the Talos-owned CP VIP on L2, `kubectl exec` through the kubelet, the window and the lease as
+ConfigMaps, the record on the backup Garage LXC — so none of its reads or writes ride the network it
+changes. The ruling of 2026-12-27 hands it Cilium's **patch** upgrades; a minor or major keeps the
+attended path, because that is where the upgrade notes, the Gateway API CRD set and the vendored CRD
+schemas move ([runbook](runbook.md) §"Class-6 bump: Cilium"). The row
+(`helm_release.cilium`: `bump: patch`, `require_ok: [cilium-backend, bgp]`, `cap_min: 60`) and what it
+adds to the bracket above:
+
+| Step | What the box does | Stops as |
+|---|---|---|
+| gate | `helm-bump`: only `X.Y.Z → X.Y.Z'`, `Z' > Z`, values untouched | refused — a human, in a window |
+| preflight | `verdict-not-ok`: **every agent holds the `10.96.0.1:443` apiserver backend** (`cilium-backend` — [FU-258](spikes/cilium-apiserver-restart-backend-loss.md)'s gate, maintenance-window probe 3, one home) and every BGP session is established (`bgp`) | refused |
+| preflight | `cilium-unsettled`: the agent DaemonSet is at rest (generation observed, desired = updated = Ready) | refused |
+| preflight | `cilium-preflight`: upstream's pre-flight check for the NEW version — the chart rendered with `preflight.enabled`, from the state file's repository and `k8sServiceHost`/`Port`: a DaemonSet that pulls the new images on every node, a Deployment that validates the live policies. Created, waited whole (≤ 10 min, `HELM_CILIUM_PREFLIGHT_TIMEOUT`; as many Ready pods as there are agents), deleted on every path. If any object of that manifest already exists, nothing is created and nothing deleted | refused |
+| begin → apply | the bracket as for any row: window, ⚓ lease `upgrade-lease-tofu-helm-cilium`, box-verdict baseline, evidence `before`, `tofu apply` (helm waits the DaemonSet roll, `maxUnavailable: 2`) | STOP on an errored apply |
+| verdict | the evidence verdict (every Cilium workload rolled and Ready, BGP established ≥ before) and the box verdict no worse than its baseline **with `cilium-backend` and `bgp` reading `ok`** | STOP: lease + window kept, `MgmtHelmApplyStopped` |
+
+Nothing here remediates: a backend an agent lost in the roll is a STOP, and the `rollout restart
+ds/cilium` that recovers it (FU-258) is a human's — as is any rollback (`git revert` of the version
+line, then the attended path). **The row ships `mode: shadow`**: a merged Cilium patch bump is gated
+and read, the result journalled (`journalctl -u mgmt-apply`: `helm preflight clean` or the refusal
+lines), then refused to a human exactly as before. In shadow the pre-flight DaemonSet is not created
+(shadow writes nothing), so that step first runs live in the first `on` run. The operator flips the
+row to `on` after a clean shadow read of a real bump; the flip commit is itself a master move, so the
+box re-plans and takes the pending bump on that tick — which makes the first `on` run an attended one.
+
 ### The box verdict — the box's own read of the cluster
 
 The box's go/no-go reads of the cluster must not all ride Prometheus: Prometheus rides a Cilium
@@ -935,13 +984,13 @@ A kube-dependent read is `skip` (`kube-api-down`) while the API is down: the cau
 | `mgmt-apply`, every span that would plan | **ANDed with the window gate**: DOWN defers exactly like a window (no plan/apply/stamp/status, exit 0, `mgmt_apply_deferred_verdict` → **`MgmtApplyDeferredByVerdict`** after 2 h, `triage: dig` — standing alone it is the box disagreeing with Prometheus); a verdict that cannot run defers as PROBE-FAIL; degraded proceeds |
 | `mgmt-apply`, the Talos bracket's post-check | **ANDed** with `maintenance-window.sh compare` (alerts + `sum(up)` from Prometheus, cilium/pods/nodes from kube): a clean reading also needs the verdict no worse than its fresh baseline (ok < degraded < down < could not run); a DOWN/unrunnable baseline refuses the apply. Prometheus stays required — a Talos apply with observability blind is not one the box takes alone |
 | `mgmt-reconcile`, before any sync | **ANDed** with `MgmtRolloutDifferential` from Prometheus (rollout on only; unreadable = halt): DOWN or unrunnable refuses the sync (node pending, retried next tick), switch on or off; degraded proceeds (the verb's floors and the workload-health hold judge the finer grain); never on a revert rollout (the differential's carve-out). With Prometheus unreadable the differential still halts |
-| the helm bracket (`mgmt-helm.sh`) | **Replaces** the Prometheus read: the evidence verdict + the box verdict polled no worse than its begin baseline; a DOWN/unrunnable baseline refuses the apply (§Helm release applies) |
+| the helm bracket (`mgmt-helm.sh`) | **Replaces** the Prometheus read: the evidence verdict + the box verdict polled no worse than its begin baseline; a DOWN/unrunnable baseline refuses the apply (§Helm release applies). A row's `require_ok` reads single checks of the same verdict: each must be `ok` in the preflight (else refused) and in the final poll (else STOP) — Cilium's row names `cilium-backend` and `bgp` |
 | `mgmt-lease` (ADR-150, §MB5) | **not wired, by design**: an expired lease has one meaning, and a verdict would make the dumb box smart. The CONFIRM is the in-cluster PostSync hook, which reads Prometheus `/-/ready` because the subject IS Prometheus |
 
 **What the helm bracket calls** (`helm_cluster_verdict`, §Helm release applies): at begin `vbase=0;
 mgmt_verdict >"$d/box-verdict-before.json" || vbase=$?` (DOWN/unrunnable = no apply), at the end
-`mgmt_verdict_poll "$vbase" "$d/box-verdict-after.json"` — rc 0 no worse within
-`MGMT_POSTCHECK_TIMEOUT`, rc 2 + one finding line. From a shell: the CLI above,
+`mgmt_verdict_poll "$vbase" "$d/box-verdict-after.json" "<the row's require_ok>"` — rc 0 no worse (and
+the named checks `ok`) within `MGMT_POSTCHECK_TIMEOUT`, rc 2 + one finding line. From a shell: the CLI above,
 exit ranked by `mgmt_verdict_rank` (`mgmt-lib.sh`).
 
 **Last proven: 2026-10-10 on the box** (PR #2452): `ok` — 13/13 Talos, 13/13 Ready, 26/26 BGP
@@ -1437,7 +1486,8 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Rollout workload-health hold | unattended, **harness + replay only** | — (#1891, replay of 2026-09-22) | the replay holds on forgejo before cp-01 | the next live rollout (Talos 1.15, FU-319) |
 | Talos reinstall class (install disk, EPHEMERAL, role, a new node) | manual: a human window (`node-maintenance.sh`, the onboarding skill) | — | reported as drift, never synced (§MB4) | FU-244 (PXE flags inside one sync), FU-235 (`install_disk` axis), FU-288 (BMC path) |
 | Kubernetes version | attended: an operator window around a human bump PR | never through the box (v1.36.1 predates it) | none yet; the recipe is [runbook §Class-6 bump: Kubernetes](runbook.md#class-6-bump-kubernetes--talosctl-upgrade-k8s-inside-a-window-that-holds-the-box-fu-319) (read-only dry-runs 2026-12-27) | FU-319 |
-| Cilium (`helm_release`, class 6 — deliberately not an `apply_helm` row) | attended: `devbox run helm-evidence` under a window | 2026-10-31 | #3061 (1.19.10) then #3054 (1.20.4), evidence on the backup Garage | a ruling to make it a row; none pending (FU-319 keeps class 6 attended) |
+| Cilium minor / major (`helm_release`, class 6 — the box refuses it: `helm-bump`) | attended: `devbox run helm-evidence` under a window | 2026-10-31 | #3061 (1.19.10) then #3054 (1.20.4), evidence on the backup Garage | nothing: attended and human-merged by ruling (operator 2026-12-27) |
+| Cilium patch upgrade (`apply_helm` row, `bump: patch` — §The Cilium row) | **shadow** (`mode: shadow`: gated and read, then refused to a human) | never | harness only (`mgmt-helm-test`, `mgmt-policy-test`) | a clean shadow read of a real patch bump, then the operator's flip to `on` and that first run attended (FU-319) |
 | Helm release apply, argo-cd + argocd-apps (`apply_helm`, forward only — §Helm release applies) | unattended (policy rows) | 2026-11-12 | #3279 argo-cd 10.12.0 → 10.12.1: `management-apply` success 00:20:51Z, "helm verdict clean"; the same for #3252 (11-11) and #3249 (11-10). First: 2026-10-10 (#2464); first major 2026-10-11 (#2488). Records `s3://helm-evidence/` | — |
 | Helm release apply, longhorn (restore point + ordered engine moves + the HOLD for 1-replica volumes) | unattended (policy row); majors stay a human merge by ruling | 2026-10-11 | longhorn 1.13.0 (#2487): chart bracket CONFIRMED 07:17:46Z, `mgmt-helm-engines` 42/42 moves, 9 holds, CONFIRMED 09:00:14Z. Records `s3://helm-evidence/20261011T07*-box-longhorn-*`; the two breakage records are in §Helm release applies | — |
 | The box verdict as a gate (apply, reconcile, helm) | unattended (always on) | 2026-10-10 (the read) | §The box verdict; the gates have met no real DOWN — harness only | the first real DOWN |

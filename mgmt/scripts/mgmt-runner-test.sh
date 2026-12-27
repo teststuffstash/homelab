@@ -132,8 +132,16 @@ CHH="$(digest "$T/p-helm" "[$VM1_NOOP, $F1_REPL, $VM2_NOOP, $F2_REPL, $HR]")"
 eq admit-helm-side-channel-set yes "$([ -s "$T/p-helm.helm" ] && echo yes)"
 admit() { local w; w="$(printf '%s\n' "$2" | mgmt_runner_admit "$POL_ON" main "$1" "$(mgmt_runner_candidates "$POL_ON" main "$1")")"; echo "$?|$w"; }
 eq admit-helm-row "0|" "$(admit "$T/p-helm" "$CHH")"
-CHC="$(digest "$T/p-cilium" "[$VM1_NOOP, $F1_REPL, $VM2_NOOP, $F2_REPL, $(rc_ helm_release.cilium "$UPD")]")"
-eq admit-helm-no-row "1|outside the allowlist: helm_release.cilium" "$(admit "$T/p-cilium" "$CHC")"
+# (the control was `helm_release.cilium` until Cilium got its own row, 2026-12-27 — any release the policy
+# does not list serves; `unlisted` can never become a row by accident)
+CHC="$(digest "$T/p-unlisted" "[$VM1_NOOP, $F1_REPL, $VM2_NOOP, $F2_REPL, $(rc_ helm_release.unlisted "$UPD")]")"
+eq admit-helm-no-row "1|outside the allowlist: helm_release.unlisted" "$(admit "$T/p-unlisted" "$CHC")"
+# a release whose row is `mode: shadow` (the committed Cilium row) beside the snippets is NOT admitted — a
+# shadow row widens nothing: the rest handed to the allowlist is a subset of the plan, where a shadow row's
+# address is always outside (mgmt_apply_allowed), so the recreate stands down as it did before the row
+eq admit-helm-shadow-row-is-shadow shadow "$(mgmt_helm_row "$POL_ON" main helm_release.cilium | jq -r '.mode')"
+CHS="$(digest "$T/p-cilium" "[$VM1_NOOP, $F1_REPL, $VM2_NOOP, $F2_REPL, $(rc_ helm_release.cilium "$UPD")]")"
+eq admit-helm-shadow-row "1|outside the allowlist: helm_release.cilium" "$(admit "$T/p-cilium" "$CHS")"
 CHT="$(digest "$T/p-talos" "[$VM1_NOOP, $F1_REPL, $VM2_NOOP, $F2_REPL, $(rc_ talos_machine_configuration_apply.worker "$UPD")]")"
 eq admit-talos-hit "1|Talos precondition: talos-apply-mode" "$(admit "$T/p-talos" "$CHT")"
 cp "$T/p-helm.json" "$T/p-nochan.json"
