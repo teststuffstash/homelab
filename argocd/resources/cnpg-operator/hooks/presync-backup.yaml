@@ -1,7 +1,11 @@
 # PreSync — a restore point before the CNPG operator changes (docs/postgres.md §Backups). An
-# operator upgrade rolls every Cluster, so every sync of the cnpg-operator Application first runs
-# the platform's backup job (a Job from cronjob/pg-backup, ADR-147) and fails — nothing applied —
-# when a backup fails. Logic: presync-backup.py.
+# operator upgrade rolls every Cluster, so a sync of the cnpg-operator Application to a NEW
+# REVISION (a merge), or a manual full sync, first runs the platform's backup job (a Job from
+# cronjob/pg-backup, ADR-147) and fails — nothing applied — when a backup fails. Argo CD's
+# self-heal of drift is a selective sync and runs no hooks, so it is not covered.
+# The way out when the hook itself is what blocks a fix: with the operator down the script
+# continues without a backup on its own (none can be taken); when one Cluster's backup fails for
+# its own reasons, a selective sync skips hooks (docs/postgres.md §Backups). Logic: presync-backup.py.
 #
 # The ServiceAccount, its Role and the script ConfigMap (kustomization.yaml) are PreSync hooks
 # themselves, one wave ahead of the Job: a hook runs before every Sync-phase resource of its own
@@ -34,6 +38,11 @@ rules:
   - apiGroups: [batch]
     resources: [jobs]
     verbs: [create, get]
+  # is the operator up at all — without it no Backup can be taken (presync-backup.py)
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [cnpg-operator-cloudnative-pg]
+    verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

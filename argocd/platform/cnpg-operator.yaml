@@ -38,8 +38,9 @@ spec:
     - repoURL: https://github.com/teststuffstash/homelab.git
       targetRevision: master
       path: argocd/resources/cnpg-operator
-    # PreSync: a base backup of every Cluster before this Application changes anything — an
-    # operator upgrade rolls every Cluster. A failed backup fails the sync (hooks/presync-backup.yaml).
+    # PreSync: a base backup of every Cluster before a new revision of this Application is
+    # applied — an operator upgrade rolls every Cluster. A failed backup fails the sync; the way
+    # out is in hooks/presync-backup.yaml.
     - repoURL: https://github.com/teststuffstash/homelab.git
       targetRevision: master
       path: argocd/resources/cnpg-operator/hooks
