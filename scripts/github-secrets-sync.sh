@@ -64,6 +64,8 @@ teststuffstash/homelab      | crossplane-system | renovate-cache-s3 | writer | R
 # ^ RENOVATE_CACHE_S3: the one key on the `renovate-cache` bucket (argocd/resources/renovate-cache/
 #   garage-workspace.yaml), read by .github/workflows/renovate.yaml's two cache steps. Whoever can
 #   write that bucket can steer what Renovate proposes (scripts/renovate-cache.sh), hence `release`.
+#   Its source Secret exists only once ArgoCD has synced the bucket; until then a full run stops at
+#   this row (exit 40). Keep it LAST, so the rows before it are already written when that happens.
 
 # ── SINGLE-VALUE MAPPINGS ───────────────────────────────────────────────────────────────────
 # Same contract as the pair table above, for credentials that are ONE value, not an S3 pair:

@@ -80,6 +80,7 @@ jobs:
       # like the App key) and is named in these two steps only — never at job level, where the
       # action would forward a RENOVATE_* variable into the container.
       - name: Package cache — restore
+        timeout-minutes: 10
         env:
           RENOVATE_CACHE_S3_ENDPOINT: http://garage.garage.svc.cluster.local:3900
           RENOVATE_CACHE_S3_ACCESS_KEY_ID: ${{ secrets.RENOVATE_CACHE_S3_ACCESS_KEY_ID }}
@@ -115,6 +116,7 @@ jobs:
       # a run that restored nothing readable does not replace the stored archive (the script's rule).
       # Skipped only when the restore step itself did not run. Never fails the job.
       - name: Package cache — save
+        timeout-minutes: 10
         if: always() && steps.clock.outcome == 'success'
         continue-on-error: true
         env:

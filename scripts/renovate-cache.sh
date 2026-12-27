@@ -24,6 +24,9 @@
 # (scripts/github-secrets-sync.sh) — the scope that holds the homelab-renovate App key. A workflow
 # run from a pull-request branch cannot read it. Keep it out of repo-level secrets and out of the
 # Renovate step's env (the action forwards every RENOVATE_* variable into the container).
+# The directory itself is also written by whatever Renovate runs in its container while it is
+# mounted (postUpgradeTasks' three allowedCommands scripts, binarySource=install tooling) — all of
+# it master's content.
 #
 # WHAT A POISONED CACHE COULD DO. An entry is trusted as if the registry had said it: a forged one
 # is served without asking the registry until its soft TTL passes, so whoever can write the object

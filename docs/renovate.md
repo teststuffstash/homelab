@@ -173,8 +173,10 @@ be private unless `cachePrivatePackages` is set, and it is not. But an entry is 
 registry had said it, so write access to the bucket is the power to steer a proposal. The bucket
 has one key, held as a secret of the master-only `release` environment beside the App key
 ([`github-setup.md`](github-setup.md); the copy is `scripts/github-secrets-sync.sh`'s
-`RENOVATE_CACHE_S3` row), and every proposal still meets the image clock, `lock-intake-lint`,
-`pin-only-lint`, CI and its review lane.
+`RENOVATE_CACHE_S3` row). The mounted directory is also written by what Renovate runs in its
+container (the three `allowedCommands` scripts, its tool installs), all of it master's content.
+Every proposal still meets the image clock, `lock-intake-lint`, `pin-only-lint`, CI and its
+review lane.
 
 **Dropping it** (a suspect entry, a proposal that makes no sense):
 `gh workflow run renovate.yaml --repo teststuffstash/homelab -f packageCache=reset` deletes the
