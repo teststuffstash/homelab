@@ -458,7 +458,7 @@ while IFS=$'\t' read -r pr sha bref; do
       elif [ -z "$changes" ] && [ -n "$outs" ]; then echo "apply: output values only — the box applies after merge (no infrastructure changes)."
       elif [ -z "$changes" ]; then echo "apply: nothing to apply."
       else
-        outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$POL" "$root")" || outside="(allowlist unreadable — the apply loop refuses until it reads)"
+        outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$POL" "$root" whole)" || outside="(allowlist unreadable — the apply loop refuses until it reads)"
         # a VM recreate the box runs itself (apply_vm_recreate mode on, mgmt-runner.sh): named as such when
         # it is ALL that leaves the allowlist — the intent review reads which VM the merge recreates
         rnames=""

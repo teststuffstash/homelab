@@ -424,7 +424,7 @@ for root in "${apply_roots[@]}"; do
   step=""; step_waits=""
   while :; do   # the gates — once over master's plan, once more over an apply_split step's scoped plan
     if [ -n "$changes" ]; then
-      outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$POL" "$root")" || { refuse "$sha" "$root: apply allowlist unreadable — human apply"; exit 0; }
+      outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$POL" "$root" whole)" || { refuse "$sha" "$root: apply allowlist unreadable — human apply"; exit 0; }
       if [ -n "$outside" ]; then
         n=$(wc -l <<<"$outside")
         refuse "$sha" "$root: $n address(es) outside the apply allowlist — human apply" "$outside"; exit 0

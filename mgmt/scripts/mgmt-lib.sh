@@ -761,14 +761,16 @@ _mgmt_plan_digest() {
   # chart versions only (a version is no secret; values never enter this file). The last column is ONE
   # WORD about the release's user values (`values`, `set`, `set_list`, `set_sensitive`, `set_wo`): `same`
   # when the plan leaves them as they are, `changed` otherwise — also when one of them is known only
-  # after apply. A row's `bump: patch` (mgmt_helm_gate) reads it: a version bump that also moves values
-  # is not a patch upgrade.
+  # after apply. `after_unknown` mirrors the value's SHAPE: a known list reads `[false]`, a known block
+  # list `[{name: false, …}]` — only a `true` LEAF anywhere under the key is "known after apply" (the
+  # default-backfill gate below reads it the same way). A row's `bump: patch` (mgmt_helm_gate) reads
+  # the word: a version bump that also moves values is not a patch upgrade.
   jq -r '.resource_changes[]? | select(.type == "helm_release" and .change.actions != ["no-op"])
     | (["values", "set", "set_list", "set_sensitive", "set_wo"]) as $vk
     | [.address, (.change.actions | join("+")),
        ((.change.after // .change.before // {}).name // ""), ((.change.after // .change.before // {}).namespace // ""),
        ((.change.before // {}).version // "-"), ((.change.after // {}).version // "-"),
-       (if ((.change.after_unknown // {}) as $u | ($u | type) == "object" and any($vk[]; ($u[.] // false) != false))
+       (if ((.change.after_unknown // {}) as $u | ($u | type) == "object" and any($vk[]; [$u[.] | .. | select(. == true)] | length > 0))
            or ([(.change.before // {})[$vk[]]] != [(.change.after // {})[$vk[]]])
         then "changed" else "same" end)] | @tsv' "$json" > "$out.helm"
   # fifth side channel: every MANAGED resource type the plan carries (no-ops and deletes included —
@@ -893,17 +895,26 @@ mgmt_plan_default_backfill() {
   fi
   printf '%s\n' "$res" | jq -r 'select(.ok) | .address as $a | .paths[] | [$a, .] | @tsv'
 }
-# mgmt_apply_allowed <policy> <root> <changes-lines on stdin> → prints the addresses OUTSIDE the
+# mgmt_apply_allowed <policy> <root> [whole] <changes-lines on stdin> → prints the addresses OUTSIDE the
 # apply allowlist (empty = all allowed). apply:false roots → every address is outside.
+# `whole` = the caller states that stdin is the WHOLE plan's changed set (the apply loop, the sentinel's
+# verdict line); without it stdin may be a subset (mgmt_runner_admit's rest). It matters for one thing:
+# an `apply_helm` row that is not `on` (`mode: shadow`, or a mode the box does not know) is inside the
+# allowlist ONLY for a whole plan whose single changed address is that release — the plan its shadow read
+# is about, which the loop then refuses (`helm-shadow`). Beside any other change, and for every subset
+# caller, the address is OUTSIDE, exactly as before it had a row: a shadow row never lets the box apply
+# the rest of a mixed plan (apply_split), nor recreate a VM beside it.
 # rc 1 when the allowlist cannot be read — callers treat that as "nothing is allowed", never as
 # "all allowed" (an unreadable allowlist reads as EMPTY otherwise, which here is fail-closed by
 # accident — every address outside — but the caller must not mistake the rc for a verdict).
 mgmt_apply_allowed() {
-  local pol="$1" root="$2" addr acts ok pat globs_out
+  local pol="$1" root="$2" whole="${3:-}" addr acts ok pat globs_out held changes n
   local -a globs
   # + the `apply_helm` rows' addresses (FU-301): inside the allowlist, then mgmt_helm_gate + the bracket
-  globs_out="$(mgmt_policy_get "$pol" "(.apply_addresses.\"$root\"[]?), (.apply_helm.\"$root\"[]?.address)")" || return 1
+  globs_out="$(mgmt_policy_get "$pol" "(.apply_addresses.\"$root\"[]?), (.apply_helm.\"$root\"[]? | select((.mode // \"on\") == \"on\") | .address)")" || return 1
+  held="$(mgmt_policy_get "$pol" ".apply_helm.\"$root\"[]? | select((.mode // \"on\") != \"on\") | .address")" || return 1
   globs=(); [ -n "$globs_out" ] && mapfile -t globs <<<"$globs_out"
+  changes="$(grep . || true)"; n="$(grep -c . <<<"$changes" || true)"
   while IFS=$'\t' read -r addr acts; do
     [ -n "$addr" ] || continue
     ok=0
@@ -911,8 +922,10 @@ mgmt_apply_allowed() {
       # shellcheck disable=SC2254
       case "$addr" in $pat) ok=1 ;; esac
     done
+    # a row that is not `on`: an exact address (never a glob), and only when it is the whole plan
+    [ $ok = 1 ] || { [ "$whole" = whole ] && [ "$n" = 1 ] && grep -qxF -- "$addr" <<<"$held" && ok=1; }
     [ $ok = 1 ] || printf '%s\n' "$addr"
-  done
+  done <<<"$changes"
 }
 
 # mgmt_talos_gate <policy> <root> <plan-out> → the PRECONDITION on the Talos config applies inside
@@ -976,9 +989,14 @@ mgmt_talos_nodes() {
 #   helm-not-alone   the plan changes anything besides ONE helm_release: the record must be about one
 #                    release (two changes in one window make both records worthless — the
 #                    helm-release-evidence.sh rule), and a second release would need its own lease
+#   helm-shadow      the same plan shape for a release whose row is not `on` (`mode: shadow`, or a mode the
+#                    box does not know): NOT `helm-not-alone`, so mgmt_split_step never takes that plan
+#                    apart and the rest of it is not applied (mgmt_apply_allowed already puts the address
+#                    outside there — repeated here so the gate holds on its own). ALONE in the plan a
+#                    shadow row passes the gate: the loop runs its preflight reads, then refuses it
 # rc 1 = the side channel or the policy is unreadable — the caller refuses, never "no helm change".
 mgmt_helm_gate() {
-  local pol="$1" root="$2" out="$3" addr acts n listed changes from to vals bump why
+  local pol="$1" root="$2" out="$3" addr acts n listed changes from to vals bump why mode
   [ -f "$out.helm" ] || { echo "helm side channel missing ($out.helm)" >&2; return 1; }
   changes="$(cat)"
   [ -s "$out.helm" ] || return 0
@@ -994,7 +1012,10 @@ mgmt_helm_gate() {
       else why="$(mgmt_helm_patch_bump "$from" "$to" "$vals")"; fi
       [ -z "$why" ] || { printf 'helm-bump\t%s\t%s\n' "$addr" "$why"; continue; }
     fi
-    [ "$n" -le 1 ] || printf 'helm-not-alone\t%s\t%s changed addresses in the plan\n' "$addr" "$n"
+    [ "$n" -le 1 ] && continue
+    mode="$(mgmt_policy_get "$pol" ".apply_helm.\"$root\"[] | select(.address == \"$addr\") | .mode // \"on\"")" || return 1
+    if [ "$mode" = on ]; then printf 'helm-not-alone\t%s\t%s changed addresses in the plan\n' "$addr" "$n"
+    else printf 'helm-shadow\t%s\tits apply_helm row is mode: %s and the plan holds %s changed addresses — nothing of it is the box'"'"'s\n' "$addr" "$mode" "$n"; fi
   done <"$out.helm"
   return 0
 }

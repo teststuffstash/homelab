@@ -742,7 +742,12 @@ on the values (`same`/`changed`) — never values. Two more row fields: `require
 [box verdict](#the-box-verdict--the-boxs-own-read-of-the-cluster) checks that must read `ok` before and
 after, whatever the verdict's rank; `mode: shadow` (absent = on) runs the gate and every preflight
 READ, journals them, and then refuses the release to a human (`helm-shadow`) as if it had no row — no
-window, no lease, no apply, nothing created in the cluster. The sentinel's PR comment says so too: a
+window, no lease, no apply, nothing created in the cluster. A shadow row widens the allowlist only
+for a plan whose **single** change is that release (the plan the shadow read is about): beside any
+other change its address is outside the allowlist, as before the row, so the whole plan is refused —
+`apply_split` below never applies the rest of such a plan, and a VM recreate beside it stands down
+(`mgmt_apply_allowed`; the gate repeats it as `helm-shadow`, a rule `mgmt_split_step` does not take
+apart). The sentinel's PR comment says so too: a
 release the gate or its row's mode keeps from the box reads "inside the apply allowlist, but the box
 will NOT apply it after merge", never "the box applies after merge" (`mgmt_helm_apply_note`).
 

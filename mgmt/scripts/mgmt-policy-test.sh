@@ -183,7 +183,7 @@ apply_case() {  # <name> <expected: allowed | outside | rule-name> <policy> <res
   out="$T/plan-$name.bin"
   changes="$(jq -n --argjson rc "$rcs" --argjson nit "$nit" '{resource_changes:$rc, output_changes:(if $nit == null then {} else {node_install_targets:$nit} end)}' | mgmt_plan_digest "$out")" \
     || { fail=$((fail+1)); echo "FAIL apply:$name — mgmt_plan_digest rc≠0"; return; }
-  outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$pol" main)" || { fail=$((fail+1)); echo "FAIL apply:$name — allowlist unreadable"; return; }
+  outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$pol" main whole)" || { fail=$((fail+1)); echo "FAIL apply:$name — allowlist unreadable"; return; }
   hits="$(mgmt_talos_gate "$pol" main "$out")" || { fail=$((fail+1)); echo "FAIL apply:$name — talos gate rc≠0"; return; }
   hits="$hits$(printf '%s\n' "$changes" | mgmt_helm_gate "$pol" main "$out")" || { fail=$((fail+1)); echo "FAIL apply:$name — helm gate rc≠0"; return; }
   if [ -n "$outside" ]; then got=outside
@@ -342,6 +342,15 @@ apply_case cilium-values-only        helm-bump "$POL_CIL" "[$(helm_rcv cilium ci
 # a patch bump that ALSO moves the values → refused; so is one whose values are known only after apply
 apply_case cilium-patch-plus-values  helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV2")]"
 apply_case cilium-patch-values-unknown helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV" '{"values":true}')]"
+# `after_unknown` MIRRORS a known list as a list of `false` leaves, never as an absent key (the plan JSON
+# format, "after_unknown": a value is unknown where the leaf is `true`) — and `helm_release.cilium` sets
+# `values = [yamlencode(…)]`, a list. So a real patch plan carries {"values":[false]}: every leaf known,
+# before == after → `same` → admitted. Only a `true` leaf is "known after apply" → refused. The same for
+# a `set` block list ([{name: false, value: false}] known; one `true` leaf in it unknown).
+apply_case cilium-patch-values-list-known     allowed   "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV" '{"values":[false]}')]"
+apply_case cilium-patch-values-list-unknown   helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV" '{"values":[true]}')]"
+apply_case cilium-patch-set-blocks-known      allowed   "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV" '{"values":[false],"set":[{"name":false,"value":false}],"metadata":true}')]"
+apply_case cilium-patch-set-block-leaf-unknown helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV" '{"values":[false],"set":[{"name":false,"value":true}]}')]"
 # a `bump` value the box does not know refuses everything, a patch included (fail closed)
 POL_CIL_BAD="$T/policy-cilium-badbump.yaml"; _yq '(.apply_helm.main[] | select(.address == "helm_release.cilium") | .bump) = "minor"' "$POL_CIL" >"$POL_CIL_BAD"
 apply_case cilium-unknown-bump-rule  helm-bump "$POL_CIL_BAD" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV")]"
@@ -360,8 +369,8 @@ ptc from-unread    -      1.20.6 same "*not a plain X.Y.Z*"
 ptc shape-changed  1.20.4 v1.20.6 same "*shape changed*"
 ptc values-unread  1.20.4 1.20.6 ""   "*values (unread)*"
 # the side channel's last column, from the digest: `same` when before == after, `changed` when not
-got="$(cut -f1,5,6,7 "$T/plan-cilium-patch.bin.helm" | tr '\t' '|')|$(cut -f7 "$T/plan-cilium-patch-plus-values.bin.helm")|$(cut -f7 "$T/plan-cilium-patch-values-unknown.bin.helm")"
-if [ "$got" = "helm_release.cilium|1.20.4|1.20.6|same|changed|changed" ]; then pass=$((pass+1)); echo "PASS apply:helm-side-channel-values-word"
+got="$(cut -f1,5,6,7 "$T/plan-cilium-patch.bin.helm" | tr '\t' '|')|$(cut -f7 "$T/plan-cilium-patch-plus-values.bin.helm")|$(cut -f7 "$T/plan-cilium-patch-values-unknown.bin.helm")|$(cut -f7 "$T/plan-cilium-patch-values-list-known.bin.helm")|$(cut -f7 "$T/plan-cilium-patch-values-list-unknown.bin.helm")"
+if [ "$got" = "helm_release.cilium|1.20.4|1.20.6|same|changed|changed|same|changed" ]; then pass=$((pass+1)); echo "PASS apply:helm-side-channel-values-word"
 else fail=$((fail+1)); echo "FAIL apply:helm-side-channel-values-word — got '$got'"; fi
 # … and never a value: the string "cluster-pool" (the changed value) is in no side channel of that plan
 if ! grep -q "cluster-pool\|kubernetes" "$T/plan-cilium-patch-plus-values.bin.helm"; then pass=$((pass+1)); echo "PASS apply:helm-side-channel-no-values"
@@ -402,6 +411,39 @@ note_case not-alone-is-the-loops "" "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4
 note_case no-helm-change "" "$POL_CIL" "[$CM_X]"
 # the committed row ships in SHADOW: a merged Cilium patch is read, journalled and refused, not applied
 note_case committed-row-is-shadow 'helm-shadow — helm_release.cilium: *' "$POL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV")]"
+# ── A SHADOW row widens NOTHING the box applies (review on PR#5575). Contract (policy/mgmt/plan-input.yaml
+# `mode`, docs/management-box.md §"Helm release applies"): a row that is not `on` puts its address inside the
+# allowlist ONLY for a plan whose single changed address is that release — the plan the shadow read is
+# about, which ends in the `helm-shadow` refusal. Beside any other change the release is OUTSIDE, as it was
+# before it had a row, so the whole plan is refused and `apply_split` never applies the rest.
+# The plan shape: a Cilium patch + one other allowlisted change, through the loop's own sequence
+# (mgmt_apply_allowed … whole → the gates → mgmt_split_step).
+# control 1: the other change alone is the box's (else `outside` below would prove nothing)
+apply_case shadow-control-rest-alone      allowed        "$POL_CIL_SH" "[$CM_X]"
+# control 2: with the row ON the same plan is inside the allowlist and split-able (helm-not-alone → rest first)
+apply_case shadow-control-on-row-mixed    helm-not-alone "$POL_CIL"    "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
+# the shadow row, alone: inside (the gate and the preflight reads run; the loop then refuses helm-shadow)
+apply_case shadow-row-alone               allowed        "$POL_CIL_SH" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV")]"
+# the shadow row beside another change: OUTSIDE — the whole plan is refused, as before the row existed
+apply_case shadow-row-mixed               outside        "$POL_CIL_SH" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
+apply_case committed-shadow-cilium-mixed  outside        "$POL"        "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
+# … beside a release whose row is on (argo-cd), too: two releases, the shadow one outside
+apply_case shadow-row-beside-on-release   outside        "$POL_CIL_SH" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $H_ARGO]"
+# what the refusal names: exactly the shadow release, never the allowlisted rest
+sh_out="$T/plan-shadow-mixed-names.bin"
+sh_ch="$(jq -n --argjson rc "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]" '{resource_changes:$rc, output_changes:{}}' | mgmt_plan_digest "$sh_out")"
+got="$(printf '%s\n' "$sh_ch" | mgmt_apply_allowed "$POL_CIL_SH" main whole | tr '\n' ' ')"
+if [ "$got" = "helm_release.cilium " ]; then pass=$((pass+1)); echo "PASS apply:shadow-row-mixed-names-the-release"
+else fail=$((fail+1)); echo "FAIL apply:shadow-row-mixed-names-the-release — got '$got'"; fi
+# a caller that hands over a SUBSET of the plan (mgmt_runner_admit's rest, no `whole`) never gets a shadow
+# row's address inside — one line there is not "the release alone in the plan"
+got="$(printf 'helm_release.cilium\tupdate\n' | mgmt_apply_allowed "$POL_CIL_SH" main | tr '\n' ' ')|$(printf 'helm_release.cilium\tupdate\n' | mgmt_apply_allowed "$POL_CIL" main | tr '\n' ' ')"
+if [ "$got" = "helm_release.cilium |" ]; then pass=$((pass+1)); echo "PASS apply:shadow-row-subset-is-outside"
+else fail=$((fail+1)); echo "FAIL apply:shadow-row-subset-is-outside — got '$got'"; fi
+# the gate holds on its own (as helm-not-listed does): a shadow row beside another change is `helm-shadow`,
+# another rule than helm-not-alone, so mgmt_split_step takes nothing apart
+split_case shadow-cilium-plus-rest no "$POL_CIL_SH" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
+split_case committed-shadow-cilium-plus-rest no "$POL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
 # the scope check: equal (order-free) passes; a missing address (tofu excluded a dependent too) and an
 # extra one (the scoped plan carried more than was named) each fail closed and are named
 sk() {  # <name> <want-rc> <want output ('|' TAB, ';' lines)> <expected> <scoped>

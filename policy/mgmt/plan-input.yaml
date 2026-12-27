@@ -217,6 +217,10 @@ apply_helm:                 # helm_release addresses the box may APPLY unattende
   #   mode          absent = on. shadow = the gate and every preflight READ run and are journalled, then the
   #                 release is refused to a human (helm-shadow) exactly as before it had a row: no window,
   #                 no lease, no apply, nothing created in the cluster. The OPERATOR flips it.
+  #                 A shadow row widens the allowlist ONLY for a plan whose single change is that release
+  #                 (the plan the shadow read is about). Beside any other change its address is outside
+  #                 the allowlist as before the row, so the WHOLE plan is refused — apply_split never
+  #                 applies the rest of it, and a VM recreate beside it stands down (mgmt_apply_allowed).
   #   bump          absent = any in-place version or values change (the rows above). patch = ONLY a chart
   #                 version X.Y.Z → X.Y.Z' with Z' > Z and the release's values untouched; a minor, a
   #                 major, a downgrade, a pre-release or a values change is refused (helm-bump) — attended

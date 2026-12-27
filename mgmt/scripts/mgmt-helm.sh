@@ -322,7 +322,7 @@ helm_preflight() {
     out="$(printf '%s\n%s' "$out" "$(cilium_unsettled "$w/cilium-ds.json")" | grep . || true)"
     # upstream's pre-flight only when everything else passed — it creates objects, and a cluster the
     # box will not touch is not one to schedule a DaemonSet on
-    [ -z "$out" ] && out="$(cilium_upstream_preflight "$name" "$ns" "$to" "$w")"
+    if [ -z "$out" ]; then out="$(cilium_upstream_preflight "$name" "$ns" "$to" "$w")" || { printf '%s\n' "$out"; return 1; }; fi
   fi
   if [ "$rel" = longhorn ]; then
     _hk -n "$ns" get settings.longhorn.io -o json >"$w/settings.json" 2>"$w/err" || { echo "longhorn settings unreadable"; return 1; }
@@ -340,7 +340,9 @@ helm_preflight() {
   printf '%s\n' "$out"; return 2
 }
 # cilium_upstream_preflight <tf-name> <ns> <to-version> <workdir> → "" when upstream's pre-flight check
-# for <to-version> came up whole; else "cilium-preflight<TAB>…" lines. The recipe is the Cilium upgrade
+# for <to-version> came up whole; else "cilium-preflight<TAB>…" lines. rc 1 + ONE plain line = a READ
+# failed before anything was created (the chart did not render — a fetch; the "do the objects exist"
+# read errored): helm_preflight's rc 1, retried next tick, never a stamped refusal. The recipe is the Cilium upgrade
 # guide's (and docs/runbook.md §"Class-6 bump: Cilium" step 2): render the chart at the NEW version with
 # `preflight.enabled=true, agent=false, operator.enabled=false` — a DaemonSet that pulls the new images on
 # every node and a Deployment that validates the live CiliumNetworkPolicies against the new schema —
@@ -364,10 +366,10 @@ cilium_upstream_preflight() {
   _hhelm template cilium-preflight cilium --repo "$repo" --version "$to" -n "$ns" \
       --set preflight.enabled=true --set agent=false --set operator.enabled=false \
       --set "k8sServiceHost=$host" --set "k8sServicePort=$port" >"$w/cilium-preflight.yaml" 2>"$w/err" \
-    || { printf 'cilium-preflight\tthe pre-flight manifest of %s did not render: %s\n' "$to" "$(tail -c 200 "$w/err" | tr '\n\t' '  ')"; return 0; }
+    || { printf 'cilium pre-flight manifest of %s did not render: %s\n' "$to" "$(tail -c 200 "$w/err" | tr '\n\t' '  ')"; return 1; }
   [ -s "$w/cilium-preflight.yaml" ] || { printf 'cilium-preflight\tthe pre-flight manifest of %s rendered empty\n' "$to"; return 0; }
   have="$(_hk get -f "$w/cilium-preflight.yaml" --ignore-not-found -o name 2>"$w/err")" \
-    || { printf 'cilium-preflight\tcould not read whether the pre-flight objects exist — nothing created\n'; return 0; }
+    || { printf 'cilium pre-flight objects unreadable (do they already exist?) — nothing created\n'; return 1; }
   [ -z "$have" ] || { printf 'cilium-preflight\t%s object(s) of the pre-flight manifest already exist (%s) — nothing created, nothing deleted; a human reads them\n' "$(grep -c . <<<"$have")" "$(tr '\n' ' ' <<<"$have" | sed 's/ $//')"; return 0; }
   if _hk create -f "$w/cilium-preflight.yaml" >"$w/cilium-preflight-create.log" 2>&1; then
     t0="$(_hnow)"

@@ -496,12 +496,13 @@ _hhelm() { echo "helm $*" >>"$T/calls"
   case "$1" in
     history) echo '[{"revision":15,"status":"deployed","chart":"cilium-1.20.4"}]' ;;
     get) echo '{"k8sServiceHost":"localhost","k8sServicePort":7445,"ipam":{"mode":"kubernetes"}}' ;;
-    template) echo 'kind: DaemonSet' ;;
+    template) [ "$TPL_RC" = 0 ] || { echo "Error: looks like https://helm.cilium.io is not a valid chart repository or cannot be reached" >&2; return "$TPL_RC"; }
+              echo 'kind: DaemonSet' ;;
   esac; }
 _hk() { echo "k $*" >>"$T/calls"
   case "$*" in
     *"get ds cilium -o json"*) cat "$CDS" ;;
-    "get -f "*"--ignore-not-found -o name"*) printf '%s' "$HAVE" ;;
+    "get -f "*"--ignore-not-found -o name"*) printf '%s' "$HAVE"; return "$HAVE_RC" ;;
     "create -f "*) return "$CREATE_RC" ;;
     "get -f "*"-o json"*) local f; f="$(head -1 "$T/pfseq")"; [ "$(grep -c . "$T/pfseq")" -gt 1 ] && sed -i 1d "$T/pfseq"; cat "$T/$f" ;;
     "delete -f "*) return 0 ;;
@@ -512,7 +513,7 @@ mgmt_verdict() { echo "verdict" >>"$T/calls"
   return "$VRC"; }
 echo 0 >"$T/pclock"; _hnow() { cat "$T/pclock"; }; _hsleep() { echo $(( $(cat "$T/pclock") + $1 )) >"$T/pclock"; }
 cpre() {  # <name> [VAR=val …] → runs the preflight for 1.20.6 with require_ok cilium-backend,bgp; sets $out / $prc
-  CB=ok; BG=ok; VRC=0; CDS="$T/cds-rest.json"; HAVE=""; CREATE_RC=0; RO=0; echo pf-whole.json >"$T/pfseq"; echo 0 >"$T/pclock"
+  CB=ok; BG=ok; VRC=0; CDS="$T/cds-rest.json"; HAVE=""; HAVE_RC=0; TPL_RC=0; CREATE_RC=0; RO=0; echo pf-whole.json >"$T/pfseq"; echo 0 >"$T/pclock"
   local n="$1"; shift; local kv; for kv in "$@"; do eval "$kv"; done
   : >"$T/calls"
   out="$(HELM_PREFLIGHT_READONLY=$RO helm_preflight cilium cilium kube-system "$T/cpre-$n" 1.20.6 cilium-backend,bgp 2>"$T/cpre-$n.err")"; prc=$?
@@ -554,6 +555,15 @@ eq cpre-exists-rule "cilium-preflight" "$(cut -f1 <<<"$out")"
 eq cpre-exists-no-create-no-delete 0 "$(grep -c '^k create\|^k delete' "$T/calls")"
 # (f) the create fails half-way → refused; what it did create is deleted (nothing existed before it)
 cpre createfail CREATE_RC=1; eq cpre-createfail-rc 2 "$prc"; eq cpre-createfail-deleted 1 "$(grep -c '^k delete -f ' "$T/calls")"
+# (f2) a READ that fails is not a refusal (helm_preflight's contract: rc 1 = a read failed — the loop does
+#     not stamp, the next tick retries): the chart of the new version could not be fetched/rendered, or
+#     the "does any object already exist" read errored. One line saying what, NOTHING created or deleted.
+cpre render-unreadable TPL_RC=1; eq cpre-render-unreadable-rc 1 "$prc"
+eq cpre-render-unreadable-line "cilium pre-flight manifest of 1.20.6 did not render: Error: looks like https://helm.cilium.io is not a valid chart repository or cannot be reached " "$out"
+eq cpre-render-unreadable-no-create-no-delete 0 "$(grep -c '^k create\|^k delete' "$T/calls")"
+cpre exists-unreadable HAVE_RC=1; eq cpre-exists-unreadable-rc 1 "$prc"
+eq cpre-exists-unreadable-line "cilium pre-flight objects unreadable (do they already exist?) — nothing created" "$out"
+eq cpre-exists-unreadable-no-create-no-delete 0 "$(grep -c '^k create\|^k delete' "$T/calls")"
 # (g) a row in SHADOW (HELM_PREFLIGHT_READONLY=1): every READ runs (verdict, DaemonSet), nothing is
 #     rendered, created or deleted, and a clean cluster reads rc 0 with no line on stdout
 cpre shadow RO=1; eq cpre-shadow-rc 0 "$prc"; eq cpre-shadow-stdout-clean "" "$out"
