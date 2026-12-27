@@ -6,6 +6,7 @@ part-BUILT (ADR-129 + [`../management-box.md`](../management-box.md): the OS, th
 the rollback layers are ruled, the config evaluates, the probe runs; the box is installed since 2026-09-13 and runs main's applies).
 Everything else here remains a thought exercise.
 **Relates:** FU-012, FU-044, FU-102, ADR-005, ADR-088, ADR-090.
+**See also:** [`rescuer.md`](rescuer.md) — the judgment step between a failed deterministic rollback and a person's hands (spike, opened 2026-12-27).
 
 ## The reframe
 
