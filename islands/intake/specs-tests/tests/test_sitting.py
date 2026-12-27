@@ -287,13 +287,16 @@ def test_a_lens_and_the_repairs_admission(description, before_this_request, gate
     with allure.step("When: the launcher runs a sitting with REVIEW=review-repair"):
         r, events, receipt, days = _sitting(tmp_path, plan, review="review-repair")
 
-    tasks = [json.loads(events[i]["body"])["task"] for i in _posts(events)]
+    bodies = [events[i]["body"] for i in _posts(events)]
+    tasks = [json.loads(b)["task"] for b in bodies]
 
     def task(cell: str) -> set[str]:
         return {cell.strip("`").replace("<day>", d) for d in days}
 
     with allure.step(f"Then: task? = {expected_task}"):
         assert tasks[nth] in task(expected_task), tasks
+    with allure.step("Then: every request's body is Request Q, only `<task>` differing"):
+        assert bodies == [REQUEST_Q.replace("<task>", t) for t in tasks]
     _claim("claude for it?", _claude_for(events, nth), {"not run": []}[expected_claude_for_it])
     assert receipt is not None, r.stdout
     if description.startswith("lens-"):
