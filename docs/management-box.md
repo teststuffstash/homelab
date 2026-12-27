@@ -2317,7 +2317,7 @@ Rejected: holding by Renovate branch name or label (a hand-written bump would pa
 every plan with a node-impacting change (VM sizing and config applies are a human's or are
 `no_reboot` — the hold would only add a wait to work that already has a gate).
 
-**As built (build order 1, PR#BUILD1PR).** `mgmt_substrate_shapes` → `mgmt_substrate_change` →
+**As built (build order 1, #5592).** `mgmt_substrate_shapes` → `mgmt_substrate_change` →
 `mgmt_substrate_line` in `mgmt/scripts/mgmt-lib.sh`; the sentinel calls them once per head whose
 `main` planned (`substrate_classify` in `mgmt/scripts/mgmt-sentinel.sh`, a human plan included)
 and appends ONE line to the verdict comment — *"**Substrate window** (ADR-180 — classification
@@ -2633,7 +2633,7 @@ carries ✅ and its PR.
 
 | # | Step | Proof |
 |---|---|---|
-| 1 | ✅ built 2026-12-27 (PR#BUILD1PR) — the `kubernetes_version` output; the classifier in the sentinel (`mgmt_substrate_change` → component, from, to, class) writing only one extra line into the verdict comment | `mgmt-policy-test` fixtures: each shape, each not-held case; the 2026-12-26 Talos bump and #5579's Kubernetes head replayed — in `mgmt-sentinel-test.sh` (the real sentinel, end to end, every posted status asserted unchanged) and `mgmt-policy-test.sh` (the pure half). Both replays are rebuilt from the box's own verdict comments and posted descriptions of those heads: the sentinel keeps no plan of a judged head |
+| 1 | ✅ built 2026-12-27 (#5592) — the `kubernetes_version` output; the classifier in the sentinel (`mgmt_substrate_change` → component, from, to, class) writing only one extra line into the verdict comment | `mgmt-policy-test` fixtures: each shape, each not-held case; the 2026-12-26 Talos bump and #5579's Kubernetes head replayed — in `mgmt-sentinel-test.sh` (the real sentinel, end to end, every posted status asserted unchanged) and `mgmt-policy-test.sh` (the pure half). Both replays are rebuilt from the box's own verdict comments and posted descriptions of those heads: the sentinel keeps no plan of a judged head |
 | 2 | `substrate_window` in the policy with `mode: shadow`; the calendar function; the Renovate-cron lint | fixtures for 2027–2032: day sets, both DST seasons, the Saturday-in-the-same-month property |
 | 3 | Shadow status: `success` as today plus ` · would hold: talos patch, opens …` in the description; the hold ledger; the metrics; `MgmtSubstrateHeldPastWindow`; the `MgmtSubstrateBehind` clock | promtool fixtures; one real Renovate substrate PR read in shadow |
 | 4 | The per-sync record and one line per rollout with its canary wait (`rollout-history.jsonl`, written by the reconciler — new recording; only the canary wait is in today's files), the estimate with its seed, its cap, the start lag and the exceeds-the-window rule, printed in the verdict comment | `mgmt-reconcile-test`: a halted and a stalled rollout leave the per-node time unchanged; an estimate over the window still releases at the opening, and so does one just UNDER what a whole window offers when the window has been open 10 minutes (the floor), while the same estimate at minute 31 does not. The estimate compared with the next real rollout |
