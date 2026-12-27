@@ -38,7 +38,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   when `https://galaxy.ansible.com/api/` is 200 again.** #5589 (Renovate package cache, guarded path): seat-reviewed APPROVE at aed64f33, full CI green — waits for the
   operator's admin merge, then host-side `github-secrets-sync`, then one dispatched run to read the cache steps. **Substrate window
   designed (ADR-180 / §MB6, #5591); build order 1 built in #5592 (the classifier: one comment line, no hold). The four open points
-  are ruled yes, 12-27 (§MB6 Rulings 7–10). Build order 2 built in #5593 (the policy block, the calendar, the Renovate-cron lint; no hold). Build order 3 built in #5595 (the shadow status, the hold ledger, the metrics, the alerts; no hold). Next: build order 4.** #5578 is armed only once the window can hold its PRs. idp: #5586 merged + router step done 12-27; four older idp
+  are ruled yes, 12-27 (§MB6 Rulings 7–10). Build order 2 built in #5593 (the policy block, the calendar, the Renovate-cron lint; no hold). Build order 3 built in #5596 (the shadow status, the hold ledger, the metrics, the alerts; no hold). Next: build order 4.** #5578 is armed only once the window can hold its PRs. idp: #5586 merged + router step done 12-27; four older idp
   handoffs (12-23 ×2, 12-25 ×2) still in `/workspace/.handoff/idp/inbox/` — operator not yet asked to rule on order.
   Kubernetes: **#5579** 1.36.8 DRAFT, **#3056** 1.37.4 DRAFT `major` + `major/awaiting-human` on a lens **HOLD**: kubernetes#145006
   (1.37 apiserver memory regression) vs our apiservers at ~4.8–5.0 GiB of a 5000 MiB GOMEMLIMIT — never arm either. Unowned new

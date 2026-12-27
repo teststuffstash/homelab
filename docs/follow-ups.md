@@ -855,7 +855,7 @@ the block needs pruning, not more headings.
       apiservers at ~5 GiB of a 5000 MiB limit — operator: wait for the revert, add headroom, or accept. "Wait for Cilium 1.21"
       is dropped (research 12-27: no 1.37-specific incompatibility; the ecosystem ships the pair).
       **Next:** 1.36.8 attended (proves the recipe) → a box verb for `upgrade-k8s`; Cilium 1.20.6 attended as the row's first run;
-      Talos 1.15.x mid-January; the pre-pull pool gate reads BOTH hypervisors' pools and held the rollout. Slot: management-box.md §MB6 (ADR-180) — build orders 1–3 built (#5592 the classifier's comment line, #5593 the policy block + calendar + Renovate-cron lint, #5595 the shadow status + hold ledger + metrics + alerts; nothing held), next is order 4. Relates FU-258, FU-328, #1988.
+      Talos 1.15.x mid-January; the pre-pull pool gate reads BOTH hypervisors' pools and held the rollout. Slot: management-box.md §MB6 (ADR-180) — build orders 1–3 built (#5592 the classifier's comment line, #5593 the policy block + calendar + Renovate-cron lint, #5596 the shadow status + hold ledger + metrics + alerts; nothing held), next is order 4. Relates FU-258, FU-328, #1988.
 
 - [ ] **FU-334** — **The specs reviewer cannot review a pull request larger than one session's read.** It posts
       `PARTIAL READ` and holds the pull request (first: #4987, 21 rules; second: #5319, 57 lines, 14 rules → pack trim filed as #5329). Operator 2026-12-23: a requirement, for a

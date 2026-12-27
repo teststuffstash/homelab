@@ -2273,7 +2273,7 @@ Readings the build had to fix:
   zone it cannot find: it reads it as UTC. So every calendar call first checks that the zone
   resolved (an unresolved `Area/City` prints `Area` as its abbreviation), and refuses otherwise.
   The area is letters only, as every IANA area is: glibc prints only the area's leading letters,
-  so `Europe_x/Tallinn` printed `Europe`, passed that check and was read as UTC (fixed in #5595).
+  so `Europe_x/Tallinn` printed `Europe`, passed that check and was read as UTC (fixed in #5596).
 - **`release_hours` and `settle_hours` are elapsed hours from the opening**, the arithmetic of
   §The budget. They equal the wall-clock 06:00 and 08:00 only while no window contains a clock
   change — which the test asserts for the committed slot, so a slot edit that breaks it reds there.
@@ -2284,7 +2284,7 @@ Readings the build had to fix:
 - **What the lint reads.** The substrate dependencies Renovate proposes are the `customManagers`
   whose `depNameTemplate` is `siderolabs/talos`, `kubernetes/kubernetes` or `cilium/cilium`. Judged
   is EVERY `packageRule` that carries `schedule` or `automergeSchedule` and is not shown unable to
-  match one of them — and such a key at the top level (widened in #5595: until then only a rule
+  match one of them — and such a key at the top level (widened in #5596: until then only a rule
   that NAMED a dependency was judged, so a later rule reaching them through `matchManagers`,
   `matchDepNames`, `matchDatasources` or a catch-all overrode the slot unseen; Renovate merges every
   matching rule in order, the later one winning). A rule is shown unable to match only by a plain
@@ -2482,7 +2482,7 @@ on checks. Sixteen readers. Seven need a change, and all seven are ruled: 2, 4, 
 `agents/automerge-stamp.sh` and `agents/major-handoff.sh` read no check and are unaffected. Hits
 not opened: the launch and retro islands' check readers, which read FAILURE and report.
 
-**As built (build order 3, #5595) — the shadow status.** While the policy reads `mode: shadow`
+**As built (build order 3, #5596) — the shadow status.** While the policy reads `mode: shadow`
 the sentinel posts the state and the description it posted before, and for a `success` whose
 classification holds something it appends ONE suffix to the description, in the held row's wording
 behind "would hold:". Nothing is `pending`; a `failure` or `error` gets no suffix (a refusal wins
@@ -2745,7 +2745,7 @@ Built before the hold withholds anything (detection before fix).
 
 The dashboard "Management box — now" gains one row: held PRs, class, estimate, next opening.
 
-**As built (build order 3, #5595)** — `argocd/resources/mgmt-metrics/`, each with promtool
+**As built (build order 3, #5596)** — `argocd/resources/mgmt-metrics/`, each with promtool
 fixtures (fire, not fire, the boundary):
 
 - **`MgmtSubstrateHeldPastWindow`** (`substrate-window.yaml`): a `patch`-class
@@ -2776,7 +2776,7 @@ carries ✅ and its PR.
 |---|---|---|
 | 1 | ✅ built 2026-12-27 (#5592) — the `kubernetes_version` output; the classifier in the sentinel (`mgmt_substrate_change` → component, from, to, class) writing only one extra line into the verdict comment | `mgmt-policy-test` fixtures: each shape, each not-held case; the 2026-12-26 Talos bump and #5579's Kubernetes head replayed — in `mgmt-sentinel-test.sh` (the real sentinel, end to end, every posted status asserted unchanged) and `mgmt-policy-test.sh` (the pure half). Both replays are rebuilt from the box's own verdict comments and posted descriptions of those heads: the sentinel keeps no plan of a judged head |
 | 2 | ✅ built 2026-12-27 (#5593) — `substrate_window` in the policy with `mode: shadow`; the calendar function (`mgmt_window_spec` / `_list` / `_state` / `_next`); the Renovate-cron lint (`substrate-window-lint`) | fixtures for 2027–2032: day sets, both DST seasons, the Saturday-in-the-same-month property — `mgmt-window-test.sh`, which also runs the lint over #5578's cron, over mutated ones, and over the committed file (§The slot "As built") |
-| 3 | ✅ built 2026-12-27 (#5595) — shadow status: `success` as today plus ` · would hold: talos patch, opens …` in the description; the hold ledger; the metrics; `MgmtSubstrateHeldPastWindow`; the `MgmtSubstrateBehind` clock and its patch axis (`MgmtSubstratePatchBehind`) | promtool fixtures; `mgmt-sentinel-test.sh` (every status literal of step 1 still asserted, the suffix beside it, the ledger over two passes, each new function killed in turn); `mgmt-window-test.sh` and `mgmt-probe-test.sh` (the pure halves). **Still owed: one real Renovate substrate PR read in shadow** — none exists until #5578 lands and opens one (§The status contract "As built") |
+| 3 | ✅ built 2026-12-27 (#5596) — shadow status: `success` as today plus ` · would hold: talos patch, opens …` in the description; the hold ledger; the metrics; `MgmtSubstrateHeldPastWindow`; the `MgmtSubstrateBehind` clock and its patch axis (`MgmtSubstratePatchBehind`) | promtool fixtures; `mgmt-sentinel-test.sh` (every status literal of step 1 still asserted, the suffix beside it, the ledger over two passes, each new function killed in turn); `mgmt-window-test.sh` and `mgmt-probe-test.sh` (the pure halves). **Still owed: one real Renovate substrate PR read in shadow** — none exists until #5578 lands and opens one (§The status contract "As built") |
 | 4 | The per-sync record and one line per rollout with its canary wait (`rollout-history.jsonl`, written by the reconciler — new recording; only the canary wait is in today's files), the estimate with its seed, its cap, the start lag and the exceeds-the-window rule, printed in the verdict comment | `mgmt-reconcile-test`: a halted and a stalled rollout leave the per-node time unchanged; an estimate over the window still releases at the opening, and so does one just UNDER what a whole window offers when the window has been open 10 minutes (the floor), while the same estimate at minute 31 does not. The estimate compared with the next real rollout |
 | 5 | The readers: the `pending` exception in the four per-context review predicates (readers 2, 4, 5, 6), `pr-wait`'s typed exit — ruled yes (§Rulings 2); the scan's PR cap leaves a held PR out (reader 14, §Rulings 8); the updater's leg 1 treats a held non-Renovate PR as a park (reader 9, §Rulings 9). Each lands with its owner's spec row, fixtures and narrative | replay fixtures `review-pick/sentinel-held-admitted` and `…-absent-held`; the spec row; `pr-wait-test`; a replay fixture each for the cap and for leg 1 |
 | 6 | `MgmtSentinelLoopStale` (FU-305's deliverable) first — a prerequisite, §Rulings 10. Then `mode: on` with `max_releases: 1`, Talos patches only: the sentinel posts `pending` on every writer path, `mgmt-human-plan` included; the sequencer releases; the apply loop defers an unadmitted substrate change and admits one merged under a live release record until it is applied (proof: a window release that merges and applies 50 minutes later, a hand release that merges, a direct push admitted by hand, and a bypass that is deferred); the hand-release and `admit` verbs with its keyed, expiring record. No count of clean rollouts or shadow windows gates the flip (§Rulings 6) | `mgmt-policy-test` over a fake clock: every precondition, master's own pending move not held, carry-over, a rebased head, a human plan of a held head (`pending`), a PR with two components and one whose plan the box would refuse (never released by the clock), an over-window estimate taking the first place, a release record expiring 45 minutes after a 05:50 release, a merge with no release record deferred by the apply loop, a merge whose `mergedAt` lies inside its record but which the tick first sees after the record expired (admitted, not deferred), a hand release across a new head and past its expiry, a released-but-unmerged head re-posted `pending` when its own 45-minute release record expires (a 05:50 release at 06:35, not at the 06:00 end of releases) AND at a hand release's expiry with no window open (the standing head, not a new one), stop on halt. The first windows attended by an open seat session |
