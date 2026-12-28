@@ -2041,10 +2041,11 @@ declared key → park, the verb's exit 2 = retried refusal / 4 = parked impossib
 - **State + status.** `/var/lib/mgmt/reconcile/rollout.json` beside `state.json` (its own file:
   `rm state.json` to clear a park must not restart a rollout) — target, kind, stage,
   `started_at`/`stage_since`, `cause`, canaries by type, evidence times, per-node `synced_at`,
-  `superseded[]`. Series: `mgmt_reconcile_rollout_stage{target,kind,stage}`,
+  `superseded[]`, `kata_probe` (target, node, result, detail). Series: `mgmt_reconcile_rollout_stage{target,kind,stage}`,
   `…_started_timestamp_seconds`, `…_canary_wait_started_timestamp_seconds`,
   `…_canary_exercised{node,type}`, `…_canary_timed_out`, `…_halted{reason}` (`differential`,
-  `unreadable`, `workload-health`, `workload-health-unreadable`), `…_workload_held{workload,class,revision}`,
+  `unreadable`, `workload-health`, `workload-health-unreadable`, `kata-probe`, `kata-probe-unreadable`),
+  `…_workload_held{workload,class,revision}`, `…_kata_probe_held{node,result,detail}`,
   `…_node_synced_timestamp_seconds{node,target}`, `…_cause_info{node,axes,key}` (while not `done`) —
   emitted only while the switch is on. The rollout's
   alerts live in `argocd/resources/mgmt-metrics/reconcile-rollout.yaml`; the 24 h deadline is NOT

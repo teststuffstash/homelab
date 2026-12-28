@@ -75,19 +75,18 @@ spec:
           expr: |
             max without (reason) (mgmt_reconcile_rollout_halted{reason=~"kata-probe|kata-probe-unreadable"}) == 1
           for: 15m
-          # triage dig: the probe's one-line reason and the pod's node are readable in-cluster
+          # triage dig: the node and the probe's one line are a series (mgmt_reconcile_rollout_kata_probe_held)
           labels: { severity: warning, triage: dig }
           annotations:
             summary: "The fleet rollout is held: a Docker pod does not work on the first upgraded kata node"
             description: >-
               After the first kata node of a rollout is upgraded, the node reconciler runs
               mgmt/scripts/mgmt-kata-probe.sh on it: one throwaway kata pod in which a client must
-              reach a Docker daemon and run a hello-world container. reason="kata-probe": it ran
-              and failed, so agent rides that need Docker would fail on the new version too (the
-              homelab#5611 shape: a kata major inside a Talos patch). reason="kata-probe-unreadable":
+              reach a Docker daemon and run a hello-world container. result="failed": it ran
+              and failed, so agent rides that need Docker would fail on the new version too. result="unreadable":
               the pod never started or could not be read. No other node is upgraded meanwhile and
-              nothing is reverted. The node and the reason: `mgmt_reconcile_node_info`, or `jq
-              .kata_probe /var/lib/mgmt/reconcile/rollout.json` on 192.168.2.53. The probe repeats
+              nothing is reverted. The node, the result and the probe's own
+              words: `mgmt_reconcile_rollout_kata_probe_held`, or `jq .kata_probe /var/lib/mgmt/reconcile/rollout.json` on 192.168.2.53. The probe repeats
               every tick (10 min) and a pass resumes the rollout; it uses the launch island's own
               volume, so an island fix on master is enough. To go on without it: `touch
               /var/lib/mgmt/reconcile/kata-probe.ack`. docs/management-box.md §MB4.

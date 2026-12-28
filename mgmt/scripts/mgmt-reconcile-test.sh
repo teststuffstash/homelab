@@ -764,7 +764,7 @@ check "kata: an ack with no hold on record is stale — removed, and the probe s
 kreset; tick2; FAKE_KATA_RC=1 tick
 check "kata: FAILED → HALTED in the same tick, the reason in the log and the series, the pressure lifted" eval '[ "$(lastcall)" = "upgrade nx-01" ] && [ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = kata-probe ] && grep -q "kata probe FAILED.*nx-01: FAILED — no Docker daemon" "$T/out" && [ "$(metric "halted{reason=\"kata-probe\"}")" = 1 ] && [ -z "$(behind wk-01)" ]'
 FAKE_KATA_RC=1 RECONCILE_CANARY_TIMEOUT=0 tick
-check "kata: still failing → no sync, probed again, no timeout releases it; the waiting nodes say why" eval '[ "$(calls)" = 2 ] && [ "$(kpcalls)" = 2 ] && [ "$(ro .stage)" = halted ] && grep -q "resumes when mgmt-kata-probe.sh passes on nx-01" "$RECONCILE_DIR/state.json"'
+check "kata: still failing → no sync, probed again, no timeout releases it; the waiting nodes say why" eval '[ "$(calls)" = 2 ] && [ "$(kpcalls)" = 2 ] && [ "$(ro .stage)" = halted ] && grep -q "kata probe: nx-01: FAILED - no Docker daemon - resumes when mgmt-kata" "$MGMT_TEXTFILE_DIR/mgmt_reconcile.prom"'
 FAKE_KATA_RC=2 tick
 check "kata: could not tell → still held, under its own reason" eval '[ "$(calls)" = 2 ] && [ "$(ro .halt_reason)" = kata-probe-unreadable ] && [ "$(metric "halted{reason=\"kata-probe-unreadable\"}")" = 1 ] && [ "$(metric "halted{reason=\"kata-probe\"}")" = 0 ]'
 tick
@@ -776,9 +776,9 @@ check "kata: a newer target mid-rollout owes its own probe (the ack was for v2),
 kreset; fleet_live v2 nx-01=v1; tick2; fleet_live v2 m70s=v1; tick2; tick
 check "kata: a second rollout of the SAME target keeps the pass — no second probe" eval '[ "$(ncalls m70s)" = 1 ] && [ "$(kpcalls)" = 1 ] && [ "$(ro .kata_probe.node)" = nx-01 ]'
 kreset; fleet_live v2 nx-01=v1; tick; FAKE_KATA_RC=1 tick; FAKE_KATA_RC=1 tick
-check "kata: failing on the LAST node → the rollout is held, not called done" eval '[ "$(ncalls nx-01)" = 1 ] && [ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = kata-probe ]'
+check "kata: failing on the LAST node → held, not called done; the series names the node and the reason with no node pending" eval '[ "$(metric "kata_probe_held{node=\"nx-01\",result=\"failed\",detail=\"nx-01: FAILED - no Docker daemon\"}")" = 1 ] && [ "$(ncalls nx-01)" = 1 ] && [ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = kata-probe ]'
 tick
-check "kata: … and is done once it passes" eval '[ "$(ro .stage)" = "done" ]'
+check "kata: … and is done once it passes, the held series gone" eval '[ "$(ro .stage)" = "done" ] && [ -z "$(metric "kata_probe_held{")" ]'
 kreset; fleet_live v2; tick; fleet_targets v2; echo '{"target":"v3","kind":"forward","stage":"done","started_at":1,"stage_since":1,"nodes":{},"canaries":{},"evidence":{},"superseded":[]}' >"$RECONCILE_DIR/rollout.json"; fleet_live v3; FAKE_KATA_RC=1 tick2; FAKE_KATA_RC=1 tick; FAKE_KATA_RC=1 tick
 check "kata: a revert rollout is never probed or held" eval '[ "$(ro .kind)" = revert ] && [ "$(kpcalls)" = 0 ] && [ "$(calls)" -ge 2 ]'
 fi

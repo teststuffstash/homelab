@@ -302,6 +302,10 @@ emit() {  # [stamp]
       "# TYPE mgmt_reconcile_rollout_halted gauge",
       (. as $r | ("differential","unreadable","workload-health","workload-health-unreadable","kata-probe","kata-probe-unreadable") as $x
         | "mgmt_reconcile_rollout_halted{reason=\"\($x)\"} \(if $r.stage == "halted" and $r.halt_reason == $x then 1 else 0 end)"),
+      "# HELP mgmt_reconcile_rollout_kata_probe_held 1 while the kata probe holds the rollout (G18): the node it ran on, its result (failed|unreadable) and its one line (ASCII, at most 160 chars).",
+      "# TYPE mgmt_reconcile_rollout_kata_probe_held gauge",
+      (if .stage == "halted" and (.halt_reason == "kata-probe" or .halt_reason == "kata-probe-unreadable") then .kata_probe else empty end
+        | "mgmt_reconcile_rollout_kata_probe_held{node=\"\(.node)\",result=\"\(.result)\",detail=\"\(.detail | gsub("—"; "-") | gsub("[^ -~]"; "") | gsub("[\"\\\\]"; "") | .[0:160])\"} 1"),
       "# HELP mgmt_reconcile_rollout_workload_held 1 per workload the rollout is held on (FU-278): unhealthy now, healthy at the rollout-start snapshot.",
       "# TYPE mgmt_reconcile_rollout_workload_held gauge",
       (if .stage == "halted" and .halt_reason == "workload-health" then (.wh.held // [])[] else empty end
@@ -837,7 +841,7 @@ halt_release() {  # <why> → what releases it, for the pending reasons
   case "$1" in
     differential|unreadable) echo "resumes when MgmtRolloutDifferential clears" ;;
     workload-health) echo "held on $(wh_names) — resumes when they are healthy again, or on an ack (touch $WH_ACK)" ;;
-    kata-probe|kata-probe-unreadable) echo "resumes when mgmt-kata-probe.sh passes on $(ro .kata_probe.node), or on an ack (touch $KP_ACK): $(ro .kata_probe.detail)" ;;
+    kata-probe|kata-probe-unreadable) echo "kata probe: $(ro .kata_probe.detail) — resumes when mgmt-kata-probe.sh passes on $(ro .kata_probe.node), or on an ack (touch $KP_ACK)" ;;
     workload-health-unreadable) echo "the workload-health read (node-maintenance.sh workload-health) failed — resumes when it reads" ;;
   esac
 }
