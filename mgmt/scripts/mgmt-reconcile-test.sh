@@ -9,12 +9,12 @@
 # evidence wait and its timeout, CPs last, halt/resume, the pressure taints, supersede, revert, and
 # the switch going off mid-rollout. No cluster, no box.
 #   devbox run mgmt-reconcile-test
-# MGMT_RECONCILE_PART=legacy|rollout|hold|verify runs one of its four independent parts (the
-# switch-off suite twice · the fleet rollout · its workload-health hold · the workload-health read +
-# node verify), so mgmt-policy-test-all.sh can run them concurrently; unset = all four, as before.
+# MGMT_RECONCILE_PART=legacy|rollout|hold|kata|verify runs one of its five independent parts (the
+# switch-off suite twice · the fleet rollout · its workload-health hold · its kata probe · the workload-health read +
+# node verify), so mgmt-policy-test-all.sh can run them concurrently; unset = all five.
 set -uo pipefail
-case "${MGMT_RECONCILE_PART:-}" in ""|legacy|rollout|hold|verify) ;;
-  *) echo "mgmt-reconcile-test: unknown MGMT_RECONCILE_PART=$MGMT_RECONCILE_PART (legacy|rollout|hold|verify)"; exit 2 ;; esac
+case "${MGMT_RECONCILE_PART:-}" in ""|legacy|rollout|hold|kata|verify) ;;
+  *) echo "mgmt-reconcile-test: unknown MGMT_RECONCILE_PART=$MGMT_RECONCILE_PART (legacy|rollout|hold|kata|verify)"; exit 2 ;; esac
 want() { [ -z "${MGMT_RECONCILE_PART:-}" ] || [ "$MGMT_RECONCILE_PART" = "$1" ]; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -451,6 +451,15 @@ EOF
 wl()  { jq -nc --arg k "$1" --arg c "$2" --arg r "$3" --argjson h "$4" \
           '{key:$k, class:$c, revision:$r, healthy:$h, reason:(if $h then "" else "\($k | split("/")[2])-x: CrashLoopBackOff" end), since:(if $h then "" else "2026-09-22T12:47:06Z" end)}'; }
 whf() { printf '%s\n' "$@" >"$WH_FILE"; }
+# The kata probe (G18): FAKE_KATA_RC decides, every call recorded in $KPCALLS.
+export RECONCILE_KATA_PROBE_CMD="bash $T/kata.sh" KPCALLS="$T/kpcalls"
+cat >"$T/kata.sh" <<'EOF'
+echo "$1" >>"$KPCALLS"
+jq -r --arg n "$1" '.[$n].state' "$RECONCILE_DIR/state.json" >"$KPCALLS.saved"   # what a kill right now would leave
+case "${FAKE_KATA_RC:-0}" in 0) echo "$1: passed — hello" ;; 1) echo "$1: FAILED — no Docker daemon" ;; *) echo "$1: could not tell — x" ;; esac
+exit "${FAKE_KATA_RC:-0}"
+EOF
+kpcalls() { [ -f "$KPCALLS" ] && grep -c . "$KPCALLS" || echo 0; }
 FLEET="wk-03 nx-01 wk-02 wk-01 hp-01 m70s cp-01 cp-02"
 ON='"reconcile_rollout":{"enabled":true}'
 fleet_machines() { SWITCH="${1:-$ON}" machines "$(for n in $FLEET; do printf '{"name":"%s","reconcile":"auto"}\n' "$n"; done | jq -sc .)"; }
@@ -736,6 +745,42 @@ rreset; fleet_machines; fleet_targets v2; fleet_live v1
 WH_AT=t0945 RECONCILE_WORKLOAD_HEALTH_CMD="bash $T/wh-replay.sh" tick2
 WH_AT=t1030 RECONCILE_WORKLOAD_HEALTH_CMD="bash $T/wh-replay.sh" tick
 check "replay: 10:30:45Z (before wk-metal-04's window) → HOLD on garage/StatefulSet/garage — garage-2 not Ready 23 min after its zone's window" eval '[ "$(ro "[.wh.held[].key] | join(\",\")")" = garage/StatefulSet/garage ] && grep -q "garage-2: not Ready for 23m" "$T/out"'
+fi
+
+# ═══ G18: the kata probe ═════════════════════════════════════════════════════════════════════════
+if want kata; then
+# nx-01 and m70s are the kata nodes: nx-01 a canary (synced second), m70s in the fleet stage.
+kata_machines() { SWITCH="$ON" machines "$(for n in $FLEET; do printf '{"name":"%s","reconcile":"auto","kata":%s}\n' "$n" "$(case "$n" in nx-01|m70s) echo true ;; *) echo false ;; esac)"; done | jq -sc .)"; }
+kreset() { rreset; rm -f "$KPCALLS"; unset FAKE_KATA_RC; kata_machines; fleet_targets v2; fleet_live v1; }
+kreset; tick2
+check "kata: no kata node on the target yet → the probe does not run, nothing is held" eval '[ "$(lastcall)" = "upgrade wk-03" ] && [ "$(kpcalls)" = 0 ] && [ "$(ro .stage)" = canary ]'
+tick
+check "kata: the first kata node synced → probed in the SAME tick, on that node, and the pass is recorded" eval '[ "$(lastcall)" = "upgrade nx-01" ] && [ "$(cat $KPCALLS)" = nx-01 ] && [ "$(ro .kata_probe.result)" = passed ] && [ "$(ro .kata_probe.target)" = v2 ] && [ "$(ro .stage)" = canary ]'
+for n in wk-03 nx-01 wk-01 hp-01; do echo 0 >"$EVID/$n"; done; for i in 1 2 3 4 5 6 7 8; do tick; done
+check "kata: once per target — the second kata node (m70s) syncs without a second probe, the rollout ends done" eval '[ "$(ncalls m70s)" = 1 ] && [ "$(kpcalls)" = 1 ] && [ "$(ro .stage)" = "done" ]'
+check "kata: the finished sync is on disk BEFORE the probe starts (a kill during it loses nothing)" eval '[ "$(cat "$KPCALLS.saved")" = idle ]'
+kreset; tick2; touch "$RECONCILE_DIR/kata-probe.ack"; FAKE_KATA_RC=1 tick
+check "kata: an ack with no hold on record is stale — removed, and the probe still runs and holds" eval '[ ! -e "$RECONCILE_DIR/kata-probe.ack" ] && [ "$(kpcalls)" = 1 ] && [ "$(ro .halt_reason)" = kata-probe ]'
+kreset; tick2; FAKE_KATA_RC=1 tick
+check "kata: FAILED → HALTED in the same tick, the reason in the log and the series, the pressure lifted" eval '[ "$(lastcall)" = "upgrade nx-01" ] && [ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = kata-probe ] && grep -q "kata probe FAILED.*nx-01: FAILED — no Docker daemon" "$T/out" && [ "$(metric "halted{reason=\"kata-probe\"}")" = 1 ] && [ -z "$(behind wk-01)" ]'
+FAKE_KATA_RC=1 RECONCILE_CANARY_TIMEOUT=0 tick
+check "kata: still failing → no sync, probed again, no timeout releases it; the waiting nodes say why" eval '[ "$(calls)" = 2 ] && [ "$(kpcalls)" = 2 ] && [ "$(ro .stage)" = halted ] && grep -q "kata probe: nx-01: FAILED - no Docker daemon - resumes when mgmt-kata" "$MGMT_TEXTFILE_DIR/mgmt_reconcile.prom"'
+FAKE_KATA_RC=2 tick
+check "kata: could not tell → still held, under its own reason" eval '[ "$(calls)" = 2 ] && [ "$(ro .halt_reason)" = kata-probe-unreadable ] && [ "$(metric "halted{reason=\"kata-probe-unreadable\"}")" = 1 ] && [ "$(metric "halted{reason=\"kata-probe\"}")" = 0 ]'
+tick
+check "kata: it passes → RESUMED where it was, the next canary syncs the same tick" eval '[ "$(ro .stage)" = canary ] && [ "$(lastcall)" = "upgrade wk-01" ] && [ "$(metric "halted{reason=\"kata-probe-unreadable\"}")" = 0 ]'
+kreset; tick2; FAKE_KATA_RC=1 tick; touch "$RECONCILE_DIR/kata-probe.ack"; n0="$(kpcalls)"; FAKE_KATA_RC=1 tick
+check "kata: a human's ack releases it for this target, consumed, without another probe" eval '[ "$(ro .kata_probe.result)" = acked ] && [ ! -e "$RECONCILE_DIR/kata-probe.ack" ] && [ "$(kpcalls)" = '"$n0"' ] && [ "$(lastcall)" = "upgrade wk-01" ]'
+fleet_targets v3; for n in $FLEET; do echo 0 >"$EVID/$n"; done; tick2; n0="$(kpcalls)"; for i in 1 2 3 4 5 6; do tick; [ "$(ncalls m70s)" = 0 ] || break; done
+check "kata: a newer target mid-rollout owes its own probe (the ack was for v2), on the first kata node of the new one" eval '[ "$(ro .target)" = v3 ] && [ "$(ro .kata_probe.target)" = v3 ] && [ "$(ro .kata_probe.node)" = m70s ] && [ "$(ro .kata_probe.result)" = passed ] && [ "$(kpcalls)" = '"$((n0 + 1))"' ]'
+kreset; fleet_live v2 nx-01=v1; tick2; fleet_live v2 m70s=v1; tick2; tick
+check "kata: a second rollout of the SAME target keeps the pass — no second probe" eval '[ "$(ncalls m70s)" = 1 ] && [ "$(kpcalls)" = 1 ] && [ "$(ro .kata_probe.node)" = nx-01 ]'
+kreset; fleet_live v2 nx-01=v1; tick; FAKE_KATA_RC=1 tick; FAKE_KATA_RC=1 tick
+check "kata: failing on the LAST node → held, not called done; the series names the node and the reason with no node pending" eval '[ "$(metric "kata_probe_held{node=\"nx-01\",result=\"failed\",detail=\"nx-01: FAILED - no Docker daemon\"}")" = 1 ] && [ "$(ncalls nx-01)" = 1 ] && [ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = kata-probe ]'
+tick
+check "kata: … and is done once it passes, the held series gone" eval '[ "$(ro .stage)" = "done" ] && [ -z "$(metric "kata_probe_held{")" ]'
+kreset; fleet_live v2; tick; fleet_targets v2; echo '{"target":"v3","kind":"forward","stage":"done","started_at":1,"stage_since":1,"nodes":{},"canaries":{},"evidence":{},"superseded":[]}' >"$RECONCILE_DIR/rollout.json"; fleet_live v3; FAKE_KATA_RC=1 tick2; FAKE_KATA_RC=1 tick; FAKE_KATA_RC=1 tick
+check "kata: a revert rollout is never probed or held" eval '[ "$(ro .kind)" = revert ] && [ "$(kpcalls)" = 0 ] && [ "$(calls)" -ge 2 ]'
 fi
 
 if want verify; then
