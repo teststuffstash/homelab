@@ -80,6 +80,11 @@ def test_the_script_is_the_pods_and_its_volumes_are_the_ones_it_names() -> None:
     assert "/dev/docker-scratch" in sidecar["args"][0] and "/run/guest-kmsg.log" in sidecar["args"][0]
 
 
+def test_the_socket_volume_is_in_memory() -> None:
+    volumes = pod_place(None, {}, "claude", True).volumes
+    assert {"name": "docker-run", "emptyDir": {"medium": "Memory"}} in volumes
+
+
 def test_a_changed_command_would_be_found() -> None:
     old = resolved(old_script().replace(TOML_OLD, TOML_NEW), DEFAULT_MIRROR_DOCKER_IO, DEFAULT_MIRROR_GHCR, DEFAULT_MIRROR_MCR)
     changed = old.replace("mkfs.ext4 -q", "mkfs.ext4")

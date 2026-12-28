@@ -1,0 +1,10 @@
+# The Docker ride's volumes and the agent's mount (agents/agent-session.sh, REPLAY:docker-volumes;
+# homelab#5611). `docker-run` carries the daemon's socket from the dind sidecar to the agent, and it is
+# in memory (`medium: Memory`): on a volume of the node's disk, under kata 4, the agent sees the socket
+# file and cannot connect to it. The stream is the launcher's own volume text, whole.
+name: docker-volumes
+mode: actions
+source: agents/agent-session.sh
+parts:
+  - block:docker-volumes
+  - file:post.sh
