@@ -171,3 +171,88 @@ tests:
         exp_samples:
           - labels: 'disk:wear_days_to_full{node="nx-02",device="nvme1",model="MTFDHBA256TCK-1AS1AABHA",interface="NVMe"}'
             value: 53.66666666666667
+
+  # ── a drive is its serial_number (#5614): the 2026-12-27 rename on nx-01. t=0 is 12-20 00:51Z, 175h
+  #    (07:51Z) the first evaluation under the new names; 259h ≈ 12-30 19:50Z, 334h ≈ 01-02 22:55Z.
+  - interval: 5m
+    input_series:
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-01",device="nvme1",serial_number="CYA5N060310805K39",model_name="SK hynix BC711",protocol="NVMe",interface="nvme"}'
+        values: '1x2016 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-01",device="nvme1",serial_number="BTHH82940HA4256B",model_name="INTEL SSDPEKKF256G8L",protocol="NVMe",interface="nvme"}'
+        values: '_x2100 1x2099 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-01",device="nvme0",serial_number="BTHH82940HA4256B",model_name="INTEL SSDPEKKF256G8L",protocol="NVMe",interface="nvme"}'
+        values: '1x2016 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-01",device="nvme0",serial_number="CYA5N060310805K39",model_name="SK hynix BC711",protocol="NVMe",interface="nvme"}'
+        values: '_x2100 1x2099 stale'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="nx-01",device="nvme1"}'
+        values: '14x1091 15x900 16x23 _x83 4x2099'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="nx-01",device="nvme0"}'
+        values: '4x2016 _x83 16x2099'
+      - series: 'node_uname_info{job="node-exporter",instance="192.168.2.58:9100",nodename="nx-01"}'
+        values: '1x2016 stale _x82 1x2099'
+      - series: 'node_disk_written_bytes_total{job="node-exporter",instance="192.168.2.58:9100",device="nvme1n1"}'
+        values: '1000000000000+700000000x2016 stale _x82 0+1000000x2099'
+      - series: 'node_disk_written_bytes_total{job="node-exporter",instance="192.168.2.58:9100",device="nvme0n1"}'
+        values: '1000000000000+1000000x2016 stale _x82 0+700000000x2099'
+    promql_expr_test:
+      - expr: 'disk:percentage_used:gain_7d'
+        eval_time: 175h
+        exp_samples:
+          - labels: 'disk:percentage_used:gain_7d{node="nx-01", device="nvme0", model="SK hynix BC711", interface="NVMe"}'
+            value: 2
+          - labels: 'disk:percentage_used:gain_7d{node="nx-01", device="nvme1", model="INTEL SSDPEKKF256G8L", interface="NVMe"}'
+            value: 0
+      - expr: 'disk:percentage_used:gain_7d'
+        eval_time: 258h45m
+        exp_samples:
+          - labels: 'disk:percentage_used:gain_7d{node="nx-01", device="nvme0", model="SK hynix BC711", interface="NVMe"}'
+            value: 2
+          - labels: 'disk:percentage_used:gain_7d{node="nx-01", device="nvme1", model="INTEL SSDPEKKF256G8L", interface="NVMe"}'
+            value: 0
+      - expr: 'disk:percentage_used:gain_7d'
+        eval_time: 259h
+        exp_samples:
+          - labels: 'disk:percentage_used:gain_7d{node="nx-01", device="nvme0", model="SK hynix BC711", interface="NVMe"}'
+            value: 1
+          - labels: 'disk:percentage_used:gain_7d{node="nx-01", device="nvme1", model="INTEL SSDPEKKF256G8L", interface="NVMe"}'
+            value: 0
+      - expr: 'disk:percentage_used:gain_7d'
+        eval_time: 333h50m
+        exp_samples:
+          - labels: 'disk:percentage_used:gain_7d{node="nx-01", device="nvme0", model="SK hynix BC711", interface="NVMe"}'
+            value: 1
+          - labels: 'disk:percentage_used:gain_7d{node="nx-01", device="nvme1", model="INTEL SSDPEKKF256G8L", interface="NVMe"}'
+            value: 0
+      - expr: 'disk:percentage_used:gain_7d'
+        eval_time: 334h5m
+        exp_samples:
+          - labels: 'disk:percentage_used:gain_7d{node="nx-01", device="nvme0", model="SK hynix BC711", interface="NVMe"}'
+            value: 0
+          - labels: 'disk:percentage_used:gain_7d{node="nx-01", device="nvme1", model="INTEL SSDPEKKF256G8L", interface="NVMe"}'
+            value: 0
+      - expr: 'disk:wear_days_to_full:slope_basis'
+        eval_time: 175h
+        exp_samples:
+          - labels: 'disk:wear_days_to_full:slope_basis{node="nx-01", device="nvme0", model="SK hynix BC711", interface="NVMe"}'
+            value: 294
+      - expr: 'floor(disk:written_bytes:per_day_7d / 1e10)'
+        eval_time: 175h
+        exp_samples:
+          - labels: '{node="nx-01", device="nvme0", model="SK hynix BC711", interface="NVMe"}'
+            value: 19
+          - labels: '{node="nx-01", device="nvme1", model="INTEL SSDPEKKF256G8L", interface="NVMe"}'
+            value: 0
+      - expr: 'floor(disk:written_bytes:per_day_7d / 1e10)'
+        eval_time: 259h
+        exp_samples:
+          - labels: '{node="nx-01", device="nvme0", model="SK hynix BC711", interface="NVMe"}'
+            value: 19
+          - labels: '{node="nx-01", device="nvme1", model="INTEL SSDPEKKF256G8L", interface="NVMe"}'
+            value: 0
+      - expr: 'floor(disk:written_bytes:per_day_7d / 1e10)'
+        eval_time: 343h
+        exp_samples:
+          - labels: '{node="nx-01", device="nvme0", model="SK hynix BC711", interface="NVMe"}'
+            value: 20
+          - labels: '{node="nx-01", device="nvme1", model="INTEL SSDPEKKF256G8L", interface="NVMe"}'
+            value: 0
