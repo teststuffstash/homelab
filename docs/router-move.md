@@ -248,8 +248,8 @@ The operator's ruling: detector first, then `no-sync` on the outbound NAT for WA
 **Read on 26.7.11p3 (2026-12-28, #5613): it still climbs, and the stalls follow the jumps.** `pfctl -si` +
 `netstat -s -p pfsync` on both nodes every 10 s, 10:11Z → 20:11Z, opnsense-nx02 MASTER throughout. The MASTER's
 `state-mismatch` went 8,619 → 68,134 (+59,515) in three episodes and stayed almost flat outside them (2–14 per hour
-from 14:00Z on); the BACKUP's stayed at 236. Each episode is a pfsync stale-state storm on both nodes, and each
-stalled clone (`git_fetch_tail_stall` series born, 30-s steps) follows one within minutes:
+from 14:00Z on); the BACKUP's stayed at 236. The two large episodes are pfsync stale-state storms on both nodes; the third is small on both (BACKUP +5,032
+stale states). Each stalled clone (`git_fetch_tail_stall` series born, 30-s steps) follows one within minutes:
 
 | Episode (Z) | MASTER `state-mismatch` | MASTER stale states | Largest 10-s sample | Stalls born (Z) |
 |---|---|---|---|---|
