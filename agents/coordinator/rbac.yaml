@@ -94,6 +94,34 @@ subjects:
 # `agent-transcripts` ClusterSecretStore, and worker pods secretKeyRef it in-ns. No launcher
 # reads Secret values anymore; this SA has zero secret access.)
 ---
+# #5602: the coordinator admits inside its pod, so it relabels its OWN pod with the admitted rail.
+# NAMESPACED, not a verb on the ClusterRole above: `patch` on pods also swaps container images, and
+# the coordinator pod of this SA only ever runs here (a per-stack one runs as agentstack-loop, whose
+# grant is the Composition's `agentstack-loop-home` Role).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-coordinator-pod-label
+  namespace: agent-coordinator
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-coordinator-pod-label
+  namespace: agent-coordinator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-coordinator-pod-label
+subjects:
+  - kind: ServiceAccount
+    name: agent-coordinator
+    namespace: agent-coordinator
+---
 # The specs-review tick's OWN identity (homelab#2685, FU-270 / GW-SESSIONS-AUTH): the gateway's
 # policy `callers` is keyed per ServiceAccount, and while `specs-review` + `specs-review-shadow`
 # (specs-review-argo.yaml) ran as `agent-coordinator`, every workflow in this namespace was
