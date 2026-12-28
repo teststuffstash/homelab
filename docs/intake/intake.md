@@ -63,9 +63,11 @@ Never: `docs/agents/` as a corpus; another island's files.
   2026-12-11): `islands/intake/**` and `docs/intake/**` = `machine-merge`; the manifest and the
   claim under `agents/**` = `codeowner-merge`; `.github/**` = `codeowner-author`.
 - **Gates**: `pr-open` runs `devbox run pr-gate`; the map is
-  [`scripts/diff-ci.sh`](../../scripts/diff-ci.sh). `islands/intake/specs/**` and
-  `islands/intake/specs-tests/**` select `-- bash islands/intake/scripts/ci.sh`; every path under
-  `islands/intake/` also selects `deep-dig-test` (the harness). A changed `uv.lock` selects the
+  [`scripts/diff-ci.sh`](../../scripts/diff-ci.sh). Every path under `islands/intake/`, every file
+  directly under `agents/`, `docs/intake/**` and the gateway's alert rules
+  (`argocd/resources/agent-gateway/prometheusrule.yaml`) select `-- bash islands/intake/scripts/ci.sh`
+  — the sitting cases run the launcher from a copy of these paths, and the map row lists what else
+  selects it; every path under `islands/intake/` also selects `deep-dig-test` (the harness). A changed `uv.lock` selects the
   lock-intake floor. Then CI, the code reviewer and the specs reviewer's rows review.
 - **Reach**: the repo's one claim block — the list is
   [agent-loop.md §What a ride can do](agent-loop.md#what-a-ride-can-do). A `Touches` under
