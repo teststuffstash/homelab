@@ -2179,6 +2179,73 @@ rm -f "$TMP/r.calls" "$TMP"/prompt-*.txt; RUN_PATH="$RBIN:$BIN" RUN_ENV="REVIEW=
 #   beta:  beta-svc (facts path absent from its repo) → listed, its step fails; beta-web (facts file with no
 #          `Body shape:` line and no `## What a ride can do`) → listed, its step fails
 fi
+
+# ── a sitting on codex (homelab#5559; specs/sitting.md INTAKE-SITTING-ADMIT, The second ask) ─────────────
+# The gateway defers the author and the repair on `claude` and dispatches them on codex; the lenses are
+# admitted on claude. The `agent-codex` stand-in hands its text over as the real one does: `codex exec
+# --json` events appended to $RUN_LOG, the message as an `agent_message`, none of it on stdout. An EARLIER
+# message carries the session's name, the admitted key and a wrong ruling: only the LAST message is read.
+if in_part review stack; then
+CXBIN="$TMP/cxbin"; mkdir -p "$CXBIN"
+cat > "$CXBIN/curl" <<'EOF'
+#!/bin/bash
+echo "curl $*" >> "$H/curl.calls"
+case "$*" in
+  *"-X DELETE"*/sessions/*) exit 0 ;;
+  *"-X POST"*/sessions*)
+    _o=""; _d=""; _p=""; for _a in "$@"; do [ "$_p" = "-o" ] && _o="$_a"; [ "$_p" = "-d" ] && _d="$_a"; _p="$_a"; done
+    printf '%s\n' "$_d" >> "$H/cx.requests"
+    case "$_d" in
+      *'"harness":"codex"'*) printf '%s' '{"decision":"dispatch","session":{"id":"s-cx","token":"gws_CODEXSESSIONKEY","expires_at":"2026-10-27T09:00:00Z"},"rail":"codex","harness":"codex","model":"codex/gw-codex-model","env":{"OPENAI_BASE_URL":"http://agent-gateway.invalid/openai/v1","OPENAI_API_KEY":"gws_CODEXSESSIONKEY","CODEX_MODEL":"gw-codex-model"},"context_tokens":null}' > "$_o" ;;
+      *-lens-*) printf '%s' '{"decision":"dispatch","session":{"id":"s-lens","token":"gws_LENSSTUBTOKEN","expires_at":"2026-10-27T09:00:00Z"},"rail":"anthropic","harness":"claude","model":"claude/opus","env":{"ANTHROPIC_BASE_URL":"http://agent-gateway.invalid/anthropic","ANTHROPIC_AUTH_TOKEN":"gws_LENSSTUBTOKEN","ANTHROPIC_MODEL":"opus"},"context_tokens":200000}' > "$_o" ;;
+      *) printf '%s' '{"decision":"defer","reason":"rail-window","retry_after_s":600}' > "$_o" ;;
+    esac
+    printf '200'; exit 0 ;;
+esac
+case " $* " in *" --data-binary @- "*) cat >> "$H/pgw.body";; esac
+EOF
+cat > "$CXBIN/agent-codex" <<'EOF'
+#!/bin/bash
+p="${@: -1}"; f="${p#Read }"; f="${f%% in full*}"
+s=author; grep -q 'REPAIR PASS of the ISLAND' "$f" && s=repair
+cp "$f" "$H/cx-prompt-$s.txt"
+echo "$s cwd=$PWD model=${CODEX_MODEL:-} base=${OPENAI_BASE_URL:-} writer=${AGENT_TS_ACCESS_KEY_ID:+a}${STACK_TS_ACCESS_KEY_ID:+c}" >> "$H/cx.calls"
+ev() { jq -cn --arg t "$1" '{type: "item.completed", item: {type: "agent_message", text: $t}}' >> "$RUN_LOG"; }
+ev "session=$s key=$OPENAI_API_KEY
+$(cat "$H/cx-early.out" 2>/dev/null)"
+ev "$(cat "$H/cx-$s.out")"
+echo "agent-codex: a banner line"
+EOF
+chmod +x "$CXBIN"/*
+fi
+if in_part review; then
+section "island-intake-argo.yaml — a sitting whose author and repair run on codex (homelab#5559)"
+rm -rf "$TS/homelab/intake-gateway-2026-10-27"
+[ -s "$TMP/up/receipt.json" ] && ! ls "$TMP/up"/codex-*.jsonl >/dev/null 2>&1 \
+  && ok "a sitting that ran on claude uploads no codex-author.jsonl and no codex-repair.jsonl" || bad "claude uploads" "$(ls "$TMP/up")"
+cp "$TMP/r-author.out" "$TMP/cx-author.out"; cp "$TMP/r-repair.out" "$TMP/cx-repair.out"
+echo "INTAKE-RULED: dig-2026-10-26/$R2/finding-2 close -" > "$TMP/cx-early.out"
+gview '[]' "intake: review — 3 findings: 1 changed, 1 declined" "intake: queue — one ride"
+rm -f "$TMP/cx.calls" "$TMP/cx.requests" "$TMP"/cx-prompt-*.txt
+rm -f "$TMP/r.calls" "$TMP/gh.calls" "$TMP/gh.comments" "$TMP"/prompt-*.txt
+RUN_PATH="$CXBIN:$RBIN:$BIN" RUN_ENV="INTAKE_SNIPPETS_DIR=$TMP/snip" run_script apply; rc=$?
+[ "$rc" = 0 ] && ok "claude deferred for the author and the repair → the sitting runs on codex and exits 0" || bad "codex sitting" "rc=$rc $(tail -8 "$TMP/run.log")"
+[ "$(cut -d' ' -f1-4 "$TMP/cx.calls" | tr '\n' ';')" = "author cwd=$TMP/work/homelab model=gw-codex-model base=http://agent-gateway.invalid/openai/v1;repair cwd=$TMP/work/homelab model=gw-codex-model base=http://agent-gateway.invalid/openai/v1;" ] \
+  && ! grep -qE 'writer=[a-z]' "$TMP/cx.calls" \
+  && ok "…agent-codex once for the author and once for the repair, in the clone, with the dispatch env and no writer key" || bad "codex calls" "$(cat "$TMP/cx.calls" 2>&1)"
+[ "$(cut -d' ' -f1 "$TMP/r.calls" | tr '\n' ' ')" = "unit pass1 pass2 " ] && ok "…no claude for the author or the repair; the lenses still run on claude" || bad "codex: claude runs" "$(cat "$TMP/r.calls" 2>&1)"
+[ "$(grep -c '"harness":"codex"' "$TMP/cx.requests")" = 2 ] && ! grep '"harness":"codex"' "$TMP/cx.requests" | grep -q -- '-lens-' \
+  && grep -qx 'island-intake: the gateway deferred \[rail-window\] — asking for codex' "$TMP/run.log" \
+  && ok "…two codex asks (author, repair), no lens asks for codex" || bad "codex asks" "$(cat "$TMP/cx.requests")"
+cmp -s "$TMP/cx-prompt-author.txt" "$TMP/run/brief.md" && cmp -s "$TMP/cx-prompt-repair.txt" "$TMP/run/review/repair-brief.md" \
+  && ok "…each codex session is given the text its claude would be given" || bad "codex prompt" "$(diff "$TMP/cx-prompt-author.txt" "$TMP/run/brief.md" | head -5)"
+[ "$(jq -c '[.rail, .model, (.ruled | map(.outcome) | sort), .review.repair, [.findings[] | .fate]]' "$TMP/up/receipt.json" 2>/dev/null)" = '["gateway:codex","gw-codex-model",["queue","standing"],{"status":"ran","rail":"gateway:codex","model":"gw-codex-model"},["declined","changed","unanswered"]]' ] \
+  && ok "…the last message's INTAKE-RULED, INTAKE-HOLD, unit: and INTAKE-REPAIR lines reach the receipt (ruled, the findings' fates); an earlier message's ruling does not" \
+  || bad "codex receipt" "$(jq -c '[.rail, .model, .ruled, .review.repair, [.findings[] | .fate]]' "$TMP/up/receipt.json" 2>/dev/null)"
+grep -q 'session=author' "$TMP/up/codex-author.jsonl" 2>/dev/null && ! grep -q 'session=repair' "$TMP/up/codex-author.jsonl" \
+  && grep -q 'session=repair' "$TMP/up/codex-repair.jsonl" 2>/dev/null && ! grep -q 'session=author' "$TMP/up/codex-repair.jsonl" \
+  && ok "…the transcripts prefix gets codex-author.jsonl and codex-repair.jsonl, each its own session's log" || bad "codex uploads" "$(ls "$TMP/up")"
+fi
 if in_part stack; then
 section "stack islands — the claim declares them (homelab#3580)"
 SFX="$REPO/islands/intake/tests/fixtures"; CLAIMS_FX="$SFX/stack-claims.json"
@@ -2437,6 +2504,29 @@ done
   || bad "a stack name in the launcher, the selector or the manifest" "$hits"
 
 # ── the listed-islands gauge (the gate of IslandIntakeStale; the #3574 assembly review) ─────────
+fi
+if in_part stack; then
+section "stack islands — a codex session's log in the stack's copy is redacted (homelab#5559)"
+CXS="$TMP/cxs"; mkdir -p "$CXS"
+# the platform's copy and the stack bucket's copy share a basename: keep them apart
+cat > "$CXS/s5cmd" <<'EOF'
+#!/bin/bash
+[ "$3" = cp ] || exit 0
+case "$5" in s3://stackb/*) d="$H/up-stack";; *) d="$H/up-platform";; esac
+mkdir -p "$d"; cp "$4" "$d/$(basename "$5")"
+EOF
+chmod +x "$CXS"/*
+cp "$TMP/sclaude.out" "$TMP/cx-author.out"; : > "$TMP/cx-repair.out"; rm -f "$TMP/cx-early.out" "$TMP/cx.calls"
+rm -rf "$TMP/up-stack" "$TMP/up-platform"
+TS="$TSS" PILE_JSON="$SISS" RUN_PATH="$CXS:$CXBIN:$SB:$BIN" RUN_ENV="ISLAND=alpha/alpha-app REVIEW=review-repair STACK_TS_BUCKET=stackb STACK_TS_STACK=alpha" run_script apply; rc=$?
+[ "$rc" = 0 ] && [ "$(cut -d' ' -f1 "$TMP/cx.calls" | tr '\n' ' ')" = "author repair " ] \
+  && ok "a stack island's author and repair run on codex" || bad "stack codex sitting" "rc=$rc $(tail -8 "$TMP/run.log")"
+for s in author repair; do
+  { grep -q 'gws_CODEXSESSIONKEY' "$TMP/up-platform/codex-$s.jsonl" && grep -q "session=$s" "$TMP/up-stack/codex-$s.jsonl" \
+      && ! grep -q 'gws_CODEXSESSIONKEY' "$TMP/up-stack/codex-$s.jsonl"; } 2>/dev/null \
+    && ok "codex-$s.jsonl: the platform's copy is the file as written, the stack's copy does not hold the OPENAI_API_KEY value" \
+    || bad "codex $s redaction" "$(ls "$TMP/up-stack" "$TMP/up-platform" 2>&1)"
+done
 fi
 if in_part main; then
 section "the list step says which islands it walks (listed-push.sh)"

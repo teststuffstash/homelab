@@ -1,9 +1,10 @@
 """specs/sitting.md — one rule()-labelled case per row of INTAKE-SITTING-ADMIT; every case runs the launcher.
 
 The launcher is `scripts/sitting.sh` as checked out, copied with only its absolute paths (/tmp/, /work/homelab,
-/work/island-repo) pointed into the case's scratch directory. `curl`, `claude`, `gh`, `s5cmd`, `git` and
-`kubectl` are recording stubs first on PATH, appending to one event log, so their order shows which `claude`
-run belongs to which admission. The selection comes through the selector's file seams. Parameters are the
+/work/island-repo) pointed into the case's scratch directory. `curl`, `claude`, `agent-codex`, `gh`, `s5cmd`, `git`
+and `kubectl` are recording stubs first on PATH, appending to one event log, so their order shows which harness
+run belongs to which admission. `agent-codex` hands its text over as the real one does: a `codex exec --json`
+`agent_message` event appended to the file `$RUN_LOG` names, nothing on stdout. The selection comes through the selector's file seams. Parameters are the
 table cells verbatim; the decode tables below are literals read off the page.
 """
 
@@ -30,6 +31,8 @@ ISSUE = "teststuffstash/homelab#7"
 
 REQUEST_Q = ('{"stack":"platform","role":"coordinator","task":"<task>","round":0,"tier":"heavy",'
              '"prefer":"strongest","harness":"claude"}')
+REQUEST_QC = ('{"stack":"platform","role":"coordinator","task":"<task>","round":0,"tier":"heavy",'
+              '"prefer":"strongest","harness":"codex"}')
 D1 = ('{"decision":"dispatch","session":{"id":"s-1","token":"gws_STUB","expires_at":"2027-01-01T09:00:00Z"},'
       '"rail":"anthropic","harness":"claude","model":"claude/gw-model","env":{"ANTHROPIC_BASE_URL":'
       '"http://gw.test/anthropic","ANTHROPIC_AUTH_TOKEN":"gws_STUB","ANTHROPIC_MODEL":"gw-model"},'
@@ -38,26 +41,46 @@ D2 = ('{"decision":"dispatch","session":{"id":"s-go","token":"gws_STUB","expires
       '"rail":"opencode","harness":"claude","model":"opencode-go/claude-haiku-5-5","env":{"ANTHROPIC_BASE_URL":'
       '"http://gw.test/anthropic","ANTHROPIC_AUTH_TOKEN":"gws_STUB","ANTHROPIC_MODEL":"claude-haiku-5-5"},'
       '"context_tokens":200000}')
+D3 = ('{"decision":"dispatch","session":{"id":"s-cx","token":"gws_STUB","expires_at":"2027-01-01T09:00:00Z"},'
+      '"rail":"codex","harness":"codex","model":"codex/gw-codex-model","env":{"OPENAI_BASE_URL":'
+      '"http://gw.test/openai/v1","OPENAI_API_KEY":"gws_STUB","CODEX_MODEL":"gw-codex-model"},'
+      '"context_tokens":null}')
 F1 = '{"decision":"defer","reason":"rail-window","retry_after_s":600}'
+F2 = '{"decision":"defer","reason":"rail-capacity","retry_after_s":60}'
+NO_ANSWER = ("000", "")  # `—`: curl is given no answer for this request
 
 # `gateway answers` → (HTTP status, body)
-ANSWERS = {"200, Answer D1": (200, D1), "200, Answer D2": (200, D2), "200, Answer F1": (200, F1),
-           '503, the body `{"error":"down"}`': (503, '{"error":"down"}')}
-# `the author's claude` → (stdout, exit status); None = it is not to be run
+ANSWERS = {"200, Answer D1": (200, D1), "200, Answer D2": (200, D2), "200, Answer D3": (200, D3),
+           "200, Answer F1": (200, F1), "200, Answer F2": (200, F2),
+           '503, the body `{"error":"down"}`': (503, '{"error":"down"}'), "—": None}
+# `the author's harness` → (its output, exit status); None = neither is to be run
 AUTHOR = {"exits 0, prints nothing": ("", 0), "exits 1, prints nothing": ("", 1), "—": None}
 
 FIRST = "as the first row"
+SECOND = "as the second row"
 REQUEST_1 = "one `POST http://gw.test/sessions`, body Request Q with `<task>` = `intake-gateway-<day>`"
-CLAUDE_1 = ("run once: `--model gw-model`; `ANTHROPIC_BASE_URL=http://gw.test/anthropic` and "
-            "`ANTHROPIC_AUTH_TOKEN=gws_STUB` in its environment")
-RAN_ONCE = [{"model": "gw-model", "ANTHROPIC_BASE_URL": "http://gw.test/anthropic", "ANTHROPIC_AUTH_TOKEN": "gws_STUB"}]
+REQUEST_2 = ("two `POST http://gw.test/sessions`, both with `<task>` = `intake-gateway-<day>`: body Request Q, then "
+             "body Request QC")
+HARNESS_CLAUDE = ("`claude` run once: `--model gw-model`; `ANTHROPIC_BASE_URL=http://gw.test/anthropic` and "
+                  "`ANTHROPIC_AUTH_TOKEN=gws_STUB` in its environment; `agent-codex` not run")
+HARNESS_CODEX = ("`agent-codex` run once: `CODEX_MODEL=gw-codex-model` and "
+                 "`OPENAI_BASE_URL=http://gw.test/openai/v1` in its environment; `claude` not run")
+RAN_CLAUDE = {"model": "gw-model", "ANTHROPIC_BASE_URL": "http://gw.test/anthropic",
+              "ANTHROPIC_AUTH_TOKEN": "gws_STUB"}
+RAN_CODEX = {"CODEX_MODEL": "gw-codex-model", "OPENAI_BASE_URL": "http://gw.test/openai/v1"}
+NONE_RUN = {"claude": [], "agent-codex": []}
 RELEASE_1 = "`DELETE http://gw.test/sessions/s-1`"
 RECEIPT_1 = "`rail` `gateway:anthropic`, `model` `gw-model`"
 
-CLAUDE = {CLAUDE_1: RAN_ONCE, "not run": []}
+# `request?` → the request blocks, in order
+REQUEST = {REQUEST_1: [REQUEST_Q], REQUEST_2: [REQUEST_Q, REQUEST_QC]}
+HARNESS = {HARNESS_CLAUDE: {"claude": [RAN_CLAUDE], "agent-codex": []},
+           HARNESS_CODEX: {"claude": [], "agent-codex": [RAN_CODEX]}, "none run": NONE_RUN}
 RELEASE = {RELEASE_1: [f"{GW}/sessions/s-1"], "`DELETE http://gw.test/sessions/s-go`": [f"{GW}/sessions/s-go"],
-           "none": []}
-RECEIPT = {RECEIPT_1: {"rail": "gateway:anthropic", "model": "gw-model"}, "none written": None}
+           "`DELETE http://gw.test/sessions/s-cx`": [f"{GW}/sessions/s-cx"], "none": []}
+RECEIPT = {RECEIPT_1: {"rail": "gateway:anthropic", "model": "gw-model"},
+           "`rail` `gateway:codex`, `model` `gw-codex-model`": {"rail": "gateway:codex", "model": "gw-codex-model"},
+           "none written": None}
 
 STUB = r'''#!@PYTHON@ -I
 import json, os, sys
@@ -100,6 +123,14 @@ elif NAME == "claude":
     out, rc = PLAN["claude"].get(str(nth), ["", 0])
     sys.stdout.write(out)
     sys.exit(rc)
+elif NAME == "agent-codex":
+    nth = sum(1 for e in events() if e.get("method") == "POST" and e.get("url", "").endswith("/sessions"))
+    record(CODEX_MODEL=os.environ.get("CODEX_MODEL"), OPENAI_BASE_URL=os.environ.get("OPENAI_BASE_URL"))
+    out, rc = PLAN["codex"].get(str(nth), ["", 0])
+    with open(os.environ["RUN_LOG"], "a") as f:
+        if out:
+            f.write(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": out}}) + "\n")
+    sys.exit(rc)
 elif NAME == "gh":
     record(args=ARGS)
     if ARGS[:2] == ["issue", "view"] and ARGS[-1] in ("labels", "labels,comments"):
@@ -141,7 +172,7 @@ def _sitting(scratch: Path, plan: dict, review: str | None = None):
         text = text.replace(old, new)
     (scratch / "sitting.sh").write_text(text, encoding="utf-8")
     stub = STUB.replace("@PYTHON@", sys.executable).replace("@SCRATCH@", str(scratch))
-    for name in ("curl", "claude", "gh", "s5cmd", "git", "kubectl"):
+    for name in ("curl", "claude", "agent-codex", "gh", "s5cmd", "git", "kubectl"):
         (scratch / "bin" / name).write_text(stub, encoding="utf-8")
         (scratch / "bin" / name).chmod(0o755)
     (scratch / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
@@ -180,11 +211,10 @@ def _posts(events: list[dict]) -> list[int]:
     return [i for i, e in enumerate(events) if e.get("method") == "POST" and e["url"].endswith("/sessions")]
 
 
-def _claude_for(events: list[dict], nth: int) -> list[dict]:
-    """The `claude` runs between the nth admission request (from 0) and the next one."""
-    at = _posts(events)
-    end = at[nth + 1] if nth + 1 < len(at) else len(events)
-    return [e for e in events[at[nth]:end] if e["program"] == "claude"]
+def _runs(events: list[dict]) -> dict[str, list[dict]]:
+    """What each harness stand-in saw, per run."""
+    return {name: [{k: e[k] for k in seen} for e in events if e["program"] == name]
+            for name, seen in (("claude", RAN_CLAUDE), ("agent-codex", RAN_CODEX))}
 
 
 def _claim(name: str, got, want) -> None:
@@ -192,8 +222,9 @@ def _claim(name: str, got, want) -> None:
         assert got == want
 
 
-AUTHOR_HEADER = ("description", "gateway_answers", "the_authors_claude", "expected_request", "expected_claude",
-                 "expected_release", "expected_stdout_line", "expected_receipt", "expected_exit")
+AUTHOR_HEADER = ("description", "gateway_answers", "gateway_answers_the_second_ask", "the_authors_harness",
+                 "expected_request", "expected_harness", "expected_release", "expected_stdout_line",
+                 "expected_receipt", "expected_exit")
 
 
 def _row(desc: str, *cells):
@@ -201,45 +232,53 @@ def _row(desc: str, *cells):
 
 
 @pytest.mark.parametrize(AUTHOR_HEADER, [
-    _row("admitted-on-anthropic", "200, Answer D1", "exits 0, prints nothing", REQUEST_1, CLAUDE_1, RELEASE_1,
-         "—", RECEIPT_1, "0"),
-    _row("deferred-at-a-limit ⚖", "200, Answer F1", "—", FIRST, "not run", "none",
-         "`island-intake: the gateway deferred [rail-window] — exit 1, Argo retries with backoff`",
+    _row("admitted-on-anthropic", "200, Answer D1", "—", "exits 0, prints nothing", REQUEST_1, HARNESS_CLAUDE,
+         RELEASE_1, "—", RECEIPT_1, "0"),
+    _row("admitted-on-codex-at-a-limit ⚖", "200, Answer F1", "200, Answer D3", "exits 0, prints nothing", REQUEST_2,
+         HARNESS_CODEX, "`DELETE http://gw.test/sessions/s-cx`",
+         "`island-intake: the gateway deferred [rail-window] — asking for codex`",
+         "`rail` `gateway:codex`, `model` `gw-codex-model`", "0"),
+    _row("deferred-at-a-limit ⚖", "200, Answer F1", "200, Answer F2", "—", SECOND, "none run", "none",
+         "`island-intake: the gateway deferred [rail-capacity] — exit 1, Argo retries with backoff`",
          "none written", "1"),
-    _row("go-rail-released-unused ⚖", "200, Answer D2", "—", FIRST, "not run",
+    _row("go-rail-released-unused ⚖", "200, Answer D2", "200, Answer F2", "—", SECOND, "none run",
          "`DELETE http://gw.test/sessions/s-go`",
          "`island-intake: the gateway answered on the Go rail (opencode opencode-go/claude-haiku-5-5) — "
-         "released unused — exit 1, Argo retries with backoff`", "none written", "1"),
-    _row("gateway-answers-503", '503, the body `{"error":"down"}`', "—", FIRST, "not run", "none",
+         "released unused — asking for codex`", "none written", "1"),
+    _row("gateway-answers-503 ⚖", '503, the body `{"error":"down"}`', "—", "—", FIRST, "none run", "none",
          '`island-intake: the gateway deferred [gateway-http 503: {"error":"down"}] — exit 1, '
          "Argo retries with backoff`", "none written", "1"),
-    _row("author-fails-ruling-nothing ⚖", "200, Answer D1", "exits 1, prints nothing", FIRST, FIRST, FIRST,
+    _row("author-fails-ruling-nothing ⚖", "200, Answer D1", "—", "exits 1, prints nothing", FIRST, FIRST, FIRST,
          "`island-intake: gateway — the author session failed and ruled nothing — exit 1, Argo retries`",
          FIRST, "1"),
 ])
-def test_the_authors_admission(description, gateway_answers, the_authors_claude, expected_request, expected_claude,
-                               expected_release, expected_stdout_line, expected_receipt, expected_exit,
-                               tmp_path: Path) -> None:
+def test_the_authors_admission(description, gateway_answers, gateway_answers_the_second_ask, the_authors_harness,
+                               expected_request, expected_harness, expected_release, expected_stdout_line,
+                               expected_receipt, expected_exit, tmp_path: Path) -> None:
     allure.dynamic.title(description)
-    first = {"expected_request": REQUEST_1, "expected_claude": CLAUDE_1, "expected_release": RELEASE_1,
-             "expected_receipt": RECEIPT_1}
-    cell = {k: (first[k] if v == FIRST else v) for k, v in
-            (("expected_request", expected_request), ("expected_claude", expected_claude),
+    named = {FIRST: {"expected_request": REQUEST_1, "expected_harness": HARNESS_CLAUDE,
+                     "expected_release": RELEASE_1, "expected_receipt": RECEIPT_1},
+             SECOND: {"expected_request": REQUEST_2}}
+    cell = {k: (named[v][k] if v in named else v) for k, v in
+            (("expected_request", expected_request), ("expected_harness", expected_harness),
              ("expected_release", expected_release), ("expected_receipt", expected_receipt))}
-    assert cell["expected_request"] == REQUEST_1
-    author = AUTHOR[the_authors_claude]
-    with allure.step(f"Given: the gateway answers {gateway_answers}; the author's claude {the_authors_claude}"):
-        plan = {"answers": {}, "default_answer": ANSWERS[gateway_answers],
-                "claude": {"1": list(author)} if author else {}}
+    author = AUTHOR[the_authors_harness]
+    with allure.step(f"Given: the gateway answers {gateway_answers}, the second ask {gateway_answers_the_second_ask}; "
+                     f"the author's harness {the_authors_harness}"):
+        answers = {str(n): ANSWERS[a] for n, a in ((1, gateway_answers), (2, gateway_answers_the_second_ask))
+                   if ANSWERS[a]}
+        # the harness the admitting answer names does what the cell says, on whichever request admits
+        session = {str(n): list(author) for n in (1, 2)} if author else {}
+        plan = {"answers": answers, "default_answer": NO_ANSWER, "claude": session, "codex": session}
     with allure.step("When: the launcher runs a sitting that offers one input"):
         r, events, receipt, days = _sitting(tmp_path, plan)
 
     posts = [events[i] for i in _posts(events)]
     with allure.step(f"Then: request? = {expected_request}"):
-        assert [p["url"] for p in posts] == [POST_URL]
-        assert posts[0]["body"] in {REQUEST_Q.replace("<task>", f"intake-gateway-{d}") for d in days}
-    ran = [{k: e[k] for k in RAN_ONCE[0]} for e in events if e["program"] == "claude"]
-    _claim("claude?", ran, CLAUDE[cell["expected_claude"]])
+        assert [p["url"] for p in posts] == [POST_URL] * len(REQUEST[cell["expected_request"]])
+        assert [p["body"] for p in posts] in [
+            [b.replace("<task>", f"intake-gateway-{d}") for b in REQUEST[cell["expected_request"]]] for d in days]
+    _claim("harness?", _runs(events), HARNESS[cell["expected_harness"]])
     _claim("release?", [e["url"] for e in events if e.get("method") == "DELETE"], RELEASE[cell["expected_release"]])
     if expected_stdout_line != "—":
         line = expected_stdout_line.strip("`")
@@ -263,51 +302,74 @@ BEFORE_REPAIR = ("as the first row, and the unit lens's request was answered 200
 # `before this request` → the number of admission requests before the row's own
 BEFORE = {BEFORE_LENS: 1, BEFORE_REPAIR: 2}
 
-LENS_HEADER = ("description", "before_this_request", "gateway_answers_this_request", "expected_task",
-               "expected_claude_for_it", "expected_receipt", "expected_then")
+TASK_LENS = "`intake-gateway-<day>-lens-unit-0`, in one request"
+TASK_REPAIR = "`intake-gateway-<day>-repair`, in two requests: body Request Q, then body Request QC"
+# `task?` → (the task, the request blocks that carry it)
+TASK = {TASK_LENS: ("intake-gateway-<day>-lens-unit-0", [REQUEST_Q]),
+        TASK_REPAIR: ("intake-gateway-<day>-repair", [REQUEST_Q, REQUEST_QC])}
+D3_AND_RUN = "200, Answer D3; the repair's `agent-codex` exits 0"
+
+LENS_HEADER = ("description", "before_this_request", "gateway_answers_this_request",
+               "gateway_answers_the_second_ask", "expected_task", "expected_harness_for_it", "expected_receipt",
+               "expected_then")
 
 
 @pytest.mark.parametrize(LENS_HEADER, [
-    _row("lens-deferred-at-a-limit ⚖", BEFORE_LENS, "200, Answer F1", "`intake-gateway-<day>-lens-unit-0`", "not run",
+    _row("lens-deferred-at-a-limit ⚖", BEFORE_LENS, "200, Answer F1", "—", TASK_LENS, "none run",
          '`review.lenses` is the one entry `{"lens": "unit", "unit": 0, "status": "deferred: the gateway deferred '
          '[rail-window]", "runs": 0, "rail": "", "model": ""}`',
-         "the next request is the repair's, `<task>` = `intake-gateway-<day>-repair`"),
-    _row("repair-deferred-at-a-limit ⚖", BEFORE_REPAIR, "200, Answer F1", "`intake-gateway-<day>-repair`", "not run",
-         '`review.repair` is `{"status": "deferred: the gateway deferred [rail-window]", "rail": "", "model": ""}`',
+         "the next request is the repair's first: body Request Q with `<task>` = `intake-gateway-<day>-repair`"),
+    _row("repair-deferred-at-a-limit ⚖", BEFORE_REPAIR, "200, Answer F1", "200, Answer F2", TASK_REPAIR, "none run",
+         '`review.repair` is `{"status": "deferred: the gateway deferred [rail-capacity]", "rail": "", "model": ""}`',
          "no later `POST` to `<gateway>/sessions`; exit 0"),
+    _row("repair-admitted-on-codex ⚖", SECOND, "200, Answer F1", D3_AND_RUN, SECOND, HARNESS_CODEX,
+         '`review.repair` is `{"status": "ran", "rail": "gateway:codex", "model": "gw-codex-model"}`',
+         "`DELETE http://gw.test/sessions/s-cx`, and no later `POST` to `<gateway>/sessions`; exit 0"),
 ])
 def test_a_lens_and_the_repairs_admission(description, before_this_request, gateway_answers_this_request,
-                                          expected_task, expected_claude_for_it, expected_receipt, expected_then,
-                                          tmp_path: Path) -> None:
+                                          gateway_answers_the_second_ask, expected_task, expected_harness_for_it,
+                                          expected_receipt, expected_then, tmp_path: Path) -> None:
     allure.dynamic.title(description)
-    nth = BEFORE[before_this_request]
-    with allure.step(f"Given: {before_this_request}; this request is answered {gateway_answers_this_request}"):
-        plan = {"answers": {str(nth + 1): ANSWERS[gateway_answers_this_request]}, "default_answer": (200, D1),
-                "claude": {"1": [RULED_AND_HELD, 0]}}
+    before = BEFORE_REPAIR if before_this_request == SECOND else before_this_request
+    task_cell = TASK_REPAIR if expected_task == SECOND else expected_task
+    second = "200, Answer D3" if gateway_answers_the_second_ask == D3_AND_RUN else gateway_answers_the_second_ask
+    nth = BEFORE[before]
+    with allure.step(f"Given: {before}; this request is answered {gateway_answers_this_request}, the second ask "
+                     f"{gateway_answers_the_second_ask}"):
+        answers = {str(nth + 1): ANSWERS[gateway_answers_this_request]}
+        if ANSWERS[second]:
+            answers[str(nth + 2)] = ANSWERS[second]
+        plan = {"answers": answers, "default_answer": (200, D1), "claude": {"1": [RULED_AND_HELD, 0]},
+                "codex": {str(nth + 2): ["", 0]}}
     with allure.step("When: the launcher runs a sitting with REVIEW=review-repair"):
         r, events, receipt, days = _sitting(tmp_path, plan, review="review-repair")
 
-    bodies = [events[i]["body"] for i in _posts(events)]
+    at = _posts(events)
+    bodies = [events[i]["body"] for i in at]
     tasks = [json.loads(b)["task"] for b in bodies]
+    name, blocks = TASK[task_cell]
+    mine = len(blocks)  # the requests of the row's session, from the nth on
 
-    def task(cell: str) -> set[str]:
-        return {cell.strip("`").replace("<day>", d) for d in days}
-
-    with allure.step(f"Then: task? = {expected_task}"):
-        assert tasks[nth] in task(expected_task), tasks
-    with allure.step("Then: every request's body is Request Q, only `<task>` differing"):
-        assert bodies == [REQUEST_Q.replace("<task>", t) for t in tasks]
-    _claim("claude for it?", _claude_for(events, nth), {"not run": []}[expected_claude_for_it])
+    with allure.step(f"Then: task? = {task_cell}"):
+        assert bodies[nth:nth + mine] in [
+            [b.replace("<task>", name.replace("<day>", d)) for b in blocks] for d in days], bodies
+        assert tasks.count(tasks[nth]) == mine, tasks
+    end = at[nth + mine] if nth + mine < len(at) else len(events)
+    _claim("harness for it?", _runs(events[at[nth]:end]), HARNESS[expected_harness_for_it])
     assert receipt is not None, r.stdout
     if description.startswith("lens-"):
         _claim("receipt? review.lenses", receipt["review"]["lenses"],
                [{"lens": "unit", "unit": 0, "status": "deferred: the gateway deferred [rail-window]", "runs": 0,
                  "rail": "", "model": ""}])
         with allure.step(f"Then: then? = {expected_then}"):
-            assert tasks[nth + 1] in task("intake-gateway-<day>-repair"), tasks
-    else:
-        _claim("receipt? review.repair", receipt["review"]["repair"],
-               {"status": "deferred: the gateway deferred [rail-window]", "rail": "", "model": ""})
-        with allure.step(f"Then: then? = {expected_then}"):
-            assert len(tasks) == nth + 1, tasks
-            assert r.returncode == 0, r.stdout
+            assert bodies[nth + 1] in [REQUEST_Q.replace("<task>", f"intake-gateway-{d}-repair") for d in days]
+        return
+    want = ({"status": "ran", "rail": "gateway:codex", "model": "gw-codex-model"}
+            if description.startswith("repair-admitted") else
+            {"status": "deferred: the gateway deferred [rail-capacity]", "rail": "", "model": ""})
+    _claim("receipt? review.repair", receipt["review"]["repair"], want)
+    with allure.step(f"Then: then? = {expected_then}"):
+        assert len(tasks) == nth + mine, tasks
+        assert r.returncode == 0, r.stdout
+        if description.startswith("repair-admitted"):
+            assert f"{GW}/sessions/s-cx" in [e["url"] for e in events[at[-1]:] if e.get("method") == "DELETE"]
