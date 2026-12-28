@@ -245,7 +245,10 @@ MAP=(
   # (a ci.yaml step is an operator-direct change, the #3627 pattern).
   # The facts page's cases also read the facts check, the selector's island list and the facts files.
   # The transcripts and metrics rows read the transcripts Workspace, the egress policy and the launcher.
-  "-- bash islands/intake/scripts/ci.sh:^(scripts/uv-sync-retry\.sh$|islands/intake/(specs/|specs-tests/|scripts/((ci|facts-check|intake-select|pipeline-publish|sitting)\.sh|intake-wait-ledger\.py)$)|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token|intake-git|intake-read-git|garage-workspace|egress-cnp)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
+  # The sitting cases (specs-tests/tests/test_sitting.py, `_tree`) run the launcher from a copy of these
+  # paths: every file directly under agents/, islands/intake/ (all of it — the copy leaves tests/ out,
+  # which a POSIX ERE cannot say), docs/intake/ and the gateway's alert rules.
+  "-- bash islands/intake/scripts/ci.sh:^(scripts/uv-sync-retry\.sh$|islands/intake/|agents/[^/]+$|argocd/resources/agent-gateway/prometheusrule\.yaml$|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token|intake-git|intake-read-git|garage-workspace|egress-cnp)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
   # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155) + the pack
   # reduction's cases; its inputs are the script, the helper it sources and agents/specs-pack/. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
   "specs-review-self-test:^agents/(specs-reviewer-session\.sh$|pr-last-edited\.sh$|specs-pack/)"
