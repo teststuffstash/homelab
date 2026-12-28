@@ -18,13 +18,48 @@ groups:
     # ── the belt the S4510 class actually needs ────────────────────────────────────────────
     - alert: DiskDefectsGrowing
       expr: |
-        (
-          max_over_time(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"}[7d])
-          -
-          min_over_time(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"}[7d])
-        ) > 0
-        unless
-        max_over_time(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"}[7d]) >= 9007199254740992
+        max by (job, node, device, serial_number, attribute_name, attribute_value_type) (
+          (
+            (
+              max_over_time(max by (job, node, drive, serial_number, attribute_name, attribute_value_type) (
+                label_replace(label_replace(
+                  smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"}
+                    * on (job, node, device, instance, pod) group_left (serial_number)
+                    max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                  or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                  smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"},
+                  "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[7d:5m])
+              -
+              min_over_time(max by (job, node, drive, serial_number, attribute_name, attribute_value_type) (
+                label_replace(label_replace(
+                  smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"}
+                    * on (job, node, device, instance, pod) group_left (serial_number)
+                    max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                  or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                  smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"},
+                  "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[7d:5m])
+            ) > 0
+            unless
+            max_over_time(max by (job, node, drive, serial_number, attribute_name, attribute_value_type) (
+              label_replace(label_replace(
+                smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"}
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"},
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[7d:5m]) >= 9007199254740992
+          )
+          * on (job, node, drive) group_left (device)
+          (
+            topk by (job, node, drive) (1, max_over_time(max by (job, node, drive, device) (
+              label_replace(label_replace(
+                timestamp(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"})
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                timestamp(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable"}),
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[7d:5m])) * 0 + 1
+          ))
       for: 1h
       # triage dig: growth vs disclosed baseline plus what sits on the drive is readable in-cluster
       labels: {severity: warning, triage: dig}
@@ -35,13 +70,48 @@ groups:
     # ── the cable detector: two of this fleet's expensive faults were links, not media ──────
     - alert: DiskCrcErrorsGrowing
       expr: |
-        (
-          max_over_time(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"}[1h])
-          -
-          min_over_time(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"}[1h])
-        ) > 0
-        unless
-        max_over_time(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"}[1h]) >= 9007199254740992
+        max by (job, node, device, serial_number, attribute_name, attribute_value_type) (
+          (
+            (
+              max_over_time(max by (job, node, drive, serial_number, attribute_name, attribute_value_type) (
+                label_replace(label_replace(
+                  smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"}
+                    * on (job, node, device, instance, pod) group_left (serial_number)
+                    max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                  or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                  smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"},
+                  "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[1h:5m])
+              -
+              min_over_time(max by (job, node, drive, serial_number, attribute_name, attribute_value_type) (
+                label_replace(label_replace(
+                  smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"}
+                    * on (job, node, device, instance, pod) group_left (serial_number)
+                    max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                  or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                  smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"},
+                  "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[1h:5m])
+            ) > 0
+            unless
+            max_over_time(max by (job, node, drive, serial_number, attribute_name, attribute_value_type) (
+              label_replace(label_replace(
+                smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"}
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"},
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[1h:5m]) >= 9007199254740992
+          )
+          * on (job, node, drive) group_left (device)
+          (
+            topk by (job, node, drive) (1, max_over_time(max by (job, node, drive, device) (
+              label_replace(label_replace(
+                timestamp(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"})
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                timestamp(smartctl_device_attribute{job=~"smartctl-exporter|pve-node", attribute_value_type="raw", attribute_name="UDMA_CRC_Error_Count"}),
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[1h:5m])) * 0 + 1
+          ))
       for: 0m
       # triage none: CRC errors mean the cable; reseat or replace is physical
       labels: {severity: warning, triage: none}
@@ -101,17 +171,46 @@ groups:
     #    then (wk-metal-04's 7600p, 0.17 %/d at 10 %) read 410 d.
     - alert: DiskWearRateHigh
       expr: |
-        (
-          (80 - max by (job, node, device) (smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}) > 0)
-          /
-          (deriv(max by (job, node, device) (smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"})[7d:1h]) * 86400 > 0)
-        ) < 60
-        and on (job, node, device)
-        (
-          max by (job, node, device) (max_over_time(smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}[7d]))
-          -
-          min by (job, node, device) (min_over_time(smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}[7d]))
-        ) >= 2
+        max by (job, node, device, serial_number) (
+          (
+            (80 - max by (job, node, drive, device, serial_number) (
+              label_replace(label_replace(
+                smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"},
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)")) > 0)
+            / on (job, node, drive) group_left ()
+            (deriv(max by (job, node, drive, serial_number) (
+              label_replace(label_replace(
+                smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"},
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[7d:1h]) * 86400 > 0)
+          ) < 60
+          and on (job, node, drive)
+          (
+            max_over_time(max by (job, node, drive, serial_number) (
+              label_replace(label_replace(
+                smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"},
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[7d:1h])
+            -
+            min_over_time(max by (job, node, drive, serial_number) (
+              label_replace(label_replace(
+                smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"}
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                smartctl_device_percentage_used{job=~"smartctl-exporter|pve-node"},
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[7d:1h])
+          ) >= 2)
       for: 6h
       # triage dig: which VM/workload writes the volume is readable from node + Proxmox metrics
       labels: {severity: warning, triage: dig}
@@ -121,13 +220,48 @@ groups:
           {{ with printf "max(smartctl_device_percentage_used{node='%s',device='%s'})" $labels.node $labels.device | query }}Now at {{ . | first | value }}% used;{{ end }} at the last 7 days' slope it crosses 80% (DiskWearHigh) around {{ with printf "time() + %f * 86400" $value | query }}{{ . | first | value | humanizeTimestamp }}{{ end }}. This is a WRITE-VOLUME question, not a dying drive: find what writes. On the node's node_exporter, `rate(node_disk_written_bytes_total{device=~"{{ $labels.device }}(n1)?"}[1d])` (bytes/s; ×86400 per day — NVMe block devices carry the namespace, nvme1 → nvme1n1), and `smartctl_device_bytes_written` (NVMe, both the in-cluster exporter and the hypervisors' textfile collector); to find the writer on pve/nx-02 go per-VM (Proxmox disk-write metrics). Then plan the replacement into the hardware register, or cut the writer.
     - alert: DiskMediaErrorsGrowing
       expr: |
-        (
-          max_over_time(smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"}[24h])
-          -
-          min_over_time(smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"}[24h])
-        ) > 0
-        unless
-        max_over_time(smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"}[24h]) >= 9007199254740992
+        max by (job, node, device, serial_number) (
+          (
+            (
+              max_over_time(max by (job, node, drive, serial_number) (
+                label_replace(label_replace(
+                  smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"}
+                    * on (job, node, device, instance, pod) group_left (serial_number)
+                    max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                  or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                  smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"},
+                  "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[24h:5m])
+              -
+              min_over_time(max by (job, node, drive, serial_number) (
+                label_replace(label_replace(
+                  smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"}
+                    * on (job, node, device, instance, pod) group_left (serial_number)
+                    max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                  or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                  smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"},
+                  "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[24h:5m])
+            ) > 0
+            unless
+            max_over_time(max by (job, node, drive, serial_number) (
+              label_replace(label_replace(
+                smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"}
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"},
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[24h:5m]) >= 9007199254740992
+          )
+          * on (job, node, drive) group_left (device)
+          (
+            topk by (job, node, drive) (1, max_over_time(max by (job, node, drive, device) (
+              label_replace(label_replace(
+                timestamp(smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"})
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                timestamp(smartctl_device_media_errors{job=~"smartctl-exporter|pve-node"}),
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"))[24h:5m])) * 0 + 1
+          ))
       for: 0m
       # triage dig: what sits on the drive is readable; informs the evict decision
       labels: {severity: warning, triage: dig}
@@ -168,15 +302,32 @@ groups:
     # record nx-01's standing BC711 would re-announce itself for 3 days after this merged.
     - alert: DiskHealthCounterUnrepresentable
       expr: |
-        disk:health_counter_unrepresentable
-        unless on (job, node, device, field)
-        max by (job, node, device, field) (
-          label_replace(
-            label_replace(
-              max_over_time({__name__=~"smartctl_device_media_errors|smartctl_device_attribute", job=~"smartctl-exporter|pve-node", attribute_value_type=~"raw|", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable|UDMA_CRC_Error_Count|"}[7d] offset 3d) >= 9007199254740992,
+        max by (job, node, device, serial_number, field) (
+          max_over_time(max by (job, node, drive, device, serial_number, field) (
+            label_replace(label_replace(
+              label_replace(label_replace(
+                {__name__=~"smartctl_device_media_errors|smartctl_device_attribute", job=~"smartctl-exporter|pve-node", attribute_value_type=~"raw|", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable|UDMA_CRC_Error_Count|"}
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                {__name__=~"smartctl_device_media_errors|smartctl_device_attribute", job=~"smartctl-exporter|pve-node", attribute_value_type=~"raw|", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable|UDMA_CRC_Error_Count|"},
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"),
               "field", "$1", "attribute_name", "(.+)"),
-            "field", "media_errors", "field", "")
-        )
+              "field", "media_errors", "field", ""))[15m:1m]) >= 9007199254740992
+          and on (job, node, device, field)
+          disk:health_counter_unrepresentable
+          unless on (job, node, drive, field)
+          max_over_time(max by (job, node, drive, field) (
+            label_replace(label_replace(
+              label_replace(label_replace(
+                {__name__=~"smartctl_device_media_errors|smartctl_device_attribute", job=~"smartctl-exporter|pve-node", attribute_value_type=~"raw|", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable|UDMA_CRC_Error_Count|"}
+                  * on (job, node, device, instance, pod) group_left (serial_number)
+                  max by (job, node, device, instance, pod, serial_number) (smartctl_device{job=~"smartctl-exporter|pve-node", serial_number!=""})
+                or on (job, node, device, instance, pod, attribute_name, attribute_value_type)
+                {__name__=~"smartctl_device_media_errors|smartctl_device_attribute", job=~"smartctl-exporter|pve-node", attribute_value_type=~"raw|", attribute_name=~"Reallocated_Sector_Ct|Reallocated_Event_Count|Current_Pending_Sector|Reported_Uncorrect|Offline_Uncorrectable|UDMA_CRC_Error_Count|"},
+                "drive", "$1", "device", "(.*)"), "drive", "$1", "serial_number", "(.+)"),
+              "field", "$1", "attribute_name", "(.+)"),
+              "field", "media_errors", "field", ""))[7d:1h] offset 3d) >= 9007199254740992)
       for: 0m
       # triage dig: reading the drive's own log (a node-pinned probe pod) tells a real count from a misread
       labels: {severity: warning, triage: dig}
