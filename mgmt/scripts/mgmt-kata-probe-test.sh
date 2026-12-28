@@ -40,19 +40,26 @@ FAKE_UNREADABLE=1 probe
 check "an unreadable API → 2" eval '[ $rc = 2 ] && cleaned'
 FAKE_REFUSED=1 probe
 check "a refused pod → 2, with the reason" eval '[ $rc = 2 ] && [[ "$out" == *refused*Forbidden* ]]'
-KATA_PROBE_LAUNCH_SRC="$T/none" probe
-check "no launch island to ask → 2, no pod created" eval '[ $rc = 2 ] && [ ! -s "$CALLS" ]'
 
-# The volume is whatever the island gives a ride: a stand-in island's shape comes through unchanged.
-mkdir -p "$T/src/launch"; : >"$T/src/launch/__init__.py"
-cat >"$T/src/launch/pod_place.py" <<'EOF'
-class P: volumes = [{"name": "docker-run", "emptyDir": {"medium": "x"}}, {"name": "docker-lib"}]
-def pod_place(*a): return P
-EOF
-KATA_PROBE_LAUNCH_SRC="$T/src" KATA_PROBE_RENDER=1 probe
-check "docker-run is the island's own volume" eval '[ "$(jq -r ".spec.volumes[] | select(.name == \"docker-run\") | .emptyDir.medium" <<<"$out")" = x ]'
+# The two inputs are un-owned files read on the management box: data of one known form, or no probe.
+refused() { [ "$rc" = 2 ] && [ ! -s "$CALLS" ] && [ ! -e "$T/ran" ]; }
+KATA_PROBE_POD_PLACE="$T/none" probe
+check "no launch island file → 2, no pod created" refused
+echo '            {"name": "docker-run", "emptyDir": {}, "hostPath": {"path": "/"}},' >"$T/pp"; KATA_PROBE_POD_PLACE="$T/pp" probe
+check "a docker-run that is more than an emptyDir → 2" refused
+echo '            {"name": "docker-run", "emptyDir": {"x": "y"}},' >"$T/pp"; KATA_PROBE_POD_PLACE="$T/pp" probe
+check "an emptyDir with an unknown key → 2" refused
+printf '            {"name": "docker-run", "emptyDir": {}},\n%.0s' 1 2 >"$T/pp"; KATA_PROBE_POD_PLACE="$T/pp" probe
+check "two docker-run lines → 2" refused
+printf 'touch %s\nAGENT_DIND_IMAGE=$(touch %s)\n' "$T/ran" "$T/ran" >"$T/env"; KATA_PROBE_IMAGES_ENV="$T/env" probe
+check "images.env is never executed; an image of another form → 2" refused
 KATA_PROBE_RENDER=1 probe
-check "the committed island answers: one docker-run volume" eval '[ "$(jq "[.spec.volumes[] | select(.name == \"docker-run\" and .emptyDir)] | length" <<<"$out")" = 1 ]'
+# shellcheck disable=SC2034  # read inside the eval below
+want="$(python3 -B -c 'import json, sys
+sys.path.insert(0, sys.argv[1])
+from launch.pod_place import pod_place
+print(json.dumps([v for v in pod_place(None, None, "claude", True).volumes if v["name"] == "docker-run"]))' "$HERE/../../islands/launch/src" | jq -Sc .)"
+check "docker-run is what the committed island gives a ride" eval '[ -n "$want" ] && [ "$(jq -Sc "[.spec.volumes[] | select(.name == \"docker-run\")]" <<<"$out")" = "$want" ]'
 check "kata, pinned to the node, no API token; only the sidecar is privileged" eval 'jq -e ".spec | .runtimeClassName == \"kata\" and .nodeSelector[\"kubernetes.io/hostname\"] == \"wk-metal-02\" and .automountServiceAccountToken == false and .initContainers[0].securityContext.privileged and .containers[0].securityContext.runAsNonRoot" >/dev/null <<<"$out"'
 check "the name is not a ride's (mgmt-rollout-evidence.sh counts agent-*)" eval '[ "$(jq -r .metadata.name <<<"$out")" = kata-probe-wk-metal-02 ]'
 echo "mgmt-kata-probe-test: $pass passed, $fail failed"; [ "$fail" = 0 ]

@@ -70,9 +70,10 @@ spec:
               and the rollout should go on, ack it on the box: `touch
               /var/lib/mgmt/reconcile/workload-health.ack` (every workload held at that moment stops
               holding for the rest of this rollout). docs/management-box.md §MB4.
+        # without (reason): a probe that alternates between its two reasons must not restart `for`
         - alert: MgmtRolloutHeldOnKataProbe
           expr: |
-            mgmt_reconcile_rollout_halted{reason=~"kata-probe|kata-probe-unreadable"} == 1
+            max without (reason) (mgmt_reconcile_rollout_halted{reason=~"kata-probe|kata-probe-unreadable"}) == 1
           for: 15m
           # triage dig: the probe's one-line reason and the pod's node are readable in-cluster
           labels: { severity: warning, triage: dig }

@@ -455,6 +455,7 @@ whf() { printf '%s\n' "$@" >"$WH_FILE"; }
 export RECONCILE_KATA_PROBE_CMD="bash $T/kata.sh" KPCALLS="$T/kpcalls"
 cat >"$T/kata.sh" <<'EOF'
 echo "$1" >>"$KPCALLS"
+jq -r --arg n "$1" '.[$n].state' "$RECONCILE_DIR/state.json" >"$KPCALLS.saved"   # what a kill right now would leave
 case "${FAKE_KATA_RC:-0}" in 0) echo "$1: passed — hello" ;; 1) echo "$1: FAILED — no Docker daemon" ;; *) echo "$1: could not tell — x" ;; esac
 exit "${FAKE_KATA_RC:-0}"
 EOF
@@ -757,6 +758,9 @@ tick
 check "kata: the first kata node synced → probed in the SAME tick, on that node, and the pass is recorded" eval '[ "$(lastcall)" = "upgrade nx-01" ] && [ "$(cat $KPCALLS)" = nx-01 ] && [ "$(ro .kata_probe.result)" = passed ] && [ "$(ro .kata_probe.target)" = v2 ] && [ "$(ro .stage)" = canary ]'
 for n in wk-03 nx-01 wk-01 hp-01; do echo 0 >"$EVID/$n"; done; for i in 1 2 3 4 5 6 7 8; do tick; done
 check "kata: once per target — the second kata node (m70s) syncs without a second probe, the rollout ends done" eval '[ "$(ncalls m70s)" = 1 ] && [ "$(kpcalls)" = 1 ] && [ "$(ro .stage)" = "done" ]'
+check "kata: the finished sync is on disk BEFORE the probe starts (a kill during it loses nothing)" eval '[ "$(cat "$KPCALLS.saved")" = idle ]'
+kreset; tick2; touch "$RECONCILE_DIR/kata-probe.ack"; FAKE_KATA_RC=1 tick
+check "kata: an ack with no hold on record is stale — removed, and the probe still runs and holds" eval '[ ! -e "$RECONCILE_DIR/kata-probe.ack" ] && [ "$(kpcalls)" = 1 ] && [ "$(ro .halt_reason)" = kata-probe ]'
 kreset; tick2; FAKE_KATA_RC=1 tick
 check "kata: FAILED → HALTED in the same tick, the reason in the log and the series, the pressure lifted" eval '[ "$(lastcall)" = "upgrade nx-01" ] && [ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = kata-probe ] && grep -q "kata probe FAILED.*nx-01: FAILED — no Docker daemon" "$T/out" && [ "$(metric "halted{reason=\"kata-probe\"}")" = 1 ] && [ -z "$(behind wk-01)" ]'
 FAKE_KATA_RC=1 RECONCILE_CANARY_TIMEOUT=0 tick
@@ -769,6 +773,8 @@ kreset; tick2; FAKE_KATA_RC=1 tick; touch "$RECONCILE_DIR/kata-probe.ack"; n0="$
 check "kata: a human's ack releases it for this target, consumed, without another probe" eval '[ "$(ro .kata_probe.result)" = acked ] && [ ! -e "$RECONCILE_DIR/kata-probe.ack" ] && [ "$(kpcalls)" = '"$n0"' ] && [ "$(lastcall)" = "upgrade wk-01" ]'
 fleet_targets v3; for n in $FLEET; do echo 0 >"$EVID/$n"; done; tick2; n0="$(kpcalls)"; for i in 1 2 3 4 5 6; do tick; [ "$(ncalls m70s)" = 0 ] || break; done
 check "kata: a newer target mid-rollout owes its own probe (the ack was for v2), on the first kata node of the new one" eval '[ "$(ro .target)" = v3 ] && [ "$(ro .kata_probe.target)" = v3 ] && [ "$(ro .kata_probe.node)" = m70s ] && [ "$(ro .kata_probe.result)" = passed ] && [ "$(kpcalls)" = '"$((n0 + 1))"' ]'
+kreset; fleet_live v2 nx-01=v1; tick2; fleet_live v2 m70s=v1; tick2; tick
+check "kata: a second rollout of the SAME target keeps the pass — no second probe" eval '[ "$(ncalls m70s)" = 1 ] && [ "$(kpcalls)" = 1 ] && [ "$(ro .kata_probe.node)" = nx-01 ]'
 kreset; fleet_live v2 nx-01=v1; tick; FAKE_KATA_RC=1 tick; FAKE_KATA_RC=1 tick
 check "kata: failing on the LAST node → the rollout is held, not called done" eval '[ "$(ncalls nx-01)" = 1 ] && [ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = kata-probe ]'
 tick

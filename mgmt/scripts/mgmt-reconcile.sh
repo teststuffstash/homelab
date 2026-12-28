@@ -725,15 +725,22 @@ wh_names() { ro -r '[.wh.held[]? | "\(.key)@\(.revision) (\(.class), unhealthy s
 # kata node is on it; the record names its target, so a supersede owes a new one by itself.
 KP_WHY=""
 kata_gate() {
-  local t n rc=0 out res
+  local t n rc=0 out res ack=""
   KP_WHY=""; t="$(ro .target)"
+  # An ack answers a hold that is ON RECORD for this target; any other is stale and goes, unused —
+  # else one touched just after a retry passed would skip the next target's probe.
+  if [ -e "$KP_ACK" ]; then
+    rm -f "$KP_ACK"
+    if [ "$(ro --arg t "$t" '.kata_probe | . != null and .target == $t and (.result == "failed" or .result == "unreadable")')" = true ]; then ack=1
+    else log "rollout: $KP_ACK removed unused — no kata-probe hold on record for $t"; fi
+  fi
   [ "$(ro .kind)" != revert ] || return 0
   [ "$(ro --arg t "$t" '.kata_probe | . != null and .target == $t and (.result == "passed" or .result == "acked")')" != true ] || return 0
   n="$(ro --arg t "$t" --argjson k "$(jq -c '[.machines[] | select(.kata == true) | .name]' <<<"$mj")" \
     '[.nodes | to_entries[] | select(.value.target == $t) | select(.key as $n | $k | index($n)) ] | sort_by(.value.synced_at) | .[0].key // ""')"
   [ -n "$n" ] || return 0   # no kata node runs the target yet: nothing to test, nothing to hold
-  if [ -e "$KP_ACK" ]; then
-    rm -f "$KP_ACK"; res=acked; out="acknowledged by a human"
+  if [ -n "$ack" ]; then
+    res=acked; out="acknowledged by a human"
     log "rollout: kata probe ACKED by a human ($KP_ACK) — $t goes on without it"
   else
     if [ -n "${RECONCILE_KATA_PROBE_CMD:-}" ]; then out="$($RECONCILE_KATA_PROBE_CMD "$n")" || rc=$?
@@ -769,8 +776,9 @@ rollout_cause() {  # <target> → JSON
 }
 cause_line() { ro '[.cause.nodes[] | "\(.node) \(.axes) → \(.key) (first seen \(.first_seen // 0 | todate), confirmed \(.confirmed_at // 0 | todate))"] | join("; ")'; }
 rollout_start() {  # <target> — only ever reached with cands, i.e. CONFIRMED diffs
-  local t="$1" prev="" kind=forward stage=canary prior='[]' cause
-  [ -n "$RO" ] && prev="$(ro .target)"
+  local t="$1" prev="" kind=forward stage=canary prior='[]' cause kp=null
+  # kp names its own target: the kata probe is owed once per target, across rollouts
+  if [ -n "$RO" ]; then prev="$(ro .target)"; kp="$(ro -c '.kata_probe // null')"; fi
   cause="$(rollout_cause "$t")"
   if [ -n "$prev" ] && volder "$t" "$prev"; then
     # A declared target OLDER than the last rollout's is a human revert commit: no canary (the
@@ -780,8 +788,8 @@ rollout_start() {  # <target> — only ever reached with cands, i.e. CONFIRMED d
   elif [ "$prev" = "$t" ]; then
     stage=fleet   # the same target as the last rollout (its deferred nodes, a cleared park): canaries proved it
   fi
-  RO="$(jq -nc --arg t "$t" --arg k "$kind" --arg s "$stage" --arg p "$prev" --argjson pr "$prior" --argjson now "$(now)" \
-    '{target:$t, kind:$k, stage:$s, started_at:$now, stage_since:$now, prev_target:$p, prior:$pr,
+  RO="$(jq -nc --arg t "$t" --arg k "$kind" --arg s "$stage" --arg p "$prev" --argjson pr "$prior" --argjson kp "$kp" --argjson now "$(now)" \
+    '{kata_probe:$kp, target:$t, kind:$k, stage:$s, started_at:$now, stage_since:$now, prev_target:$p, prior:$pr,
       canaries:{}, canaries_picked:false, evidence:{}, canary_wait_started:0, canary_timed_out:false,
       halt_reason:"", halted_from:"", nodes:{}, superseded:[],
       wh:{baseline:null, baseline_at:0, acked:[], logged:{}, held:[]}}')"
@@ -1069,6 +1077,7 @@ if [ "$rollout_on" = true ] && [ -n "$RO" ] && [ "$(ro .kind)" != revert ] && [ 
   wh_gate
   if [ -n "$WH_WHY" ]; then halt_rollout "$(ro .target)" "$WH_WHY"
   else   # G18: the same moment, and only here can a kata node have just reached the target
+    save; emit   # the probe can take minutes: a kill during it must not lose the sync just done
     kata_gate; [ -z "$KP_WHY" ] || halt_rollout "$(ro .target)" "$KP_WHY"
   fi
 fi

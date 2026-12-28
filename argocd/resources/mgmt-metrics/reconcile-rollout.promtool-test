@@ -99,7 +99,20 @@ tests:
       - eval_time: 1h25m
         alertname: MgmtRolloutHeldOnKataProbe
         exp_alerts:
-          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", reason: kata-probe , triage: dig}
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", triage: dig}
       - eval_time: 2h30m
         alertname: MgmtRolloutHeldOnKataProbe
         exp_alerts: []
+
+  - interval: 5m
+    name: "a kata probe that alternates between failed and unreadable still fires"
+    input_series:
+      - series: 'mgmt_reconcile_rollout_halted{job="mgmt-node",instance="192.168.2.53:9100",reason="kata-probe"}'
+        values: "0 1 1 0 0 1 1 0 0"
+      - series: 'mgmt_reconcile_rollout_halted{job="mgmt-node",instance="192.168.2.53:9100",reason="kata-probe-unreadable"}'
+        values: "0 0 0 1 1 0 0 1 1"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: MgmtRolloutHeldOnKataProbe
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", triage: dig}

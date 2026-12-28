@@ -15,9 +15,12 @@
 # The pod is deleted on every exit. Not covered, on purpose: the ride's Longhorn block device
 # (Docker's data is on tmpfs here, so the pod fits an 8 GB laptop), pulls, and the network.
 #
-# The volume is ASKED of the launch island, which launches the worker rides (pod_place, LAUNCH-PLACE-DOCKER),
-# never copied: the probe tests the shape the rides use, and an island fix on master releases the hold.
-# Env (test seams + tuning): KATA_PROBE_KUBECTL (default kubectl) · KATA_PROBE_LAUNCH_SRC ·
+# The image pin and the volume are READ AS DATA and checked for form, never sourced or imported: neither
+# file has a code owner, and this runs on the management box (CODEOWNERS: what the box executes is owned).
+# The volume is the line of the launch island's pod_place.py (it launches the worker rides), so the probe
+# tests the shape the rides use and an island fix on master releases the hold; the fixture holds the
+# read equal to what pod_place answers.
+# Env (test seams + tuning): KATA_PROBE_KUBECTL (default kubectl) · KATA_PROBE_POD_PLACE · KATA_PROBE_IMAGES_ENV ·
 #   KATA_PROBE_START_TIMEOUT (s until the client runs, the image pull included; default 300) ·
 #   KATA_PROBE_RUN_TIMEOUT (s from there to a verdict; default 180) · KATA_PROBE_POLL (s; default 3)
 #   KATA_PROBE_RENDER=1 prints the pod and exits.
@@ -27,7 +30,8 @@ export KUBECONFIG="${KUBECONFIG:-$REPO/tofu/kubeconfig}"
 # On the box `devbox run` may export a path that does not exist there (mgmt-rollout-evidence.sh).
 [ -f "$KUBECONFIG" ] || { [ -f /var/lib/mgmt/kubeconfig ] && export KUBECONFIG=/var/lib/mgmt/kubeconfig; }
 KUBECTL="${KATA_PROBE_KUBECTL:-kubectl}"
-LAUNCH_SRC="${KATA_PROBE_LAUNCH_SRC:-$REPO/islands/launch/src}"
+POD_PLACE="${KATA_PROBE_POD_PLACE:-$REPO/islands/launch/src/launch/pod_place.py}"
+IMAGES_ENV="${KATA_PROBE_IMAGES_ENV:-$REPO/argocd/components/agent-images/images.env}"
 START_TIMEOUT="${KATA_PROBE_START_TIMEOUT:-300}"; RUN_TIMEOUT="${KATA_PROBE_RUN_TIMEOUT:-180}"; POLL="${KATA_PROBE_POLL:-3}"
 NS=node-maintenance
 NODE="${1:-}"
@@ -35,16 +39,12 @@ cannot() { echo "$NODE: could not tell — $*"; exit 2; }
 [[ "$NODE" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "usage: mgmt-kata-probe.sh <node>"; exit 2; }
 POD="kata-probe-$NODE"
 
-# shellcheck source=/dev/null
-. "$REPO/argocd/components/agent-images/images.env" || cannot "images.env is unreadable"
-[ -n "${AGENT_DIND_IMAGE:-}" ] || cannot "images.env names no AGENT_DIND_IMAGE"
-# -B: no __pycache__ in the box's checkout. pod_place is standard library only and reads no environment.
-vol="$(python3 -B -c 'import json, sys
-sys.path.insert(0, sys.argv[1])
-from launch.pod_place import pod_place
-print(json.dumps(pod_place(None, None, "claude", True).volumes))' "$LAUNCH_SRC" 2>/dev/null \
-  | jq -ce 'map(select(.name == "docker-run")) | if length == 1 then .[0] else empty end')" \
-  || cannot "the launch island's pod_place gives no single docker-run volume"
+image="$(sed -nE 's#^AGENT_DIND_IMAGE=(ghcr\.io/k3d-io/k3d:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64})$#\1#p' "$IMAGES_ENV" 2>/dev/null)"
+[ -n "$image" ] && [ "$(wc -l <<<"$image")" = 1 ] || cannot "images.env holds no single AGENT_DIND_IMAGE of the known form"
+vol="$(sed -nE 's/^ *(\{"name": "docker-run", "emptyDir": \{[^{}]*\}\}),?$/\1/p' "$POD_PLACE" 2>/dev/null \
+  | jq -sce 'if length == 1 then .[0] else empty end
+      | select((keys == ["emptyDir", "name"]) and ((.emptyDir | keys) - ["medium", "sizeLimit"] == []) and (.emptyDir | all(.[]; type == "string")))' 2>/dev/null)" \
+  || cannot "the launch island's pod_place.py holds no single docker-run emptyDir line"
 
 # shellcheck disable=SC2016  # expanded in the pod
 CLIENT='say() { echo "$1"; printf %s "$1" >/dev/termination-log; }
@@ -56,7 +56,7 @@ out="$(docker run --rm hello /bin/busybox echo hello 2>&1)"
 [ "$out" = hello ] || { say "the daemon answers but cannot run a container: $out"; exit 12; }
 say "hello from a container"'
 
-manifest="$(jq -nc --arg pod "$POD" --arg ns "$NS" --arg node "$NODE" --arg img "$AGENT_DIND_IMAGE" --arg client "$CLIENT" \
+manifest="$(jq -nc --arg pod "$POD" --arg ns "$NS" --arg node "$NODE" --arg img "$image" --arg client "$CLIENT" \
   --argjson vol "$vol" --argjson dl "$((START_TIMEOUT + RUN_TIMEOUT + 60))" '
   {apiVersion: "v1", kind: "Pod",
    metadata: {name: $pod, namespace: $ns, labels: {app: "kata-probe"}},

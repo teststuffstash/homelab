@@ -30,7 +30,7 @@ groups:
           triage: dig
       - alert: MgmtRolloutHeldOnKataProbe
         expr: |
-          mgmt_reconcile_rollout_halted{reason=~"kata-probe|kata-probe-unreadable"} == 1
+          max without (reason) (mgmt_reconcile_rollout_halted{reason=~"kata-probe|kata-probe-unreadable"}) == 1
         for: 15m
         labels:
           severity: warning
