@@ -69,6 +69,7 @@ let
     bash coreutils findutils util-linux gnugrep gawk gnused
     git nix curl jq openssl openssh
     yq-go kubectl awscli2
+    python3    # mgmt-kata-probe.sh asks the launch island for the ride's volume (standard library only)
     iproute2 iputils dnsutils netcat-gnu
     ipmitool   # the bmc verbs run it HERE: after the move only this box can reach a BMC
   ];

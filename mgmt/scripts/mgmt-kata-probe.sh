@@ -15,9 +15,9 @@
 # The pod is deleted on every exit. Not covered, on purpose: the ride's Longhorn block device
 # (Docker's data is on tmpfs here, so the pod fits an 8 GB laptop), pulls, and the network.
 #
-# The volume is EXTRACTED from the launcher (REPLAY:docker-volumes in agents/agent-session.sh), never
-# copied: the probe tests the shape the rides use, and a launcher fix on master releases the hold.
-# Env (test seams + tuning): KATA_PROBE_KUBECTL (default kubectl) · KATA_PROBE_LAUNCHER ·
+# The volume is ASKED of the launch island, which launches the worker rides (pod_place, LAUNCH-PLACE-DOCKER),
+# never copied: the probe tests the shape the rides use, and an island fix on master releases the hold.
+# Env (test seams + tuning): KATA_PROBE_KUBECTL (default kubectl) · KATA_PROBE_LAUNCH_SRC ·
 #   KATA_PROBE_START_TIMEOUT (s until the client runs, the image pull included; default 300) ·
 #   KATA_PROBE_RUN_TIMEOUT (s from there to a verdict; default 180) · KATA_PROBE_POLL (s; default 3)
 #   KATA_PROBE_RENDER=1 prints the pod and exits.
@@ -27,7 +27,7 @@ export KUBECONFIG="${KUBECONFIG:-$REPO/tofu/kubeconfig}"
 # On the box `devbox run` may export a path that does not exist there (mgmt-rollout-evidence.sh).
 [ -f "$KUBECONFIG" ] || { [ -f /var/lib/mgmt/kubeconfig ] && export KUBECONFIG=/var/lib/mgmt/kubeconfig; }
 KUBECTL="${KATA_PROBE_KUBECTL:-kubectl}"
-LAUNCHER="${KATA_PROBE_LAUNCHER:-$REPO/agents/agent-session.sh}"
+LAUNCH_SRC="${KATA_PROBE_LAUNCH_SRC:-$REPO/islands/launch/src}"
 START_TIMEOUT="${KATA_PROBE_START_TIMEOUT:-300}"; RUN_TIMEOUT="${KATA_PROBE_RUN_TIMEOUT:-180}"; POLL="${KATA_PROBE_POLL:-3}"
 NS=node-maintenance
 NODE="${1:-}"
@@ -38,12 +38,13 @@ POD="kata-probe-$NODE"
 # shellcheck source=/dev/null
 . "$REPO/argocd/components/agent-images/images.env" || cannot "images.env is unreadable"
 [ -n "${AGENT_DIND_IMAGE:-}" ] || cannot "images.env names no AGENT_DIND_IMAGE"
-block="$(awk '/# >>>REPLAY:docker-volumes>>>/ {f = 1; next} /# <<<REPLAY:docker-volumes<<</ {f = 0} f' "$LAUNCHER" 2>/dev/null)"
-[ -n "$block" ] || cannot "no REPLAY:docker-volumes block in $LAUNCHER"
-DOCKER_VOLUMES=""; eval "$block"
-vol="$(printf 'volumes:%s\n' "$DOCKER_VOLUMES" | yq -o=json '.volumes' 2>/dev/null \
+# -B: no __pycache__ in the box's checkout. pod_place is standard library only and reads no environment.
+vol="$(python3 -B -c 'import json, sys
+sys.path.insert(0, sys.argv[1])
+from launch.pod_place import pod_place
+print(json.dumps(pod_place(None, None, "claude", True).volumes))' "$LAUNCH_SRC" 2>/dev/null \
   | jq -ce 'map(select(.name == "docker-run")) | if length == 1 then .[0] else empty end')" \
-  || cannot "the launcher's volumes hold no single docker-run"
+  || cannot "the launch island's pod_place gives no single docker-run volume"
 
 # shellcheck disable=SC2016  # expanded in the pod
 CLIENT='say() { echo "$1"; printf %s "$1" >/dev/termination-log; }

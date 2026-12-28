@@ -87,6 +87,6 @@ spec:
               the pod never started or could not be read. No other node is upgraded meanwhile and
               nothing is reverted. The node and the reason: `mgmt_reconcile_node_info`, or `jq
               .kata_probe /var/lib/mgmt/reconcile/rollout.json` on 192.168.2.53. The probe repeats
-              every tick (10 min) and a pass resumes the rollout; it uses the launcher's own volume,
-              so a launcher fix on master is enough. To go on without it: `touch
+              every tick (10 min) and a pass resumes the rollout; it uses the launch island's own
+              volume, so an island fix on master is enough. To go on without it: `touch
               /var/lib/mgmt/reconcile/kata-probe.ack`. docs/management-box.md §MB4.

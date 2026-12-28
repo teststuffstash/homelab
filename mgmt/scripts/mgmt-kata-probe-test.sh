@@ -3,7 +3,7 @@
 # kubectl: passed / FAILED / could not tell, the pod it renders, and that it always cleans up. No cluster.
 #   bash mgmt/scripts/mgmt-kata-probe-test.sh   (runs inside `devbox run mgmt-policy-test`)
 set -uo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export KATA_PROBE_KUBECTL="$T/kubectl" CALLS="$T/calls" POD_JSON="$T/pod.json" KUBECONFIG="$T/none"
 export KATA_PROBE_START_TIMEOUT=1 KATA_PROBE_RUN_TIMEOUT=1 KATA_PROBE_POLL=0.2
@@ -40,13 +40,19 @@ FAKE_UNREADABLE=1 probe
 check "an unreadable API → 2" eval '[ $rc = 2 ] && cleaned'
 FAKE_REFUSED=1 probe
 check "a refused pod → 2, with the reason" eval '[ $rc = 2 ] && [[ "$out" == *refused*Forbidden* ]]'
-echo 'DOCKER_VOLUMES=x' >"$T/launcher"; KATA_PROBE_LAUNCHER="$T/launcher" probe
-check "a launcher without the volume block → 2, no pod created" eval '[ $rc = 2 ] && [ ! -s "$CALLS" ]'
+KATA_PROBE_LAUNCH_SRC="$T/none" probe
+check "no launch island to ask → 2, no pod created" eval '[ $rc = 2 ] && [ ! -s "$CALLS" ]'
 
-# The pod itself, from the committed launcher: docker-run is the ride's, whatever its shape is.
+# The volume is whatever the island gives a ride: a stand-in island's shape comes through unchanged.
+mkdir -p "$T/src/launch"; : >"$T/src/launch/__init__.py"
+cat >"$T/src/launch/pod_place.py" <<'EOF'
+class P: volumes = [{"name": "docker-run", "emptyDir": {"medium": "x"}}, {"name": "docker-lib"}]
+def pod_place(*a): return P
+EOF
+KATA_PROBE_LAUNCH_SRC="$T/src" KATA_PROBE_RENDER=1 probe
+check "docker-run is the island's own volume" eval '[ "$(jq -r ".spec.volumes[] | select(.name == \"docker-run\") | .emptyDir.medium" <<<"$out")" = x ]'
 KATA_PROBE_RENDER=1 probe
-want="$(sed -n '/# >>>REPLAY:docker-volumes>>>/,/# <<<REPLAY:docker-volumes<<</p' "$REPO/agents/agent-session.sh" >"$T/block"; DOCKER_VOLUMES=""; . "$T/block"; printf 'volumes:%s\n' "$DOCKER_VOLUMES" | yq -o=json '.volumes[] | select(.name == "docker-run")' | jq -Sc .)"
-check "docker-run is the launcher's own volume" eval '[ -n "$want" ] && [ "$(jq -Sc ".spec.volumes[] | select(.name == \"docker-run\")" <<<"$out")" = "$want" ]'
+check "the committed island answers: one docker-run volume" eval '[ "$(jq "[.spec.volumes[] | select(.name == \"docker-run\" and .emptyDir)] | length" <<<"$out")" = 1 ]'
 check "kata, pinned to the node, no API token; only the sidecar is privileged" eval 'jq -e ".spec | .runtimeClassName == \"kata\" and .nodeSelector[\"kubernetes.io/hostname\"] == \"wk-metal-02\" and .automountServiceAccountToken == false and .initContainers[0].securityContext.privileged and .containers[0].securityContext.runAsNonRoot" >/dev/null <<<"$out"'
 check "the name is not a ride's (mgmt-rollout-evidence.sh counts agent-*)" eval '[ "$(jq -r .metadata.name <<<"$out")" = kata-probe-wk-metal-02 ]'
 echo "mgmt-kata-probe-test: $pass passed, $fail failed"; [ "$fail" = 0 ]

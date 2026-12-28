@@ -2015,7 +2015,7 @@ declared key → park, the verb's exit 2 = retried refusal / 4 = parked impossib
   A Talos patch can carry a kata major, so the rollout runs its own test instead of waiting for a
   ride to fail (#5611). Once the first `kata: true` node runs the target, in the same tick,
   `mgmt/scripts/mgmt-kata-probe.sh` starts one throwaway kata pod on it: a client must reach a
-  Docker daemon through the launcher's own `docker-run` volume (extracted, not copied) and run a
+  Docker daemon through the rides' own `docker-run` volume (asked of the launch island's `pod_place`, not copied) and run a
   hello-world container. Once per target: every kata node installs the same image. Failed → stage
   `halted`, reason `kata-probe`; could not run → `kata-probe-unreadable`. Neither times out, unlike
   the canary evidence, and a held rollout is not `done`. The probe repeats every tick and a pass
