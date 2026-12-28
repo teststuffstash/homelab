@@ -80,3 +80,26 @@ tests:
         alertname: MgmtRolloutHeldOnWorkloadHealth
         exp_alerts:
           - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", reason: workload-health-unreadable , triage: dig}
+
+  # ── the kata probe's hold (gap register G18): either reason, after 15m; no other hold fires it ────
+  - interval: 5m
+    name: "a failing kata probe fires after 15m and clears on a pass; a workload hold never fires it"
+    input_series:
+      - series: 'mgmt_reconcile_rollout_halted{job="mgmt-node",instance="192.168.2.53:9100",reason="workload-health"}'
+        values: "1x10 0x30"
+      - series: 'mgmt_reconcile_rollout_halted{job="mgmt-node",instance="192.168.2.53:9100",reason="kata-probe"}'
+        values: "0x11 1x11 0x17"
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: MgmtRolloutHeldOnKataProbe
+        exp_alerts: []
+      - eval_time: 1h10m
+        alertname: MgmtRolloutHeldOnKataProbe
+        exp_alerts: []
+      - eval_time: 1h25m
+        alertname: MgmtRolloutHeldOnKataProbe
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", reason: kata-probe , triage: dig}
+      - eval_time: 2h30m
+        alertname: MgmtRolloutHeldOnKataProbe
+        exp_alerts: []

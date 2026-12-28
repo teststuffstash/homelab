@@ -143,6 +143,15 @@
 #                Nothing is ever reverted here — a revert is a human commit; a declared target OLDER
 #                than the last rollout's starts a `revert` rollout (no canary, not halted by the
 #                differential, the nodes the last rollout moved go first).
+#   kata probe   (gap register G18, operator ruling 2026-12-29) the rollout's OWN test of the kata runtime,
+#                never a wait for a ride. Once the first `kata: true` node (machines.yaml) runs the
+#                target, mgmt-kata-probe.sh starts one throwaway kata + Docker pod on it, in the same
+#                tick as the sync. A pass is recorded in rollout.json (`.kata_probe`) and it never
+#                runs again for that target. FAILED → `halted`, reason `kata-probe`; could not tell →
+#                `kata-probe-unreadable`. Neither times out (the canary evidence does): the probe
+#                runs again every tick and a pass releases the hold, as does a human's
+#                `touch /var/lib/mgmt/reconcile/kata-probe.ack` (consumed; for that target). A held
+#                rollout is not called done, even with no node left to sync. Never on a revert.
 #   pressure     every member not yet on the target carries homelab.io/talos-behind=<target>:
 #                PreferNoSchedule, removed as each one syncs and from all when the rollout ends,
 #                halts, or the declaration moves on. Only that key is ever touched.
@@ -170,6 +179,7 @@
 #            RECONCILE_EVIDENCE <path> (run as `bash <path> <node> <since>`)
 #            RECONCILE_DIFFERENTIAL_CMD "<cmd>" (prints the firing count; non-zero exit = unreadable)
 #            RECONCILE_KUBECTL "<cmd>" (kubectl for the taints)   RECONCILE_CANARY_TIMEOUT (s)
+#            RECONCILE_KATA_PROBE_CMD "<cmd> <node>" (0 = passed, 1 = failed, other = could not tell)
 #            RECONCILE_WORKLOAD_HEALTH_CMD "<cmd>" (workload-health's JSON lines; non-zero = unreadable)
 #   RECONCILE_VERDICT_CMD "<cmd>" (the box verdict: JSON on stdout, rc 0 ok / 2 degraded / 3 down / other = could not run)
 set -uo pipefail
@@ -186,6 +196,7 @@ EVIDENCE="${RECONCILE_EVIDENCE:-$REPO/mgmt/scripts/mgmt-rollout-evidence.sh}"
 PROM="${NM_PROM:-http://192.168.40.13:9090}"
 TAINT_KEY=homelab.io/talos-behind
 WH_ACK="$DIR/workload-health.ack"   # FU-278: a human's ack of the workloads held right now
+KP_ACK="$DIR/kata-probe.ack"        # G18: a human's "go on without the kata probe" for this target
 mkdir -p "$DIR" || exit 1
 # bash's own clock, not a `date` per call (the same output as `date -u +%H:%M:%SZ` / `date -u +%s`).
 # The local TZ is UTC for this printf only; log runs no child that could inherit it.
@@ -287,9 +298,9 @@ emit() {  # [stamp]
       "# HELP mgmt_reconcile_rollout_started_timestamp_seconds When the current (or last) fleet rollout began.",
       "# TYPE mgmt_reconcile_rollout_started_timestamp_seconds gauge",
       "mgmt_reconcile_rollout_started_timestamp_seconds{target=\"\(.target)\"} \(.started_at)",
-      "# HELP mgmt_reconcile_rollout_halted 1 while the rollout is halted, by reason (differential = MgmtRolloutDifferential firing, unreadable = the box could not read it, workload-health = a workload went unhealthy since the rollout started (FU-278), workload-health-unreadable = the workload read failed).",
+      "# HELP mgmt_reconcile_rollout_halted 1 while the rollout is halted, by reason (differential = MgmtRolloutDifferential firing, unreadable = the box could not read it, workload-health = a workload went unhealthy since the rollout started (FU-278), workload-health-unreadable = the workload read failed, kata-probe = a Docker pod does not work on the first kata node of this target, kata-probe-unreadable = that probe could not run).",
       "# TYPE mgmt_reconcile_rollout_halted gauge",
-      (. as $r | ("differential","unreadable","workload-health","workload-health-unreadable") as $x
+      (. as $r | ("differential","unreadable","workload-health","workload-health-unreadable","kata-probe","kata-probe-unreadable") as $x
         | "mgmt_reconcile_rollout_halted{reason=\"\($x)\"} \(if $r.stage == "halted" and $r.halt_reason == $x then 1 else 0 end)"),
       "# HELP mgmt_reconcile_rollout_workload_held 1 per workload the rollout is held on (FU-278): unhealthy now, healthy at the rollout-start snapshot.",
       "# TYPE mgmt_reconcile_rollout_workload_held gauge",
@@ -709,6 +720,41 @@ wh_gate() {
 }
 wh_names() { ro -r '[.wh.held[]? | "\(.key)@\(.revision) (\(.class), unhealthy since \(.since): \(.reason))"] | join("; ")'; }
 
+# ── G18: the kata probe ─────────────────────────────────────────────────────────────────────────
+# Sets KP_WHY ("" | kata-probe | kata-probe-unreadable). Owed once per TARGET, from the moment a
+# kata node is on it; the record names its target, so a supersede owes a new one by itself.
+KP_WHY=""
+kata_gate() {
+  local t n rc=0 out res
+  KP_WHY=""; t="$(ro .target)"
+  [ "$(ro .kind)" != revert ] || return 0
+  [ "$(ro --arg t "$t" '.kata_probe | . != null and .target == $t and (.result == "passed" or .result == "acked")')" != true ] || return 0
+  n="$(ro --arg t "$t" --argjson k "$(jq -c '[.machines[] | select(.kata == true) | .name]' <<<"$mj")" \
+    '[.nodes | to_entries[] | select(.value.target == $t) | select(.key as $n | $k | index($n)) ] | sort_by(.value.synced_at) | .[0].key // ""')"
+  [ -n "$n" ] || return 0   # no kata node runs the target yet: nothing to test, nothing to hold
+  if [ -e "$KP_ACK" ]; then
+    rm -f "$KP_ACK"; res=acked; out="acknowledged by a human"
+    log "rollout: kata probe ACKED by a human ($KP_ACK) — $t goes on without it"
+  else
+    if [ -n "${RECONCILE_KATA_PROBE_CMD:-}" ]; then out="$($RECONCILE_KATA_PROBE_CMD "$n")" || rc=$?
+    else out="$(cd "$REPO" && bash mgmt/scripts/mgmt-kata-probe.sh "$n")" || rc=$?; fi
+    out="$(tail -1 <<<"$out")"
+    case "$rc" in
+      0) res=passed; log "rollout: kata probe on $t passed — $out" ;;
+      1) res=failed; KP_WHY=kata-probe ;;
+      *) res=unreadable; KP_WHY=kata-probe-unreadable ;;
+    esac
+  fi
+  ro_set --arg t "$t" --arg n "$n" --arg r "$res" --arg o "${out:-the probe said nothing (exit $rc)}" --argjson at "$(now)" \
+    '.kata_probe = {target: $t, node: $n, result: $r, detail: $o, at: $at}'
+}
+# A rollout with no node left to sync is not done while its probe is failing: <target> → 0 = held.
+kata_holds_end() {
+  [ "$(ro .stage)" != "done" ] || return 1
+  kata_gate; [ -n "$KP_WHY" ] || return 1
+  halt_rollout "$1" "$KP_WHY"
+}
+
 set_stage() {  # <stage>
   [ "$(ro .stage)" = "$1" ] && return 0
   ro_set --arg s "$1" --argjson t "$(now)" '.stage = $s | .stage_since = $t'
@@ -783,6 +829,7 @@ halt_release() {  # <why> → what releases it, for the pending reasons
   case "$1" in
     differential|unreadable) echo "resumes when MgmtRolloutDifferential clears" ;;
     workload-health) echo "held on $(wh_names) — resumes when they are healthy again, or on an ack (touch $WH_ACK)" ;;
+    kata-probe|kata-probe-unreadable) echo "resumes when mgmt-kata-probe.sh passes on $(ro .kata_probe.node), or on an ack (touch $KP_ACK): $(ro .kata_probe.detail)" ;;
     workload-health-unreadable) echo "the workload-health read (node-maintenance.sh workload-health) failed — resumes when it reads" ;;
   esac
 }
@@ -792,12 +839,14 @@ halt_rollout() {  # <target> <why> — stage halted, the reason recorded + logge
     differential) msg="MgmtRolloutDifferential is firing" ;;
     unreadable) msg="MgmtRolloutDifferential is unreadable (an unreadable gate is a no)" ;;
     workload-health) msg="HELD on workload health (FU-278; never a revert): $(wh_names)" ;;
+    kata-probe) msg="the kata probe FAILED (G18; never a revert): $(ro .kata_probe.detail)" ;;
+    kata-probe-unreadable) msg="the kata probe could not run (an unreadable gate is a no): $(ro .kata_probe.detail)" ;;
     workload-health-unreadable) msg="the workload-health read failed (an unreadable read is a hold)" ;;
   esac
   if [ "$(ro .stage)" != halted ]; then
     ro_set --arg s "$(ro .stage)" '.halted_from = $s'
     log "rollout: $T HALTED — $msg; no sync starts, pressure lifted"
-  elif [ "$(ro .halt_reason)" != "$why" ] || [ "${why#workload-health}" != "$why" ]; then
+  elif [ "$(ro .halt_reason)" != "$why" ] || [ "${why#workload-health}" != "$why" ] || [ "${why#kata-probe}" != "$why" ]; then
     log "rollout: $T still halted — $msg"
   fi
   set_stage halted; ro_set --arg w "$why" '.halt_reason = $w'
@@ -816,6 +865,7 @@ rollout_plan() {
   if [ ${#cands[@]} -eq 0 ]; then
     if [ -n "$RO" ] && [ "$(ro .stage)" != "done" ] && seen1_newer "$(ro .target)"; then
       log "rollout: $(ro .target) not judged this tick — ${#SEEN1_NEWER[@]} node(s) with a NEWER declared version seen once (${SEEN1_NEWER[*]}); confirmed or dropped on the next tick"
+    elif [ -n "$RO" ] && kata_holds_end "$(ro .target)"; then :
     elif [ -n "$RO" ]; then rollout_done "no node of the rollout is left to sync"; reconcile_taints "$(ro .target)"; fi
     return 0
   fi
@@ -835,23 +885,25 @@ rollout_plan() {
   for n in "${BEHIND[@]}"; do [ "$(decl "$n" version)" = "$T" ] && behind_t+=("$n"); done
   if [ ${#work[@]} -eq 0 ]; then
     if seen1_newer "$T"; then log "rollout: $T has no confirmed node to sync, ${#SEEN1_NEWER[@]} with a NEWER declared version seen once (${SEEN1_NEWER[*]}) — not judged done this tick"; return 0; fi
+    if kata_holds_end "$T"; then return 0; fi
     rollout_done "every node of $T is synced or parked"; reconcile_taints "$T"; return 0
   fi
 
-  # ── the halt: MgmtRolloutDifferential, then the workload-health hold (FU-278) — neither on a
+  # ── the halt: MgmtRolloutDifferential, the workload-health hold (FU-278), the kata probe (G18) — none on a
   # revert (the differential is why it exists; the revert is the fix)
   if [ "$(ro .kind)" != revert ]; then
     frc=0; f="$(differential)" || frc=$?; why=""
     if [ "$frc" != 0 ] || ! [[ "$f" =~ ^[0-9]+$ ]]; then why=unreadable
     elif [ "$f" -gt 0 ]; then why=differential; fi
     if [ -z "$why" ]; then wh_gate; why="$WH_WHY"; fi
+    if [ -z "$why" ]; then kata_gate; why="$KP_WHY"; fi
     if [ -n "$why" ]; then
       halt_rollout "$T" "$why"
       for c in "${work[@]}"; do set_node "$c" pending "$(keyof "$c")" "rollout $T halted ($why) — $(halt_release "$why")"; done
       return 0
     fi
     if [ "$(ro .stage)" = halted ]; then
-      log "rollout: $T RESUMED — MgmtRolloutDifferential clear and no workload held; back to $(ro .halted_from)"
+      log "rollout: $T RESUMED — MgmtRolloutDifferential clear, no workload held, no kata probe failing; back to $(ro .halted_from)"
       set_stage "$(ro .halted_from)"; ro_set '.halt_reason = ""'
     fi
   fi
@@ -1015,7 +1067,10 @@ esac
 # hold is on record (and the pressure off) the moment a window left something broken behind it.
 if [ "$rollout_on" = true ] && [ -n "$RO" ] && [ "$(ro .kind)" != revert ] && [ "$(ro .stage)" != done ] && [ "$(ro .stage)" != halted ]; then
   wh_gate
-  [ -z "$WH_WHY" ] || halt_rollout "$(ro .target)" "$WH_WHY"
+  if [ -n "$WH_WHY" ]; then halt_rollout "$(ro .target)" "$WH_WHY"
+  else   # G18: the same moment, and only here can a kata node have just reached the target
+    kata_gate; [ -z "$KP_WHY" ] || halt_rollout "$(ro .target)" "$KP_WHY"
+  fi
 fi
 save; emit stamp; log "tick done"
 exit 0

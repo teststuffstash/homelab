@@ -2011,6 +2011,17 @@ declared key → park, the verb's exit 2 = retried refusal / 4 = parked impossib
   before wk-metal-04's window, on `garage/StatefulSet/garage` (garage-2 not Ready 23 min after its
   zone's window — the backlog ADR-140's budget now answers); every other pre-window read of that day
   is clean.
+- **The kata probe (gap register [G18](dependency-upgrades.md#gap-register--open-rows); operator, 2026-12-29).**
+  A Talos patch can carry a kata major, so the rollout runs its own test instead of waiting for a
+  ride to fail (#5611). Once the first `kata: true` node runs the target, in the same tick,
+  `mgmt/scripts/mgmt-kata-probe.sh` starts one throwaway kata pod on it: a client must reach a
+  Docker daemon through the launcher's own `docker-run` volume (extracted, not copied) and run a
+  hello-world container. Once per target: every kata node installs the same image. Failed → stage
+  `halted`, reason `kata-probe`; could not run → `kata-probe-unreadable`. Neither times out, unlike
+  the canary evidence, and a held rollout is not `done`. The probe repeats every tick and a pass
+  resumes, or a human's `touch /var/lib/mgmt/reconcile/kata-probe.ack`. Never on a revert.
+  **`MgmtRolloutHeldOnKataProbe`** after 15 min. Not covered: the ride's Longhorn block device,
+  image pulls, the network. Run by hand: `devbox run -- bash mgmt/scripts/mgmt-kata-probe.sh <node>`.
 - **Revert.** A declared target OLDER than the last rollout's is a human revert commit: a `revert`
   rollout with no canary stage, not halted by the differential (that is what asked for it), the
   nodes the last rollout moved first. Within a minor the verb allows it; across one it is exit 4 →

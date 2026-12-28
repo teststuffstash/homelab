@@ -6,6 +6,7 @@
 #   - a parked node / a stuck sync / a dead loop: MgmtReconcile* in prometheusrule.yaml.
 # The workload-health HOLD (FU-278) is here: the named workloads carry their own alerts, but nothing
 # else says the ROLLOUT stopped on them, or that the hold needs a person (fix, or ack).
+# So is the kata probe's hold (gap register G18): nothing else says Docker pods broke on the new version.
 # Series: mgmt/scripts/mgmt-reconcile.sh's emit(), through the box's node_exporter textfile (job mgmt-node).
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -69,3 +70,23 @@ spec:
               and the rollout should go on, ack it on the box: `touch
               /var/lib/mgmt/reconcile/workload-health.ack` (every workload held at that moment stops
               holding for the rest of this rollout). docs/management-box.md §MB4.
+        - alert: MgmtRolloutHeldOnKataProbe
+          expr: |
+            mgmt_reconcile_rollout_halted{reason=~"kata-probe|kata-probe-unreadable"} == 1
+          for: 15m
+          # triage dig: the probe's one-line reason and the pod's node are readable in-cluster
+          labels: { severity: warning, triage: dig }
+          annotations:
+            summary: "The fleet rollout is held: a Docker pod does not work on the first upgraded kata node"
+            description: >-
+              After the first kata node of a rollout is upgraded, the node reconciler runs
+              mgmt/scripts/mgmt-kata-probe.sh on it: one throwaway kata pod in which a client must
+              reach a Docker daemon and run a hello-world container. reason="kata-probe": it ran
+              and failed, so agent rides that need Docker would fail on the new version too (the
+              homelab#5611 shape: a kata major inside a Talos patch). reason="kata-probe-unreadable":
+              the pod never started or could not be read. No other node is upgraded meanwhile and
+              nothing is reverted. The node and the reason: `mgmt_reconcile_node_info`, or `jq
+              .kata_probe /var/lib/mgmt/reconcile/rollout.json` on 192.168.2.53. The probe repeats
+              every tick (10 min) and a pass resumes the rollout; it uses the launcher's own volume,
+              so a launcher fix on master is enough. To go on without it: `touch
+              /var/lib/mgmt/reconcile/kata-probe.ack`. docs/management-box.md §MB4.
