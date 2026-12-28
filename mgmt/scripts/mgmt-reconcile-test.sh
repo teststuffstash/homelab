@@ -766,9 +766,9 @@ check "kata: could not tell → still held, under its own reason" eval '[ "$(cal
 tick
 check "kata: it passes → RESUMED where it was, the next canary syncs the same tick" eval '[ "$(ro .stage)" = canary ] && [ "$(lastcall)" = "upgrade wk-01" ] && [ "$(metric "halted{reason=\"kata-probe-unreadable\"}")" = 0 ]'
 kreset; tick2; FAKE_KATA_RC=1 tick; touch "$RECONCILE_DIR/kata-probe.ack"; n0="$(kpcalls)"; FAKE_KATA_RC=1 tick
-check "kata: a human's ack releases it for this target, consumed, without another probe" eval '[ "$(ro .kata_probe.result)" = acked ] && [ ! -e "$RECONCILE_DIR/kata-probe.ack" ] && [ "$(kpcalls)" = "$n0" ] && [ "$(lastcall)" = "upgrade wk-01" ]'
+check "kata: a human's ack releases it for this target, consumed, without another probe" eval '[ "$(ro .kata_probe.result)" = acked ] && [ ! -e "$RECONCILE_DIR/kata-probe.ack" ] && [ "$(kpcalls)" = '"$n0"' ] && [ "$(lastcall)" = "upgrade wk-01" ]'
 fleet_targets v3; for n in $FLEET; do echo 0 >"$EVID/$n"; done; tick2; n0="$(kpcalls)"; for i in 1 2 3 4 5 6; do tick; [ "$(ncalls m70s)" = 0 ] || break; done
-check "kata: a newer target mid-rollout owes its own probe (the ack was for v2), on the first kata node of the new one" eval '[ "$(ro .target)" = v3 ] && [ "$(ro .kata_probe.target)" = v3 ] && [ "$(ro .kata_probe.node)" = m70s ] && [ "$(ro .kata_probe.result)" = passed ] && [ "$(kpcalls)" = $((n0 + 1)) ]'
+check "kata: a newer target mid-rollout owes its own probe (the ack was for v2), on the first kata node of the new one" eval '[ "$(ro .target)" = v3 ] && [ "$(ro .kata_probe.target)" = v3 ] && [ "$(ro .kata_probe.node)" = m70s ] && [ "$(ro .kata_probe.result)" = passed ] && [ "$(kpcalls)" = '"$((n0 + 1))"' ]'
 kreset; fleet_live v2 nx-01=v1; tick; FAKE_KATA_RC=1 tick; FAKE_KATA_RC=1 tick
 check "kata: failing on the LAST node → the rollout is held, not called done" eval '[ "$(ncalls nx-01)" = 1 ] && [ "$(ro .stage)" = halted ] && [ "$(ro .halt_reason)" = kata-probe ]'
 tick
