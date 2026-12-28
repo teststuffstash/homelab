@@ -1069,12 +1069,20 @@ needed hands and a reboot of everything on it. Since 2026-12-28 `pve/root` (96 G
 **Unproven until done (attended, a window each):** a drive pulled while running; a boot with one
 drive absent. Both drives are one model: a chassis cause takes both legs at once.
 
-**The 480 G leg is slow** (read 2026-12-28, during the first sync): 15–17 MB/s direct read against
-513 MB/s on the 960 G, 8 MB/s direct write; the 104 G sync ran at ~15 MB/s. Every mirrored write
-waits for both legs. Re-test it idle before judging; if it stays slow, replace the leg (below) and
-until then steer reads away: `lvchange --writemostly /dev/sdX3:y pve/root`.
-Both drives come up with the drive write cache OFF (`sd … Write cache: disabled`); who sets that
-(the SAS controller's firmware or the drive) is not determined.
+**The 480 G leg writes slowly; it reads fine** (2026-12-28, direct I/O, 1–1.5 G each):
+
+| | 960 G | 480 G |
+|---|---|---|
+| read, idle | 513 MB/s | 487 MB/s (327 MB/s on never-written blocks) |
+| write, idle | 378 MB/s | 49 MB/s |
+| read while the first sync wrote to it | n/a | 15–17 MB/s |
+
+The 104 G first sync ran at 15–30 MB/s (63 min). Every mirrored write waits for both legs, so root
+writes run at the 480 G drive's pace. Not explained: the drive was never trimmed after its Talos
+use (a discard of the free extents is the untried test), and the drive write cache does not explain
+it: both drives come up with it OFF (`sd … Write cache: disabled`; who sets that is not
+determined), the 960 G wrote 378 MB/s that way, and the 480 G wrote 49 MB/s with it switched ON by
+hand (`hdparm -W1`, gone at the next power cycle).
 
 **Read the mirror.**
 
