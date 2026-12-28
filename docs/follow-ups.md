@@ -144,7 +144,7 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       [`management-box.md`](management-box.md) §The router package mirror); firmware legs `on`: BACKUP 12-13 (#4458),
       MASTER 12-26 (#5552; attended, both nodes on 26.7.11p3). Drill read 12-21: realism 1, `version_match` 1.
       **Next:** (1) read the first UNATTENDED MASTER pass; (2) the converge MASTER step's uncertain-toggle STOP, then its flip
-      (ROADMAP §Deploy paths step 3), and the WAN `no-sync` read (router-move.md, "The NAT states"); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
+      (ROADMAP §Deploy paths step 3), then the WAN `no-sync` fix, two rules (#5613; the read is done 12-28, router-move.md, "The NAT states"); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM
@@ -855,7 +855,7 @@ the block needs pruning, not more headings.
       apiservers at ~5 GiB of a 5000 MiB limit — operator: wait for the revert, add headroom, or accept. "Wait for Cilium 1.21"
       is dropped (research 12-27: no 1.37-specific incompatibility; the ecosystem ships the pair).
       **Next:** 1.36.8 attended (proves the recipe) → a box verb for `upgrade-k8s`; Cilium 1.20.6 attended as the row's first run;
-      Talos 1.15.x mid-January; the pre-pull pool gate reads BOTH hypervisors' pools and held the rollout. Slot: management-box.md §MB6 (ADR-180) — build orders 1–3 built (#5592 the classifier's comment line, #5593 the policy block + calendar + Renovate-cron lint, #5596 the shadow status + hold ledger + metrics + alerts; nothing held), next is order 4. Relates FU-258, FU-328, #1988.
+      Talos 1.15.x mid-January; the pre-pull pool gate reads BOTH hypervisors' pools and held the rollout. Slot: management-box.md §MB6 (ADR-180) — build orders 1–3 built (#5592 the classifier's comment line, #5593 the policy block + calendar + Renovate-cron lint, #5596 the shadow status + hold ledger + metrics + alerts; nothing held), next is order 4. Before the next Talos bump: catch a major hidden in it (kata 4 in #5571 → #5611) — [gap register G18](dependency-upgrades.md#gap-register--open-rows). Relates FU-258, FU-328, #1988.
 
 - [ ] **FU-334** — **The specs reviewer cannot review a pull request larger than one session's read.** It posts
       `PARTIAL READ` and holds the pull request (first: #4987, 21 rules; second: #5319, 57 lines, 14 rules → pack trim filed as #5329). Operator 2026-12-23: a requirement, for a

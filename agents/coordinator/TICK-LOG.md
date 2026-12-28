@@ -17041,3 +17041,17 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   Goal #4659 and re-pointed #5559 at it. Lenses: 4 blocking, 9 advisory; 12 changed, 1 declined. The Goal's checkpoint
   queued #5599 before the repair (GAPS intake-G4); the repaired body landed 22:42Z, before any worker pod existed.
 
+
+## 2026-12-28 — primary seat: #5613's pf read, nx-02's third boot-disk drop, the boot mirror
+
+- #5613: 10 h of 10-s `pfctl -si` samples on both CARP nodes → `state-mismatch` still climbs on 26.7.11p3 (+59,515, three episodes
+  under CI-ride load, five stalls each within minutes of a jump). Recorded by #5628 (merged 20:32Z); the alert description follows
+  it. The `no-sync` fix is two rules and still waits behind the MASTER converge flip + FU-298 (a).
+- 20:10Z operator relays `RouterWanGateSilent`: nx-02's SA400 left the bus 12:59Z (third time, 5 d after the reseat). A SCSI host
+  rescan did nothing. Operator reseated it and added the 480 G spare ~20:35Z.
+- Window `wk-04-1798490404-585` opened 20:40Z, then held while the operator asked about the second drive; closed idle 21:40Z.
+- Window `wk-04-1798494389-3487` 21:46Z → 23:05Z: router to pve 21:46:48Z, wk-04 + cp-02 down, sysrq reboot ~21:53Z, ssh back
+  130 s, `host-maint up` (output discarded by the seat's mistake; verified after), nx-02 MASTER 21:56:46Z, everything archiving.
+- Same window: `pve/root` + `pve/swap` → LVM raid1 on both drives, GRUB on both, `grub-pc/install_devices` repaired (it named the
+  WD spinner). Sync 63 min. #5629 (unarmed, operator's word) carries the runbook section.
+- Handed off: `AgentWorkerEgressDropped` (homelab ride on nx-01, NTP to ntp.ubuntu.com, 22:29Z).

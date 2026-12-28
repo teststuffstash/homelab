@@ -45,6 +45,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
     untested; four older idp handoffs (12-23 ×2, 12-25 ×2) in `/workspace/.handoff/idp/inbox/` — operator not yet ruled on order.
   - Scratch clones kept under the session scratchpad for the open PRs only: `renovate-substrate`, `rs2` (#5578), `k8s-bumps`
     (#5579, #3056).
+- **⚑ PICKUP (2026-12-28 — nx-02 recovered 21:55Z after its boot SSD's THIRD drop; root + swap now LVM raid1 on two drives).**
+  Operator wants to be PRESENT for every further step; #5629 (runbook §nx-02's boot mirror) is open and deliberately NOT armed.
+  Owed, attended: the pull test + a one-drive boot; the backup target (`local-lvm`, CT 220) onto the mirror; the 480 G leg writes
+  49 MB/s (reads fine) — discard test or replace it; the drive write cache is off on both (who sets it?). nx-01's 12-27 slot-0 loss
+  keeps the shared backplane a candidate. `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-28.
 - **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
   same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):
   `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
@@ -126,7 +131,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Left, in order: (1) read the 12-27 04:42Z pass (expect `current` on both nodes); (2) converge `master: on`
   (`apply_ansible.opnsense.master`, still `shadow`), the operator's flip, first pass attended; (3) FU-298 (a) pin
   `oxlorg.opnsense` 26.7.11 + drop the `raw` neighbours; (4) a few days of `state-mismatch` reads on the new pf
-  (GitFetchStalls 0 in 24 h) → then router fix (a) `no-sync`. Before (2): `ans_master_step` treats an uncertain toggle
+  (GitFetchStalls 0 in 24 h) → then router fix (a) `no-sync`. **(4) is READ (#5613, 12-28; #5628 records it in `router-move.md`):** it still climbs on 26.7.11p3
+  (+59,515 in 10 h, three episodes under CI-ride load, each of five stalls follows a jump). So fix (a) is next after (2)+(3);
+  it is TWO rules (LAN-in + WAN-out leg). Before (2): `ans_master_step` treats an uncertain toggle
   (`ans_carp_maint` rc 2) like a plain failure (#5550 review); the firmware leg STOPs on it.
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
