@@ -29,6 +29,9 @@ Terms on this page:
   100). SATA drives export no standard field and show —; a vendor `SSD_Life_Left` attribute is not
   substituted (it disagrees with this field on the same drive — `DiskWearHigh` in disk-health).
 - **written / day** — host writes to the device, averaged over the last 7 days (node_exporter).
+- **drive identity** — a row is named by the drive's current `node` and `device`, but the 7-day
+  numbers (% gained, written / day) follow the drive by its serial number, so a reboot that renames
+  `nvme0` ↔ `nvme1` does not swap or mix two drives' history.
 
 ## Requirement index
 
@@ -86,8 +89,9 @@ sample as a float64, which cannot hold the next integer once a value is at or ab
 (9.007e15). A counter that large is ignored by its belt, so a row here is a drive whose errors for
 that field are **not watched** — the requirement holds when the list is empty. The record is
 `disk:health_counter_unrepresentable` in [`prometheusrule.yaml`](../../smartctl-exporter/prometheusrule.yaml)
-(group `disk-health`); `DiskHealthCounterUnrepresentable` announces a new row once, for 3 days, and
-this list carries it for as long as it lasts.
+(group `disk-health`); `DiskHealthCounterUnrepresentable` announces a drive new to this list once,
+for 3 days (matched by serial number, so a renamed device is not new), and this list carries it for
+as long as it lasts.
 
 **Next step for a row:** read the counter on the drive itself (the node-pinned probe in
 [`docs/runbook.md`](../../../../docs/runbook.md) §Reading a fleet disk's identity and health — its

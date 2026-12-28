@@ -2,7 +2,7 @@
 # (argocd/resources/live-pages/pages/disks.md) renders, so a drive decision reads what the drives
 # report now instead of a hand-typed table. Fixture: disk-inventory.promtool-test.
 #
-# Sources, all keyed (node, device):
+# Sources, all labelled (node, device):
 #   smartctl_device{model_name,protocol|interface} + _capacity_bytes, _power_on_seconds,
 #   _percentage_used, _bytes_written — job smartctl-exporter (the DaemonSet; `node` from the
 #     pod's nodeName, servicemonitor.yaml) and job pve-node (the hypervisors' textfile script,
@@ -20,7 +20,12 @@
 #
 # smartctl is scraped every 5 m (servicemonitor.yaml), as long as the instant-query lookback, so
 # its reads go through max_over_time(…[15m]): one late scrape must not drop a disk from the page.
-# Every source is collapsed with max by (node, device) first — a pod restart changes pod/instance.
+# Every source is collapsed by max first — a pod restart changes pod/instance.
+# The two 7 d records (gain_7d, written_bytes:per_day_7d) identify a drive by its serial_number, not
+# its device name, which a reboot can exchange between two drives: each sample is joined to the
+# `smartctl_device` row holding at that time, and the result is labelled with the drive's current
+# name (a drive with no serial is its device name). The [15m] records compare nothing across time and
+# stay keyed (node, device). Record label sets carry no serial: the page keys a row on its by= labels.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

@@ -838,7 +838,25 @@ rather than for buying more drives.
   only for the first 3 days of a NEW listing, so the standing BC711 lives on the page instead of
   repeating every 3 h. Replay on 2026-12-12: the record lists nx-01 nvme1 `media_errors` and nothing
   else; the alert fires on nothing (the BC711 predates the 3–10-days-ago window). Fixture:
-  `disk-health.promtool-test`, last test group.
+  `disk-health.promtool-test`, the growth-belts'-blindness group.
+  **2026-12-28 — the belts follow a drive by its serial (#5614).** On 2026-12-27 a reboot gave four
+  drives on two nodes other device names, and every windowed read was keyed `(job, node, device)`:
+
+  | node | serial | model | name before → after | `percentage_used` | `media_errors` |
+  |---|---|---|---|---|---|
+  | nx-01 | `CYA5N060310805K39` | SK hynix BC711 | `nvme1` → `nvme0` | 14 → 15 (12-23 19:50Z) → 16 (12-26 22:55Z) | 1.3880547726167931e+26 |
+  | nx-01 | `BTHH82940HA4256B` | Intel 7600p | `nvme0` → `nvme1` | 4 | 0 |
+  | m70s | `21052D0C4364` | Micron MTFDHBA512TDV | `nvme1` → `nvme0` | 9 | — |
+  | m70s | `S35ENX0J522440` | Samsung MZVLW256HEHP | `nvme0` → `nvme1` | 3 | — |
+
+  nx-01 was not scraped from 00:51Z to 07:51Z; m70s changed names between 00:00Z and 01:00Z with no
+  such gap. **What fired falsely:** `DiskHealthCounterUnrepresentable` (the standing BC711 value read
+  as a new listing), `DiskWearRateHigh` pending on nx-01 `nvme0` (two drives read as a 12-point gain),
+  four `live/disks.md` rows under the 180 d wear target, and the two nx-01 drives' written-per-day
+  exchanged. **What they key on now:** every read across hours or days joins each sample to the
+  `smartctl_device` row of the same scrape and stitches by `(job, node, serial_number)`; a drive with
+  no serial keeps its device name, and the [15m] reads are unchanged. This also ends the accepted
+  one-off `DiskDefectsGrowing` on a drive replaced in the same slot.
 - **Longhorn metering — BUILT 2026-08-04** (`02cf8bb`,
   `argocd/resources/longhorn-alerts/prometheusrule.yaml`). Both sums, as specified:
   `LonghornDiskFillingUp`/`LonghornDiskAlmostFull` on physical bytes (85%/93%) and

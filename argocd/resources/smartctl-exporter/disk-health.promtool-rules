@@ -161,10 +161,10 @@ groups:
           Standardized wear indicator past 80%. Not urgent on its own — plan the replacement into the hardware register rather than reacting. ⚠ Trust THIS field, not a vendor SSD_Life_Left attribute: they disagree on the same drive (Kingston SA400 read 6 vs 5%, and the ADATA SU630's raw field is unusable — docs/runbook.md).
     # ── how FAST a drive wears: DiskWearHigh's lead. Value = days until 80 % at the 7 d slope.
     #    `percentage_used` is an INTEGER that steps 1 % at a time, so the slope needs a multi-day
-    #    window; the series are stitched per (job,node,device) first so a smartctl-exporter pod
+    #    window; the series are stitched per drive (job,node,serial) first so a smartctl-exporter pod
     #    restart (new `pod`/`instance` labels) cannot start a short series whose one step reads
     #    as a huge rate. Three guards, each a filter: `80 - x > 0` (≥80 is DiskWearHigh's),
-    #    slope `> 0` (flat, or a fresher drive swapped into the slot), and ≥2 steps inside the
+    #    slope `> 0` (flat), and ≥2 steps inside the
     #    window (one step is quantisation, not a rate). 60 d, not 30 d: the event this replays
     #    (nx-02's 2200S, 44 → 53 % in 13 d, 2026-11-22 → 12-05) read 34 d to 80 % live — a 30 d
     #    horizon would have stayed quiet until ~4 weeks out. The slowest drive past the horizon
@@ -296,8 +296,8 @@ groups:
     # Delivered once per onset, not for ever: a drive that stays unrepresentable is a standing
     # fact the live page carries, and a standing warning repeating every 3 h would teach the
     # reader to skip the name. Fires while the record holds AND the same field was not
-    # unrepresentable at any sample 3–10 days ago, i.e. for the first 3 days of a new blindness
-    # (a new drive, a firmware change, a drive back after > 10 days away). The past side reads
+    # unrepresentable at any (hourly) sample 3–10 days ago, i.e. for the first 3 days of a new blindness
+    # (a new drive — a replacement in the same slot included — a firmware change, a drive back after > 10 days away; a rename is none of these: both sides are matched by serial). The past side reads
     # the RAW series, not the record, because a record has no history before its deploy — on the
     # record nx-01's standing BC711 would re-announce itself for 3 days after this merged.
     - alert: DiskHealthCounterUnrepresentable
