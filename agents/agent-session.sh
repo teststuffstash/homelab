@@ -2978,8 +2978,12 @@ if [ -n "$DOCKER" ]; then
   # --driver-opt default-load=true --use --bootstrap` (see the env card's Docker: YES bullet).
   # daemon.json's registry-mirrors is Hub-only, which is all it can ever cover (dockerd design).
   DOCKER_ENV=$'        - name: DOCKER_HOST\n          value: "unix:///docker-run/docker.sock"\n        - name: BUILDKITD_TOML\n          value: "/docker-run/buildkitd.toml"\n        - name: NIX_CACHE_URL\n          value: "'"$NIX_CACHE_VIP"$'"\n        - name: REGISTRY_MIRROR_DOCKER_IO\n          value: "'"$MIRROR_DOCKER_IO"$'"\n        - name: REGISTRY_MIRROR_GHCR\n          value: "'"$MIRROR_GHCR"$'"\n        - name: REGISTRY_MIRROR_MCR\n          value: "'"$MIRROR_MCR"$'"'
+  # >>>REPLAY:docker-volumes>>>
   DOCKER_MOUNT=$'\n        - { name: docker-run, mountPath: /docker-run }'
-  DOCKER_VOLUMES=$'\n    - name: docker-run\n      emptyDir: {}\n    - name: docker-lib\n      ephemeral:\n        volumeClaimTemplate:\n          spec:\n            accessModes: ["ReadWriteOnce"]\n            volumeMode: Block\n            storageClassName: longhorn-scratch\n            resources: { requests: { storage: 20Gi } }'
+  # docker-run is in memory (#5611): it carries the daemon's socket from dind to the agent. Since kata 4 the
+  # agent sees the files of an emptyDir on the node's disk and cannot connect to a socket on it.
+  DOCKER_VOLUMES=$'\n    - name: docker-run\n      emptyDir:\n        medium: Memory\n    - name: docker-lib\n      ephemeral:\n        volumeClaimTemplate:\n          spec:\n            accessModes: ["ReadWriteOnce"]\n            volumeMode: Block\n            storageClassName: longhorn-scratch\n            resources: { requests: { storage: 20Gi } }'
+  # <<<REPLAY:docker-volumes<<<
   # NATIVE SIDECAR (initContainers + restartPolicy Always): the kubelet terminates it when the
   # main container completes — without this the pod sat phase=Running on a live dockerd after the
   # agent exited, wedging the WIP=1 pre-flight + the scan's project-WIP hold for 3 DAYS (found

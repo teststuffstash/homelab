@@ -328,6 +328,7 @@ is stale, so it cannot drift the way the prose register did.
 | `docker-paths/not-reached` | actions | - | `agents/agent-session.sh` | - |
 | `docker-paths/reached` | actions | - | `agents/agent-session.sh` | - |
 | `docker-paths/undeclared` | actions | - | `agents/agent-session.sh` | - |
+| `docker-volumes` | actions | - | `agents/agent-session.sh` | - |
 | `done-phantom-belt-beyond-window` | actions | - | `agents/coordinator-scan.sh` | IL-T28 |
 | `done-phantom-belt` | actions | - | `agents/coordinator-scan.sh` | IL-T28 |
 | `doorbell/collapse` | actions | - | `agents/coordinator-scan.sh` | - |
