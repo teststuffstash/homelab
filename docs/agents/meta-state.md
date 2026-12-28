@@ -126,10 +126,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
   Left, in order: (1) read the 12-27 04:42Z pass (expect `current` on both nodes); (2) converge `master: on`
   (`apply_ansible.opnsense.master`, still `shadow`), the operator's flip, first pass attended; (3) FU-298 (a) pin
   `oxlorg.opnsense` 26.7.11 + drop the `raw` neighbours; (4) a few days of `state-mismatch` reads on the new pf
-  (GitFetchStalls 0 in 24 h) → then router fix (a) `no-sync`. **(4) is running (#5613):** the 12-27 21:00Z burst failed the bar; first read 12-28 09–10Z was two quiet
-  bursts (MASTER +17, no stall — says nothing; numbers in the issue comment). A 10 s sampler on both nodes runs to 12-29
-  01:15Z into `/tmp/claude-1000/s/820566238520/scratchpad/pf/long-{70,71}.log` (dies with the seat session): join its
-  jumps to the stall timestamps, record in `router-move.md` §The NAT states. The fix is TWO rules (LAN-in + WAN-out leg). Before (2): `ans_master_step` treats an uncertain toggle
+  (GitFetchStalls 0 in 24 h) → then router fix (a) `no-sync`. **(4) is READ (#5613, 12-28; #5628 records it in `router-move.md`):** it still climbs on 26.7.11p3
+  (+59,515 in 10 h, three episodes under CI-ride load, each of five stalls follows a jump). So fix (a) is next after (2)+(3);
+  it is TWO rules (LAN-in + WAN-out leg). Before (2): `ans_master_step` treats an uncertain toggle
   (`ans_carp_maint` rc 2) like a plain failure (#5550 review); the firmware leg STOPs on it.
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
