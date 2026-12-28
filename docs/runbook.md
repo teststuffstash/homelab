@@ -1051,6 +1051,57 @@ per-class verbs; the steps below are what it does, for reading — not for typin
 2026-11-21 (QMP `system_powerdown` per VM, the per-class verbs, `carp-maintenance enter`, sysrq reboot)
 is in [`incidents/2026-11-20-nx-02-boot-disk.md`](incidents/2026-11-20-nx-02-boot-disk.md) §Recovery.
 
+### nx-02's boot mirror (LVM raid1)
+
+nx-02's boot SSD left the bus three times (2026-11-20, 12-23, 12-28;
+[the incident](incidents/2026-11-20-nx-02-boot-disk.md)). Each time root went read-only and the host
+needed hands and a reboot of everything on it. Since 2026-12-28 `pve/root` (96 G) and `pve/swap`
+(8 G) are LVM `raid1` across both SATA drives, so one drive may leave and the host keeps writing.
+
+**State (hand-built on the host; nothing in tofu or ansible declares it).**
+- Legs: the 960 G SA400 (`…50026B73833874D0`) and a 480 G SA400 (`…50026B77822F08DD`), partitioned
+  alike (BIOS-boot, ESP, LVM). GRUB (legacy BIOS) is on both, and `grub-pc/install_devices` names
+  both by id (it named the long-gone WD spinner until then).
+- The initramfs carries `dm-raid` + `raid1`; `activation_mode` is `degraded` (the LVM default).
+- **Not mirrored:** `local-lvm` (`pve/data`, 700 G thin pool, ~17 G used) — the backup Garage CT 220
+  still dies with the 960 G drive. A thin pool cannot shrink and 700 G does not fit the 480 G leg.
+
+**Unproven until done (attended, a window each):** a drive pulled while running; a boot with one
+drive absent. Both drives are one model: a chassis cause takes both legs at once.
+
+**The 480 G leg is slow** (read 2026-12-28, during the first sync): 15–17 MB/s direct read against
+513 MB/s on the 960 G, 8 MB/s direct write; the 104 G sync ran at ~15 MB/s. Every mirrored write
+waits for both legs. Re-test it idle before judging; if it stays slow, replace the leg (below) and
+until then steer reads away: `lvchange --writemostly /dev/sdX3:y pve/root`.
+Both drives come up with the drive write cache OFF (`sd … Write cache: disabled`); who sets that
+(the SAS controller's firmware or the drive) is not determined.
+
+**Read the mirror.**
+
+    lvs -a -o lv_name,segtype,sync_percent,lv_health_status,devices pve
+
+`lv_health_status` empty = whole; `partial` = a leg is gone; `refresh needed` = a leg came back.
+
+**Replace a leg** (the new drive is `/dev/sdN`; check its serial first, never trust the letter):
+
+    sgdisk -a 1 -n1:34:2047 -t1:EF02 /dev/sdN
+    sgdisk -n2:2048:2099199 -t2:EF00 -n3:2099200:0 -t3:8E00 /dev/sdN
+    pvcreate /dev/sdN3 && vgextend pve /dev/sdN3
+    lvconvert -y --repair pve/root && lvconvert -y --repair pve/swap   # leg gone; else --replace <old PV>
+    vgreduce --removemissing pve
+    grub-install --target=i386-pc /dev/disk/by-id/<new drive>
+    # then name both drives in grub-pc/install_devices (debconf-set-selections)
+
+No reboot and no pulled drive until `sync_percent` reads 100.
+
+**Move the backup target onto the mirror (not done; attended).** Keep the storage id `local-lvm`,
+so tofu's `backup_garage` container sees no diff: stop CT 220 (CNPG archiving and Longhorn backups
+pause — check no Longhorn backup is InProgress), `vzdump` it to `local`, remove `pve/data`,
+recreate it mirrored and smaller (`lvcreate --type raid1 -m1 -L 300G -n data pve`, the same for a
+metadata LV, then `lvconvert --type thin-pool --poolmetadata`), restore the CT, start it, and read
+`/health`, the Longhorn backup target and every Cluster's `ContinuousArchiving`. Worth doing only
+on a leg that is not slow: Garage's writes would wait for it.
+
 ## Power-loss / ghost-node recovery
 
 Historically, after a **simultaneous cold power-cycle** (whole lab loses power), metal Talos nodes
