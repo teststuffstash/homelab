@@ -45,6 +45,10 @@ dig for days by being listed). Write the marker only when the cause is known; th
     untested; four older idp handoffs (12-23 ×2, 12-25 ×2) in `/workspace/.handoff/idp/inbox/` — operator not yet ruled on order.
   - Scratch clones kept under the session scratchpad for the open PRs only: `renovate-substrate`, `rs2` (#5578), `k8s-bumps`
     (#5579, #3056).
+- **⚑ OPEN INCIDENT (2026-12-28 12:59Z — nx-02's boot SSD left the bus a THIRD time, 5 d after the reseat).** Guests run, root is
+  read-only, no backups since 13:15Z, do NOT reboot. Needs hands (reseat, then the §Recovery sequence) and this time the
+  replacement; nx-01's 12-27 slot-0 loss makes the shared backplane a candidate.
+  `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-28.
 - **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
   same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):
   `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-23.
