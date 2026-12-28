@@ -134,14 +134,15 @@ variable "protected_repos" {
     openrouter-operator = { required_checks = ["ci"], require_code_owner_review = true }
     # idp-iac: the oracle-iac shape (private → the push guard can exist). `iac-sentinel` reports only once
     # the repo is in SENTINEL_REPOS and the sentinel token's list; until then a PR there needs the owner.
-    # idp-system: approval by the reviewer bot, a code owner on /specs/ + /.agents/ (its CODEOWNERS).
-    # `ci` only: the kind e2e joins once a workflow posts it on every PR (a required context nothing
-    # posts blocks every PR).
+    # idp-system: approval by the reviewer bot. `e2e` = the spec suite against the pinned reference in kind
+    # (idp-system#17; job id, no path filter, no `if:`, runs on master and `goal/**` PRs).
+    # No code-owner review on idp-system and tara-reference since 2026-12-29 (the operator: no value in a
+    # CODEOWNERS file before production). Neither repo has a CODEOWNERS file now.
     idp-iac    = { required_checks = ["ci", "iac-sentinel"], require_approval = false, restrict_workflow_pushes = true }
-    idp-system = { required_checks = ["ci"], require_code_owner_review = true }
+    idp-system = { required_checks = ["ci", "e2e"] }
     # tara-reference: `e2e` = TARA installed in kind and logged into with test cards (job id; no path filter, no `if:`). Required
     # because a red one did not stop #7 and #8 of idp-system, and the login was broken on master for a day.
-    tara-reference = { required_checks = ["ci", "e2e"], require_code_owner_review = true }
+    tara-reference = { required_checks = ["ci", "e2e"] }
     # `e2e` required since 2026-09-16 (oracle-fleet#369, open since 09-02 as agent/blocked because
     # a ruleset write is outside worker scope). A red e2e did NOT block merge before: only `ci` was
     # required, and `ci` is the gate job that runs local tests with no e2e dependency — so #363's
