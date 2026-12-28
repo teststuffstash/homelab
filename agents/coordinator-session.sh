@@ -392,8 +392,8 @@ SNIP
 # (the claude arm's bypassPermissions), commands in a non-login shell, reasoning effort medium; its
 # JSONL stays in the run log, the pod log gets the final message.
 # THE LABEL: the launcher sets the pod's rail label from the scan's --model, before this in-pod
-# admission, so the pod corrects it to the admitted rail (coord_gw_label). ⚠ That needs `patch` on
-# pods, which the coordinator identities do not hold yet (homelab#5602): until granted it warns, and a pod the
+# admission, so the pod corrects it to the admitted rail (coord_gw_label). That needs `patch` on pods
+# (both coordinator identities hold it, homelab#5602); a relabel that fails warns, and a pod the
 # launcher did not label Go keeps `subscription-session: claude` (over-counts that semaphore by one).
 # THE OUTCOME (GW-SESSIONS-OUTCOME): each session reports how it ended before the release, for every
 # harness: exit 0 = clean, 124 = timeout, else harness-death. An end that says nothing about the
