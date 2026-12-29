@@ -85,7 +85,7 @@ data:
     ## Ride size class (`fixer.rideSize: standard | large`)
 
     The envelope above is `standard`, the default. A stack whose rides spend their time in their
-    own gates (a parallel test suite, a kind e2e) sets `fixer.rideSize: large`: agent 10Gi with an
+    own gates (a parallel test suite, a kind system test) sets `fixer.rideSize: large`: agent 10Gi with an
     8-CPU burst, plus dind 6Gi with a 6-CPU burst under `fixer.docker` (~16.5Gi including kata
     overhead). Memory requests equal limits, so a gate that sizes itself from the cgroup
     (`/sys/fs/cgroup/memory.max`, `nproc`) sees the real budget — size `pytest -n` from
