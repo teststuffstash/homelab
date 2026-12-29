@@ -14,7 +14,7 @@ started, so this slice is a part of agent-loop, written on the operator's word (
 |---|---|
 | [`docs/adr.md`](../../../docs/adr.md), the ADR-110 and ADR-148 blocks only | the big/small rubric; the dig/responder split by `triage` label |
 | [`.agents/review.md`](../../../.agents/review.md) | what the code reviewer has already judged — not repeated here |
-| [`docs/agents/roles.md`](../../../docs/agents/roles.md), the **deep dig** bullet only | the owning text: predicate, the explained set, re-tests, grouping, the finding record, what the session may write |
+| [`docs/agents/roles.md`](../../../docs/agents/roles.md), the **deep dig** bullet only | the owning text: predicate, the explained set, re-tests, grouping, the finding record, what the session may write — a PR that changes one of these and leaves the bullet is a doc-currency finding |
 | [`agents/deep-dig-select.sh`](../../../agents/deep-dig-select.sh), the header comment (to the first function) | the selector's steps and constants, the digest and finding shapes |
 | [`agents/coordinator/deep-dig-argo.yaml`](../../../agents/coordinator/deep-dig-argo.yaml), the header comment and the one script step | how a run clones master, selects, admits, runs the session, harvests and uploads |
 | [`islands/intake/scripts/intake-select.sh`](../../../islands/intake/scripts/intake-select.sh), the header's `--source dig` paragraph and the `# ── --source dig` block | the finding's other reader: which fields island intake keys on |
@@ -54,10 +54,15 @@ findings written before the PR merged.
 - **Selector ↔ its own earlier findings.** A changed subject or `members` key meets findings of
   the last 7 days in the bucket, written with the old key. Say what an old finding does to the
   new selector: a lost hold, a second dig of the same thing, or nothing.
+- **One alert, two key forms.** A firing candidate's subject carries the series' identity labels;
+  a quiet recurring one keeps the bare `alert:<name>`. A change to either form says what a finding
+  written under one does to a candidate of the other.
 - **Selector ↔ the responder.** The subject cascade is the responder's, and `group-keys` is called
   by the responder's `now` lane. A change to either names what the responder does with it.
 - **Finding ↔ island intake.** `intake-select.sh --source dig` keys an input on fields of the
   finding. A changed field names that reader and its floor.
+- **Finding ↔ the outcomes page.** [`agents/triage_outcomes.py`](../../../agents/triage_outcomes.py)
+  reads `finding-*.json` and the digest for the responder dashboard, keyed on `members[].alertname`.
 - **Selector ↔ the live alert surface.** A rule about labels or series holds only for the labels
   the cluster carries. Where the PR leans on it, one read of Prometheus's `ALERTS` series or the
   Alertmanager API through `devbox run -- kubectl --kubeconfig tofu/kubeconfig …`, shown with its result.
