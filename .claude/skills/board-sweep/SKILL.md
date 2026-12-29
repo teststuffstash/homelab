@@ -79,9 +79,10 @@ deliberately deferred (§Graduation).
 
    Lane records classify like any item: a dig `cause-found`/`fix-proposed`/`unexplained` finding
    or a `now` triage naming a cause nobody recorded = ESCALATED-UNSEEN; a finding that names an
-   existing FU/issue = HANDLED **only if that record names the alert** — the dig's `explain_fu`
-   matches the literal alert name, so a finding reading "explained by FU-X" whose FU-X lacks the
-   name is re-dug every night. **Live-verify a finding's claims before acting** — both lanes still
+   existing FU/issue = HANDLED **only if that record holds the alert for the dig**: an open FU item
+   (or meta-state) by a `dig-explained: <Alert> — <reason>` line inside it, an open issue by the
+   alert's name in its title. A bare mention of the name in a follow-up explains nothing, so a
+   finding reading "explained by FU-X" whose FU-X lacks the marker is dug again. **Live-verify a finding's claims before acting** — both lanes still
    state wrong causes with confidence (spike `responder-week-audit.md` §2026-10-09).
 
    **Score the shadow remediations (goal#818's evidence).** Every `remediation_would` entry in a
@@ -97,8 +98,11 @@ deliberately deferred (§Graduation).
    do not restate it.
 4. **Act**: do-nows with end-state checks; filings through existing seams (issues on the owning
    repo, GAPS for skill gaps, FU only for genuine deferrals — prior-art grep first, always).
-   **Close the dig's loop in git:** for each "explained by FU-X / issue #N" finding, add the alert
-   name (and its subject) to that record — the next nightly selection then reads it as explained.
+   **Close the dig's loop in git:** for each "explained by FU-X / issue #N" finding that
+   the record really covers, add a `dig-explained: <Alert> — <reason>` line to the open FU item (an
+   issue holds by the alert's name in its title) — the next nightly selection then reads it as
+   explained. The marker holds the alert name on every node or object, so the reason says what is
+   actually tracked.
    The board, the tracker and the dig converge through these writes, not through a new store.
 5. **Report + TICK-LOG entry** (condition → command). That entry IS the next sweep's watermark.
    The operator list is short or it will not be read (the fu-sweep rule).
