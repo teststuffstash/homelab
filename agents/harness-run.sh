@@ -472,9 +472,9 @@ goose_result_json() {
 
 # harness_run_goose — the goose arm, the second harness of the openai dialect. Provider, base URL,
 # token and model are the dispatch env's GOOSE_PROVIDER / OPENAI_BASE_URL / OPENAI_API_KEY /
-# GOOSE_MODEL (GW-SESSIONS-ENV); the arm names no model. The system file is `--system` (above
-# HRUN_MAX_ARGV_BYTES it is prepended to the instructions file instead) and the prompt is always a
-# file (`-i`). `--no-profile` with the `developer` builtin only; GOOSE_MODE=auto approves (the claude
+# GOOSE_MODEL (GW-SESSIONS-ENV); the arm names no model. The prompt is always a file (`-i`), and the
+# system text is prepended to it: goose drops `--system` beside `-i` (observed on 1.60.2).
+# `--no-profile` with the `developer` builtin only; GOOSE_MODE=auto approves (the claude
 # arm's bypassPermissions); GOOSE_MAX_TURNS is the turn bound (HRUN_MAX_TURNS, else 200).
 # GOOSE_MAX_TOKENS=16384: the default cut tool calls off (-32602). The shell is pinned and BASH_ENV
 # dropped, so the verdict-pin PATH stands. The reviewer runs in the PR's checkout, and goose RUNS the
@@ -484,7 +484,7 @@ goose_result_json() {
 # Returns 127 (no binary) or 126 (the session could not be set up) before any model request.
 harness_run_goose() (
   local caller model sysfile p rf rc _log _pf _sys _wd res f mcp="" hints header moved=""
-  local -a env_cmd=() sys_flags=() mcp_flags=()
+  local -a env_cmd=() mcp_flags=()
   # Same E2BIG guard as harness_run_claude: never pass prompt text down in a child's environment.
   local _hr_prompt_env="${HRUN_PROMPT+x}" _prompt_val="${HRUN_PROMPT-}" _prompt_var="${PROMPT-}"
   unset HRUN_PROMPT PROMPT
@@ -535,12 +535,10 @@ harness_run_goose() (
   [ "$caller" = "coordinator" ] || _hrun_no_code_review goose
 
   _pf="${TMPDIR:-/tmp}/harness-goose-prompt.md"
-  if [ "$(wc -c < "$_sys")" -gt "${HRUN_MAX_ARGV_BYTES:-120000}" ]; then
-    { printf '%s\n\n' "$header"; cat "$_sys"; printf '\n\n---\n\n'; printf '%s' "$p"; } > "$_pf"
-  else
-    [ ! -s "$_sys" ] || sys_flags=(--system "$(cat "$_sys")")
-    printf '%s' "$p" > "$_pf"
-  fi || { _fail 126 "the prompt could not be written to ${_pf}"; return; }
+  {
+    [ ! -s "$_sys" ] || { printf '%s\n\n' "$header"; cat "$_sys"; printf '\n\n---\n\n'; }
+    printf '%s' "$p"
+  } > "$_pf" || { _fail 126 "the prompt could not be written to ${_pf}"; return; }
 
   if [ -n "${MCP_FLAG:-}" ]; then
     mcp="$(jq -r '.mcpServers["stack-mcp"].url // empty' "${HRUN_MCP_CONFIG:-/tmp/mcp-config.json}" 2>/dev/null)"
@@ -555,7 +553,7 @@ harness_run_goose() (
       GOOSE_DISABLE_SESSION_NAMING=true GOOSE_MAX_TOKENS=16384 GOOSE_MAX_TURNS="${HRUN_MAX_TURNS:-200}" CONTEXT_FILE_NAMES="$hints"
     unset BASH_ENV ENV
     "${env_cmd[@]}" goose run --no-session --no-profile --with-builtin developer -q --output-format stream-json \
-      "${sys_flags[@]}" "${mcp_flags[@]}" -i "$_pf" </dev/null 2>&1 >"$_log" | grep -v '^{'
+      "${mcp_flags[@]}" -i "$_pf" </dev/null 2>&1 >"$_log" | grep -v '^{'
     exit "${PIPESTATUS[0]}" )
   rc=$?
 

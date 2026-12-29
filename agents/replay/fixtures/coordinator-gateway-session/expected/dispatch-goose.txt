@@ -1,6 +1,6 @@
 CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"coordinator","task":"coordinator-homelab-issue-2700","round":0}
 CALL kubectl label pod coordinator-homelab-issue-2700 --overwrite homelab.teststuff.net/subscription-session- homelab.teststuff.net/rail=opencode-go
-CALL goose argc=12 [GOOSE_PROVIDER=openai GOOSE_MODEL=kimi-k3.1-pro GOOSE_MAX_TURNS=200]
+CALL goose argc=10 [GOOSE_PROVIDER=openai GOOSE_MODEL=kimi-k3.1-pro GOOSE_MAX_TURNS=200]
 ARG1 run
 ARG2 --no-session
 ARG3 --no-profile
@@ -9,10 +9,9 @@ ARG5 developer
 ARG6 -q
 ARG7 --output-format
 ARG8 stream-json
-ARG9 --system
-ARG10 You are the coordinator.
-ARG11 -i
-ARG12 pod/tmp/harness-goose-prompt.md
+ARG9 -i
+ARG10 pod/tmp/harness-goose-prompt.md
+INSTRUCTIONS SYSTEM INSTRUCTIONS — the coordinator brief. Follow it as system-level rules for this whole session.||You are the coordinator.||---||Reconcile EXACTLY ONE work unit
 CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-coord-4/outcome [auth: Bearer fake-caller-token-projected] {"class":"clean","subclass":"tick"}
 CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-coord-4 [auth: Bearer fake-caller-token-projected]
 OUT GW_COORD='1'

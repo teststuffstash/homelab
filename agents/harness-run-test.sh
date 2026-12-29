@@ -644,10 +644,11 @@ want_env=$'GOOSE_PROVIDER=openai\nGOOSE_MODEL=m1\nOPENAI_BASE_URL=http://gw/open
 [ "$(cat "$D/goose.gh")" = "$PIN/gh" ] && ok "goose: a command finds the PATH shim's gh, even with a BASH_ENV that resets PATH" || bad "goose verdict pin" "$(cat "$D/goose.gh")"
 if grep -q 'gh pr diff 7' "$D/goose.instructions" && ! grep -q '/code-review' "$D/goose.instructions"; then ok "goose: /code-review is rewritten to the gh-API steps"
 else bad "goose /code-review rewrite" "$(cat "$D/goose.instructions")"; fi
-sys_arg="$(argv_after --system)"
-if grep -q 'RUBRIC-TEXT' <<< "$sys_arg" && grep -q 'CHECKOUT-CLAUDE-MD' <<< "$sys_arg"; then ok "goose reviewer: system file + the checkout's CLAUDE.md are the --system text"
-else bad "goose system text" "$sys_arg"; fi
-if [ ! -e "$CO/.agents/plugins" ] && grep -q '\.agents/plugins moved to' "$D/stderr" && grep -q "moved to .*/plugins: read it there" <<< "$sys_arg"; then
+# goose drops --system when the prompt comes by -i, so the system text must be in the instructions file
+ins="$(cat "$D/goose.instructions")"
+if grep -q 'RUBRIC-TEXT' <<< "$ins" && grep -q 'CHECKOUT-CLAUDE-MD' <<< "$ins" && ! argv_has "$D/goose.argv0" --system; then ok "goose reviewer: system file + the checkout's CLAUDE.md lead the instructions file"
+else bad "goose system text" "$ins"; fi
+if [ ! -e "$CO/.agents/plugins" ] && grep -q '\.agents/plugins moved to' "$D/stderr" && grep -q "moved to .*/plugins: read it there" <<< "$ins"; then
   ok "goose reviewer: the checkout's .agents/plugins (hooks) is moved out of goose's reach"
 else bad "goose reviewer plugins" "$(cat "$D/stderr")"; fi
 if jq -e '.harness == "goose" and .model == "kimi-k3.1-pro" and .is_error == false and .result == "goose ok" and .num_turns == 3
@@ -657,6 +658,11 @@ else bad "goose result" "$(cat "$D/result.json")"; fi
 if grep -q 'goose stderr note' "$D/stdout" && ! grep -q '^{' "$D/stdout" && [ -s /tmp/goose-run.jsonl ]; then
   ok "goose reviewer: event stream in the run log, no { line on the pod log"
 else bad "goose pod log" "$(cat "$D/stdout")"; fi
+
+# no system text (no system file, no project files): the instructions are the prompt alone, no header
+D="$T/g-nosys"; mkdir -p "$D/co"; git -C "$D/co" init -q
+CO="$D/co" g_run "$D" PROMPT=only-the-prompt
+[ "$(cat "$D/goose.instructions")" = only-the-prompt ] && ok "goose: no system text, no header" || bad "goose no system text" "$(cat "$D/goose.instructions")"
 
 # coordinator: a >128 KiB prompt and brief travel by file; its own checkout is left alone; --max-turns
 D="$T/g-coord"; mkdir -p "$D"; printf '%s' "$BIG_Q" > "$D/run.txt"; printf '%s' "$BIG_S" > "$D/brief.md"
@@ -720,6 +726,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        with open("requests.jsonl", "a") as log: log.write(json.dumps(b) + "\n")
         self.send_response(200); self.send_header("content-type", "text/event-stream"); self.end_headers()
         def ev(delta, fin=None):
             self.wfile.write(("data: " + json.dumps({"id": "c", "object": "chat.completion.chunk", "created": 1, "model": b["model"],
@@ -735,17 +742,18 @@ s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 print(s.server_address[1], flush=True)
 s.serve_forever()
 PY
-  python3 -I "$D/fake.py" > "$D/port" 2>/dev/null &
+  printf 'SYSTEM-FILE-MARKER\n' > "$D/sys.md"
+  ( cd "$D" && exec python3 -I "$D/fake.py" ) > "$D/port" 2>/dev/null &
   fake=$!
   for _ in $(seq 50); do [ -s "$D/port" ] && break; sleep 0.1; done
   rc=0
   ( cd "$D/co" && env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME="$D/home" TMPDIR="$D" PATH="$PIN:$PATH" \
-      HRUN_RESULT_FILE="$D/result.json" PROMPT=probe timeout 90 bash -c '. "$1"; harness_run goose GOOSE_PROVIDER=openai GOOSE_MODEL=m1 "OPENAI_BASE_URL=$2" OPENAI_API_KEY=k' \
+      HRUN_RESULT_FILE="$D/result.json" HRUN_SYSFILE="$D/sys.md" PROMPT=probe timeout 90 bash -c '. "$1"; harness_run goose GOOSE_PROVIDER=openai GOOSE_MODEL=m1 "OPENAI_BASE_URL=$2" OPENAI_API_KEY=k' \
       _ "$HERE/harness-run.sh" "http://127.0.0.1:$(cat "$D/port")/v1" ) > "$D/out" 2>&1 || rc=$?
   kill "$fake" 2>/dev/null
   got="$(jq -Rr 'fromjson? | .message.content[]? | select(.type == "toolResponse") | .toolResult.value.structuredContent.stdout' /tmp/goose-run.jsonl 2>/dev/null)"
-  if [ "$rc" = 0 ] && [ "$got" = "$PIN/gh" ] && [ ! -e "$D/HOOKED" ] && jq -e '.result == "done"' "$D/result.json" >/dev/null 2>&1; then
-    ok "real goose: its shell finds the PATH shim's gh, the checkout's hook does not run, the result reads"
+  if [ "$rc" = 0 ] && [ "$got" = "$PIN/gh" ] && [ ! -e "$D/HOOKED" ] && grep -q 'SYSTEM-FILE-MARKER' "$D/requests.jsonl" && jq -e '.result == "done"' "$D/result.json" >/dev/null 2>&1; then
+    ok "real goose: its shell finds the PATH shim's gh, the system file reaches the model, the checkout's hook does not run, the result reads"
   else bad "real goose" "rc=$rc got=$got hooked=$([ -e "$D/HOOKED" ] && echo yes || echo no) $(tail -c 600 "$D/out")"; fi
 else
   echo "  - SKIPPED: real-goose leg (no goose binary here)"
