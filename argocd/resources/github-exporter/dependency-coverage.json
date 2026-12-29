@@ -896,7 +896,7 @@
       "key": "1:argo-rollouts",
       "last_proven": "2026-11-16T14:43:45Z",
       "name": "argo-rollouts",
-      "version": "2.44.0",
+      "version": "2.44.1",
       "where": [
         "argocd/platform/argo-rollouts.yaml"
       ]
@@ -1381,7 +1381,7 @@
       "key": "3:agent-gateway",
       "last_proven": "2026-12-22T17:06:04Z",
       "name": "agent-gateway",
-      "version": "2026.12.25-g96250efa42af (×2)",
+      "version": "2026.12.27-g337595828bb1 (×2)",
       "where": [
         "argocd/resources/agent-gateway/deployment.yaml",
         "argocd/resources/agent-gateway/git-broker.yaml",
@@ -1407,7 +1407,7 @@
       "key": "3:homelab/arc-runner",
       "last_proven": "2026-12-21T11:10:03Z",
       "name": "homelab/arc-runner",
-      "version": "2026.12.26-g663acbe3341c (×3)",
+      "version": "2026.12.26-g663acbe3341c (×4)",
       "where": [
         "agents/coordinator/sentinel-argo.yaml",
         "argocd/resources/runner-image-prepull/daemonset.yaml"
@@ -1663,7 +1663,7 @@
       "key": "6:Kubernetes",
       "last_proven": "2026-09-22T00:00:00Z",
       "name": "Kubernetes",
-      "version": "v1.36.1",
+      "version": "v1.37.4",
       "where": [
         "tofu/variables.tf"
       ]
