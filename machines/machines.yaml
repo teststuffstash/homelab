@@ -781,9 +781,13 @@ machines:
     # Installed unattended 2026-09-15 from an answer-file ISO mounted over the BMC's NFS virtual
     # media — no console, no Java iKVM (private register docs/nx-6035-g5.md). Proxmox VE 9.2.2.
     # Storage (read live 2026-12-14): `nvme-thin` (233Gi Micron NVMe thin pool — the VM tier) +
-    # `local-lvm` (700Gi thin pool on the boot disk, a Kingston SA400 960G SATA SSD that replaced the
+    # `local-lvm` (300Gi thin pool since 2026-12-29, was 700Gi; on the boot disk, a Kingston SA400 960G SATA SSD that replaced the
     # WD5000AAKX spinner; holds only the backup Garage CT 220). BIOS boot order was fixed 09-15
     # (Hard Disk #1, Network #2) so a mounted virtual CD can never hijack a boot again.
+    # Mirror since 2026-12-28: `pve/root`, `pve/swap` and (12-29) the `local-lvm` thin pool (300G)
+    # are LVM raid1 across the 960G SA400 and a second SA400 (480G, serial 50026B77822F08DD), GRUB
+    # on both. No TRIM reaches either drive behind the SAS3008. State, limits and the recipes:
+    # docs/runbook.md §nx-02's boot mirror.
     # ⚠ BMC still on the factory credentials — rotation rides the management-segment move (FU-288).
     # ⚠ DR: tofu reaches this box over SSH with the shared pve seed key, and no Proxmox API can
     # inject it — a rebuilt nx-02 needs `ssh-copy-id -i ~/.claude/homelab-pve-ssh/id_ed25519.pub
