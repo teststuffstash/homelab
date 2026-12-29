@@ -3,7 +3,7 @@
 The per-(rail, tier) model lists the admission walks are derived from benchmark evidence, never
 hand-picked (operator rulings 2026-10-18, FU-270). The gateway runs the derivation ITSELF at every
 good catalog refresh over the evidence in its own store (`tierview.TierDerivation`, the Goal
-homelab#3305): `build_snapshot` assembles the candidate rows — per rail, every CANDIDATE policy id
+homelab#3305): `build_snapshot` assembles the candidate rows — per rail, every CANDIDATE id
 with its Artificial Analysis row (joined by rule, below), its output/input price and its Go monthly
 limit — and `derive` runs the rules over them. The rules — the score axis, the tier bands as
 fractions of the rail's top score, the cap, the cost terms — are the policy's `tiers` block
@@ -256,10 +256,11 @@ def build_snapshot(*, capability: list, go_catalog: dict, openrouter_catalog: di
     at the plan's discounted list price
     (`GET /catalog/opencode` `pricing`); the OpenRouter catalog's models (`GET /catalog/openrouter`),
     priced at the SELECTED endpoint — null until a cell passed the entry canary (never the
-    headline); the subscription rails' candidates as given, at their LIST price (`list_prices`: the config
+    headline); the subscription rails' candidates as given (anthropic: the policy's aliases;
+    codex: the catalog view's listed, eligible ids), at their LIST price (`list_prices`: the config
     snapshot's, `list_price` joins them by rule; unpriced when none matches) — the anthropic aliases, and the
-    codex ids (`codex/<id>`: the ENROLLED account's model evidence, never a catalog — the spike
-    §Live usage payload shape; they join the AA row by tail, `codex/gpt-6-astra` ↔ `openai/gpt-6-astra`).
+    codex ids (`codex/<id>`: the ENROLLED account's own catalog plus a completed turn per id,
+    GW-MODEL-TIERS §The codex candidates; they join the AA row by tail, `codex/gpt-6-astra` ↔ `openai/gpt-6-astra`).
     Prices are $ per 1M tokens.
 
     `manual` is the manual benchmark file's document (`parse_manual`; None = no file): its rows

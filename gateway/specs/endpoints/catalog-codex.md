@@ -180,8 +180,8 @@ openrouter canary, as before.
 **The state** of an id is `candidate`, `eligible` or `excluded`. An id new to the view is `candidate`. An id is
 `eligible` without a canary ⚖ when the outcome store holds at least one `clean` judged ride on rail `codex` for it (the
 store keys a ride by its session's rail and model, and a codex session's model is `codex/<id>`, so view id `m-e` is
-looked up as rail `codex`, model `codex/m-e`): these are the ids that already ride. A hidden id is shown `candidate` like
-any other ⚖; the fourth check below never admits its canary, so it stays `candidate`. A canary session's own `clean` counts here only when it counts as a verdict below.
+looked up as rail `codex`, model `codex/m-e`): these are the ids that already ride. A hidden id with no clean judged ride is shown `candidate` like
+any other ⚖; the fourth check below never admits its canary, so it stays `candidate`. One that rode clean before the vendor hid it is `eligible`, and its visibility alone keeps it out of the candidates ([GW-MODEL-TIERS §The codex candidates](catalog.md#the-codex-candidates)). A canary session's own `clean` counts here only when it counts as a verdict below.
 
 **The verdict** is the canary session's outcome, checked against how the ride ended: a strike on any other ride never excludes an id ⚖. How it ended is the session's LAST request as the gateway recorded it ([GW-RAIL-CODEX](openai-responses.md#gw-rail-codex) says how a request ends). A ride makes several requests, and an early success says nothing about a later failure. ⚖ The reporter is a launcher that reads an exit status, so its `clean` is not enough alone.
 
@@ -233,7 +233,7 @@ Legend, every table: T0 = the `codex-models` record's `fetched_at`. The record l
 with visibility `list`, and `m-h` with visibility `hide`. The outcome store holds `codex/m-e`: 3 clean of 3 judged, and
 `codex/m-f`: 0 clean of 2 judged (both `harness-gave-up`). No canary session has been admitted since T0 unless a row says
 otherwise. Asks are at T0 + 60 s unless a row says otherwise. Headroom is `20 % / 64 %` (admit) unless a row says
-otherwise. `decision?` / `reason?` / `retry_after_s?` are the admission answer's fields (`none` = absent).
+otherwise. The codex credential resolves and no other session is active unless a row says otherwise. `decision?` / `reason?` / `retry_after_s?` are the admission answer's fields (`none` = absent).
 
 #### Admitting a codex canary
 
@@ -315,7 +315,7 @@ And one table for the ids around it. Legend: `before` = what the store holds for
 
 Legend: `before` = the canary sessions admitted since T0 when the ask for `m-n` comes. `then` = what happens between those
 sessions and the ask; no `GET /catalog/codex` is made in any row. `at` = when the ask comes. `admitted?` =
-`canary.admitted_this_refresh` after the ask.
+`canary.admitted_this_refresh` after the ask. `—` under `then` = nothing.
 
 | description | before | then | at | decision? | reason? | retry_after_s? | admitted? |
 |---|---|---|---|---|---|---|---|
@@ -327,7 +327,7 @@ sessions and the ask; no `GET /catalog/codex` is made in any row. `at` = when th
 
 #### The launcher (codex)
 
-`scripts/canary-codex.sh` reads the view and rides the ids that are due until the window's cap is reached. Due = visibility `list`, state `candidate`, and `retry_at` null or past (a past one: unverified — expected to be due). ⚖ Ids never tried (`last_tried_at` null) go first, newest first; ids tried before follow, the one tried longest ago first. So a failing id never keeps a new one waiting, and every due id is reached: with `n` ids never tried and a cap of 3, the last of them in run `n ÷ 3`, rounded up, unless newer ones arrive. The alternative, newest first alone, would give the same three failing ids every run. ⚖ Newest = the highest version number in the id (`gpt-6.2-sol` → 6.2), compared by number; ids of one version keep the view's order, and an id with no number comes last. The view carries no release date; the alternative, the record's order alone, is the vendor's to change. It asks for at most `max_per_refresh` − `admitted_this_refresh` rides.
+`scripts/canary-codex.sh` reads the view and rides the ids that are due until the window's cap is reached. Due = visibility `list`, state `candidate`, and `retry_at` null or past (a past one: unverified — expected to be due). ⚖ Ids never tried (`last_tried_at` null) go first, newest first; ids tried before follow, the one tried longest ago first. Ids tried at the same time keep the view's order. So a failing id never keeps a new one waiting, and every due id is reached: with `n` ids never tried and a cap of 3, the last of them in run `n ÷ 3`, rounded up, unless newer ones arrive. The alternative, newest first alone, would give the same three failing ids every run. ⚖ Newest = the highest version number in the id (`gpt-6.2-sol` → 6.2), compared by number; ids of one version keep the view's order, and an id with no number comes last. The view carries no release date; the alternative, the record's order alone, is the vendor's to change. It asks for at most `max_per_refresh` − `admitted_this_refresh` rides.
 
 The gateway stays the judge. Its own defer is printed and ends the run (unverified — expected; the rows ride nothing). ⚖ A busy rail is such a defer: the week's remaining ids wait for the next run, since nothing is lost but time.
 
