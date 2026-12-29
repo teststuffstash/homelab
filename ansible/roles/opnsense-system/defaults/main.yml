@@ -2,6 +2,8 @@
 # Defaults — real values live in group_vars/opnsense.yml. Empty = pin nothing on that page.
 opnsense_interface_settings: {}
 opnsense_netflow: {}
+# pf pass rules whose states are not pfsync'd (TCP, quick, `nopfsync`); [] = none.
+opnsense_nosync_rules: []
 # Identity: the node's hostname (a HOST var — each router node has its own) and the GUI's
 # alternate hostnames (group var). Neither has an API in 26.7 (legacy system_general.php /
 # system_advanced_admin.php), so both go over ssh through the legacy config layer, like the
