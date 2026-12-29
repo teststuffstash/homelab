@@ -17070,4 +17070,8 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   300 G pool on the 480 G, `dd` + `cmp` identical, CT 220 up 08:35Z, old pool removed, `lvconvert -m1` on `data_tdata` +
   `data_tmeta`; synced 10:03:26Z (87 min, the 960 G slowed to ~32 MB/s). Claimed `TargetDown` + `EndpointProbeFailing` (backup
   Garage); handed off `CiRunnerRootFsFillingUp`, `AgentWorkerEgressDropped`; closed `--force` past the latter.
+- Window `seat-1798540226-9417` 10:30Z → 11:07Z: operator pulled the 960 G 10:31:32Z (root, CT 220, VMs kept going), reinserted
+  10:32:08Z, `lvchange --refresh` ×2 per volume → all `AA` 10:33:08Z. TRIM tests on scratch LVs over free extents: `hdparm
+  --trim-sector-ranges` zeroes a marker on the 960 G; sustained write 9 → 12 GiB fast, floor ~39 MB/s either way; 480 G
+  inconclusive. Closed `--force` past `AgentAttentionStanding` (operator's board items) and a coordinator pod's 60-min exit 137.
 
