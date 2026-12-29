@@ -33,13 +33,13 @@ from .config import (
     PREFERENCES,
     RAIL_DIALECTS,
     RAILS,
+    SECOND_HARNESS,
     TIERS,
     Policy,
     RolePolicy,
     StackPolicy,
     harness_for_cell,
     wire_model,
-    SECOND_HARNESS,
 )
 from .control import ControlPlaneAuth, authorize_outcome, visible_to
 from .credentials import CredentialResolver, CredentialTransient, CredentialUnresolved
