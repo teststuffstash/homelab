@@ -1,0 +1,6 @@
+CALL session goose
+CALL brief reached goose
+CALL curl http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-sp/outcome {"class":"clean","subclass":"set-pass"}
+OUT → gateway(sessions): outcome clean (set-pass) reported for s-sp
+OUT answer: {"queue":[{"repo":"teststuffstash/homelab","number":11}]}
+RC 0

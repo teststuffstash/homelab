@@ -601,10 +601,17 @@ case "\$1" in
 esac
 SEL
 EOF
-cat > "$DBIN/claude" <<'EOF'
+. "$REPO/agents/replay/fixtures/harness-stubs.sh"
+hstub_install "$DBIN"
+cat > "$DBIN/stub-answer" <<'EOF'
 #!/bin/bash
+h="$1"; shift 2
 for a in "$@"; do case "$a" in --model) m=1;; *) [ -n "${m:-}" ] && { echo "claude --model $a" >> "$H/calls.log"; m=""; };; esac; done
+echo "session $h" >> "$H/calls.log"
+[ "$h" != claude ] || echo "claude-argv $*" | grep -o -- '--max-turns [0-9]*' >> "$H/calls.log"
+[ "$h" != goose ] || echo "goose-turns ${GOOSE_MAX_TURNS:-}" >> "$H/calls.log"
 printf 'claude-env ANTHROPIC_BASE_URL=%s ANTHROPIC_AUTH_TOKEN=%s\n' "${ANTHROPIC_BASE_URL:-}" "${ANTHROPIC_AUTH_TOKEN:-}" >> "$H/calls.log"
+[ ! -f "$H/session-hang" ] || sleep 30
 echo "BEGIN-DIG-FINDING"; echo '{}'; echo "END-DIG-FINDING"
 EOF
 cat > "$DBIN/curl" <<'EOF'
@@ -612,6 +619,7 @@ cat > "$DBIN/curl" <<'EOF'
 echo "curl $*" >> "$H/calls.log"
 case "$*" in
   *"-X DELETE"*/sessions/*) exit 0 ;;
+  *"-X POST"*/sessions/*/outcome*) exit 0 ;;
   *"-X POST"*/sessions*)
     [ -f "$H/gw-reply.json" ] || { printf '000'; exit 7; }
     _o=""; _p=""; for _a in "$@"; do [ "$_p" = "-o" ] && _o="$_a"; _p="$_a"; done
@@ -620,7 +628,7 @@ case "$*" in
 esac
 exit 0
 EOF
-printf '#!/bin/bash\nexit 0\n' > "$DBIN/s5cmd"
+printf '#!/bin/bash\necho "$*" >> "$H/s3.log"\n' > "$DBIN/s5cmd"
 chmod +x "$DBIN"/*
 printf 'fake-caller-token-projected' > "$TMP/gw-caller-token"
 DIG_GW_BASE="http://agent-gateway.agent-egress.svc.cluster.local:8080/anthropic"
@@ -654,6 +662,32 @@ dig_run fallback
 grep -qF "gateway admission refused rc=3 — not admitted [gateway-http 502" "$H/err.txt" && ok "gateway 502 (fail-closed) → the one line naming the cause" || bad "dig fail-closed line" "$(cat "$H/err.txt")"
 dnocall "…and no claude run" "claude --model"
 [ "$RC" -eq 1 ] && ok "…and exit 1 → the dig-retry wrapper's backoff" || bad "dig fail-closed rc" "rc=$RC"
+
+# One row per harness (homelab#5558): the admitted harness runs the session, its normalized answer is
+# harvested, its own run log is uploaded and its outcome reported; a hung one meets the wall clock.
+for h in claude codex opencode goose; do
+  H="$TMP/dig-$h"; rm -rf "$H" "$TMP/dr" "$TMP/dw"; mkdir -p "$H" "$TMP/dr" "$TMP/dw" "$TMP/dhome"; export H
+  hstub_reply "$h" "s-dig-$h" > "$H/gw-reply.json"
+  ( cd "$TMP" && env -u AGENT_TS_READER_ID -u AGENT_TS_READER_SECRET PATH="$DBIN:$PATH" HOME="$TMP/dhome" TMPDIR="$TMP/dr" CODEX_HOME="$TMP/dhome/.codex" \
+      GH_TOKEN=x PUSHGATEWAY="" AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e AGENT_TS_ACCESS_KEY_ID=k AGENT_TS_SECRET_ACCESS_KEY=s \
+      AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" bash "$TMP/dig-script.sh" ) > "$H/out.txt" 2> "$H/err.txt"
+  RC=$?
+  dcall "$h: the admission names all four harnesses (no narrowing field)" '"task":"dig-'
+  dnocall "$h: …no harness is asked for" '"harness":'
+  dcall "$h: the session runs on the admitted harness" "session $h"
+  grep -qF "1 finding(s)" "$H/out.txt" && ok "$h: the answer is read from the normalized result and harvested" || bad "$h harvest" "$(tail -5 "$H/out.txt" "$H/err.txt" | tr '\n' ' ')"
+  dcall "$h: outcome clean is reported" "/sessions/s-dig-$h/outcome -d {\"class\":\"clean\",\"subclass\":\"dig\"}"
+  if [ "$h" != claude ]; then
+    grep -qF "cp $TMP/dr/$h-run.jsonl" "$H/s3.log" && ok "$h: its run log is uploaded" || bad "$h run log" "$(tr '\n' ' ' < "$H/s3.log")"
+  fi
+  case "$h" in claude) dcall "claude: the 80-turn bound" "--max-turns 80";; goose) dcall "goose: the 80-turn bound" "goose-turns 80";; esac
+done
+H="$TMP/dig-hang"; rm -rf "$H" "$TMP/dr" "$TMP/dw"; mkdir -p "$H" "$TMP/dr" "$TMP/dw"; export H
+hstub_reply opencode s-dig-hang > "$H/gw-reply.json"; : > "$H/session-hang"
+( cd "$TMP" && env -u AGENT_TS_ACCESS_KEY_ID -u AGENT_TS_READER_ID PATH="$DBIN:$PATH" HOME="$TMP/dhome" TMPDIR="$TMP/dr" DIG_SESSION_TIMEOUT=2 \
+    GH_TOKEN=x PUSHGATEWAY="" AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" \
+    bash "$TMP/dig-script.sh" ) > "$H/out.txt" 2> "$H/err.txt"
+dcall "a harness with no turn bound meets the wall clock → outcome timeout" "/sessions/s-dig-hang/outcome -d {\"class\":\"timeout\"}"
 
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
 # The riders started at the top are read here, each with its whole log.

@@ -74,9 +74,14 @@ case "$1 $2" in
 esac
 exit 0
 EOF
-cat > "$BIN/claude" <<'EOF'
+. "$REPO/agents/replay/fixtures/harness-stubs.sh"
+hstub_install "$BIN"
+cat > "$BIN/stub-answer" <<'EOF'
 #!/bin/bash
-echo "claude $*" | cut -c1-200 >> "$H/calls.log"
+h="$1"; shift 2
+echo "session $h" >> "$H/calls.log"
+[ "$h" != claude ] || echo "claude -p $*" | grep -o -- '--max-turns [0-9]*' >> "$H/calls.log"
+[ "$h" != goose ] || echo "goose-turns ${GOOSE_MAX_TURNS:-}" >> "$H/calls.log"
 [ "$SCENARIO" = noreport ] && { echo "I could not finish."; exit 0; }
 g="$(jq -r 'if .measured then "measured" else .note end' "$TMPR/digest/gauges.json")"
 echo "BEGIN-ISLAND-RULES-DIGEST"
@@ -90,9 +95,11 @@ case "$*" in
   *api/v1/query*) echo "curl prom $*" >> "$H/calls.log"; [ -f "$H/prom.json" ] || exit 22; cat "$H/prom.json"; exit 0;;
   *metrics/job/island_rules_digest*) { echo "curl pgw"; cat; } >> "$H/pgw.log"; exit 0;;
   *"-X DELETE"*/sessions/*) echo "curl $*" >> "$H/calls.log"; exit 0;;
+  *"-X POST"*/sessions/*/outcome*) echo "curl $*" >> "$H/calls.log"; exit 0;;
   *"-X POST"*/sessions*)
     echo "curl $*" >> "$H/calls.log"
     _o=""; _p=""; for _a in "$@"; do [ "$_p" = "-o" ] && _o="$_a"; _p="$_a"; done
+    case "$SCENARIO" in h-*) cat "$H/../gw-$SCENARIO.json" > "$_o"; printf '200'; exit 0;; esac
     if [ "$SCENARIO" = refused ]; then printf '{"error":"down"}' > "$_o"; printf '503'; exit 0; fi
     printf '%s' '{"decision":"dispatch","session":{"id":"s-dg-1","token":"gws_DIGESTTOKEN","expires_at":"2026-01-12T07:00:00Z"},"rail":"anthropic","harness":"claude","model":"claude/gw-digest-model","env":{"ANTHROPIC_BASE_URL":"http://agent-gateway.invalid/anthropic","ANTHROPIC_AUTH_TOKEN":"gws_DIGESTTOKEN","ANTHROPIC_MODEL":"gw-digest-model"},"context_tokens":200000}' > "$_o"
     printf '200'; exit 0;;
@@ -108,7 +115,7 @@ run() { # <scenario> [prom: yes|no]
   [ "${2:-yes}" = yes ] && printf '%s' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"island_intake_queued","island":"gateway","job":"island_intake"},"value":[0,"2"]}]}}' > "$H/prom.json"
   ( cd "$TMP" && PATH="$BIN:$PATH" HOME="$TMP/home" TMPR="$TMP/r" GH_TOKEN=x AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" PUSHGATEWAY=http://pgw \
       PROMETHEUS=http://prom ISLAND_GAUGE_RE="island_intake_.+" REPORT_REPO=teststuffstash/homelab REPORT_DIR=docs/agents/retros/island-rules \
-      AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e AGENT_TS_ACCESS_KEY_ID=k AGENT_TS_SECRET_ACCESS_KEY=s \
+      TMPDIR="$TMP/r" CODEX_HOME="$TMP/home/.codex" AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e AGENT_TS_ACCESS_KEY_ID=k AGENT_TS_SECRET_ACCESS_KEY=s \
       bash "$TMP/digest-script.sh" ) > "$H/out.txt" 2> "$H/err.txt"
   RC=$?
 }
@@ -140,7 +147,7 @@ has   "the gauges were read (measured)" "$TMP/r/digest/gauges.json" '"measured":
 section "no change in the window → no session, a one-line record"
 run quiet
 [ "$RC" -eq 0 ] && ok "the run succeeds" || bad "quiet rc" "rc=$RC $(tail -5 "$H/out.txt")"
-hasnt "no session" "$H/calls.log" "claude -p"
+hasnt "no session" "$H/calls.log" "session "
 hasnt "no PR" "$H/calls.log" "gh pr create"
 has   "the record says no rule files changed" "$TMP/r/digest/record.json" '"outcome": "no rule files changed"'
 has   "…and is captured" "$H/calls.log" "record.json"
@@ -163,11 +170,23 @@ has   "the transcript is still captured" "$H/calls.log" "session.log"
 section "the gateway does not admit → a wait: no session, no report, no PR"
 run refused
 [ "$RC" -eq 1 ] && ok "the run fails (exit 1 → the retry wrapper)" || bad "refused rc" "rc=$RC $(tail -5 "$H/out.txt")"
-hasnt "no claude run" "$H/calls.log" "claude "
+hasnt "no session" "$H/calls.log" "session "
 hasnt "no PR" "$H/calls.log" "gh pr create"
 [ ! -e "$REPORT" ] && ok "no report" || bad "report" "$REPORT exists"
 hasnt "no last_success" "$H/pgw.log" "island_rules_digest_last_success_timestamp_seconds"
 has   "the cause is said" "$H/err.txt" "gateway admission refused rc=3 — not admitted"
+
+section "one run per harness (homelab#5558)"
+for h in claude codex opencode goose; do
+  hstub_reply "$h" "s-dg-$h" > "$TMP/gw-h-$h.json"
+  run "h-$h"
+  [ "$RC" -eq 0 ] && ok "$h: the run succeeds" || bad "$h rc" "rc=$RC $(tail -5 "$H/out.txt" "$H/err.txt" | tr '\n' ' ')"
+  has "$h: the session runs on the admitted harness" "$H/calls.log" "session $h"
+  has "$h: the report is read from the normalized result, and the PR opens" "$H/calls.log" "gh pr create"
+  has "$h: outcome clean is reported" "$H/calls.log" "/sessions/s-dg-$h/outcome -d {\"class\":\"clean\",\"subclass\":\"digest\"}"
+  [ "$h" = claude ] || has "$h: its run log is uploaded" "$H/calls.log" "r/$h-run.jsonl"
+  case "$h" in claude) has "claude: the 60-turn bound" "$H/calls.log" "--max-turns 60";; goose) has "goose: the 60-turn bound" "$H/calls.log" "goose-turns 60";; esac
+done
 
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
 if [ "$FAIL" -ne 0 ]; then printf 'failed:\n'; printf '  - %s\n' "${FAILED[@]}"; exit 1; fi

@@ -158,22 +158,25 @@ if [ "$1" = "api" ]; then
 fi
 exit 0
 EOF
-cat > "$BIN/claude" <<'EOF'
+. "$REPO/agents/replay/fixtures/harness-stubs.sh"
+hstub_install "$BIN"
+cat > "$BIN/stub-answer" <<'EOF'
 #!/bin/bash
-# Never calls a model; captures the composed brief so the routing default, SUBJ, SELF_NOTE
-# and EGRESS_NOTE the real script built can be asserted on.
-printf '%s\n' "claude $*" >> "$H/calls.log"
+# Never calls a model; every harness stub lands here. Captures the composed brief so the routing
+# default, SUBJ, SELF_NOTE and EGRESS_NOTE the real script built can be asserted on.
+h="$1"; brief="$2"; shift 2
+printf '%s\n' "$h $*" >> "$H/calls.log"
 echo session >> "$H/sessions.log"   # one line per session, safe to count across parallel runs
 # Which LLM endpoint + credential the session was handed (FU-270: the gateway's dispatch env rides
-# `env` onto this call and must override the pod's old-proxy pair).
+# `env` onto the session and must override the pod's old-proxy pair).
 printf 'claude-env ANTHROPIC_BASE_URL=%s ANTHROPIC_AUTH_TOKEN=%s\n' "${ANTHROPIC_BASE_URL:-}" "${ANTHROPIC_AUTH_TOKEN:-}" >> "$H/calls.log"
-for a in "$@"; do case "$a" in -*) ;; *) printf '%s' "$a" > "$H/brief.txt"; break;; esac; done
-# A real session prints its report; the §A1 capture tees that into triage.log, and an EMPTY file
+cp "$brief" "$H/brief.txt"
+# A real session prints its report; the §A1 capture keeps it in triage.log, and an EMPTY file
 # is deliberately not uploaded — so the stub must speak or the capture assertions pass vacuously.
 echo "triage report (stub): diagnosis and verdict would be here"
 # A scenario may script the session's further output (e.g. REMEDIATION-WOULD lines, goal#818 leg 2).
 [ -f "$H/session-says.txt" ] && cat "$H/session-says.txt"
-exit 0
+exit "$(cat "$H/session-rc" 2>/dev/null || echo 0)"
 EOF
 cat > "$BIN/curl" <<'EOF'
 #!/bin/bash
@@ -189,6 +192,7 @@ case "$*" in */metrics/job/*) cat >> "$H/metrics.log"; exit 0 ;; esac
 # $H/gw-delay is how long the answer takes. DELETE (the release) succeeds.
 case "$*" in
   *"-X DELETE"*/sessions/*) exit 0 ;;
+  *"-X POST"*/sessions/*/outcome*) exit 0 ;;
   *"-X POST"*/sessions*)
     [ -f "$H/gw-hook" ] && bash "$H/gw-hook" >&2
     [ -f "$H/gw-delay" ] && sleep "$(cat "$H/gw-delay")"
@@ -215,6 +219,7 @@ if [ "$1" = "clone" ]; then for a in "$@"; do t="$a"; done; ln -sfn "$REPO_UNDER
 exit 0
 EOF
 chmod +x "$BIN"/*
+export TMPDIR="$SCRATCH"
 
 # ── assertions ──────────────────────────────────────────────────────────────────────────────────
 PASS=0; FAIL=0; FAILED=()
@@ -1451,6 +1456,28 @@ printf '{"data":{"fp-gk":"%s|X/y"}}' "$TD" > "$H/ledger.json"
 _window "KubePodNotReady"; _am gk '[]'
 grace "$(alert gk "$KPNR")"
 is "the window grace's deferred- never replaces a triaged mark" "$(led '.data["fp-gk"]')" "$TD|X/y"
+
+# ────────────────────────────────────────────────────────────────────────────────────────────────
+section "homelab#5558 — one triage per harness: the admitted harness, its answer, its log, its outcome"
+printf 'fake-caller-token-projected' > "$TMP/gw-caller-token"
+rm -rf "$TMP/homelab"
+for h in claude codex opencode goose; do
+  scenario "harness-$h"; printf '[]' > "$H/gh/search.json"
+  hstub_reply "$h" "s-resp-$h" > "$H/gw-reply.json"
+  echo "REMEDIATION-WOULD: delete ns/pod/$h — because" > "$H/session-says.txt"
+  go_ts "$(alert "h$h" '{"alertname":"PVCNearFull","namespace":"monitoring","persistentvolumeclaim":"x"}')"
+  wantcall "$h: the triage runs on the admitted harness, with the brief" "$h "
+  wantbrief "$h: …the composed brief reaches it" "You are the RESPONDER"
+  grep -qF "REMEDIATION-WOULD: delete ns/pod/$h" "$SCRATCH/triage.log" \
+    && ok "$h: triage.log holds the answer from the normalized result" || bad "$h: triage.log" "$(head -5 "$SCRATCH/triage.log" | tr '\n' ' ')"
+  wantcall "$h: outcome clean is reported" "/sessions/s-resp-$h/outcome -d {\"class\":\"clean\",\"subclass\":\"triage\"}"
+  [ "$h" = claude ] || wantcall "$h: its run log is uploaded" "cp $SCRATCH/$h-run.jsonl"
+done
+scenario harness-dies; printf '[]' > "$H/gh/search.json"; echo 1 > "$H/session-rc"
+hstub_reply codex s-resp-die > "$H/gw-reply.json"
+go "$(alert hdie '{"alertname":"PVCNearFull","namespace":"monitoring","persistentvolumeclaim":"x"}')"
+wantcall "a session that dies → outcome harness-death" '/sessions/s-resp-die/outcome -d {"class":"harness-death","subclass":"rc=1"}'
+want     "…and the run says the triage failed" "WARN: triage session failed"
 
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
 if [ "$FAIL" -ne 0 ]; then printf 'failed:\n'; printf '  - %s\n' "${FAILED[@]}"; exit 1; fi
