@@ -25,7 +25,10 @@
 # to different pools), and each pod's init container holds the 4.9 GiB pull until Prometheus says
 # every thin pool of ITS OWN hypervisor is under 75 % (pve_lvm_thin_pool_data_percent{host=…}, the
 # FU-093 meter; argocd/resources/pve-metrics/). No sample for that host = no pull (fail closed): an
-# unmetered pool is exactly the state that produced the incident. kubelet pulls a container's image
+# unmetered pool is exactly the state that produced the incident. A stale sample is no sample either
+# (#5636): the meter is a textfile, so a stopped collector leaves Prometheus scraping the last level
+# for hours. A `pve.prom` older than 600 s (the limit of the alert PveMetricsStale,
+# argocd/resources/pve-metrics/prometheusrule.yaml), or of unknown age, holds the pull. kubelet pulls a container's image
 # when it STARTS that container, so the main image is not fetched until the gate exits 0.
 # `-pve` keeps its name: its alert record and the responder's subject are keyed to it.
 #
@@ -92,6 +95,10 @@ data:
   # POOL_HOST names the hypervisor. Threshold sits under the PveThinPoolFillingUp warning (80 %) so a
   # warm-up never pushes a pool into the alert band. The query returns every pool of that host and the
   # fullest one decides; a value that is not a number counts as no sample. Another hypervisor's pool is never read: a pull does not write to it.
+  # Stale meter: the age of the host's pve.prom is read too, both terms from Prometheus. Older than
+  # 600 s (fraction dropped; the oldest of several decides) = hold, and the frozen percentage is not
+  # printed; no usable age = hold. 600 s and the expression are those of the alert PveMetricsStale
+  # (argocd/resources/pve-metrics/prometheusrule.yaml). With no pool sample, that line wins.
   gate.sh: |
     #!/bin/sh
     set -u
@@ -99,14 +106,28 @@ data:
     MAX="${POOL_MAX_PERCENT:?}"
     HOST="${POOL_HOST:?}"
     NODE="${NODE_NAME:-?}"
+    MAX_AGE=600 # seconds; PveMetricsStale's limit
     # pve_lvm_thin_pool_data_percent{host="$HOST"}, URL-encoded
     Q="$PROM/api/v1/query?query=pve_lvm_thin_pool_data_percent%7Bhost%3D%22${HOST}%22%7D"
-    while :; do
-      v="$(wget -qO- -T 10 "$Q" 2>/dev/null | tr '{' '\n' \
+    # time() - node_textfile_mtime_seconds{job="pve-node",host="$HOST",file=~".*/pve.prom"}, URL-encoded
+    AQ="$PROM/api/v1/query?query=time%28%29%20-%20node_textfile_mtime_seconds%7Bjob%3D%22pve-node%22%2Chost%3D%22${HOST}%22%2Cfile%3D~%22.%2A%2Fpve.prom%22%7D"
+    # largest <url> <number regex>: the largest sample value; nothing if none, or if one is no number
+    largest() {
+      wget -qO- -T 10 "$1" 2>/dev/null | tr '{' '\n' \
         | sed -n 's/.*"value":\[[^,]*,"\([^"]*\)".*/\1/p' \
-        | awk '!/^[0-9]+(\.[0-9]*)?$/ { bad = 1 } NR == 1 || $1 + 0 > m + 0 { m = $1 } END { if (NR && !bad) print m }')"
+        | awk -v re="$2" '$0 !~ re { bad = 1 } NR == 1 || $1 + 0 > m + 0 { m = $1 } END { if (NR && !bad) print m }'
+    }
+    while :; do
+      # Age before level: a collector that resumes between the two reads cannot vouch for an old level.
+      age="$(largest "$AQ" '^-?[0-9]+([.][0-9]*)?$')"
+      age="${age%%.*}"
+      v="$(largest "$Q" '^[0-9]+([.][0-9]*)?$')"
       if [ -z "${v:-}" ]; then
         echo "pool-gate: host ${HOST}: no pve_lvm_thin_pool_data_percent sample from $PROM (meter down or stale) — holding the pull on ${NODE}, fail closed"
+      elif [ -z "$age" ]; then
+        echo "pool-gate: host ${HOST}: no node_textfile_mtime_seconds sample for pve.prom from $PROM (cannot tell whether the meter is fresh) — holding the pull on ${NODE}, fail closed"
+      elif [ "$age" -gt "$MAX_AGE" ]; then
+        echo "pool-gate: host ${HOST}: meter stale — pve.prom last written ${age} s ago (limit ${MAX_AGE} s) — holding the pull on ${NODE}, fail closed"
       elif awk -v v="$v" -v max="$MAX" 'BEGIN { exit !(v + 0 < max + 0) }'; then
         echo "pool-gate: host ${HOST}: fullest thin pool at ${v}% < ${MAX}% — pulling on ${NODE}"
         exit 0
