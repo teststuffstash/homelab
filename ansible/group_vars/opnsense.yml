@@ -385,6 +385,13 @@ opnsense_system_health:
   enabled: "1"
 
 # --- opnsense-system : pf states the pair does not sync (docs/router-move.md §pfsync) ------
+# TEMPORARY WORKAROUND for a kernel bug (operator 2026-12-29): FreeBSD PR 298646 / opnsense/src#327 —
+# pfsync applies a stale peer's dst TCP window, pf then drops the flow as state-mismatch. Fixed
+# upstream (freebsd-src 4a97b40, stable/15 7142ff9), NOT in OPNsense 26.7.11. REMOVE these rules
+# (empty the list: the role deletes them) once both nodes run a kernel with the fix — opnsense/src#327
+# closed, or the commit "pfsync: don't apply a stale dst peer from a state update" in the running
+# series' sys/netpfil/pf/if_pfsync.c history. FU-297 carries the removal; the haproxy role's two
+# `nopfsync` rules are the same bug.
 # Outbound HTTPS (TCP 443 from the LAN to the internet) is not pfsync'd: under a burst of such
 # flows the pair's stale-state updates make the MASTER drop them as `state-mismatch`, and a
 # clone stalls (#5613, `GitFetchStalls`). The cost: every move of `.1` (a failover, a maintenance

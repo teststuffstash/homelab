@@ -266,6 +266,19 @@ stale storm alone drops little**: 12:37Z had +112,000 stale states on the MASTER
 default LAN allow rule) and the WAN-out NAT state (the generated `route-to` pass-out rule) — so the `no-sync` fix is a
 rule for each leg, as #2532 + #2535 were for HAProxy.
 
+**The cause is a known kernel bug, and `no-sync` is a temporary workaround (found 2026-12-29).** FreeBSD PR 298646
+(OPNsense [`opnsense/src#327`](https://github.com/opnsense/src/issues/327), open): when `pfsync_in_upd` /
+`pfsync_in_upd_c` judge an update stale on one side they still copy the peer's `dst` TCP window, so in a bulk transfer
+(the client side still, the server side advancing) the MASTER's `dst.seqlo`/`seqhi` move backwards and pf drops the
+flow's packets as `state-mismatch`; a dropped packet never updates the state, so the flow stays wedged. Either node
+pushes its own copy back on a stale verdict, whatever its CARP role — the BACKUP's millions of sent updates. The code
+is in the running kernel (opnsense/src `stable/26.7`, `if_pfsync.c`: the `if (sync < 2)` copy in both functions); the
+fix is freebsd-src `4a97b40` (2026-11-19), `stable/15` `7142ff9` (2026-12-08), not in 26.7.11p3. What makes an update
+stale on a quiet LAN is not established (operator reports name virtio multiqueue, opnsense/core#8059; both nodes run 2
+queues on `vtnet0`). **Remove the workaround when the fix reaches both nodes** (the issue closed, or the commit in the
+running series' `if_pfsync.c` history): empty `opnsense_nosync_rules`, and the haproxy role's two `nopfsync` rules are
+the same bug (FU-297).
+
 **The two rules are code (`opnsense_nosync_rules`, the `opnsense-system` role):** `pass in quick
 on lan proto tcp from (lan:network) to ! 192.168.0.0/16 port 443 no-sync` and `pass out quick on wan proto tcp to any
 port 443 no-sync`, both after the generated pass-out rules and before the LAN default allow. Every outbound HTTPS
