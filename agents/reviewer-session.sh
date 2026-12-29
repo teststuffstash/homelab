@@ -485,8 +485,8 @@ esac
 #   • The request names NO harness, so the walk follows the role's rail order and the harness follows
 #     the picked cell (gateway/specs/endpoints/sessions.md §The harness follows the cell): an
 #     anthropic-dialect cell → `claude`, a codex cell → `codex`, an openai-dialect Go cell →
-#     `opencode`. `--harnesses claude,codex,opencode` is what
-#     this pod runs — any other answer fails closed in the helper.
+#     `opencode`, or `goose` where opencode is struck for the task. `--harnesses claude,codex,opencode,goose`
+#     is what this pod runs — any other answer fails closed in the helper.
 #     REVIEW_HARNESS carries the answer into the pod, whose RUNPART runs harness_run.
 #   • Decorrelation from the author: the gateway has no family-exclusion input (FU-188).
 #   • A repo no stack claims, then an explicit --model (the gateway serves the model), are refused
@@ -514,7 +514,7 @@ if [ "$_gw_rc" = 0 ]; then
   # --attempt: this launcher's own re-admission counter at the SAME round (GW-SESSIONS-RETRY),
   # set only by its strike re-entry (reviewer-gateway-outcome); unset = attempt 1.
   gw_admit --stack "$_gw_stack" --role reviewer --task "${TASK_KEY:-review-${PROJECT}-${PR}}" --round "$ROUND" \
-    --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harnesses claude,codex,opencode --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
+    --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harnesses claude,codex,opencode,goose --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
 fi
 case "$_gw_rc" in
   0)
@@ -1200,6 +1200,10 @@ upload_transcripts() {
   if [ "${REVIEW_HARNESS:-claude}" = "opencode" ] && [ -s /tmp/opencode-run.jsonl ]; then
     s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/opencode-run.jsonl "$P/opencode-run.jsonl" || echo "transcripts: upload FAILED for opencode-run.jsonl (non-fatal)"
   fi
+  # A goose ride's transcript: its `run --output-format stream-json` event stream.
+  if [ "${REVIEW_HARNESS:-claude}" = "goose" ] && [ -s /tmp/goose-run.jsonl ]; then
+    s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/goose-run.jsonl "$P/goose-run.jsonl" || echo "transcripts: upload FAILED for goose-run.jsonl (non-fatal)"
+  fi
   s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/manifest.json "$P/manifest.json" || echo "transcripts: manifest upload FAILED (non-fatal)"
   echo "transcripts: uploaded → $P"
 }
@@ -1224,7 +1228,7 @@ fi
 # agents/harness-run.sh (embedded below at launcher build time, so the pod never depends on a
 # checkout ref carrying it): claude writes its own result object; the codex arm keeps codex's JSONL
 # event stream OFF the pod log (a `{` line there would end the launcher's preamble) and synthesizes
-# a claude-shaped result object from it (the opencode arm likewise), so every reader below and in the
+# a claude-shaped result object from it (the opencode and goose arms likewise), so every reader below and in the
 # launcher stays harness-blind.
 # Checked on its own: inside the RUNPART assignment a failed `cat` is masked by the heredoc's status.
 _hrun_file="$HERE/harness-run.sh"

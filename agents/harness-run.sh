@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # harness-run.sh — ONE runner for an admitted LLM session (Goal #4659 line 1; homelab#5554).
 #
-# It takes the harness (`claude`, `codex` or `opencode`) and the env the admission answered, a prompt and a
+# It takes the harness (`claude`, `codex`, `opencode` or `goose`) and the env the admission answered, a prompt and a
 # system file, runs that harness, and leaves ONE normalized result. The reviewer and the
 # coordinator keep their own admission and prompts and call this script's arms instead of
 # carrying an arm each. Sourcing this file defines functions ONLY (no top-level side effects);
 # executing it runs `harness_run` and prints the normalized result JSON last:
 #
-#   bash agents/harness-run.sh [--max-turns N] <claude|codex|opencode> [KEY=VAL ...]
+#   bash agents/harness-run.sh [--max-turns N] <claude|codex|opencode|goose> [KEY=VAL ...]
 #
 # Functions:
 #   harness_run <harness> [KEY=VAL ...]     dispatcher → one of the arm functions below
 #   harness_run_claude [KEY=VAL ...]        the claude arm (one function for claude)
 #   harness_run_codex  [KEY=VAL ...]        the codex arm (one function for codex)
 #   harness_run_opencode [KEY=VAL ...]      the opencode arm (one function for opencode)
+#   harness_run_goose  [KEY=VAL ...]        the goose arm (one function for goose)
+#   goose_result_json <log> <rc> <model>    goose run stream-json stream → the same line
 #   codex_result_json <log> <rc> <model>    codex exec --json stream → claude-shaped result line
 #   opencode_result_json <log> <rc> <model> opencode run --format json stream → the same line
 # The optional `[KEY=VAL ...]` arguments are passed to `env` for the harness process (the
@@ -36,13 +38,13 @@
 #                      $CS_REST_FLAGS). Default: --append-system-prompt-file $HRUN_SYSFILE when
 #                      that is set, else $RUBRIC_FLAG (or $SYSFILE) + $MCP_FLAG + --permission-mode $PERM_MODE.
 #   HRUN_MAX_TURNS     optional turn bound (or `--max-turns N` to harness_run / the CLI). Passed
-#                      to claude as `--max-turns N`; codex and opencode have no turn bound, say so on
-#                      stderr and rely on the caller's wall-clock bound.
+#                      to claude as `--max-turns N`, to goose as GOOSE_MAX_TURNS (200 when unset); codex
+#                      and opencode have no turn bound, say so on stderr and rely on the caller's wall clock.
 #   HRUN_RESULT_FILE   where the normalized result object is written (default /tmp/result.json).
 #                      Set EXPLICITLY EMPTY (`HRUN_RESULT_FILE=`) for coordinator live-stream
-#                      mode: claude's stdout streams without `--output-format json`, codex
-#                      and opencode print their last message (and no result file is written).
-#   HRUN_MCP_CONFIG    the claude-shaped MCP config codex and opencode read the URL from when
+#                      mode: claude's stdout streams without `--output-format json`, codex,
+#                      opencode and goose print their last message (and no result file is written).
+#   HRUN_MCP_CONFIG    the claude-shaped MCP config codex, opencode and goose read the URL from when
 #                      MCP_FLAG is set (default /tmp/mcp-config.json).
 #   HRUN_MAX_ARGV_BYTES  argv string ceiling for inline prompt text (default 120000, safely under
 #                      Linux MAX_ARG_STRLEN = 131072). Above it the prompt travels by FILE and
@@ -434,7 +436,144 @@ harness_run_opencode() (
 )
 # <<<REPLAY:harness-opencode<<<
 
-# Dispatcher: `harness_run [--max-turns N] <claude|codex|opencode> [KEY=VAL ...]`.
+# >>>REPLAY:harness-goose>>>
+# goose_result_json <goose run --output-format stream-json log> <rc> <model> → ONE line,
+# codex_result_json's shape. Events (goose 1.60.2, observed): message {message: {role, content:
+# [text | toolRequest | toolResponse | error]}} (assistant text arrives in chunks sharing the
+# message id), error {error}, complete {input_tokens, output_tokens, cache_read_input_tokens,
+# cache_write_input_tokens}. input_tokens INCLUDES the cache reads. A log with no `complete` did not
+# finish: an error whatever the rc. total_cost_usd is null: goose reports none.
+goose_result_json() {
+  [ -r "${1:-}" ] && jq -cRn --argjson rc "${2:-1}" --arg model "${3:-}" '
+    [inputs | fromjson? | objects | select(.type | type == "string")] as $ev
+    | [$ev[] | select(.type == "message") | .message | .id as $id | .role as $role
+       | .content[]? | {id: $id, role: $role, type: .type, text: (.text // "")}] as $c
+    | (reduce $c[] as $x ({segs: [], open: null};
+        if $x.role == "assistant" and $x.type == "text" then
+          (if .open == $x.id and (.segs | length) > 0 then .segs[-1] += $x.text else .segs += [$x.text] | .open = $x.id end)
+        else .open = null end) | .segs | map(select(test("\\S")))) as $msgs
+    | [$ev[] | select(.type == "error") | .error // "error" | tostring] as $fail
+    | ([$ev[] | select(.type == "complete")] | last) as $done
+    | (($rc != 0) or ($fail | length > 0) or ($done == null)) as $err
+    | ($done.cache_read_input_tokens // 0) as $cached
+    | {type: "result", subtype: (if $err then "error_during_execution" else "success" end), is_error: $err,
+       harness: "goose", model: $model, session_id: null,
+       result: (($msgs | last) // ($fail | join("; "))),
+       num_turns: (($msgs | length) + ([$c[] | select(.type == "toolRequest")] | length)),
+       total_cost_usd: null,
+       usage: {input_tokens: ([($done.input_tokens // 0) - $cached, 0] | max),
+               output_tokens: ($done.output_tokens // 0),
+               cache_read_input_tokens: $cached,
+               cache_creation_input_tokens: ($done.cache_write_input_tokens // 0)}}' \
+    "$1" 2>/dev/null \
+    || jq -cn --arg model "${3:-}" '{type: "result", subtype: "error_during_execution", is_error: true, harness: "goose",
+       model: $model, result: "goose run log unreadable", num_turns: 0, total_cost_usd: null, usage: {}}'
+}
+
+# harness_run_goose — the goose arm, the second harness of the openai dialect. Provider, base URL,
+# token and model are the dispatch env's GOOSE_PROVIDER / OPENAI_BASE_URL / OPENAI_API_KEY /
+# GOOSE_MODEL (GW-SESSIONS-ENV); the arm names no model. The prompt is always a file (`-i`), and the
+# system text is prepended to it: goose drops `--system` beside `-i` (observed on 1.60.2).
+# `--no-profile` with the `developer` builtin only; GOOSE_MODE=auto approves (the claude
+# arm's bypassPermissions); GOOSE_MAX_TURNS is the turn bound (HRUN_MAX_TURNS, else 200).
+# GOOSE_MAX_TOKENS=16384: the default cut tool calls off (-32602). The shell is pinned and BASH_ENV
+# dropped, so the verdict-pin PATH stands. The reviewer runs in the PR's checkout, and goose RUNS the
+# hooks of the working directory's `.agents/plugins/` (observed on 1.60.2): the directory is moved
+# out of the checkout first. Its AGENTS.md / .goosehints loading is off there too, and the project's
+# CLAUDE.md and AGENTS.md are appended to the system text, as the opencode arm does.
+# Returns 127 (no binary) or 126 (the session could not be set up) before any model request.
+harness_run_goose() (
+  local caller model sysfile p rf rc _log _pf _sys _wd res f mcp="" hints header moved=""
+  local -a env_cmd=() mcp_flags=()
+  # Same E2BIG guard as harness_run_claude: never pass prompt text down in a child's environment.
+  local _hr_prompt_env="${HRUN_PROMPT+x}" _prompt_val="${HRUN_PROMPT-}" _prompt_var="${PROMPT-}"
+  unset HRUN_PROMPT PROMPT
+  caller="${HRUN_CALLER:-reviewer}"
+  model="${HRUN_MODEL:-${MODEL:-}}"
+  rf="${HRUN_RESULT_FILE-/tmp/result.json}"
+  _fail() {  # <rc> <result text>
+    echo "FATAL: the gateway admitted this session on the goose harness, but $2 — no session runs (bump AGENT_COORDINATOR_IMAGE if the image lacks it)" >&2
+    [ -z "$rf" ] || jq -cn --arg model "$model" --arg r "$2" '{type: "result", subtype: "error_during_execution", is_error: true, harness: "goose",
+       model: $model, result: $r, num_turns: 0, total_cost_usd: null, usage: {}}' > "$rf"
+    return "$1"
+  }
+  command -v goose >/dev/null 2>&1 || { _fail 127 "goose is not on PATH"; return; }
+  [ $# -eq 0 ] || env_cmd=(env "$@")
+
+  if [ "$caller" = "coordinator" ]; then
+    _wd="$PWD"; _log="${TMPDIR:-/tmp}/goose-run.jsonl"; hints='["CLAUDE.md","AGENTS.md",".goosehints"]'
+    header="SYSTEM INSTRUCTIONS — the coordinator brief. Follow it as system-level rules for this whole session."
+  else
+    _wd="$(git rev-parse --show-toplevel 2>/dev/null || echo /work/repo)"; _log="/tmp/goose-run.jsonl"; hints='[]'
+    header="SYSTEM INSTRUCTIONS — the project review rubric and the attached lenses. Follow them as system-level rules for this whole session."
+    if [ -e "$_wd/.agents/plugins" ] || [ -L "$_wd/.agents/plugins" ]; then
+      moved="$(mktemp -d)" && mv "$_wd/.agents/plugins" "$moved/" \
+        || { _fail 126 "the checkout's .agents/plugins could not be moved out of goose's reach"; return; }
+      echo "→ goose arm: the checkout's .agents/plugins moved to ${moved}/plugins — its hooks do not run" >&2
+    fi
+  fi
+
+  sysfile="${HRUN_SYSFILE-${SYSFILE:-}}"
+  _sys="${TMPDIR:-/tmp}/harness-goose-system.md"
+  # A named system file that is missing fails as claude's --append-system-prompt-file does.
+  [ -z "$sysfile" ] || [ -r "$sysfile" ] || { _fail 126 "the system file ${sysfile} is not readable"; return; }
+  {
+    [ -z "$sysfile" ] || cat "$sysfile"
+    if [ "$caller" != "coordinator" ]; then
+      [ -z "$moved" ] || printf '\n\nThe checkout'\''s .agents/plugins directory was moved to %s/plugins: read it there.\n' "$moved"
+      for f in "$_wd/CLAUDE.md" "$_wd/AGENTS.md"; do
+        [ -s "$f" ] || continue
+        [ "${f##*/}" != AGENTS.md ] || ! cmp -s "$_wd/CLAUDE.md" "$f" || continue
+        printf '\n\n---\n\nPROJECT INSTRUCTIONS (%s of the checkout):\n\n' "${f##*/}"; cat "$f"
+      done
+    fi
+  } > "$_sys" || { _fail 126 "the system file could not be written to ${_sys}"; return; }
+
+  if [ -n "${HRUN_PROMPT_FILE:-}" ]; then p="$(cat "$HRUN_PROMPT_FILE")"
+  elif [ -n "$_hr_prompt_env" ]; then p="$_prompt_val"
+  else p="$_prompt_var"; fi
+  [ "$caller" = "coordinator" ] || _hrun_no_code_review goose
+
+  _pf="${TMPDIR:-/tmp}/harness-goose-prompt.md"
+  {
+    [ ! -s "$_sys" ] || { printf '%s\n\n' "$header"; cat "$_sys"; printf '\n\n---\n\n'; }
+    printf '%s' "$p"
+  } > "$_pf" || { _fail 126 "the prompt could not be written to ${_pf}"; return; }
+
+  if [ -n "${MCP_FLAG:-}" ]; then
+    mcp="$(jq -r '.mcpServers["stack-mcp"].url // empty' "${HRUN_MCP_CONFIG:-/tmp/mcp-config.json}" 2>/dev/null)"
+    [ -z "$mcp" ] || mcp_flags=(--with-streamable-http-extension "$mcp")
+  fi
+  echo "→ goose arm: goose run in ${_wd} (model ${model:-?}${mcp:+; mcp $mcp})" >&2
+
+  rm -f "$_log"
+  # The event stream stays in the run log; only stderr reaches the pod log, without `{` lines.
+  ( cd "$_wd" || exit 126
+    export SHELL=/bin/bash GOOSE_SHELL=/bin/bash GOOSE_MODE=auto GOOSE_DISABLE_KEYRING=1 GOOSE_TELEMETRY_ENABLED=false \
+      GOOSE_DISABLE_SESSION_NAMING=true GOOSE_MAX_TOKENS=16384 GOOSE_MAX_TURNS="${HRUN_MAX_TURNS:-200}" CONTEXT_FILE_NAMES="$hints"
+    unset BASH_ENV ENV
+    "${env_cmd[@]}" goose run --no-session --no-profile --with-builtin developer -q --output-format stream-json \
+      "${mcp_flags[@]}" -i "$_pf" </dev/null 2>&1 >"$_log" | grep -v '^{'
+    exit "${PIPESTATUS[0]}" )
+  rc=$?
+
+  res="$(goose_result_json "$_log" "$rc" "$model")"
+  [ -z "$rf" ] || printf '%s\n' "$res" > "$rf"
+  if [ "$caller" = "coordinator" ]; then
+    jq -r 'if .is_error then empty else .result end' <<<"$res" 2>/dev/null
+  fi
+  # An error event or a run that never completed is a failed session even at rc 0.
+  if [ "$(jq -r '.is_error' <<<"$res" 2>/dev/null)" != "false" ]; then
+    f="$(jq -rRn '[inputs | fromjson? | objects | select(.type == "error") | .error | tostring]
+      | join("; ") | gsub("[\r\n]+"; " ")' "$_log" 2>/dev/null | head -c 500)"
+    echo "harness-run: goose session failed (rc ${rc}): ${f:-no error event in the run log}" >&2
+    [ "$rc" -ne 0 ] || rc=1
+  fi
+  return "$rc"
+)
+# <<<REPLAY:harness-goose<<<
+
+# Dispatcher: `harness_run [--max-turns N] <claude|codex|opencode|goose> [KEY=VAL ...]`.
 harness_run() {
   local HRUN_MAX_TURNS="${HRUN_MAX_TURNS-}"
   if [ "${1:-}" = "--max-turns" ]; then
@@ -448,8 +587,9 @@ harness_run() {
     claude) harness_run_claude "$@" ;;
     codex)  harness_run_codex "$@" ;;
     opencode) harness_run_opencode "$@" ;;
+    goose) harness_run_goose "$@" ;;
     *)
-      echo "FATAL: harness-run.sh has no arm for harness '${_h:-<empty>}' (supported: claude, codex, opencode)" >&2
+      echo "FATAL: harness-run.sh has no arm for harness '${_h:-<empty>}' (supported: claude, codex, opencode, goose)" >&2
       return 2 ;;
   esac
 }

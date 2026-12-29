@@ -33,6 +33,7 @@ from .config import (
     PREFERENCES,
     RAIL_DIALECTS,
     RAILS,
+    SECOND_HARNESS,
     TIERS,
     Policy,
     RolePolicy,
@@ -136,6 +137,7 @@ class Admission:
     bind: Bind | None = None
     harness_explicit: bool = False  # GW-SESSIONS-ADMIT §The harness follows the cell: the body named it
     passed_over: str = ""  # GW-SESSIONS-ADMIT §A passed-over rail is named: appended to every defer of this walk
+    struck_harnesses: frozenset[str] = frozenset()  # the task's harness-scoped strikes, read at the walk's start
     canary: tuple[str, str] | None = None  # GW-CATALOG-OR: (model, provider) — a canary session on that cell
     caller: str | None = None  # GW-SESSIONS-AUTH: the reviewed caller identity, stored on the row
     caller_pod: str | None = None  # GW-SESSIONS-LIVENESS: the caller's pod (a pod-bound caller token)
@@ -411,6 +413,11 @@ class SessionService:
 
     async def _walk(self, adm: Admission) -> JSONResponse:
         """The walk of `admit`, after the passed-over rails are read."""
+        # The strikes come first: a struck harness decides which harness a cell is named (`_for_cell`).
+        struck_models, struck_cells, struck_harnesses = self._struck(adm)
+        adm = replace(adm, struck_harnesses=frozenset(struck_harnesses))
+        if struck_harnesses:
+            adm = replace(adm, passed_over=self._passed_over(adm))
         if adm.rail_override:
             log.info("session: explicit rail override %s for %s/%s (operator)", adm.rail_override, adm.stack.name, adm.task)
             if adm.rail_override not in adm.role.rails:
@@ -470,7 +477,6 @@ class SessionService:
             self._released(self.store.release(dup, self.clock(), reason="superseded"))
             log.warning("session: superseded id=%s — the same caller re-admitted %s/%s round %d attempt %d",
                         dup, adm.stack.name, adm.task, adm.round, adm.attempt)
-        struck_models, struck_cells, struck_harnesses = self._struck(adm)
         capacity_blocked: list[tuple[str, str, float, str]] = []  # (rail, reason, free_at, detail)
         cred_blocked: list[str] = []
         cred_rejected: list[str] = []
@@ -663,10 +669,14 @@ class SessionService:
         """The admission as the (rail, model) CELL would dispatch it: an explicit harness is the
         caller's and stands (the walk already skipped cells it cannot speak); otherwise the harness
         follows the cell (GW-SESSIONS-ADMIT §The harness follows the cell) — the role's harness
-        when the cell speaks it, else the harness of the cell's own dialect."""
+        when the cell speaks it, else the harness of the cell's own dialect; where that one is struck for the
+        task and the role's list holds the dialect's second harness, the second (§Harness-scoped strikes)."""
         if adm.harness_explicit:
             return adm
         h = harness_for_cell(self._cell_dialects(rail, model), adm.harness)
+        second = SECOND_HARNESS.get(h)
+        if h in adm.struck_harnesses and second in (adm.role.harnesses or ()):
+            h = second
         return adm if h == adm.harness else replace(adm, harness=h)
 
     def _passed_over(self, adm: Admission) -> str:

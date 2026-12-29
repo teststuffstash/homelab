@@ -40,6 +40,16 @@ printf '%s\n' '{"type":"text","sessionID":"ses_1","part":{"text":"tick done"}}' 
   '{"type":"step_finish","sessionID":"ses_1","part":{"tokens":{"input":10,"output":2}}}'
 STUB
 chmod +x "$_t/bin/opencode"
+# goose: records argv and the dispatch env the goose arm hands it, and prints its stream-json events.
+cat > "$_t/bin/goose" <<STUB
+#!/usr/bin/env bash
+{ echo "CALL goose argc=\$# [GOOSE_PROVIDER=\${GOOSE_PROVIDER-} GOOSE_MODEL=\${GOOSE_MODEL-} GOOSE_MAX_TURNS=\${GOOSE_MAX_TURNS-}]"
+  i=0; for a in "\$@"; do i=\$((i + 1)); printf 'ARG%d %s\n' "\$i" "\$(printf '%s' "\$a" | sed "s|\$REPLAY_WORLD/||g")"; done
+  printf 'INSTRUCTIONS %s\n' "\$(tr '\n' '|' < "\${@: -1}")"; } >> "$REPLAY_ACTIONS"
+printf '%s\n' '{"type":"message","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"tick done"}]}}' \
+  '{"type":"complete","input_tokens":10,"output_tokens":2}'
+STUB
+chmod +x "$_t/bin/goose"
 export HOME="$_t/home"; unset XDG_CONFIG_HOME
 PATH="$_t/bin:$PATH"; COORD_HOMELAB="$_t"; TMPDIR="$_t/tmp"
 AGENT_GATEWAY_CALLER_TOKEN_FILE="$_t/caller-token"

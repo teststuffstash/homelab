@@ -5,6 +5,7 @@ dispatch                |       |       |     | dispatch              |
 dispatch-codex          |       |       |     | dispatch-codex        |
 dispatch-codex-big-brief |      |       |     | dispatch-codex-big-brief |
 dispatch-opencode       |       |       |     | dispatch-opencode    |
+dispatch-goose          |       |       |     | dispatch-goose       |
 opencode-failed         |       |       |     | opencode-failed     |
 opencode-missing        |       |       |     | opencode-missing    |
 goal-heavy-tier         |       |       |     | goal-heavy-tier       |

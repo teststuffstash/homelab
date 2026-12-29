@@ -1,0 +1,2 @@
+# row dispatch-goose — opencode is struck for the task, so the walk names goose for the Go cell: REVIEW_HARNESS=goose
+GW_REPLY_BODY='{"decision":"dispatch","session":{"id":"89abcdef","expires_at":"2026-11-01T16:00:00Z"},"rail":"opencode","harness":"goose","model":"opencode-go/qwen3.7-plus","env_keys":["OPENAI_BASE_URL","OPENAI_API_KEY","GOOSE_PROVIDER","GOOSE_MODEL"],"pull_url":"http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/89abcdef/env","context_tokens":null}'
