@@ -456,7 +456,7 @@ async def test_a_roles_harnesses(codex_app, codex_gw, codex_policy, clock, world
 
 SECOND = [
     pytest.param("policy-codex", "reviewer", "[claude, codex, opencode, goose]", "standard", POLICY, DASH, "5/0/0", "dispatch", "opencode", "opencode", "opencode-go/deepseek-v4.1-flash", DASH,
-                 id="no strike: the openai cell rides opencode though the list holds goose"),
+                 id="no strike: the openai cell rides opencode though the list holds goose ⚖"),
     pytest.param("policy-codex", "reviewer", "[claude, codex, opencode, goose]", "standard", POLICY, "opencode", "5/0/0", "dispatch", "opencode", "goose", "opencode-go/deepseek-v4.1-flash", DASH,
                  id="opencode struck: the same model rides goose ⚖"),
     pytest.param("policy-codex", "reviewer", "[claude, codex, opencode]", "standard", POLICY, "opencode", "5/0/0", "dispatch", "opencode", "claude", "opencode-go/claude-haiku-5-5", DASH,
