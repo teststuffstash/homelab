@@ -13,5 +13,7 @@ posts-unreadable         |       |       |     | posts-unreadable       |
 report-fails             |       |       |     | report-fails           |
 pull-failed              |       |       |     | pull-failed            |
 contract-unreadable      |       |       |     | contract-unreadable    |
+harness-missing          |       |       |     | harness-missing        |
+harness-setup-failed     |       |       |     | harness-setup-failed   |
 nostrike-retry           |       |       |     | nostrike-retry         |
 nostrike-cap-reached     |       |       |     | nostrike-cap-reached   |

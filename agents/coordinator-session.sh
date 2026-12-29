@@ -398,6 +398,7 @@ SNIP
 # THE OUTCOME (GW-SESSIONS-OUTCOME): each session reports how it ended before the release, for every
 # harness: exit 0 = clean, 124 = timeout, else harness-death. An end that says nothing about the
 # model reports nothing: the harness never ran (2, 126, 127) or was signalled from outside (130, 143).
+# 137 is counted on purpose (an OOM kill).
 # Gated like the worker's knob (GW_KNOB_ENV below — the same set test, gw_stack_in_set): a STACK in the /sessions set and
 # a HEADLESS claude session (an interactive exec has no pod command to admit in; a --launch pod runs
 # no LLM, unchanged). The model is the gateway's (role coordinator; a goal-decompose / -checkpoint

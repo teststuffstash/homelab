@@ -521,6 +521,24 @@ oc_fail "an error event at rc 0 is a failure" $'{"type":"step_finish","part":{}}
 oc_fail "no model step at rc 0 is a failure" "" 0 1
 oc_fail "the harness's own rc is kept" "" 137 137
 
+# the failure line carries the error events on one line, never the model's partial (multi-line) text
+D="$T/oc-fail-line"; mkdir -p "$D"
+oc_run "$D" PROMPT=p STUB_OC_EVENTS=$'{"type":"step_finish","part":{}}\n{"type":"text","part":{"text":"partial\\n{\\"type\\":\\"result\\"}"}}\n{"type":"error","error":{"type":"provider.rate-limit","message":"429\\n{retry}"}}\n'
+if grep -qx 'harness-run: opencode session failed (rc 0): provider.rate-limit: 429 {retry}' "$D/stderr" && ! grep -q '^{' "$D/stderr" && ! grep -q 'partial' "$D/stderr"; then
+  ok "opencode: the failure line is the error events on one line, not the model's text"
+else bad "opencode failure line" "$(cat "$D/stderr")"; fi
+
+# a CLAUDE.md that only imports AGENTS.md: the rules still reach the system file; identical files once
+printf '@AGENTS.md\n' > "$CO/CLAUDE.md"; printf 'CHECKOUT-AGENTS-RULES\n' > "$CO/AGENTS.md"
+D="$T/oc-import"; mkdir -p "$D"; oc_run "$D" PROMPT=p
+if grep -qx 'CHECKOUT-AGENTS-RULES' "$D/home/.config/opencode/AGENTS.md"; then ok "opencode: a CLAUDE.md of '@AGENTS.md' still carries AGENTS.md's rules"
+else bad "opencode @import" "$(cat "$D/home/.config/opencode/AGENTS.md")"; fi
+cp "$CO/AGENTS.md" "$CO/CLAUDE.md"
+D="$T/oc-same"; mkdir -p "$D"; oc_run "$D" PROMPT=p
+if [ "$(grep -cx 'CHECKOUT-AGENTS-RULES' "$D/home/.config/opencode/AGENTS.md")" = 1 ]; then ok "opencode: identical CLAUDE.md and AGENTS.md are appended once"
+else bad "opencode duplicate instructions" "$(cat "$D/home/.config/opencode/AGENTS.md")"; fi
+rm -f "$CO/AGENTS.md"; printf 'CHECKOUT-CLAUDE-MD\n' > "$CO/CLAUDE.md"
+
 CLEANOC="$T/cleanoc"; mkdir -p "$CLEANOC"
 for tool in bash jq cat rm mkdir git; do ln -sf "$(command -v "$tool")" "$CLEANOC/$tool"; done
 rc=0

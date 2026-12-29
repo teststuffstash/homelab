@@ -334,8 +334,8 @@ opencode_result_json() {
 # The shell is `<shell> -c`, non-login (observed on 2.5.1): no profile re-assigns PATH; SHELL is
 # pinned and BASH_ENV dropped so nothing else does. stdin is /dev/null (opencode >=2 waits on a
 # piped stdin). The reviewer runs in the PR's checkout, where the PR's own opencode.json could
-# replace that shell and load plugins: its project config is off, and the project's CLAUDE.md (else
-# AGENTS.md), which that switch also drops, is appended to the system text.
+# replace that shell and load plugins: its project config is off, and the project's CLAUDE.md and
+# AGENTS.md (one copy when identical), which that switch also drops, are appended to the system text.
 # Returns 127 (no binary) or 126 (the session could not be set up) before any model request.
 harness_run_opencode() (
   local caller model sysfile p p_arg="" rf rc _log _pf _wd plen cfg mcp="" doc res f
@@ -374,7 +374,9 @@ harness_run_opencode() (
     if [ "$caller" != "coordinator" ]; then
       for f in "$_wd/CLAUDE.md" "$_wd/AGENTS.md"; do
         [ -s "$f" ] || continue
-        printf '\n\n---\n\nPROJECT INSTRUCTIONS (%s of the checkout):\n\n' "${f##*/}"; cat "$f"; break
+        # a CLAUDE.md may only import AGENTS.md (`@AGENTS.md`, not expanded here): both go in
+        [ "${f##*/}" != AGENTS.md ] || ! cmp -s "$_wd/CLAUDE.md" "$f" || continue
+        printf '\n\n---\n\nPROJECT INSTRUCTIONS (%s of the checkout):\n\n' "${f##*/}"; cat "$f"
       done
     fi
   } > "$cfg/AGENTS.md" || { _fail 126 "the system file could not be written to ${cfg}"; return; }
@@ -421,7 +423,11 @@ harness_run_opencode() (
   fi
   # An error event or a run with no model step is a failed session even at rc 0.
   if [ "$(jq -r '.is_error' <<<"$res" 2>/dev/null)" != "false" ]; then
-    echo "harness-run: opencode session failed (rc ${rc}): $(jq -r '.result // ""' <<<"$res" 2>/dev/null | head -c 500)" >&2
+    # The error events, never the model's text, on ONE line: the launcher reads a `{` line as the
+    # start of the result JSON.
+    f="$(jq -rRn '[inputs | fromjson? | objects | select(.type == "error") | "\(.error.type // "error"): \(.error.message // "no message")"]
+      | join("; ") | gsub("[\r\n]+"; " ")' "$_log" 2>/dev/null | head -c 500)"
+    echo "harness-run: opencode session failed (rc ${rc}): ${f:-no error event in the run log}" >&2
     [ "$rc" -ne 0 ] || rc=1
   fi
   return "$rc"

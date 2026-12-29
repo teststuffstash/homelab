@@ -1613,7 +1613,7 @@ review_outcome_class() {
         *"exit-contract: terminal OK — agent/error"*)      echo "clean agent-error";;
         *)                                                  echo "clean terminal";;
       esac;;
-    97) return 0;;
+    97|126|127) return 0;;   # the harness never ran: no verdict on the model (as coord_gw_end)
     *)
       case "$3" in *"exit-contract: review-state re-read FAILED"*|*"exit-contract: REVIEWER_LOGIN unset"*) return 0;; esac
       if [ "$2" = 10 ]; then echo "no-verdict rc=10"; else echo "harness-death rc=$2"; fi;;
