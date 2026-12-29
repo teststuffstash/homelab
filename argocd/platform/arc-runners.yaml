@@ -126,7 +126,7 @@ spec:
             # job's BUDGET — runner 3Gi + dind 1Gi. Without them a job sized to the HOST: a
             # ShellCheck dataflow pass hit 5.4 GB on wk-metal-03 and thrashed it NotReady for
             # ~4 h (#3107). This set is the "normal" class — fits a laptop, no kind (20-day
-            # harvest: every recurring job ≤ 2.7 GiB runner peak, dind ≤ 0.3 GiB; kind/e2e
+            # harvest: every recurring job ≤ 2.7 GiB runner peak, dind ≤ 0.3 GiB; kind system-test
             # runs on the ci-runner VMs). An overrun is now the job's own OOMKilled, never the
             # node. Bigger jobs: `runs-on: homelab-ephemeral-large` (arc-runners-large.yaml).
             # Tools that self-size read the cgroup (`/sys/fs/cgroup/memory.max`), not nproc.

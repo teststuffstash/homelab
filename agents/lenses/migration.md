@@ -42,7 +42,7 @@ handoff gate matches them literally):
      chart, the **appVersion delta** (the section below), stated before anything else.
    - **Substrate (Talos, Kubernetes, Cilium, Longhorn, Garage):** notes + known issues + the
      management box's canary; these never self-merge.
-   - **A stack's test pin of a platform component** (Grafana in a kind/e2e manifest vs the
+   - **A stack's test pin of a platform component** (Grafana in a kind/system-test manifest vs the
      Grafana the kps chart deploys; a Postgres fixture image vs the CNPG major; ADR-166): read
      prod's version from `/work/homelab` and compare in the product's compatibility unit
      (Postgres: major; Garage, Grafana, Prometheus: minor) — never across packagings (a raw
