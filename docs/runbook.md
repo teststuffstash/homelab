@@ -1066,23 +1066,34 @@ needed hands and a reboot of everything on it. Since 2026-12-28 `pve/root` (96 G
 - **Not mirrored:** `local-lvm` (`pve/data`, 700 G thin pool, ~17 G used) — the backup Garage CT 220
   still dies with the 960 G drive. A thin pool cannot shrink and 700 G does not fit the 480 G leg.
 
-**Unproven until done (attended, a window each):** a drive pulled while running; a boot with one
-drive absent. Both drives are one model: a chassis cause takes both legs at once.
+**Proven 2026-12-29:** the 480 G leg pulled while running (07:43:48Z) — root stayed writable on
+one leg (`md/raid1 … Operation continuing on 1 devices`), the guests stayed up, the 960 G's bay
+logged nothing. **Unproven (attended, a window each):** the 960 G pulled (it carries `local-lvm`, so
+only after the backup target moves); a boot with one drive absent. Both drives are one model: a
+chassis cause takes both legs at once.
 
-**The 480 G leg writes slowly; it reads fine** (2026-12-28, direct I/O, 1–1.5 G each):
+**No TRIM reaches these drives.** Both report `Data Set Management TRIM supported`, but the kernel
+shows no discard for either (`lsblk -D` 0 B, `provisioning_mode` `full`): they sit behind the
+SAS3008 (IT firmware 16.00.10.00) and neither lists "deterministic read zeros after TRIM". The
+weekly `fstrim.timer` runs and trims 0 B. A drive that arrives used therefore stays slow, and the
+way to free its blocks is an ATA secure erase while it is out of the mirror:
 
-| | 960 G | 480 G |
-|---|---|---|
-| read, idle | 513 MB/s | 487 MB/s (327 MB/s on never-written blocks) |
-| write, idle | 378 MB/s | 49 MB/s |
-| read while the first sync wrote to it | n/a | 15–17 MB/s |
+    hdparm --user-master u --security-set-pass erase /dev/disk/by-id/<drive>
+    hdparm --user-master u --security-erase erase /dev/disk/by-id/<drive>   # 5 min 16 s on the 480 G
 
-The 104 G first sync ran at 15–30 MB/s (63 min). Every mirrored write waits for both legs, so root
-writes run at the 480 G drive's pace. Not explained: the drive was never trimmed after its Talos
-use (a discard of the free extents is the untried test), and the drive write cache does not explain
-it: both drives come up with it OFF (`sd … Write cache: disabled`; who sets that is not
-determined), the 960 G wrote 378 MB/s that way, and the 480 G wrote 49 MB/s with it switched ON by
-hand (`hdparm -W1`, gone at the next power cycle).
+Measured on the 480 G leg (direct I/O, 4 G sequential writes; reads 1–1.5 G):
+
+| | 960 G | 480 G as it arrived (12-28) | 480 G after the erase (12-29) |
+|---|---|---|---|
+| read, idle | 513 MB/s | 487 MB/s | 500 MB/s |
+| write, idle | 378 MB/s | 49 MB/s | 480 MB/s (465 MB/s as a mirror leg) |
+| 104 G mirror sync | n/a | 63 min | 14 min |
+
+The drive write cache is not the cause: both drives attach with it OFF (`sd … Write cache:
+disabled`, logged at hot-plug before the host sets anything; drive or controller, not determined),
+the 960 G wrote 378 MB/s that way, and the erased 480 G wrote 480 MB/s with it off and 482 MB/s
+with it on. Without TRIM the slowdown returns as blocks are rewritten; about 104 G of the 480 G is
+ever written, so slowly.
 
 **Read the mirror.**
 
@@ -1094,21 +1105,29 @@ hand (`hdparm -W1`, gone at the next power cycle).
 
     sgdisk -a 1 -n1:34:2047 -t1:EF02 /dev/sdN
     sgdisk -n2:2048:2099199 -t2:EF00 -n3:2099200:0 -t3:8E00 /dev/sdN
-    pvcreate /dev/sdN3 && vgextend pve /dev/sdN3
+    blockdev --rereadpt /dev/sdN && udevadm settle
+    dd if=/dev/disk/by-id/<other drive>-part2 of=/dev/sdN2 bs=1M conv=fsync   # the ESP
+    pvcreate /dev/sdN3 && udevadm settle && vgextend pve /dev/sdN3
     lvconvert -y --repair pve/root && lvconvert -y --repair pve/swap   # leg gone; else --replace <old PV>
     vgreduce --removemissing pve
     grub-install --target=i386-pc /dev/disk/by-id/<new drive>
     # then name both drives in grub-pc/install_devices (debconf-set-selections)
 
-No reboot and no pulled drive until `sync_percent` reads 100.
+No reboot and no pulled drive until `sync_percent` reads 100. A `vgextend` straight after
+`pvcreate` can fail with `No device found`; settle udev and run it again.
+
+**The same drive back after an erase** (done 2026-12-29; a reinserted drive gets a new letter):
+before the erase `lvconvert -y -m0 pve/root <its part3>`, the same for `swap`, `vgreduce pve <its
+part3>`, `pvremove` it; after the erase the recipe above with `lvconvert -y --type raid1 -m1
+pve/root <its part3>` (and `swap`) in place of `--repair`. Root has one leg in between.
 
 **Move the backup target onto the mirror (not done; attended).** Keep the storage id `local-lvm`,
 so tofu's `backup_garage` container sees no diff: stop CT 220 (CNPG archiving and Longhorn backups
 pause — check no Longhorn backup is InProgress), `vzdump` it to `local`, remove `pve/data`,
 recreate it mirrored and smaller (`lvcreate --type raid1 -m1 -L 300G -n data pve`, the same for a
 metadata LV, then `lvconvert --type thin-pool --poolmetadata`), restore the CT, start it, and read
-`/health`, the Longhorn backup target and every Cluster's `ContinuousArchiving`. Worth doing only
-on a leg that is not slow: Garage's writes would wait for it.
+`/health`, the Longhorn backup target and every Cluster's `ContinuousArchiving`. Garage's writes
+wait for the slower leg, so re-measure the 480 G first.
 
 ## Power-loss / ghost-node recovery
 
