@@ -23,7 +23,9 @@
 #      argocd/platform/values/kube-prometheus-stack-triage.yaml exactly as Alertmanager would see it.
 #   2. SUBJECT — the responder's own cascade, EXTRACTED from responder-argo.yaml at run time (the
 #      `>>>REPLAY:responder-subject>>>` block), never transcribed: one home for "what is this alert
-#      about", and the responder's fixtures pin it.
+#      about", and the responder's fixtures pin it. In the selector, a firing alert whose subject is
+#      `alert:<name>` also gets the series' identity labels, `alert:<name>{k=v,…}`; a quiet recurring
+#      candidate keeps the bare form.
 #   3. EXPLAINED — a candidate is dropped (and RECORDED as dropped, with the reason) when something
 #      already owns it: a declared seat window naming the alert (FU-230 leg b), an OPEN issue in the
 #      org whose title names the alert, an OPEN follow-up item (docs/follow-ups.md), an explicit
@@ -152,11 +154,20 @@ explain_issue() { # <alertname> <subject> — an OPEN issue anywhere in the org 
   # `instance:ip:port` → ip); a per-class subject (`alert:<name>`) has none, so the title alone
   # decides. An issue about the SAME alert on ANOTHER object is a different record — not explained.
   local tok="${2#*:}"
-  case "$2" in alert:*) tok="";; instance:*) tok="${tok%:*}";; *) tok="${tok##*/}";; esac
+  case "$2" in alert:*) tok="";; instance:*) tok="${tok%:*}";; workflow:*) ;; *) tok="${tok##*/}";; esac
+  # A workflow subject keeps `<repo>/<wf>` whole (`workflow:homelab/CI` is not every repo's "CI"), and is
+  # matched on a token boundary so `homelab/CI-nightly` is a different record.
+  local wf=0; case "$2" in workflow:*) wf=1;; esac
   gh search issues --owner "$ORG" "$1" --match title --state open --json repository,number,title,body --limit 10 2>/dev/null \
-    | jq -r --arg n "$1" --arg t "$tok" '
+    | jq -r --arg n "$1" --arg t "$tok" --argjson wf "$wf" '
+        def named($txt): if $wf == 1 then
+            ($txt | split($t)) as $p
+            | [ range(0; ($p | length) - 1) | select(
+                (($p[.] | length) == 0 or ($p[.] | test("[A-Za-z0-9_-]\\z") | not))
+                and (($p[. + 1] | length) == 0 or ($p[. + 1] | test("^[A-Za-z0-9_-]") | not))) ] | length > 0
+          else ($txt | contains($t)) end;
         [ .[] | select((.title // "") | contains($n))
-              | select($t == "" or (((.title // "") + "\n" + (.body // "")) | contains($t))) ]
+              | select($t == "" or named((.title // "") + "\n" + (.body // ""))) ]
         | first | if . == null then "" else "issue \(.repository.nameWithOwner)#\(.number)" end' 2>/dev/null
 }
 explain_fu() { # <alertname> — an OPEN follow-up item mentioning the alert by name
@@ -273,7 +284,22 @@ cmd_select() {
       age=$(( (DIG_NOW - $(date -u -d "$started" +%s 2>/dev/null || echo "$DIG_NOW")) / 3600 ))
       [ "$age" -ge "$DIG_STANDING_H" ] || [ "$(printf '%s' "$DAYS" | jq -r --arg n "$name" '.[$n] // 0')" -ge "$DIG_RECUR_DAYS" ] || continue
       local sh; sh="$(dig_subject "$a")"
-      printf '%s' "$a" | jq -c --arg subj "${sh%	*}" --arg host "${sh#*	}" --argjson age "$age" --arg started "$started" \
+      # A class subject (`alert:<name>`) carries the series' identity labels, so one series' finding
+      # or re-test hold is not another's (an issue's title still explains every series). Routing/ownership
+      # and scrape-target labels are not identity, except `job` on a series with none of
+      # instance/pod/container/service/endpoint: a `sum by (job)` rule tells its series apart by it.
+      local subj; subj="$(printf '%s' "$a" | jq -r --arg s "${sh%	*}" --arg n "$name" '
+        if $s == "alert:" + $n then
+          (.labels // {}) as $all
+          | (["instance","pod","container","service","endpoint"] | any(. as $t | $all | has($t))) as $scraped
+          | ([ $all | to_entries[]
+             | select(.key as $k | (["alertname","alertstate","severity","triage","prometheus","platform_machinery",
+                                    "instance","pod","container","service","namespace","endpoint","uid"]
+                                    + (if $scraped then ["job"] else [] end)) | index($k) | not) ]
+           | sort_by(.key) | map("\(.key)=\(.value)") | join(",")) as $l
+          | if $l == "" then $s else "\($s){\($l)}" end
+        else $s end')"
+      printf '%s' "$a" | jq -c --arg subj "$subj" --arg host "${sh#*	}" --argjson age "$age" --arg started "$started" \
           --argjson days "$(printf '%s' "$DAYS" | jq -r --arg n "$name" '.[$n] // 0')" \
           '{alertname: .labels.alertname, subject: $subj, host: $host, triage: "dig", severity: (.labels.severity // ""),
             firing: true, standing_h: $age, days_present: $days, startsAt: $started,
