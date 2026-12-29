@@ -15,16 +15,16 @@ started, so this slice is a part of agent-loop, written on the operator's word (
 | [`docs/adr.md`](../../../docs/adr.md), the ADR-110 and ADR-148 blocks only | the big/small rubric; the dig/responder split by `triage` label |
 | [`.agents/review.md`](../../../.agents/review.md) | what the code reviewer has already judged — not repeated here |
 | [`docs/agents/roles.md`](../../../docs/agents/roles.md), the **deep dig** bullet only | the owning text: predicate, the explained set, re-tests, grouping, the finding record, what the session may write — a PR that changes one of these and leaves the bullet is a doc-currency finding |
-| [`agents/deep-dig-select.sh`](../../../agents/deep-dig-select.sh), the header comment (to the first function) | the selector's steps and constants, the digest and finding shapes |
+| [`agents/deep-dig-select.sh`](../../../agents/deep-dig-select.sh), the header comment (to the first function) | the selector's steps and constants, the digest shape (`deep-dig-digest/v1`); the finding shape (`dig-finding/v1`) is in the comment above `cmd_harvest` |
 | [`agents/coordinator/deep-dig-argo.yaml`](../../../agents/coordinator/deep-dig-argo.yaml), the header comment and the one script step | how a run clones master, selects, admits, runs the session, harvests and uploads |
-| [`islands/intake/scripts/intake-select.sh`](../../../islands/intake/scripts/intake-select.sh), the header's `--source dig` paragraph and the `# ── --source dig` block | the finding's other reader: which fields island intake keys on |
+| [`islands/intake/scripts/intake-select.sh`](../../../islands/intake/scripts/intake-select.sh), the header's `--source dig` paragraph and the `# ── --source dig` block | a reader of the finding: which fields island intake keys on (the other is `triage_outcomes.py`, §Seams) |
 | [`docs/intake/agent-loop.md`](../../../docs/intake/agent-loop.md) | write tiers, gates, what deploys on merge |
 
 ## Read per PR
 
 - The diff, to find the seams — its correctness is the code reviewer's. Around each hunk the
   whole function it sits in (`deep-dig-select.sh`) or the whole scenario (`deep-dig-test.sh`).
-  Never the harness whole: it is about 13k tokens and mostly other lanes' cases.
+  Never the harness whole: it is about 13k tokens.
 - Every other reader of a key, field or line the diff changes: `grep` the name over `agents/`
   and `islands/intake/` on master, and read each hit's function.
 - The issue the PR closes, and the Goal it names as parent.
@@ -44,19 +44,21 @@ One alert, end to end:
 | the rest are grouped by onset hour and host, capped, written as the digest | `cmd_select` |
 | the workflow admits one session, which reads the digest and prints one finding per group | `deep-dig-argo.yaml` |
 | the harvest stamps each finding with its group's `members` and uploads it | `cmd_harvest` |
-| the next night's selector reads the findings back as its prior set; island intake reads them as inputs | `dig_prior_findings`; `intake-select.sh --source dig` |
+| the next night's selector reads the findings back as its prior set; island intake reads them as inputs; the outcomes page counts them | `dig_prior_findings`; `intake-select.sh --source dig`; `triage_outcomes.py` |
 
 The loop closes on itself: a key the selector writes tonight is a key it must match tomorrow, in
 findings written before the PR merged.
 
 ## Seams this family usually crosses
 
-- **Selector ↔ its own earlier findings.** A changed subject or `members` key meets findings of
-  the last 7 days in the bucket, written with the old key. Say what an old finding does to the
-  new selector: a lost hold, a second dig of the same thing, or nothing.
-- **One alert, two key forms.** A firing candidate's subject carries the series' identity labels;
-  a quiet recurring one keeps the bare `alert:<name>`. A change to either form says what a finding
-  written under one does to a candidate of the other.
+- **Selector ↔ its own earlier findings.** A changed subject or `members` key meets findings
+  already in the bucket, written with the old key. `dig_prior_findings` reads back the longer of
+  `DIG_REDIG_DAYS` (7, `explain_prior`) and `DIG_RETEST_HOLD_D` (14, the re-test hold of
+  `dug_within`). Say what an old finding does to the new selector: a lost hold, a second dig of
+  the same thing, or nothing.
+- **One alert, two candidate sources.** A firing candidate comes from Alertmanager, a quiet
+  recurring one from the daily `ALERTS` reads. A change that keys the two differently says what a
+  finding written for one does to a candidate of the other.
 - **Selector ↔ the responder.** The subject cascade is the responder's, and `group-keys` is called
   by the responder's `now` lane. A change to either names what the responder does with it.
 - **Finding ↔ island intake.** `intake-select.sh --source dig` keys an input on fields of the
@@ -68,8 +70,10 @@ findings written before the PR merged.
   Alertmanager API through `devbox run -- kubectl --kubeconfig tofu/kubeconfig …`, shown with its result.
 - **Master ↔ the workflow.** The run clones master, so a merge is the deploy: the next 03:30Z run
   takes it, and `DIG_MAX_GROUPS` bounds what one night can do with a re-keyed set.
-- **The harness ↔ other lanes.** `deep-dig-test.sh` also runs the island intake harness; a change
-  there names the lane whose cases it moves.
+- **The harness ↔ its riders.** `deep-dig-test.sh` starts other suites beside its own scenarios:
+  the island intake harness (three parts), `island-rules-digest-test.sh`,
+  `tool-usage-index-test.py`, `triage-outcomes-test.py` and `kube-reads-test.sh`. A change to how
+  it runs them names the lane whose gate it moves.
 
 ## The island row
 
