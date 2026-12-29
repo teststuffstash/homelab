@@ -349,9 +349,9 @@ upload_transcripts() {
             find "${CODEX_HOME:-/home/node/.codex}/sessions" -name 'rollout-*.jsonl*' -newer /work/session-start 2>/dev/null)
     FILES=$(printf '%s\n' "$FILES" | sed '/^$/d')
   fi
-  # An opencode ride (the shared opencode arm): its `run --format json` event stream.
-  if [ "${CS_HARNESS:-claude}" = "opencode" ]; then
-    FILES=""; f="${TMPDIR:-/tmp}/opencode-run.jsonl"; [ -s "$f" ] && FILES="$f"
+  # An opencode or goose ride (the shared arms): its JSON event stream.
+  if [ "${CS_HARNESS:-claude}" = "opencode" ] || [ "${CS_HARNESS:-claude}" = "goose" ]; then
+    FILES=""; f="${TMPDIR:-/tmp}/${CS_HARNESS}-run.jsonl"; [ -s "$f" ] && FILES="$f"
   fi
   [ -n "$FILES" ] || { echo "transcripts: no new session files — nothing to upload"; return 0; }
   TS=$(date -u +%Y%m%dT%H%M%SZ)

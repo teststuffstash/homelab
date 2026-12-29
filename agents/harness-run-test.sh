@@ -697,6 +697,18 @@ if [ "$rc" = 127 ] && grep -q 'AGENT_COORDINATOR_IMAGE' "$T/missing-g.out" && jq
   ok "goose: missing binary → rc 127, is_error, stderr names AGENT_COORDINATOR_IMAGE"
 else bad "missing goose" "rc=$rc $(cat "$T/missing-g.out")"; fi
 
+# the coordinator's transcript upload takes the ride's own event stream (the launcher's UPLOAD_FN text)
+UP="$T/g-upload"; mkdir -p "$UP/bin"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$UP/s5cmd.log"\n' > "$UP/bin/s5cmd"; chmod +x "$UP/bin/s5cmd"
+sed -n "/^UPLOAD_FN=\$(cat <<'SNIP'/,/^SNIP/p" "$ROOT/agents/coordinator-session.sh" | sed '1d;$d' > "$UP/fn.sh"
+for h in opencode goose; do
+  printf '{}\n' > "$UP/$h-run.jsonl"; : > "$UP/s5cmd.log"
+  env UP="$UP" TMPDIR="$UP" PATH="$UP/bin:$PATH" CS_HARNESS="$h" AGENT_TS_ACCESS_KEY_ID=k AGENT_TS_SECRET_ACCESS_KEY=s \
+    AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=http://s3 bash -c '. "$1"; upload_transcripts' _ "$UP/fn.sh" > "$UP/out" 2>&1
+  if grep -q "cp $UP/$h-run.jsonl s3://b/" "$UP/s5cmd.log"; then ok "$h coordinator: the event stream is uploaded as the transcript"
+  else bad "$h coordinator upload" "$(cat "$UP/out" "$UP/s5cmd.log")"; fi
+done
+
 # The REAL binary against a local fake model, where the image carries it: a command finds the PATH
 # shim's gh, and a hook the checkout ships does not run.
 if command -v goose >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
