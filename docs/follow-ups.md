@@ -143,8 +143,10 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       Routers fetch from the box's LAN mirror since 12-04 (#4096,
       [`management-box.md`](management-box.md) §The router package mirror); firmware legs `on`: BACKUP 12-13 (#4458),
       MASTER 12-26 (#5552; attended, both nodes on 26.7.11p3). Drill read 12-21: realism 1, `version_match` 1.
-      **Next:** (1) read the first UNATTENDED MASTER pass; (2) the converge MASTER step's uncertain-toggle STOP, then its flip
-      (ROADMAP §Deploy paths step 3), then the WAN `no-sync` fix, two rules (#5613; the read is done 12-28, router-move.md, "The NAT states"); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
+      **Next:** (1) read the first UNATTENDED MASTER pass; (2) the converge MASTER step is `on` (flipped 12-29, #5645; the uncertain-toggle STOP is #5641): its first live pass, attended
+      (ROADMAP §Deploy paths step 3), then the WAN `no-sync` rules (#5642; #5613; router-move.md, "The NAT states") — a TEMPORARY workaround for FreeBSD PR 298646 /
+      opnsense/src#327: **REMOVE them (empty `opnsense_nosync_rules`, the role kept; the haproxy role's two by hand on both nodes — it only creates) once a firmware update brings the fix**,
+      checked at every router firmware update (`gh api repos/opnsense/src/issues/327 --jq .state`); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM
@@ -622,10 +624,10 @@ the block needs pruning, not more headings.
       the island's README + specs (`gateway/`); history: TICK-LOG 10-15 → 10-24, #3105 #3108; codex legs: [the spike §Lighting the
       rail](spikes/codex-subscription-rail.md#lighting-the-rail--2026-10-19-fu-270). Live: the PLATFORM session pod rides
       `AGENT_GATEWAY=sessions` (#2788); codex rail lit 10-22, subscriptions on every role (ruled 10-23, #2845), codex MCP
-      (#2844), harness-scoped strikes (#2880); the harness-follows-the-cell ruling is #2870 (queued). **Next (seat):** a canary
-      window per 6 h refresh, re-cut when the lists move (last #2903; 11-01 check = derivation, terra in the snapshot, no tier);
-      the weekly AA pull misses release-day models (terra, 10-26) — `benchmarks-snapshot.sh`'s cadence knob; hand-passed codex
-      candidates → #3145; read the first platform worker ride through `/sessions` and the first non-prober codex ride. **Operator-only:**
+      (#2844), harness-scoped strikes (#2880); the harness-follows-the-cell ruling is #2870 (queued). **Next (seat):** tier lists
+      derive at every catalog refresh (#3309), no snapshot to re-cut; codex candidates from the account's eligible ids → #3145,
+      the dead snapshot + stale deploy comments → #5648 (both queued 12-29, behind #5557); the weekly AA pull misses release-day
+      models (terra, 10-26); read the first platform worker ride through `/sessions` and the first non-prober codex ride. **Operator-only:**
       #2867's strike-accounting + version-drift findings; the baseline forwarder's 4 forks; oracle prober
       codex child (#2904/#2905 live) waits on oracle-fleet#933 → arm oracle-iac#1141 (TICK-LOG 10-24).
 - [ ] **FU-271** — **Gateway HA waits for a measured store (ADR-139, deferred).** In-process

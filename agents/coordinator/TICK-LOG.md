@@ -17077,3 +17077,20 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - Operator: merge and wind down. #5629 armed 11:10Z, two CHANGES_REQUESTED rounds (recipes skipped the mirrored pool; the pool
   move's "two copies at every step" was wrong after `lvremove` — single copy on the 480 G for 87 min), merged 11:39:46Z.
 
+
+## 2026-12-29 — primary seat: router MASTER converge on, the pfsync stall's cause, the no-sync workaround
+
+- #5641 (merged 13:53Z): `ans_master_step` STOPs on an uncertain CARP toggle (`ans_carp_maint` rc 2), nothing further sent.
+- Operator: no-sync ahead of FU-298 (a) (Galaxy 503 all day), flip now, a harmless first pass. #5645 `master: on` merged after
+  four review rounds (stale `shadow` / BACKUP-only lines across docs; `docs/intake/router-pair.md` now queues only what changes
+  nothing on a router). Box had it 16:07Z.
+- First box-run MASTER pass: #5646 (one Unbound description), 16:12Z–16:26Z CONFIRMED, both nodes 18/18 after. The box's own
+  GitHub reads failed once at each swap (16:21:35Z, 16:25:25Z); one jail `git fetch` DNS miss ~16:27Z.
+- #5642's first cut would have reverted #5641 (a squash over a tree older than it) — caught on the diff stat before any merge,
+  auto-merge disabled, branch repaired. Test VM also caught the WAN rule breaking 443 (OPNsense's `reply-to` on an OUT rule).
+- Cause of the stalls (Opus web research, verified in source + GitHub API): FreeBSD PR 298646 / opnsense/src#327, the redundant
+  `dst` copy in `pfsync_in_upd`/`_upd_c`; fixed upstream, not in 26.7.11. Operator: ship the rules as a temporary workaround.
+- #5642 merged 18:21Z, box pass 18:22Z–18:36Z CONFIRMED. On the MASTER at 18:37Z every new outbound non-local 443 state is
+  `no-sync` (952). Capture + 5-s counters on both nodes in `/var/tmp/pfdiag` until ~17:14Z 12-30. #5613 open for the burst read.
+- Not done: FU-298 (a) (branch pushed, untested); no automatic removal trigger for the workaround (FU-297 line only);
+  `MgmtAnsibleApplyStopped` does not name the maintenance/armed-restore state (reviewer comment on #5645).

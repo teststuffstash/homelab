@@ -896,7 +896,7 @@
       "key": "1:argo-rollouts",
       "last_proven": "2026-11-16T14:43:45Z",
       "name": "argo-rollouts",
-      "version": "2.44.0",
+      "version": "2.44.2",
       "where": [
         "argocd/platform/argo-rollouts.yaml"
       ]
@@ -907,7 +907,7 @@
       "key": "1:argo-workflows",
       "last_proven": "2026-12-21T14:14:45Z",
       "name": "argo-workflows",
-      "version": "2.0.22",
+      "version": "2.0.23",
       "where": [
         "argocd/platform/argo-workflows.yaml"
       ]
@@ -929,7 +929,7 @@
       "key": "1:cloudnative-pg",
       "last_proven": "2026-11-24T16:57:52Z",
       "name": "cloudnative-pg",
-      "version": "0.29.2",
+      "version": "0.30.0",
       "where": [
         "argocd/platform/cnpg-operator.yaml"
       ]
@@ -1084,7 +1084,7 @@
       "key": "2:docker.io/grafana/alloy",
       "last_proven": "2026-12-16T23:48:25Z",
       "name": "docker.io/grafana/alloy",
-      "version": "v1.22.1",
+      "version": "v1.23.0",
       "where": [
         "argocd/resources/loki/alloy.yaml"
       ]
@@ -1145,6 +1145,7 @@
         "argocd/resources/cloudflare-exporter/credential-expiry-probe-deployment.yaml",
         "argocd/resources/cloudflare-exporter/edge-probe-deployment.yaml",
         "argocd/resources/cloudflare-exporter/spend-probe-deployment.yaml",
+        "argocd/resources/cnpg-operator/hooks/presync-backup.yaml",
         "argocd/resources/garage-disruption/controller.yaml",
         "argocd/resources/garage-meta-rotation/rotation.yaml",
         "argocd/resources/garage-write-probe/cronjob.yaml",
@@ -1326,7 +1327,7 @@
       "key": "3:agent-base",
       "last_proven": "2026-12-21T14:49:28Z",
       "name": "agent-base",
-      "version": "`AGENT_BASE_IMAGE`=2026.12.25-g56646d873b02; 7 manifest ref(s)",
+      "version": "`AGENT_BASE_IMAGE`=2026.12.28-g1e7c671fbe4c.161; 7 manifest ref(s)",
       "where": [
         "agents/coordinator/island-intake-argo.yaml",
         "argocd/components/agent-images/images.env",
@@ -1342,7 +1343,7 @@
       "key": "3:agent-coordinator",
       "last_proven": "2026-12-21T19:05:12Z",
       "name": "agent-coordinator",
-      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.25-gfb763492e6f3; 39 manifest ref(s)",
+      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.28-ge0860651e925.62; 39 manifest ref(s)",
       "where": [
         "agents/coordinator/automerge-stamp-argo.yaml",
         "agents/coordinator/coordinate-argo.yaml",
@@ -1381,7 +1382,7 @@
       "key": "3:agent-gateway",
       "last_proven": "2026-12-22T17:06:04Z",
       "name": "agent-gateway",
-      "version": "2026.12.25-g96250efa42af (×2)",
+      "version": "2026.12.27-g337595828bb1 (×2)",
       "where": [
         "argocd/resources/agent-gateway/deployment.yaml",
         "argocd/resources/agent-gateway/git-broker.yaml",
@@ -1407,7 +1408,7 @@
       "key": "3:homelab/arc-runner",
       "last_proven": "2026-12-21T11:10:03Z",
       "name": "homelab/arc-runner",
-      "version": "2026.12.26-g663acbe3341c (×3)",
+      "version": "2026.12.28-ga2c4fcea713a (×4)",
       "where": [
         "agents/coordinator/sentinel-argo.yaml",
         "argocd/resources/runner-image-prepull/daemonset.yaml"
@@ -1419,7 +1420,7 @@
       "key": "4:argo-cd",
       "last_proven": "2026-12-22T00:05:49Z",
       "name": "argo-cd",
-      "version": "10.20.12",
+      "version": "10.20.13",
       "where": [
         "tofu/argocd.tf",
         "tofu/variables.tf"
@@ -1454,7 +1455,7 @@
       "key": "5:bpg/proxmox@tofu",
       "last_proven": "2026-12-16T16:51:37Z",
       "name": "bpg/proxmox",
-      "version": "0.125.2 (`~> 0.125`)",
+      "version": "0.126.0 (`~> 0.126`)",
       "where": [
         "tofu/versions.tf",
         "tofu/.terraform.lock.hcl"
@@ -1466,7 +1467,7 @@
       "key": "5:bpg/proxmox@tofu/provisioning",
       "last_proven": "2026-12-16T16:51:37Z",
       "name": "bpg/proxmox",
-      "version": "0.125.2 (`~> 0.125`)",
+      "version": "0.126.0 (`~> 0.126`)",
       "where": [
         "tofu/provisioning/versions.tf",
         "tofu/provisioning/.terraform.lock.hcl"
@@ -1729,7 +1730,7 @@
       "key": "7:argocd",
       "last_proven": "2026-12-21T10:41:30Z",
       "name": "argocd",
-      "version": "3.6.6",
+      "version": "3.6.7",
       "where": [
         "devbox.lock"
       ]
@@ -1740,7 +1741,7 @@
       "key": "7:awscli2",
       "last_proven": "2026-12-21T10:41:30Z",
       "name": "awscli2",
-      "version": "2.36.31",
+      "version": "2.39.4",
       "where": [
         "devbox.lock"
       ]
@@ -1751,7 +1752,7 @@
       "key": "7:bind",
       "last_proven": "2026-12-21T10:41:30Z",
       "name": "bind",
-      "version": "9.20.31",
+      "version": "9.20.32",
       "where": [
         "devbox.lock"
       ]
@@ -1806,7 +1807,7 @@
       "key": "7:curl",
       "last_proven": "2026-12-21T10:41:30Z",
       "name": "curl",
-      "version": "8.23.0",
+      "version": "8.24.0",
       "where": [
         "devbox.lock"
       ]
@@ -1850,7 +1851,7 @@
       "key": "7:hubble",
       "last_proven": "2026-12-21T10:41:30Z",
       "name": "hubble",
-      "version": "1.20.5",
+      "version": "1.20.6",
       "where": [
         "devbox.lock"
       ]
@@ -1861,7 +1862,7 @@
       "key": "7:infisical",
       "last_proven": "2026-12-21T10:41:30Z",
       "name": "infisical",
-      "version": "0.45.19",
+      "version": "0.45.22",
       "where": [
         "devbox.lock"
       ]
@@ -1993,7 +1994,7 @@
       "key": "7:nixpkgs-unstable",
       "last_proven": null,
       "name": "nixpkgs-unstable",
-      "version": "nixpkgs@1e69be93f906",
+      "version": "nixpkgs@dc6ea0273c33",
       "where": [
         "devbox.lock"
       ]
@@ -2004,7 +2005,7 @@
       "key": "7:nixpkgs-unstable@version-sets",
       "last_proven": null,
       "name": "nixpkgs-unstable",
-      "version": "nixpkgs@1e69be93f906",
+      "version": "nixpkgs@dc6ea0273c33",
       "where": [
         "version-sets/devbox.lock"
       ]
@@ -2037,7 +2038,7 @@
       "key": "7:openssl",
       "last_proven": "2026-12-21T10:41:30Z",
       "name": "openssl",
-      "version": "3.5.9",
+      "version": "3.5.10",
       "where": [
         "devbox.lock"
       ]
@@ -2048,7 +2049,7 @@
       "key": "7:opentofu",
       "last_proven": "2026-12-21T10:41:30Z",
       "name": "opentofu",
-      "version": "1.13.11",
+      "version": "1.13.13",
       "where": [
         "devbox.lock"
       ]
@@ -2059,7 +2060,7 @@
       "key": "7:prometheus",
       "last_proven": "2026-12-21T10:41:30Z",
       "name": "prometheus",
-      "version": "3.16.0",
+      "version": "3.17.0",
       "where": [
         "devbox.lock"
       ]
@@ -2092,7 +2093,7 @@
       "key": "7:renovate",
       "last_proven": "2026-12-21T10:41:30Z",
       "name": "renovate",
-      "version": "44.262.1",
+      "version": "45.39.3",
       "where": [
         "devbox.lock"
       ]
@@ -2249,7 +2250,7 @@
       "key": "8:renovatebot/github-action",
       "last_proven": "2026-12-21T03:40:12Z",
       "name": "renovatebot/github-action",
-      "version": "cd01a7e29b5091242878d716318b19d554f7ee30 (v48.0.3)",
+      "version": "6207c0d561960041bfbfef7521f6603c895b286a (v48.0.4)",
       "where": [
         ".github/workflows/renovate.yaml"
       ]
@@ -2342,7 +2343,7 @@
       "key": "13:NixOS/nixpkgs",
       "last_proven": null,
       "name": "NixOS/nixpkgs",
-      "version": "nixos-26.05@d2459b10f99a",
+      "version": "nixos-26.05@505a3d0ea1cf",
       "where": [
         "mgmt/nixos/flake.lock"
       ]

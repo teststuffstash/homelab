@@ -371,7 +371,7 @@ deployed policy only after a world names it; ⚖ no opencode, openrouter or code
 a committed candidate set — none is committed since homelab#3309: the admission walks
 the [tier evidence](../glossary.md#tier-evidence)'s runtime derivation
 ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)), whose candidates are the gateway's own catalog reads
-on the priced rails and the policy's ids on `codex`; the priced rails' lists order nothing and leave
+on the priced rails and on `codex`; the priced rails' lists order nothing and leave
 the deployed policy in the Goal's post-launch step ([homelab#3305](https://github.com/teststuffstash/homelab/issues/3305)). The opencode rail's
 `max_sessions` is 3, the Go rail's concurrency bound: the old proxy's model table declared it
 (`rails.opencode-go.concurrency`), and the deployed policy declares it now.

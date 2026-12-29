@@ -308,6 +308,8 @@ ans_carp_map() {
 ans_carp_maint() {
   echo "maint $2 $1" >>"$T/calls"
   [ "${MAINT_FAIL:-}" = "$2" ] && { ANS_MAINT_WHY="stub: $2 failed"; return 1; }
+  # MAINT_UNSURE=<enter|leave>: the toggle was sent and did not settle (rc 2) — the state does not move here
+  [ "${MAINT_UNSURE:-}" = "$2" ] && { ANS_MAINT_WHY="stub: $2 did not settle"; return 2; }
   case "$2" in enter) : >"$T/maint"; : >"$T/was-maint" ;; leave) rm -f "$T/maint" ;; esac; return 0; }
 # the live reads: LIVE_BAD=<ip> fails ans_live for that node (the canary = .71, the as-MASTER confirm = .70)
 ans_bgp() { echo 11; }
@@ -488,6 +490,19 @@ has m-canary-marker '^'"$SHA"'	ansible/opnsense-master	.*CANARY: opnsense-pve as
 eq m-canary-lease-kept "0" "$(grep -c 'delete cm upgrade-lease-ansible-opnsense-master' <<<"$C")"
 has m-canary-status '^status failure ansible opnsense: MASTER step STOPPED' "$C"
 eq m-canary-reread "ansible-stopped" "$(cut -f2 "$ADIR/ansible-reread-opnsense")"; rm -f "$ADIR"/ansible-reread-*
+# m7b an UNCERTAIN enter (rc 2): STOP with that one toggle sent — no leave on top of it, nothing armed or applied
+P_mtarget=changed MASTER=on MAINT_UNSURE=enter rrun m-unsure-enter backup-only clean - - -
+eq m-unsure-enter-rc 2 "$RC"; eq m-unsure-enter-maint "maint enter" "$(grep '^maint' <<<"$C" | cut -d' ' -f1,2 | paste -sd'|')"
+eq m-unsure-enter-no-arm-apply "0" "$(grep -cE '^(revert-arm 192.168.2.70|mapply)' <<<"$C")"
+has m-unsure-enter-marker '^'"$SHA"'	ansible/opnsense-master	.*nothing applied; UNCERTAIN maintenance enter on opnsense-nx02 .*no further toggle sent' "$(cat "$ADIR/ansible-stopped")"
+eq m-unsure-enter-lease-kept "0" "$(grep -c 'delete cm upgrade-lease-ansible-opnsense-master' <<<"$C")"
+# m7c an UNCERTAIN leave in the back-out (the canary failed): STOP — no re-enter on top of it
+P_mtarget=changed MASTER=on CANARY_BAD=1 MAINT_UNSURE=leave rrun m-unsure-leave backup-only clean - - -
+eq m-unsure-leave-rc 2 "$RC"; eq m-unsure-leave-maint "maint enter|maint leave" "$(grep '^maint' <<<"$C" | cut -d' ' -f1,2 | paste -sd'|')"
+has m-unsure-leave-marker 'CANARY: opnsense-pve as MASTER failed.*backing out: UNCERTAIN maintenance leave on opnsense-nx02 .*no further toggle sent' "$(cat "$ADIR/ansible-stopped")"
+# m7d a plain enter failure (rc 1, nothing toggled) still backs out
+P_mtarget=changed MASTER=on MAINT_FAIL=enter rrun m-fail-enter backup-only clean - - -
+eq m-fail-enter-rc 2 "$RC"; has m-fail-enter-why 'maintenance enter failed .*nothing applied' "$(cat "$ADIR/ansible-stopped")"
 # m8 the pair does not swap: back out, STOP
 P_mtarget=changed MASTER=on MAP_MODE=noswap rrun m-noswap backup-only clean - - -
 eq m-noswap-rc 2 "$RC"; has m-noswap-why 'did not swap in maintenance' "$(cat "$ADIR/ansible-stopped")"
