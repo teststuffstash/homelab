@@ -1067,33 +1067,48 @@ needed hands and a reboot of everything on it. Since 2026-12-28 `pve/root` (96 G
   pool whose data and metadata sub-volumes are raid1 on both drives. CT 220's disk is declared 400 G
   on that 300 G pool (7 G used); the pool's fill is the number to watch, not the filesystem's.
 
-**Proven 2026-12-29:** the 480 G leg pulled while running (07:43:48Z) — root stayed writable on
-one leg (`md/raid1 … Operation continuing on 1 devices`), the guests stayed up, the 960 G's bay
-logged nothing. **Unproven (attended, a window each):** the 960 G pulled; a boot
-with one drive absent. Both drives are one model: a chassis cause takes both legs at once.
+**Proven 2026-12-29, each drive pulled while running:** the 480 G (07:43:48Z) and the 960 G
+(10:31:32Z, with the backup pool on the mirror). Root stayed writable on one leg (`md/raid1 …
+Operation continuing on 1 devices`), CT 220 kept writing and every VM stayed up. **Unproven
+(attended):** a boot with one drive absent. Both drives are one model: a chassis cause takes both
+legs at once.
 
-**No TRIM reaches these drives.** Both report `Data Set Management TRIM supported`, but the kernel
-shows no discard for either (`lsblk -D` 0 B, `provisioning_mode` `full`): they sit behind the
-SAS3008 (IT firmware 16.00.10.00) and neither lists "deterministic read zeros after TRIM". The
-weekly `fstrim.timer` runs and trims 0 B. A drive that arrives used therefore stays slow, and the
-way to free its blocks is an ATA secure erase while it is out of the mirror:
+**A pulled drive that comes back** gets a new letter and LVM shows `refresh needed`. Run the
+refresh TWICE per volume (the first pass only re-points the legs; the second revives them from the
+write-intent bitmap, a catch-up of seconds):
 
-    hdparm --user-master u --security-set-pass erase /dev/disk/by-id/<drive>
-    hdparm --user-master u --security-erase erase /dev/disk/by-id/<drive>   # 5 min 16 s on the 480 G
+    lvchange --refresh pve/root && lvchange --refresh pve/root
+    lvchange --refresh pve/swap && lvchange --refresh pve/swap
+    lvchange --refresh pve/data && lvchange --refresh pve/data     # the pool: its hidden sub-volumes refuse the verb
+    dmsetup status pve-root pve-swap pve-data_tdata pve-data_tmeta # each `AA … idle`
 
-Measured on the 480 G leg (direct I/O, 4 G sequential writes; reads 1–1.5 G):
+**TRIM and write speed (measured 2026-12-28/29, direct I/O).** The kernel has no discard for
+either drive (`lsblk -D` 0 B, `provisioning_mode` `full`): both report `Data Set Management TRIM
+supported` but neither lists "deterministic read zeros after TRIM", and they sit behind the SAS3008
+(IT firmware 16.00.10.00). The weekly `fstrim.timer` runs and trims 0 B.
 
-| | 960 G | 480 G as it arrived (12-28) | 480 G after the erase (12-29) |
-|---|---|---|---|
-| read, idle | 513 MB/s | 487 MB/s | 500 MB/s |
-| write, idle | 378 MB/s | 49 MB/s | 480 MB/s (465 MB/s as a mirror leg) |
-| 104 G mirror sync | n/a | 63 min | 14 min |
+- Raw ATA TRIM does get through the controller: `hdparm --trim-sector-ranges` on the 960 G turned a
+  written marker into zeros and took 480 G of ranges in about a second. On the 480 G the same
+  command reported success and the sectors still read their old data (not settled which it was).
+  It takes raw sector numbers and nothing checks them: only ever on a scratch LV made over
+  unallocated extents, with the address proven first by reading a written marker back at the
+  computed LBA (partition start + `pe_start` + first extent × extent size).
+- The sustained write floor is the drive model's own, not a trim problem. The 960 G wrote 9 GiB at
+  ~400 MB/s and then ~39 MB/s; after trimming 480 G of its free space, 12 GiB at ~400 MB/s and then
+  the same ~39 MB/s. The 300 G pool sync onto it ran ~170 MB/s for the first half, ~32 MB/s after.
+- The 480 G arrived used and wrote 49 MB/s from the first gigabyte. An ATA secure erase out of the
+  mirror (below) brought the burst back (480 MB/s over 4 GiB) and its 104 G sync took 14 min against
+  63 min; what it sustains past the burst is not measured.
 
-The drive write cache is not the cause: both drives attach with it OFF (`sd … Write cache:
-disabled`, logged at hot-plug before the host sets anything; drive or controller, not determined),
-the 960 G wrote 378 MB/s that way, and the erased 480 G wrote 480 MB/s with it off and 482 MB/s
-with it on. Without TRIM the slowdown returns as blocks are rewritten; about 104 G of the 480 G is
-ever written, so slowly.
+      hdparm --user-master u --security-set-pass erase /dev/disk/by-id/<drive>
+      hdparm --user-master u --security-erase erase /dev/disk/by-id/<drive>   # 5 min 16 s on the 480 G
+
+- The drive write cache is not a factor: both drives attach with it OFF (`sd … Write cache:
+  disabled`, logged at hot-plug before the host sets anything; drive or controller, not determined)
+  and the erased 480 G wrote 480 MB/s with it off, 482 MB/s with it on.
+
+Every mirrored write waits for both legs, so anything that writes more than ~10 GiB in one go to
+root or the backup pool runs at ~35–40 MB/s.
 
 **Read the mirror.**
 
@@ -1137,8 +1152,7 @@ recipe for rebuilding a pool smaller, two copies at every step, storage id uncha
     lvconvert -y --type raid1 -m1 pve/data_tmeta <960 G part3>
     lvconvert -y --type raid1 -m1 pve/data_tdata <960 G part3>
 
-The 300 G sync onto the 960 G took 87 min: about 170 MB/s for the first half, then about 32 MB/s
-(the 960 G has never been trimmed either; not measured directly). `TargetDown` (`garage-backup`)
+The 300 G sync onto the 960 G took 87 min (the write floor above). `TargetDown` (`garage-backup`)
 and `EndpointProbeFailing` (`blackbox-longhorn-backup-target`) fire while CT 220 is down; every
 Cluster's `ContinuousArchiving` stayed `True` across the 12 minutes.
 
