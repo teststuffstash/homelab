@@ -3,9 +3,10 @@ collections:
   # Manage OPNsense via its API as code (FRR/BGP, and more later).
   # https://github.com/O-X-L/ansible-opnsense
   #
-  # PINNED to 26.1.11 — matches the os-frr plugin on OPNsense 26.1.x. This
-  # collection's frr_bgp_neighbor expects a `remote_as_mode` field (and bgp_general
-  # a `redistribute` field) that the os-frr API emits.
+  # PINNED to 26.7.11 — matches os-frr 2.x on OPNsense 26.7 (both CARP nodes and the test VM).
+  # 26.7.x modules are NOT backward-compatible with a 26.1 router (os-frr 2.0 replaced the
+  # neighbour's `multiprotocol` toggle with `family`), and the API client speaks HTTP/2:
+  # the controller python needs `httpx[http2]` (ansible/controller-env/flake.nix).
   #
   # ⚠ 26.x flipped the global `reload` module-argument default true -> false
   # (plugins/module_utils/defaults/main.py: RELOAD_MOD_ARG, default=False). A
@@ -19,7 +20,9 @@ collections:
   # ansibleguy.opnsense==1.2.13 because those fields did NOT exist yet and the
   # newer modules crashed ("Failed to translate API entry"). After upgrading to
   # 26.1 the schema gained those fields, so 1.2.13 broke the other way and we moved
-  # to oxlorg 25.7.8 (now 26.1.11). Lesson: keep this pin aligned with the
+  # to oxlorg 25.7.8, then 26.1.11. On 26.7 os-frr 2.0 broke 26.1.11's
+  # frr_bgp_neighbor, so the bgp role wrote neighbours through `raw` until 26.7.11
+  # carried the fix (FU-298). Lesson: keep this pin aligned with the
   # OPNsense/os-frr version.
   - name: oxlorg.opnsense
-    version: "26.1.11"
+    version: "26.7.11"
