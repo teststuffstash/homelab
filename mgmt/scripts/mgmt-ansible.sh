@@ -360,8 +360,11 @@ _ans_maint_state() {
   ANS_SSH_TIMEOUT="$2" _ans_node "$1" 'sysctl -n net.inet.carp.demotion && { grep -c "<virtualip_carp_maintenancemode" /conf/config.xml || test $? -eq 1; }' 2>/dev/null
 }
 # ans_carp_maint <ip> <enter|leave> [wait-seconds] — CARP maintenance over the node's root ssh, state read first,
-# demotion verified after. rc 0 = the node is in the goal state; rc 1 + why in ANS_MAINT_WHY. Called
-# directly, never in $(…) — its log lines are stdout.
+# demotion verified after. rc 0 = the node is in the goal state; rc 1 = nothing was toggled (state unread /
+# inconsistent / timed out); rc 2 = the toggle was SENT and did not settle — UNCERTAIN: the remote php may
+# outlive ssh and still land, so a caller sends no further toggle on it (a second one on top of a pending
+# one flips the node the wrong way) and STOPs. Why in ANS_MAINT_WHY. Called directly, never in $(…) — its
+# log lines are stdout.
 ans_carp_maint() {
   local ip="$1" goal="$2" r dem flg a i
   ANS_MAINT_WHY=""
@@ -667,9 +670,14 @@ _ans_mstop() {  # <why> → 2: lease + window kept, the marker, the status
   mgmt_post_status "$sha" "$CTX" failure "ansible $g: MASTER step STOPPED: $1"
   return 2
 }
+_ans_munsure() {  # <enter|leave> <context> — an UNCERTAIN toggle (ans_carp_maint rc 2): STOP, nothing further sent
+  _ans_mstop "$2UNCERTAIN maintenance $1 on $mnode ($ANS_MAINT_WHY) — the toggle may still land, no further toggle sent; read its demotion and the pair before anything else"
+}
 _ans_mback_out() {  # <why> — nothing applied yet: leave maintenance; the map back → STOP; not back → re-enter, STOP
-  local c
-  ans_carp_maint "$mip" leave || log "$ANS_MAINT_WHY"
+  local c mrc=0
+  ans_carp_maint "$mip" leave || mrc=$?
+  if [ "$mrc" = 2 ]; then _ans_munsure leave "$1; nothing applied; backing out: "; return 2; fi
+  [ "$mrc" = 0 ] || log "$ANS_MAINT_WHY"
   if c="$(ans_wait_carp "$vip" "$carp0" 300)"; then
     _ans_mstop "$1; out of maintenance, $mnode MASTER again — nothing applied"
   else
@@ -804,7 +812,10 @@ ans_master_step() {
   fi
 
   # enter maintenance → the map swaps → canary on the peer, now MASTER
-  if ! ans_carp_maint "$mip" enter; then _ans_mback_out "maintenance enter failed ($ANS_MAINT_WHY)"; return 2; fi
+  local mrc=0
+  ans_carp_maint "$mip" enter || mrc=$?
+  if [ "$mrc" = 2 ]; then _ans_munsure enter "nothing applied; "; return 2; fi
+  if [ "$mrc" != 0 ]; then _ans_mback_out "maintenance enter failed ($ANS_MAINT_WHY)"; return 2; fi
   carp1="$(ans_carp_swap "$carp0")"
   if ! c="$(ans_wait_carp "$vip" "$carp1" 300)"; then
     _ans_mback_out "the pair did not swap in maintenance (read $(cut -f1,3 <<<"$c" | tr '\t\n' '= '))"; return 2
