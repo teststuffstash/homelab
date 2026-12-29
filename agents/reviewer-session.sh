@@ -1586,6 +1586,9 @@ echo "→ pod exit code: ${_pod_rc}"
 #     a reused aside, a pin-dropped verdict, the agent/error breaker): the reviewer DECIDED, the
 #     cell did not fail (agent-session.sh's worker-stop-report precedent);
 #   • exit 10 = claude ended clean with no terminal → `no-verdict`;
+#   • an opencode ride with no terminal whose pod log carries the arm's harness-fault line
+#     (harness-run.sh harness_fault_sig) → `harness-fault`, whatever its exit code: the retry takes
+#     another harness. A ride with a terminal stays `clean`;
 #   • any other exit → `harness-death`, its rc as `subclass` (the specs reviewer's rule);
 #   • NO report when the end is not the ride's to answer for: a pod not confirmed terminal, exit 97
 #     (the in-pod env pull failed — the harness never started), or an exit contract that could not
@@ -1604,7 +1607,7 @@ echo "→ pod exit code: ${_pod_rc}"
 REVIEW_AUTO_ATTEMPTS="${REVIEW_AUTO_ATTEMPTS:-2}"
 REVIEW_BUDGET_S="${REVIEW_BUDGET_S:-1740}"   # < the 1800 s activeDeadlineSeconds
 REVIEW_PASS_S="${REVIEW_PASS_S:-900}"        # one reviewer ride, generously (a review runs ~4–8 min; the pod has no cap)
-# review_outcome_class <pod phase> <pod exit code> <pod log> → "<class> <subclass>", or nothing (no report)
+# review_outcome_class <pod phase> <pod exit code> <pod log> [harness] → "<class> <subclass>", or nothing (no report)
 review_outcome_class() {
   case "$1" in Succeeded|Failed) ;; *) return 0;; esac
   case "$2" in
@@ -1620,12 +1623,15 @@ review_outcome_class() {
     97|126|127) return 0;;   # the harness never ran: no verdict on the model (as coord_gw_end)
     *)
       case "$3" in *"exit-contract: review-state re-read FAILED"*|*"exit-contract: REVIEWER_LOGIN unset"*) return 0;; esac
+      if [ "${4:-}" = opencode ]; then
+        case $'\n'"$3" in *$'\n'"harness-run: opencode harness-fault "*) echo "harness-fault rc=$2"; return 0;; esac
+      fi
       if [ "$2" = 10 ]; then echo "no-verdict rc=10"; else echo "harness-death rc=$2"; fi;;
   esac
 }
 if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
   GW_OUTCOME=""; GW_OUTCOME_SUB=""; GW_STRUCK=""; GW_REPORTED=""
-  read -r GW_OUTCOME GW_OUTCOME_SUB <<< "$(review_outcome_class "${_pod_phase:-}" "${_pod_rc}" "${raw:-}")" || true
+  read -r GW_OUTCOME GW_OUTCOME_SUB <<< "$(review_outcome_class "${_pod_phase:-}" "${_pod_rc}" "${raw:-}" "${REVIEW_HARNESS:-claude}")" || true
   if [ -n "$GW_OUTCOME" ]; then
     _gw_ores="$(curl -fsS --max-time 10 -H 'Content-Type: application/json' -H @<(gw_auth_header) -X POST \
         "${GW_URL}/sessions/${GW_SESSION_ID}/outcome" \
