@@ -127,3 +127,48 @@
   when:
     - opnsense_webgui_althostnames | length > 0
     - (sys_identity.stdout | trim).split('|')[1] != opnsense_webgui_althostnames
+
+# --- pfsync: pass rules whose states the pair does not sync (opnsense_nosync_rules) -------------
+# Why and which flows: group_vars/opnsense.yml; the mechanism: docs/router-move.md §pfsync. The same
+# shape as the haproxy role's two rules (automation rules sit after the generated ones and before
+# the LAN default allow). Created if absent, matched on description. `changed_when: true`: raw
+# never POSTs in check mode and reports no change for the skipped POST, so without it a
+# `--check` would read a missing rule as changed=0.
+- name: Read firewall automation rules
+  oxlorg.opnsense.raw: { module: firewall, controller: filter, command: searchRule }
+  register: sys_fw_rules
+  when: opnsense_nosync_rules | length > 0
+
+- name: "pf rule with no pfsync: {{ item.description }}"
+  oxlorg.opnsense.raw:
+    module: firewall
+    controller: filter
+    command: addRule
+    action: post
+    data:
+      rule:
+        enabled: "1"
+        sequence: "{{ item.sequence }}"
+        action: pass
+        quick: "1"
+        interface: "{{ item.interface }}"
+        direction: "{{ item.direction }}"
+        ipprotocol: inet
+        protocol: TCP
+        source_net: "{{ item.source_net }}"
+        destination_net: "{{ item.destination_net }}"
+        destination_not: "{{ item.destination_not }}"
+        destination_port: "{{ item.destination_port }}"
+        disablereplyto: "{{ item.disablereplyto | default('0') }}"
+        nopfsync: "1"
+        description: "{{ item.description }}"
+  when: item.description not in (sys_fw_rules.response.rows | map(attribute='description') | list)
+  loop: "{{ opnsense_nosync_rules }}"
+  loop_control: { label: "{{ item.interface }}/{{ item.direction }}" }
+  register: sys_fw_add
+  changed_when: true
+  failed_when: (sys_fw_add.response.result | default('')) != 'saved' and not ansible_check_mode
+
+- name: Apply the firewall rules
+  oxlorg.opnsense.raw: { module: firewall, controller: filter, command: apply, action: post }
+  when: sys_fw_add is changed

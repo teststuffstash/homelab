@@ -383,3 +383,33 @@ opnsense_netflow:
 # fresh build; prod reads 1, migrated from its old <rrd><enable/> (the drill's last (a) row, FU-297).
 opnsense_system_health:
   enabled: "1"
+
+# --- opnsense-system : pf states the pair does not sync (docs/router-move.md §pfsync) ------
+# Outbound HTTPS (TCP 443 from the LAN to the internet) is not pfsync'd: under a burst of such
+# flows the pair's stale-state updates make the MASTER drop them as `state-mismatch`, and a
+# clone stalls (#5613, `GitFetchStalls`). The cost: a failover cuts open outbound HTTPS
+# connections, and the client reconnects. A NAT'd flow is TWO states on the MASTER, so one rule
+# per leg: the LAN-in state (else the default LAN allow rule's) and the WAN-out state (else the
+# generated pass-out rule's — not `quick`, so this later quick rule wins). `192.168.0.0/16` is
+# every local range (LAN, the VIPs, the cluster's, WireGuard): local traffic keeps syncing.
+# Created if absent, matched on `description` — a changed rule needs a new description.
+opnsense_nosync_rules:
+  - description: "wan-https: LAN to the internet, TCP 443, states not pfsync'd (ansible, #5613)"
+    sequence: "92"
+    interface: lan
+    direction: in
+    source_net: lan
+    destination_net: 192.168.0.0/16
+    destination_not: "1"
+    destination_port: "443"
+  - description: "wan-https: out the WAN, TCP 443, states not pfsync'd (ansible, #5613)"
+    sequence: "93"
+    interface: wan
+    direction: out
+    source_net: any
+    destination_net: any
+    destination_not: "0"
+    destination_port: "443"
+    # OPNsense adds `reply-to (wan gw)` to every WAN rule; on an OUT rule that routes the replies
+    # back out and the connection never establishes (test VM: port 443 timed out, port 80 fine).
+    disablereplyto: "1"

@@ -1218,9 +1218,7 @@ converged BACKUP is the canary.
 - **STOP** (`$ADIR/ansible-stopped`, subject `ansible/opnsense-master`, `MgmtAnsibleApplyStopped`; lease +
   window kept): a restore that will not ARM once maintenance was entered is a STOP too (a retry would swap
   the pair every tick); before the cancel, the restore stays ARMED and the node stays in maintenance while the
-  peer serves; after the leave, the box re-enters maintenance. A toggle that was sent and did not settle
-  (`ans_carp_maint` rc 2) is a STOP with no further toggle sent, as on the firmware leg: the remote php may
-  still land, and a second toggle on top of it would flip the node the wrong way. A human leaves maintenance by hand
+  peer serves; after the leave, the box re-enters maintenance. A human leaves maintenance by hand
   (`scripts/opnsense-router-node.sh carp-maintenance <node> leave`) once the record is read.
 - **Mutual exclusion with the firmware legs.** The router row (both parts) does not start while a router
   firmware lease stands (in flight or unreadable → PROBE-FAIL, the next tick retries; past its end — or no readable
