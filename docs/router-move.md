@@ -263,8 +263,8 @@ port-443 states came mostly from nx-01 and wk-04, to GitHub `140.82.0.0/16` and 
 stale storm alone drops little**: 12:37Z had +112,000 stale states on the MASTER (+257,000 on the BACKUP) and only
 +321 `state-mismatch`, no stall. (3) **Every NAT'd flow is two synced states on the MASTER** — the LAN-in state (the
 default LAN allow rule) and the WAN-out NAT state (the generated `route-to` pass-out rule) — so the `no-sync` fix is a
-rule for each leg, as #2532 + #2535 were for HAProxy. The fix itself still waits behind the MASTER converge flip and
-FU-298 (a).
+rule for each leg, as #2532 + #2535 were for HAProxy. The MASTER converge step is `on` since 2026-12-29 and the operator moved this fix ahead of
+FU-298 (a); it waits on the first attended MASTER pass.
 
 **WAN follows the master** (2026-09-30). The ISP gives ONE lease to ONE MAC and both nodes wear
 Big Data's `em0` MAC, so only the CARP MASTER may be on the WAN — two holders flap the MAC on the
