@@ -115,6 +115,14 @@
    "v0.30.0"
   ]
  },
+ "teststuffstash/idp-system": {
+  "docker.io/library/node": [
+   "26.15.1-trixie-slim"
+  ],
+  "ghcr.io/cloudnative-pg/postgresql": [
+   "18.7-standard-trixie"
+  ]
+ },
  "teststuffstash/openrouter-operator": {
   "python": [
    "3.15-slim"
