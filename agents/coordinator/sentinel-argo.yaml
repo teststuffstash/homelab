@@ -71,7 +71,7 @@ spec:
         parameters:
           - { name: wake, value: "{{workflow.parameters.wake}}" }
       container:
-        image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.28-ga2c4fcea713a
+        image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.29-g3ca0b6fe81b5
         command: ["bash", "-lc"]
         args:
           - |
