@@ -203,6 +203,7 @@ am "[$(alert GarageWriteProbeFailing $((NOW - 30*3600)) '{"namespace":"monitorin
 printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":2060,"title":"🚨 GarageWriteProbeFailing: write probe 400s","body":"nothing"}]' > "$H/gh-search.json"
 go
 jqok "a per-class subject (alert:<name>) is explained by the title alone" '.explained[0].explained_by == "issue teststuffstash/homelab#2060"'
+jqok "…and job beside pod/container/service stays a scrape-target label: the subject is bare" '.explained[0].subject == "alert:GarageWriteProbeFailing"'
 
 scenario explained-issue-workflow-other-repo
 am "[$(alert GithubWorkflowRunFailed $((NOW - 30*3600)) '{"repo":"homelab","workflow":"CI","triage":"dig"}')]"
@@ -244,6 +245,16 @@ jq -n --arg ts "$(iso $((NOW - 2*86400)))" '[{schema:"dig-finding/v1", group:"g"
   members:[{alertname:"RouterRunModelUnverifiable", subject:"alert:RouterRunModelUnverifiable{rail=opencode-go,requested=step-5,role=worker,stack=platform}"}]}]' > "$H/prior.json"
 go
 jqok "a finding on one model's series explains only that series" '(.explained | length) == 1 and .counts.unexplained == 1 and (.groups[0].alerts[0].subject | contains("requested=mimo-v2.6-flash"))'
+
+scenario series-mirror-jobs
+MA="$(alert RegistryMirrorBlob5xxRate $((NOW - 30*3600)) '{"job":"registry-ghcr","severity":"warning","triage":"dig"}')"
+MB="$(alert RegistryMirrorBlob5xxRate $((NOW - 30*3600)) '{"job":"registry-mcr","severity":"warning","triage":"dig"}')"
+am "[$MA, $MB]"
+jq -n --arg ts "$(iso $((NOW - 2*86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", ts:$ts, run:"dig-x/dig-r1-x",
+  members:[{alertname:"RegistryMirrorBlob5xxRate", subject:"alert:RegistryMirrorBlob5xxRate{job=registry-ghcr}"}]}]' > "$H/prior.json"
+go
+jqok "with no scrape-target label, job is the series: the finding on one mirror explains only that mirror" '[.explained[].subject] == ["alert:RegistryMirrorBlob5xxRate{job=registry-ghcr}"]'
+jqok "…and the other mirror stays a candidate" '.counts.unexplained == 1 and [.groups[].alerts[].subject] == ["alert:RegistryMirrorBlob5xxRate{job=registry-mcr}"]'
 
 scenario explained-issue-wrong-title
 am "[$(alert LonghornDiskBelowSchedulingFloor $((NOW - 30*3600)) '{"node":"hp-01","job":"longhorn-backend","triage":"dig"}')]"

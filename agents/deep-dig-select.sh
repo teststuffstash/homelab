@@ -286,12 +286,16 @@ cmd_select() {
       local sh; sh="$(dig_subject "$a")"
       # A class subject (`alert:<name>`) carries the series' identity labels, so one series' finding
       # or re-test hold is not another's (an issue's title still explains every series). Routing/ownership
-      # and scrape-target labels are not identity.
+      # and scrape-target labels are not identity, except `job` on a series with none of
+      # instance/pod/container/service/endpoint: a `sum by (job)` rule tells its series apart by it.
       local subj; subj="$(printf '%s' "$a" | jq -r --arg s "${sh%	*}" --arg n "$name" '
         if $s == "alert:" + $n then
-          ([ (.labels // {}) | to_entries[]
-             | select(.key as $k | ["alertname","alertstate","severity","triage","prometheus","platform_machinery",
-                                    "job","instance","pod","container","service","namespace","endpoint","uid"] | index($k) | not) ]
+          (.labels // {}) as $all
+          | (["instance","pod","container","service","endpoint"] | any(. as $t | $all | has($t))) as $scraped
+          | ([ $all | to_entries[]
+             | select(.key as $k | (["alertname","alertstate","severity","triage","prometheus","platform_machinery",
+                                    "instance","pod","container","service","namespace","endpoint","uid"]
+                                    + (if $scraped then ["job"] else [] end)) | index($k) | not) ]
            | sort_by(.key) | map("\(.key)=\(.value)") | join(",")) as $l
           | if $l == "" then $s else "\($s){\($l)}" end
         else $s end')"
