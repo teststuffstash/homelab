@@ -63,6 +63,9 @@ tracker.
   last leg was archived under a different id. A long item is a good place to look for a done one.
 - **Adding an item:** next free id, into the fitting theme section (ids don't encode theme), bump
   the counter above.
+- **An item that owns a standing/recurring `triage: dig` alert says so by a marker line** —
+  `` `dig-explained: <Alert>[, <Alert>…]` — <reason> `` inside the open item; naming the alert in
+  passing does not hold it from the [deep dig](agents/roles.md) (grammar: `agents/deep-dig-select.sh`).
 - **Single-writer contract (2026-07-10):** this file is operator/meta-edited ONLY — agents never
   append here. The sequential ids + the counter line make it a guaranteed merge conflict under
   parallel writers, and it doesn't scale past platform loose-ends anyway. Agent-discovered
@@ -888,6 +891,7 @@ the block needs pruning, not more headings.
       scratch (stack issue); placement off wk-04 only if still needed; image-GC leg (~7–25 GB/day, `imageMinimumGCAge`
       is 2m live); one pin file DONE (#4298/#4299); `ImagePinDrift` fires since 12-13 on arc-runner 2026.10.7 in oracle-iac `infra/workflow-*.yaml` (outbound notice); replacement ≥ ~1 TB / ≥ ~1.3 PB
       rated — hardware repo R2 (operator's buy). Not nx-01's 7600p: it stays there as the scratch disk (12-25).
+      `dig-explained: DiskWearRateHigh` — nx-02's VM disk (here) and nx-01's BC711 (FU-335) are tracked; any other node is not.
 - [ ] **FU-335** — **nx-01's system disk (BC711 256 GB) wears out in ~160 days at the current write rate.**
       2.1 TB in the 24 h to 2026-12-25 20:00Z (0.1–0.4 TB/day before ~12-21); `live/disks.md` puts it at 100 % in
       163 d, under the 180 d target. Per day: arc-runners ~1,010 GB, ride `agent` containers ~420 GB, ~1,700 GB

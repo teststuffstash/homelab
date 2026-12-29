@@ -28,18 +28,24 @@
 #      candidate keeps the bare form.
 #   3. EXPLAINED — a candidate is dropped (and RECORDED as dropped, with the reason) when something
 #      already owns it: a declared seat window naming the alert (FU-230 leg b), an OPEN issue in the
-#      org whose title names the alert, an OPEN follow-up item (docs/follow-ups.md), an explicit
-#      `dig-explained: <Alert> — <reason>` line in the seat's meta-state (a bare mention does NOT
-#      count — see explain_meta), or a dig finding for the same (alert, subject) within DIG_REDIG_DAYS.
+#      org whose title names the alert, an explicit `dig-explained: <Alert> — <reason>` line inside
+#      an OPEN follow-up item (docs/follow-ups.md) or in the seat's meta-state — a bare mention of the
+#      alert in either counts for NOTHING (the marker grammar: DIG_MARKER_AWK below) — or a dig
+#      finding for the same (alert, subject) within DIG_REDIG_DAYS.
 #      "Not explained by an FU/issue/meta-state" is the ADR's own wording.
 #   3b. RE-TEST — an explanation is a claim about one condition, and the issue / follow-up /
 #      meta-state kinds hold forever (a window is lease-bound and a prior finding expires on its
 #      own). So an alert those three explain is SELECTED anyway, marked `retest` with the
-#      explaining record, when it is firing now AND was present on each of the last DIG_RETEST_D
-#      daily reads (default DIG_LOOKBACK_D, so ≤ it — `standing_h` cannot say "continuous": an
-#      Alertmanager restart resets startsAt) AND no dig finding for the same (alert, subject)
-#      exists within DIG_RETEST_HOLD_D days (default 14) — once per hold, since the re-test's own
-#      finding then holds it. The session reads the record and tests ITS claim (ADR-148).
+#      explaining record, when EITHER it is firing now AND was present on each of the last
+#      DIG_RETEST_D daily reads (default DIG_LOOKBACK_D, so ≤ it — `standing_h` cannot say
+#      "continuous": an Alertmanager restart resets startsAt), OR it is quiet now AND was present on
+#      ≥ DIG_RETEST_QUIET_D (default 4: most of the 7) of the last DIG_LOOKBACK_D daily reads — an
+#      alert that fires in episodes is never firing at 03:30Z, so the firing arm alone never
+#      re-tested one (the 2026-12-29 audit; 4 of 7 replays to ~1.7 re-tests/week over December) —
+#      AND no dig finding for the same (alert, subject) exists within DIG_RETEST_HOLD_D days
+#      (default 14; a class subject's bare and labelled forms hold each other, see dug_within) —
+#      once per hold, since the re-test's own finding then holds it. The session reads the record
+#      and tests ITS claim (ADR-148).
 #   4. GROUPED by ONSET and HOST — the two correlation keys the audit named: alerts that started in
 #      the same DIG_ONSET_BUCKET_MIN window on the same node/instance are one story. A recurring,
 #      currently-quiet alert groups under onset "recurring". Re-test alerts group only with each
@@ -71,6 +77,7 @@ DIG_ONSET_BUCKET_MIN="${DIG_ONSET_BUCKET_MIN:-60}"
 DIG_MAX_GROUPS="${DIG_MAX_GROUPS:-4}"
 DIG_REDIG_DAYS="${DIG_REDIG_DAYS:-7}"
 DIG_RETEST_D="${DIG_RETEST_D:-$DIG_LOOKBACK_D}"   # 3b: present on each of the last N daily reads (≤ DIG_LOOKBACK_D)
+DIG_RETEST_QUIET_D="${DIG_RETEST_QUIET_D:-4}"     # 3b: or, quiet now, present on ≥ K of the last DIG_LOOKBACK_D reads
 DIG_RETEST_HOLD_D="${DIG_RETEST_HOLD_D:-14}"      # 3b: …and no dig finding for (alert, subject) within M days
 DIG_NOW="${DIG_NOW:-$(date -u +%s)}"   # pinned by the test so onset buckets and ages are stable
 RESPONDER_YAML="${RESPONDER_YAML:-$DIG_REPO/agents/coordinator/responder-argo.yaml}"
@@ -170,33 +177,42 @@ explain_issue() { # <alertname> <subject> — an OPEN issue anywhere in the org 
               | select($t == "" or named((.title // "") + "\n" + (.body // ""))) ]
         | first | if . == null then "" else "issue \(.repository.nameWithOwner)#\(.number)" end' 2>/dev/null
 }
-explain_fu() { # <alertname> — an OPEN follow-up item mentioning the alert by name
+# The `dig-explained:` marker — the ONE grammar a written record uses to say "this alert firing is
+# known, expected and tracked here" (meta-state lines and open follow-up items alike):
+#   dig-explained: <Alert>[, <Alert>…] — <reason>
+# one line, optional leading indent / list dash / backticks, names matched whole. dig_marker(line,
+# name) returns the reason ("dig-explained" when none is given) or "" when the line is no marker
+# for that name. A plain mention used to count in both records, and a mention is how a record
+# talks ABOUT an alert, not how it claims one: the seat lists every standing alert in meta-state at
+# each wind-down (2026-10-12: RegistryMirrorDanglingLinks hid by standing), and a follow-up's
+# "Next: read <Alert> after the trim" held NodeDiskIOSaturation on nx-01 for all 18 December nights
+# it was a candidate (the 2026-12-29 audit, R1). A forgotten marker now costs one dig, never a
+# silently skipped alert. The reason rides into explained_by so the session reads WHY.
+DIG_MARKER_AWK='
+  function dig_marker(raw, n,    line, names, reason, i, k, a, j) {
+    line = raw; gsub(/`/, "", line)
+    if (line !~ /^[[:space:]]*(-[[:space:]]+)?dig-explained:/) return ""
+    sub(/^[[:space:]]*(-[[:space:]]+)?dig-explained:[[:space:]]*/, "", line)
+    names = line; reason = ""
+    i = index(line, " — "); if (i == 0) i = index(line, " - ")
+    if (i > 0) { names = substr(line, 1, i - 1); reason = substr(line, i); sub(/^ (—|-) /, "", reason) }
+    k = split(names, a, /[,[:space:]]+/)
+    for (j = 1; j <= k; j++) if (a[j] == n) return (reason == "" ? "dig-explained" : reason)
+    return ""
+  }'
+explain_fu() { # <alertname> — a `dig-explained:` marker line inside an OPEN follow-up item, never a bare mention
+  # The item runs from its `- [ ] **FU-NNN**` line to the next item or `## ` heading; a closed
+  # (`- [x]`) item's marker explains nothing.
   [ -f "$DIG_REPO/docs/follow-ups.md" ] || return 0
-  awk -v n="$1" '
+  awk -v n="$1" "$DIG_MARKER_AWK"'
     /^- \[ \] \*\*FU-[0-9]+\*\*/ { match($0, /FU-[0-9]+/); id = substr($0, RSTART, RLENGTH) }
     /^- \[x\] / || /^## / { id = "" }
-    id != "" && index($0, n) { print "follow-up " id; exit }' "$DIG_REPO/docs/follow-ups.md"
+    id != "" { r = dig_marker($0, n); if (r != "") { print "follow-up " id ": " r; exit } }' "$DIG_REPO/docs/follow-ups.md" 2>/dev/null
 }
 explain_meta() { # <alertname> — only an explicit `dig-explained:` marker line, never a bare mention
-  # Grammar (one line, optional leading list dash / backticks):
-  #   dig-explained: <Alert>[, <Alert>…] — <reason>
-  # A plain mention used to count, and the seat lists every standing alert in meta-state at each
-  # wind-down — so a standing alert hid itself from the dig by being standing (2026-10-12:
-  # RegistryMirrorDanglingLinks "explained ← meta-state" by a list, diagnosed by nobody). A
-  # forgotten marker now costs one dig, never a silently skipped alert. The reason rides into
-  # explained_by so the session reads WHY instead of re-deriving it.
   [ -f "$DIG_REPO/docs/agents/meta-state.md" ] || return 0
-  awk -v n="$1" '
-    { line = $0; gsub(/`/, "", line) }
-    line !~ /^[[:space:]]*(-[[:space:]]+)?dig-explained:/ { next }
-    {
-      sub(/^[[:space:]]*(-[[:space:]]+)?dig-explained:[[:space:]]*/, "", line)
-      names = line; reason = ""
-      i = index(line, " — "); if (i == 0) i = index(line, " - ")
-      if (i > 0) { names = substr(line, 1, i - 1); reason = substr(line, i); sub(/^ (—|-) /, "", reason) }
-      k = split(names, a, /[,[:space:]]+/)
-      for (j = 1; j <= k; j++) if (a[j] == n) { print "meta-state: " (reason == "" ? "dig-explained" : reason); exit }
-    }' "$DIG_REPO/docs/agents/meta-state.md" 2>/dev/null
+  awk -v n="$1" "$DIG_MARKER_AWK"'
+    { r = dig_marker($0, n); if (r != "") { print "meta-state: " r; exit } }' "$DIG_REPO/docs/agents/meta-state.md" 2>/dev/null
 }
 explain_prior() { # <alertname> <subject> [<startsAt of the firing episode>]
   # The key is the finding's `members` — [{alertname, subject}], stamped by `harvest` from the
@@ -222,20 +238,28 @@ explain_prior() { # <alertname> <subject> [<startsAt of the firing episode>]
 }
 
 dug_within() { # <alertname> <subject> <days> → "dug <ts> (<verdict>)" for a finding of ANY verdict on the
-  # same (alert, subject) newer than <days>, else nothing — the re-test hold (3b). Same key as explain_prior.
+  # same (alert, subject) newer than <days>, else nothing — the re-test hold (3b). Same key as explain_prior,
+  # with one widening: a class subject's bare form (`alert:<name>`, a quiet recurring candidate) and its
+  # labelled form (`alert:<name>{k=v,…}`, a firing series) hold each other, so a quiet re-test and a
+  # firing re-test of the same record do not both run inside one hold. Two DIFFERENT label sets still
+  # do not (each series' own hold).
   printf '%s' "$PRIOR" | jq -r --arg n "$1" --arg s "$2" --argjson cut "$(( DIG_NOW - $3 * 86400 ))" '
     def keys_of: if (.members | type) == "array" and (.members | length) > 0 then .members
       else [ (.alerts // [])[]? | strings | capture("^(?<alertname>[^ (]+) \\((?<subject>.*)\\)$")? ] end;
-    [ .[]? | select(type == "object") | select(keys_of | any(.alertname == $n and .subject == $s))
+    def same($a): $a == $s or (($a | startswith("alert:")) and ($s | startswith("alert:"))
+      and ((($a | index("{")) == null) or (($s | index("{")) == null)) and (($a | split("{"))[0] == ($s | split("{"))[0]));
+    [ .[]? | select(type == "object") | select(keys_of | any(.alertname == $n and same(.subject)))
       | select(((.ts // "") | if . == "" then 0 else (fromdateiso8601? // 0) end) > $cut) ]
     | first | if . == null then "" else "dug \(.ts) (\(.verdict // "?"))" end' 2>/dev/null
 }
 # stale_explanation <candidate-json> <why> → success when the explanation is re-tested (3b): an
-# issue / follow-up / meta-state kind, the alert firing now and present on each of the last
-# DIG_RETEST_D daily reads, and no finding on (alert, subject) within DIG_RETEST_HOLD_D days.
+# issue / follow-up / meta-state kind; the alert firing now and present on each of the last
+# DIG_RETEST_D daily reads, OR quiet now and present on ≥ DIG_RETEST_QUIET_D of the last
+# DIG_LOOKBACK_D; and no finding on (alert, subject) within DIG_RETEST_HOLD_D days.
 stale_explanation() {
   case "$2" in "issue "*|"follow-up "*|"meta-state: "*) ;; *) return 1;; esac
-  printf '%s' "$1" | jq -e --argjson d "$DIG_RETEST_D" '.firing == true and (.days_present // 0) >= $d' >/dev/null 2>&1 || return 1
+  printf '%s' "$1" | jq -e --argjson d "$DIG_RETEST_D" --argjson q "$DIG_RETEST_QUIET_D" \
+    'if .firing == true then (.days_present // 0) >= $d else (.days_present // 0) >= $q end' >/dev/null 2>&1 || return 1
   [ -z "$(dug_within "$(printf '%s' "$1" | jq -r .alertname)" "$(printf '%s' "$1" | jq -r .subject)" "$DIG_RETEST_HOLD_D")" ]
 }
 
@@ -346,9 +370,9 @@ cmd_select() {
   jq -sc --argjson b "$bucket" --argjson max "$DIG_MAX_GROUPS" --argjson now "$DIG_NOW" --argjson wh "$WIN_HISTORY" \
      --arg ts "$(date -u -d "@$DIG_NOW" +%Y-%m-%dT%H:%M:%SZ)" --slurpfile expl "$tmp/expl.jsonl" \
      --argjson p "$(jq -n --argjson sh "$DIG_STANDING_H" --argjson rd "$DIG_RECUR_DAYS" --argjson lb "$DIG_LOOKBACK_D" --argjson ob "$DIG_ONSET_BUCKET_MIN" --argjson mg "$DIG_MAX_GROUPS" --argjson rg "$DIG_REDIG_DAYS" \
-        --argjson rt "$DIG_RETEST_D" --argjson rh "$DIG_RETEST_HOLD_D" \
+        --argjson rt "$DIG_RETEST_D" --argjson rq "$DIG_RETEST_QUIET_D" --argjson rh "$DIG_RETEST_HOLD_D" \
         '{standing_h: $sh, recur_days: $rd, lookback_d: $lb, onset_bucket_min: $ob, max_groups: $mg, redig_days: $rg,
-          retest_d: $rt, retest_hold_d: $rh}')" '
+          retest_d: $rt, retest_quiet_d: $rq, retest_hold_d: $rh}')" '
     def onset: if .firing and .startsAt != "" then
         ((.startsAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // $now) as $t | (($t / $b) | floor) * $b | todate)
       else "recurring" end;
