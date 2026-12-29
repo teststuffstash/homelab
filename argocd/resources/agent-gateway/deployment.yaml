@@ -64,8 +64,6 @@ spec:
               value: set at render from images.newTag
             - name: GATEWAY_POLICY
               value: /etc/agent-gateway/policy.json
-            - name: GATEWAY_BENCHMARKS
-              value: /etc/agent-gateway/benchmarks.json
             # GW-WIRE-PROBE: the wire declarations (wire.json, the policy ConfigMap). Unset = no probe, no kept string.
             - name: GATEWAY_WIRE
               value: /etc/agent-gateway/wire.json
