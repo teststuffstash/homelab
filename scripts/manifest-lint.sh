@@ -25,7 +25,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 DIRS="${*:-argocd/resources argocd/platform}"
-K8S_VERSION="${K8S_VERSION:-1.36.1}"
+K8S_VERSION="${K8S_VERSION:-1.36.8}"
 
 # scripts/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json is kubeconform's own
 # CRD-schema layout (lowercase kind); `default` keeps the upstream fetch as the fallback for every

@@ -77,7 +77,7 @@ VENDOR="$HERE/vendor-kyverno-policies.sh"
 KYVERNO_POLICIES_REF="$(sed -n 's/^KYVERNO_POLICIES_REF=//p' "$VENDOR")"
 KYVERNO_POLICIES_SHA="$(sed -n 's/^KYVERNO_POLICIES_SHA=//p' "$VENDOR")"
 POLICY_DIR="${POLICY_DIR:-$ROOT/policy/component}"
-K8S_VERSION="${K8S_VERSION:-1.36.1}"   # same default as scripts/manifest-lint.sh (the cluster's line)
+K8S_VERSION="${K8S_VERSION:-1.36.8}"   # same default as scripts/manifest-lint.sh (the cluster's line)
 HOMELAB_REPO_RE='^https://github\.com/teststuffstash/homelab(\.git)?/?$'
 
 # class-regex::reason — an Application whose NAME matches a class is not expected in SERVICES.md.
