@@ -48,8 +48,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **⚑ PICKUP (2026-12-28 — nx-02 recovered 21:55Z after its boot SSD's THIRD drop; root + swap now LVM raid1 on two drives).**
   Operator wants to be PRESENT for every further step; #5629 (runbook §nx-02's boot mirror) is open and deliberately NOT armed.
   Done 12-29 (window `seat-1798530161-3246`): the 480 G leg pulled hot, root stayed writable; no TRIM reaches either drive behind
-  the SAS3008 (fstrim trims 0 B); a secure erase took the 480 G from 49 to 480 MB/s writes; mirror rebuilt 08:06Z. Owed, attended:
-  a one-drive boot; the backup target (`local-lvm`, CT 220) onto the mirror, then the 960 G pull. nx-01's 12-27 slot-0 loss
+  the SAS3008 (fstrim trims 0 B); a secure erase took the 480 G from 49 to 480 MB/s writes; mirror rebuilt 08:06Z. The backup target (`local-lvm`,
+  CT 220) is on a mirrored 300 G pool since 12-29 10:03Z (window `seat-1798532565-8757`). Owed, attended: a one-drive boot; the
+  960 G pull; the 960 G's own never-trimmed blocks (its sync ran ~32 MB/s in the second half). nx-01's 12-27 slot-0 loss
   keeps the shared backplane a candidate. `docs/incidents/2026-11-20-nx-02-boot-disk.md` §Recurrence 2026-12-28.
 - **PICKUP (2026-12-23 — nx-02 recovered 13:56Z, router back on it 14:09Z, all backups archiving).** Owed: REPLACE the boot SSD (the
   same drive has left the bus twice, 32 days apart; a mirror is lesson 2) and CPU headroom for a wk-04 outage (lesson 6):

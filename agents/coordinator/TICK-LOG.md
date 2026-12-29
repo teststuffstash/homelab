@@ -17066,4 +17066,8 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   ESP copy, GRUB, `lvconvert -m1`; both legs `AA` 08:06Z (14 min). `maint check` clean, closed without `--force`.
 - Handed off: `AgentWorkerEgressDropped` (namespace homelab, 07:51Z; cleared before the close).
 - #5629 (still unarmed) carries the runbook text for all of it.
+- Window `seat-1798532565-8757` 08:22Z → 10:25Z (operator: "do the backup"): CT 220 stopped 08:22:58Z, old pool renamed aside, new
+  300 G pool on the 480 G, `dd` + `cmp` identical, CT 220 up 08:35Z, old pool removed, `lvconvert -m1` on `data_tdata` +
+  `data_tmeta`; synced 10:03:26Z (87 min, the 960 G slowed to ~32 MB/s). Claimed `TargetDown` + `EndpointProbeFailing` (backup
+  Garage); handed off `CiRunnerRootFsFillingUp`, `AgentWorkerEgressDropped`; closed `--force` past the latter.
 
