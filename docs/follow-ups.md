@@ -491,11 +491,13 @@ the block needs pruning, not more headings.
       `filter=all`/`run_attempt` (lh5df's re-run gap; partial-re-run copies no longer go negative). **Next:** run side —
       alert at 2× a workflow's p95 wall. Push-triggered `sync` queues behind a full pool. Relates FU-200.
 
-- [ ] **FU-171** — **A >~30-min session outlives its ~1h git token — any rail, both arms.** 4 sightings: 10-06 loop-ns coordinator homelab#2181 (TOOL_GAP: no GH_TOKEN_FILE in `<stack>-agents`); 08-14
-      reviewer #447 (47 min, verdict lost); 09-01 coordinator oracle #328 (29 min — `LOOP_FETCH` mints once at
-      PREP, no refreshable mount in `<stack>-agents`); 09-01 reviewer PR#1228 (31 min, subscription — verdict
-      unpostable, pod key held re-dispatch ~46 min). Interim: reviewer Go failover → deepseek-v4-flash.
-      **Next:** re-mint on 401 in the gh wrapper, both arms; re-verify on the next >30-min review. Relates FU-170, #435.
+- [ ] **FU-171** — **A session longer than its ~1h git token gets 401 from `gh`, both arms.** `<stack>-agents`
+      holds no git Secret, so `LOOP_FETCH`'s one token at PREP is all a session has. 12 sightings: 8 in #1370
+      (closed 12-29, the evidence log), oracle #328 (09-01), reviewer #447 (08-14) and PR#1228 (09-01, verdicts lost), #2181 (10-06). Coordinators have
+      a by-hand re-fetch in the brief since 12-24 (#5325); the reviewer has nothing.
+      **Ruled 2026-12-29:** with no token file, the `gh` wrapper fetches from the git broker for its own role.
+      Wrapper = agent-coordinator#41; launcher half (export role + start token) = with agent-loop intake.
+      **Next:** both landed → verify on a >60-min coordinator and a late-token review. Relates FU-170, #435.
 - [ ] **FU-172** — **#447 r1 review residues (operator merged wittingly, 2026-08-14).** The
       verdict died in posting (FU-171); the operator merged #447 direct (08:11Z). Findings are
       preserved in S3 (`reviewer-r1-20260814T075318Z`). Remaining: (1) only-free guardrail

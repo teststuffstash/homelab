@@ -100,7 +100,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   6. A fix-round ride keeps gating after its PR merges (oracle handoff 12-14, answered in `oracle/done/`):
      `pr-open` step 3/6 cover calls after the merge; a gate already RUNNING is never cancelled — loop component,
      stop-and-ask: cancel live rides at merge (coordinator/merged-closeout) / a PR-state watch in the gate / accept.
-  8. Small closes, rec in brackets: #1280 (close), #1237 (close, superseded by #3714), #3424 (close, children done),
+  8. Small closes, rec in brackets: #1237 (close, superseded by #3714), #3424 (close, children done),
      PR #3147 (close — the pilot is superseded by `islands/scan/`; check its comment-author trust note has an owner),
      #4362 (name an island so intake sees it), allure-behavior-snippets#62/#63 (arm or close — unarmed get no
      review), circles-iac#213 (deploy-bot PR approved 12-04, never armed), sleep-iac#80 (conflicting since 08-30, armed;

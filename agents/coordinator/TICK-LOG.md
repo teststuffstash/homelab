@@ -17094,3 +17094,7 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   `no-sync` (952). Capture + 5-s counters on both nodes in `/var/tmp/pfdiag` until ~17:14Z 12-30. #5613 open for the burst read.
 - Not done: FU-298 (a) (branch pushed, untested); no automatic removal trigger for the workaround (FU-297 line only);
   `MgmtAnsibleApplyStopped` does not name the maintenance/armed-restore state (reviewer comment on #5645).
+
+- **2026-12-29 (seat) — #1280 closed not planned (operator "yes").** Evidence = the 12-16 read (ledger distribution + the 46
+  non-content rulings), posted on the issue. README §ci-cause note reworded by PR. The two optional §ci-cause fixes of 12-16
+  (class definitions; no marker on review/spec rulings) were not ordered.

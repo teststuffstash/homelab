@@ -1918,8 +1918,8 @@ test Garage)`), and the ledger's reader captures the whole string up to the ` cl
 (homelab#1775 — a no-space capture silently dropped 40% of production markers). `class` is the
 ruling's own diagnosis category; `unknown` is legal and honest.
 `basis`: `observed` = probed/read THIS instance's evidence; `prior` = pattern refs (name them);
-`hypothesis` = untested. **The tag is DATA — it changes no routing, no play behavior.** (#1280's
-rule waits for the distribution; do not implement any basis-keyed branching.)
+`hypothesis` = untested. **The tag is DATA — it changes no routing, no play behavior.** (Do not
+implement any basis-keyed branching: #1280 proposed it and was closed on the evidence.)
 
 The B1 emitter (`agents/ledger.py`) harvests these markers at terminal-label time into the
 `ci_causes: []` row field — closing the recorded "CI cause unclassified" ledger gap (FU-058

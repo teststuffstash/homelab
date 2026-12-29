@@ -75,7 +75,7 @@ see and never approves. This skill reads what the bot does not, on a PR the bot 
 
 ## Limits
 
-- **`agents/**` only, and only families with a file here** ([launcher](launcher.md) is the first).
+- **`agents/**` only, and only families with a file here** ([launcher](launcher.md) was the first, [dig](dig.md) the second).
   The other owned paths (`policy/`, `mgmt/`, `.github/`, `tofu/github/`, `.agents/`) stay the
   operator's read.
 - **Machine PRs only.** A seat-authored PR needs no codeowner read (author is the codeowner).
