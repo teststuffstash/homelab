@@ -14,10 +14,14 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import shutil
 from pathlib import Path
 
+import httpx
 import pytest
 
+from agent_gateway.app import create_app
+from agent_gateway.codex import CodexBackend
 from agent_gateway.config import RAIL_PREFIX
 from agent_gateway.tiers import SUBSCRIPTION_RAILS, join_aa_id, list_price, row_cost, same_model
 
@@ -32,7 +36,16 @@ from ._catalog_rows import (
     or_refreshed,
     verdict,
 )
+from ._codex_world import (  # noqa: F401 — fixtures
+    CODEX_BASE,
+    codex_policy,
+    codex_store,
+    codex_transport,
+    codex_upstream,
+    exchange,
+)
 from .conftest import attach_json, given, quiet, rule, when, world
+from .test_catalog_codex_canary import DECLARATION, WIRE, _history, _record
 
 pytestmark = rule("GW-MODEL-TIERS")
 WORLD = "openrouter-endpoints + the Go catalog"
@@ -145,7 +158,7 @@ DERIVE_ROWS = [
                  id="a benched candidate with no value on the score axis is in no list and is named ⚖"),
     pytest.param("policy rails.anthropic.models naming four aliases", "ok", "anthropic", "T0 + 21600 s",
                  "heavy FXD · standard FXC, FXD · light FXB, FXC, FXD", "none", "none", "heavy true · standard true · light true",
-                 id="a subscription rail's candidates are the policy's ids ⚖"),
+                 id="the anthropic rail's candidates are the policy's ids ⚖"),
 ]
 
 
@@ -551,7 +564,8 @@ RULINGS = {
     "every priced-rail list has ≤ cap ids with non-decreasing cost per clean ride": _ruling_cheapest,
     "every anthropic and codex row with a price carries basis `list`, and each of their lists has non-decreasing cost per clean ride": _ruling_subscription,
     "every id of a derived list is a candidate of its rail's source: openrouter = the OpenRouter view's ids priced at the selected endpoint; "
-    "anthropic and codex = the policy's ids; opencode = the Go catalog's listed ids at the Go price, none a subscription rail's twin": _ruling_candidates,
+    "anthropic = the policy's ids (this world declares no codex rail: its candidates are §The codex candidates' rows); "
+    "opencode = the Go catalog's listed ids at the Go price, none a subscription rail's twin": _ruling_candidates,
     "every evidence row's `aa_id` is what `join_aa_id` returns over the store's benched ids": _ruling_join,
     "no id in a derived list has a null `aa_id`, nor a null price": _ruling_unbenched,
 }
@@ -681,3 +695,159 @@ async def test_the_derivation_as_series(gw, app, mcp, clock, store_before, refre
     verdict(f"{series} = {expected_value}", expected_value={"expected": expected_value, "actual": ", ".join(sorted(values)) or "absent"},
             declared={"expected": True, "actual": "# TYPE gateway_tier_cell gauge" in text}, store_before={"actual": store_before},
             refresh={"actual": refresh})
+
+
+# ── The codex candidates ─────────────────────────────────────────────────────────────────────
+# the codex rows' world: the five `openai/` rows as (intelligence, out $/M, in $/M) — specs/worlds/README.md
+CODEX_MODELS = {"m-a": (60, 40.0, 8.0), "m-b": (54, 10.0, 2.0), "m-c": (47, 5.0, 1.0), "m-o": (None, 12.0, 2.4),
+                "fixture-model": (80, 1.0, 0.2)}
+CODEX_LIST_PRICES = {**HAND_LIST_PRICES, "openai": {mid: {"in": i, "out": o} for mid, (_, o, i) in CODEX_MODELS.items()}}
+CODEX_WORLD = {"policy": "policy-codex", "upstream": "wire-codex · codex-canary"}
+
+
+def codex_hand_view(at: float, m_o: float | None = None) -> dict:
+    v = hand_view(at=at)
+    for mid, (score, _, _) in CODEX_MODELS.items():
+        v["benchmarks"][f"openai/{mid}"] = {"intelligence": m_o if mid == "m-o" else score, "coding": None, "agentic": None,
+                                            "coding_agent": None, "coding_agent_name": None}
+    return v
+
+
+@pytest.fixture
+async def codex_app(settings, codex_policy, secrets, codex_transport, clock, codex_store, exchange, store, tmp_path):  # noqa: F811
+    canary = tmp_path / "codex-canary.json"
+    shutil.copy(DECLARATION, canary)
+    client = httpx.AsyncClient(transport=codex_transport)
+    s = dataclasses.replace(settings, upstreams={**settings.upstreams, "codex": CODEX_BASE}, codex_canary_path=str(canary),
+                            wire_path=str(WIRE))
+    yield create_app(s, policy=codex_policy, source=secrets, store=store, client=client, clock=clock,
+                     codex_backend=CodexBackend(codex_store, exchange))
+    await client.aclose()
+
+
+async def _codex_tiers(app) -> dict:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://gw") as c:
+        v = await tiers_view(c)
+    attach_json("GET /catalog/tiers", v)
+    return v
+
+
+def _view_rows(cell: str) -> list[tuple[str, str, str]]:
+    return [] if cell == "none" else [tuple(part.split(" · ")) for part in cell.split(", ")]
+
+
+def _codex_ids(cell: str) -> list[str]:
+    return [] if cell == "none" else [f"codex/{i}" for i in cell.split(", ")]
+
+
+def _codex_lists(rail: dict) -> str:
+    def ids(t: str) -> str:
+        return ", ".join(i.removeprefix("codex/") for i in rail["tiers"][t]["list"]) or "none"
+    return " · ".join(f"{t} {ids(t)}" for t in TIERS)
+
+
+def _arrange_states(app, store, rows: list[tuple[str, str, str]], now: float) -> None:
+    """`eligible` = one clean judged ride, `excluded` = a struck canary inside its cooldown, `candidate` = no ride."""
+    for cid, _, state in rows:
+        if state == "eligible":
+            _history(store, cid, ["clean"])
+        elif state == "excluded":
+            app.state.codex_catalog.judge(f"codex/{cid}", "codex", False, "harness-gave-up", now)
+
+
+ALL_ELIGIBLE = "m-a · list · eligible, m-b · list · eligible, m-c · list · eligible"
+ALL_LISTS = "heavy m-b, m-a · standard m-c, m-b, m-a · light m-c, m-b, m-a"
+A_C_LISTS = "heavy m-a · standard m-c, m-a · light m-c, m-a"
+CODEX_ROWS = [
+    pytest.param("codex/fixture-model", ALL_ELIGIBLE, "none", "none", ALL_LISTS, "none", "none",
+                 id="the listed, eligible ids are the candidates, not the policy's ⚖"),
+    pytest.param("codex/fixture-model", "m-a · list · eligible, m-b · list · candidate, m-c · list · eligible", "none", "none",
+                 A_C_LISTS, "none", "none", id="a listed id that has not had its clean turn is no candidate"),
+    pytest.param("codex/fixture-model", "m-a · list · eligible, m-b · list · excluded, m-c · list · eligible", "none", "none",
+                 A_C_LISTS, "none", "none", id="an excluded id is no candidate"),
+    pytest.param("codex/fixture-model", "m-a · list · eligible, m-b · hide · eligible, m-c · list · eligible", ALL_LISTS, "none",
+                 A_C_LISTS, "none", "none", id="an id the vendor hides leaves the lists, though it once rode clean ⚖"),
+    pytest.param("codex/fixture-model", "m-a · list · eligible, m-c · list · eligible", ALL_LISTS, "none",
+                 A_C_LISTS, "none", "none", id="an id the account no longer lists leaves the lists"),
+    pytest.param("codex/fixture-model", ALL_ELIGIBLE + ", m-o · list · eligible", "none", "none", ALL_LISTS, "none", "m-o",
+                 id="an eligible id without a score is named and in no list ⚖"),
+    pytest.param("codex/fixture-model", ALL_ELIGIBLE + ", m-o · list · eligible", "none", "52",
+                 "heavy m-b, m-a · standard m-c, m-b, m-o · light m-c, m-b, m-o", "none", "none",
+                 id="an older id with a score competes, and the cap drops the dearest ⚖"),
+    pytest.param("codex/fixture-model", "m-a · list · candidate, m-b · list · candidate", ALL_LISTS, "none",
+                 ALL_LISTS, "heavy, standard, light", "none",
+                 id="no eligible id: every tier is undecided and keeps its last derived list ⚖"),
+    pytest.param("codex/fixture-model", "none", "none", "none", "no codex rail", "—", "—",
+                 id="no codex snapshot: the rail is held, the policy's list stands in for nothing ⚖"),
+]
+
+
+@pytest.mark.parametrize(("policy_ids", "view", "derivation_before", "m_o_score", "expected_lists", "expected_undecided",
+                          "expected_unscored"), CODEX_ROWS, ids=[p.id for p in CODEX_ROWS])
+async def test_the_codex_candidates(codex_app, codex_policy, codex_upstream, store, clock, policy_ids, view, derivation_before,  # noqa: F811
+                                    m_o_score, expected_lists, expected_undecided, expected_unscored):
+    world(**CODEX_WORLD, note="a hand-written openrouter view with the five openai/ rows")
+    app, td, rows = codex_app, codex_app.state.tier_derivation, _view_rows(view)
+    with given(f"policy_ids = {policy_ids} · view = {view} · derivation_before = {derivation_before} · m_o_score = {m_o_score}"):
+        for tier in TIERS:
+            codex_policy.rails["codex"].models[tier] = (policy_ids,)
+        td.list_prices = lambda: CODEX_LIST_PRICES
+        if derivation_before != "none":
+            real = td.codex_ids
+            td.codex_ids = lambda: ["m-a", "m-b", "m-c"]
+            td.or_view = lambda: codex_hand_view(T0)
+            assert td.run()
+            assert _codex_lists(td.view()["rails"]["codex"]) == derivation_before, "the arranged derivation"
+            td.codex_ids = real
+        _arrange_states(app, store, rows, T0)
+        if rows:
+            _record(store, T0, [(cid, visibility) for cid, visibility, _ in rows])
+            app.state.codex_catalog.snapshot()
+        clock.advance(21600)
+        td.or_view = lambda: codex_hand_view(clock(), None if m_o_score == "none" else float(m_o_score))
+    with when("the OpenRouter leg's good refresh at T0 + 21600 s fires its hook"):
+        app.state.orcatalog.on_refresh()
+    v = await _codex_tiers(app)
+    r = v["rails"].get("codex")
+    lists = undecided = unscored = None
+    if r is None:
+        lists, undecided, unscored = "no codex rail", "—", "—"
+    else:
+        lists = _codex_lists(r)
+        undecided = ", ".join(t for t in TIERS if t in r["undecided"]) or "none"
+        unscored = ", ".join(i.removeprefix("codex/") for i in r["unscored"]) or "none"
+    verdict(f"lists = {expected_lists} · undecided = {expected_undecided} · unscored = {expected_unscored}",
+            expected_lists={"expected": expected_lists, "actual": lists},
+            expected_undecided={"expected": expected_undecided, "actual": undecided},
+            expected_unscored={"expected": expected_unscored, "actual": unscored},
+            derived_at={"expected": at_iso("T0 + 21600 s"), "actual": v["derived_at"]},
+            vendor_requests={"expected": 0, "actual": len(codex_upstream.models_requests) + len(codex_upstream.calls)},
+            policy_ids={"actual": policy_ids}, view={"actual": view}, derivation_before={"actual": derivation_before},
+            m_o_score={"actual": m_o_score})
+
+
+CODEX_RECORD_ROWS = [
+    pytest.param("m-a, m-c, all `list`, fetched T0", "m-a, m-b, m-c, all `list`, fetched T0 + 21000 s", ALL_LISTS,
+                 id="a newer record is read by the derivation itself, with nobody opening the view ⚖"),
+]
+
+
+@pytest.mark.parametrize(("snapshot", "record", "expected_lists"), CODEX_RECORD_ROWS, ids=[p.id for p in CODEX_RECORD_ROWS])
+async def test_the_derivation_reads_the_codex_record(codex_app, codex_upstream, store, clock, snapshot, record, expected_lists):  # noqa: F811
+    world(**CODEX_WORLD, note="a hand-written openrouter view with the five openai/ rows")
+    app, td = codex_app, codex_app.state.tier_derivation
+    with given(f"snapshot = {snapshot} · record = {record}"):
+        td.list_prices = lambda: CODEX_LIST_PRICES
+        for cid in ("m-a", "m-b", "m-c"):
+            _history(store, cid, ["clean"])
+        _record(store, T0, [("m-a", "list"), ("m-c", "list")])
+        app.state.codex_catalog.snapshot()
+        _record(store, T0 + 21000, [("m-a", "list"), ("m-b", "list"), ("m-c", "list")])
+        clock.advance(21600)
+        td.or_view = lambda: codex_hand_view(clock())
+    with when("the OpenRouter leg's good refresh at T0 + 21600 s fires its hook"):
+        app.state.orcatalog.on_refresh()
+    v = await _codex_tiers(app)
+    verdict(f"lists = {expected_lists}", expected_lists={"expected": expected_lists, "actual": _codex_lists(v["rails"]["codex"])},
+            vendor_requests={"expected": 0, "actual": len(codex_upstream.models_requests) + len(codex_upstream.calls)},
+            snapshot={"actual": snapshot}, record={"actual": record})
