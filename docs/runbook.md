@@ -930,6 +930,7 @@ carries `host` / `vg` / `lv`; the pairs today are:
 |---|---|---|---|
 | `pve` | `192.168.2.3` | `pve` / `data` (Proxmox storage `local-lvm`) | cp-01, wk-01, wk-02, wk-03 (+ ci-runner-01, not a k8s node) |
 | `nx-02` | `192.168.2.59` | `nvme-thin` / `data` (Proxmox storage `nvme-thin`) | cp-02, wk-04 (+ ci-runner-02, not a k8s node) |
+| `nx-02` | `192.168.2.59` | `pve` / `data` (Proxmox storage `local-lvm`, 300 G, mirrored) | no Talos VM — only CT 220, the backup Garage, whose 400 G disk is larger than the pool. The VM recipe below does not apply: free space inside Garage (expire backups), [the boot mirror](#nx-02s-boot-mirror-lvm-raid1) |
 
 Below, `<host>`, `<vg>` and `<vmid>` are that row's values; the worked numbers are pve's.
 
@@ -1123,18 +1124,28 @@ root or the backup pool runs at ~35–40 MB/s.
     blockdev --rereadpt /dev/sdN && udevadm settle
     dd if=/dev/disk/by-id/<other drive>-part2 of=/dev/sdN2 bs=1M conv=fsync   # the ESP
     pvcreate /dev/sdN3 && udevadm settle && vgextend pve /dev/sdN3
-    lvconvert -y --repair pve/root && lvconvert -y --repair pve/swap   # leg gone; else --replace <old PV>
-    vgreduce --removemissing pve
+    # all FOUR mirrored volumes; the pool's two are named by sub-volume (`--repair pve/data` is the
+    # thin-metadata repair, a different operation). Leg gone: --repair; leg present: --replace <old PV>
+    for lv in root swap data_tdata data_tmeta; do lvconvert -y --repair pve/$lv; done
+    vgreduce --removemissing pve     # refuses while any volume still has a leg on the missing PV
     grub-install --target=i386-pc /dev/disk/by-id/<new drive>
     # then name both drives in grub-pc/install_devices (debconf-set-selections)
 
-No reboot and no pulled drive until `sync_percent` reads 100. A `vgextend` straight after
-`pvcreate` can fail with `No device found`; settle udev and run it again.
+No reboot and no pulled drive until `sync_percent` reads 100 on all four (`lvs -a`). A `vgextend`
+straight after `pvcreate` can fail with `No device found`; settle udev and run it again. The new
+drive's LVM partition needs ~406 G (root 96, swap 8, pool 300 + 1). `--repair` on the two pool
+sub-volumes has not been run on this host; `-m1` on them has (the pool move below).
 
-**The same drive back after an erase** (done 2026-12-29; a reinserted drive gets a new letter):
-before the erase `lvconvert -y -m0 pve/root <its part3>`, the same for `swap`, `vgreduce pve <its
-part3>`, `pvremove` it; after the erase the recipe above with `lvconvert -y --type raid1 -m1
-pve/root <its part3>` (and `swap`) in place of `--repair`. Root has one leg in between.
+**The same drive back after an erase** (done 2026-12-29 for root and swap, before the pool was
+mirrored; a reinserted drive gets a new letter). Every volume runs on one leg in between.
+
+    P=/dev/disk/by-id/<the drive>-part3
+    for lv in root swap data_tdata data_tmeta; do lvconvert -y -m0 pve/$lv $P; done
+    pvs -o pv_name,pv_pe_alloc_count $P      # must read 0: nothing left on it
+    vgreduce pve $P && pvremove -y $P
+    ls /sys/block/<sdN>/sdN3/holders/        # empty, then the erase (the hdparm pair above)
+    # partition, ESP, pvcreate, vgextend and GRUB as in "Replace a leg", then:
+    for lv in root swap data_tdata data_tmeta; do lvconvert -y --type raid1 -m1 pve/$lv $P; done
 
 **How the backup target moved onto the mirror** (2026-12-29, CT 220 down 08:22:58Z → 08:35Z; the
 recipe for rebuilding a pool smaller, two copies at every step, storage id unchanged so tofu's
