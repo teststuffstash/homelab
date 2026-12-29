@@ -484,9 +484,10 @@ esac
 # (GW-SESSIONS-ADMIT).
 #   • The request names NO harness, so the walk follows the role's rail order and the harness follows
 #     the picked cell (gateway/specs/endpoints/sessions.md §The harness follows the cell): an
-#     anthropic or Go cell → `claude`, a codex cell → `codex`. `--harnesses claude,codex` is what
-#     this pod runs — any other answer (an openai-only cell → opencode) fails closed in the helper.
-#     REVIEW_HARNESS carries the answer into the pod, whose RUNPART runs harness_run (claude or codex).
+#     anthropic-dialect cell → `claude`, a codex cell → `codex`, an openai-dialect Go cell →
+#     `opencode`. `--harnesses claude,codex,opencode` is what
+#     this pod runs — any other answer fails closed in the helper.
+#     REVIEW_HARNESS carries the answer into the pod, whose RUNPART runs harness_run.
 #   • Decorrelation from the author: the gateway has no family-exclusion input (FU-188).
 #   • A repo no stack claims, then an explicit --model (the gateway serves the model), are refused
 #     before any request: exit 2, no pod.
@@ -513,7 +514,7 @@ if [ "$_gw_rc" = 0 ]; then
   # --attempt: this launcher's own re-admission counter at the SAME round (GW-SESSIONS-RETRY),
   # set only by its strike re-entry (reviewer-gateway-outcome); unset = attempt 1.
   gw_admit --stack "$_gw_stack" --role reviewer --task "${TASK_KEY:-review-${PROJECT}-${PR}}" --round "$ROUND" \
-    --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harnesses claude,codex --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
+    --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harnesses claude,codex,opencode --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
 fi
 case "$_gw_rc" in
   0)
@@ -1182,7 +1183,7 @@ upload_transcripts() {
         '{role:$role, project:$project, issue:$issue, pr:$pr, task:$task, round:($round|tonumber), model:$model,
           session_key:$key, pod:$pod, exit_status:($rc|tonumber? // $rc),
           files:["result.json"], grafana_query:("{pod=\""+$pod+"\"}")}
-         + (if $harness == "codex" then {harness:$harness} else {} end)' > /tmp/manifest.json
+         + (if $harness != "claude" then {harness:$harness} else {} end)' > /tmp/manifest.json
   [ -s /tmp/result.json ] && { s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/result.json "$P/result.json" || echo "transcripts: result.json upload FAILED (non-fatal)"; }
   find "$HOME/.claude/projects" -name '*.jsonl' 2>/dev/null | while read -r f; do
     s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp "$f" "$P/$(basename "$f")" || echo "transcripts: upload FAILED for $f (non-fatal)"
@@ -1194,6 +1195,10 @@ upload_transcripts() {
       find "${CODEX_HOME:-$HOME/.codex}/sessions" -name 'rollout-*.jsonl*' 2>/dev/null; } | while read -r f; do
       s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp "$f" "$P/$(basename "$f")" || echo "transcripts: upload FAILED for $f (non-fatal)"
     done
+  fi
+  # An opencode ride's transcript: its `run --format json` event stream.
+  if [ "${REVIEW_HARNESS:-claude}" = "opencode" ] && [ -s /tmp/opencode-run.jsonl ]; then
+    s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/opencode-run.jsonl "$P/opencode-run.jsonl" || echo "transcripts: upload FAILED for opencode-run.jsonl (non-fatal)"
   fi
   s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/manifest.json "$P/manifest.json" || echo "transcripts: manifest upload FAILED (non-fatal)"
   echo "transcripts: uploaded → $P"
@@ -1219,7 +1224,8 @@ fi
 # agents/harness-run.sh (embedded below at launcher build time, so the pod never depends on a
 # checkout ref carrying it): claude writes its own result object; the codex arm keeps codex's JSONL
 # event stream OFF the pod log (a `{` line there would end the launcher's preamble) and synthesizes
-# a claude-shaped result object from it, so every reader below and in the launcher stays harness-blind.
+# a claude-shaped result object from it (the opencode arm likewise), so every reader below and in the
+# launcher stays harness-blind.
 # Checked on its own: inside the RUNPART assignment a failed `cat` is masked by the heredoc's status.
 _hrun_file="$HERE/harness-run.sh"
 if [ ! -r "$_hrun_file" ]; then
@@ -1607,7 +1613,7 @@ review_outcome_class() {
         *"exit-contract: terminal OK — agent/error"*)      echo "clean agent-error";;
         *)                                                  echo "clean terminal";;
       esac;;
-    97) return 0;;
+    97|126|127) return 0;;   # the harness never ran: no verdict on the model (as coord_gw_end)
     *)
       case "$3" in *"exit-contract: review-state re-read FAILED"*|*"exit-contract: REVIEWER_LOGIN unset"*) return 0;; esac
       if [ "$2" = 10 ]; then echo "no-verdict rc=10"; else echo "harness-death rc=$2"; fi;;

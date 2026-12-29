@@ -523,8 +523,8 @@ ROLE_HARNESSES_LOAD = [
                  id="an empty list refuses the load ⚖"),
     pytest.param("policy-codex", "[codex]", "PolicyError, naming roles.reviewer.harnesses",
                  id="a list without the role's own harness refuses the load ⚖"),
-    pytest.param("policy-codex", "argocd/resources/agent-gateway/policy.json", "loads; roles.reviewer.harnesses = [claude, codex], roles.coordinator.harnesses = [claude, codex], no other role holds a list",
-                 id="the deployed policy: the reviewer and the coordinator run claude and codex ⚖"),
+    pytest.param("policy-codex", "argocd/resources/agent-gateway/policy.json", "loads; roles.reviewer.harnesses = [claude, codex, opencode], roles.coordinator.harnesses = [claude, codex, opencode], no other role holds a list",
+                 id="the deployed policy: the reviewer and the coordinator run claude, codex and opencode ⚖"),
 ]
 
 
@@ -558,6 +558,51 @@ def test_a_roles_harnesses_load(world, role_harnesses, expected_load):
         except PolicyError as e:
             actual = "PolicyError, naming roles.reviewer.harnesses" if "roles.reviewer.harnesses" in str(e) else f"PolicyError: {e}"
     expect({"load": actual}, load=expected_load)
+
+
+DEPLOYED_GO_ONLY = [
+    pytest.param("policy-codex", "reviewer", "5/0/2", "dispatch", "opencode", "opencode",
+                 id="with anthropic and codex full, the deployed reviewer is answered on the Go rail under opencode"),
+    pytest.param("policy-codex", "coordinator", "5/0/2", "dispatch", "opencode", "opencode",
+                 id="with anthropic and codex full, the deployed coordinator is answered on the Go rail under opencode"),
+]
+
+
+@pytest.mark.parametrize(("world", "role", "active", "expected_decision", "expected_rail", "expected_harness"), DEPLOYED_GO_ONLY)
+async def test_the_deployed_roles_reach_the_go_rail(codex_app, codex_gw, codex_policy, clock, world, role, active,
+                                                    expected_decision, expected_rail, expected_harness):
+    import json
+
+    from agent_gateway.config import Policy
+
+    path = ISLAND.parent / DEPLOYED_POLICY_PATH
+    if not path.exists():
+        pytest.skip("service-only checkout: the deployed policy is not here")
+    enter_world(world)
+    inputs(role=role, active=active)
+    with given(f"roles.{role} and rails.opencode.models of {DEPLOYED_POLICY_PATH}, over the world's policy"):
+        deployed = Policy.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        codex_policy.roles[role] = deployed.roles[role]
+        codex_policy.rails["opencode"] = dataclasses.replace(codex_policy.rails["opencode"], models=deployed.rails["opencode"].models)
+        store = codex_app.state.sessions.store
+        fetched_at, listing = store.snapshot_load("config")
+        docs_at, docs = store.snapshot_load("docs")
+        openai_row = listing["models"]["deepseek-v4.1-flash"]  # the world's openai-dialect Go row, under each deployed id
+        for tier in deployed.rails["opencode"].models.values():
+            for model in tier:
+                wire = model.removeprefix("opencode-go/")
+                listing["models"].setdefault(wire, openai_row)
+                for plan in docs["plans"].values():
+                    plan.setdefault(wire, plan["deepseek-v4.1-flash"])
+        store.snapshot_save("config", fetched_at, listing)
+        store.snapshot_save("docs", docs_at, docs)
+    await codex_ready(codex_app, clock)
+    await fill_rails(codex_gw, active, CODEX_RAILS)
+    asked = {"stack": "platform", "task": TASK, "role": role}
+    with when(f"POST /sessions {asked}"):
+        r = await codex_gw.post("/sessions", json=asked)
+    assert r.status_code == 200, r.text
+    expect(r.json(), decision=expected_decision, rail=expected_rail, harness=expected_harness)
 
 
 # `body` cell → the request: a well-formed body with the named keys set.

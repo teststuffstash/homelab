@@ -28,8 +28,8 @@
   },
   "roles": {
     "worker":      {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "standard", "harness": "opencode"},
-    "reviewer":    {"rails": ["anthropic", "opencode", "codex"],                "tier": "heavy",    "harness": "claude", "harnesses": ["claude", "codex"]},
-    "coordinator": {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude", "harnesses": ["claude", "codex"]},
+    "reviewer":    {"rails": ["anthropic", "opencode", "codex"],                "tier": "heavy",    "harness": "claude", "harnesses": ["claude", "codex", "opencode"]},
+    "coordinator": {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude", "harnesses": ["claude", "codex", "opencode"]},
     "responder":   {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude"},
     "retro":       {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "heavy",    "harness": "opencode"},
     "researcher":  {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "heavy",    "harness": "opencode"},

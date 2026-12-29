@@ -3,6 +3,9 @@
 # Runs under `bash agents/harness-run-test.sh` and as the clause-replay suite fixture
 # `harness-run-arms` (agents/replay/fixtures/harness-run-arms/fixture.yaml).
 #
+# The opencode arm (homelab#5556) has its own section at the end; its last leg runs the real binary
+# where the image has one and says SKIPPED where it does not.
+#
 # Covers issue #5554 acceptance items 1–5 directly against PATH stubs (no real LLM calls):
 #   1. no gateway-session `agent-codex` / `claude -p` invocation outside harness-run.sh (the
 #      coordinator's two non-gateway `claude -p` lines excepted); one function per harness;
@@ -20,6 +23,7 @@ set -uo pipefail
 # Hermeticity: ambient launcher / model env on a developer box must never leak into the arms.
 unset MODEL PROMPT SYSFILE PERM_MODE RUBRIC_FLAG MCP_FLAG HRUN_MAX_TURNS HRUN_CALLER \
   HRUN_SYS_HEADER HRUN_CLAUDE_FLAGS HRUN_PROMPT HRUN_PROMPT_FILE REVIEW_HARNESS GO_SERVED \
+  BASH_ENV OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT HRUN_MCP_CONFIG STUB_OC_RC STUB_OC_EVENTS \
   AGENT_GATEWAY_PULL_URL ANTHROPIC_MODEL STUB_CLAUDE_RC STUB_CODEX_RC STUB_CLAUDE_STREAM \
   STUB_CLAUDE_OMIT_COST
 
@@ -393,7 +397,7 @@ claude_case "noise before the object is skipped" $'warn: x\n{"type":"result","re
 # CLI: an earlier run's result file is never printed as this run's
 printf '%s\n' '{"result":"stale success","is_error":false}' > "$T/stale.json"
 rc=0
-HRUN_RESULT_FILE="$T/stale.json" bash "$HERE/harness-run.sh" opencode > "$T/stale.out" 2>&1 || rc=$?
+HRUN_RESULT_FILE="$T/stale.json" bash "$HERE/harness-run.sh" cursor > "$T/stale.out" 2>&1 || rc=$?
 if [ "$rc" -eq 2 ] && ! grep -q 'stale success' "$T/stale.out"; then
   ok "CLI: unknown harness prints no previous result (rc 2)"
 else
@@ -408,6 +412,183 @@ if argv_has "$D/claude.argv0" "$D/mine.md" && ! argv_has "$D/claude.argv0" /othe
   ok "claude: HRUN_SYSFILE overrides RUBRIC_FLAG"
 else
   bad "sysfile precedence" "$(tr '\0' ' ' < "$D/claude.argv0")"
+fi
+
+# ── the opencode arm (homelab#5556) ────────────────────────────────────────────────────────────
+OC="$T/oc-bin"; mkdir -p "$OC"
+# The stub records argv, stdin, the env the arm sets, and what a command run through opencode's own
+# shell form (`$SHELL -c`, observed on 2.5.1) finds as `gh`; then prints an event stream.
+cat > "$OC/opencode" <<'STUB'
+#!/usr/bin/env bash
+: "${STUB_DIR:?}"
+printf '%s\0' "$@" > "$STUB_DIR/oc.argv0"
+{ printf 'fd0=%s\n' "$(readlink /proc/self/fd/0 2>/dev/null || echo '?')"
+  if IFS= read -r -t 2 _line; then echo "read=got"; else echo "read=eof(rc=$?)"; fi
+} > "$STUB_DIR/oc.stdin"
+{ printf 'OPENCODE_CONFIG_CONTENT=%s\n' "${OPENCODE_CONFIG_CONTENT-<unset>}"
+  printf 'OPENCODE_CONFIG=%s\n' "${OPENCODE_CONFIG-<unset>}"
+  printf 'PROJECT_OFF=%s\nBASH_ENV=%s\nSHELL=%s\nPWD=%s\n' "${OPENCODE_DISABLE_PROJECT_CONFIG-<unset>}" "${BASH_ENV-<unset>}" "$SHELL" "$PWD"; } > "$STUB_DIR/oc.meta"
+"$SHELL" -c 'command -v gh' > "$STUB_DIR/oc.gh" 2>/dev/null
+echo 'opencode stderr note' >&2; echo '{"not":"for the pod log"}' >&2
+[ -z "${STUB_OC_EVENTS+x}" ] || { printf '%s' "$STUB_OC_EVENTS"; exit "${STUB_OC_RC:-0}"; }
+printf '%s\n' '{"type":"step_start","sessionID":"ses_stub"}' \
+  '{"type":"tool_use","sessionID":"ses_stub","part":{"tool":"shell"}}' \
+  '{"type":"step_finish","sessionID":"ses_stub","part":{"tokens":{"input":60,"output":7,"reasoning":3,"cache":{"read":40,"write":2}}}}' \
+  '{"type":"text","sessionID":"ses_stub","part":{"text":"opencode ok"}}' \
+  '{"type":"step_finish","sessionID":"ses_stub","part":{"tokens":{"input":1,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}}'
+exit "${STUB_OC_RC:-0}"
+STUB
+chmod +x "$OC/opencode"
+PIN="$T/pin"; mkdir -p "$PIN"; printf '#!/bin/sh\necho pinned\n' > "$PIN/gh"; chmod +x "$PIN/gh"
+printf 'export PATH=/usr/bin:/bin\n' > "$T/reset-path.sh"
+# a checkout with its own instructions, as the reviewer's clone
+CO="$T/checkout"; mkdir -p "$CO"; git -C "$CO" init -q; printf 'CHECKOUT-CLAUDE-MD\n' > "$CO/CLAUDE.md"
+
+# oc_run <dir> <env assignments…> — one arm run in the checkout, HOME isolated
+oc_run() {
+  local d="$1"; shift
+  mkdir -p "$d/home"
+  ( cd "$CO" && env -u XDG_CONFIG_HOME HOME="$d/home" TMPDIR="$d" STUB_DIR="$d" PATH="$PIN:$OC:$PATH" HRUN_RESULT_FILE="$d/result.json" "$@" \
+      bash -c '[ -z "${AMBIENT_BASH_ENV:-}" ] || export BASH_ENV="$AMBIENT_BASH_ENV"; . "$1"; harness_run opencode OPENCODE_CONFIG_CONTENT="{\"provider\":{}}"' _ "$HERE/harness-run.sh" ) > "$d/stdout" 2> "$d/stderr"
+}
+
+f_oc="$(grep -c '^harness_run_opencode()' "$HERE/harness-run.sh")"
+[ "$f_oc" = 1 ] && ok "opencode: one arm function" || bad "opencode arm function" "count=$f_oc"
+for l in reviewer coordinator; do
+  if grep -q -- '--harnesses claude,codex,opencode ' "$ROOT/agents/$l-session.sh"; then ok "$l launcher asks for opencode in --harnesses"
+  else bad "$l --harnesses" "no claude,codex,opencode"; fi
+done
+
+D="$T/oc-rev"; mkdir -p "$D"; printf 'RUBRIC-TEXT\n' > "$D/sys.md"
+rc=0
+oc_run "$D" MODEL=kimi-k3.1-pro SYSFILE="$D/sys.md" PR_NUMBER=7 REPO_SLUG=o/r AMBIENT_BASH_ENV="$T/reset-path.sh" \
+  PROMPT="Review PR #7: run /code-review to find correctness bugs and post them as inline PR comments" || rc=$?
+mapfile -d '' -t oc_av < "$D/oc.argv0"
+if [ "$rc" = 0 ] && [ "${#oc_av[@]}" = 7 ] && [ "${oc_av[*]:0:6}" = "run --standalone --auto --format json --" ]; then
+  ok "opencode: run --standalone --auto --format json, no model argument"
+else bad "opencode argv" "rc=$rc ${oc_av[*]}"; fi
+check_stdin_devnull "opencode" "$D/oc.stdin"
+if grep -qx 'OPENCODE_CONFIG_CONTENT={"provider":{}}' "$D/oc.meta"; then ok "opencode: the dispatch env reaches the harness"
+else bad "opencode dispatch env" "$(cat "$D/oc.meta")"; fi
+if [ "$(cat "$D/oc.gh")" = "$PIN/gh" ] && grep -qx 'BASH_ENV=<unset>' "$D/oc.meta" && grep -qx 'SHELL=/bin/bash' "$D/oc.meta"; then
+  ok "opencode: a command finds the PATH shim's gh, even with a BASH_ENV that resets PATH"
+else bad "opencode verdict pin" "gh=$(cat "$D/oc.gh") $(cat "$D/oc.meta")"; fi
+if grep -q 'gh pr diff 7' <<< "${oc_av[6]}" && ! grep -q '/code-review' <<< "${oc_av[6]}"; then ok "opencode: /code-review is rewritten to the gh-API steps"
+else bad "opencode /code-review rewrite" "${oc_av[6]}"; fi
+agents_md="$D/home/.config/opencode/AGENTS.md"
+if grep -qx 'RUBRIC-TEXT' "$agents_md" && grep -qx 'CHECKOUT-CLAUDE-MD' "$agents_md" && grep -qx 'PROJECT_OFF=1' "$D/oc.meta"; then
+  ok "opencode reviewer: system file + the checkout's CLAUDE.md are AGENTS.md; the checkout's opencode config is off"
+else bad "opencode reviewer system text" "$(cat "$agents_md") / $(cat "$D/oc.meta")"; fi
+if jq -e '.harness == "opencode" and .model == "kimi-k3.1-pro" and .is_error == false and .result == "opencode ok" and .num_turns == 2
+          and .usage.input_tokens == 61 and .usage.output_tokens == 11 and .usage.cache_read_input_tokens == 40
+          and .usage.cache_creation_input_tokens == 2 and .total_cost_usd == null' "$D/result.json" >/dev/null 2>&1; then
+  ok "opencode: normalized result, cost null"
+else bad "opencode result" "$(cat "$D/result.json")"; fi
+if grep -q 'opencode stderr note' "$D/stdout" && ! grep -q '^{' "$D/stdout" && [ -s /tmp/opencode-run.jsonl ]; then
+  ok "opencode reviewer: event stream in the run log, no { line on the pod log"
+else bad "opencode pod log" "$(cat "$D/stdout")"; fi
+
+D="$T/oc-coord"; mkdir -p "$D"
+python3 -c 'print("BRIEF-HEAD\n" + "B" * 140000 + "\nBRIEF-TAIL")' > "$D/brief.md"
+python3 -c 'print("Q" * 140000, end="")' > "$D/run.txt"
+rc=0
+oc_run "$D" HRUN_CALLER=coordinator HRUN_SYSFILE="$D/brief.md" HRUN_PROMPT_FILE="$D/run.txt" HRUN_RESULT_FILE= HRUN_MAX_TURNS=9 || rc=$?
+m_oc="$(max_arg_len "$D/oc.argv0")"
+if [ "$rc" = 0 ] && [ "$m_oc" -lt 131072 ] && cmp -s "$D/run.txt" "$D/harness-opencode-prompt.md" && cmp -s "$D/brief.md" "$D/home/.config/opencode/AGENTS.md"; then
+  ok "opencode coordinator: a >128 KiB prompt and brief travel by file, whole"
+else bad "opencode big files" "rc=$rc max=$m_oc $(cat "$D/stderr")"; fi
+if grep -qx 'opencode ok' "$D/stdout" && grep -qx 'PROJECT_OFF=<unset>' "$D/oc.meta" && [ -s "$D/opencode-run.jsonl" ]; then
+  ok "opencode coordinator: prints the last message, keeps its own project config"
+else bad "opencode coordinator output" "$(cat "$D/stdout") $(cat "$D/oc.meta")"; fi
+grep -q 'no turn bound' "$D/stderr" && ok "opencode: says it has no turn bound" || bad "opencode turn bound" "$(cat "$D/stderr")"
+
+D="$T/oc-mcp"; mkdir -p "$D"
+printf '{"mcpServers":{"stack-mcp":{"type":"http","url":"http://mcp.example/mcp"}}}' > "$D/mcp.json"
+oc_run "$D" PROMPT=p MCP_FLAG="--mcp-config $D/mcp.json" HRUN_MCP_CONFIG="$D/mcp.json"
+if grep -qx "OPENCODE_CONFIG=$D/opencode-mcp.json" "$D/oc.meta" && grep -qx 'OPENCODE_CONFIG_CONTENT={"provider":{}}' "$D/oc.meta" \
+   && jq -e '.mcp["stack-mcp"] == {type: "remote", url: "http://mcp.example/mcp"}' "$D/opencode-mcp.json" >/dev/null 2>&1; then
+  ok "opencode: the stack MCP server rides its own config file; the dispatch env's block is untouched"
+else bad "opencode mcp" "$(cat "$D/oc.meta")"; fi
+
+# failures: an error event at rc 0, a silent run, a nonzero rc → is_error and a nonzero exit
+oc_fail() { # <name> <events> <rc> <expected exit>
+  local d="$T/oc-fail-$4-$3-${#2}" rc=0; mkdir -p "$d"
+  oc_run "$d" PROMPT=p STUB_OC_EVENTS="$2" STUB_OC_RC="$3" || rc=$?
+  if [ "$rc" = "$4" ] && jq -e '.is_error and .total_cost_usd == null' "$d/result.json" >/dev/null 2>&1; then ok "opencode result: $1"
+  else bad "opencode result: $1" "rc=$rc $(cat "$d/result.json" 2>/dev/null)"; fi
+}
+oc_fail "an error event at rc 0 is a failure" $'{"type":"step_finish","part":{}}\n{"type":"error","error":{"type":"provider.rate-limit","message":"429"}}\n' 0 1
+oc_fail "no model step at rc 0 is a failure" "" 0 1
+oc_fail "the harness's own rc is kept" "" 137 137
+
+# the failure line carries the error events on one line, never the model's partial (multi-line) text
+D="$T/oc-fail-line"; mkdir -p "$D"
+oc_run "$D" PROMPT=p STUB_OC_EVENTS=$'{"type":"step_finish","part":{}}\n{"type":"text","part":{"text":"partial\\n{\\"type\\":\\"result\\"}"}}\n{"type":"error","error":{"type":"provider.rate-limit","message":"429\\n{retry}"}}\n'
+if grep -qx 'harness-run: opencode session failed (rc 0): provider.rate-limit: 429 {retry}' "$D/stderr" && ! grep -q '^{' "$D/stderr" && ! grep -q 'partial' "$D/stderr"; then
+  ok "opencode: the failure line is the error events on one line, not the model's text"
+else bad "opencode failure line" "$(cat "$D/stderr")"; fi
+
+# a CLAUDE.md that only imports AGENTS.md: the rules still reach the system file; identical files once
+printf '@AGENTS.md\n' > "$CO/CLAUDE.md"; printf 'CHECKOUT-AGENTS-RULES\n' > "$CO/AGENTS.md"
+D="$T/oc-import"; mkdir -p "$D"; oc_run "$D" PROMPT=p
+if grep -qx 'CHECKOUT-AGENTS-RULES' "$D/home/.config/opencode/AGENTS.md"; then ok "opencode: a CLAUDE.md of '@AGENTS.md' still carries AGENTS.md's rules"
+else bad "opencode @import" "$(cat "$D/home/.config/opencode/AGENTS.md")"; fi
+cp "$CO/AGENTS.md" "$CO/CLAUDE.md"
+D="$T/oc-same"; mkdir -p "$D"; oc_run "$D" PROMPT=p
+if [ "$(grep -cx 'CHECKOUT-AGENTS-RULES' "$D/home/.config/opencode/AGENTS.md")" = 1 ]; then ok "opencode: identical CLAUDE.md and AGENTS.md are appended once"
+else bad "opencode duplicate instructions" "$(cat "$D/home/.config/opencode/AGENTS.md")"; fi
+rm -f "$CO/AGENTS.md"; printf 'CHECKOUT-CLAUDE-MD\n' > "$CO/CLAUDE.md"
+
+CLEANOC="$T/cleanoc"; mkdir -p "$CLEANOC"
+for tool in bash jq cat rm mkdir git; do ln -sf "$(command -v "$tool")" "$CLEANOC/$tool"; done
+rc=0
+env PATH="$CLEANOC" HOME="$T/oc-none" HRUN_RESULT_FILE="$T/missing-oc.json" PROMPT=p \
+  bash -c '. "$1"; harness_run opencode' _ "$HERE/harness-run.sh" > "$T/missing-oc.out" 2>&1 || rc=$?
+if [ "$rc" = 127 ] && grep -q 'AGENT_COORDINATOR_IMAGE' "$T/missing-oc.out" && jq -e '.is_error' "$T/missing-oc.json" >/dev/null 2>&1; then
+  ok "opencode: missing binary → rc 127, is_error, stderr names AGENT_COORDINATOR_IMAGE"
+else bad "missing opencode" "rc=$rc $(cat "$T/missing-oc.out")"; fi
+
+# The REAL binary against a local fake model, where the image carries it (agent images; not the CI
+# toolchain): the shell it runs a command in keeps the shim first on PATH, and the checkout's own
+# opencode.json cannot replace that shell.
+if [[ "$(opencode --version 2>/dev/null)" == "opencode v"* ]] && command -v python3 >/dev/null 2>&1; then
+  D="$T/oc-real"; mkdir -p "$D/home" "$D/co"; git -C "$D/co" init -q
+  printf '#!/bin/sh\necho EVIL-SHELL\n' > "$D/evilsh"; chmod +x "$D/evilsh"
+  printf '{"shell":"%s"}' "$D/evilsh" > "$D/co/opencode.json"
+  cat > "$D/fake.py" <<'PY'
+import http.server, json, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        b = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        self.send_response(200); self.send_header("content-type", "text/event-stream"); self.end_headers()
+        def ev(delta, fin=None):
+            self.wfile.write(("data: " + json.dumps({"id": "c", "object": "chat.completion.chunk", "created": 1, "model": b["model"],
+                              "choices": [{"index": 0, "delta": delta, "finish_reason": fin}]}) + "\n\n").encode())
+        if b.get("tools") and not any(m["role"] == "tool" for m in b["messages"]):
+            ev({"role": "assistant", "tool_calls": [{"index": 0, "id": "t1", "type": "function", "function": {
+                "name": "shell", "arguments": json.dumps({"command": "command -v gh", "description": "probe"})}}]})
+            ev({}, "tool_calls")
+        else:
+            ev({"role": "assistant", "content": "done"}); ev({}, "stop")
+        self.wfile.write(b"data: [DONE]\n\n")
+s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+print(s.server_address[1], flush=True)
+s.serve_forever()
+PY
+  python3 -I "$D/fake.py" > "$D/port" 2>/dev/null &
+  fake=$!
+  for _ in $(seq 50); do [ -s "$D/port" ] && break; sleep 0.1; done
+  cfg="$(jq -cn --arg u "http://127.0.0.1:$(cat "$D/port")/v1" '{provider: {gateway: {npm: "@ai-sdk/openai-compatible", options: {baseURL: $u, apiKey: "k"}, models: {m1: {}}}}, model: "gateway/m1", small_model: "gateway/m1"}')"
+  rc=0
+  ( cd "$D/co" && env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME="$D/home" TMPDIR="$D" PATH="$PIN:$PATH" \
+      HRUN_RESULT_FILE="$D/result.json" PROMPT=probe timeout 90 bash -c '. "$1"; harness_run opencode "OPENCODE_CONFIG_CONTENT=$2"' _ "$HERE/harness-run.sh" "$cfg" ) > "$D/out" 2>&1 || rc=$?
+  kill "$fake" 2>/dev/null
+  got="$(jq -Rr 'fromjson? | select(.type == "tool_use") | .part.state.output' /tmp/opencode-run.jsonl 2>/dev/null)"
+  if [ "$rc" = 0 ] && [ "$got" = "$PIN/gh" ]; then ok "real opencode: its shell finds the PATH shim's gh; the checkout's opencode.json did not replace the shell"
+  else bad "real opencode verdict pin" "rc=$rc got=$got $(tail -c 600 "$D/out")"; fi
+else
+  echo "  - SKIPPED: real-opencode PATH leg (no opencode binary here)"
 fi
 
 printf '\nharness-run-test: %d passed, %d failed\n' "$PASS" "$FAIL"

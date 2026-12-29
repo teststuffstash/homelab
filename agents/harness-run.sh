@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # harness-run.sh — ONE runner for an admitted LLM session (Goal #4659 line 1; homelab#5554).
 #
-# It takes the harness (`claude` or `codex`) and the env the admission answered, a prompt and a
+# It takes the harness (`claude`, `codex` or `opencode`) and the env the admission answered, a prompt and a
 # system file, runs that harness, and leaves ONE normalized result. The reviewer and the
 # coordinator keep their own admission and prompts and call this script's arms instead of
 # carrying an arm each. Sourcing this file defines functions ONLY (no top-level side effects);
 # executing it runs `harness_run` and prints the normalized result JSON last:
 #
-#   bash agents/harness-run.sh [--max-turns N] <claude|codex> [KEY=VAL ...]
+#   bash agents/harness-run.sh [--max-turns N] <claude|codex|opencode> [KEY=VAL ...]
 #
 # Functions:
-#   harness_run <harness> [KEY=VAL ...]     dispatcher → one of the two arm functions below
+#   harness_run <harness> [KEY=VAL ...]     dispatcher → one of the arm functions below
 #   harness_run_claude [KEY=VAL ...]        the claude arm (one function for claude)
 #   harness_run_codex  [KEY=VAL ...]        the codex arm (one function for codex)
+#   harness_run_opencode [KEY=VAL ...]      the opencode arm (one function for opencode)
 #   codex_result_json <log> <rc> <model>    codex exec --json stream → claude-shaped result line
+#   opencode_result_json <log> <rc> <model> opencode run --format json stream → the same line
 # The optional `[KEY=VAL ...]` arguments are passed to `env` for the harness process (the
 # coordinator's dispatch env from `gw_admit --env-file`).
 #
@@ -27,18 +29,21 @@
 #   HRUN_PROMPT_FILE   read the prompt from this file instead (verbatim for file transport).
 #   HRUN_SYSFILE       system prompt / rubric file (default $SYSFILE). claude passes it as
 #                      `--append-system-prompt-file`; codex (no such flag) prepends it with
-#                      HRUN_SYS_HEADER (default per caller) and a `---` separator.
+#                      HRUN_SYS_HEADER (default per caller) and a `---` separator; opencode reads it as
+#                      the global `AGENTS.md` in its config directory.
 #   HRUN_SYS_HEADER    header line for codex's prepended system block.
 #   HRUN_CLAUDE_FLAGS  extra claude flags as one space-split string (coordinator passes
 #                      $CS_REST_FLAGS). Default: --append-system-prompt-file $HRUN_SYSFILE when
 #                      that is set, else $RUBRIC_FLAG (or $SYSFILE) + $MCP_FLAG + --permission-mode $PERM_MODE.
 #   HRUN_MAX_TURNS     optional turn bound (or `--max-turns N` to harness_run / the CLI). Passed
-#                      to claude as `--max-turns N`; codex has no turn bound, says so on stderr
-#                      and relies on the caller's wall-clock bound.
+#                      to claude as `--max-turns N`; codex and opencode have no turn bound, say so on
+#                      stderr and rely on the caller's wall-clock bound.
 #   HRUN_RESULT_FILE   where the normalized result object is written (default /tmp/result.json).
 #                      Set EXPLICITLY EMPTY (`HRUN_RESULT_FILE=`) for coordinator live-stream
 #                      mode: claude's stdout streams without `--output-format json`, codex
-#                      prints its last agent_message (and no result file is written).
+#                      and opencode print their last message (and no result file is written).
+#   HRUN_MCP_CONFIG    the claude-shaped MCP config codex and opencode read the URL from when
+#                      MCP_FLAG is set (default /tmp/mcp-config.json).
 #   HRUN_MAX_ARGV_BYTES  argv string ceiling for inline prompt text (default 120000, safely under
 #                      Linux MAX_ARG_STRLEN = 131072). Above it the prompt travels by FILE and
 #                      argv carries a one-line `Read <file> in full ...` pointer. claude's system
@@ -177,8 +182,17 @@ harness_run_claude() (
 # PREPENDED to the prompt. For the reviewer, /code-review (a claude skill codex lacks) is rewritten
 # to the gh-API equivalent. codex flags: `-c allow_login_shell=false` (#4669 verdict-pin PATH shim)
 # and `-c model_reasoning_effort=medium` BEFORE --dangerously-bypass-approvals-and-sandbox.
+# _hrun_no_code_review <arm> — rewrites the caller's `p`: /code-review is a Claude Code skill, so a
+# harness without it is told the gh-API equivalent. One home for the codex and opencode arms.
+_hrun_no_code_review() {
+  local pat rep
+  pat='run /code-review to find correctness bugs and post them as inline PR comments'
+  rep="read the whole diff (gh pr diff ${PR_NUMBER:-}) and the code around each change to find correctness bugs, and post each one as an inline PR comment (gh api repos/${REPO_SLUG:-}/pulls/${PR_NUMBER:-}/comments -f commit_id=\"\$(cat /tmp/reviewed-head)\" -f path=<file> -F line=<line> -f side=RIGHT -f body=<finding>)"
+  case "$p" in *"$pat"*) p="${p//"$pat"/"$rep"}";; *) echo "WARN: $1 arm — the /code-review instruction was not found in the prompt; it rides unrewritten" >&2;; esac
+}
+
 harness_run_codex() (
-  local caller model sysfile header p p_arg mcp="" pat rep rc _log _pf _wd plen rf
+  local caller model sysfile header p p_arg mcp="" rc _log _pf _wd plen rf
   local -a env_cmd=()
   # Same E2BIG guard as harness_run_claude: never pass prompt text down in a child's environment.
   local _hr_prompt_env="${HRUN_PROMPT+x}" _prompt_val="${HRUN_PROMPT-}" _prompt_var="${PROMPT-}"
@@ -220,11 +234,7 @@ harness_run_codex() (
   elif [ -n "$_hr_prompt_env" ]; then p="$_prompt_val"
   else p="$_prompt_var"; fi
   # /code-review is rewritten for the reviewer only.
-  if [ "$caller" != "coordinator" ]; then
-    pat='run /code-review to find correctness bugs and post them as inline PR comments'
-    rep="read the whole diff (gh pr diff ${PR_NUMBER:-}) and the code around each change to find correctness bugs, and post each one as an inline PR comment (gh api repos/${REPO_SLUG:-}/pulls/${PR_NUMBER:-}/comments -f commit_id=\"\$(cat /tmp/reviewed-head)\" -f path=<file> -F line=<line> -f side=RIGHT -f body=<finding>)"
-    case "$p" in *"$pat"*) p="${p//"$pat"/"$rep"}";; *) echo "WARN: codex arm — the /code-review instruction was not found in the prompt; it rides unrewritten" >&2;; esac
-  fi
+  [ "$caller" = "coordinator" ] || _hrun_no_code_review codex
 
   if [ -n "${HRUN_PROMPT_FILE:-}" ] && [ "$caller" = "coordinator" ]; then
     # Coordinator always hands codex a prompt FILE (the live brief is >128 KiB) and keeps its
@@ -258,7 +268,7 @@ harness_run_codex() (
       p_arg="$p"
     fi
     if [ -n "${MCP_FLAG:-}" ]; then
-      mcp="$(jq -r '.mcpServers["stack-mcp"].url // empty' /tmp/mcp-config.json 2>/dev/null)"
+      mcp="$(jq -r '.mcpServers["stack-mcp"].url // empty' "${HRUN_MCP_CONFIG:-/tmp/mcp-config.json}" 2>/dev/null)"
     fi
     echo "→ codex arm: agent-codex in ${_wd} (model ${MODEL:-?}${mcp:+; mcp $mcp})"
   fi
@@ -287,7 +297,144 @@ harness_run_codex() (
 )
 # <<<REPLAY:reviewer-codex-invoke<<<
 
-# Dispatcher: `harness_run [--max-turns N] <claude|codex> [KEY=VAL ...]`.
+# >>>REPLAY:harness-opencode>>>
+# opencode_result_json <opencode run --format json log> <rc> <model> → ONE line, codex_result_json's
+# shape. Events (opencode 2.5.1, observed): step_start, tool_use {part}, text {part.text},
+# step_finish {part.tokens: {input, output, reasoning, cache: {read, write}}}, retry, error {error:
+# {type, message}}. tokens.input already excludes cache reads. A log with no step_finish did no
+# model step: an error whatever the rc. total_cost_usd is null: the dispatch env's provider block
+# carries no price, so opencode's own cost is 0, which is not a report.
+opencode_result_json() {
+  [ -r "${1:-}" ] && jq -cRn --argjson rc "${2:-1}" --arg model "${3:-}" '
+    [inputs | fromjson? | objects | select(.type | type == "string")] as $ev
+    | [$ev[] | select(.type == "step_finish") | .part.tokens // {}] as $t
+    | [$ev[] | select(.type == "error") | "\(.error.type // "error"): \(.error.message // "no message")"] as $fail
+    | ([$ev[] | select(.type == "text") | .part.text // ""] | last // "") as $msg
+    | (($rc != 0) or ($fail | length > 0) or ($t | length == 0)) as $err
+    | {type: "result", subtype: (if $err then "error_during_execution" else "success" end), is_error: $err,
+       harness: "opencode", model: $model,
+       session_id: ([$ev[] | .sessionID // empty] | first // null),
+       result: (if $msg != "" then $msg else ($fail | join("; ")) end),
+       num_turns: ([$ev[] | select(.type == "text" or .type == "tool_use")] | length),
+       total_cost_usd: null,
+       usage: {input_tokens: ($t | map(.input // 0) | add // 0),
+               output_tokens: ($t | map((.output // 0) + (.reasoning // 0)) | add // 0),
+               cache_read_input_tokens: ($t | map(.cache.read // 0) | add // 0),
+               cache_creation_input_tokens: ($t | map(.cache.write // 0) | add // 0)}}' \
+    "$1" 2>/dev/null \
+    || jq -cn --arg model "${3:-}" '{type: "result", subtype: "error_during_execution", is_error: true, harness: "opencode",
+       model: $model, result: "opencode run log unreadable", num_turns: 0, total_cost_usd: null, usage: {}}'
+}
+
+# harness_run_opencode — the opencode arm. Provider, token and model are the dispatch env's one
+# variable, OPENCODE_CONFIG_CONTENT (GW-SESSIONS-ENV); the arm names no model. The system file is the
+# global AGENTS.md in the config directory. `--standalone` runs a private server, so the model's
+# commands inherit THIS process's env (the dispatch env, the verdict-pin PATH) and not that of a
+# background service; `--auto` approves what is not denied (the claude arm's bypassPermissions).
+# The shell is `<shell> -c`, non-login (observed on 2.5.1): no profile re-assigns PATH; SHELL is
+# pinned and BASH_ENV dropped so nothing else does. stdin is /dev/null (opencode >=2 waits on a
+# piped stdin). The reviewer runs in the PR's checkout, where the PR's own opencode.json could
+# replace that shell and load plugins: its project config is off, and the project's CLAUDE.md and
+# AGENTS.md (one copy when identical), which that switch also drops, are appended to the system text.
+# Returns 127 (no binary) or 126 (the session could not be set up) before any model request.
+harness_run_opencode() (
+  local caller model sysfile p p_arg="" rf rc _log _pf _wd plen cfg mcp="" doc res f
+  local -a env_cmd=()
+  # Same E2BIG guard as harness_run_claude: never pass prompt text down in a child's environment.
+  local _hr_prompt_env="${HRUN_PROMPT+x}" _prompt_val="${HRUN_PROMPT-}" _prompt_var="${PROMPT-}"
+  unset HRUN_PROMPT PROMPT
+  caller="${HRUN_CALLER:-reviewer}"
+  model="${HRUN_MODEL:-${MODEL:-}}"
+  rf="${HRUN_RESULT_FILE-/tmp/result.json}"
+  _fail() {  # <rc> <result text>
+    echo "FATAL: the gateway admitted this session on the opencode harness, but $2 — no session runs (bump AGENT_COORDINATOR_IMAGE if the image lacks it)" >&2
+    [ -z "$rf" ] || jq -cn --arg model "$model" --arg r "$2" '{type: "result", subtype: "error_during_execution", is_error: true, harness: "opencode",
+       model: $model, result: $r, num_turns: 0, total_cost_usd: null, usage: {}}' > "$rf"
+    return "$1"
+  }
+  command -v opencode >/dev/null 2>&1 || { _fail 127 "opencode is not on PATH"; return; }
+  [ $# -eq 0 ] || env_cmd=(env "$@")
+  if [ -n "${HRUN_MAX_TURNS:-}" ]; then
+    echo "harness-run: opencode has no turn bound (--max-turns ${HRUN_MAX_TURNS} not applicable) — relying on the caller's wall-clock bound" >&2
+  fi
+
+  if [ "$caller" = "coordinator" ]; then
+    _wd="$PWD"; _log="${TMPDIR:-/tmp}/opencode-run.jsonl"
+  else
+    _wd="$(git rev-parse --show-toplevel 2>/dev/null || echo /work/repo)"; _log="/tmp/opencode-run.jsonl"
+  fi
+
+  sysfile="${HRUN_SYSFILE-${SYSFILE:-}}"
+  cfg="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+  mkdir -p "$cfg" && rm -f "$cfg/AGENTS.md" || { _fail 126 "its config directory ${cfg} is not writable"; return; }
+  # A named system file that is missing fails as claude's --append-system-prompt-file does.
+  [ -z "$sysfile" ] || [ -r "$sysfile" ] || { _fail 126 "the system file ${sysfile} is not readable"; return; }
+  {
+    [ -z "$sysfile" ] || cat "$sysfile"
+    if [ "$caller" != "coordinator" ]; then
+      for f in "$_wd/CLAUDE.md" "$_wd/AGENTS.md"; do
+        [ -s "$f" ] || continue
+        # a CLAUDE.md may only import AGENTS.md (`@AGENTS.md`, not expanded here): both go in
+        [ "${f##*/}" != AGENTS.md ] || ! cmp -s "$_wd/CLAUDE.md" "$f" || continue
+        printf '\n\n---\n\nPROJECT INSTRUCTIONS (%s of the checkout):\n\n' "${f##*/}"; cat "$f"
+      done
+    fi
+  } > "$cfg/AGENTS.md" || { _fail 126 "the system file could not be written to ${cfg}"; return; }
+
+  if [ -n "${HRUN_PROMPT_FILE:-}" ]; then p="$(cat "$HRUN_PROMPT_FILE")"
+  elif [ -n "$_hr_prompt_env" ]; then p="$_prompt_val"
+  else p="$_prompt_var"; fi
+  [ "$caller" = "coordinator" ] || _hrun_no_code_review opencode
+  plen="$(LC_ALL=C; printf '%s' "${#p}")"
+  if [ "$plen" -gt "${HRUN_MAX_ARGV_BYTES:-120000}" ]; then
+    _pf="${TMPDIR:-/tmp}/harness-opencode-prompt.md"
+    printf '%s' "$p" > "$_pf"
+    p_arg="Read ${_pf} in full and follow it exactly."
+  else
+    p_arg="$p"
+  fi
+
+  # The stack's MCP server rides a second config FILE, which opencode merges with the dispatch env's
+  # OPENCODE_CONFIG_CONTENT: the provider block is never rewritten.
+  if [ -n "${MCP_FLAG:-}" ]; then
+    mcp="$(jq -r '.mcpServers["stack-mcp"].url // empty' "${HRUN_MCP_CONFIG:-/tmp/mcp-config.json}" 2>/dev/null)"
+    if [ -n "$mcp" ]; then
+      doc="${TMPDIR:-/tmp}/opencode-mcp.json"
+      jq -cn --arg url "$mcp" '{"$schema": "https://opencode.ai/config.json", mcp: {"stack-mcp": {type: "remote", url: $url}}}' > "$doc"
+    fi
+  fi
+  echo "→ opencode arm: opencode run in ${_wd} (model ${model:-?}${mcp:+; mcp $mcp})" >&2
+
+  rm -f "$_log"
+  # The event stream stays in the run log; only stderr reaches the pod log, without `{` lines.
+  ( cd "$_wd" || exit 126
+    export SHELL=/bin/bash OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_SHARE=1
+    unset BASH_ENV ENV
+    [ "$caller" = "coordinator" ] || export OPENCODE_DISABLE_PROJECT_CONFIG=1
+    [ -z "$mcp" ] || export OPENCODE_CONFIG="$doc"
+    "${env_cmd[@]}" opencode run --standalone --auto --format json -- "$p_arg" </dev/null 2>&1 >"$_log" | grep -v '^{'
+    exit "${PIPESTATUS[0]}" )
+  rc=$?
+
+  res="$(opencode_result_json "$_log" "$rc" "$model")"
+  [ -z "$rf" ] || printf '%s\n' "$res" > "$rf"
+  if [ "$caller" = "coordinator" ]; then
+    jq -rRn '[inputs | fromjson? | objects | select(.type == "text") | .part.text] | last // empty' "$_log" 2>/dev/null
+  fi
+  # An error event or a run with no model step is a failed session even at rc 0.
+  if [ "$(jq -r '.is_error' <<<"$res" 2>/dev/null)" != "false" ]; then
+    # The error events, never the model's text, on ONE line: the launcher reads a `{` line as the
+    # start of the result JSON.
+    f="$(jq -rRn '[inputs | fromjson? | objects | select(.type == "error") | "\(.error.type // "error"): \(.error.message // "no message")"]
+      | join("; ") | gsub("[\r\n]+"; " ")' "$_log" 2>/dev/null | head -c 500)"
+    echo "harness-run: opencode session failed (rc ${rc}): ${f:-no error event in the run log}" >&2
+    [ "$rc" -ne 0 ] || rc=1
+  fi
+  return "$rc"
+)
+# <<<REPLAY:harness-opencode<<<
+
+# Dispatcher: `harness_run [--max-turns N] <claude|codex|opencode> [KEY=VAL ...]`.
 harness_run() {
   local HRUN_MAX_TURNS="${HRUN_MAX_TURNS-}"
   if [ "${1:-}" = "--max-turns" ]; then
@@ -300,8 +447,9 @@ harness_run() {
   case "$_h" in
     claude) harness_run_claude "$@" ;;
     codex)  harness_run_codex "$@" ;;
+    opencode) harness_run_opencode "$@" ;;
     *)
-      echo "FATAL: harness-run.sh has no arm for harness '${_h:-<empty>}' (supported: claude, codex)" >&2
+      echo "FATAL: harness-run.sh has no arm for harness '${_h:-<empty>}' (supported: claude, codex, opencode)" >&2
       return 2 ;;
   esac
 }
