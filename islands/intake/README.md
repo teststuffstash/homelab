@@ -196,8 +196,11 @@ wait case names the rules file at the commit it was recorded on.
 | a stack's AgentStack claim (`repos[].intake.facts`, [`argocd/resources/agentstack/xrd.yaml`](../../argocd/resources/agentstack/xrd.yaml)) | declares the stack island this directory's scripts walk — §Stack islands |
 | the next sitting | the receipts under `s3://agent-transcripts/homelab/intake-<island>-<day>/`, read back by the selector as the record of what was ruled |
 
-**Consumes** (unchanged by the move, all read from the same clone): `agents/gateway-admit.sh`
-(every session's admission), `agents/machine-comment.sh` (the label
+**Consumes** (all read from the same clone): `agents/gateway-admit.sh`
+(every session's admission), `agents/harness-run.sh` (its codex arm runs a sitting's author session
+or repair session when the gateway admits that session on `codex`, as the caller `coordinator`),
+`agents/kube-reads.sh` (prints the kube API paragraph of the LIVE READS block in the sitting's
+prompt), `agents/machine-comment.sh` (the label
 write), `agents/issue_body.py` (the `Touches` parser), `agents/coordinator-scan.sh` (the
 `blocked-on:` definition the selector copies), `gateway/scripts/lib/snippets.sh` (the pinned
 snippets wheel for the rows lens), and each island's alert-rule file and specs index.
