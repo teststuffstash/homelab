@@ -386,8 +386,9 @@ SNIP
 # release after the harness is the fast path.
 # The harness follows the cell (gateway/specs/endpoints/sessions.md §The harness follows the cell):
 # the request names NO harness, so the walk follows roles.coordinator.rails, and `--harnesses
-# claude,codex,opencode` is what this pod runs. An opencode cell (an openai-dialect Go model) runs the
-# shared opencode arm: the brief is its AGENTS.md, the run prompt its message. A codex cell runs the shared codex arm (harness-run.sh): the brief is
+# claude,codex,opencode,goose` is what this pod runs. An opencode cell (an openai-dialect Go model) runs the
+# shared opencode arm: the brief is its AGENTS.md, the run prompt its message. Where opencode is struck for
+# the task the same cell names goose: the brief is its `--system` text, the run prompt its instructions file. A codex cell runs the shared codex arm (harness-run.sh): the brief is
 # PREPENDED to the prompt in a file argv points at (codex has no --append-system-prompt-file), approvals/sandbox bypassed
 # (the claude arm's bypassPermissions), commands in a non-login shell, reasoning effort medium; its
 # JSONL stays in the run log, the pod log gets the final message.
@@ -462,7 +463,7 @@ coord_gw_claude() {   # the gateway session, on whichever harness the admission 
   elif ! gw_preflight_caller; then _rc=2; _why="no usable gateway caller token"
   else
     gw_admit --stack "$CS_GW_STACK" --role coordinator --task "$CS_GW_TASK" --tier "$CS_GW_TIER" \
-      --harnesses claude,codex,opencode --env-file "$_envf" || _rc=$?
+      --harnesses claude,codex,opencode,goose --env-file "$_envf" || _rc=$?
   fi
   case "$_rc" in
     0)
@@ -477,6 +478,11 @@ coord_gw_claude() {   # the gateway session, on whichever harness the admission 
       if [ "$GW_HARNESS" = "opencode" ]; then
         HRUN_CALLER=coordinator HRUN_MODEL="$GW_WIRE_MODEL" HRUN_SYSFILE="${CS_BRIEF:-}" HRUN_PROMPT_FILE=/work/coord-run \
           HRUN_RESULT_FILE="" harness_run opencode "${_e[@]}"
+        coord_gw_end $?; return
+      fi
+      if [ "$GW_HARNESS" = "goose" ]; then
+        HRUN_CALLER=coordinator HRUN_MODEL="$GW_WIRE_MODEL" HRUN_SYSFILE="${CS_BRIEF:-}" HRUN_PROMPT_FILE=/work/coord-run \
+          HRUN_RESULT_FILE="" harness_run goose "${_e[@]}"
         coord_gw_end $?; return
       fi
       [ -z "${GW_CONTEXT_TOKENS:-}" ] || _e+=("CLAUDE_CODE_MAX_CONTEXT_TOKENS=${GW_CONTEXT_TOKENS}")

@@ -10,7 +10,7 @@
 #      in isolation; like the launch row they render no gateway function. The request carries the
 #      stack's own name (oracle, circles, sleep and idp rows).
 #   2. In the pod, unbound: POST /sessions as role coordinator, NO harness (the walk follows the
-#      role's rails; this pod runs claude, codex or opencode), task = the pod name, tier heavy for a
+#      role's rails; this pod runs claude, codex, opencode or goose), task = the pod name, tier heavy for a
 #      goal-decompose item (else the role's). dispatch on a claude cell → claude runs with the
 #      dispatch env (it overrides an ambient ANTHROPIC_*), --model = the wire model,
 #      CLAUDE_CODE_MAX_CONTEXT_TOKENS = context_tokens; on an opencode cell → `opencode run` with the

@@ -39,6 +39,9 @@ RAIL_DIALECTS = {
 # speaks that cell's dialect — the role's harness when the cell speaks it, else the harness of the
 # cell's own dialect. ⚖ one harness per dialect, the baked defaults the launcher runs.
 DIALECT_HARNESS = {"anthropic": "claude", "openai": "opencode", "responses": "codex"}
+# The second harness of a dialect (§Harness-scoped strikes): named in the first's place only where the first is struck for
+# the task and the role's `harnesses` holds the second.
+SECOND_HARNESS = {"opencode": "goose"}
 
 
 def harness_for_cell(dialects: tuple[str, ...], preferred: str) -> str:

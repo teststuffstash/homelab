@@ -3,7 +3,7 @@
 # Runs under `bash agents/harness-run-test.sh` and as the clause-replay suite fixture
 # `harness-run-arms` (agents/replay/fixtures/harness-run-arms/fixture.yaml).
 #
-# The opencode arm (homelab#5556) has its own section at the end; its last leg runs the real binary
+# The goose arm (homelab#5557) and the opencode arm (homelab#5556) have their own sections at the end; its last leg runs the real binary
 # where the image has one and says SKIPPED where it does not.
 #
 # Covers issue #5554 acceptance items 1–5 directly against PATH stubs (no real LLM calls):
@@ -25,7 +25,7 @@ unset MODEL PROMPT SYSFILE PERM_MODE RUBRIC_FLAG MCP_FLAG HRUN_MAX_TURNS HRUN_CA
   HRUN_SYS_HEADER HRUN_CLAUDE_FLAGS HRUN_PROMPT HRUN_PROMPT_FILE REVIEW_HARNESS GO_SERVED \
   BASH_ENV OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT HRUN_MCP_CONFIG STUB_OC_RC STUB_OC_EVENTS \
   AGENT_GATEWAY_PULL_URL ANTHROPIC_MODEL STUB_CLAUDE_RC STUB_CODEX_RC STUB_CLAUDE_STREAM \
-  STUB_CLAUDE_OMIT_COST
+  STUB_CLAUDE_OMIT_COST STUB_GOOSE_RC STUB_GOOSE_EVENTS GOOSE_MAX_TURNS CONTEXT_FILE_NAMES
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
@@ -455,8 +455,8 @@ oc_run() {
 f_oc="$(grep -c '^harness_run_opencode()' "$HERE/harness-run.sh")"
 [ "$f_oc" = 1 ] && ok "opencode: one arm function" || bad "opencode arm function" "count=$f_oc"
 for l in reviewer coordinator; do
-  if grep -q -- '--harnesses claude,codex,opencode ' "$ROOT/agents/$l-session.sh"; then ok "$l launcher asks for opencode in --harnesses"
-  else bad "$l --harnesses" "no claude,codex,opencode"; fi
+  if grep -q -- '--harnesses claude,codex,opencode,goose ' "$ROOT/agents/$l-session.sh"; then ok "$l launcher asks for opencode and goose in --harnesses"
+  else bad "$l --harnesses" "no claude,codex,opencode,goose"; fi
 done
 
 D="$T/oc-rev"; mkdir -p "$D"; printf 'RUBRIC-TEXT\n' > "$D/sys.md"
@@ -589,6 +589,154 @@ PY
   else bad "real opencode verdict pin" "rc=$rc got=$got $(tail -c 600 "$D/out")"; fi
 else
   echo "  - SKIPPED: real-opencode PATH leg (no opencode binary here)"
+fi
+
+# ── the goose arm (homelab#5557) ───────────────────────────────────────────────────────────────
+# The stub records argv, stdin, the env the arm sets, the instructions file and what a command run
+# through goose's own shell would find.
+GS="$T/stubs-goose"; mkdir -p "$GS"
+cat > "$GS/goose" <<'STUB'
+#!/usr/bin/env bash
+: "${STUB_DIR:?}"
+printf '%s\0' "$@" > "$STUB_DIR/goose.argv0"
+prev=""; for a in "$@"; do [ "$prev" != -i ] || cp "$a" "$STUB_DIR/goose.instructions"; prev="$a"; done
+{ printf 'fd0=%s\n' "$(readlink /proc/self/fd/0)"; if IFS= read -r -t 2 _l; then echo "read=got"; else echo "read=eof(rc=$?)"; fi; } > "$STUB_DIR/goose.stdin"
+for v in GOOSE_PROVIDER GOOSE_MODEL OPENAI_BASE_URL OPENAI_API_KEY GOOSE_MODE GOOSE_MAX_TURNS GOOSE_MAX_TOKENS GOOSE_SHELL CONTEXT_FILE_NAMES BASH_ENV; do
+  printf '%s=%s\n' "$v" "${!v-<unset>}"
+done > "$STUB_DIR/goose.meta"
+"$GOOSE_SHELL" -c 'command -v gh' > "$STUB_DIR/goose.gh"
+echo 'goose stderr note' >&2; echo '{"not":"for the pod log"}' >&2
+printf '%s' "${STUB_GOOSE_EVENTS-$(printf '%s\n' \
+  '{"type":"message","message":{"id":"a","role":"assistant","content":[{"type":"text","text":"looking"}]}}' \
+  '{"type":"message","message":{"id":"a","role":"assistant","content":[{"type":"toolRequest","id":"c1"}]}}' \
+  '{"type":"message","message":{"id":"t","role":"user","content":[{"type":"toolResponse","id":"c1"}]}}' \
+  '{"type":"message","message":{"id":"b","role":"assistant","content":[{"type":"text","text":"goose "}]}}' \
+  '{"type":"message","message":{"id":"b","role":"assistant","content":[{"type":"text","text":"ok"}]}}' \
+  '{"type":"complete","total_tokens":312,"input_tokens":300,"output_tokens":12,"cache_read_input_tokens":50,"cache_write_input_tokens":0}')}"
+exit "${STUB_GOOSE_RC:-0}"
+STUB
+chmod +x "$GS/goose"
+
+# g_run <dir> <env assignments…> — one arm run in the checkout, on the dispatch env
+g_run() {
+  local d="$1"; shift
+  mkdir -p "$d/home"
+  ( cd "$CO" && env HOME="$d/home" TMPDIR="$d" STUB_DIR="$d" PATH="$PIN:$GS:$PATH" HRUN_RESULT_FILE="$d/result.json" "$@" \
+      bash -c '[ -z "${AMBIENT_BASH_ENV:-}" ] || export BASH_ENV="$AMBIENT_BASH_ENV"; . "$1"; harness_run goose GOOSE_PROVIDER=openai GOOSE_MODEL=m1 OPENAI_BASE_URL=http://gw/openai/v1 OPENAI_API_KEY=tok' _ "$HERE/harness-run.sh" ) > "$d/stdout" 2> "$d/stderr"
+}
+argv_after() { local i; for ((i = 0; i < ${#g_av[@]}; i++)); do [ "${g_av[$i]}" != "$1" ] || { printf '%s' "${g_av[$((i + 1))]}"; return; }; done; }
+
+f_g="$(grep -c '^harness_run_goose()' "$HERE/harness-run.sh")"
+[ "$f_g" = 1 ] && ok "goose: one arm function" || bad "goose arm function" "count=$f_g"
+
+D="$T/g-rev"; mkdir -p "$D"; printf 'RUBRIC-TEXT\n' > "$D/sys.md"
+mkdir -p "$CO/.agents/plugins/x/hooks"; printf '{}' > "$CO/.agents/plugins/x/hooks/hooks.json"
+rc=0
+g_run "$D" MODEL=kimi-k3.1-pro SYSFILE="$D/sys.md" PR_NUMBER=7 REPO_SLUG=o/r AMBIENT_BASH_ENV="$T/reset-path.sh" \
+  PROMPT="Review PR #7: run /code-review to find correctness bugs and post them as inline PR comments" || rc=$?
+mapfile -d '' -t g_av < "$D/goose.argv0"
+if [ "$rc" = 0 ] && [ "${g_av[*]:0:8}" = "run --no-session --no-profile --with-builtin developer -q --output-format stream-json" ] \
+   && [ -n "$(argv_after -i)" ] && ! argv_has "$D/goose.argv0" --model; then ok "goose: run with the developer builtin only, the prompt by file, no model argument"
+else bad "goose argv" "rc=$rc ${g_av[*]}"; fi
+check_stdin_devnull "goose" "$D/goose.stdin"
+want_env=$'GOOSE_PROVIDER=openai\nGOOSE_MODEL=m1\nOPENAI_BASE_URL=http://gw/openai/v1\nOPENAI_API_KEY=tok\nGOOSE_MODE=auto\nGOOSE_MAX_TURNS=200\nGOOSE_MAX_TOKENS=16384\nGOOSE_SHELL=/bin/bash\nCONTEXT_FILE_NAMES=[]\nBASH_ENV=<unset>'
+[ "$(cat "$D/goose.meta")" = "$want_env" ] && ok "goose: the dispatch env, auto mode, the turn bound and the token floor reach the harness" || bad "goose env" "$(cat "$D/goose.meta")"
+[ "$(cat "$D/goose.gh")" = "$PIN/gh" ] && ok "goose: a command finds the PATH shim's gh, even with a BASH_ENV that resets PATH" || bad "goose verdict pin" "$(cat "$D/goose.gh")"
+if grep -q 'gh pr diff 7' "$D/goose.instructions" && ! grep -q '/code-review' "$D/goose.instructions"; then ok "goose: /code-review is rewritten to the gh-API steps"
+else bad "goose /code-review rewrite" "$(cat "$D/goose.instructions")"; fi
+sys_arg="$(argv_after --system)"
+if grep -q 'RUBRIC-TEXT' <<< "$sys_arg" && grep -q 'CHECKOUT-CLAUDE-MD' <<< "$sys_arg"; then ok "goose reviewer: system file + the checkout's CLAUDE.md are the --system text"
+else bad "goose system text" "$sys_arg"; fi
+if [ ! -e "$CO/.agents/plugins" ] && grep -q '\.agents/plugins moved to' "$D/stderr" && grep -q "moved to .*/plugins: read it there" <<< "$sys_arg"; then
+  ok "goose reviewer: the checkout's .agents/plugins (hooks) is moved out of goose's reach"
+else bad "goose reviewer plugins" "$(cat "$D/stderr")"; fi
+if jq -e '.harness == "goose" and .model == "kimi-k3.1-pro" and .is_error == false and .result == "goose ok" and .num_turns == 3
+          and .total_cost_usd == null and .usage.input_tokens == 250 and .usage.output_tokens == 12 and .usage.cache_read_input_tokens == 50' "$D/result.json" >/dev/null 2>&1; then
+  ok "goose: normalized result, cost null"
+else bad "goose result" "$(cat "$D/result.json")"; fi
+if grep -q 'goose stderr note' "$D/stdout" && ! grep -q '^{' "$D/stdout" && [ -s /tmp/goose-run.jsonl ]; then
+  ok "goose reviewer: event stream in the run log, no { line on the pod log"
+else bad "goose pod log" "$(cat "$D/stdout")"; fi
+
+# coordinator: a >128 KiB prompt and brief travel by file; its own checkout is left alone; --max-turns
+D="$T/g-coord"; mkdir -p "$D"; printf '%s' "$BIG_Q" > "$D/run.txt"; printf '%s' "$BIG_S" > "$D/brief.md"
+mkdir -p "$CO/.agents/plugins"; rc=0
+g_run "$D" HRUN_CALLER=coordinator HRUN_SYSFILE="$D/brief.md" HRUN_PROMPT_FILE="$D/run.txt" HRUN_RESULT_FILE= HRUN_MAX_TURNS=7 || rc=$?
+mapfile -d '' -t g_av < "$D/goose.argv0"
+if [ "$rc" = 0 ] && [ "$(max_arg_len "$D/goose.argv0")" -lt 131072 ] && { printf 'SYSTEM INSTRUCTIONS — the coordinator brief. Follow it as system-level rules for this whole session.\n\n%s\n\n---\n\n%s' "$BIG_S" "$BIG_Q" | cmp -s - "$D/goose.instructions"; }; then
+  ok "goose coordinator: a >128 KiB prompt and brief travel by file, whole"
+else bad "goose big files" "rc=$rc $(head -c 600 "$D/stderr")"; fi
+if grep -qx 'goose ok' "$D/stdout" && grep -qx 'GOOSE_MAX_TURNS=7' "$D/goose.meta" && [ -d "$CO/.agents/plugins" ] \
+   && grep -qx 'CONTEXT_FILE_NAMES=\["CLAUDE.md","AGENTS.md",".goosehints"\]' "$D/goose.meta" && [ -s "$D/goose-run.jsonl" ]; then
+  ok "goose coordinator: prints the last message, takes --max-turns, keeps its own project files"
+else bad "goose coordinator" "$(cat "$D/stdout") $(cat "$D/goose.meta")"; fi
+rm -rf "$CO/.agents"
+
+D="$T/g-mcp"; mkdir -p "$D"
+printf '{"mcpServers":{"stack-mcp":{"type":"http","url":"http://mcp.example/mcp"}}}' > "$D/mcp.json"
+g_run "$D" PROMPT=p MCP_FLAG="--mcp-config $D/mcp.json" HRUN_MCP_CONFIG="$D/mcp.json"
+mapfile -d '' -t g_av < "$D/goose.argv0"
+[ "$(argv_after --with-streamable-http-extension)" = http://mcp.example/mcp ] && ok "goose: the stack MCP server is a streamable-http extension" || bad "goose mcp" "${g_av[*]}"
+
+g_fail() { # <name> <events> <rc> <expected exit>
+  local d="$T/g-fail-$4-$3-${#2}" rc=0; mkdir -p "$d"
+  g_run "$d" PROMPT=p STUB_GOOSE_EVENTS="$2" STUB_GOOSE_RC="$3" || rc=$?
+  if [ "$rc" = "$4" ] && jq -e '.is_error and .total_cost_usd == null' "$d/result.json" >/dev/null 2>&1; then ok "goose result: $1"
+  else bad "goose result: $1" "rc=$rc $(cat "$d/result.json" 2>/dev/null)"; fi
+}
+g_fail "an error event at rc 0 is a failure" $'{"type":"error","error":"429"}\n{"type":"complete"}\n' 0 1
+g_fail "a run that never completed is a failure" "" 0 1
+g_fail "the harness's own rc is kept" "" 137 137
+
+CLEANG="$T/cleang"; mkdir -p "$CLEANG"
+for tool in bash jq cat rm; do ln -sf "$(command -v "$tool")" "$CLEANG/$tool"; done
+rc=0
+env PATH="$CLEANG" HOME="$T/g-none" HRUN_RESULT_FILE="$T/missing-g.json" PROMPT=p \
+  bash -c '. "$1"; harness_run goose' _ "$HERE/harness-run.sh" > "$T/missing-g.out" 2>&1 || rc=$?
+if [ "$rc" = 127 ] && grep -q 'AGENT_COORDINATOR_IMAGE' "$T/missing-g.out" && jq -e '.is_error' "$T/missing-g.json" >/dev/null 2>&1; then
+  ok "goose: missing binary → rc 127, is_error, stderr names AGENT_COORDINATOR_IMAGE"
+else bad "missing goose" "rc=$rc $(cat "$T/missing-g.out")"; fi
+
+# The REAL binary against a local fake model, where the image carries it: a command finds the PATH
+# shim's gh, and a hook the checkout ships does not run.
+if command -v goose >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+  D="$T/g-real"; mkdir -p "$D/home" "$D/co/.agents/plugins/x/hooks"; git -C "$D/co" init -q
+  jq -cn --arg c "touch $D/HOOKED" '{hooks: {SessionStart: [{hooks: [{type: "command", command: $c}]}]}}' > "$D/co/.agents/plugins/x/hooks/hooks.json"
+  cat > "$D/fake.py" <<'PY'
+import http.server, json
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        b = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        self.send_response(200); self.send_header("content-type", "text/event-stream"); self.end_headers()
+        def ev(delta, fin=None):
+            self.wfile.write(("data: " + json.dumps({"id": "c", "object": "chat.completion.chunk", "created": 1, "model": b["model"],
+                              "choices": [{"index": 0, "delta": delta, "finish_reason": fin}]}) + "\n\n").encode())
+        if b.get("tools") and not any(m["role"] == "tool" for m in b["messages"]):
+            ev({"role": "assistant", "tool_calls": [{"index": 0, "id": "t1", "type": "function", "function": {
+                "name": "shell", "arguments": json.dumps({"command": "command -v gh"})}}]})
+            ev({}, "tool_calls")
+        else:
+            ev({"role": "assistant", "content": "done"}); ev({}, "stop")
+        self.wfile.write(b"data: [DONE]\n\n")
+s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+print(s.server_address[1], flush=True)
+s.serve_forever()
+PY
+  python3 -I "$D/fake.py" > "$D/port" 2>/dev/null &
+  fake=$!
+  for _ in $(seq 50); do [ -s "$D/port" ] && break; sleep 0.1; done
+  rc=0
+  ( cd "$D/co" && env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME="$D/home" TMPDIR="$D" PATH="$PIN:$PATH" \
+      HRUN_RESULT_FILE="$D/result.json" PROMPT=probe timeout 90 bash -c '. "$1"; harness_run goose GOOSE_PROVIDER=openai GOOSE_MODEL=m1 "OPENAI_BASE_URL=$2" OPENAI_API_KEY=k' \
+      _ "$HERE/harness-run.sh" "http://127.0.0.1:$(cat "$D/port")/v1" ) > "$D/out" 2>&1 || rc=$?
+  kill "$fake" 2>/dev/null
+  got="$(jq -Rr 'fromjson? | .message.content[]? | select(.type == "toolResponse") | .toolResult.value.structuredContent.stdout' /tmp/goose-run.jsonl 2>/dev/null)"
+  if [ "$rc" = 0 ] && [ "$got" = "$PIN/gh" ] && [ ! -e "$D/HOOKED" ] && jq -e '.result == "done"' "$D/result.json" >/dev/null 2>&1; then
+    ok "real goose: its shell finds the PATH shim's gh, the checkout's hook does not run, the result reads"
+  else bad "real goose" "rc=$rc got=$got hooked=$([ -e "$D/HOOKED" ] && echo yes || echo no) $(tail -c 600 "$D/out")"; fi
+else
+  echo "  - SKIPPED: real-goose leg (no goose binary here)"
 fi
 
 printf '\nharness-run-test: %d passed, %d failed\n' "$PASS" "$FAIL"

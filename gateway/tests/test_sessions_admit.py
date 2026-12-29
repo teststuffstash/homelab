@@ -454,6 +454,50 @@ async def test_a_roles_harnesses(codex_app, codex_gw, codex_policy, clock, world
     expect(r.json(), decision=expected_decision, rail=expected_rail, harness=expected_harness, model=expected_model, reason=expected_reason)
 
 
+SECOND = [
+    pytest.param("policy-codex", "reviewer", "[claude, codex, opencode, goose]", "standard", POLICY, DASH, "5/0/0", "dispatch", "opencode", "opencode", "opencode-go/deepseek-v4.1-flash", DASH,
+                 id="no strike: the openai cell rides opencode though the list holds goose"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex, opencode, goose]", "standard", POLICY, "opencode", "5/0/0", "dispatch", "opencode", "goose", "opencode-go/deepseek-v4.1-flash", DASH,
+                 id="opencode struck: the same model rides goose ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex, opencode]", "standard", POLICY, "opencode", "5/0/0", "dispatch", "opencode", "claude", "opencode-go/claude-haiku-5-5", DASH,
+                 id="goose not in the list: the struck openai cell is skipped and the list's next cell is taken"),
+    pytest.param("policy-codex", "reviewer", "[claude, goose]", "light", POLICY, "opencode", "5/0/0", "dispatch", "opencode", "goose", "opencode-go/deepseek-v4.1-flash", DASH,
+                 id="goose in a list without opencode takes the openai cell once opencode is struck ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex, opencode, goose]", "light", POLICY, "opencode, goose", "5/0/0", "dispatch", "codex", "codex", "codex/fixture-model", DASH,
+                 id="both struck: the walk goes on to the next rail"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex, opencode, goose]", "light", "opencode", "opencode, goose", "0/0/0", "defer", DASH, DASH, DASH, "cells-exhausted",
+                 id="both struck on the only rail walked: cells-exhausted"),
+]
+
+
+@pytest.mark.parametrize(("world", "role", "role_harnesses", "tier", "rail", "strikes", "active", "expected_decision",
+                          "expected_rail", "expected_harness", "expected_model", "expected_reason"), SECOND)
+async def test_goose_is_the_second_openai_harness(codex_app, codex_gw, codex_policy, clock, world, role, role_harnesses, tier, rail,
+                                                  strikes, active, expected_decision, expected_rail, expected_harness, expected_model,
+                                                  expected_reason):
+    enter_world(world)
+    inputs(role=role, role_harnesses=role_harnesses, tier=tier, rail=rail, strikes=strikes, active=active)
+    codex_policy.roles[role] = dataclasses.replace(codex_policy.roles[role], harnesses=tuple(_names(role_harnesses)))
+    await codex_ready(codex_app, clock)
+    await fill_rails(codex_gw, active, CODEX_RAILS)
+    asked = {"stack": "platform", "task": TASK, **body_of(role=role, tier=tier, rail=rail)}
+    struck = [] if strikes == DASH else strikes.split(", ")
+    for attempt, harness in enumerate(struck, 1):
+        with given(f"attempt {attempt} on {harness} reports harness-fault"), quiet():
+            first = await open_session(codex_gw, stack="platform", task=TASK, role=role, tier=tier, harness=harness,
+                                       rail="opencode", attempt=attempt)
+            o = await codex_gw.post(f"/sessions/{first['session']['id']}/outcome", json={"class": "harness-fault"})
+            await codex_gw.delete(f"/sessions/{first['session']['id']}")
+        attach_json(f"arranged strike on ({first['rail']}, {first['model']}, {harness})", o.json())
+        assert o.status_code == 200 and first["harness"] == harness, (first, o.text)
+    if struck:
+        asked["attempt"] = len(struck) + 1
+    with when(f"POST /sessions {asked}"):
+        r = await codex_gw.post("/sessions", json=asked)
+    assert r.status_code == 200, r.text
+    expect(r.json(), decision=expected_decision, rail=expected_rail, harness=expected_harness, model=expected_model, reason=expected_reason)
+
+
 ANSWERS = "answering"
 PASSED_OVER = [
     pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, "5/0/2", ANSWERS, "defer", "rail-capacity", 60,
@@ -523,8 +567,8 @@ ROLE_HARNESSES_LOAD = [
                  id="an empty list refuses the load ⚖"),
     pytest.param("policy-codex", "[codex]", "PolicyError, naming roles.reviewer.harnesses",
                  id="a list without the role's own harness refuses the load ⚖"),
-    pytest.param("policy-codex", "argocd/resources/agent-gateway/policy.json", "loads; roles.reviewer.harnesses = [claude, codex, opencode], roles.coordinator.harnesses = [claude, codex, opencode], no other role holds a list",
-                 id="the deployed policy: the reviewer and the coordinator run claude, codex and opencode ⚖"),
+    pytest.param("policy-codex", "argocd/resources/agent-gateway/policy.json", "loads; roles.reviewer.harnesses = [claude, codex, opencode, goose], roles.coordinator.harnesses = [claude, codex, opencode, goose], no other role holds a list",
+                 id="the deployed policy: the reviewer and the coordinator run claude, codex, opencode and goose ⚖"),
 ]
 
 

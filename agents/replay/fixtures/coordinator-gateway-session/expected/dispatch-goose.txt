@@ -1,0 +1,27 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"coordinator","task":"coordinator-homelab-issue-2700","round":0}
+CALL kubectl label pod coordinator-homelab-issue-2700 --overwrite homelab.teststuff.net/subscription-session- homelab.teststuff.net/rail=opencode-go
+CALL goose argc=12 [GOOSE_PROVIDER=openai GOOSE_MODEL=kimi-k3.1-pro GOOSE_MAX_TURNS=200]
+ARG1 run
+ARG2 --no-session
+ARG3 --no-profile
+ARG4 --with-builtin
+ARG5 developer
+ARG6 -q
+ARG7 --output-format
+ARG8 stream-json
+ARG9 --system
+ARG10 You are the coordinator.
+ARG11 -i
+ARG12 pod/tmp/harness-goose-prompt.md
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-coord-4/outcome [auth: Bearer fake-caller-token-projected] {"class":"clean","subclass":"tick"}
+CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-coord-4 [auth: Bearer fake-caller-token-projected]
+OUT GW_COORD='1'
+OUT RUNNER coord_gw_claude; RC=$?; upload_transcripts
+OUT → gateway(sessions): dispatch opencode-go/kimi-k3.1-pro [rail=opencode,harness=goose,session=s-coord-4,context_tokens=null] (task=coordinator-homelab-issue-2700, round=0) — unbound; env GOOSE_PROVIDER,GOOSE_MODEL,OPENAI_BASE_URL,OPENAI_API_KEY written to $TMP/coordinator-gateway-session.dispatch-goose.fx/world/pod/tmp/coord-gw.env; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
+OUT tick done
+OUT → gateway(sessions): outcome clean (tick) reported for s-coord-4
+OUT → gateway(sessions): released s-coord-4
+OUT rc=0 CS_DEFERRED='' MODEL='opencode-go/kimi-k3.1-pro' env file left: no
+OUT REACHED: end
+ERR → goose arm: goose run in $TMP/coordinator-gateway-session.dispatch-goose.fx (model kimi-k3.1-pro)
+RC 0
