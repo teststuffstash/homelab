@@ -69,6 +69,9 @@
 # responder-window ConfigMap JSON), DIG_PRIOR_FILE (a JSON array of earlier dig findings). `gh` is
 # reached through PATH, so a stub serves it. Nothing here mutates anything.
 set -u
+# jq 1.6 (the image's) adds the local daylight-saving offset in fromdateiso8601, which moves an
+# onset bucket by an hour under a summer-time TZ. Every time here is UTC.
+export TZ=UTC
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIG_REPO="${DIG_REPO:-$(cd "$HERE/.." && pwd)}"
