@@ -1063,14 +1063,14 @@ needed hands and a reboot of everything on it. Since 2026-12-28 `pve/root` (96 G
   alike (BIOS-boot, ESP, LVM). GRUB (legacy BIOS) is on both, and `grub-pc/install_devices` names
   both by id (it named the long-gone WD spinner until then).
 - The initramfs carries `dm-raid` + `raid1`; `activation_mode` is `degraded` (the LVM default).
-- **Not mirrored:** `local-lvm` (`pve/data`, 700 G thin pool, ~17 G used) — the backup Garage CT 220
-  still dies with the 960 G drive. A thin pool cannot shrink and 700 G does not fit the 480 G leg.
+- `local-lvm` (`pve/data`, the backup Garage CT 220) is mirrored too since 2026-12-29: a 300 G thin
+  pool whose data and metadata sub-volumes are raid1 on both drives. CT 220's disk is declared 400 G
+  on that 300 G pool (7 G used); the pool's fill is the number to watch, not the filesystem's.
 
 **Proven 2026-12-29:** the 480 G leg pulled while running (07:43:48Z) — root stayed writable on
 one leg (`md/raid1 … Operation continuing on 1 devices`), the guests stayed up, the 960 G's bay
-logged nothing. **Unproven (attended, a window each):** the 960 G pulled (it carries `local-lvm`, so
-only after the backup target moves); a boot with one drive absent. Both drives are one model: a
-chassis cause takes both legs at once.
+logged nothing. **Unproven (attended, a window each):** the 960 G pulled; a boot
+with one drive absent. Both drives are one model: a chassis cause takes both legs at once.
 
 **No TRIM reaches these drives.** Both report `Data Set Management TRIM supported`, but the kernel
 shows no discard for either (`lsblk -D` 0 B, `provisioning_mode` `full`): they sit behind the
@@ -1121,13 +1121,26 @@ before the erase `lvconvert -y -m0 pve/root <its part3>`, the same for `swap`, `
 part3>`, `pvremove` it; after the erase the recipe above with `lvconvert -y --type raid1 -m1
 pve/root <its part3>` (and `swap`) in place of `--repair`. Root has one leg in between.
 
-**Move the backup target onto the mirror (not done; attended).** Keep the storage id `local-lvm`,
-so tofu's `backup_garage` container sees no diff: stop CT 220 (CNPG archiving and Longhorn backups
-pause — check no Longhorn backup is InProgress), `vzdump` it to `local`, remove `pve/data`,
-recreate it mirrored and smaller (`lvcreate --type raid1 -m1 -L 300G -n data pve`, the same for a
-metadata LV, then `lvconvert --type thin-pool --poolmetadata`), restore the CT, start it, and read
-`/health`, the Longhorn backup target and every Cluster's `ContinuousArchiving`. Garage's writes
-wait for the slower leg, so re-measure the 480 G first.
+**How the backup target moved onto the mirror** (2026-12-29, CT 220 down 08:22:58Z → 08:35Z; the
+recipe for rebuilding a pool smaller, two copies at every step, storage id unchanged so tofu's
+`backup_garage` container sees no diff):
+
+    pct shutdown 220
+    lvrename pve vm-220-disk-0 vm-220-disk-0-old && lvrename pve data data_old
+    lvcreate -y --type thin-pool -L 300G --poolmetadatasize 1G -c 512k -Zy -n data pve <480 G part3>
+    lvcreate -y -V 400G -T pve/data -n vm-220-disk-0
+    lvchange -ay -K pve/vm-220-disk-0-old pve/vm-220-disk-0
+    dd if=/dev/pve/vm-220-disk-0-old of=/dev/pve/vm-220-disk-0 bs=4M conv=sparse,fsync   # 4 min 34 s
+    cmp /dev/pve/vm-220-disk-0-old /dev/pve/vm-220-disk-0 && e2fsck -fn /dev/pve/vm-220-disk-0
+    lvchange -an pve/vm-220-disk-0-old && pct start 220    # then /health, Longhorn's target, CNPG archiving
+    lvremove -y pve/vm-220-disk-0-old pve/data_old
+    lvconvert -y --type raid1 -m1 pve/data_tmeta <960 G part3>
+    lvconvert -y --type raid1 -m1 pve/data_tdata <960 G part3>
+
+The 300 G sync onto the 960 G took 87 min: about 170 MB/s for the first half, then about 32 MB/s
+(the 960 G has never been trimmed either; not measured directly). `TargetDown` (`garage-backup`)
+and `EndpointProbeFailing` (`blackbox-longhorn-backup-target`) fire while CT 220 is down; every
+Cluster's `ContinuousArchiving` stayed `True` across the 12 minutes.
 
 ## Power-loss / ghost-node recovery
 
