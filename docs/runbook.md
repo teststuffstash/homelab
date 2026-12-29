@@ -1135,6 +1135,9 @@ No reboot and no pulled drive until `sync_percent` reads 100 on all four (`lvs -
 straight after `pvcreate` can fail with `No device found`; settle udev and run it again. The new
 drive's LVM partition needs ~406 G (root 96, swap 8, pool 300 + 1). `--repair` on the two pool
 sub-volumes has not been run on this host; `-m1` on them has (the pool move below).
+The pool's spare metadata volume (`lvol0_pmspare`, `lvs -a`) is not mirrored and sits on the 960 G:
+if that is the drive leaving, the loops do not move it (the `pvs` must-read-0 check below shows it;
+`pvmove -n lvol0_pmspare <its PV> <the other PV>` before an erase — not run on this host).
 
 **The same drive back after an erase** (done 2026-12-29 for root and swap, before the pool was
 mirrored; a reinserted drive gets a new letter). Every volume runs on one leg in between.
@@ -1148,7 +1151,7 @@ mirrored; a reinserted drive gets a new letter). Every volume runs on one leg in
     for lv in root swap data_tdata data_tmeta; do lvconvert -y --type raid1 -m1 pve/$lv $P; done
 
 **How the backup target moved onto the mirror** (2026-12-29, CT 220 down 08:22:58Z → 08:35Z; the
-recipe for rebuilding a pool smaller, two copies at every step, storage id unchanged so tofu's
+recipe for rebuilding a pool smaller; the old pool stays until the copy compares identical; storage id unchanged so tofu's
 `backup_garage` container sees no diff):
 
     pct shutdown 220
@@ -1160,6 +1163,7 @@ recipe for rebuilding a pool smaller, two copies at every step, storage id uncha
     cmp /dev/pve/vm-220-disk-0-old /dev/pve/vm-220-disk-0 && e2fsck -fn /dev/pve/vm-220-disk-0
     lvchange -an pve/vm-220-disk-0-old && pct start 220    # then /health, Longhorn's target, CNPG archiving
     lvremove -y pve/vm-220-disk-0-old pve/data_old
+    # ⚠ from here until both syncs below end, the pool is ONE copy, on the 480 G drive alone (87 min)
     lvconvert -y --type raid1 -m1 pve/data_tmeta <960 G part3>
     lvconvert -y --type raid1 -m1 pve/data_tdata <960 G part3>
 
