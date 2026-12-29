@@ -434,10 +434,22 @@ the window from the bucket (`s3://agent-transcripts/homelab/dig-<date>/dig-r1-<t
 findings, transcript), replayed the selector's daily read against Prometheus, and wrote the report
 below; the seat confirmed two of its claims against master (the selector's daily read is
 `max_over_time(ALERTS[1d])`; `explain_fu` accepts any open follow-up that contains the alert name).
-The paths `data/`, `data-nov/`, `scripts/` and the `*.json` extracts it cites were its working
-files and are not kept: `data/` and `data-nov/` are downloads of the bucket runs named above.
+The paths `data/`, `data-nov/`, its own `scripts/` directory (not this repo's `scripts/`) and the
+`*.json` extracts it cites were its working files and are not kept: `data/` and `data-nov/` are downloads of the bucket runs named above.
 "Mine" and "my" in the report are the subagent's. Nothing here is a ruling. What followed the same
 day: recommendations R1 and R2 went to two change PRs; R3 (the missing reads) is not started.
+
+**Corrections the seat's review of the text found (the report is otherwise as written):**
+
+- Code references describe the selector AS OF THE WINDOW. `explain_issue` reducing a workflow
+  subject to the bare workflow name (`CI`) was fixed by #5640, merged 2026-12-29; line numbers
+  cited for `agents/deep-dig-select.sh` are from before that merge.
+- Counts "on N nights" for one explanation record are ALERT-NIGHTS (one alert on one night), so a
+  record can exceed the 33 nights of the window (#2555: 41 alert-nights).
+- Three sets of figures do not add up and were not recomputed: the meta-state count is 4 in §3 and
+  2 in the nightly table; the class table sums to 523 of the 525 candidates; the `TOOL_GAP` table
+  lists 25 lines and 16 findings against the stated 21 lines in 15 findings. Read each as accurate
+  to within those differences.
 
 ### The answer
 
@@ -452,7 +464,7 @@ day: recommendations R1 and R2 went to two change PRs; R3 (the missing reads) is
    (R2) Do not re-dig a new episode of an alert whose last `cause-found` already led to an open issue or a folded ruling. Put the prior finding into the brief instead.
    (R3) Add node-level reads (talosctl pcap, ethtool, discard/TRIM state) and the CRD reads that came back Forbidden. A per-step CI duration metric would replace the gh run-list paging that hit the GitHub App rate limit on 12-28.
 
-All numbers marked "measured" come from files under `data/` (my download), `nights.json`, `alerts30d.json`, `blips.json` and the queries named below. Everything under `scripts/`, `data/`, `data-nov/` and `rendered/` is relative to `the audit's working directory (a jail scratchpad, not kept)/`.
+All numbers marked "measured" come from files under `data/` (my download), `nights.json`, `alerts30d.json`, `blips.json` and the queries named below. Everything under `scripts/`, `data/`, `data-nov/` and `rendered/` is relative to the audit's working directory (a jail scratchpad, not kept).
 
 #### Shares by class (measured)
 
@@ -525,7 +537,7 @@ Ruled `cause-found` findings and what happened to them (fate and ref from the ga
 | 12-01 f3 | GithubCiWallTimeDriftBlind | the Prometheus size cap trims history below 14 d | landed #4034 (PVC grown to 100Gi, #4217) | confirmed by the 12-09 finding (retention regrowing after #4217) |
 | 12-05 f1 | GithubCiWallTimeDrift | the scan island suite grew | landed #4123 (xdist) | right; the same drift returned as suites kept growing |
 | 12-07 f1 | DiskWearRateHigh nx-02 | a small, worn Micron 2200S under heavy writes | landed #4204 | not checked |
-| 12-11 f3 | RouterRunModelUnverifiable (re-test) | #2555 is stale and names old models | rejected #4318 | #2555 is still OPEN, untouched since 10-31, and suppressed the alert on 41 nights |
+| 12-11 f3 | RouterRunModelUnverifiable (re-test) | #2555 is stale and names old models | rejected #4318 | #2555 is still OPEN, untouched since 10-31, and suppressed the alert on 41 alert-nights |
 | 12-12 f1 | AgentDispatchCronWoken | no doorbell when a WIP slot frees | issue-open #4398 | #4398 is OPEN; the 12-27 re-test said #4398 did not fit the new samples |
 | 12-17 f2, 12-24 f2, 12-25 f1, 12-26 f2, 12-28 f4 | GithubCiWallTimeDrift | island suites grew (scan, launch, retro) | folded #4123, unread, landed #5395, landed #5525, issue-open #5610 | consistent across runs; the same conclusion rebuilt five times |
 | 12-19 f2 | GithubWorkflowRunFailed circles/CI | Playwright image through the cold mirror; e2e red after bumps | issue-open #4696 | #4696 is OPEN, and it now suppresses GithubWorkflowRunFailed for homelab/CI too (§3) |
@@ -587,7 +599,7 @@ What the transcripts show:
 | follow-up FU-072 | AgentWorkerEgressDropped | 11 | **passing mention** ("the regression signature (a bare pod IP in AgentWorkerEgressDropped") | follow-ups.md:276 |
 | follow-up FU-328 | DiskWearRateHigh | 9 | covers it | follow-ups.md:883 |
 | follow-up FU-268 | TargetDown | 8 | **passing mention** | follow-ups.md:995 |
-| issue #4696 | GithubWorkflowRunFailed | 8 | **scope mismatch**: the issue is about circles Playwright bumps, but it explains `workflow:homelab/CI` (7 nights) and `homelab/renovate` (1). The subject token for `workflow:homelab/CI` is just `CI`, which the title contains ("master CI red") | `explain_issue` in `agents/deep-dig-select.sh` ~l.150–160 |
+| issue #4696 | GithubWorkflowRunFailed | 8 | **scope mismatch**: the issue is about circles Playwright bumps, but it explains `workflow:homelab/CI` (7 nights) and `homelab/renovate` (1). In the window the subject token for `workflow:homelab/CI` was just `CI`, which the title contains ("master CI red"); fixed by #5640 | `explain_issue` in `agents/deep-dig-select.sh` |
 | follow-up FU-228, FU-311 | GarageBucketQuotaNear, GithubRateLimitLow | 5 + 4 | **passing mention** (history) | follow-ups.md:679, 444 |
 | others (#3538, #5223, #3162, #4034, #5582, #5530, FU-250) | | 20 | covers it (not individually verified) | |
 | meta-state `dig-explained:` | RegistryMirrorColdBlobAbandoned, TierEvidenceStale | 4 | explicit by design | |
