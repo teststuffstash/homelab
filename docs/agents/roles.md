@@ -471,9 +471,7 @@ never harder posture on quiet ones.
   in the seat's meta-state (a bare mention — a wind-down's standing-alerts list — explains nothing,
   2026-10-12), or a dig finding
   for the same (alert, subject) within 7 d (keyed on the `members` the harvest stamps on each
-  finding from the run's own digest — never on the session's free-text `alerts`; a `cause-found`
-  one covers a new episode only while the fix its `pr` names is open — the selector's header,
-  steps 3 and 3c). The explained set is RECORDED in the digest with its
+  finding from the run's own digest — never on the session's free-text `alerts`). The explained set is RECORDED in the digest with its
   reason, so the session reads the record instead of re-deriving it; each selected alert also
   carries its newest earlier findings (`prior`, header step 5), which the session confirms or
   refutes rather than rebuilds. An issue, follow-up or

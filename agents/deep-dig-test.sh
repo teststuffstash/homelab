@@ -46,13 +46,12 @@ section() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 NOW=1791093600
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }   # <epoch>
 
-# ── stub gh: `search issues` serves $H/gh-search.json (default: nothing open), `api graphql` $H/gh-graphql.json ──
+# ── stub gh: `search issues` serves $H/gh-search.json (default: nothing open) ───────────────────
 cat > "$BIN/gh" <<'EOF'
 #!/bin/bash
 printf '%s\n' "gh $*" >> "$H/calls.log"
 case "$1 $2" in
   "search issues") cat "$H/gh-search.json" 2>/dev/null || printf '[]'; exit 0;;
-  "api graphql") cat "$H/gh-graphql.json" 2>/dev/null || printf '{}'; exit 0;;   # 3c: the `pr` refs' states
 esac
 exit 0
 EOF
@@ -380,63 +379,19 @@ jq -n --arg ts "$(iso $((NOW - 86400)))" '[{schema:"dig-finding/v1", group:"g", 
 go
 jqok "…and a legacy finding on another subject explains nothing" '.counts.unexplained == 1'
 
-# 3c HANDLED (deep-dig-select.sh explain_prior): a cause-found prior keeps explaining a NEW episode
-# while the fix it names in its own `pr` field is open, or closed only after that episode began.
-# A fix closed BEFORE the episode began is the 10-28 shape above and stays news. `related` never
-# holds: in the 2026-12-29 audit it named the alert's own subjects and context, not a fix.
-graphql() { # <state> [<closedAt-epoch>] → the one GraphQL reply for ref r0
-  jq -nc --arg s "$1" --arg c "${2:+$(iso "${2:-0}")}" '{data: {r0: {issueOrPullRequest: {state: $s, closedAt: (if $c == "" then null else $c end)}}}}' > "$H/gh-graphql.json"
-}
-scenario explained-prior-dig-handled-open
-am "[$(CFP_ALERT)]"
-prior_from_run $((NOW - 2*86400)) cause-found homelab#4242
-graphql OPEN
-CFP_ONSET=$((NOW - 8*3600)); am "[$(CFP_ALERT)]"
-go
-jqok "a NEW episode after a cause-found whose own PR is still OPEN is held — the fix is in flight (3c)" \
-  ".counts.unexplained == 0 and .explained[0].explained_by == \"prior cause-found $(iso $((NOW - 2*86400))), handled by teststuffstash/homelab#4242 open\""
-[ "$(grep -c '^gh api graphql' "$H/calls.log")" = 1 ] && grep -qF 'repository(owner: "teststuffstash", name: "homelab") { issueOrPullRequest(number: 4242)' "$H/calls.log" \
-  && ok "…read with ONE GraphQL call naming that ref (no per-alert loop)" || bad "3c graphql call" "$(grep -c 'api graphql' "$H/calls.log") call(s): $(grep 'api graphql' "$H/calls.log" | head -c 300)"
-want "…and the reason is in the explained set" "← prior cause-found $(iso $((NOW - 2*86400))), handled by teststuffstash/homelab#4242 open"
-
-scenario explained-prior-dig-handled-closed-before
+# (5) PRIOR: a selected member carries its earlier finding. The episode rule above still digs a
+# new episode after a cause-found prior; the session gets that finding to confirm or refute.
+scenario prior-shown-new-episode
 am "[$(CFP_ALERT)]"
 prior_from_run $((NOW - 2*86400)) cause-found homelab#4242 '[]' "the reflector's lease expired on the old node"
-graphql MERGED $((NOW - 20*3600))
 CFP_ONSET=$((NOW - 8*3600)); am "[$(CFP_ALERT)]"
 go
-jqok "…but once that fix MERGED before the new episode began, the re-fire is news and is dug (the 10-28 shape)" '.counts.unexplained == 1 and .counts.explained == 0'
-# (5) the earlier finding rides in the digest — expected values are the prior_from_run inputs above
-jqok "the selected member carries its earlier finding: ts, verdict, cause, pr, subject" \
-  ".groups[0].alerts[0].prior == [{finding: \"dig-x/dig-r1-x\", ts: \"$(iso $((NOW - 2*86400)))\", verdict: \"cause-found\",
+# expected values are the prior_from_run inputs above
+jqok "a new episode after a cause-found prior is dug, and the member carries that finding: ts, verdict, cause, pr, subject" \
+  ".counts.unexplained == 1 and .groups[0].alerts[0].prior == [{finding: \"dig-x/dig-r1-x\", ts: \"$(iso $((NOW - 2*86400)))\", verdict: \"cause-found\",
      subject: \"workload:cf-api-proxy/cf-api-proxy\", cause: \"the reflector's lease expired on the old node\", recommendation: \"\",
      pr: \"homelab#4242\", related: []}]"
 cp "$H/digest.json" "$TMP/dig-prior-digest.json"   # the brief-render check (FU-270 section) renders THIS digest
-
-scenario explained-prior-dig-handled-closed-after
-am "[$(CFP_ALERT)]"
-prior_from_run $((NOW - 2*86400)) cause-found homelab#4242
-graphql MERGED $((NOW - 4*3600))
-CFP_ONSET=$((NOW - 8*3600)); am "[$(CFP_ALERT)]"
-go
-jqok "…a fix that merged only AFTER this episode began still holds it (it had not landed when the episode started)" \
-  ".counts.unexplained == 0 and .explained[0].explained_by == \"prior cause-found $(iso $((NOW - 2*86400))), handled by teststuffstash/homelab#4242 (merged $(iso $((NOW - 4*3600))), after this episode began)\""
-
-scenario explained-prior-dig-related-not-handled
-am "[$(CFP_ALERT)]"
-prior_from_run $((NOW - 2*86400)) cause-found "" '["teststuffstash/homelab#4242"]'
-graphql OPEN
-CFP_ONSET=$((NOW - 8*3600)); am "[$(CFP_ALERT)]"
-go
-jqok "an OPEN issue named only in \`related\` holds nothing (context, not the fix)" '.counts.unexplained == 1'
-grep -q 'api graphql' "$H/calls.log" && bad "3c no-pr call" "a GraphQL read with no prior naming a pr" || ok "…and no prior names a pr, so no GraphQL read is made"
-
-scenario explained-prior-dig-handled-unreadable
-am "[$(CFP_ALERT)]"
-prior_from_run $((NOW - 2*86400)) cause-found homelab#4242
-CFP_ONSET=$((NOW - 8*3600)); am "[$(CFP_ALERT)]"
-go
-jqok "an unreadable PR state holds nothing (one more look, never a silent hold)" '.counts.unexplained == 1'
 unset CFP_ONSET
 
 # (5) the cap: the newest DIG_PRIOR_SHOW (2), each text cut to DIG_PRIOR_CHARS (600) + "…". Priors
@@ -813,7 +768,7 @@ dcall   "…and the EXIT trap releases the session" "-X DELETE http://agent-gate
 [ "$RC" -eq 0 ] && ok "…and the run succeeds" || bad "dig gw dispatch rc" "rc=$RC $(tail -3 "$H/out.txt")"
 
 # The brief as DEPLOYED renders the selector's real digest, earlier findings included: the digest
-# the 3c scenario built (explained-prior-dig-handled-closed-before) goes through the manifest's script.
+# the PRIOR scenario built (prior-shown-new-episode) goes through the manifest's script.
 cp "$TMP/dig-prior-digest.json" "$TMP/dig-render-digest.json"
 dig_run dispatch
 rm -f "$TMP/dig-render-digest.json"

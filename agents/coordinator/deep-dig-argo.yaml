@@ -13,8 +13,7 @@
 #   predicate  = the digest agents/deep-dig-select.sh builds — deterministic shell, replayable by
 #                agents/deep-dig-test.sh: `triage: dig` ∧ (standing ≥ 6 h ∨ ≥ 3 of 7 days) ∧ not
 #                explained by a declared window / an open issue naming it / an open follow-up /
-#                meta-state / a dig finding for the same (alert, subject) within 7 d (a cause-found one
-#                only for its own episode, or while the fix its `pr` names is open — 3c) — except a STALE
+#                meta-state / a dig finding for the same (alert, subject) within 7 d — except a STALE
 #                issue / follow-up / meta-state explanation, re-tested once per 14-d hold, fresh groups
 #                ranked first (deep-dig-select.sh header, 3b). The subject is
 #                the responder's own cascade, extracted from responder-argo.yaml at run time. Each
