@@ -323,11 +323,12 @@ cmd_select() {
     | .[0].m.alertname as $n
     | select($n != "Watchdog" and $n != "InfoInhibitor")
     | select((map(.d) | unique | length) >= $min or any($firing[]; . == $n))
-    | map(.m) | unique | .[] | tojson' "$tmp/series.jsonl" \
-  | while read -r m; do
+    | map(.m) | unique | .[] | tojson' "$tmp/series.jsonl" > "$tmp/labelsets.jsonl" \
+    || { echo "deep-dig-select: counting recurrence FAILED (jq) — no digest written" >&2; rm -rf "$tmp"; exit 1; }
+  while read -r m; do
       local sh; sh="$(dig_key "$(jq -nc --argjson m "$m" '{status: "quiet", labels: $m}')")"
       jq -nc --argjson m "$m" --arg subj "${sh%	*}" --arg host "${sh#*	}" '{m: $m, subject: $subj, host: $host}'
-    done > "$tmp/keyed.jsonl"
+    done < "$tmp/labelsets.jsonl" > "$tmp/keyed.jsonl"
   jq -n --slurpfile s "$tmp/series.jsonl" --slurpfile x "$tmp/keyed.jsonl" '
     def id: to_entries | sort_by(.key) | tojson;
     (reduce $x[] as $e ({}; .[$e.m | id] = $e)) as $ix

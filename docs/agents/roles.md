@@ -465,8 +465,8 @@ never harder posture on quiet ones.
   predicate = the digest `agents/deep-dig-select.sh select` builds (deterministic shell, replayed
   by `agents/deep-dig-test.sh`): a `dig` alert that has STOOD ≥ 6 h on Alertmanager or RECURRED on
   ≥ 3 of the last 7 days (Prometheus's `ALERTS` series, one instant read per day — a stock-chart
-  name carries no `triage` there, so it is resolved from the relabel map as Alertmanager would), and
-  recurrence is counted per (alert, subject), never per alert name (a name recurring only across
+  name carries no `triage` there, so it is resolved from the relabel map as Alertmanager would;
+  recurrence is counted per (alert, subject), never per alert name, and a name recurring only across
   subjects is not dug: the digest lists it in `spread`), and
   that NOTHING already explains — a declared window naming it, an OPEN issue anywhere in the org
   whose title names it, an explicit `dig-explained: <Alert> — <reason>` line inside an open follow-up
