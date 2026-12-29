@@ -142,8 +142,8 @@
 - name: Every no-pfsync rule is lan/in or wan/out and carries the owned prefix
   ansible.builtin.assert:
     that:
-      - (item.interface ~ '/' ~ item.direction) in ['lan/in', 'wan/out']
-      - item.description is match('nosync: ')
+      - "(item.interface ~ '/' ~ item.direction) in ['lan/in', 'wan/out']"
+      - "item.description is match('nosync: ')"
     fail_msg: "opnsense_nosync_rules: '{{ item.description }}' must be lan/in or wan/out with a `nosync: ` description (a WAN-in pass rule is never box-applied, ADR-152 (4))"
     quiet: true
   loop: "{{ opnsense_nosync_rules }}"
