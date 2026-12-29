@@ -425,3 +425,304 @@ Gaps, each with its owner:
    subscription slots; ADR-149's cone rule has no responder clause. → FU-249.
 7. **Unplanned incidents have no machine-readable record** before the wind-down push — rule, not
    record type: an incident opens a window (gap 1's verbs). → FU-230.
+
+## The 2026-12-29 audit — a month of the deep dig, 2026-11-27 → 2026-12-29
+
+Operator question (issue #3825's thread, 2026-12-29): "I see a lot of nothing from the dig — am I
+spending tokens incorrectly or is it missing tools?" One Opus subagent read every nightly run of
+the window from the bucket (`s3://agent-transcripts/homelab/dig-<date>/dig-r1-<ts>/`: digest,
+findings, transcript), replayed the selector's daily read against Prometheus, and wrote the report
+below; the seat confirmed two of its claims against master (the selector's daily read is
+`max_over_time(ALERTS[1d])`; `explain_fu` accepts any open follow-up that contains the alert name).
+The paths `data/`, `data-nov/`, `scripts/` and the `*.json` extracts it cites were its working
+files and are not kept: `data/` and `data-nov/` are downloads of the bucket runs named above.
+"Mine" and "my" in the report are the subagent's. Nothing here is a ruling. What followed the same
+day: recommendations R1 and R2 went to two change PRs; R3 (the missing reads) is not started.
+
+### The answer
+
+1. The dig is not mostly silent. Over 33 nights it ran 24 sessions and wrote 59 findings, and 34 of those named a cause (33 `cause-found`, 1 `fix-proposed`). It selected nothing on 9 nights (27%). Sessions ran on 24 nights: 3 (9%) found no cause and 21 (64%) found at least one. (measured)
+2. Where it stays quiet, the explained set is the main reason. 448 of 525 candidate alert-nights (85%) were explained before any session ran. 204 (39%) were held because a dig had looked in the last 7 days. 65 (12%) were held by a record that really covers the condition. **177 (34%) were held by a weak record: one that is stale or covers a different condition (117), or a follow-up that only mentions the alert name in passing (60).** That is outcome (b). (measured counts; which records are weak is my reading of each record, listed in §3)
+3. Selection does see short episodes. The daily read is `max_over_time(ALERTS{alertstate="firing"}[1d])`, not an instant. My replay of it agreed with the digests' `days_present` on 274 of 276 alert-nights. A true 03:30Z instant read would have seen NodeDiskIOSaturation on 0 days. So (c) blind selection is small. It hits only alerts that fire on fewer than 3 days in any 7-day window (GarageClusterFlapping: 5 days in 30, never a candidate). (measured)
+4. #3825's premise does not hold. The dig selected NodeDiskIOSaturation on nx-01 four times: 10-30 (`unexplained`), then 11-07, 11-15 and 11-23 (`cause-found`). Every finding was written to the bucket and none led to an issue. In December it fired on 12 days (up to 350 min a day). On all 18 nights it was a candidate, the selector dropped it as explained by **FU-093**. FU-093's only use of the name is a "Next: read … after the trim" line, which board-sweep commit `27b97c327` added on 11-23. (measured)
+5. (d) Missing tools rarely decide a verdict. 15 findings carry 21 `TOOL_GAP` lines. About 4 of 59 findings stayed `unexplained` mainly for lack of a read: node packet capture or ethtool counters (twice), the `workspaces.tf.upbound.io` CRD, and node events. On 12-15 the session's kube reads grew to include nodes, events, Longhorn and pods/log, which closed the most common gap. (measured)
+6. (e) Tokens are small and mostly well spent. Each session made 5 to 21 tool calls, with a median of 1.6 min and an 80-turn cap it never came near. In total: 19.0 M input-side tokens (17.1 M of them cache reads) and 254 k output tokens. **The waste is repetition.** GithubCiWallTimeDrift was dug 7 times (4 times between 12-24 and 12-28) and GithubWorkflowRunFailed 8 times, mostly reaching the same conclusion. Those two alerts make up 15 of the 59 findings (25%). No session ever read an earlier dig finding from the bucket. (measured)
+7. My recommendations, in order of value per token:
+   (R1) Give follow-ups the same explicit-marker rule meta-state got on 10-12, and let the re-test apply to quiet recurring alerts (today it needs `firing == true` and presence on 7 of 7 days). That reopens the 177 weak-record alert-nights.
+   (R2) Do not re-dig a new episode of an alert whose last `cause-found` already led to an open issue or a folded ruling. Put the prior finding into the brief instead.
+   (R3) Add node-level reads (talosctl pcap, ethtool, discard/TRIM state) and the CRD reads that came back Forbidden. A per-step CI duration metric would replace the gh run-list paging that hit the GitHub App rate limit on 12-28.
+
+All numbers marked "measured" come from files under `data/` (my download), `nights.json`, `alerts30d.json`, `blips.json` and the queries named below. Everything under `scripts/`, `data/`, `data-nov/` and `rendered/` is relative to `the audit's working directory (a jail scratchpad, not kept)/`.
+
+#### Shares by class (measured)
+
+| Class | Nights (of 33) | Alert-nights (of 525 candidates) |
+|---|---|---|
+| (a) Correct silence: held by a fresh dig (204) or by a record that covers the condition (65) | n/a | 269 (51%) |
+| (b) Suppressed by a weak record (stale or mismatched 117, passing FU mention 60) | 9 nights had no session, and 42 of their 127 explained alert-nights were weak-record ones | 177 (34%) |
+| (c) Blind selection | 0 nights (selection matched the replay) | not a candidate, so not countable here; 1 of 10 dig-class blip alerts (GarageClusterFlapping) was never selected |
+| (d) Session could not conclude for lack of tools | 2 nights (12-06, 12-09) partly | ~4 of 59 findings |
+| (e) Session spent turns badly | 0 nights by tokens; repetition on 4 of 5 nights 12-24…12-28 | 15 of 59 findings were repeat digs of two CI alerts |
+| Selected and dug | 24 nights | 75 (14%), plus 2 deferred |
+
+---
+
+### 1. What the dig did, night by night
+
+Source: `data/dig-<date>/dig-r1-*/{digest.json,manifest.json,finding-N.json,<uuid>.jsonl}`, extracted by `scripts/extract.py` into `nights.json`. Fates come from the live gauge `triage_finding_info{lane="dig"}` (saved as `fates.json`); `n/a` means the gauge no longer carries that finding. Token counts are summed per unique `message.id` from `message.usage`. Wall time runs from the transcript's first timestamp to its last. Explained reasons are: dug = a prior dig finding within 7 d; issue = an open issue whose title names the alert; FU = an open follow-up line; meta = a `dig-explained:` line. No window explained anything all month.
+
+| Date | Cand. | Expl. (dug/issue/FU/meta) | Groups / sel. / retest / def. | Verdicts | Fates | Tool calls | API calls | Input-side tokens (cache read) | Output tokens | Wall min | Model | Class |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-11-27 | 20 | 16 (10/1/4/1) | 3 / 3 / 0 / 0 | cause-found:1 unexplained:2 | n/a:3 | 11 | 11 | 0.56 M (0.50 M) | 10155 | 1.4 | sonnet | C |
+| 2026-11-28 | 19 | 16 (7/5/4/0) | 3 / 3 / 0 / 0 | cause-found:1 explained:2 | n/a:3 | 18 | 19 | 1.15 M (1.07 M) | 13506 | 2.0 | sonnet | C |
+| 2026-11-29 | 16 | 16 (8/5/3/0) | 0 / 0 / 0 / 0 | - | - | - | - | - | - | - | no session | A |
+| 2026-11-30 | 15 | 14 (4/5/5/0) | 1 / 1 / 0 / 0 | cause-found:1 | landed:1 | 5 | 6 | 0.23 M (0.19 M) | 3241 | 0.5 | sonnet | C |
+| 2026-12-01 | 17 | 13 (5/3/5/0) | 4 / 4 / 0 / 0 | cause-found:2 explained:2 | explained:2 folded:1 landed:1 | 12 | 13 | 0.58 M (0.53 M) | 10942 | 1.7 | sonnet | C |
+| 2026-12-02 | 18 | 18 (10/3/5/0) | 0 / 0 / 0 / 0 | - | - | - | - | - | - | - | no session | A |
+| 2026-12-03 | 15 | 15 (8/3/4/0) | 0 / 0 / 0 / 0 | - | - | - | - | - | - | - | no session | A |
+| 2026-12-04 | 14 | 14 (6/4/4/0) | 0 / 0 / 0 / 0 | - | - | - | - | - | - | - | no session | A |
+| 2026-12-05 | 15 | 12 (6/1/5/0) | 3 / 3 / 1 / 0 | cause-found:1 explained:2 | explained:2 landed:1 | 14 | 12 | 0.62 M (0.56 M) | 8494 | 1.5 | sonnet | C |
+| 2026-12-06 | 15 | 13 (5/3/5/0) | 1 / 1 / 0 / 0 | unexplained:1 | unread:1 | 12 | 12 | 0.60 M (0.54 M) | 6127 | 1.6 | sonnet | B |
+| 2026-12-07 | 13 | 12 (7/2/3/0) | 1 / 1 / 0 / 0 | cause-found:1 | landed:1 | 8 | 9 | 0.43 M (0.37 M) | 7656 | 1.1 | sonnet | C |
+| 2026-12-08 | 12 | 10 (5/4/1/0) | 2 / 2 / 1 / 0 | cause-found:1 explained:1 | explained:1 unread:1 | 7 | 7 | 0.31 M (0.26 M) | 3901 | 0.8 | sonnet | C |
+| 2026-12-09 | 14 | 9 (4/3/2/0) | 4 / 4 / 0 / 0 | explained:2 unexplained:2 | explained:2 unread:2 | 11 | 12 | 0.64 M (0.58 M) | 14805 | 2.2 | sonnet | B |
+| 2026-12-10 | 16 | 16 (10/2/4/0) | 0 / 0 / 0 / 0 | - | - | - | - | - | - | - | no session | A |
+| 2026-12-11 | 21 | 14 (10/1/3/0) | 3 / 3 / 2 / 0 | cause-found:2 explained:1 | explained:1 rejected:1 unread:1 | 7 | 7 | 0.45 M (0.38 M) | 6288 | 1.0 | sonnet | C |
+| 2026-12-12 | 16 | 14 (12/1/1/0) | 2 / 2 / 0 / 0 | cause-found:1 explained:1 | explained:1 issue-open:1 | 19 | 19 | 1.72 M (1.60 M) | 12599 | 1.9 | sonnet | C |
+| 2026-12-13 | 16 | 15 (10/4/1/0) | 1 / 1 / 0 / 0 | explained:1 | explained:1 | 5 | 5 | 0.31 M (0.24 M) | 3535 | 0.6 | sonnet | B |
+| 2026-12-14 | 16 | 15 (10/3/2/0) | 1 / 1 / 0 / 0 | cause-found:1 | closed:1 | 9 | 9 | 0.54 M (0.48 M) | 4010 | 1.2 | sonnet | C |
+| 2026-12-15 | 18 | 15 (8/3/4/0) | 2 / 2 / 0 / 0 | cause-found:1 explained:1 | explained:1 folded:1 | 12 | 11 | 0.74 M (0.66 M) | 9674 | 1.4 | sonnet | C |
+| 2026-12-16 | 13 | 13 (6/4/3/0) | 0 / 0 / 0 / 0 | - | - | - | - | - | - | - | no session | A |
+| 2026-12-17 | 13 | 11 (5/4/2/0) | 2 / 2 / 0 / 0 | cause-found:2 | closed:1 folded:1 | 19 | 19 | 1.11 M (1.04 M) | 11107 | 2.5 | sonnet | C |
+| 2026-12-18 | 13 | 13 (4/7/2/0) | 0 / 0 / 0 / 0 | - | - | - | - | - | - | - | no session | A |
+| 2026-12-19 | 13 | 11 (3/6/2/0) | 2 / 2 / 0 / 0 | cause-found:2 | closed:1 issue-open:1 | 14 | 14 | 0.78 M (0.71 M) | 8522 | 1.4 | sonnet | C |
+| 2026-12-20 | 13 | 10 (5/4/1/0) | 3 / 3 / 2 / 0 | cause-found:2 explained:1 | explained:1 folded:1 landed:1 | 5 | 5 | 0.20 M (0.16 M) | 5444 | 0.7 | sonnet | C |
+| 2026-12-21 | 14 | 11 (5/5/1/0) | 2 / 2 / 0 / 0 | cause-found:1 explained:1 | explained:1 landed:1 | 7 | 7 | 0.31 M (0.26 M) | 5631 | 0.7 | sonnet | C |
+| 2026-12-22 | 11 | 11 (5/5/1/0) | 0 / 0 / 0 / 0 | - | - | - | - | - | - | - | no session | A |
+| 2026-12-23 | 11 | 11 (5/5/1/0) | 0 / 0 / 0 / 0 | - | - | - | - | - | - | - | no session | A |
+| 2026-12-24 | 12 | 10 (2/5/3/0) | 2 / 2 / 0 / 0 | cause-found:2 | issue-open:1 unread:1 | 15 | 15 | 1.00 M (0.92 M) | 11057 | 1.9 | sonnet | C |
+| 2026-12-25 | 13 | 10 (3/3/4/0) | 3 / 3 / 0 / 0 | cause-found:3 | issue-open:1 landed:2 | 21 | 13 | 1.16 M (1.05 M) | 17608 | 5.5 | claude-sonnet-5-6 | C |
+| 2026-12-26 | 17 | 14 (2/6/6/0) | 3 / 3 / 0 / 0 | cause-found:2 explained:1 | explained:1 landed:2 | 20 | 13 | 0.98 M (0.88 M) | 15620 | 3.0 | claude-sonnet-5-6 | C |
+| 2026-12-27 | 22 | 16 (5/5/6/0) | 3 / 3 / 1 / 0 | cause-found:2 explained:1 | explained:1 issue-open:1 unread:1 | 21 | 14 | 1.38 M (1.24 M) | 17906 | 2.2 | claude-sonnet-5-6 | C |
+| 2026-12-28 | 26 | 17 (3/8/6/0) | 6 / 4 / 0 / 2 | cause-found:3 explained:1 | explained:1 issue-open:2 landed:1 | 21 | 16 | 1.69 M (1.55 M) | 23593 | 4.5 | claude-sonnet-5-6 | C |
+| 2026-12-29 | 28 | 23 (6/8/8/1) | 4 / 4 / 0 / 0 | cause-found:1 explained:2 fix-proposed:1 | explained:2 landed:1 unread:1 | 16 | 15 | 1.47 M (1.35 M) | 22307 | 2.8 | claude-sonnet-5-6 | C |
+
+Class key: A = nothing selected (no session); B = a session ran and found no cause; C = at least one `cause-found` or `fix-proposed`.
+
+**Totals (measured).** 525 candidate alert-nights. 448 explained (counts field; the per-entry list has 450 because 12-16 lists RetroReportOverdue twice). 61 groups, 59 dug and 2 deferred (both on 12-28). 7 re-test alerts. 59 findings: 33 `cause-found`, 1 `fix-proposed`, 20 `explained`, 5 `unexplained`. 24 sessions made 309 tool calls and 283 API calls, using 18.98 M input-side tokens (17.10 M cache read) and 253,728 output tokens over 44 min of session wall time in all. No run failed: there is no `WARN`, max-turns or `PROBE_FAILED` line in any `dig.log` or `select.log`. All 9 no-session nights were "0 unexplained" (`select.log` line 1), not admission failures.
+
+**Model and route (from manifest.json and the transcripts' `message.model`).** Until 12-24 the run was `sonnet` (`claude-sonnet-5-5`); from 12-25 it was `claude-sonnet-5-6`. Every run was `rail: gateway:anthropic`, `session_key: coordinator-claude`.
+
+### 2. What became of the findings
+
+**Fates (live gauge `triage_finding_info{lane="dig"}`, 53 findings from 11-30 to 12-29; the 6 findings from 11-27/28 have aged out):** landed 12, issue-open 7, folded 4, closed 3, rejected 1, explained 18, unread 8. The `fix-proposed` finding of 12-29 (PodEvicted) reads `unread`, but its PR homelab#5634 "monitoring: PodEvicted ends an hour after the eviction" is **MERGED** (2026-12-29 03:55Z, GraphQL read). The fate logic does not credit a finding's own `pr` field.
+
+Ruled `cause-found` findings and what happened to them (fate and ref from the gauge; issue states from one GraphQL call):
+
+| Night / finding | Alert | Claimed cause (short) | Fate / ref | Right? |
+|---|---|---|---|---|
+| 11-30 f1 | TierEvidenceStale | the benchmarks re-cut is manual, with no scheduled owner | landed #3942 | plausible; it landed |
+| 12-01 f3 | GithubCiWallTimeDriftBlind | the Prometheus size cap trims history below 14 d | landed #4034 (PVC grown to 100Gi, #4217) | confirmed by the 12-09 finding (retention regrowing after #4217) |
+| 12-05 f1 | GithubCiWallTimeDrift | the scan island suite grew | landed #4123 (xdist) | right; the same drift returned as suites kept growing |
+| 12-07 f1 | DiskWearRateHigh nx-02 | a small, worn Micron 2200S under heavy writes | landed #4204 | not checked |
+| 12-11 f3 | RouterRunModelUnverifiable (re-test) | #2555 is stale and names old models | rejected #4318 | #2555 is still OPEN, untouched since 10-31, and suppressed the alert on 41 nights |
+| 12-12 f1 | AgentDispatchCronWoken | no doorbell when a WIP slot frees | issue-open #4398 | #4398 is OPEN; the 12-27 re-test said #4398 did not fit the new samples |
+| 12-17 f2, 12-24 f2, 12-25 f1, 12-26 f2, 12-28 f4 | GithubCiWallTimeDrift | island suites grew (scan, launch, retro) | folded #4123, unread, landed #5395, landed #5525, issue-open #5610 | consistent across runs; the same conclusion rebuilt five times |
+| 12-19 f2 | GithubWorkflowRunFailed circles/CI | Playwright image through the cold mirror; e2e red after bumps | issue-open #4696 | #4696 is OPEN, and it now suppresses GithubWorkflowRunFailed for homelab/CI too (§3) |
+| 12-20 f3 | RetroReportOverdue (re-test) | **#3166 does not cover this series**: feedback-triage had been stale for 18 d | landed #4698 | a real miss uncovered by the re-test |
+| 12-21 f1 | RegistryMirrorDanglingLinks | weekly gc-mirrors vacuum without a refcount | landed #4733 | plausible |
+| 12-25 f3 | etcdDatabaseHighFragmentationRatio | a defrag is due on all three CPs | landed #5405 | plausible |
+| 12-28 f1 | GitFetchStalls | pf NAT-state class on the CARP master, recurring after 26.7.11p3 | issue-open #5613 | not checked (needs a pf read; this was the session's TOOL_GAP) |
+| 12-28 f3 | DiskHealthCounterUnrepresentable | NVMe names swapped at the 12-27 reboot; device-keyed suppression | landed #5614 | strong evidence in the finding (serials swapped) |
+| 12-29 f1 | KubeContainerWaiting prepull | the pool gate reads a stale pve meter | landed #5636 | not checked |
+
+**November NodeDiskIOSaturation findings (`data-nov/`), read in full:**
+- 11-07 f1: blames bursty ARC-runner and agent writes on nx-01's BC711 (`nvme1n1`, /var). Evidence: 113 of 113 high-queue samples had a runner or agent pod on the node. Correct about the drive and the trigger.
+- 11-15 f2: same trigger, but it **misidentifies the drive as the Intel 7600p**, contradicting 11-07. Recommends scoping or raising the threshold.
+- 11-23 f1: cites the seat's no-TRIM hypothesis and the one-shot fstrim on 11-22, and says the hypothesis is not yet tested.
+
+So the dig found the trigger but not the amplifier (no TRIM). The amplifier was found by hand. TRIM work followed: #3708 (11-23), hourly trim #4169 (12-05), spike verdict "keep hourly" #4455 (12-13). The alert still fired on 12 days in December (§6).
+
+**Are `explained` verdicts real explanations?** I read all 20 `explained` findings' cause and recommendation fields (`findings_index.txt`) and 12 findings in full (list below). Most name a concrete record and test it against data:
+- RetroReportOverdue on 12-05: reads the stale pushgateway group with its timestamp.
+- ControlPlaneNodeMemoryLow on 12-08: apiserver working set against GOMEMLIMIT.
+- LonghornDiskBelowSchedulingFloor on 12-09: the replica move traced to #4217.
+
+A minority are restatements of the "self-clears / by design" kind:
+- RegistryMirrorColdBlobAbandoned, dug 3 times, each time "the rule working as designed".
+- KubeDaemonSetRolloutStuck on 12-26: "the FU-208 pool gate holding by design".
+- NodeRebooted twice: "planned reboots".
+
+Those are correct, but they recur. For alerts that are expected by design, the right fix is a rule change (inhibit during a window, raise `for:`), not an `explained` finding every 8 days. 19 of 59 findings carry an empty or "No action / None" recommendation (14 `explained`, 5 `cause-found`).
+
+Findings read in full: 11-07 f1, 11-15 f2, 11-23 f1 (all NodeDiskIOSaturation); 12-06 f1; 12-12 f2; 12-14 f1; 12-15 f1 and f2; 12-28 f1 to f4. That is 12.
+Transcripts read end to end (rendered with `scripts/render-transcript.py < file`; output in `rendered/`): 12-06, 12-13, 12-20, 12-25, 12-28.
+
+What the transcripts show:
+- Sessions open with one compound Bash call that fetches 7 d of ALERTS episodes and greps the repo. They then go straight to the data.
+- None reads earlier dig findings from S3: 0 tool calls touch `agent-transcripts` or `s3`, across all 24 sessions.
+- `docs/follow-ups.md` is grepped in 54 calls and `gh search issues` runs in 31 calls, one or more per session. The brief requires the issue search.
+- On 12-06 the session wrote "out of scope for the time I had" after 1.6 min and 12 calls, with 68 turns and 58 min left. It then logged a `TOOL_GAP` for a Loki query it simply did not run. That is not a missing tool.
+
+### 3. "A lot of nothing": why
+
+**Nights.** A 9 (27%), B 3 (9%), C 21 (64%). The 9 A nights held 127 explained alert-nights: 62 dug, 38 issue, 27 FU.
+
+**The explained set by record (alert-nights suppressed over 33 nights; from `nights.json`):**
+
+| Record | Alert(s) | Alert-nights | Assessment | Evidence |
+|---|---|---|---|---|
+| prior dig, `explained` | 15 names | 88 | by design (7-d hold) | digest `explained_by: dug … (explained)` |
+| prior dig, `cause-found` | 19 names | 85 | by design | same |
+| prior dig, `unexplained` | 4 names | 31 | **by design, but holds an unresolved condition**: NodeNetworkReceiveDropStorm on 11 nights, GithubCiWallTimeDrift on 9 | same |
+| issue #2555 | RouterRunModelUnverifiable | 41 | **stale**: the 12-11 re-test says it names old models; OPEN, last updated 10-31 | finding 12-11 f3; GraphQL |
+| issue #3166 | RetroReportOverdue | 28 | **partial**: covers the oracle group only; the 12-20 re-test found an 18-day-stale feedback-triage series it does not cover | finding 12-20 f3 |
+| issue #4167 | AgentWorkerEgressDropped | 22 | **mismatched (my inference)**: its title blames api.anthropic.com drops, but the alert's own expression over 30 d shows the top drops going to ntp.ubuntu.com, Canonical IPs 185.125.190.x and 91.189.91.x, prometheus-community/kyverno helm repos and 192.168.40.31 (each 680–1412), against 412 to *anthropic*; closed 12-28, after which FU-072 took over on 12-29 | query in §6 |
+| follow-up FU-093 | NodeDiskIOSaturation | 18 | **stale/bare**: "Next: read nx-01 `nvme1n1` NodeDiskIOSaturation after the trim", never done while it fired on 12 days; also matched the m70s (.56) instance on 3 nights, which FU-093 does not name | `docs/follow-ups.md:805`; `git log -S` → `27b97c327` |
+| follow-up FU-093 | LonghornDiskBelowSchedulingFloor | 12 | covers it (item (c), hg5d) | follow-ups.md:801–807 |
+| follow-up FU-247 | PodSigkilled | 19 | **passing mention** (a BMC/kmsg item: "OOMs stay PodSigkilled's") | follow-ups.md:972 |
+| follow-up FU-227 | AgentLoopWorkflowsFailing | 13 | **passing mention** ("(a) PARTIAL: AgentLoopWorkflowsFailing (PR#1515)" = the rule shipped) | follow-ups.md:824 |
+| issue #4398 | AgentDispatchCronWoken | 13 | covered until the 12-27 re-test found it does not fit | finding 12-27 f3 |
+| follow-up FU-315 | ControlPlaneNodeMemoryLow | 11 | covers it (confirmed by the 12-08 re-test) | finding 12-08 f2 |
+| follow-up FU-072 | AgentWorkerEgressDropped | 11 | **passing mention** ("the regression signature (a bare pod IP in AgentWorkerEgressDropped") | follow-ups.md:276 |
+| follow-up FU-328 | DiskWearRateHigh | 9 | covers it | follow-ups.md:883 |
+| follow-up FU-268 | TargetDown | 8 | **passing mention** | follow-ups.md:995 |
+| issue #4696 | GithubWorkflowRunFailed | 8 | **scope mismatch**: the issue is about circles Playwright bumps, but it explains `workflow:homelab/CI` (7 nights) and `homelab/renovate` (1). The subject token for `workflow:homelab/CI` is just `CI`, which the title contains ("master CI red") | `explain_issue` in `agents/deep-dig-select.sh` ~l.150–160 |
+| follow-up FU-228, FU-311 | GarageBucketQuotaNear, GithubRateLimitLow | 5 + 4 | **passing mention** (history) | follow-ups.md:679, 444 |
+| others (#3538, #5223, #3162, #4034, #5582, #5530, FU-250) | | 20 | covers it (not individually verified) | |
+| meta-state `dig-explained:` | RegistryMirrorColdBlobAbandoned, TierEvidenceStale | 4 | explicit by design | |
+
+Sums: prior dig 204. Weak records 177, made up of stale or mismatched 117 (#2555 41, #3166 28, #4167 22, #4696 8, FU-093/NodeDiskIOSaturation 18) and passing FU mentions 60. Records that cover the condition 65. Meta 4. Total 450.
+
+**Why weak records last for weeks (from the code).**
+- `explain_fu` (`agents/deep-dig-select.sh:162–168`) accepts any line of an open FU that contains the alert name. This is the same bare-mention class `explain_meta` was hardened against on 2026-10-12 (its own comment, l.170–175).
+- The re-test (`stale_explanation`, l.225–229) needs `.firing == true and days_present >= 7`. A quiet recurring alert, which describes every blip alert, is never firing at 03:30Z, so its issue or FU explanation is **never re-tested**.
+- The candidate subject comes from one label set per alertname (the `LATEST` reduce, l.245–246). Two instances of the same alert collapse into one subject, and one record then explains both (FU-093 explaining m70s).
+
+### 4. Tokens: spent well or not
+
+- **Size.** Per session: median 12 tool calls and 1.55 min; maximum 21 calls and 5.5 min. Context grows from about 47 k to about 140 k over a session (12-28: 46,918 → 140,492 input-side tokens per call). The brief is 3 k–16 k tokens (12-11 is the largest, 64 KB, with 36 KB of `windows` history). I estimate the brief at about 11% of input-side tokens: brief bytes ÷ 4 × API calls, divided by the total.
+- **Where turns go** (multi-label count over 309 Bash calls; every tool call was Bash): file reads/greps 269, Prometheus 178, gh 150, Loki 54, kubectl 46, git 44, Alertmanager 2. There were no subagents and no talosctl/ssh. The "files" count is inflated by `| head`/`grep` in pipes.
+- **Output by night.** The four heaviest nights (12-12, 12-27, 12-28, 12-29; 1.4–1.7 M input-side) all produced `cause-found` findings that were later consumed (issue-open or landed). The light nights (12-13, 12-20: 5 calls) closed `explained`/re-test groups correctly. Tokens track work done. I found no long failed-command loops: there are 3 `is_error` results in total, all on 12-29.
+- **Waste patterns (measured):**
+  1. **Re-digging the same alert.** GithubCiWallTimeDrift has 7 findings (11-27, 12-05, 12-17, 12-24, 12-25, 12-26, 12-28) and GithubWorkflowRunFailed 8. Because of `explain_prior`'s new-episode rule (l.208–220: a `cause-found` prior explains only the episode it saw), a flapping alert with a new `startsAt` every day is re-dug the next morning. GithubCiWallTimeDrift `startsAt` was 12-24T00:23, 12-24T11:23, 12-25T19:23, 12-27T15:23 (digests). Each re-dig rebuilt the per-step CI timings from `gh api …/runs` paging. On 12-28 this hit `HTTP 403: API rate limit exceeded for installation ID 142724430` (12-28 transcript).
+  2. **NodeDiskIOSaturation in November**, re-dug exactly every 8th day (10-30, 11-07, 11-15, 11-23), each time from scratch.
+  3. **Prior findings are never read.** There were 0 S3 reads. The digest carries only `dug <ts> (<verdict>)`, not the cause.
+  4. **Repeated repo reads.** follow-ups.md was grepped 54 times and meta-state read 20 times. These are cheap; they are not a token problem.
+
+### 5. Missing tools
+
+**`TOOL_GAP` lines (findings; 21 lines in 15 findings, deduped by resource):**
+
+| Resource | Count | Findings | Changed a verdict? |
+|---|---|---|---|
+| nodes / events (before 12-15) | 5 | 11-27 f1, 12-01 f3, 12-06 f1, 12-09 f1 (events), 11-15 f2 (Nov) | partly (12-06 `unexplained`); **closed 12-15**: briefs from 12-15 list nodes, events, Longhorn, pods/log (checked by grepping every `brief.md`) |
+| talosctl pcap / ethtool on wk-metal-01 | 2 | 11-27 f3, 12-09 f3 | **yes**: NodeNetworkReceiveDropStorm stayed `unexplained` twice |
+| CRDs: workspaces.tf.upbound.io | 2 | 12-01 f2, 12-09 f1 | yes for 12-09 (`unexplained`) |
+| CRDs: stages.kargo.akuity.io, analysisruns.argoproj.io | 2 | 12-15 f1, f2 | no (Prometheus stood in) |
+| CRDs: cronworkflows.argoproj.io | 1 | 12-20 f3 | no (the cause was found anyway) |
+| CRDs: ephemeralrunners.actions.github.com | 1 | 12-11 f1 | no |
+| replicas/nodes.longhorn.io (before 12-15) | 2 | 12-01 f3, 12-07 f1 | no (recommendation hedged) |
+| Proxmox per-VM disk writes | 1 | 12-07 f1 | no (proxy used) |
+| OPNsense pf state counters | 1 | 12-28 f1 | the mechanism stays inferred |
+| router store run_reports | 1 | 12-11 f3 | no |
+| Forgejo CI status | 1 | 12-11 f1 | no |
+| S3 intake receipts | 1 | 12-01 f1 | no (Loki used) |
+| per-step CI duration metric | 1 | 12-24 f2 | no, but it is the reason for the gh paging cost |
+| pods/log agent-coordinator, Loki arc-runners | 2 | 12-15 f2, 12-06 f1 | the 12-06 one is a self-limit, not a missing grant |
+| Nov NodeDiskIOSaturation: node shell / talosctl for TRIM/discard state; nodes | 2 | 11-15 f2, 11-23 f1 | **yes**: no TRIM state read, so the session could not test the TRIM hypothesis |
+
+**Denied or failed reads in tool results that were not reported as a TOOL_GAP** (grep over every `tool_result`; most matches for "error", "403" or "cannot" are log content, not failed reads; the failed reads are):
+- 12-28: the gh **GitHub App rate limit, 403** (twice). Not reported.
+- 12-28: `apps.frontendobservability.grafana.crossplane.io` Forbidden. Not reported.
+- 12-29: `nodes/proxy` Forbidden on wk-01 (a kubelet stats read for the DiskPressure finding). Not reported.
+- 12-29: `devbox: command not found` (twice). Not reported.
+- 12-15 and 12-20: the Kargo, analysisruns and cronworkflows Forbiddens. Reported.
+- 11-27 and 12-01: Prometheus `parse error` (4). Self-inflicted query errors, recovered.
+
+**Reads that would have changed a verdict (my ranking):**
+1. Node-level reads through talosctl: pcap or ethtool counters for wk-metal-01 (2 `unexplained`), and discard/fstrim state plus per-device latency for nx-01 (the November TRIM question).
+2. The `workspaces.tf.upbound.io` CRD read (1 `unexplained`).
+3. A per-step CI duration series or a larger GitHub budget. It would not change a verdict, but it would remove the most expensive repeated work.
+
+### 6. The recurring blip alerts (30 d of Prometheus)
+
+Method:
+- `scripts/alerts_pull.py`: `ALERTS{alertstate="firing"}` at a 60 s step in 6-day chunks, from 2026-11-29T19:23Z to 2026-12-29T19:23Z (retention 31d). 640 series.
+- `scripts/blips.py`: identity = alertname plus host-like labels. Episodes split on gaps over 5 min, or over the rule group's interval + 5 min (hourly groups from `/api/v1/rules`). Without that adjustment, the hourly-evaluated GithubCiWallTimeDrift and GithubCiWallTimeDriftBlind looked like 363 and 158 five-minute "blips". They are standing alerts with hourly samples.
+- Triage resolved from the rule's own label, else from `kube-prometheus-stack-triage.yaml` (134 names).
+- Filter: at least 5 distinct days, median episode under 4 h.
+
+| Alert (identity) | Triage | Days | Episodes | Median / max min | Firing min | Dig's handling (33 nights) |
+|---|---|---|---|---|---|---|
+| InfoInhibitor (7 namespaces) | none | 5–30 | 10–397 | 1–20 / up to 9455 | – | excluded by the selector, by design |
+| **AgentWorkerEgressDropped** | dig | 26 | 309 | 3 / 30 | 1693 | always explained: #4167 (22), FU-072 (11); **never dug** |
+| BlockingCodeownerParkWaiting repo=homelab | none | 19 | 57 | 4 / 749 | 3851 | not dig-routed |
+| UpgradeLeaseInFlight | none | 16 | 27 | 12 / 464 | 760 | not dig-routed |
+| **RegistryMirrorColdBlobAbandoned** | dig | 15 | 19 | 31 / 57 | 682 | dug 3× (12-05, 12-13, 12-21), `explained` each time; held 15 nights |
+| **NodeDiskIOSaturation** 192.168.2.58 nvme1n1 (nx-01) | dig | 12 | 29 | 10 / 296 | 828 | held by FU-093 on 18 nights; prior `cause-found` 3; never dug in Dec |
+| **ControlPlaneNodeMemoryLow** wk-metal-02 | dig | 10 | 26 | 14 / 7295 | 11061 | FU-315 (11), re-tested 12-08 `explained`; standing 12-03…12-09, not a blip once it settles |
+| **AgentLoopWorkflowsFailing** | dig | 9 | 17 | 43 / 50 | 548 | always FU-227 (passing mention, 13); **never dug** |
+| CPUThrottlingHigh (2 instances) | none | 8 | 5–11 | 6–150 | – | not dig-routed |
+| **AgentRunPhaseSlow** | dig | 8 | 16 | 22.5 / 92 | 418 | #3162 (4); not a candidate on most nights (<3/7 days until 12-26) |
+| AgentAttentionStanding repo=homelab | none | 8 | 12 | 199.5 / 1675 | 4567 | not dig-routed |
+| **NodeNetworkReceiveDropStorm** 192.168.2.182 enp0s25 (wk-metal-01) | dig | 7 | 12 | 21.5 / 76 | 285 | dug 11-27 and 12-09, both `unexplained`; held 11 nights by that verdict |
+| **GarageClusterFlapping** (garage-0/1/2, one condition) | dig | 5 | 6 | 72 / 164 | ~555 | **never a candidate**: replayed days-in-window never reached 3 (max 2) |
+| **GitFetchStalls** | dig | 5 | 3 | 170 / 180 | 434 | dug 12-28 `cause-found` → #5613 (open) |
+| **WorkerPrNoActorStalled** repo=homelab | dig | 5 | 6 | 216 / 810 | 1698 | dug 12-15 `explained` (5 nights held) |
+
+**What the dig-class blips mean.** Each rule expression is from `/api/v1/rules`. "Shown" means a query result; "inferred" means my reading.
+
+1. **AgentWorkerEgressDropped**
+   - Rule: `sum by (source)(rate(hubble_drop_total{reason="POLICY_DENIED",…}[5m])) > 0` for 2m. Any denied flow from an agent namespace fires it.
+   - Shown: firing minutes come mostly from `source=homelab` (1188 of ~1744 samples), then oracle-fleet (481). Episode onsets cluster at 05–07Z and 21Z. Over 30 d, the drops matching the alert's exclusions go to ntp.ubuntu.com hosts and Canonical IPs (about 9 k in total), prometheus-community/kyverno helm repos (about 2.5 k) and 192.168.40.31 (about 1.5 k). Only 412 go to *anthropic*.
+   - Inferred: an Ubuntu-based image in homelab rides tries NTP-over-TCP or connectivity checks, plus helm repo fetches, all blocked by policy. The open record (#4167, now closed, then FU-072) names a different destination.
+   - Verdict: **real chronic condition and noise at the same time**. It is never dug, and it is suppressed by a mismatched record.
+2. **RegistryMirrorColdBlobAbandoned**
+   - Rule: a blob GET 5xx and a GET slower than 25 s in the same 30 m window.
+   - Shown (from the dig's own findings): bursts when cold blobs are pulled after rescheduling or bumps.
+   - Verdict: **noise by design**, about 30–60 min on 15 days. Either re-threshold it or make warming the fix. Three `explained` digs say the same thing.
+3. **NodeDiskIOSaturation, nx-01**
+   - Rule: stock, `rate(node_disk_io_time_weighted_seconds_total[5m]) > 10` for 30m.
+   - Shown: Dec firing minutes per day were 12-04 12, 12-05 14, 12-12 101, 12-13 33, 12-14 9, 12-15 12, 12-21 67, 12-22 72, 12-23 350, 12-24 96, 12-25 55, 12-26 7. Onsets fall at 14Z and 20–22Z. Nothing since 12-26. The 12-27 reboot swapped NVMe names, so the BC711 is now `nvme0` (finding 12-28 f3).
+   - Inferred: CI/ARC write bursts on the BC711 (November findings). Hourly fstrim since 12-05 did not stop the episodes.
+   - Verdict: **real chronic condition, unexplained since the trim**.
+4. **ControlPlaneNodeMemoryLow, wk-metal-02.** Memory available under 35% on a control-plane node. It stood continuously from 12-03 to 12-09, until wk-metal-02 left control-plane duty (FU-315 and the 12-08 re-test). **Real; resolved by the role change.**
+5. **AgentLoopWorkflowsFailing**
+   - Rule: 3 or more Failed/Error Argo workflows per hour in agent namespaces.
+   - Shown: mostly `agent-coordinator` (421 of 555 samples). 12-21 to 12-24 is the heaviest stretch (180 min on 12-21).
+   - Verdict: **unknown**. Nobody dug it, and the record that hides it only says the rule shipped.
+6. **AgentRunPhaseSlow.** The median phase time in the last hour is more than 2× the older median. Shown: phases `llm-loop` (243) and `devbox-install` (177), from 12-23 to 12-27. **Unknown**; probably real variance during the island port wave (inferred).
+7. **NodeNetworkReceiveDropStorm, wk-metal-01.** More than 1000 rx drops/s for 90 m on the X240's enp0s25. Two digs: daily clusters at about 02:31Z and 05:01Z in November, and traffic-correlated bursts in December. **Unknown, blocked on a node capture** (TOOL_GAP).
+8. **GarageClusterFlapping**
+   - Rule: 5 or more failed health probes per hour.
+   - Shown: firing days 12-08, 12-09, 12-22, 12-26 and 12-27, on all three Garage nodes together. That points to cluster-wide events, not one node.
+   - Inferred: they coincide with the storage/Garage windows of 12-09/10 and the nx-02/nx-01 outages of 12-23 and 12-27 named in other findings.
+   - Verdict: probably **real but explained by maintenance**. Never selected.
+9. **GitFetchStalls.** 6 or more stalled git-fetch lines in 3 h (from Loki). Dug once: the pf NAT-state class on the CARP master, open as #5613. **Real.**
+10. **WorkerPrNoActorStalled.** A worker PR untouched for over 3 h. Dug 12-15: three different PRs, each with its own trigger. **The rule working as designed.**
+
+**NodeDiskIOSaturation and the "one instant read per day" question, tested directly:**
+- The selector's day read is `max_over_time(ALERTS{alertstate="firing"}[1d])` at `now − k·1d` for k = 0..6 (`agents/deep-dig-select.sh:117–124`). That is a 24-hour window read, not an instant.
+- Replay (`scripts/dayread_check.py`) over every explained alert on nights 12-07 to 12-29 (the full lookback inside retention): **digest `days_present` equals the replay on 274 of 276 alert-nights**. The 2 differences are on 12-07, the first night with a full lookback, where retention clips the oldest window.
+- For NodeDiskIOSaturation the replay matched the digest on 16 of the 17 nights it was a candidate with a full lookback inside retention (3–6 days present). The one miss is 12-07, clipped by retention. **A true 03:30Z instant read would have seen it on 0 days every night** (positive control: the same instant method sees InfoInhibitor agent-coordinator on 29 of 30 days and ControlPlaneNodeMemoryLow on 7 days while it was standing).
+- So the selector saw the short episodes every night they reached 3 of 7 days. **What kept it out:**
+  - Nov 1–26: the 7-day prior-finding hold after each dig (10-30, 11-07, 11-15, 11-23; `data-nov/` digests).
+  - 11-27 to 11-29: the 11-23 `cause-found` hold.
+  - 12-06 onward: **follow-up FU-093** on all 18 nights it was a candidate (`nights.json`).
+  - Other nights: fewer than 3 days present.
+  - The re-test could never fire: the alert was `firing: false` at every 03:30Z read (digest `firing` field), and `stale_explanation` requires `true`.
+  - It was never grouped and deferred.
+
+### Not verified
+
+- Whether the November NodeDiskIOSaturation findings were ever read or ruled by intake. The fate gauge no longer carries November ids; #3825 says no issue existed.
+- Whether a "landed" fate was really caused by the dig finding. Several refs (#4034, #4123) existed before the finding cited them.
+- The correctness of most `cause-found` causes. I checked only the ones in §2 marked confirmed or plausible, against later findings or issue states. #4204, #5636 and #5613 were not checked.
+- The mapping of the AgentWorkerEgressDropped drops to a workload, and the destination port. The `destination_port` label is absent in the query result.
+- GarageClusterFlapping's link to maintenance windows. I did not read the window ConfigMap.
+- AgentLoopWorkflowsFailing and AgentRunPhaseSlow causes. No query beyond label breakdowns.
+- Session wall time is from transcript timestamps, not the Argo workflow duration.
+- The `files` tool-category count is inflated by pipes. The category split is a regex over Bash commands, not a parser.
+- RBAC on the 12-15 widening: I inferred it from the rendered brief text, not by reading the RBAC object.
+- That the 9 no-session nights also had no silent workflow failures. I read the bucket only, not Argo history.
