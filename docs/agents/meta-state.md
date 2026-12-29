@@ -133,10 +133,10 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **⚑ PICKUP (2026-12-26 — router MASTER legs; FU-297/FU-298; operator: NO other router edits until done).** Firmware is
   DONE: leg `on` (#5552), nx02 26.7.5 → 26.7.11p3 attended 19:22–19:33Z, both nodes on 26.7.11p3, daily timer running.
   Left, in order: (1) read the 12-27 04:42Z pass (expect `current` on both nodes); (2) converge `master: on`
-  (`apply_ansible.opnsense.master`) — FLIPPED 12-29 (#5645; the uncertain-toggle STOP #5641); still to do: the first live pass, attended (#5646); (3) FU-298 (a) pin
+  (`apply_ansible.opnsense.master`) — FLIPPED 12-29 (#5645; the uncertain-toggle STOP #5641); two attended box passes CONFIRMED the same day (#5646 16:12Z, #5642 18:22Z); (3) FU-298 (a) pin
   `oxlorg.opnsense` 26.7.11 + drop the `raw` neighbours; (4) a few days of `state-mismatch` reads on the new pf
   (GitFetchStalls 0 in 24 h) → then router fix (a) `no-sync`. **(4) is READ (#5613, 12-28; #5628 records it in `router-move.md`):** it still climbs on 26.7.11p3
-  (+59,515 in 10 h, three episodes under CI-ride load, each of five stalls follows a jump). So fix (a) is next after (2) — the operator moved it ahead of (3) on 12-29 (Galaxy down; draft #5642);
+  (+59,515 in 10 h, three episodes under CI-ride load, each of five stalls follows a jump). Fix (a) is ON THE PAIR since 12-29 18:36Z (#5642) as a TEMPORARY workaround — the cause is FreeBSD PR 298646 / opnsense/src#327, not in 26.7.11 (router-move.md; removal in FU-297). OWED: the `state-mismatch` read across a CI-ride burst with the rules in (baseline 7,572 at 18:37Z; `/var/tmp/pfdiag` on both nodes, counters + pfsync capture, self-stops ~17:14Z 12-30 — read it, then `rm -rf` it), then close #5613. (3) waits on Galaxy (503 all of 12-29): branch `fix/oxlorg-opnsense-26-7-11` is pushed, no PR, untested;
   it is TWO rules (LAN-in + WAN-out leg).
   Facts: maintenance persists across reboot (`rc.syshook.d/early/90-carp`); one CARP vhid, nx02 advskew 0 / pve 100,
   preempt 1; both nodes 11/11 BGP. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR trial
