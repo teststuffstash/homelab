@@ -17,7 +17,7 @@ started, so this slice is a part of agent-loop, written on the operator's word (
 | [`docs/agents/roles.md`](../../../docs/agents/roles.md), the **deep dig** bullet only | the owning text: predicate, the explained set, re-tests, grouping, the finding record, what the session may write — a PR that changes one of these and leaves the bullet is a doc-currency finding |
 | [`agents/deep-dig-select.sh`](../../../agents/deep-dig-select.sh), the header comment (to the first function) | the selector's steps and constants, the digest shape (`deep-dig-digest/v1`); the finding (`dig-finding/v1`) is named above `cmd_harvest`, its fields in the brief's output contract in the workflow |
 | [`agents/coordinator/deep-dig-argo.yaml`](../../../agents/coordinator/deep-dig-argo.yaml), the header comment and the one script step | how a run clones master, selects, admits, runs the session, harvests and uploads |
-| [`islands/intake/scripts/intake-select.sh`](../../../islands/intake/scripts/intake-select.sh), the header's `--source dig` paragraph and the `# ── --source dig` block | a reader of the finding: which fields island intake keys on (the other is `triage_outcomes.py`, §Seams) |
+| [`islands/intake/scripts/intake-select.sh`](../../../islands/intake/scripts/intake-select.sh), the header's `--source dig` paragraph and the `# ── --source dig` block | a reader of the finding: which fields island intake keys on (the others are in §Seams: the path is the id) |
 | [`docs/intake/agent-loop.md`](../../../docs/intake/agent-loop.md) | write tiers, gates, what deploys on merge |
 
 ## Read per PR
@@ -62,12 +62,19 @@ findings written before the PR merged.
 - **Selector ↔ the responder.** The subject cascade is the responder's, and `group-keys` is called
   by the responder's `now` lane. A change to either names what the responder does with it.
 - **Finding ↔ island intake.** `intake-select.sh --source dig` keys an input on fields of the
-  finding. A changed field names that reader and its floor.
+  finding. A changed field names that reader and its filters: the verdict list
+  (`INTAKE_DIG_VERDICTS`) and the owner (`finding_owner`).
 - **Finding ↔ the outcomes page.** [`agents/triage_outcomes.py`](../../../agents/triage_outcomes.py)
   reads `finding-*.json` and the digest for the responder dashboard; the alert name there is a label.
-- **The finding's path is its id.** A finding's join key is its bucket path without `.json`: the
-  outcomes page, `intake-select.sh` (`fid`) and intake's receipts ledger all share it. A change to
-  the run directory or the file name names all three.
+- **The finding's path is its id.** A finding's join key is its bucket path without `.json`. Five
+  readers hold the layout `homelab/dig-<date>/<run>/finding-*.json`: the selector's own read-back
+  (the glob in `dig_prior_findings`, which fails silently and so drops both hold windows), the
+  outcomes page, `intake-select.sh` (`fid`), intake's receipts ledger and the
+  [board-sweep](../board-sweep/SKILL.md) skill. A change to the run directory or the file name
+  names all five.
+- **What the explained set parses.** The `explain_*` functions read things others write: the
+  window ConfigMap, the `dig-explained:` lines in meta-state, and the item format of
+  `docs/follow-ups.md`. A PR that tightens one of those parsers names the writer.
 - **Workflow ↔ its alert and its admission.** `DeepDigStale`
   (`argocd/resources/pushgateway/`) reads the `deep_dig_last_run_timestamp_seconds` the workflow
   pushes, and the workflow sources `agents/gateway-admit.sh` for its one session.
