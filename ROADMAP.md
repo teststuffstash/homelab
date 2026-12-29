@@ -282,7 +282,7 @@ ruling plus a drift belt:
 
 - **OPNsense** — `ansible/opnsense-*.yml`, applied by hand via `scripts/opnsense-playbook.sh`;
   merged `group_vars` changes just sit (since 2026-10-27 the box converges the CARP BACKUP — step 3
-  below; the MASTER step is built, `shadow` — by hand until it is `on`). Candidate shape = the snore precedent (in-cluster ansible
+  below; the MASTER step is `on` since 2026-12-29, so the box converges the MASTER too). Candidate shape = the snore precedent (in-cluster ansible
   Job, PostSync or CronJob) with creds via ESO; a nightly `--check` diff → alert is the minimum belt.
 - **Proxmox host (pve)** — host config beyond what `tofu/provisioning/` owns; pure hands-on SSH.
 - **Home Assistant** — `homeassistant/` applied imperatively.
