@@ -387,14 +387,18 @@ opnsense_system_health:
 # --- opnsense-system : pf states the pair does not sync (docs/router-move.md §pfsync) ------
 # Outbound HTTPS (TCP 443 from the LAN to the internet) is not pfsync'd: under a burst of such
 # flows the pair's stale-state updates make the MASTER drop them as `state-mismatch`, and a
-# clone stalls (#5613, `GitFetchStalls`). The cost: a failover cuts open outbound HTTPS
-# connections, and the client reconnects. A NAT'd flow is TWO states on the MASTER, so one rule
+# clone stalls (#5613, `GitFetchStalls`). The cost: every move of `.1` (a failover, a maintenance
+# swap) cuts the open outbound HTTPS connections — the new master holds no state for them, so a
+# client likely hangs until its own timeout before it reconnects (not measured on the pair). A NAT'd flow is TWO states on the MASTER, so one rule
 # per leg: the LAN-in state (else the default LAN allow rule's) and the WAN-out state (else the
 # generated pass-out rule's — not `quick`, so this later quick rule wins). `192.168.0.0/16` is
 # every local range (LAN, the VIPs, the cluster's, WireGuard): local traffic keeps syncing.
-# Created if absent, matched on `description` — a changed rule needs a new description.
+# The role owns every automation rule whose description starts `nosync:` — one listed here is
+# created if absent, one not listed is DELETED (so a revert removes them, and a changed rule gets a
+# new description: the old one goes in the same run). Each entry must be `lan`/`in` or `wan`/`out`
+# (the role asserts it): a WAN-in pass rule is the human's (ADR-152 (4)), never this list's.
 opnsense_nosync_rules:
-  - description: "wan-https: LAN to the internet, TCP 443, states not pfsync'd (ansible, #5613)"
+  - description: "nosync: wan-https, LAN to the internet, TCP 443 (ansible, #5613)"
     sequence: "92"
     interface: lan
     direction: in
@@ -402,7 +406,7 @@ opnsense_nosync_rules:
     destination_net: 192.168.0.0/16
     destination_not: "1"
     destination_port: "443"
-  - description: "wan-https: out the WAN, TCP 443, states not pfsync'd (ansible, #5613)"
+  - description: "nosync: wan-https, out the WAN, TCP 443 (ansible, #5613)"
     sequence: "93"
     interface: wan
     direction: out

@@ -323,7 +323,7 @@ Order, lowest blast first; each step is a lease-wrapped box run and a capability
    confirmed; CARP maintenance, the canary `check` on the converged peer, the node-local restore armed in
    maintenance), policy `master:` landed `shadow`. `ans_master_step` STOPs when a
    CARP toggle cannot be confirmed (`ans_carp_maint` rc 2, as the firmware leg's `fwm_maint` does; #5550 review). The shadow read was clean
-   on 12-27 and the operator flipped `master: on` 2026-12-29. Next: the first box-run MASTER converge, attended.
+   on 12-27 and the operator flipped `master: on` 2026-12-29. The first box-run MASTER converge CONFIRMED the same day (#5646, attended). Next: a few more attended passes read, then unattended.
 4. **Firmware along the same rolling path** — test VM (roll back to baseline, update, harness, move
    the baseline) → BACKUP (snapshot, update, `check`) → MASTER (maintenance, update, `check`, leave),
    one lease renewed per node. Majors: box-run after ONE attended drill along this path (the ADR-149

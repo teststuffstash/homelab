@@ -191,8 +191,9 @@ are the address-independent part — the drills re-measure on `.72`):
 | MASTER VM hard-stopped (`qm stop`, the host-death stand-in) | **2.6 s** (26 probes) — 3 × advbase 1 s |
 | the stopped MASTER boots and re-takes | **0** |
 
-So a planned move (firmware, a hypervisor reboot) is hitless by entering maintenance first, and an
-unplanned one costs ~3 s. The window's first step can be the CARP VIP itself — the trial found no
+So a planned move (firmware, a hypervisor reboot) loses no probe by entering maintenance first, and an
+unplanned one costs ~3 s. That is for flows whose states the pair syncs: a connection on a `no-sync` rule (HAProxy's, and
+outbound HTTPS — §pfsync, "The two rules are code") is cut by every move of `.1`, planned or not. The window's first step can be the CARP VIP itself — the trial found no
 reason to shrink it to a plain address. **Not yet exercised at the trial:** dnsmasq active/passive, and one Cilium peer + one router-id per node
 (pfsync: below) — both done since: Kea HA and per-node peers/router-ids (§The two windows). (The HAProxy VIPs need no CARP at all under the `/24` ruling.)
 
@@ -268,8 +269,10 @@ rule for each leg, as #2532 + #2535 were for HAProxy.
 **The two rules are code (`opnsense_nosync_rules`, the `opnsense-system` role):** `pass in quick
 on lan proto tcp from (lan:network) to ! 192.168.0.0/16 port 443 no-sync` and `pass out quick on wan proto tcp to any
 port 443 no-sync`, both after the generated pass-out rules and before the LAN default allow. Every outbound HTTPS
-connection from the LAN is in scope, so a failover cuts those and the client reconnects; local traffic and every
-other port keep syncing. The WAN rule sets "disable reply-to": OPNsense adds `reply-to` to every WAN rule, and on an
+connection from the LAN is in scope, so every move of `.1` (a failover, the converge MASTER step, the firmware MASTER
+leg) cuts those: the new master holds no state for them, so a client likely hangs until its own timeout before it
+reconnects (not measured on the pair). Local traffic and every other port keep syncing. The role owns the `nosync:`
+description prefix — a rule removed from the list is deleted on both nodes at the next converge, so a revert removes them. The WAN rule sets "disable reply-to": OPNsense adds `reply-to` to every WAN rule, and on an
 OUT rule that routes the replies back out (test VM: port 443 timed out while port 80 answered; with the field set,
 443 answers and its state is the new rule's). Not proven on the test VM: the LAN-in leg under traffic (its LAN is
 isolated) and the per-state `no-sync` flag (pfsync does not run there). They reach the pair through the box's
