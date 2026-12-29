@@ -52,6 +52,11 @@
 #      other (key `retest|<onset>|<host>`, `retest: true`). At most DIG_MAX_GROUPS groups go to the
 #      session — FRESH groups first (a re-test must never starve a new condition), then largest,
 #      then longest-standing; the rest are listed as deferred.
+#   5. PRIOR — every member of every group (fresh or re-test) carries `prior`: its newest
+#      DIG_PRIOR_SHOW (2) earlier findings from the read-back set — bucket id, ts, verdict, subject,
+#      cause and recommendation cut to DIG_PRIOR_CHARS (600), pr, related (≤ 8) — so the session
+#      confirms or refutes an earlier cause instead of re-deriving it. Shown across a class alert's
+#      two subject forms (bare `alert:<name>` ↔ one `alert:<name>{…}` series); held only on the exact key.
 #
 # OUTPUT: one JSON digest (`deep-dig-digest/v1`) on --out (default stdout), plus a human summary
 # on stderr. Rule #6 throughout — an unreadable Alertmanager is a loud exit 1, never an empty
@@ -64,6 +69,9 @@
 # responder-window ConfigMap JSON), DIG_PRIOR_FILE (a JSON array of earlier dig findings). `gh` is
 # reached through PATH, so a stub serves it. Nothing here mutates anything.
 set -u
+# jq 1.6 (the image's) adds the local daylight-saving offset in fromdateiso8601, which moves an
+# onset bucket by an hour under a summer-time TZ. Every time here is UTC.
+export TZ=UTC
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIG_REPO="${DIG_REPO:-$(cd "$HERE/.." && pwd)}"
@@ -79,6 +87,8 @@ DIG_REDIG_DAYS="${DIG_REDIG_DAYS:-7}"
 DIG_RETEST_D="${DIG_RETEST_D:-$DIG_LOOKBACK_D}"   # 3b: present on each of the last N daily reads (≤ DIG_LOOKBACK_D)
 DIG_RETEST_QUIET_D="${DIG_RETEST_QUIET_D:-4}"     # 3b: or, quiet now, present on ≥ K of the last DIG_LOOKBACK_D reads
 DIG_RETEST_HOLD_D="${DIG_RETEST_HOLD_D:-14}"      # 3b: …and no dig finding for (alert, subject) within M days
+DIG_PRIOR_SHOW="${DIG_PRIOR_SHOW:-2}"             # 5: earlier findings carried per selected member (newest first)
+DIG_PRIOR_CHARS="${DIG_PRIOR_CHARS:-600}"         # 5: …each cause/recommendation cut to this many characters
 DIG_NOW="${DIG_NOW:-$(date -u +%s)}"   # pinned by the test so onset buckets and ages are stable
 RESPONDER_YAML="${RESPONDER_YAML:-$DIG_REPO/agents/coordinator/responder-argo.yaml}"
 TRIAGE_MAP="${TRIAGE_MAP:-$DIG_REPO/argocd/platform/values/kube-prometheus-stack-triage.yaml}"
@@ -146,7 +156,11 @@ dig_prior_findings() { # a JSON array of earlier harvested dig findings (members
       s5cmd --endpoint-url "${AGENT_TS_ENDPOINT:-http://garage.garage.svc.cluster.local:3900}" \
         cp "s3://${AGENT_TS_BUCKET:-agent-transcripts}/homelab/dig-$d/*/finding-*.json" "$tmp/$d/" >/dev/null 2>&1 || true
   done
-  find "$tmp" -name 'finding-*.json' -exec cat {} + 2>/dev/null | jq -s '.' 2>/dev/null
+  # Each record gains `finding` — its bucket id (`<run>/finding-N`, the join key every reader uses),
+  # in memory only: the digest's `prior` blocks name it, nothing is written back.
+  find "$tmp" -name 'finding-*.json' 2>/dev/null | sort | while read -r f; do
+    jq -c --arg b "$(basename "$f" .json)" '. + {finding: (if (.run // "") == "" then $b else .run + "/" + $b end)}' "$f" 2>/dev/null
+  done | jq -s '.' 2>/dev/null
   rm -rf "$tmp"
 }
 
@@ -364,6 +378,31 @@ cmd_select() {
     elif [ -n "$why" ]; then printf '%s' "$c" | jq -c --arg why "$why" '{alertname, subject, firing, standing_h, days_present, explained_by: $why}' >> "$tmp/expl.jsonl"
     else printf '%s\n' "$c" >> "$tmp/keep.jsonl"; fi
   done < "$tmp/cand.jsonl"
+
+  # (5) PRIOR — every kept member (fresh or re-test) carries its (alert, subject)'s newest
+  # DIG_PRIOR_SHOW earlier findings from the read-back set, texts cut to DIG_PRIOR_CHARS, so the
+  # session confirms or refutes an earlier cause instead of re-deriving it (no session ever read the
+  # bucket: the 2026-12-29 audit). SHOWN across the two subject forms of one class alert — a firing
+  # `alert:<name>{k=v,…}` sees a finding written under the quiet bare `alert:<name>` and back — but
+  # never a sibling series' labelled one; showing is not holding, explain_prior keeps the exact key.
+  printf '%s' "$PRIOR" > "$tmp/prior.json"
+  jq -c --slurpfile p "$tmp/prior.json" --argjson show "$DIG_PRIOR_SHOW" --argjson cap "$DIG_PRIOR_CHARS" '
+    def keys_of: if (.members | type) == "array" and (.members | length) > 0 then .members
+      else [ (.alerts // [])[]? | strings | capture("^(?<alertname>[^ (]+) \\((?<subject>.*)\\)$")? ] end;
+    def bare: if startswith("alert:") then sub("\\{.*\\}$"; "") else . end;
+    def cut: if (. | length) > $cap then .[:$cap] + "…" else . end;
+    def same($c): .alertname == $c.alertname and ((.subject == $c.subject)
+        or (((.subject | bare) == ($c.subject | bare)) and ((.subject == (.subject | bare)) or ($c.subject == ($c.subject | bare)))));
+    . as $c
+    | ([ ($p[0] // [])[]? | select(type == "object")
+        | ([ keys_of[]? | select(same($c)) ] | first) as $hit | select($hit != null)
+        | {finding: (.finding // .run // ""), ts: (.ts // ""), verdict: (.verdict // ""), subject: $hit.subject,
+           cause: ((.cause // "") | tostring | cut), recommendation: ((.recommendation // "") | tostring | cut),
+           pr: (.pr // ""), related: ((.related // []) | if type == "array" then .[:8] else [] end)} ]
+      | sort_by(.ts) | reverse | .[:$show]) as $pr
+    | if ($pr | length) > 0 then $c + {prior: $pr} else $c end' "$tmp/keep.jsonl" > "$tmp/keep2.jsonl" \
+    && mv "$tmp/keep2.jsonl" "$tmp/keep.jsonl" \
+    || echo "deep-dig-select: attaching prior findings FAILED (jq) — the digest goes out without them" >&2
 
   # (4) group by onset bucket + host, rank, cap
   local bucket=$(( DIG_ONSET_BUCKET_MIN * 60 ))

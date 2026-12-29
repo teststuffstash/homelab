@@ -472,7 +472,9 @@ never harder posture on quiet ones.
   standing-alerts list, 2026-10-12; a follow-up's passing "Next: read <Alert>", 2026-12-29), or a dig finding
   for the same (alert, subject) within 7 d (keyed on the `members` the harvest stamps on each
   finding from the run's own digest — never on the session's free-text `alerts`). The explained set is RECORDED in the digest with its
-  reason, so the session reads the record instead of re-deriving it. An issue, follow-up or
+  reason, so the session reads the record instead of re-deriving it; each selected alert also
+  carries its newest earlier findings (`prior`, header step 5), which the session confirms or
+  refutes rather than rebuilds. An issue, follow-up or
   meta-state explanation is not permanent: when the alert has stood through the whole lookback, or
   is quiet now but recurred on most of it, and no dig has looked at it for a hold period, it is
   selected as a **re-test** group carrying
