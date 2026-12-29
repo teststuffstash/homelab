@@ -220,7 +220,7 @@ ddclient_account_description: "wg endpoint (ansible)"
 # record's description on every run (neither ever idempotent) — found by the FU-297 test VM.
 unbound_hosts:
   - { hostname: opnsense, domain: teststuff.net, value: 192.168.2.1, description: "the router GUI at the .1 CARP VIP — Big Data answered it from its system hostname, the nodes do not (window 1, ADR-145)" }
-  - { hostname: ubiquiti, domain: teststuff.net, value: 192.168.40.12, description: "UniFi Network Application (controller VIP)" }
+  - { hostname: ubiquiti, domain: teststuff.net, value: 192.168.40.12, description: "UniFi Network Application (the controller's BGP VIP)" }
   - { hostname: npm-cache, domain: teststuff.net, value: 192.168.40.35, description: "npm pull-through cache (BGP VIP) — Deno needs a hostname registry, an IP URL breaks its cache (ADR-143, FU-294)" }
 
 # Zones Unbound answers NXDOMAIN for, the zone AND every name under it (one DNSBL policy).
