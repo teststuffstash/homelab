@@ -82,7 +82,8 @@ XR_RENDER_PATHS='^(argocd/resources/(agentstack|publicroute|crossplane)/|argocd/
 # the management box's policy + its readers (ADR-131): the stage-1 fixtures + the fail-closed reads.
 # + Renovate's config and the substrate-window lint (ADR-180): mgmt-window-test.sh runs that lint over
 # the committed pair, so a schedule edit reaches GitHub's `ci` through the existing step.
-MGMT_PATHS='^(policy/mgmt/|mgmt/scripts/mgmt-[a-z-]*\.sh$|mgmt/scripts/mgmt-root-env/|scripts/iac-sentinel\.sh$|scripts/maintenance-window\.sh$|scripts/substrate-window-lint\.sh$|\.github/renovate-global\.json$|devbox\.(json|lock)$)'
+# + the two files mgmt-kata-probe.sh reads: the launch island's docker-run volume, the dind image pin.
+MGMT_PATHS='^(policy/mgmt/|islands/launch/src/launch/pod_place\.py$|argocd/components/agent-images/images\.env$|mgmt/scripts/mgmt-[a-z-]*\.sh$|mgmt/scripts/mgmt-root-env/|scripts/iac-sentinel\.sh$|scripts/maintenance-window\.sh$|scripts/substrate-window-lint\.sh$|\.github/renovate-global\.json$|devbox\.(json|lock)$)'
 
 # task:trigger-regex (first `:` splits; task may carry args and is word-split at run time).
 # Buckets are deliberately COARSE (agents/ runs the whole agents suite, ~10 quick tasks) —
@@ -235,6 +236,9 @@ MAP=(
   # the runner-image pre-pull pool gate: the script daemonset.yaml deploys, run once per zone against a
   # stand-in Prometheus (it must HOLD when it must). No ci.yaml step yet (operator-direct), as above.
   "-- bash argocd/resources/runner-image-prepull/gate-test.sh:^argocd/resources/runner-image-prepull/"
+  # the fstrim guard: the script fstrim.yaml deploys, against stubbed wget/fstrim (it must TRIM when
+  # the pool's meter is stale). No ci.yaml step yet (operator-direct), as above.
+  "-- bash argocd/resources/node-fstrim/guard-test.sh:^argocd/resources/node-fstrim/"
   # the GitHub → Forgejo mirror script against local bare repos + a stub API (no prune, no repo
   # creation, the metrics contract). ci.yaml runs it as the "github-mirror script test" step.
   "github-mirror-test:^argocd/resources/github-mirror/mirror(-test)?\.sh$"

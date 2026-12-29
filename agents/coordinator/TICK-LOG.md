@@ -17041,3 +17041,37 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   Goal #4659 and re-pointed #5559 at it. Lenses: 4 blocking, 9 advisory; 12 changed, 1 declined. The Goal's checkpoint
   queued #5599 before the repair (GAPS intake-G4); the repaired body landed 22:42Z, before any worker pod existed.
 
+
+## 2026-12-28 — primary seat: #5613's pf read, nx-02's third boot-disk drop, the boot mirror
+
+- #5613: 10 h of 10-s `pfctl -si` samples on both CARP nodes → `state-mismatch` still climbs on 26.7.11p3 (+59,515, three episodes
+  under CI-ride load, five stalls each within minutes of a jump). Recorded by #5628 (merged 20:32Z); the alert description follows
+  it. The `no-sync` fix is two rules and still waits behind the MASTER converge flip + FU-298 (a).
+- 20:10Z operator relays `RouterWanGateSilent`: nx-02's SA400 left the bus 12:59Z (third time, 5 d after the reseat). A SCSI host
+  rescan did nothing. Operator reseated it and added the 480 G spare ~20:35Z.
+- Window `wk-04-1798490404-585` opened 20:40Z, then held while the operator asked about the second drive; closed idle 21:40Z.
+- Window `wk-04-1798494389-3487` 21:46Z → 23:05Z: router to pve 21:46:48Z, wk-04 + cp-02 down, sysrq reboot ~21:53Z, ssh back
+  130 s, `host-maint up` (output discarded by the seat's mistake; verified after), nx-02 MASTER 21:56:46Z, everything archiving.
+- Same window: `pve/root` + `pve/swap` → LVM raid1 on both drives, GRUB on both, `grub-pc/install_devices` repaired (it named the
+  WD spinner). Sync 63 min. #5629 (unarmed, operator's word) carries the runbook section.
+- Handed off: `AgentWorkerEgressDropped` (homelab ride on nx-01, NTP to ntp.ubuntu.com, 22:29Z).
+
+## 2026-12-29 — primary seat: nx-02's mirror pull test, the 480 G leg's secure erase
+
+- #5613's sampler ended 01:15Z; two more jumps after the recorded read (21:00:14Z +741, 22:04:11Z +865), not checked against stalls.
+- Operator asked whether a trim job covers nx-02's SATA drives → `fstrim.timer` runs weekly and trims 0 B: no discard is exposed
+  for either drive behind the SAS3008 (both report TRIM, neither lists deterministic zeros after TRIM).
+- Window `seat-1798530161-3246` 07:42Z → 08:07Z: operator pulled the 480 G leg 07:43:48Z (root stayed writable), reinserted
+  07:44:33Z; `lvconvert -m0` + `vgreduce` + `pvremove`, `hdparm --security-erase` (5 min 16 s), writes 49 → 480 MB/s, repartition,
+  ESP copy, GRUB, `lvconvert -m1`; both legs `AA` 08:06Z (14 min). `maint check` clean, closed without `--force`.
+- Handed off: `AgentWorkerEgressDropped` (namespace homelab, 07:51Z; cleared before the close).
+- #5629 (still unarmed) carries the runbook text for all of it.
+- Window `seat-1798532565-8757` 08:22Z → 10:25Z (operator: "do the backup"): CT 220 stopped 08:22:58Z, old pool renamed aside, new
+  300 G pool on the 480 G, `dd` + `cmp` identical, CT 220 up 08:35Z, old pool removed, `lvconvert -m1` on `data_tdata` +
+  `data_tmeta`; synced 10:03:26Z (87 min, the 960 G slowed to ~32 MB/s). Claimed `TargetDown` + `EndpointProbeFailing` (backup
+  Garage); handed off `CiRunnerRootFsFillingUp`, `AgentWorkerEgressDropped`; closed `--force` past the latter.
+- Window `seat-1798540226-9417` 10:30Z → 11:07Z: operator pulled the 960 G 10:31:32Z (root, CT 220, VMs kept going), reinserted
+  10:32:08Z, `lvchange --refresh` ×2 per volume → all `AA` 10:33:08Z. TRIM tests on scratch LVs over free extents: `hdparm
+  --trim-sector-ranges` zeroes a marker on the 960 G; sustained write 9 → 12 GiB fast, floor ~39 MB/s either way; 480 G
+  inconclusive. Closed `--force` past `AgentAttentionStanding` (operator's board items) and a coordinator pod's 60-min exit 137.
+
