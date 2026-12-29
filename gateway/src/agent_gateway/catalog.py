@@ -217,6 +217,41 @@ def parse_catalog(doc) -> tuple[dict, list[dict]]:
     return {"models": out}, dropped
 
 
+LIST_PRICE_PROVIDERS = ("anthropic", "openai")  # the models.dev providers the subscription rails' candidates price from
+
+
+def parse_list_prices(doc) -> dict[str, dict[str, dict[str, float]]]:
+    """models.dev's `api.json` → `{provider: {id: {in, out}}}`: the subscription LIST prices
+    (GW-CATALOG-GO, GW-MODEL-TIERS §The list price) — per id of `anthropic.models` and `openai.models`, `cost.input`
+    and `cost.output` ($ per 1M tokens). LENIENT, unlike the Go listing: a provider that is absent or not
+    an object, or a row whose `input` or `output` is not a number, keeps no price for that provider or
+    that id — never a parse failure, the Go listing the opencode rail admits by is not put at risk by
+    a vendor row it does not use. A row's `status` is not read."""
+    out: dict[str, dict[str, dict[str, float]]] = {}
+    if not isinstance(doc, dict):
+        return out
+    for provider in LIST_PRICE_PROVIDERS:
+        models = (doc.get(provider) or {}).get("models") if isinstance(doc.get(provider), dict) else None
+        if not isinstance(models, dict):
+            continue
+        rows: dict[str, dict[str, float]] = {}
+        for mid, row in models.items():
+            cost = row.get("cost") if isinstance(row, dict) else None
+            if isinstance(cost, dict) and all(_is_num(cost.get(k)) and cost[k] >= 0 for k in ("input", "output")):
+                rows[mid] = {"in": float(cost["input"]), "out": float(cost["output"])}
+        if rows:
+            out[provider] = rows
+    return out
+
+
+def parse_catalog_read(doc) -> tuple[dict, list[dict]]:
+    """The catalog read: `parse_catalog`'s Go listing, and beside it the subscription `list_prices`
+    (`parse_list_prices`; absent when the answer holds none). They are not the Go listing: never counted, never listed."""
+    body, dropped = parse_catalog(doc)
+    prices = parse_list_prices(doc)
+    return ({**body, "list_prices": prices} if prices else body), dropped
+
+
 def _config_cost(where: str, cost) -> list[dict]:
     """The console's `cost` (a list of rows, or one row — the vendor reads both): the base row,
     then each `tier: {type: context, size}` row as the rate above that many tokens."""
@@ -316,7 +351,10 @@ def merge(catalog: dict, config: dict, dropped_ids=frozenset()) -> dict:
             models[mid] = {"name": o.get("name"), "family": o.get("family"), "tools": o.get("tools", False),
                            "dialect": "openai", "context": lim["context"], "output": lim["output"],
                            "cost": o["cost"]}
-    return {"models": models}
+    out = {"models": models}
+    if catalog.get("list_prices"):
+        out["list_prices"] = catalog["list_prices"]
+    return out
 
 
 # -- docs: the vendor's go.mdx ----------------------------------------------------------------
@@ -490,7 +528,7 @@ def build_docs(page: dict, limits: dict) -> dict:
 
 # each parser returns (body, dropped rows) — `docs` never drops; drop-and-count rides the
 # catalog read (#2933)
-PARSERS: dict[str, Callable] = {"catalog": lambda r: parse_catalog(r.json()), "config": lambda r: parse_config(r.json()),
+PARSERS: dict[str, Callable] = {"catalog": lambda r: parse_catalog_read(r.json()), "config": lambda r: parse_config(r.json()),
                                 "docs": lambda r: (parse_page(r.text), []), "limits": lambda r: (parse_limits(r.json()), [])}
 
 
@@ -775,6 +813,12 @@ class GoCatalog:
             return None
         fee = (docs.body.get("plan_fees") or {}).get(self.plan)
         return float(fee) if isinstance(fee, (int, float)) else None
+
+    def list_prices(self) -> dict | None:
+        """The subscription list prices the config snapshot keeps (`{provider: {id: {in, out}}}`, GW-MODEL-TIERS
+        §The list price). None = no config snapshot; {} = a snapshot with none."""
+        cfg = self.snapshots.get("config")
+        return None if cfg is None else dict(cfg.body.get("list_prices") or {})
 
     def listed(self) -> list[str]:
         """The config snapshot's listed wire ids ([] = no snapshot)."""

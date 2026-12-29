@@ -52,9 +52,15 @@ spec:
         - 192.168.40.20/32 # docker.io mirror VIP
         - 192.168.40.21/32 # ghcr mirror VIP
         - 192.168.40.31/32 # mcr.microsoft.com mirror VIP
+        - 192.168.40.34/32 # pypi.org mirror VIP
+        - 192.168.40.35/32 # registry.npmjs.org mirror VIP
+        - 192.168.40.23/32 # nix-cache VIP
+        - 192.168.40.27/32 # devbox-search VIP
       toPorts:
         - ports:
             - { port: "80", protocol: TCP }
+            # dockerd's HTTPS-first try; the mirrors answer it (homelab#3712)
+            - { port: "443", protocol: TCP }
     # Egress proxy + git-cred broker — the ONLY LLM/credential exit
     - toEndpoints:
         - matchLabels:
@@ -75,6 +81,10 @@ spec:
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: pypi-cache
+    # npm-cache — the npm pull-through cache (FU-294)
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: npm-cache
     # garage — transcript uploads (agent-finalize)
     - toEndpoints:
         - matchLabels:

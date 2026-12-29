@@ -176,8 +176,7 @@ subjects:
 # (its key) and the Pushgateway (HTTP). Its kube grant is three reads and the executor's write:
 #   - `agent-read-infra` + `agent-read-app` (agent-read-rbac.yaml), cluster-wide: what the
 #     coordinator's lanes already read (pods and their logs, events, workloads, PVCs, nodes,
-#     Longhorn, ArgoCD apps, workflows, network policies, ESO specs, claims). `agents/
-#     subscription-latch.sh`'s belt (`kubectl get pods -A -l …subscription-session`) rides it;
+#     Longhorn, ArgoCD apps, workflows, network policies, ESO specs, claims);
 #   - `island-intake-read` below: the four kinds a ruling needed and could not read, and the
 #     AgentStack claims (the stack islands' declaration, homelab#3580);
 #   - the chart-rendered `argo-workflows-workflow` Role (`workflowtaskresults` create/patch — the

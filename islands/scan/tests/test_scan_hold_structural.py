@@ -99,7 +99,57 @@ def test_structural_hold(
         assert (c.stdout.strip() == "codeowner-author") == (operator_lane == "author")
 
 
+# --- another repository's guarded set: SCAN-HOLD-STRUCTURAL over the recorded world `remote-guard` ---
+
+REMOTE_QUESTION = "Does another repository's guarded set hold a queued unit?"
+REMOTE_WORLD = "remote-guard"
+REMOTE_NAMES, REMOTE_CASES = params(TABLES, REMOTE_QUESTION)
+CONTENTS = "/contents/.github/workflows/ci.yaml"
+
+
+def remote_board(repo: str, touches: str) -> tuple[World, int, str]:
+    name = repo.split("/")[1]
+    w = World(REMOTE_WORLD)
+    first = json.loads((w.dir / f"{name}.issue-list.json").read_text("utf-8"))[0]["number"]
+    return w.set(f"{name}.issue-list.json", (0, "body"), body_of(touches)), first, name
+
+
+@rule("SCAN-HOLD-STRUCTURAL")
+@pytest.mark.parametrize(",".join(REMOTE_NAMES), [c.values for c in REMOTE_CASES], ids=[c.id for c in REMOTE_CASES])
+def test_remote_structural_hold(tmp_path, world, repo, the_unit_s_clause, touches, fault, expected_lines, expected_ci_yaml_reads, expected_exit):
+    assert world == REMOTE_WORLD
+    w, n, name = remote_board(repo, ticks(touches)[0])
+    if fault != "none":
+        if fault == "the read answers 404":
+            w.fault(f"{name}.ci.yaml.json", "fail", occurrence=None, stderr="gh: Not Found (HTTP 404)\n")
+        else:
+            assert fault == "the read fails with 502"
+            w.fault(f"{name}.ci.yaml.json", "fail", occurrence=None)
+    line = f"unit {ticks(the_unit_s_clause)[0]}|{name}|issue-{n}|build master"
+    r = run(w, tmp_path, line + "\n", {}, repo)
+    assert r.rc == int(expected_exit)
+    want = line if expected_lines == "the unit" else ticks(expected_lines)[0].replace("<r>", f"{repo}#{n}")
+    assert r.stdout.splitlines() == [want]
+    assert sum(1 for a in r.argvs if a[:1] == ["api"] and a[1].endswith(CONTENTS)) == int(expected_ci_yaml_reads)
+
+
 # --- unverified, no row ---
+
+
+def test_remote_two_units_read_the_set_once(tmp_path):
+    w, n, name = remote_board("teststuffstash/agent-runtime", "agent-base/devbox.lock")
+    a = f"unit queued-dispatch|{name}|issue-{n}|build master"
+    b = f"unit queued-dispatch|{name}|issue-{n}|build goal/y"
+    r = run(w, tmp_path, f"{a}\n{b}\n", {}, "teststuffstash/agent-runtime")
+    assert len(r.stdout.splitlines()) == 2 and r.stdout.startswith("hold structural pin-only-guarded")
+    assert sum(1 for x in r.argvs if x[:1] == ["api"] and x[1].endswith(CONTENTS)) == 1
+
+
+def test_remote_non_file_answer_is_unreadable_set(tmp_path):
+    w, n, name = remote_board("teststuffstash/agent-runtime", "agent-base/Dockerfile")
+    w.set(f"{name}.ci.yaml.json", ("type",), "dir")
+    r = run(w, tmp_path, f"unit queued-dispatch|{name}|issue-{n}|build master\n", {}, "teststuffstash/agent-runtime")
+    assert r.rc == 0 and r.stdout.splitlines() == [f"hold structural guarded-set-unreadable teststuffstash/agent-runtime#{n}"]
 
 
 def go(tmp_path, touches: str | None = "docs/intake/scan.md", stdin: str | None = None, env: dict | None = None, w: World | None = None, **kw):

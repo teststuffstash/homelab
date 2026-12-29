@@ -6,7 +6,8 @@ import json
 
 import allure
 import pytest
-from conftest import rule
+from conftest import ISLAND, rule
+from switch_support import rows
 from test_findings_block import changed, recorded_text
 
 from retro_island.findings_block import extract
@@ -67,3 +68,52 @@ def test_findings_identity(world, previous, cells, expected_findings, expected_o
     (hit,) = [f for f in new["findings"] if any(o["summary"] == first for o in f["occurrences"])]
     assert hit["id"] == expected_first_candidate_id
     assert ("yes" if new != start else "no") == expected_state_changed
+
+
+HELD_AT = "2026-11-16T05:00:00Z"
+ADDED_AT = "2026-11-23T05:00:00Z"
+KEPT_ROWS = rows("What does a finding keep?", ISLAND / "specs" / "findings.md")
+
+
+def _ref(cell: str) -> list[str]:
+    return [] if cell == "—" else [r.replace("o/r#", "https://github.com/o/r/issues/") for r in cell.split(", ")]
+
+
+def one_cell(model: str, mechanism: str, related_work: str) -> tuple[str, str, list[dict]]:
+    candidate = {"mechanism": mechanism, "surface": "cell", "summary": "x", "evidence": ["https://github.com/o/r/issues/1"]}
+    if related_work != "—":
+        candidate["related_work"] = _ref(related_work)
+    return (model, hashlib.sha256(json.dumps(candidate).encode("utf-8")).hexdigest(), [candidate])
+
+
+def kept_input(held: str, decision: str, mechanism: str, related_work: str) -> tuple[dict | None, list]:
+    """(previous state, cells) for one row's input cells."""
+    previous = None
+    if held == "yes":
+        previous = add_reports(None, [one_cell("opus", "Résumé  Lost", "o/r#2")], HELD_AT)
+        if decision != "—":
+            previous["findings"][0].update(decision={"disposition": decision}, reconciliation={"disposition": decision})
+    return previous, [one_cell("goose", mechanism, related_work)]
+
+
+@pytest.mark.parametrize(
+    "world, held, decision, mechanism, related_work, expected_id, expected_first_seen_at, expected_occurrences, expected_related_work, expected_decision",
+    [
+        pytest.param(
+            r["world"], r["held"], r["decision"], r["mechanism"], r["related_work"], r["id?"], r["first_seen_at?"], r["occurrences?"],
+            r["related_work?"], r["decision?"], id=r["id"],
+        )
+        for r in KEPT_ROWS
+    ],
+)
+def test_what_a_finding_keeps(world, held, decision, mechanism, related_work, expected_id, expected_first_seen_at, expected_occurrences,
+                              expected_related_work, expected_decision):
+    assert world == "—"
+    previous, cells = kept_input(held, decision, mechanism, related_work)
+    (finding,) = add_reports(previous, cells, ADDED_AT)["findings"]
+    assert (finding["id"], finding["first_seen_at"], str(len(finding["occurrences"]))) == (expected_id, expected_first_seen_at, expected_occurrences)
+    assert finding["related_work"] == _ref(expected_related_work)
+    if expected_decision == "—":
+        assert "decision" not in finding and "reconciliation" not in finding
+    else:
+        assert finding["decision"] == finding["reconciliation"] == {"disposition": expected_decision}

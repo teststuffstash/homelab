@@ -31,10 +31,10 @@ def test_every_case_is_a_row_and_carries_the_rule() -> None:
     assert [p.id for p in cap] == cases.CAP_IDS == ["fu042-wip-cap", "below the cap"]
     assert [p.id for p in pods] == cases.POD_IDS
     assert all(any(m.name == "rule" for m in p.marks) for p in [*cap, *pods])
-    assert len(set(cases.POD_IDS)) == 11 and not set(cases.POD_IDS) & set(cases.CAP_IDS)
+    assert len(set(cases.POD_IDS)) == 25 and not set(cases.POD_IDS) & set(cases.CAP_IDS)
     assert all(r["world"] == "launcher-vars" for r in cases.POD_ROWS)
     cells = [r["holds_slot?"] for r in cases.POD_ROWS]
-    assert cells.count("yes") == 6 and cells.count("no") == 5
+    assert cells.count("yes") == 15 and cells.count("no") == 10
 
 
 def test_the_cap_line() -> None:
@@ -52,7 +52,7 @@ def test_the_cap_line() -> None:
 
 def test_the_count() -> None:
     pods = {"items": [cases.pod_of(r) for r in cases.POD_ROWS]}
-    assert live_pod_count(pods, NOW) == 6
+    assert live_pod_count(pods, NOW) == 15
     assert live_pod_count({"items": []}, NOW) == 0
     assert [holds_slot(p, NOW) for p in pods["items"]] == [r["holds_slot?"] == "yes" for r in cases.POD_ROWS]
 
@@ -62,10 +62,10 @@ def test_the_pod_list_and_the_limit_rows() -> None:
     assert [p.id for p in params] == read_cases.CASE_IDS == [r.id for r in read_cases.ROWS]
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
     ids = read_cases.CASE_IDS
-    assert len(set(ids)) == 10 and not set(ids) & {*cases.CAP_IDS, *cases.POD_IDS}
+    assert len(set(ids)) == 23 and not set(ids) & {*cases.CAP_IDS, *cases.POD_IDS}
     assert all(r["world"] == "launcher-vars" for r in read_cases.ROWS)
     cells = [r["rc?"] for r in read_cases.ROWS]
-    assert cells.count("3") == 5 and cells.count("continues") == 3 and cells.count("0 (deferred)") == 2
+    assert cells.count("3") == 11 and cells.count("continues") == 4 and cells.count("0 (deferred)") == 8
     assert [holds_slot(read_cases.STATED[k], read_cases.NOW) for k in "RPSW"] == [True, True, False, False]
 
 
@@ -81,4 +81,6 @@ def test_the_pod_read_and_the_limit() -> None:
     )
     for answer in ([], "text", None, {"items": None}):
         assert read_wip_cap("n", "3", lambda _c, a=answer: a, NOW) == Deferral(0, line)
-    assert read_wip_cap("n", "3", lambda _c: {"items": ["text"]}, NOW) == Clear(None)
+    for items in (["text"], [7], [None], [{}, "text"]):
+        assert read_wip_cap("n", "3", lambda _c, i=items: {"items": i}, NOW) == Deferral(0, line)
+    assert read_wip_cap("n", "3", lambda _c: {"items": [{}]}, NOW) == Clear(None)

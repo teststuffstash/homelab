@@ -97,6 +97,7 @@
 # upstream read on a subscription credential or lets an account-bound value into a recorded
 # answer, so every change is the operator's read (docs/spikes/island-intake.md, question 2).
 /argocd/resources/agent-gateway/wire.json  @RasmusSoot
+/argocd/resources/agent-gateway/codex-canary.json  @RasmusSoot
 /argocd/components/  @RasmusSoot
 
 # ── Carve-outs, last so they win.

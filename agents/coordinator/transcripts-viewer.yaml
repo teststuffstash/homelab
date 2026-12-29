@@ -36,11 +36,30 @@ spec:
         fsGroup: 1000
       containers:
         - name: viewer
-          image: ghcr.io/teststuffstash/cchv-server:v1.18.0
-          command: ["cchv-server"]
+          image: ghcr.io/teststuffstash/cchv-server:v2.2.6
+          # v2.2 (2026-12-15) adds the WebUI deep link `/?session=<claude session uuid>` — the uuid is the
+          # run's .jsonl name in the bucket, and the Responder dashboard links every row there
+          # (agents/triage_outcomes.py emits it). Two v2 changes this wrapper answers:
+          #  - startup scans Claude Code ONLY; another provider loads only once a user saved it as
+          #    discovered. ~/.claude-history-viewer is image filesystem (gone every restart), so the
+          #    providers are re-declared here at each start, before the server reads it. The saved
+          #    list becomes the ACTIVE provider set (projectSlice.ts initializeApp), so it must name
+          #    claude too — `["goose"]` alone filtered every claude project out of the sidebar.
+          #  - v2 can rename/delete/trash sessions from the UI. --read-only refuses every mutating
+          #    route: this UI has no auth, and the bucket — not this mirror — is the record.
           # --allow-unsafe-no-auth: cchv refuses --no-auth on a non-loopback bind without it. The
           # unauthenticated bind is intentional — the LAN is the auth boundary (never tunneled).
-          args: ["--serve", "--host", "0.0.0.0", "--port", "3727", "--no-auth", "--allow-unsafe-no-auth"]
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              mkdir -p "$HOME/.claude-history-viewer"
+              printf '%s\n' '{"settings":{"discoveredProviderIds":["claude","goose"],"providersDiscovered":true}}' \
+                > "$HOME/.claude-history-viewer/user-data.json"
+              exec cchv-server --serve --host 0.0.0.0 --port 3727 --no-auth --allow-unsafe-no-auth --read-only
+          env:
+            # Explicit: the wrapper and cchv both resolve ~ through $HOME, and a pinned numeric uid
+            # must not depend on the image's /etc/passwd naming the same home.
+            - { name: HOME, value: /home/cchv }
           ports:
             - { name: http, containerPort: 3727 }
           volumeMounts:
@@ -51,7 +70,7 @@ spec:
           securityContext:
             # PSS restricted (component-check). The image's User is the NAME `cchv`, which kubelet
             # cannot verify against runAsNonRoot — the numeric id is pinned here: 997:997 is
-            # `cchv` in the v1.18.0 image's /etc/passwd (the uid the process already runs as).
+            # `cchv` in the v2.2.6 image's /etc/passwd (re-read on each bump: `crane export <ref> - | tar -xO etc/passwd`).
             runAsNonRoot: true
             runAsUser: 997
             runAsGroup: 997

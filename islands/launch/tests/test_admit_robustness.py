@@ -76,10 +76,54 @@ def test_pull_url_with_whitespace_or_metacharacters_fails_closed(url) -> None:
     assert len(gw.deletes()) == 1
 
 
+HUGE = "x" * 1_000_000
+WORKER = ["--stack", "platform", "--role", "worker", "--task", "issue-42", "--round", "1", "--bind", "a/b/c"]
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (502, HUGE),
+        (503, {"error": {"code": "c", "message": HUGE}}),
+        (200, {"decision": "defer", "reason": HUGE, "retry_after_s": 120}),
+        (200, {"decision": "defer", "reason": "r", "retry_after_s": HUGE}),
+        (200, {"decision": HUGE}),
+        (200, "model-and-rail"),
+    ],
+    ids=["non-json", "json", "reason", "retry", "decision", "model-and-rail"],
+)
+def test_no_reply_lengthens_a_line(status, body) -> None:
+    world = load_world("gw-dispatch-bound")
+    if body == "model-and-rail":
+        body = {**world.get("body"), "model": HUGE, "rail": HUGE}
+    result = GatewayAdmit(Gateway(world, body, status), lambda: "placeholder-caller-token").admit(WORKER)
+    assert len(result.stderr) == 1 and len(result.stderr[0]) < 600
+    assert len(result.outputs.get("GW_DEFER_REASON", "")) < 400
+    assert "placeholder-caller-token" not in result.stderr[0] + "".join(result.outputs.values())
+
+
+def test_no_line_of_an_unbound_dispatch_holds_a_token(tmp_path) -> None:
+    gw, body = _admit_unbound(tmp_path)
+    said = "".join(gw.stderr) + "".join(gw.outputs.values())
+    assert gw.rc == 0 and body["session"]["id"] in said
+    assert body["session"]["token"] not in said and "placeholder-caller-token" not in said
+
+
+def _admit_unbound(tmp_path):
+    result, _ = _admit("gw-dispatch-unbound", _unbound(tmp_path / "env"))
+    return result, load_world("gw-dispatch-unbound").get("body")
+
+
+def test_an_env_answer_that_is_json_prints_no_line_of_jqs(tmp_path) -> None:
+    proc, _ = _run_prelude(tmp_path, 0, '{"env":"placeholder-value"}')
+    assert proc.returncode == 97 and "jq:" not in proc.stderr and "placeholder-value" not in proc.stderr
+    assert "lacks A" in proc.stderr
+
+
 # --- the in-pod prelude, run for real against a fake curl -------------------------------------
 
 
-def _run_prelude(tmp_path, curl_exit, answer, keys="A,B"):
+def _run_prelude(tmp_path, curl_exit, answer, keys="A,B", direct=False):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "curl.args"
@@ -95,14 +139,15 @@ def _run_prelude(tmp_path, curl_exit, answer, keys="A,B"):
     token = tmp_path / "token"
     token.write_text("placeholder-pod-token")
     prelude = PULL_PRELUDE.replace("/var/run/secrets/agent-gateway/token", str(token))
-    script = prelude + '\necho HARNESS-STARTED "$A" "$B"\n'
+    # direct: the caller's command written right after the prelude, as the worker launcher builds its pod command
+    script = prelude + "set +e; echo after" if direct else prelude + '\necho HARNESS-STARTED "$A" "$B"\n'
     env = {
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "AGENT_GATEWAY_PULL_URL": "http://gw.example/sessions/s-1/env",
         "AGENT_GATEWAY_ENV_KEYS": keys,
     }
-    sh = shutil.which("dash") or "sh"
+    sh = (shutil.which("bash") if direct else shutil.which("dash")) or "sh"
     proc = subprocess.run([sh, "-c", script], env=env, capture_output=True, text=True, check=False)
     return proc, log.read_text() if log.exists() else ""
 
@@ -127,3 +172,11 @@ class TestPrelude:
     def test_good_answer_exports_and_starts_the_harness(self, tmp_path) -> None:
         proc, _ = _run_prelude(tmp_path, 0, '{"env":{"A":"x","B":"y"}}')
         assert proc.returncode == 0 and "HARNESS-STARTED x y" in proc.stdout
+
+    def test_a_command_written_directly_after_the_prelude_still_runs(self, tmp_path) -> None:
+        proc, _ = _run_prelude(tmp_path, 0, '{"env":{"A":"x","B":"y"}}', direct=True)
+        assert proc.returncode == 0 and proc.stdout.strip() == "after"
+
+    def test_a_command_directly_after_a_failing_pull_does_not_run(self, tmp_path) -> None:
+        proc, _ = _run_prelude(tmp_path, 22, "", direct=True)
+        assert proc.returncode == 97 and "after" not in proc.stdout

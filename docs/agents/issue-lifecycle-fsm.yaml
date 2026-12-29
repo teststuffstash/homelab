@@ -221,7 +221,7 @@ transitions:
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "classify_touches" }
       - desc: "an UNDECLARED footprint is exclusive and waits for a human — never queued wide on a guess"
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "undeclared = exclusive" }
-      - desc: "the doorbell carries {stack, loop_ns} for a GRADUATED stack — a bare {repo} POST fires only the global trigger, whose scan skips graduated stacks (FU-144)"
+      - desc: "the doorbell carries {stack, loop_ns} for a repository of any claimed stack; a bare {repo} POST fires only the global trigger, whose scan skips stacks whose key is `true` (FU-144)"
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "FU-144" }
       - desc: "fail-closed on the write: a refused label leaves the issue inert for the backstop, never a queued-but-unrung half state"
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "stays inert, backstop retries" }
@@ -231,7 +231,7 @@ transitions:
   - id: IL-T25
     name: "≥2 pending → ONE set-pass: queue the CAUSE, link the downstream, leave the unsure"
     owner: sonnet set-pass session (judges) → the same `decide` shell (acts — ADR-094)
-    when: "two or more pending → the FU-088 subscription latch, then ONE session ranks the whole set
+    when: "two or more pending → the agent-gateway's admission (not admitted = the set stays pending), then ONE session ranks the whole set
       as fenced JSON: `queue` (the cause, through IL-T24's same gates), `link` (downstream symptoms
       → `agent/linked` + a comment naming the cause, inert), `unsure` (waits). A failed session or
       unparseable output labels NOTHING and the set stays pending for the next bell. Re-entry from
@@ -244,8 +244,8 @@ transitions:
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "the shell applies your JSON deterministically" }
       - desc: "fail-safe is NOT to label: unparseable output queues nobody, and `unsure` waits — an un-queued issue waits safely, three fixers on one cause spend budget and produce conflicting PRs"
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "fail-safe: nothing labelled" }
-      - desc: "latch-gated like every spawn, and the shared claude semaphore is held only across `decide` — a suspended debounce never parks a subscription slot"
-        anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "SUBSCRIPTION_TIER=dispatch" }
+      - desc: "gateway-admitted or it waits, and the shared claude semaphore is held only across `decide` — a suspended debounce never parks a subscription slot"
+        anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "if ! gw_admit_lane" }
       - desc: "a linked issue is TOLD what it was judged downstream of and how to re-enter the pending set — the judgement is legible and reversible"
         anchor: { file: agents/coordinator/fix-debounce-argo.yaml, pattern: "judged downstream of a queued cause by fix-debounce" }
     incidents:
@@ -445,7 +445,11 @@ transitions:
   - id: IL-T30
     name: fleet-strike reader — same error_class on ≥2 issues in 24h, keyed on (class, provider) / (class, model) / neither ⇒ provider latch / model nomination / agent/error + comment + filing (tracked by FU-200)
     owner: coordinator-scan, deterministically — no LLM tick in the path
-    when: "≥2 distinct OPEN issues with agent-fix carry an AGENT_STRIKE: comment bearing the same
+    when: "Only on a pass that has a router address (ROUTER_STATUS_URL set and non-empty). The script
+      gives none by default since homelab#5564 (the old proxy's retirement, homelab#4822), so a
+      production pass does not run this reader: it makes no call, no write and no report line, and the
+      scan island's fleet stage (SCAN-CLAUSE-FLEET) attributes strikes. ≥2 distinct OPEN issues with
+      agent-fix carry an AGENT_STRIKE: comment bearing the same
       `error_class=` value, the newest such comments are all within 24h of each other and the newest
       is within 24h of now ⇒ the scan ASKS the router (`/router-status` → `serving_classes`,
       `pair_cooldowns`, `generations_24h`) and keys the group (Goal #1640 acceptance 5): a strike
@@ -464,13 +468,16 @@ transitions:
     replay:
       - agents/replay/fixtures/fleet-strike-reader
       - agents/replay/fixtures/fleet-reader-rekey
+      - agents/replay/fixtures/fleet-reader-no-address
     guards:
       - desc: "the AGENT_STRIKE: marker is ANCHORED at the start of a COMMENT — same discipline as AGENT_INFEASIBLE: (homelab#257) and AGENT_STRIKE: (FU-199)"
         anchor: { file: agents/coordinator-scan.sh, pattern: 'test\("\^AGENT_STRIKE:"\)' }
       - desc: "match on the structured `error_class=` field only, never log excerpts"
         anchor: { file: agents/coordinator-scan.sh, pattern: 'error_class=' }
-      - desc: "the reader ASKS the router for live cell state — /router-status is read every pass; the scan never reconstructs pair cooldowns from the comment timeline (operator ruling 2026-09-14, one owner per fact)"
+      - desc: "the reader ASKS the router for live cell state — /router-status is read on every pass that has a router address; the scan never reconstructs pair cooldowns from the comment timeline (operator ruling 2026-09-14, one owner per fact)"
         anchor: { file: agents/coordinator-scan.sh, pattern: 'ROUTER_STATUS_URL}/router-status' }
+      - desc: "no router address ⇒ the reader does not run: no call, no latch, no nomination, no agent/error, no report line (homelab#5564)"
+        anchor: { file: agents/coordinator-scan.sh, pattern: '-n "\$dispatchable" \] && \[ -n "\$ROUTER_STATUS_URL"' }
       - desc: "an unreadable /router-status is FAIL-CLOSED and LOUD — no latch, no nomination, no agent/error that tick (rule #6)"
         anchor: { file: agents/coordinator-scan.sh, pattern: '/router-status unreadable' }
       - desc: "clean-retry refutation — a strike whose (model, provider) cell appears in generations_24h is dropped before keying"

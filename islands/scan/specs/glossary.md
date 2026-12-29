@@ -8,6 +8,12 @@ This file defines only what the scan coins or narrows. None of these names platf
 a `docs/glossary.md` row already covers (checked 2026-11-07: no row for unit, clause, hold,
 doorbell, phantom, armed track, state fingerprint, aging, item class).
 
+## context-only
+
+A repository of the stack's claim that runs no workers: its claim entry has no `fixer` key. Its pull requests are
+scanned like any other's; a unit that would start a worker on one of its issues is reported, not dispatched
+([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk), **A repository that runs no workers**).
+
 ## unit
 
 One dispatchable decision: a line `clause|repo|item[|class[|parent]]` the scan's clauses emit
@@ -27,7 +33,7 @@ harness runs the real code. The clause *priority* is the order in [SCAN-LANE-WAL
 
 ## hold
 
-A queued unit the scan does not dispatch this pass, reported with one line. Two kinds:
+A unit the scan does not dispatch this pass — a queued one or, for the item-session hold, an `arbitrate`, `merged-closeout`, `goal-checkpoint` or `goal-decompose` unit — reported with one line. Two kinds:
 
 | kind | examples | what clears it | label written? |
 |---|---|---|---|
@@ -49,15 +55,13 @@ scan's clauses and the coordinator's ([docs/agents/merge-path.md §Reflexes vs j
 
 ## phantom
 
-A lifecycle label (`agent/in-progress`, `agent/review`, a stale `agent/blocked`/`agent/review` on
-a closed issue) that no live pod, open PR or merged PR backs, persisted past `C4C5_PERSIST_S`
-(900 s). The scan reconciles a phantom itself ([SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom)).
+A lifecycle label that no longer says what the issue waits for: `agent/in-progress` with nothing running on it, `agent/review` with no pull request, or either on a closed issue. The scan resumes the first or moves its label, and moves the label of a closed issue whose work merged ([SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom)).
 
 ## state fingerprint
 
 The hash of the PR state a clause's ride will read — `head`, `reviewDecision`, every check's
-conclusion, the newest verdict time (`STATE_FP_JQ`; the `ci-red` variant folds each check's
-`startedAt`). Written as a `state-fp:<clause>:<hash>` comment at dispatch; a clause whose
+conclusion, the newest verdict time (`STATE_FP_JQ`; the clauses that fold each check's
+`startedAt` are `ci-red` and `assembly-ci-red`). Written as a `state-fp:<clause>:<hash>` comment at dispatch; a clause whose
 condition holds over an unchanged fingerprint emits a report line, not a unit
 ([SCAN-CLAUSE-DEBOUNCE](scan-decision.md#scan-clause-debounce)).
 
@@ -86,17 +90,33 @@ A commit with two or more parents. Its message decides nothing: a two-parent com
 
 An armed PR with nothing but currency and CI between it and auto-merge: `reviewDecision`
 APPROVED, or `""` with the reviewer bot's APPROVED newer than the [newest non-merge commit](#merge-commit) (or the
-`automerge` label). The updater's leg-1 predicate ([SCAN-UPDATER-PICK](updater.md#scan-updater-pick)); leg 1 also updates a pull request that is not merge-ready when its red is an [inherited red](#inherited-red).
+`automerge` label). The updater's leg-1 predicate ([SCAN-UPDATER-PICK](updater.md#scan-updater-pick)); leg 1 also updates a pull request that is not merge-ready when its red is an [inherited red](#inherited-red); in a lane the [lane hold](#lane-hold) holds, leg 1 updates neither.
 For a Renovate PR that is untouched or updater-merged ([SCAN-UPDATER-RENOVATE](updater.md#scan-updater-renovate)) the rollup must also be green, and a CANCELLED check outlived by a same-named sibling is not red.
 
 ## inherited red
 
 A pull request's red that is its base's, not its own: the newest `ci` check run at its head failed, and it started before the newest `ci` check run at its base's head, which succeeded. An update merges the healed base in and the next run decides. The predicate and its reads: [SCAN-UPDATER-PICK](updater.md#scan-updater-pick).
 
+## lane hold
+
+The updater's leg 1 issues no update in a lane while a pull request of it is *in flight*: armed, current, approved, with its newest `ci` check run not completed and younger than an age. The predicate, its reads and what ends it: [SCAN-UPDATER-PICK](updater.md#scan-updater-pick), Lane hold. Not a scan [hold](#hold), which is on a unit, and not the scan's "item session in flight" or a check run in flight on [scan-decision](scan-decision.md).
+
+## fleet stage
+
+One of the two processes the stack's run starts for each repository after its launches. The **strike stage** counts `AGENT_STRIKE` classes across the open `agent-fix` issues and latches `agent/error` for the "us" case; the **unlatch stage** releases a latch whose cause closed. A **filing** is the issue titled `fleet-strike: error_class=<class>` that the strike stage files for a latched class, and a class is **resolved** when its filing was closed after the class's newest strike. The rules are [SCAN-CLAUSE-FLEET](scan-decision.md#scan-clause-fleet)'s.
+
+## pod stage
+
+The process the stack's run starts once, after the [fleet stages](#fleet-stage), to delete finished ride pods and finished coordinator session pods. The rules are [SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)'s.
+
 ## entry point
 
-A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script; where the old code is functions or lines of another script (the signals, the dispatch), it takes the member's own arguments and starts nothing for the old code ([switch-over.md](switch-over.md)).
+A script under `islands/scan/bin/` that takes the arguments of the old script it replaces and starts either the island's member or that old script; where the old code is functions or lines of another script (the signals, the dispatch), it takes the member's own arguments and starts nothing for the old code ([switch-over.md](switch-over.md)). `member.sh` (the shared glue) and `shadow.sh` (the shadow run) are not entry points.
 
 ## erred
 
 A run whose exit code is outside its member's contract: the major handoff anything but 0, 3, 4 or 5; the dispatch anything but 0 or 3; every other member anything but 0 ([SCAN-SWITCH-REPORT](switch-over.md#scan-switch-report)).
+
+## shadow run
+
+One run of `islands/scan/bin/shadow.sh`: the island's pass and the old member's report mode on the same live board, behind a guard that refuses every write, compared item by item ([SCAN-SWITCH-SHADOW](switch-over.md#scan-switch-shadow)).

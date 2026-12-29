@@ -1,0 +1,4 @@
+CALL gh pr view 42 --repo teststuffstash/test-project --json headRefOid,state,mergeStateStatus,reviews,commits
+CALL gh api graphql -f query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { p42: pullRequest(number: 42) { number lastEditedAt } } } -f owner=teststuffstash -f name=test-project
+OUT → review of teststuffstash/test-project#42 skipped — own live CHANGES_REQUESTED (homelab-reviewer, 2026-12-23T23:54:56Z) at content commit ac04e01e, GitHub shows the verdict on this commit although it was submitted before it (no patches to compare) (own-verdict gate: STEP 0 would stand aside with own-verdict-at-head; a new non-merge commit, a dismissal, or a PR-body edit after an own CHANGES_REQUESTED re-opens it)
+RC 0

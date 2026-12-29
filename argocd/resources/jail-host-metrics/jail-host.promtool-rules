@@ -1,0 +1,13 @@
+# HAND COPY of prometheusrule.yaml's groups for jail-host.promtool-test (drift-pinned by prometheus-rules-lint).
+groups:
+  - name: jail-host
+    rules:
+      - alert: JailHostNotScraped
+        expr: up{job="jail-host-node"} == 0
+        for: 24h
+        labels:
+          severity: warning
+          triage: none
+        annotations:
+          summary: The jail host (pop-os) has not been scraped for 24 h
+          description: Prometheus has had no answer from {{ $labels.instance }} for a day. It scrapes the laptop's Wi-Fi address, so check that Wi-Fi is up, then `tools/jail-metrics.sh check` on the host.

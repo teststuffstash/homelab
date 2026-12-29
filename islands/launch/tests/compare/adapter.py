@@ -56,7 +56,7 @@ def transport(req: Request) -> Reply:
             return Reply(200, None)
         text = body_out.read_text(encoding="utf-8") if body_out.exists() else ""
         try:
-            parsed = json.loads(text) if text else None
+            parsed = json.loads(text)  # an empty body stays a text, as the island's transport reads it
         except ValueError:
             parsed = text
         return Reply(int(proc.stdout.strip() or 0), parsed)

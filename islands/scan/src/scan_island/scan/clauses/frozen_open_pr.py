@@ -6,4 +6,5 @@ NAME = "frozen-open-pr"
 
 
 def owns(issue, snapshot, facts) -> bool:
-    return "agent/review" in label_names(issue) and has_frozen_pr(issue, snapshot)
+    names = label_names(issue)
+    return "agent/review" in names and "agent/in-progress" not in names and has_frozen_pr(issue, snapshot)

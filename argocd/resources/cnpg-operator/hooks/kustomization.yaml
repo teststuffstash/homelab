@@ -1,0 +1,20 @@
+# cnpg-operator/hooks — the PreSync backup of the cnpg-operator Application
+# (argocd/platform/cnpg-operator.yaml, its third source): a hook runs only inside the sync of the
+# Application it belongs to. See presync-backup.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: cnpg-system
+
+resources:
+  - presync-backup.yaml
+
+configMapGenerator:
+  - name: cnpg-presync-backup
+    files:
+      - presync-backup.py
+    options:
+      disableNameSuffixHash: true
+      annotations:
+        argocd.argoproj.io/hook: PreSync
+        argocd.argoproj.io/sync-wave: "-1"
+        argocd.argoproj.io/hook-delete-policy: BeforeHookCreation

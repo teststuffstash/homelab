@@ -8,6 +8,10 @@ JSON line per call to `$FAKE_KUBECTL_LOG`.
   `-l`/`--selector`, `--field-selector` and `-o`/`--output`. Flag order, and whether a flag stands before
   or after the verb, do not matter; `--kubeconfig` and `--context` are ignored.
 - A call whose key equals a recorded read's is answered with that read's file bytes.
+- A label-selected list of workflows (`get workflows -l <selector>`) that no read holds is answered from the recorded
+  unselected list of the same namespace and output (`get workflows.argoproj.io`) with the selector applied to its
+  items: `key!=value`, `key=value`, `key==value`, `key` and `!key`, joined by commas; an item without the label
+  matches `key!=value`, as on a cluster. The call is logged with that read's file.
 - Any other call exits 2 and names the read; the helper fails the case.
 - A write verb (`WRITE_VERBS`) is answered only when the world declares it (`writes` of the plan: an `op`, the
   `kubectl` argv with `{name}` for the object's name, an `exit`). A call is the declared write whose argv has the
@@ -128,6 +132,40 @@ def match_write(plan: dict, argv: list[str]) -> tuple[dict, str | None] | None:
     return None
 
 
+def matches(labels: dict, selector: str) -> bool:
+    """Whether an object's labels satisfy a label selector of equality-based terms and bare keys."""
+    for term in (t.strip() for t in selector.split(",") if t.strip()):
+        if "!=" in term:
+            k, _, v = term.partition("!=")
+            ok = labels.get(k.strip()) != v.strip()
+        elif "=" in term:
+            k, _, v = term.partition("==" if "==" in term else "=")
+            ok = labels.get(k.strip()) == v.strip()
+        elif term.startswith("!"):
+            ok = term[1:] not in labels
+        else:
+            ok = term in labels
+        if not ok:
+            return False
+    return True
+
+
+def workflow_resource(resource: str) -> bool:
+    return resource in ("workflows", "workflows.argoproj.io")
+
+
+def selected_read(plan: dict, key: tuple[str, ...]) -> dict | None:
+    """The recorded unselected workflow list a label-selected `get workflows` is answered from, or None."""
+    verb, resource, ns, selector, field_selector, output = key
+    if verb != "get" or not workflow_resource(resource) or not selector or field_selector:
+        return None
+    for r in plan["reads"]:
+        v, res, n, sel, fsel, out = read_key(r["argv"][1:])
+        if (v, n, out) == (verb, ns, output) and workflow_resource(res) and not sel and not fsel:
+            return r
+    return None
+
+
 def log(path: str, entry: dict) -> None:
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
@@ -160,6 +198,10 @@ def main(argv: list[str]) -> int:
                 return 1
         return int(decl["exit"])
     read = next((r for r in plan["reads"] if read_key(r["argv"][1:]) == key), None)
+    selector = ""
+    if read is None:
+        read = selected_read(plan, key)
+        selector = key[3] if read is not None else ""
     if read is None:
         log(logfile, {**entry, "unrecorded": True})
         print(f"fake kubectl: the world holds no answer for `kubectl {' '.join(argv)}`", file=sys.stderr)
@@ -183,6 +225,10 @@ def main(argv: list[str]) -> int:
                 node = node[k]
             del node[f["field"][-1]]
             body = json.dumps(data, separators=(",", ":")) + "\n"
+    if selector:
+        data = json.loads(body)
+        data["items"] = [i for i in data["items"] if matches((i.get("metadata") or {}).get("labels") or {}, selector)]
+        body = json.dumps(data, separators=(",", ":")) + "\n"
     sys.stdout.write(body)
     return 0
 

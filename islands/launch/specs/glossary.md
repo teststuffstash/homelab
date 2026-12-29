@@ -16,14 +16,25 @@ the supplier's meaning. This file defines only what the launcher coins or narrow
 
 ## ride
 
-One worker pod running one recipe on one `(repo, task, round)`. The launcher creates it and
+One worker pod running one recipe, or one command of its caller's own, on one `(repo, task, round)`. The launcher creates it and
 reports its end; a ride admitted by the gateway is exactly one [session](../../../gateway/specs/glossary.md#session).
 
 ## task
 
-The ride's key on the work item: `issue-<N>`, `pr-<N>`, `research-<N>-<slug>`, or `adhoc-<stamp>`
-when none is passed. Only `issue-*` and `pr-*` are **tasked** — strikes, the doorbell and the
-same-round re-admission apply to tasked rides only.
+The ride's key on the work item: `issue-<N>`, `pr-<N>`, `research-<N>-<slug>`, a key its caller
+made for a ride that names no issue (`canary-<cell>`, `canary-codex-<stamp>-<id>`, `retro-<run>`,
+`capture-codex-<stamp>-<id>`, `adhoc…`), or `adhoc-<stamp>` when none is passed. Only `issue-*` and `pr-*` are **tasked** — the doorbell and the
+same-round re-admission apply to tasked rides only; a strike applies to a tasked ride and to an
+entry canary, whose key is its own.
+
+**Entry canary**: a ride launched with `AGENT_GATEWAY_CANARY` to test one cell of the gateway; untasked, keyed `canary-<cell>`, or for a codex model
+`canary-codex-<stamp>-<id>` or, when its traffic is recorded, `capture-codex-<stamp>-<id>`.
+
+## command ride
+
+A ride whose caller passes the pod's command (`--run`) in the place of a recipe: an entry canary, a
+retro's cell, a drill. It has no recipe, and so no environment card. Whether it is tasked follows
+from its task key, as for any ride; today's callers name no issue.
 
 ## round
 
@@ -34,7 +45,7 @@ gateway request, and never advances it.
 ## attempt
 
 The infra-attempt counter inside one round (`AGENT_GATEWAY_ATTEMPT`, default 1): the launcher's
-own re-admission after a counted strike re-enters itself with the same argv and `attempt + 1`.
+own re-admission after a counted strike, or after an uncounted non-clean outcome on rail `anthropic` (LAUNCH-OUTCOME-GATEWAY), re-enters itself with the same argv and `attempt + 1`.
 Sent to the gateway as `post.input.attempt` (GW-SESSIONS-RETRY). Not a round.
 
 ## dispatch params
@@ -48,14 +59,21 @@ passed — a flag exists only as an explicit operator override.
 
 A refusal before any pod exists: one `PREFLIGHT REFUSED: …` (or `FATAL: …`) line to stderr and a
 non-zero exit. No session is held after it (a held session is released on exit), and no comment is
-minted — except the goal-budget refusal, which keeps one comment on the goal.
+minted — except the goal-budget refusal, which keeps one comment on the goal. A key the gateway
+holds is refused after the request, its `PREFLIGHT REFUSED: …` line after the `defer` line, while
+the live ride's pod exists.
 
 ## deferral
 
 A ride that does not start because a read it needs failed or capacity is not there yet: one
 `→ dispatch deferred — …` (or `→ gateway(sessions): defer — …`) line and no pod. The next scan pass
 retries. Distinct from a refusal: nothing about the issue is wrong. The two exit conventions for it
-are [LAUNCH-DISPATCH-EXIT](dispatch.md#launch-dispatch-exit)'s ⚖ row.
+are [LAUNCH-DISPATCH-EXIT](dispatch.md#launch-dispatch-exit)'s ⚖ row. A key the gateway holds prints
+the `defer` line too, before its refusal, and is no deferral.
+
+## goal step
+
+The part of a pre-flight that asks whether the dispatched issue's goal can still pay for it: the walk to the goal, the read of the goal's labels and `Budget:`, the walk of its descendants, the ledger read, the gate and the refusal comment, made in one order — [LAUNCH-PREFLIGHT-GOAL-BUDGET](dispatch.md#launch-preflight-goal-budget).
 
 ## context bundle
 
@@ -89,9 +107,9 @@ tell), `unknown` (an OOM kill — finalize may not have run). Only `none` re-adm
 
 ## key retry
 
-A key-class budget failure (`budget-403-key`): a mint defect, not a model or cell verdict —
-`KEY-RETRY:` on the issue, same model, fresh key. Not a strike; on a gateway ride, no outcome is
-reported for it.
+A spent or refused key (`budget-403-key`). On any ride but an entry canary it is no model or cell
+verdict: no strike, and no outcome is reported for it. An entry canary's is reported as `unknown`
+([LAUNCH-OUTCOME-GATEWAY](outcome.md#launch-outcome-gateway)).
 
 ## the old path
 
@@ -102,9 +120,20 @@ chainless guard, the model-id parse, the FU-088 subscription/Go gates, the route
 
 ## live holder
 
-What already holds a (task, round) when a launch for the same key arrives: a pod of the ride's name
-in any phase other than `Succeeded` or `Failed`, or — before the admission request only — the
-gateway session that [LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher) names (active, of
-this launch's attempt and bind). Found before the request, it is reported and the launch exits 0;
-a pod found at the pod create refuses with exit 3
-([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)).
+What already holds a (task, round) when a launch for the same key arrives. Two places refuse for it, and
+the launch then exits 3: the gateway, at the admission request, with 409 `held`
+([LAUNCH-ADMIT-LAUNCHER](admission.md#launch-admit-launcher)), and the pod create, when a pod of the
+ride's name is in any phase other than `Succeeded` or `Failed`
+([LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)). The live ride goes on, except one whose pod had
+not pulled its env after 300 seconds: the gateway gave its session away before the create refused.
+The pre-flight's duplicate guards also see a live
+pod of the ride's own name; they refuse nothing for it and leave the answer to those two
+([LAUNCH-PREFLIGHT-ORDER](preflight.md#launch-preflight-order)).
+
+## shadow run
+
+The island's component run beside the old one on the same live call, changing nothing the ride can see. The admission's is given the old one's answer and sends nothing; its result is a match, a difference or unreadable ([LAUNCH-SWITCH-SHADOW](switch-over.md#launch-switch-shadow)). The environment card's makes its own reads, and its result can also be `no-card` ([LAUNCH-CARD-SWITCH-SHADOW](card-switch.md#launch-card-switch-shadow)). The whole launch's plans the pod the island would have made and compares it with the old launcher's; its result can also be `no-plan` ([LAUNCH-SWITCH-RIDE-SHADOW](launcher-switch.md#launch-switch-ride-shadow)).
+
+## erred
+
+A run of an island component that gave its launcher nothing to go on. For the admission: rc 2 or 3, one that gave no verdict included ([LAUNCH-SWITCH-REPORT](switch-over.md#launch-switch-report)). For the environment card: rc 1, a run that gave no card ([LAUNCH-CARD-SWITCH-REPORT](card-switch.md#launch-card-switch-report)). An old run is never reported as erred.

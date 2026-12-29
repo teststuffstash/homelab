@@ -72,9 +72,12 @@ the seat verifies every finding before anything is routed, and nothing here runs
    `MISSING-PIECE` is expected to come back `seat` — that outcome is the datum, not a failure.
    `platform (no island)` findings go to the operator's report, not to a sitting.
 7. **Score** — append the read to the spike ledger as a `### Read N` block whose first line is
-   `from: <first folder> · to: <last folder>` (the next read's watermark); per cluster its verdict, class, input grade,
-   route and the sitting's outcome; per read the counts and `precision = REAL ∧ NEW ∧ ¬BY-DESIGN /
-   clusters`. Re-read earlier rows' fed items: did the queued fix land, and did it need what the
+   `from: <first folder> · to: <last folder>` (the next read's watermark), with the read's narrative,
+   the route and the sitting's outcome per fed item, and the counts and `precision = REAL ∧ NEW ∧
+   ¬BY-DESIGN / clusters`. Each cluster's verdict, known, shape and input go as ONE row to
+   [`docs/spikes/finding-verdicts.jsonl`](../../../docs/spikes/finding-verdicts.jsonl) (`"lane":
+   "probe"`, `"read": "Read N"`, `subject`, `ref` = the issue it was fed as) — not as a table in the
+   ledger; the Responder dashboard reads the JSONL. Re-read earlier rows' fed items: did the queued fix land, and did it need what the
    report said (`CAUSE`) or something else? That second column is the input-vs-solution measure.
 8. **Report** to the operator: the `MISSING-PIECE` findings first (they need a ruling), the
    precision beside the previous reads', the brief defects found.

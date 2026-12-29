@@ -180,13 +180,21 @@ class World:
         return self
 
     def add(
-        self, file: str, list_path: Path_, copy_of: int, changes: dict[Path_, object] | None = None, *, source: str | None = None
+        self,
+        file: str,
+        list_path: Path_,
+        copy_of: int,
+        changes: dict[Path_, object] | None = None,
+        *,
+        source: str | None = None,
+        front: bool = False,
     ) -> World:
         """Append a copy of a recorded element of the same list, then apply value overrides to the copy.
 
         `source` names the answer file of the same read of another item of the world (as `worlds/README.md` allows, where the
         world records a list empty): the element copied is `copy_of` of the list at `list_path` in that file, as this case has overridden it.
-        The list in `file` may be the whole answer (`list_path` `()`) and may be recorded empty."""
+        The list in `file` may be the whole answer (`list_path` `()`) and may be recorded empty.
+        `front` puts the copy in front of the recorded elements instead of after them (a list a page long before the recorded ones)."""
         data = self._answer(file)
         items = _walk(data, list_path, file)
         if not isinstance(items, list):
@@ -197,9 +205,24 @@ class World:
             origin = _walk(self._answer(source), list_path, source)
             if not isinstance(origin, list):
                 raise OverrideRefused(f"{source}:{list(list_path)} is not a list")
-        items.append(copy.deepcopy(_walk(origin, (copy_of,), source or file)))
+        at = 0 if front else len(items)
+        items.insert(at, copy.deepcopy(_walk(origin, (copy_of,), source or file)))
         for sub, value in (changes or {}).items():
-            self.set(file, (*list_path, len(items) - 1, *sub), value)
+            self.set(file, (*list_path, at, *sub), value)
+        return self
+
+    def copy_read(
+        self, source: str, argv: Sequence[str], file: str, changes: dict[Path_, object] | None = None, *, answer: object = None
+    ) -> World:
+        """Serve one more read, `argv`, from `file`: a copy of the recorded answer `source` with value overrides applied
+        (worlds/README.md: a read made once for each branch, which the world records for one). `answer`, when given, is the
+        whole answer of the new read in place of the copy (a list read of an element the recorded one does not hold)."""
+        if file in self._answers or self._path(file).exists() or any(r["file"] == file for r in self.provenance.get("reads", [])):
+            raise OverrideRefused(f"{self.name}: {file} is already an answer file")
+        self._answers[file] = copy.deepcopy(self._answer(source) if answer is None else answer)
+        for sub, value in (changes or {}).items():
+            self.set(file, sub, value)
+        self.provenance = {**self.provenance, "reads": [*self.provenance.get("reads", []), {"argv": list(argv), "file": file, "auth": "token"}]}
         return self
 
     def fault(
@@ -233,7 +256,7 @@ class World:
         self._faults.clear()
         return self
 
-    def run(self, argv: Sequence[str], env: dict[str, str] | None = None, cwd: Path | None = None, scrub: Sequence[str] = ()) -> Run:
+    def run(self, argv: Sequence[str], env: dict[str, str] | None = None, cwd: Path | None = None, scrub: Sequence[str] = (), stdin: str | None = None) -> Run:
         with tempfile.TemporaryDirectory(prefix=f"world-{self.name}-") as t:
             tmp = Path(t)
             served = tmp / "world"
@@ -262,7 +285,7 @@ class World:
             full = {k: v for k, v in os.environ.items() if k not in SCRUB and k not in scrub}
             full.update(env or {})
             full.update(FAKE_GH_PLAN=str(tmp / "plan.json"), FAKE_GH_LOG=str(log), PATH=f"{bin_dir}{os.pathsep}{full.get('PATH', '')}")
-            p = subprocess.run(list(argv), env=full, cwd=cwd or tmp, capture_output=True, text=True, check=False)
+            p = subprocess.run(list(argv), env=full, cwd=cwd or tmp, capture_output=True, text=True, check=False, input=stdin)
             calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         unrecorded = [c for c in calls if c.get("unrecorded")]
         if unrecorded:

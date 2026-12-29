@@ -1,16 +1,28 @@
-# Behaviour fixture for the mgmt-substrate group (FU-254) — MgmtSubstrateBehind and
-# MgmtSubstrateUnsupported, the long-horizon cases split out of mgmt-metrics.promtool-test (CI wall
-# time, 2026-10-09).
+# Behaviour fixture for the mgmt-substrate group (FU-254) — MgmtSubstrateBehind, the long-horizon
+# cases split out of mgmt-metrics.promtool-test (CI wall time, 2026-10-09).
 #
 #   devbox run -- promtool test rules argocd/resources/mgmt-metrics/mgmt-metrics-substrate.promtool-test
 #
 # WHY A SEPARATE PAIR: `promtool test rules` evaluates EVERY rule in its rule_files once per
-# evaluation_interval from 0 to each test group's last eval_time. Behind's `for: 7d` puts these
-# cases at 7d2h and 8d — inside mgmt-metrics.promtool-test that was every one of that file's ~30
-# rules (the mgmt-rollout recording rules included) × ~22,000 one-minute steps. Here the rules file
-# carries the mgmt-substrate group ALONE. Moved verbatim — same inputs, eval_times, assertions.
+# evaluation_interval from 0 to each test group's last eval_time. The alert's clock (the 7 d floor
+# + `for: 7d`) puts these cases out at 14–18 d — inside mgmt-metrics.promtool-test that would be
+# every one of that file's ~30 rules (the mgmt-rollout recording rules included) × ~26,000
+# one-minute steps. Here the rules file carries the
+# mgmt-substrate group ALONE.
 #
-# promtool's clock starts at 0, so time() is the test clock.
+# promtool's clock starts at 0, so time() is the test clock — and a newer minor's release time is
+# written RELATIVE to it: 0 = "released as the test starts", -259200 = "released 3 days before".
+# The expected times below are derived from the rule, not from a run: the expr is true for a
+# component that is behind UNLESS its newer minor is known to be at most 7 d old (the floor — the
+# rule's comment), and the alert fires after it has been true for 7 d: 14 d after a known release,
+# 7 d after the start when the release time is unknown.
+#
+# THE WINDOW CLOCK (ADR-180, docs/management-box.md §MB6 "Detection"; the cases from "the window
+# clock" down): a third series, …_window_close_timestamp_seconds — when the first substrate window
+# that could have taken the release closed — holds the alert back until then, and the 7-day `for:`
+# starts there. The four cases above it carry NO window series, as a box without a calendar
+# publishes none: for them the rule is the release clock it was, and every expectation in them is
+# unchanged by the window clock. MgmtSubstratePatchBehind is the same rule on the patch series.
 rule_files:
   - mgmt-metrics-substrate.promtool-rules
 
@@ -18,21 +30,194 @@ evaluation_interval: 1m
 
 tests:
   # ── FU-254: the DECLARATION going stale (mgmt/scripts/mgmt-probe.sh check_substrate) ────────────────
-  # Behind is deliberately slow: a minor behind for a day is a window not yet taken, a minor behind
-  # for a week is nobody's turn. A current component (0) never fires at any horizon.
+  # Behind is deliberately slow: a newer minor under the floor is one we would not take yet, one
+  # past it for a day is a window not yet taken, one past it for a week is nobody's turn.
+  # Released at 0 → true from 7 d → firing from 14 d. A current component (0 behind, and so no
+  # release-time series — the probe publishes none) never fires at any horizon.
   # interval 5m, not 1h: a sample gap past the 5-minute staleness horizon leaves the series absent
   # between samples and NOTHING ever fires (the first draft of this fixture did exactly that).
   - interval: 5m
-    name: "a supported minor behind upstream fires after 7d; a current one never does"
+    name: "a newer minor fires 14d after its release (7d floor + 7d); a current component never does"
     input_series:
       - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
-        values: "1x2100"
+        values: "1x4400"
       - series: 'mgmt_substrate_supported{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
-        values: "1x2100"
+        values: "1x4400"
+      - series: 'mgmt_substrate_newer_minor_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "0x4400"
       - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
-        values: "0x2100"
+        values: "0x4400"
       - series: 'mgmt_substrate_supported{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
-        values: "1x2100"
+        values: "1x4400"
+    alert_rule_test:
+      # 6 d: under the floor. 13 d: past it for 6 d, still pending.
+      - eval_time: 6d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 13d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      # 14 d 2 h: kubernetes fires; talos-worker (current) is not in the list, here or ever
+      - eval_time: 14d2h
+        alertname: MgmtSubstrateBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: kubernetes , triage: none}
+      - eval_time: 15d
+        alertname: MgmtSubstrateBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: kubernetes , triage: none}
+
+  # The Talos shape, exactly: ONE minor behind, and by upstream's own policy already out of
+  # community support (supported = 0 — the probe's window constant for talos is 1), with the newer
+  # minor three days old as the test starts. Upstream's end-of-support date alerts NOTHING: at 2 h
+  # (where the old support-window alert fired) the board is silent. The clock is the same as every
+  # component's, counted from the RELEASE: the minor passes the floor at 4 d and the alert fires
+  # from 11 d — 14 d after the release (silent at 10 d).
+  - interval: 5m
+    name: "a 3-day-old minor is silent whatever upstream's support window says; it fires 14d after its release"
+    input_series:
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="talos-controlplane"}'
+        values: "1x3300"
+      - series: 'mgmt_substrate_supported{job="mgmt-node",instance="192.168.2.53:9100",component="talos-controlplane"}'
+        values: "0x3300"
+      - series: 'mgmt_substrate_newer_minor_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-controlplane"}'
+        values: "-259200x3300"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 3d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 10d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 11d2h
+        alertname: MgmtSubstrateBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: talos-controlplane , triage: none}
+
+  # The UNKNOWN-TIME case: behind (and here even out of upstream's window), but no release-time
+  # series — the probe could not date the newer minor (an old-format cache served after a failed
+  # refresh, a release with no readable time). Unknown FAILS TOWARD ALERTING: nothing says the
+  # newer minor is young, so the expr is true from the first sample and the alert fires after the
+  # 7-day `for:` alone (silent at 6 d). Its value is still the minors-behind count.
+  - interval: 5m
+    name: "behind with no release-time series is treated as old: it fires after 7d"
+    input_series:
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="cilium"}'
+        values: "3x2200"
+      - series: 'mgmt_substrate_supported{job="mgmt-node",instance="192.168.2.53:9100",component="cilium"}'
+        values: "0x2200"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 6d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 7d2h
+        alertname: MgmtSubstrateBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: cilium , triage: none}
+
+  # The time series APPEARS MID-WAY, and says "young": behind from the start with no release time
+  # (pending on the fallback above), then at 5 d the probe dates the newer minor — released at 4 d
+  # on the test clock (345600), one day old. A known-young minor holds the alert back and the
+  # pending state is dropped: silent at 8 d, where the fallback alone would have fired at 7 d. The
+  # minor passes the floor at 11 d (4 d + 7 d), so the alert fires from 18 d (silent at 17 d).
+  # `_` = no sample: 1440 five-minute steps = 5 d without the series.
+  - interval: 5m
+    name: "a release time that appears mid-way as young resets the alert to the release clock"
+    input_series:
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "1x5300"
+      - series: 'mgmt_substrate_newer_minor_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "_x1440 345600x3860"
+    alert_rule_test:
+      - eval_time: 4d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 8d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 17d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 18d2h
+        alertname: MgmtSubstrateBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: kubernetes , triage: none}
+
+  # ── the window clock (ADR-180) ──────────────────────────────────────────────────────────────────
+  # A minor released 6 d before the test starts; the first window that opens at least 7 d after
+  # the release closes at 10 d on the test clock (16 d after the release — windows lie 14 or 21 d
+  # apart). On the release clock alone this fired at 8 d (floor passed at 1 d, + 7 d): silent there
+  # now. The hold-back ends when the window has CLOSED — `time() <= close` — so the expr is first
+  # true at 10 d 1 m and the alert fires 7 d later: silent at 17 d exactly, firing at 17 d 1 m.
+  - interval: 5m
+    name: "the window clock: held back until the first window that could take the minor has closed, then 7d"
+    input_series:
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "1x4950"
+      - series: 'mgmt_substrate_newer_minor_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "-518400x4950"
+      - series: 'mgmt_substrate_newer_minor_window_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "864000x4950"
+    alert_rule_test:
+      - eval_time: 8d2h
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 10d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 16d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 17d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 17d1m
+        alertname: MgmtSubstrateBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: talos-worker , triage: none}
+      # the patch rule reads its own series: a component with no patch series never fires it
+      - eval_time: 17d1m
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts: []
+
+  # TAKEN in its window: the bump merges at 9 d 20 h (the window that closes at 10 d), the
+  # component reads current from then on and its time series end. Nothing fires, at any horizon.
+  # 2832 five-minute steps = 9 d 20 h.
+  - interval: 5m
+    name: "the window clock: a minor taken in its window never fires"
+    input_series:
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="cilium"}'
+        values: "1x2831 0x2100"
+      - series: 'mgmt_substrate_newer_minor_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="cilium"}'
+        values: "-518400x2831"
+      - series: 'mgmt_substrate_newer_minor_window_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="cilium"}'
+        values: "864000x2831"
+    alert_rule_test:
+      - eval_time: 9d
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+      - eval_time: 17d1m
+        alertname: MgmtSubstrateBehind
+        exp_alerts: []
+
+  # A window that closed LONG AGO (a minor 40 d old whose first window closed 20 d before the test
+  # starts): nothing holds the alert back, so it fires after the 7-day `for:` alone — as the
+  # unknown-time case does.
+  - interval: 5m
+    name: "the window clock: a minor whose window closed long ago fires after the 7d for: alone"
+    input_series:
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "2x2100"
+      - series: 'mgmt_substrate_newer_minor_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "-3456000x2100"
+      - series: 'mgmt_substrate_newer_minor_window_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "-1728000x2100"
     alert_rule_test:
       - eval_time: 6d
         alertname: MgmtSubstrateBehind
@@ -41,32 +226,73 @@ tests:
         alertname: MgmtSubstrateBehind
         exp_alerts:
           - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: kubernetes , triage: none}
-      # a component that is current is not "behind" at any horizon, and nothing here is EOL
-      - eval_time: 7d2h
-        alertname: MgmtSubstrateUnsupported
-        exp_alerts: []
 
-  # The 2026-09-03 shape, exactly: Talos 1.13 with 1.14.0 shipped — ONE minor behind and already out
-  # of community support (the window constant for talos is 1; #1949's review). An EOL verdict does
-  # not flap (it moves only when upstream ships a minor), so the hour is a bad-tick filter. It is
-  # Unsupported's page ALONE: without Behind's `supported == 1` guard this input would fire BOTH at
-  # 8 days, which is the assertion at the end — and for talos that guard is the whole separation,
-  # since one minor behind is simultaneously "behind" and "EOL".
+  # ── the patch axis (MgmtSubstratePatchBehind) — the same rule, on the patch series ─────────────
+  # A Talos patch released 6 d before the test starts, its first window closing at 10 d: silent at
+  # 8 d 2 h and at 17 d, firing at 17 d 1 m — the minor case's clock exactly. Kubernetes is on its
+  # newest patch (0, a positive statement) and never fires. Neither component is a MINOR behind, so
+  # MgmtSubstrateBehind stays silent: the two axes do not read each other's series.
   - interval: 5m
-    name: "an out-of-support minor fires Unsupported after 1h and never Behind"
+    name: "the patch axis: a patch a window could have taken fires 7d after that window closed; a current component never"
     input_series:
-      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="talos-controlplane"}'
-        values: "1x2400"
-      - series: 'mgmt_substrate_supported{job="mgmt-node",instance="192.168.2.53:9100",component="talos-controlplane"}'
-        values: "0x2400"
+      - series: 'mgmt_substrate_patches_behind{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "2x4950"
+      - series: 'mgmt_substrate_newer_patch_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "-518400x4950"
+      - series: 'mgmt_substrate_newer_patch_window_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "864000x4950"
+      - series: 'mgmt_substrate_patches_behind{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "0x4950"
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="talos-worker"}'
+        values: "0x4950"
+      - series: 'mgmt_substrate_minors_behind{job="mgmt-node",instance="192.168.2.53:9100",component="kubernetes"}'
+        values: "0x4950"
     alert_rule_test:
-      - eval_time: 30m
-        alertname: MgmtSubstrateUnsupported
+      - eval_time: 8d2h
+        alertname: MgmtSubstratePatchBehind
         exp_alerts: []
-      - eval_time: 2h
-        alertname: MgmtSubstrateUnsupported
+      - eval_time: 17d
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts: []
+      - eval_time: 17d1m
+        alertname: MgmtSubstratePatchBehind
         exp_alerts:
-          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: talos-controlplane , triage: none}
-      - eval_time: 8d
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: talos-worker , triage: none}
+      - eval_time: 17d1m
         alertname: MgmtSubstrateBehind
         exp_alerts: []
+
+  # The patch TAKEN in its window (Renovate's PR merged at 9 d 20 h, released by the window that
+  # closes at 10 d): current from then on, nothing fires.
+  - interval: 5m
+    name: "the patch axis: a patch taken in its window never fires"
+    input_series:
+      - series: 'mgmt_substrate_patches_behind{job="mgmt-node",instance="192.168.2.53:9100",component="talos-controlplane"}'
+        values: "1x2831 0x2100"
+      - series: 'mgmt_substrate_newer_patch_released_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-controlplane"}'
+        values: "-518400x2831"
+      - series: 'mgmt_substrate_newer_patch_window_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",component="talos-controlplane"}'
+        values: "864000x2831"
+    alert_rule_test:
+      - eval_time: 9d
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts: []
+      - eval_time: 17d1m
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts: []
+
+  # No calendar and no release time (the box could not compute a window; the patch has no readable
+  # time): unknown fails toward alerting — after the 7-day `for:` alone, silent at 6 d.
+  - interval: 5m
+    name: "the patch axis: behind with no time and no window series is treated as old — 7d"
+    input_series:
+      - series: 'mgmt_substrate_patches_behind{job="mgmt-node",instance="192.168.2.53:9100",component="cilium"}'
+        values: "1x2100"
+    alert_rule_test:
+      - eval_time: 6d
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts: []
+      - eval_time: 7d2h
+        alertname: MgmtSubstratePatchBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, job: mgmt-node, instance: "192.168.2.53:9100", component: cilium , triage: none}

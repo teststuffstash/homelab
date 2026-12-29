@@ -128,6 +128,25 @@ if [ -s "$changed_file" ] && grep -qE "${CLAUSE_PATHS:-^agents/}|^scripts/" "$ch
   fi
 fi
 
+# ADR-178 for the DIRECT lane: a pushed change to an old launcher file needs the same lines the CI
+# step reads from a PR body, here from the pushed commits' messages. The lint's exit 2 blocks too.
+if [ -s "$changed_file" ]; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  would run: scripts/old-launcher-lint.sh over the range's paths and commit messages (ADR-178)" >&2
+  else
+    ol_dir=$(mktemp -d) || exit 1
+    git log --format=%B "$range" > "$ol_dir/text"
+    git diff --no-renames --name-only "$range" > "$ol_dir/files"   # a rename shows the old name too
+    git show "${range%%..*}:islands/launch/README.md" > "$ol_dir/table" 2>/dev/null \
+      || cp islands/launch/README.md "$ol_dir/table" || exit 1
+    bash scripts/old-launcher-lint.sh --files "$ol_dir/files" --text "$ol_dir/text" --base-table "$ol_dir/table" >&2; olrc=$?
+    rm -rf "$ol_dir"
+    if [ "$olrc" -ne 0 ]; then
+      echo "pre-push: BLOCKED — old-launcher-lint (above). Amend the commit message or bring the page along." >&2; exit 1
+    fi
+  fi
+fi
+
 # Every OTHER cheap/local/no-WAN `ci` gate whose path regex — scripts/diff-ci.sh's own MAP, the
 # SAME map ci.yaml's skip step reads — matches this (bookkeeping-filtered) range. diff-ci.sh's
 # PUSH_HEAVY list excludes WAN-bound or too-slow rows; see its header for the measured cutoff.

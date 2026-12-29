@@ -199,13 +199,18 @@ spec:
               before concluding anything about those failures, check whether a deploy also landed in
               the window. The lines, per tenant (= namespace) in Grafana Explore:
               {namespace=~"agent-coordinator|.*-agents"} |= "bytes of body are still expected".
-              Leading hypothesis, unconfirmed: pf on the router's CARP MASTER drops the NAT'd WAN
-              flow as `state-mismatch` during the :00 cron bursts (background: the pfsync
-              paragraphs in docs/router-move.md, which document the class for the HAProxy legs
-              only). Test it read-only on the CARP MASTER during a :00 burst: `pfctl -si` (does
-              `state-mismatch` climb?) and `pfctl -ss -vv` for the GitHub 140.82.112.0/20 :443
-              states; settle the cause from that read, not by assuming this one. Stopgap: none is
-              wired yet; the failed runs are re-run by their cron's next tick.
+              Leading cause to check: pf on the router's CARP MASTER drops the NAT'd WAN flow as
+              `state-mismatch` when many GitHub flows run at once, as under CI-ride load
+              (background and the last read: the pfsync paragraphs in docs/router-move.md). Test
+              it read-only on the CARP MASTER: compare `pfctl -si` `state-mismatch` across the
+              minutes before each stalled fetch began (a jump of hundreds or more in a 10-second
+              sample, against a few per hour otherwise), and `pfctl -ss -vv` for the GitHub
+              140.82.112.0/20 :443 states; settle the cause from that read, not by assuming this
+              one. Stopgap: the
+              agent-loop workflows listed in agents/loop-clone-test.sh give up on a stalled homelab
+              clone within 2 minutes and retry it once. Every other clone (iac-sentinel, review-reflex,
+              ledger-reflex, deploy-revert, the small index jobs, …) is unretried: a failed run there
+              waits for its next tick or ring.
     # ── The pull-through caches (pypi-cache, npm-cache, nix-cache, devbox-search) ─────────────────
     # WHY: until now a cache's only detector was a red CI job in a stack repo (a PyPI timeout,
     # homelab#4147). Operator direction 2026-09-09, detection before fix: the platform's own

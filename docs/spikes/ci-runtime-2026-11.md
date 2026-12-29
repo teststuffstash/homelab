@@ -42,7 +42,7 @@ because retention is about 18.8 days.
 | `maint-self-test` | 45 | 4% | the tests wait out real timeouts (`READY_TIMEOUT=10`) (−12 s) | no |
 | `sentinel-smoke` | 34 | 3% | one `yq` call per YAML file; batch them (−8 s) | no |
 | gateway evidence + publish | 48 | 4% | the 44 MB Allure report is generated about 4× per run; generate it once (−30 s) | no |
-| `clause-replay` (∥) | hidden | — | 304 s locally; the ci.yaml note of 71–79 s is stale. It becomes the **critical path** once the serial chain falls under about 5 min | needs a CI number |
+| `clause-replay` (∥) | hidden | — | **done 2026-12-23**: a full run uses one worker per cpu, at most 8 (`REPLAY_JOBS`). Before that it was the critical path: 622 s of a 644 s job (homelab#4661) | yes, locally on a busy 8-cpu jail: 1,028 s with one worker → 207 s with 8, green |
 
 The in-stage levers alone would bring the job to about 800 s. **Runner nodes drive the variance**:
 wk-03 917–1,057 s, wk-metal-03 about 1,250 s, nx-01 1,034–2,348 s (the outlier was a disk stall).
@@ -143,5 +143,5 @@ holds under 15 days, so the lookback cannot go silently blind again.
 
 ## What would settle it
 
-- A CI number for `clause-replay` before anyone counts the in-stage savings past about 5 min.
+- A CI number for `clause-replay` with parallel workers (serial: 622 s) before anyone counts the in-stage savings past about 5 min.
 - A ruling on item 1: what the full-push net is for, now that its catch rate is measured.

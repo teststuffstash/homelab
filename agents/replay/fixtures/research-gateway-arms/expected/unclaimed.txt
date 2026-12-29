@@ -1,0 +1,2 @@
+ERR FATAL: no stack claims project 'homelab' (agents/stacks.json) — no arm started
+RC 2

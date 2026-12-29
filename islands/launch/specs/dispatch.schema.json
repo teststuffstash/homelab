@@ -15,15 +15,15 @@
         "repo": { "type": "string", "minLength": 1, "description": "the claim's repos[].name; also the pod namespace" },
         "task": {
           "type": "string",
-          "pattern": "^(issue-[0-9]+|pr-[0-9]+|research-[0-9]+-[a-z0-9-]+|adhoc.*)$",
+          "pattern": "^(issue-[0-9]+|pr-[0-9]+|research-[0-9]+-[a-z0-9-]+|adhoc.*|(canary|retro|capture-codex)-.+)$",
           "description": "absent = adhoc-<UTC stamp>",
           "x-requirements": ["LAUNCH-DISPATCH-ARGV", "LAUNCH-PREFLIGHT-BODY"]
         },
-        "round": { "type": "integer", "minimum": 0, "default": 1 },
+        "round": { "type": "integer", "minimum": 1, "default": 1 },
         "recipe": { "type": "string", "description": "path in the dispatcher's clone; mutually exclusive with run", "x-requirements": ["LAUNCH-DISPATCH-RECIPE"] },
-        "run": { "type": "string", "description": "a raw pod command (drills); mutually exclusive with recipe" },
+        "run": { "type": "string", "description": "a pod command of the caller's own (an entry canary, a retro's cell, a drill); mutually exclusive with recipe" },
         "work_branch": { "type": "string", "description": "resume this PR branch (a fix round)", "x-requirements": ["LAUNCH-PREFLIGHT-DUPLICATE", "LAUNCH-PREFLIGHT-ARM"] },
-        "ref": { "type": "string", "description": "explicit base; when passed it wins over a declared Base:, also when it names master. Not passed: the declared Base:, else master (derived.base)" },
+        "ref": { "type": "string", "minLength": 1, "description": "explicit base; when passed it wins over a declared Base:, also when it names master. Not passed: the declared Base:, else master (derived.base)" },
         "max_turns": { "type": "integer", "minimum": 1, "description": "exports GOOSE_MAX_TURNS and CLAUDE_MAX_TURNS both" },
         "context_repo": { "type": "array", "items": { "type": "string", "pattern": "^https://" } },
         "harness": { "enum": ["goose", "opencode", "claude", "codex"], "description": "operator override; on a gateway ride it narrows the walk to the harness's dialect" },
@@ -41,7 +41,7 @@
         "0": "the ride ran; or a deferral by an unreadable read / an old-path capacity gate",
         "1": "a refusal about the work (malformed block, goal over budget, chainless without verdict); or a gateway / router defer",
         "2": "a usage refusal (argv, recipe missing or unparseable, --model or interactive under the gateway, argv over the element ceiling)",
-        "3": "a refusal about the cluster (duplicate PR or pod, WIP cap, poisoned devbox.lock, expiring key, pr-open missing, lost create race)"
+        "3": "a refusal about the cluster (duplicate PR or pod, WIP cap, pr-open missing, lost create race)"
       },
       "x-requirements": ["LAUNCH-DISPATCH-EXIT", "LAUNCH-PREFLIGHT-BODY", "LAUNCH-PREFLIGHT-DUPLICATE", "LAUNCH-PREFLIGHT-GOAL-BUDGET"]
     },
@@ -60,6 +60,7 @@
           "additionalProperties": false,
           "properties": {
             "number": { "type": "integer" },
+            "repo": { "type": "string", "description": "the goal's own repo, `<owner>/<repo>`; it need not be the dispatched issue's" },
             "hops": { "type": "integer", "minimum": 0 },
             "verdict": { "enum": ["within", "exhausted", "terminal", "no-budget"] },
             "ledger_degraded": { "type": "boolean" },
@@ -76,11 +77,16 @@
     "stderr": {
       "type": "string",
       "anyOf": [
+        { "pattern": "^missing repo$", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
         { "pattern": "^unknown arg: ", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
-        { "pattern": "^PREFLIGHT REFUSED: malformed machine block on ", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
+        { "pattern": "^missing value for --", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
+        { "pattern": "^bad value for --", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
+        { "pattern": "^--recipe and --run are mutually exclusive$", "x-requirements": ["LAUNCH-DISPATCH-ARGV"] },
+        { "pattern": "^PREFLIGHT REFUSED: malformed machine block on [^ ]+#[0-9]+$", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
         { "pattern": "^LEGACY-GRAMMAR [A-Za-z-]+ [^ ]+#[0-9]+$", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
+        { "pattern": "^WARN: cannot reach the body parser at [^ ]+ — [A-Za-z-]+ reads as absent$", "x-requirements": ["LAUNCH-PREFLIGHT-BODY"] },
         { "pattern": "^PREFLIGHT REFUSED( \\(atomic\\))?: ", "x-requirements": ["LAUNCH-PREFLIGHT-DUPLICATE", "LAUNCH-DISPATCH-EXIT"] },
-        { "pattern": "^PREFLIGHT REFUSED: the decomposition of goal #[0-9]+ overruns its Budget\\.$", "x-requirements": ["LAUNCH-PREFLIGHT-GOAL-BUDGET"] },
+        { "pattern": "^PREFLIGHT REFUSED: the decomposition of goal ([^ #/]+/[^ #/]+)?#[0-9]+ overruns its Budget\\.$", "x-requirements": ["LAUNCH-PREFLIGHT-GOAL-BUDGET"] },
         { "pattern": "^FATAL: .* is not parseable YAML", "x-requirements": ["LAUNCH-DISPATCH-RECIPE"] },
         { "pattern": "^→ dispatch deferred — ", "x-requirements": ["LAUNCH-DISPATCH-EXIT"] }
       ]

@@ -1,0 +1,6 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions {"stack":"platform","role":"coordinator","task":"c","round":0}
+OUT → gateway(sessions): dispatch claude/sonnet [rail=anthropic,harness=claude,session=s-coord-1,context_tokens=null] (task=c, round=0) — unbound; env ANTHROPIC_MODEL,ANTHROPIC_AUTH_TOKEN written to $TMP/gateway-admit-island.unbound-not-shadowed.fx/world/llm.env; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
+OUT rc=0
+OUT GW_SESSION_ID='s-coord-1' GW_HARNESS='claude' GW_WIRE_MODEL='sonnet' GW_PULL_PRELUDE set: no
+OUT GW_DEFER_REASON='' GW_RETRY_AFTER=''
+RC 0

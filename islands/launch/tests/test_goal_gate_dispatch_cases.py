@@ -43,10 +43,10 @@ def _state(row) -> GoalState:
         assert m, entry
         key = f"{OWNER}/{m.group(1)}#{m.group(2)}"
         if m.group(3) == "live":
-            children.append(CountedChild(key, None))
+            children.append(CountedChild(key, None, cap=CAP))
         else:
             children.append(
-                CountedChild(key, Decimal(m.group(4)), subscription=m.group(5) is not None)
+                CountedChild(key, Decimal(m.group(4)), subscription=m.group(5) is not None, cap=CAP)
             )
     failed = row["failed_read"]
     return GoalState(
@@ -55,7 +55,6 @@ def _state(row) -> GoalState:
         children=tuple(children),
         ledger_failed=failed == "the ledger",
         descendant_failed=failed == "a descendant fetch",
-        child_cap=CAP,
         dispatch_key=DISPATCH_KEY,
     )
 

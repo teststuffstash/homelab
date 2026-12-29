@@ -13,6 +13,9 @@ spec:
   arguments:
     parameters:
       - { name: action, value: collect }
+      # RETRO_ISLAND_FALLBACK for ONE submitted run: "1" = the old script. Empty = the default line of
+      # islands/retro/bin/member.sh, the switch for every run (islands/retro/specs/switch-over.md).
+      - { name: fallback, value: "" }
   activeDeadlineSeconds: 7200
   templates:
     - name: run
@@ -25,9 +28,10 @@ spec:
             auth="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
             git clone -q -c "$auth" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
             cd /work/homelab
-            python3 agents/retro_pipeline.py "{{workflow.parameters.action}}"
+            bash islands/retro/bin/pipeline.sh "{{workflow.parameters.action}}"
         env:
           - { name: HOME, value: /home/node }
+          - { name: RETRO_ISLAND_FALLBACK, value: "{{workflow.parameters.fallback}}" }
           - { name: AWS_REGION, value: garage }
           - { name: AGENT_TS_ENDPOINT, value: 'http://garage.garage.svc.cluster.local:3900' }
           - { name: AGENT_TS_BUCKET, value: agent-transcripts }

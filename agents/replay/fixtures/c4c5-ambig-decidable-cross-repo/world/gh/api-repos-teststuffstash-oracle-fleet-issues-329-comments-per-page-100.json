@@ -1,12 +1,12 @@
 [
   {
     "id": 300,
-    "user": {"login": "homelab-agents-1234"},
+    "user": {"login": "homelab-agents-1234", "type": "Bot"},
     "body": "<!-- agent-summary -->\n🤖 **Agent activity** — picking this up (round 1)."
   },
   {
     "id": 301,
-    "user": {"login": "homelab-agents-1234"},
+    "user": {"login": "homelab-agents-1234", "type": "Bot"},
     "body": "AGENT_REPORT: completed\n\nThe worker completed its work and pushed changes.\n\nResumable branch pushed: fix/issue-329-oracle"
   }
 ]

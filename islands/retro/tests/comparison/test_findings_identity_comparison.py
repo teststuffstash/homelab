@@ -7,7 +7,7 @@ import json
 import pytest
 from conftest import REPO
 from rulings import check
-from test_findings_identity import NOW, cells_of, state_of
+from test_findings_identity import ADDED_AT, KEPT_ROWS, NOW, cells_of, kept_input, state_of
 
 from retro_island.findings_identity import add_reports, finding_id
 
@@ -39,3 +39,11 @@ def test_first_candidate_id(name):
     (_, _, candidates) = cells_of(name)[0]
     c = candidates[0]
     check(REQ, f"id of {name}'s first candidate", _old().identity(c["mechanism"], c["surface"]), finding_id(c["mechanism"], c["surface"]))
+
+
+@pytest.mark.parametrize("row", KEPT_ROWS, ids=[r["id"] for r in KEPT_ROWS])
+def test_kept(row):
+    inputs = (row["held"], row["decision"], row["mechanism"], row["related_work"])
+    old = _old().combine(*kept_input(*inputs), ADDED_AT)
+    new = add_reports(*kept_input(*inputs), ADDED_AT)
+    check(REQ, row["id"], json.dumps(old, sort_keys=True), json.dumps(new, sort_keys=True))

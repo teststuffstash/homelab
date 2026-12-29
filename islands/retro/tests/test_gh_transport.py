@@ -57,6 +57,14 @@ def test_send():
     assert json.loads(stdin.decode("utf-8")) == payload
 
 
+def test_patch():
+    run, calls = fake(HEAD + b"{}")
+    assert gt.patch("/repos/o/r/pulls/7", {"body": "téxt"}, run) == (200, "{}")
+    ((argv, stdin),) = calls
+    assert argv == ["api", "-i", "--method", "PATCH", "repos/o/r/pulls/7", "--input", "-"]
+    assert json.loads(stdin.decode("utf-8")) == {"body": "téxt"}
+
+
 def test_get_404():
     run, _ = fake(HEAD404 + b'{"message":"Not Found"}')
     assert gt.get("/repos/o/r/issues/0", {}, run) == (404, '{"message":"Not Found"}')

@@ -20,6 +20,8 @@
 #   without a MAP row (#2026's pin-only-lint-test — every worker's pre-flight went red on
 #   pristine master). With ci.yaml running it, a new step without a row reds the PR that
 #   adds the step, not the next person's pre-flight.
+#        devbox run diff-ci -- --rerun-delta <pr-changed-files> <out>
+#   The updater-rerun rule alone (below), for the gate-drift report: exit 0, the green sha on stdout.
 #        devbox run diff-ci -- --ci-outputs <changed-files>
 #   The CI skip map (2026-10-09): one `<key>=true|false` line per MAP row for $GITHUB_OUTPUT,
 #   key = ci_key(task) below. Every ci.yaml gate step reads its own key with
@@ -43,6 +45,16 @@
 #                   these files check the image name and the line layout, which a swap keeps
 #                   (homelab#4661: replays were 622 s of a 644 s job). Every other row, and any
 #                   other edit to these files, is selected as before.
+#                   The updater-rerun rule: when the PR head is a merge of the base branch that
+#                   GitHub itself made (update-branch: two parents, committed and signed by
+#                   web-flow) and the commit under it already carries a green `ci`, a row the PR
+#                   selects runs only if the base branch's own changes since that green commit
+#                   match the row too. The green run tested the PR's content; the merge adds only
+#                   the base's changes, and a row they cannot reach has nothing new to test. Any
+#                   doubt keeps the PR's full selection: an unreadable API, a hand-made merge, no
+#                   green commit within 12 merges, 300+ changed paths, or devbox.json,
+#                   devbox.lock, diff-ci.sh or ci.yaml on either side. DIFF_CI_RERUN_NARROW=0
+#                   turns the rule off. docs/ci.md §Updater reruns.
 #   The base side is origin/master in a full clone, else the PR base via the API
 #   (GITHUB_BASE_REF + GITHUB_REPOSITORY + GH_TOKEN, all present in ci.yaml's diff step).
 set -euo pipefail
@@ -57,18 +69,21 @@ PROM_PATHS='^(argocd/|tofu/|scripts/prometheus-rules-lint\.sh|devbox\.(json|lock
 # The var-run-argo suite (homelab#4204) scans every Argo manifest: the two outside agents/ and the lint ride too.
 CLAUSE_PATHS='^(agents/|argocd/components/agent-images/|argocd/resources/(agentstack/composition|version-sets/probe-argo)\.yaml$|scripts/var-run-argo-lint\.py$|devbox\.(json|lock)$)'
 # The agent-gateway island's suite + everything it feeds (gateway-ci, gateway-evidence and its
-# bucket publish): gateway/ plus the two JSON files outside it the tests read, and the shared
-# `uv sync` retry helper its ci.sh calls. ONE copy — the
+# bucket publish): gateway/, the shared `uv sync` retry helper its ci.sh calls, and the
+# deployed policy the suite loads. ONE copy — the
 # PR-close purge (gateway-specs-pr-purge.yaml) deliberately has no paths filter so it cannot drift.
-GATEWAY_PATHS='^(gateway/|scripts/uv-sync-retry\.sh$|argocd/resources/agent-gateway/policy\.json$|argocd/resources/openrouter-proxy/model-classes\.json$)'
+GATEWAY_PATHS='^(gateway/|scripts/uv-sync-retry\.sh$|argocd/resources/agent-gateway/policy\.json$)'
 # #1315: the Composition, the two cluster pins it renders with (functions + provider version),
 # the gate's own script/fixtures, and the devbox closure that ships the nix provider.
 PUBLICROUTE_PATHS='^(argocd/resources/publicroute/|argocd/resources/crossplane/(providerconfig|functions)\.yaml$|argocd/platform/crossplane\.yaml$|scripts/publicroute-tf-validate\.sh$|scripts/xr-render-lib\.sh$|scripts/fixtures/publicroute/|devbox\.(json|lock)$)'
 # xr-render (G4 class gate): every XRD/Composition + the committed XRs/claims it discovers + the two
 # cluster pins it renders with + the tool itself. Claims outside these dirs are the master-push net's.
 XR_RENDER_PATHS='^(argocd/resources/(agentstack|publicroute|crossplane)/|argocd/platform/crossplane\.yaml$|agents/fixer/.*agentstack\.yaml$|scripts/xr-render|scripts/fixtures/(publicroute|agentstack-provision)/|devbox\.(json|lock)$)'
-# the management box's policy + its readers (ADR-131): the stage-1 fixtures + the fail-closed reads
-MGMT_PATHS='^(policy/mgmt/|mgmt/scripts/mgmt-[a-z-]*\.sh$|mgmt/scripts/mgmt-root-env/|scripts/iac-sentinel\.sh$|scripts/maintenance-window\.sh$|devbox\.(json|lock)$)'
+# the management box's policy + its readers (ADR-131): the stage-1 fixtures + the fail-closed reads.
+# + Renovate's config and the substrate-window lint (ADR-180): mgmt-window-test.sh runs that lint over
+# the committed pair, so a schedule edit reaches GitHub's `ci` through the existing step.
+# + the two files mgmt-kata-probe.sh reads: the launch island's docker-run volume, the dind image pin.
+MGMT_PATHS='^(policy/mgmt/|islands/launch/src/launch/pod_place\.py$|argocd/components/agent-images/images\.env$|mgmt/scripts/mgmt-[a-z-]*\.sh$|mgmt/scripts/mgmt-root-env/|scripts/iac-sentinel\.sh$|scripts/maintenance-window\.sh$|scripts/substrate-window-lint\.sh$|\.github/renovate-global\.json$|devbox\.(json|lock)$)'
 
 # task:trigger-regex (first `:` splits; task may carry args and is word-split at run time).
 # Buckets are deliberately COARSE (agents/ runs the whole agents suite, ~10 quick tasks) —
@@ -86,6 +101,11 @@ MAP=(
   "agentstack-rbac-lint:^argocd/resources/(agentstack|crossplane)/"
   "sentinel-smoke:^(policy/iac(-audit)?/|scripts/iac-sentinel(-test)?\.sh|scripts/iac-policy-test\.sh|scripts/fixtures/iac-policy/|devbox\.(json|lock)$)"
   "mgmt-policy-test:$MGMT_PATHS"
+  # Renovate's substrate schedule names the substrate window's own Saturdays (ADR-180, management-box.md
+  # §MB6 "The slot"): ~2 s, offline. `.github/renovate-global.json` is operator-direct, and
+  # mgmt-policy-test is PUSH_HEAVY, so THIS row is what the pre-push hook runs on a schedule edit.
+  # No ci.yaml step: GitHub's `ci` runs the same lint inside mgmt-policy-test (mgmt-window-test.sh).
+  "substrate-window-lint:^(\\.github/renovate-global\\.json$|policy/mgmt/plan-input\\.yaml$|scripts/substrate-window-lint\\.sh$|mgmt/scripts/mgmt-(lib|tools)\\.sh$)"
   "prometheus-rules-lint:$PROM_PATHS"
   "exporter-self-test:^argocd/resources/github-exporter/"
   # the chart-revert receiver's unittest suite (fu-1990 design Parts 4 + 7). Until 2026-12-21 no gate
@@ -111,8 +131,7 @@ MAP=(
   # The gateway island's ONE gate (gateway/scripts/ci.sh via its own devbox: uv sync, ruff, pytest
   # + evidence, spec gate) — ADR-139 / context-and-autonomy.md P2. Scoped to the island dir plus
   # the deployed policy the suite loads (test_model_resolve / test_codex_oauth read
-  # argocd/resources/agent-gateway/policy.json, and test_model_resolve checks every id against
-  # openrouter-proxy/model-classes.json — an edit to either must run the rows that check it).
+  # argocd/resources/agent-gateway/policy.json — an edit to it must run the rows that check it).
   "gateway-ci:$GATEWAY_PATHS"
   # The island's specs-site publish (gateway/scripts/specs-publish.sh — mkdocs build + mirror to the
   # gateway-specs bucket; soft-skips without GATEWAY_SPECS_S3_* creds, so locally it is the dogfood
@@ -145,7 +164,7 @@ MAP=(
   "touches-check-test:^agents/"
   "model-id-test:^(agents/|argocd/resources/openrouter-proxy/)"
   "merge-path-lint:^(agents/|scripts/merge-path-lint\.py|docs/agents/)"
-  "agents-registration-lint:^(agents/|tofu/github/)"
+  "agents-registration-lint:^(agents/|tofu/github/|scripts/agents-registration-lint|argocd/resources/agent-gateway/git-broker-rbac)"
   "github-apps-lint:^(agents/|scripts/|docs/github-apps|argocd/resources/github-mirror/)"
   "prompt-transport-lint:^(agents/|argocd/|scripts/)"
   "py-compile-lint:\.py$"
@@ -163,6 +182,8 @@ MAP=(
   "devbox-update-test:^scripts/devbox-update|^scripts/lock-cache-check|^scripts/fixtures/devbox-update/"
   # the self-test's only inputs are scripts/governance-lint.sh + scripts/governance-lint-test.sh (FU-296)
   "governance-lint-test:^scripts/governance-lint"
+  # the lint, its test, and the member table the lint reads (ADR-178)
+  "old-launcher-lint-test:^(scripts/old-launcher-lint|islands/launch/README\.md$)"
   # the keep-set's selection rule; its only input is the script itself (FU-274)
   "registry-keep-set-test:^scripts/registry-keep-set"
   # who may push where on the first-party registry: the deployed nginx config in a real nginx (from
@@ -179,7 +200,7 @@ MAP=(
   # the scan island's gate (homelab#3389, islands/scan/): ruff + pytest incl. the replay-family adapter.
   # The `-- <cmd>` form because the root devbox.json is codeowner-author (no named root task). CI runs it
   # as the "Scan island suite" step (#3391).
-  "-- bash islands/scan/scripts/ci.sh:^(islands/scan/|scripts/uv-sync-retry\.sh$|agents/replay/(fixtures/(major-handoff|updater|review-pick|assembly-review-dispatch|c9-rearm|reflex-breaker|goal|dispatch-phase|item-class|item-class-batch|scan-phase-marker|session-atomic-gate|fu146-resumable-quoted|queued-body-tsv|queued-derivation|scan-lane-walk|scan-touches-footprint-hold|footprint-hold-goal-exempt|footprint-hold-writerless|pr-cap-per-base|session-belt|live-worker-pod|clause-coverage|c4c5-open-pr-link|c4c5-pod-liveness|coordinator-pod-manifest|changes-requested|merge-conflict|cr-merge-conflict-deadlock|arbitrate|unarmed-major|renovate-rebase-tick-(adapted|already-ticked|no-checkbox|unticked))/|stubs/|run\.sh$)|agents/(major-handoff|update-pr-branch|renovate-currency|machine-comment|review-reflex|pr-last-edited|pr-same-patch|coordinator-scan|coordinator-session|touches-check|kube|footprint)\.sh$|agents/issue_body\.py$)"
+  "-- bash islands/scan/scripts/ci.sh:^(islands/scan/|scripts/uv-sync-retry\.sh$|agents/replay/(fixtures/(major-handoff|updater|stale-armed-retry|review-pick|assembly-review-dispatch|assembly-cr-(emit|themed-emit|no-trailer|debounced|merge-debounced|dispatch-marker)|assembly-ci-red|c9-rearm|reflex-breaker|goal|dispatch-phase|item-class|item-class-batch|scan-phase-marker|session-atomic-gate|fu146-resumable-quoted|queued-body-tsv|queued-derivation|scan-lane-walk|scan-touches-footprint-hold|footprint-hold-goal-exempt|footprint-hold-writerless|pr-cap-per-base|session-belt|live-worker-pod|clause-coverage|c4c5-open-pr-link|c4c5-pod-liveness|coordinator-pod-manifest|changes-requested|merge-conflict|cr-merge-conflict-deadlock|arbitrate|ci-red-arbitrate-belt|ci-red-fleet-hold|ci-red-goal-head-excluded|ci-red-human-ruling-hold|ci-red-rounds-sibling-mention|ci-red-rounds-two-channels|ci-red-stale-sha-escalates|ci-red-stale-sha-hold|unarmed-major|fleet-reader-rekey|fleet-fault-unlatch-[a-z-]+|doorbell|fu143-goal-child-closeout|merged-closeout-[a-z0-9-]+|unit-fast-path-author|unit-fast-path-blocked-on|fu143-fast-path-goal-head|renovate-rebase-tick-(adapted|already-ticked|no-checkbox|unticked))/|stubs/|run\.sh$)|agents/(major-handoff|update-pr-branch|renovate-currency|machine-comment|review-reflex|pr-last-edited|pr-same-patch|coordinator-scan|coordinator-session|touches-check|kube|footprint)\.sh$|agents/issue_body\.py$)"
   # the scan island's browsable specs site (islands/scripts/specs-site.sh: the suite for its evidence,
   # the mkdocs build, the mirror to the scan-specs bucket; soft-skips the upload without
   # GATEWAY_SPECS_S3_* creds, so locally it is the dogfood build). Inputs: the island, the script, and
@@ -212,6 +233,12 @@ MAP=(
   # pre-push hook's --push-gates run these rows; GitHub's `ci` does not.
   "-- bash argocd/resources/garage-meta-rotation/meta-rotate-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate|scripts/garage-meta-seed)"
   "-- bash scripts/garage-meta-seed-test.sh:^(argocd/resources/garage-meta-rotation/meta-rotate\.sh$|scripts/garage-meta-seed)"
+  # the runner-image pre-pull pool gate: the script daemonset.yaml deploys, run once per zone against a
+  # stand-in Prometheus (it must HOLD when it must). No ci.yaml step yet (operator-direct), as above.
+  "-- bash argocd/resources/runner-image-prepull/gate-test.sh:^argocd/resources/runner-image-prepull/"
+  # the fstrim guard: the script fstrim.yaml deploys, against stubbed wget/fstrim (it must TRIM when
+  # the pool's meter is stale). No ci.yaml step yet (operator-direct), as above.
+  "-- bash argocd/resources/node-fstrim/guard-test.sh:^argocd/resources/node-fstrim/"
   # the GitHub → Forgejo mirror script against local bare repos + a stub API (no prune, no repo
   # creation, the metrics contract). ci.yaml runs it as the "github-mirror script test" step.
   "github-mirror-test:^argocd/resources/github-mirror/mirror(-test)?\.sh$"
@@ -233,16 +260,16 @@ MAP=(
   # The facts page's cases also read the facts check, the selector's island list and the facts files.
   # The transcripts and metrics rows read the transcripts Workspace, the egress policy and the launcher.
   "-- bash islands/intake/scripts/ci.sh:^(scripts/uv-sync-retry\.sh$|islands/intake/(specs/|specs-tests/|scripts/((ci|facts-check|intake-select|pipeline-publish|sitting)\.sh|intake-wait-ledger\.py)$)|docs/intake/|tofu/github/|agents/coordinator/(island-intake-argo|git-token|intake-git|intake-read-git|garage-workspace|egress-cnp)\.yaml$|docs/github-apps\.yaml$|argocd/resources/agent-gateway/policy\.json$)"
-  # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155); its only input
-  # is the script. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
-  "specs-review-self-test:^agents/specs-reviewer-session\.sh$"
+  # bash -n + the jq predicates of the specs reviewer's tick on fixtures (ADR-155) + the pack
+  # reduction's cases; its inputs are the script, the helper it sources and agents/specs-pack/. Its ci.yaml step lands operator-direct (ci.yaml is pin-only-guarded); the row is ready for it.
+  "specs-review-self-test:^agents/(specs-reviewer-session\.sh$|pr-last-edited\.sh$|specs-pack/)"
   # pr-open's refusals, stamp and base against a throwaway repo + stubbed devbox/gh (workflow.md
   # §Gate A); its only input is the script. Its ci.yaml step lands operator-direct, like the row above.
   "pr-open-self-test:^agents/pr-open\.sh$"
   "-- tofu fmt -check -recursive tofu/:^tofu/"
   # the retro island's tests root (Goal #3384): uv sync --frozen + ruff + pytest over the replay oracle.
   # CI runs it as the "Retro island suite" step (#3391).
-  "-- bash islands/retro/scripts/ci.sh:^(islands/retro/|scripts/uv-sync-retry\.sh$)"
+  "-- bash islands/retro/scripts/ci.sh:^(islands/retro/|scripts/uv-sync-retry\.sh$|agents/(issue_body|retro_activity|retro_findings|retro_guard_expr|retro_pipeline|retro_queue)\.py$|agents/(retro-project|retro-report-floor|retro-session|retro-cadence-test)\.sh$|agents/retro-(activity|findings|pipeline)-test\.py$|agents/coordinator/retro-argo\.yaml$|agents/replay/(run\.sh$|stubs/|fixtures/retro-(quiet-guard|cell-report|activity-window|harvest|harvest-push|harvest-publish|push-belt)/)|docs/agents/retros/2026-11-16-platform-r12-opus\.md$|gateway/scripts/lib/snippets\.sh$|docs/agents/retros/(BRIEF|SERIES-BRIEF|CROSS-REVIEW)\.md$|agents/coordinator/README\.md$|agents/estimate_budget\.py$|agents/(argv-guard|kube)\.sh$)"
   "follow-ups-lint:^docs/"
   # docs-graph-lint's INPUTS are wider than .md: checks #4/#4b read §-code refs out of
   # *.md/*.sh/*.py/*.yaml/*.yml (code comments included) and resolve them against living .md,
@@ -264,6 +291,14 @@ MAP=(
   # runs the full lint.
   "-- python3 scripts/lock-intake-lint.py --uv-floor:(^|/)uv\.lock$"
   "image-clock-test:^scripts/image-clock"
+  # The Renovate package cache's restore/save (docs/renovate.md §The package cache): both verbs
+  # against a directory store and a stub aws, ~2 s, no network. The `-- <cmd>` form because the
+  # root devbox.json is codeowner-author; no ci.yaml step yet (ci.yaml is operator-direct) — until
+  # then `devbox run diff-ci` and the pre-push hook run this row, GitHub's `ci` does not.
+  "-- bash scripts/renovate-cache.sh --self-test:^scripts/renovate-cache\.sh$"
+  # the cnpg-operator PreSync backup hook's script: the Job it builds and how it reads a Job's
+  # status, no API call. Same `-- <cmd>` form and the same gap: no ci.yaml step yet.
+  "-- python3 argocd/resources/cnpg-operator/hooks/presync-backup.py --self-test:^argocd/resources/cnpg-operator/hooks/presync-backup\.py$"
   # request-flow-self-test renders docs/patterns/request-flow/{platform,example-*}.yaml with
   # scripts/request-flow-render.py and byte-compares the committed example-*-rendered.md — those
   # are its only inputs (#1390; the round-5 worker on PR#1386 proposed an `agents/` arm too, which
@@ -405,6 +440,62 @@ pin_swap_only() {
   [ -f "$2" ] || return 1
   cmp -s <(pin_normalize "$1") <(pin_normalize "$2")
 }
+# api <path> — one GET under repos/$GITHUB_REPOSITORY. DIFF_CI_API_DIR (diff-ci-test's seam) serves
+# canned answers instead: one file per path, every character outside [A-Za-z0-9._-] as `_`.
+api() {
+  if [ -n "${DIFF_CI_API_DIR:-}" ]; then cat "$DIFF_CI_API_DIR/$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"
+  else gh api "repos/$GITHUB_REPOSITORY/$1"; fi
+}
+# Paths whose change selects every row: on either side of an updater rerun they switch the rule off.
+EVERY_ROW='^(devbox\.(json|lock)|\.github/workflows/ci\.yaml|scripts/diff-ci\.sh)$'
+# rerun_delta <pr-list> <out> — the updater-rerun rule (header). 0 = it applies and <out> holds the
+# base branch's changed paths since the newest green commit under the head's merge(s); 1 = it does
+# not, with the reason on stderr unless the head is simply not a merge.
+rerun_delta() {
+  local list="$1" out="$2" ev="${GITHUB_EVENT_PATH:-}" head base c j p1 p2 m="" ahead depth=0
+  RERUN_GREEN=""
+  [ "${DIFF_CI_RERUN_NARROW:-1}" != 0 ] && [ -n "$ev" ] && [ -r "$ev" ] || return 1
+  [ -n "${GITHUB_REPOSITORY:-}" ] || [ -n "${DIFF_CI_API_DIR:-}" ] || return 1
+  head=$(jq -r '.pull_request.head.sha // empty' "$ev" 2>/dev/null) || return 1
+  base=$(jq -r '.pull_request.base.sha // empty' "$ev" 2>/dev/null) || return 1
+  [ -n "$head" ] && [ -n "$base" ] || return 1
+  if grep -qE "$EVERY_ROW" "$list"; then return 1; fi
+  c="$head"
+  while [ "$depth" -lt 12 ]; do
+    depth=$((depth + 1))
+    j=$(api "commits/$c" 2>/dev/null) || { echo "diff-ci: rerun rule off — commit $c unreadable" >&2; return 1; }
+    if [ "$(jq -r '[(.parents | length) == 2, .committer.login == "web-flow", .commit.verification.verified == true] | all' <<<"$j" 2>/dev/null)" != true ]; then
+      [ "$c" = "$head" ] || echo "diff-ci: rerun rule off — no green ci under the merge(s) before ${c:0:9}, which GitHub did not merge" >&2
+      return 1
+    fi
+    p1=$(jq -r '.parents[0].sha' <<<"$j"); p2=$(jq -r '.parents[1].sha' <<<"$j")
+    # the merged-in side must be the base branch: its tip, or a commit behind it
+    ahead=$(api "compare/$base...$p2" 2>/dev/null | jq -r '.ahead_by' 2>/dev/null) || ahead=""
+    [ "$ahead" = 0 ] || { echo "diff-ci: rerun rule off — ${c:0:9} merges ${p2:0:9}, not a commit of the base branch" >&2; return 1; }
+    [ -n "$m" ] || m="$p2"
+    j=$(api "commits/$p1/check-runs?check_name=ci" 2>/dev/null) || { echo "diff-ci: rerun rule off — check runs of $p1 unreadable" >&2; return 1; }
+    if [ "$(jq -r '[.check_runs[] | select(.app.slug == "github-actions")] | (any(.conclusion == "success")) and (all(.conclusion != "failure" and .conclusion != "timed_out" and .conclusion != "action_required" and .status == "completed"))' <<<"$j" 2>/dev/null)" = true ]; then
+      j=$(api "compare/$p1...$m" 2>/dev/null) || { echo "diff-ci: rerun rule off — compare $p1...$m unreadable" >&2; return 1; }
+      [ "$(jq -r '.files | length' <<<"$j" 2>/dev/null || echo 300)" -lt 300 ] || { echo "diff-ci: rerun rule off — the base moved 300+ paths since ${p1:0:9}" >&2; return 1; }
+      jq -r '.files[] | .filename, (.previous_filename // empty)' <<<"$j" >"$out"
+      [ -s "$out" ] || { echo "diff-ci: rerun rule off — no base changes listed since ${p1:0:9}" >&2; return 1; }
+      if grep -qE "$EVERY_ROW" "$out"; then echo "diff-ci: rerun rule off — the base changed $(grep -E "$EVERY_ROW" "$out" | tr '\n' ' ')since ${p1:0:9}" >&2; return 1; fi
+      RERUN_GREEN="$p1"
+      echo "diff-ci: updater rerun — ${p1:0:9} is green and the head only merges the base over it; rows run where the base's $(grep -c . "$out") changed path(s) since then reach them" >&2
+      return 0
+    fi
+    c="$p1"
+  done
+  echo "diff-ci: rerun rule off — no green ci within 12 merges under the head" >&2
+  return 1
+}
+# --rerun-delta <pr-changed-files> <out>: the updater-rerun rule alone, for scripts/gate-drift.sh
+# (which runs the BASE copy of this file). Exit 0 with the green commit's sha on stdout and the
+# base's changed paths in <out> when the rule applies; exit 1 when it does not.
+if [ "${1:-}" = "--rerun-delta" ]; then
+  rerun_delta "${2:?usage: --rerun-delta <pr-changed-files> <out>}" "${3:?usage: --rerun-delta <pr-changed-files> <out>}" || exit 1
+  printf '%s\n' "$RERUN_GREEN"; exit 0
+fi
 if [ "${1:-}" = "--ci-outputs" ]; then
   list="${2:-}"; all=false; lock=false; tasks=""; maprows=""
   match=$(mktemp); trap 'rm -f "$match" "$match".*' EXIT
@@ -441,6 +532,8 @@ if [ "${1:-}" = "--ci-outputs" ]; then
       fi
     done
   fi
+  delta=""
+  if ! $all && rerun_delta "$list" "$match.delta"; then delta="$match.delta"; fi
   for entry in "${MAP[@]}"; do
     task="${entry%%:*}"; regex="${entry#*:}"; v=false
     rows="$match"; [ "$task" = clause-replay ] && rows="$match.clause"
@@ -448,6 +541,8 @@ if [ "${1:-}" = "--ci-outputs" ]; then
        || grep -qxF -- "${task%% *}" <<<"$tasks" || grep -qxF -- "$task" <<<"$maprows"; then v=true
     elif $lock && ! jq -e --arg t "${task%% *}" '.shell.scripts[$t] | tostring | test("cd gateway &&")' devbox.json >/dev/null 2>&1; then v=true
     fi
+    # an updater rerun: the base's changes must reach the row too
+    if $v && [ -n "$delta" ] && ! grep -qE "$regex" "$delta"; then v=false; fi
     echo "$(ci_key "$task")=$v"
   done
   exit 0

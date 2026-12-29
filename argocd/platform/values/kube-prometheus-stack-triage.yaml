@@ -36,7 +36,6 @@ prometheus:
       - {source_labels: [triage, alertname], regex: ';etcdMembersDown', target_label: triage, replacement: now}  # a member down (outside a window) = one failure from no quorum on 3 CPs; acute (scraped since FU-303)
       - {source_labels: [triage, alertname], regex: ';etcdNoLeader', target_label: triage, replacement: now}  # no leader = no writes cluster-wide; acute (scraped since FU-303)
       # ── dig ──
-      - {source_labels: [triage, alertname], regex: ';etcdDatabaseHighFragmentationRatio', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
       - {source_labels: [triage, alertname], regex: ';etcdDatabaseQuotaLowSpace', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
       - {source_labels: [triage, alertname], regex: ';etcdExcessiveDatabaseGrowth', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
       - {source_labels: [triage, alertname], regex: ';etcdGRPCRequestsSlow', target_label: triage, replacement: dig}  # etcd scraped on all three CPs since FU-303; dig if it stands or recurs
@@ -121,6 +120,7 @@ prometheus:
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorNotReady', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorReconcileErrors', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorRejectedResources', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
+      - {source_labels: [triage, alertname], regex: ';PrometheusOperatorResourceError', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorStatusUpdateErrors', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorSyncFailed', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusOperatorWatchErrors', target_label: triage, replacement: dig}  # transient API watch errors; standing = dig
@@ -133,7 +133,6 @@ prometheus:
       - {source_labels: [triage, alertname], regex: ';PrometheusTSDBReloadsFailing', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusTargetLimitHit', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusTargetSyncFailure', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
-      - {source_labels: [triage, alertname], regex: ';TargetDown', target_label: triage, replacement: dig}  # loki dominates firing minutes; scrape breakage diagnosable
       # ── none ──
       - {source_labels: [triage, alertname], regex: ';AlertmanagerClusterDown', target_label: triage, replacement: none}  # single AM replica: firing means AM down, so it cannot deliver itself; Watchdog dead-man covers
       - {source_labels: [triage, alertname], regex: ';AlertmanagerClusterFailedPeers', target_label: triage, replacement: none}  # cannot fire: single Alertmanager replica, no cluster peers to fail (alertmanager_cluster_failed_peers stays 0)

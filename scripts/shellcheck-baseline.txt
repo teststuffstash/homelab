@@ -13,7 +13,6 @@ agents/rail-degrade-replay.sh SC2034 1
 agents/re-review.sh SC2034 2
 agents/research-fanout.sh SC2221 1
 agents/research-fanout.sh SC2222 1
-agents/resolve-model.sh SC2034 2
 agents/responder-graduation-replay.sh SC2034 1
 agents/responder-graduation-replay.sh SC2154 2
 agents/retro-project.sh SC2034 2
@@ -41,6 +40,5 @@ mgmt/scripts/mgmt-reconcile.sh SC2100 1
 mgmt/scripts/mgmt-root-env/cloudflare.sh SC2148 1
 mgmt/scripts/mgmt-root-env/github.sh SC2148 1
 mgmt/scripts/mgmt-router-verdict.sh SC2034 2
-mgmt/scripts/mgmt-sentinel.sh SC2034 1
 mgmt/scripts/mgmt-state-pull.sh SC2010 1
 tests/kind-kargo/e2e.sh SC2034 1

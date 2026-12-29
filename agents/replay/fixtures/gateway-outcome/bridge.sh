@@ -4,6 +4,7 @@ GW_SESSIONS="1"; GW_SESSION_ID="0123abcd"; GW_URL="http://agent-gateway.agent-eg
 PROJECT="homelab"; TASK="issue-42"; ROUND="1"; NS="homelab"; POD="agent-homelab-issue-42-r1"; KUBECTL="kubectl"; KUBE=""
 STRIKE_APPLIES="1"; STRIKE_LINE=""; STRIKE_BY_POD="false"; ERR_CLASS=""; KEY_RETRY_LINE=""; STATS=""; WORK_BRANCH=""
 ORIG_ARGS=(--project homelab --task issue-42 --round 1 --recipe .agents/fix.yaml)
+MODEL_RAIL=""
 RUNLOG="$(mktemp)"; GW_REPLY_STRIKE="null"; GW_OUTCOME_FAILS=""; POD_PHASE="Failed"
 . "$REPLAY_WORLD/vars.sh"
 gw_auth_header() { printf 'Authorization: Bearer fake-caller-token-projected\n' 2>/dev/null; }
@@ -14,7 +15,8 @@ curl() {
   local _d="" _u="" _prev=""
   for _a in "$@"; do
     case "$_prev" in -d) _d="$_a";; esac
-    case "$_a" in http*) _u="$_a";; esac
+    # `-H @<(gw_auth_header)`: read it, as curl does — unread, its writer races a closed pipe
+    case "$_a" in http*) _u="$_a";; @/dev/fd/*) cat "${_a#@}" >/dev/null;; esac
     _prev="$_a"
   done
   # homelab#4319: the session-row read before the release (no -d, the bare /sessions/<id> URL) —

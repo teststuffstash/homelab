@@ -1,0 +1,8 @@
+OUT → cred-inject git address: git broker (/healthz 200)
+OUT → cred-inject: pod holds ref:homelab/homelab-openrouter; git tokens fetched per-op from the proxy (ADR-087)
+OUT OR_KEY: ref (ref:homelab/homelab-openrouter)
+OUT GIT_BROKER: set
+OUT OC_INJECT: unset
+OUT GIT_URL: http://git-broker.agent-egress.svc.cluster.local:8080/git-token?ns=homelab
+OUT PROBES: 1
+RC 0

@@ -41,7 +41,7 @@ must be launchable ("an opencode ride, idp stack, coordinator role, kimi model")
 |---|---|---|---|
 | **harness** | goose, opencode (agent-base) · claude (coordinator image) | hermes, … | agent-runtime (one image per harness family, **stack-agnostic**) |
 | **role** | fixer, coordinator, reviewer(+lenses), retro, responder, researcher, infra-fixer, prober (FU-102) | meta-coordinator, large-job | **[`roles.md`](roles.md)** — recipes/briefs + the role's ns/credential boundary + its **activation machinery** (see the boundaries bullet below) |
-| **stack** | sleep, oracle, platform, circles | … | AgentStack claim (ns, keys, repos) + the stack repo itself |
+| **stack** | sleep, oracle, platform, circles, idp | … | AgentStack claim (ns, keys, repos) + the stack repo itself |
 | **model / billing** | Claude subscription · OpenCode Go subscription · ChatGPT (codex) subscription · OpenRouter API (registry; static chains deleted — ADR-107) — the gateway's four rails ([`../../gateway/README.md`](../../gateway/README.md)) | … | model-routing registry + the ADR-081 proxy |
 
 Known constraint couplings (encode them, don't fight them):
@@ -123,7 +123,7 @@ Pragmatic stand-ins that already run, structured to become the above:
   context to the tick prompt, sets `STACK`/`AGENT_REPOS`/`MAIN_REPO` pod env). It **clones every `--repos`
   entry** shallow into `/work/<repo>` (private oracle-* repos via the pod's `GH_TOKEN`, `gh repo clone`;
   a failed optional clone is loud-but-non-fatal) and **cd's into `--main-repo`** before launching Claude.
-  `--tick`/`--run-tick` share one `TICK_PROMPT` so an interactive first run == the future reflex's call.
+  `--run-tick` injects `TICK_PROMPT`; an interactive mode (`--tick` included) is refused, because the agent-gateway admits headless sessions only.
   - **`mainRepo` (stack policy).** A stack's **main repo** is the coordinator's cwd — the repo whose
     `CLAUDE.md` + specs should load as the session's natural context. It is the stack's *home of coordination
     knowledge*: `oracle-fleet` for the oracle stack (its `specs/TRACKS.md` = the lane/WIP rules the
@@ -218,9 +218,9 @@ base-interruption in an approval→merge window. A batch of N concurrent PRs in 
 own updater chain, own review queue), so a repo running a Goal on a `goal/**` base drains it in
 parallel with its master lane.
 
-**Platform extrapolation** (reference stack ≈ IDP: TARA-Login fork, identity-store, passkey,
-`idp-iac` → ~4–5 repos, service repos on the ~20-min ADR-082 full-stack gate; sizing target =
-sleep + IDP + one more ≈ 12–15 agent repos, ~50 merges/~54 reviews/~100 CI cycles per week).
+**Platform extrapolation** (reference stack ≈ IDP: `idp-login` (own login app), `idp-system`
+(composition + specs), later `idp-self-service`, `idp-iac` → ~4 repos, service repos on the
+~20-min ADR-082 full-stack gate; sizing target = sleep + IDP + one more ≈ 12–15 agent repos, ~50 merges/~54 reviews/~100 CI cycles per week).
 What saturates first:
 
 - **Reviewer throughput (the binding constraint):** ~4–7h reviewer wall/week on ONE operator
@@ -323,7 +323,7 @@ openrouterkeys (drive the session-key mint→observe→delete its loop needs) �
 `loop.perStack`/`loop.graduated`) — the per-stack loops run there as that SA holding only `ref:`
 creds + broker-fetched stack-scoped git tokens, so the namespace-admin workbench controls the
 loop by construction, zero cluster-scoped grant, zero cross-namespace reach. Oracle graduated
-2026-07-18; sleep + platform 2026-07-26; the global belts skip graduated stacks; the per-stack
+2026-07-18; sleep + platform 2026-07-26; the global scan skips graduated stacks, and the global review leaves every stack to its own review cron; the per-stack
 review edge (FU-100) closed the last latency gap 2026-07-27.
 
 **The workbench's reach into the loop home** is the Composition's `agentstack-workbench` Role in

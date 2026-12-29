@@ -10,20 +10,16 @@ groups:
   - name: version-sets
     rules:
       - record: version_set:running_info
-        expr: max by (consumer, tool, version) (version_set_running_info{job="version_set_probe"})
-      - record: version_set:running_info
         expr: |
           max by (consumer, tool, version) (
-            label_replace(label_replace(label_replace(
-              (
-                max by (jail_name, otel_scope_version) (max_over_time(timestamp(max by (jail_name, otel_scope_version) ({__name__=~"claude_code_.+", role="jail", otel_scope_version!=""}))[3d:5m]))
-                  == on (jail_name) group_left
-                max by (jail_name) (max_over_time(timestamp(max by (jail_name, otel_scope_version) ({__name__=~"claude_code_.+", role="jail", otel_scope_version!=""}))[3d:5m]))
-              ) * 0 + 1,
-            "consumer", "jail/$1", "jail_name", "(.*)"),
-            "version", "$1", "otel_scope_version", "(.*)"),
-            "tool", "claude-code", "", "")
-          )
+            label_replace(
+              last_over_time(jail_image_built_timestamp_seconds{job="jail-host-node"}[30d])
+                == on (service, tool) group_left
+              max by (service, tool) (last_over_time(jail_image_built_timestamp_seconds{job="jail-host-node"}[30d])),
+            "consumer", "jail/$1", "service", "(.*)")
+          ) * 0 + 1
+      - record: version_set:running_info
+        expr: max by (consumer, tool, version) (version_set_running_info{job="version_set_probe"})
       - alert: VersionSetMembersDisagree
         expr: count by (tool) (count by (tool, version) (version_set:running_info{tool="claude-code"})) > 1
         for: 1d
@@ -32,7 +28,7 @@ groups:
           triage: none
         annotations:
           summary: 'The {{ $labels.tool }} version set is split: {{ $value }} different versions are running'
-          description: 'Members of the {{ $labels.tool }} set (the worker image, the coordinator+reviewer image, the seat) run {{ $value }} different versions for over a day. Which member runs what: `version_set:running_info{tool="{{ $labels.tool }}"}`. Cluster images re-align when they rebuild from the stamp (homelab#2014, docs/dependency-upgrades.md §Version SETS); a jail/* member is the host-built seat — rebuild claude-jail on the host.'
+          description: 'Members of the {{ $labels.tool }} set (the worker image, the coordinator+reviewer image, the seat) run {{ $value }} different versions for over a day. Which member runs what: `version_set:running_info{tool="{{ $labels.tool }}"}`. Cluster images re-align when they rebuild from the stamp (homelab#2014, docs/dependency-upgrades.md §Version SETS); a jail/* member is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
       - alert: VersionSetBehindPin
         expr: |
           (
@@ -47,7 +43,7 @@ groups:
           triage: none
         annotations:
           summary: '{{ $labels.consumer }} ships {{ $labels.tool }} {{ $labels.version }}, not the stamped version'
-          description: '{{ $labels.consumer }} runs {{ $labels.tool }} {{ $labels.version }} for over two days while homelab master stamps a different version (`version_set_pin_info{tool="{{ $labels.tool }}"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is the host-built seat — rebuild it.'
+          description: '{{ $labels.consumer }} runs {{ $labels.tool }} {{ $labels.version }} for over two days while homelab master stamps a different version (`version_set_pin_info{tool="{{ $labels.tool }}"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
       - alert: VersionSetKubectlSkew
         expr: |
           abs(

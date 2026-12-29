@@ -51,7 +51,7 @@ spec:
       # CronJob triggers it weekly by deleting the pod.
       initContainers:
         - name: store-maintenance
-          image: docker.io/library/registry:3.1.3
+          image: docker.io/library/registry:3.1.4
           command: ["/bin/sh", "/maintenance/maintain.sh"]
           env:
             - { name: MIRROR_NAME, value: "mirror-docker-io" }
@@ -67,7 +67,7 @@ spec:
             limits:   { cpu: "1",   memory: "512Mi" }
       containers:
         - name: registry
-          image: docker.io/library/registry:3.1.3
+          image: docker.io/library/registry:3.1.4
           env:
             - { name: REGISTRY_PROXY_REMOTEURL, value: "https://registry-1.docker.io" }
             # cache semantics: blobs unreferenced for a week get evicted by the proxy scheduler
@@ -120,7 +120,7 @@ spec:
         # Same image + block as mirror-mcr.yaml: store READ-ONLY, GETs through the registry on
         # localhost, so upstream auth stays the registry container's alone.
         - name: blob-warmer
-          image: docker.io/library/registry:3.1.3
+          image: docker.io/library/registry:3.1.4
           command: ["/bin/sh", "/warmer/warm.sh"]
           securityContext:
             allowPrivilegeEscalation: false
@@ -158,4 +158,8 @@ spec:
   selector: { app: mirror-docker-io }
   ports:
     - { name: http, port: 80, targetPort: 5000 }
+    # :443 answers in PLAIN HTTP on purpose (homelab#3712). dockerd tries HTTPS first against an
+    # `insecure-registries` host; a VIP port nobody serves blackholes the SYN, so every pull waited
+    # out a ~15 s dial timeout. An HTTP answer makes it fall back to :80 at once (0.24 s measured).
+    - { name: http-on-443, port: 443, targetPort: 5000 }
     - { name: debug, port: 5001, targetPort: 5001 }

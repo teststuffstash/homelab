@@ -80,6 +80,42 @@ exposed the day it got two. Repos with such jobs add a JOB-level group keyed by 
 (`jobs.<heavy>.concurrency: { group: <job>-${{ github.sha }}, cancel-in-progress: false }`):
 same-sha runs serialize, different PRs still use both slots.
 
+## Updater reruns — a rerun runs what the base's change can reach (2026-12-23)
+
+The [updater](agents/merge-path.md) brings a merge-ready PR current by merging the base branch
+into it, and that merge starts a new `ci` run. Until this rule the run repeated the PR's whole
+selection, though the earlier green run had already tested the PR's content. Measured over
+2026-12-21 → 12-23 (44 h, 468 PR runs): 279 were such reruns, and a scan-island PR needed up to 14
+of them because each took 9 minutes and the next merge cancelled it before it finished.
+
+The rule lives in `scripts/diff-ci.sh --ci-outputs` (`rerun_delta`), so ci.yaml is unchanged. It
+applies when all of these hold:
+
+- the PR head is a merge GitHub itself made (`update-branch`: two parents, committed and signed
+  by `web-flow`), and the merged-in side is a commit of the base branch;
+- the commit under it carries a green `ci`. A run the next merge cancelled does not count: the
+  rule walks down through up to 12 stacked updater merges to the newest green commit;
+- neither the PR nor the base's changes since that commit touch `devbox.json`, `devbox.lock`,
+  `scripts/diff-ci.sh` or `.github/workflows/ci.yaml`, and the base moved fewer than 300 paths.
+
+Then a row the PR selects runs only if the base's changed paths since the green commit match the
+row's regex too. Anything else keeps the PR's own selection: a hand-made merge (it may carry a
+conflict resolution), an unreadable API answer, a red or missing earlier run. The PR-context gates
+(pin-only, governance, lock intake, the ADR-103 ratchet) run on every PR run as before, and the
+master push still runs every gate. `DIFF_CI_RERUN_NARROW=0` in the diff step's environment turns
+the rule off. The step log says which case applied (`diff-ci: updater rerun — …` or
+`diff-ci: rerun rule off — …`).
+
+The gate-drift report (`scripts/gate-drift.sh`, the non-failing step the reviewer's gate-change
+lens reads) follows the same rule through `diff-ci.sh --rerun-delta`, asked of the base's copy of
+the script. On an updater rerun where the base moved no file under `scripts/`, its block names the
+green commit, says that commit's report stands, and replays nothing. Before, it replayed every
+selected command twice on each rerun: 12.5 minutes of a 22-minute job on homelab#5072.
+
+It rests on the same assumption as the PR skip map: a row's regex covers what its gate reads. A
+too-narrow row can now also hide a break that needs a base change and a PR change together; the
+master push run is the net for both.
+
 ## Tier A — ARC (self-hosted GitHub runner)
 
 - ArgoCD apps: `argocd/platform/arc-controller.yaml` (operator, `arc-systems`, stable tier) +

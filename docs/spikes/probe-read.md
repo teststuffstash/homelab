@@ -17,7 +17,12 @@ several findings look like missing pieces (no detector, no owner), not bugs.
 | shape | `BUG` · `MISSING-PIECE` · `BY-DESIGN` |
 | input vs solution | `CAUSE` · `SYMPTOM` · `WRONG-CAUSE` |
 
-`precision = REAL ∧ NEW ∧ ¬BY-DESIGN / clusters`. Prior expectation (operator): about the
+`precision = REAL ∧ NEW ∧ ¬BY-DESIGN / clusters`. **The per-cluster rows live in
+[`finding-verdicts.jsonl`](finding-verdicts.jsonl)** (one JSON object per cluster: `lane`, `read`,
+`date`, `subject`, `verdict`, `known`, `shape`, `input`, `ref`) — the Responder dashboard's
+precision and right-cause tiles read it within the hour of a merge. Read 0's tables below were copied
+there once (2026-12-22); from Read 1 a read's block here keeps the narrative and the counts, the rows
+go to the JSONL only. Prior expectation (operator): about the
 responder's report-only hit rate ([`responder-week-audit.md`](responder-week-audit.md)), i.e. low.
 
 ## Ledger

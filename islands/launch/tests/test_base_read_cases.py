@@ -44,7 +44,7 @@ def test_base_read(case_id: str) -> None:
     allure.dynamic.parameter("world", row["world"])
     body = BODIES[case_id]
     with allure.step(f"when the launcher reads Base: from {row['body']} on {REF}"):
-        result = read_base(REF, body, parse_in_place)
+        result = read_base(REF, body, str(PARSER))
     with allure.step(f"then exit {row['rc?']}"):
         assert (result.rc if isinstance(result, Refusal) else 0) == int(row["rc?"])
     with allure.step(f"then arm {row['arm?']}"):
@@ -59,6 +59,5 @@ def test_base_read(case_id: str) -> None:
             assert isinstance(result, BaseRead)
             assert result.meter == ([] if row["meter?"] == "none" else [row["meter?"].strip("`")])
     if isinstance(result, Refusal):
-        with allure.step("then stderr starts PREFLIGHT REFUSED: malformed machine block"):
-            assert result.stderr.startswith(f"PREFLIGHT REFUSED: malformed machine block on {REF}")
-            assert "\n" not in result.stderr
+        with allure.step("then stderr is the one refusal line"):
+            assert result.stderr == f"PREFLIGHT REFUSED: malformed machine block on {REF}"

@@ -178,7 +178,7 @@
         "prefer": {
           "$ref": "#/$defs/prefer",
           "default": "cheapest",
-          "description": "which end of each rail's ordered tier list the walk starts from (sessions.md \u00a7The preferred end of the list): cheapest = the list's head (the default); strongest = its end, and no rail choice; refused with canary",
+          "description": "which order each rail's tier list is walked in (sessions.md \u00a7The preferred end of the list): cheapest = from the list's head (the default); strongest = the highest score on the policy's score axis first (ties, and ids with no score, from the list's end), and no rail choice; refused with canary",
           "x-requirements": [
             "GW-SESSIONS-ADMIT"
           ]
@@ -926,6 +926,13 @@
     }
   },
   "errors": {
+    "held": {
+      "status": 409,
+      "description": "a re-admission of the same (stack, task, round, attempt) for the same bound pod while the earlier session's pod is live, unknown, or not yet pulled and under 300 s old \u2014 nothing is released, no session is minted",
+      "x-requirements": [
+        "GW-SESSIONS-RETRY"
+      ]
+    },
     "store-unavailable": {
       "status": 503,
       "description": "a store outage on a route that needs the store (GET / DELETE /sessions/{id}, GET /sessions?task=, POST /sessions/{id}/env, POST /sessions/{id}/outcome, GET /sessions/{id}/capture): nothing was read or changed \u2014 retryable, `retry-after` 5 (the flush loop's interval); after the caller check on the routes that have one, first on the env pull (GW-STORE-OUTAGE)",

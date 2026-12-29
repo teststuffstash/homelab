@@ -10,6 +10,10 @@
 # 90 %/critical). Fix (#1661): a reactive guard CronJob per node that queries the pool level every
 # 15 minutes and trims immediately when it is ≥79 %, so reclaim starts BEFORE the PveThinPoolFillingUp
 # alert's 10-minute `for:` window fires. The twice-daily trims remain as the guaranteed floor.
+# A level is only believed while its hypervisor's meter file (`pve.prom`) is fresh: a stopped
+# collector leaves the last value in Prometheus (#5636). Older than 600 s (PveMetricsStale's limit,
+# argocd/resources/pve-metrics/prometheusrule.yaml) or of unknown age, the guard trims (fail open) —
+# the opposite of the pre-pull pool gate, which holds, because a needless trim is cheap.
 #
 # At 100% every VM on the pool goes read-only TOGETHER — cp-01, wk-01, wk-02 and ci-runner-01, i.e.
 # the control plane and the CI runner. `discard=on` (set on all five VMs) is necessary and NOT
@@ -58,6 +62,12 @@
 # node means preemption of a lower-priority pod instead. The cordon case is unchanged: the
 # `operator: Exists` toleration also tolerates node.kubernetes.io/unschedulable, so a cordoned
 # node still takes the pod (and the control-plane taint on cp-01).
+#
+# CPU REQUEST = 1m, on purpose. With this priority, a request is what the pod may take from others on a
+# full node: at 50m the 15-minute guard preempted the agent loop's running scans on wk-02 (three in 45
+# minutes on 2026-12-22, `Preempted by pod … on node wk-02`). The trim container's measured peak
+# over 7 days is 0.6m (the guard ends too soon to be sampled), and there is no CPU limit, so either
+# still uses whatever is idle.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -131,6 +141,7 @@ data:
     # Reactive off-cycle fstrim guard — #1661: query the pool level, trim only above threshold,
     # so a CI-burst spike events reclaim before the PveThinPoolFillingUp alert's `for:` window.
     # Never `set -e`: decision logic must survive wget/Prometheus failures.
+    # A frozen meter (#5636) is not a reading: see METER_HOST below.
     set -u
     NODE="${NODE_NAME:-unknown}"
     PG="${PUSHGATEWAY_URL:-http://prometheus-pushgateway.monitoring.svc.cluster.local:9091}"
@@ -143,9 +154,32 @@ data:
     # one it can).
     POOL_QUERY="${POOL_QUERY:-pve_lvm_thin_pool_data_percent%7Bjob%3D%22pve-node%22%2Chost%3D%22pve%22%2Cvg%3D%22pve%22%2Clv%3D%22data%22%7D}"
 
-    pool_pct=$(wget -q -O- --timeout=10 \
-      "${PROM}/api/v1/query?query=${POOL_QUERY}" \
-      2>/dev/null | sed -n 's/.*"value":\[[^,]*,"\([0-9.]*\)"\].*/\1/p' | head -1)
+    # The hypervisor whose meter file vouches for that series; it goes with POOL_QUERY.
+    METER_HOST="${METER_HOST:-pve}"
+    MAX_AGE=600 # seconds; PveMetricsStale's limit
+    # time() - node_textfile_mtime_seconds{job="pve-node",host="$METER_HOST",file=~".*/pve.prom"}, URL-encoded
+    AGE_QUERY="time%28%29%20-%20node_textfile_mtime_seconds%7Bjob%3D%22pve-node%22%2Chost%3D%22${METER_HOST}%22%2Cfile%3D~%22.%2A%2Fpve.prom%22%7D"
+
+    # Age before level: a collector that resumes between the two reads cannot vouch for an old level.
+    # The oldest sample decides; nothing if there is none, or if one is no number.
+    age=$(wget -q -O- --timeout=10 \
+      "${PROM}/api/v1/query?query=${AGE_QUERY}" \
+      2>/dev/null | tr '{' '\n' \
+      | sed -n 's/.*"value":\[[^,]*,"\([^"]*\)".*/\1/p' \
+      | awk '!/^-?[0-9]+([.][0-9]*)?$/ { bad = 1 } NR == 1 || $1 + 0 > m + 0 { m = $1 } END { if (NR && !bad) print m }')
+    age="${age%%.*}"
+
+    pool_pct=""
+    if [ -z "${age}" ]; then
+      why="no usable age for ${METER_HOST}'s pve.prom (cannot tell whether the meter is fresh)"
+    elif [ "${age}" -gt "${MAX_AGE}" ]; then
+      why="meter stale: ${METER_HOST}'s pve.prom last written ${age} s ago (limit ${MAX_AGE} s)"
+    else
+      why="no pool sample"
+      pool_pct=$(wget -q -O- --timeout=10 \
+        "${PROM}/api/v1/query?query=${POOL_QUERY}" \
+        2>/dev/null | sed -n 's/.*"value":\[[^,]*,"\([0-9.]*\)"\].*/\1/p' | head -1)
+    fi
 
     if [ -z "${pool_pct}" ]; then
       # FAIL OPEN: if we cannot read the pool, trim anyway. Rationale: matching trim.sh's
@@ -153,7 +187,7 @@ data:
       # bounded I/O on a shared NVMe (stagger is preserved), while the cost of a missed reclaim
       # during a monitoring outage is a frozen control plane at 100 % (docs/incidents/).
       # The twice-daily floor still runs independently as a second-time-around guarantee.
-      echo "GUARD-TRIM (query-fail) on ${NODE}: pool level unreadable — trimming anyway (fail-open)"
+      echo "GUARD-TRIM (query-fail) on ${NODE}: pool level unreadable, ${why} — trimming anyway (fail-open)"
       out="$(fstrim -v /hostvar 2>&1)"; rc=$?
       echo "$out"
       wget -q -O- --timeout=5 \
@@ -250,7 +284,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -309,7 +343,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -368,7 +402,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -427,7 +461,7 @@ spec:
                 # container images, Longhorn replicas and logs whose deletion never reached the pool.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -484,7 +518,7 @@ spec:
                 # Same /var hostPath as the floor job — EPHEMERAL is where the reclaimed blocks live.
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -532,7 +566,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -580,7 +614,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -628,7 +662,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -637,8 +671,8 @@ spec:
               hostPath: { path: /var, type: Directory }
 ---
 # ── wk-04, on the SECOND hypervisor (nx-02, 2026-09-15) ────────────────────────────────────────
-# Same pair as every pool VM above, with one difference: `POOL_QUERY` points the guard at nx-02's
-# own pool. Trimming wk-04 returns blocks to `nvme-thin` on nx-02 and to nothing else, so reading
+# Same pair as every pool VM above, with one difference: `POOL_QUERY` and `METER_HOST` point the
+# guard at nx-02's own pool and meter file. Trimming wk-04 returns blocks to `nvme-thin` on nx-02 and to nothing else, so reading
 # pve's number here would be the wrong signal in both directions.
 # The stagger is kept for readability, not for I/O: this is a different NVMe in a different box.
 apiVersion: batch/v1
@@ -680,7 +714,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -724,13 +758,15 @@ spec:
                 # nx-02's pool, url-encoded: {job="pve-node",host="nx-02",vg="nvme-thin",lv="data"}
                 - name: POOL_QUERY
                   value: "pve_lvm_thin_pool_data_percent%7Bjob%3D%22pve-node%22%2Chost%3D%22nx-02%22%2Cvg%3D%22nvme-thin%22%2Clv%3D%22data%22%7D"
+                - name: METER_HOST
+                  value: nx-02
               securityContext:
                 privileged: true
               volumeMounts:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script
@@ -781,7 +817,7 @@ spec:
                 - { name: script, mountPath: /script }
                 - { name: hostvar, mountPath: /hostvar }
               resources:
-                requests: { cpu: 50m, memory: 32Mi }
+                requests: { cpu: 1m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: script

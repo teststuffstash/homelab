@@ -304,3 +304,48 @@ def test_lookup_says():
     assert "https://github.com/teststuffstash/homelab/issues/3429" not in urls
     assert _lbody("children-none") == []
     assert _lbody("children-missing")["message"] == "Not Found"
+
+
+SHA40 = "a" * 40
+LIST_READS = [
+    ("/repos/o/r/issues", {"state": "all", "since": "2026-12-22T00:00:00Z", "sort": "updated", "direction": "asc", "per_page": "100", "page": "2"}),
+    ("/repos/o/r/issues", {"state": "open", "per_page": "100", "page": "1"}),
+    ("/repos/o/r/issues/5/timeline", {"per_page": "100", "page": "1"}),
+    ("/repos/o/r/pulls/5/reviews", {"per_page": "100", "page": "3"}),
+    ("/repos/o/r/pulls/5/commits", {"per_page": "100", "page": "1"}),
+    (f"/repos/o/r/commits/{SHA40}/check-runs", {"filter": "all", "per_page": "100", "page": "1"}),
+]
+
+
+@pytest.mark.parametrize("path,query", LIST_READS)
+def test_list_reads_are_recorded(path, query):
+    import urllib.parse
+
+    url = path[1:] + "?" + urllib.parse.urlencode(query)
+    run, _ = fake({("api", "-i", url): (0, HEAD + b"[]")})
+    got = rg.record(path, run, NOW, "t", query)
+    assert got["request"] == {"method": "GET", "path": path, "query": query}
+
+
+@pytest.mark.parametrize(
+    "path,query",
+    [
+        ("/repos/o/r/issues", {}),
+        ("/repos/o/r/issues", {"state": "open", "per_page": "100", "page": "0"}),
+        ("/repos/o/r/issues", {"state": "open", "per_page": "100", "page": "01"}),
+        ("/repos/o/r/issues", {"state": "closed", "per_page": "100", "page": "1"}),
+        ("/repos/o/r/issues", {"state": "all", "since": "2026-12-22", "sort": "updated", "direction": "asc", "per_page": "100", "page": "1"}),
+        ("/repos/o/r/issues", {"state": "all", "since": "2026-12-22T00:00:00Z", "sort": "updated", "direction": "desc", "per_page": "100", "page": "1"}),
+        ("/repos/o/r/issues/5/timeline", {"per_page": "100"}),
+        ("/repos/o/r/issues/5/timeline", {"per_page": "50", "page": "1"}),
+        ("/repos/o/r/pulls/5/reviews", {"per_page": "100", "page": "1", "x": "y"}),
+        (f"/repos/o/r/commits/{SHA40}/check-runs", {"per_page": "100", "page": "1"}),
+        (f"/repos/o/r/commits/{SHA40}/check-runs", {"filter": "latest", "per_page": "100", "page": "1"}),
+        ("/repos/o/r/commits/ABC/check-runs", {"filter": "all", "per_page": "100", "page": "1"}),
+    ],
+)
+def test_list_reads_refuse_other_queries(path, query):
+    run, calls = fake({})
+    with pytest.raises(rg.Refused):
+        rg.record(path, run, NOW, "t", query)
+    assert calls == []

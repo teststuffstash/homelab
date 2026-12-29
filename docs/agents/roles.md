@@ -17,7 +17,7 @@ role = brief (recipe/rubric/skill)
          2. edge trigger         — emitter arm → Sensor dep → submit Workflow (near-instant path)
          3. backstop             — level-triggered cron that re-derives the edge's work
          4. idempotency keys     — atomic dispatch key + in-session self-guard
-         5. capacity gates       — subscription latch/semaphore, budget-capped keys
+         5. capacity gates       — gateway admission / Argo semaphore, budget-capped keys
          6. breaker hooks        — agent/error exclusion, rounds-max, rate caps
 ```
 
@@ -88,7 +88,7 @@ Four platform-wide design rules bound every brief (operator, 2026-07-27; the thi
   edge = `/coordinate` doorbell (item units shipped — ADR-094/FU-086, archived; reviewer verdicts
   ride a Sensor fast-path); backstop = `coordinate-<stack>`
   cron; key = pod name `agent-<project>-<task>-r<round>` (atomic create, 2026-07-21); capacity =
-  subscription-latch pre-spawn + per-key budget; breakers = agent/error excluded everywhere, ROUNDS_MAX
+  the gateway's admission + per-key budget; breakers = agent/error excluded everywhere, ROUNDS_MAX
 
 ### coordinator
 
@@ -98,7 +98,7 @@ Four platform-wide design rules bound every brief (operator, 2026-07-27; the thi
 - **machinery**: predicate = `coordinator-scan.sh` (deterministic gate — no LLM on empty wakes);
   edge = `/coordinate` doorbell → `coordinate-perstack` routing (coordinate-argo.yaml); backstop =
   `coordinate-<stack>` */30 cron; key = `coordinator-scan` mutex + item-scoped dispatch (ADR-094);
-  capacity = subscription semaphore (global) / latch (per-stack); breakers = per TICK-LOG §Loop-safety
+  capacity = subscription semaphore (global) / gateway admission (per-stack); breakers = per TICK-LOG §Loop-safety
 
 ### reviewer
 
@@ -113,12 +113,12 @@ Four platform-wide design rules bound every brief (operator, 2026-07-27; the thi
   `review-perstack` triggers (FU-100, 2026-07-27); backstop = global */15 + `review-<stack>` crons;
   key = pod-label check + STEP-0 self-guard (deterministic-name key (repo, pr, head-sha8) —
   shipped 2026-07-27, MP-G02 closed);
-  capacity = semaphore + latch; breakers = verdict-count trip, agent/error, merge-commit staleness guard
+  capacity = semaphore + gateway admission; breakers = verdict-count trip, agent/error, merge-commit staleness guard
 
 ### retro
 
 - **brief**: retro brief (observability-and-retro.md Part B; cross-review cell contract)
-- **boundary**: budget-capped ephemeral key; must not hold the fixer WIP slot (FU-058 P3)
+- **boundary**: admitted by the gateway, no key of its own; must not hold the fixer WIP slot (FU-058 P3)
 - **machinery**: backstop = `retro-session` CronWorkflow (retro-argo.yaml) — self-fires Mondays
   05:00 UTC (unsuspended 2026-08-03; ⚠ the lane's FIRST end-to-end pass was 2026-08-11, hand-fired
   after five latent bugs — FU-058; the PLATFORM series since 2026-08-19, the #587 [stint](chainless-redesign.md): stack
@@ -198,14 +198,14 @@ never harder posture on quiet ones.
   the proven brief); prod-read + report-only. **Scheduled leg BUILT 2026-08-07; FIRST FLIP 2026-08-24
   (platform stack, homelab#835)**: claim knob `spec.prober {enabled, schedule, model}` renders `probe-<stack>`
   (CronWorkflow, loop ns) running `<mainRepo>/.agents/probe.md` on the SUBSCRIPTION
-  (claude/haiku — operator direction 2026-08-07, platform roles ride the subscription;
-  latch-gated). `spec.prober.childRail: codex` (FU-270, operator ruling 2026-10-24) puts the brief's
-  NESTED client on the agent-gateway's codex rail — the pod (agent-base image) admits one unbound
-  prober session as its loop SA and hands the child its env; the outer session stays claude.
-  `spec.prober.gateway: sessions` (FU-270, operator ruling 2026-11-01 — the platform claim only)
-  admits the OUTER session too, through the shared helper `agents/gateway-admit.sh` (one unbound
-  prober session, harness claude, the gateway's model); a refusal falls the tick back to the pod's
-  old-proxy env until the old proxy retires. The
+  (operator direction 2026-08-07, platform roles ride the subscription). Every stack's prober parent
+  is admitted by the agent-gateway (FU-270; homelab#5323), through the shared helper
+  `agents/gateway-admit.sh` (one unbound prober session, harness claude, the gateway's model): a defer
+  ends the tick, a refusal or fail-closed fails it with no probe run. The claim's `prober.gateway` and
+  `prober.model` have no effect. `spec.prober.childRail: codex` (FU-270, operator ruling 2026-10-24)
+  puts the brief's NESTED client on the gateway's codex rail — the pod (agent-base image) admits one
+  more unbound prober session as its loop SA and hands the child its env; the outer session stays
+  claude. The
   brief's artifacts (`PROBE_ARTIFACTS`) upload beside the report. no git/cluster writes by construction (operator ruling 2026-08-30). A feedback row filed through a stack's own MCP is a report into that stack's product sink — not a write to git or the cluster. Still
   missing: the post-deploy sync-succeeded edge, 🌱 issue filing (interim reader: the seat's
   [`/probe-read`](../../.claude/skills/probe-read/SKILL.md), scored in [`spikes/probe-read.md`](../spikes/probe-read.md)), (endpoint, digest) keying —
@@ -312,8 +312,11 @@ never harder posture on quiet ones.
   it, so the bots-only auto-close could never fire on a thread carrying any comment (13 of 24 open
   🚨 issues were held open by it). Evidence + the build:
   [`../spikes/responder-week-audit.md`](../spikes/responder-week-audit.md) §The 2026-09-16 pass;
-  capacity = Sensor rateLimit 6/min + subscription semaphore + FU-088 latch + a 12-triages/day
-  cap (unique-fp storms); breakers = one-issue-max, no kubectl mutations (one exception: starting a stack's fixed
+  capacity = Sensor rateLimit 6/min + subscription semaphore + the agent-gateway's admission
+  (every triage; a stack outside its set as `platform`; anything but a dispatch is a WAIT that Argo
+  retries — no other path) + a 12-sessions/day budget (`agents/responder-budget.sh`): a slot is taken
+  before the gateway is asked, kept when it admits and given back when it does not, so a wait costs
+  none of the day (#5328); breakers = one-issue-max, no kubectl mutations (one exception: starting a stack's fixed
   WorkflowTemplate the alert names, admitted by the start guard — [ADR-165](../adr.md)), no agent labels
   (inert, breaker #1), loop-smell → report-only stop.
   **Dispatch SPLIT from triage 2026-08-07 (FU-133 dispatch half):** the session's issue carries
@@ -340,7 +343,9 @@ never harder posture on quiet ones.
   undefined** (IAC-G10 — [`iac-lane.md`](iac-lane.md) §Who owns a symptom).
   **Self-referential gate BUILT 2026-08-04** (`responder-argo.yaml`, deterministic — the alert
   label `platform_machinery: "true"` ∨ a platform namespace ∨ alertname `Agent*`): those alerts
-  cap the outcome at report-only and stamp `self-referential: true` on the issue, **because the
+  are capped on MERGING, not on working — the session may author a fix PR and have it reviewed, and
+  must never arm auto-merge on it (refined 2026-08-04; the brief string in `responder-argo.yaml` is
+  the binding rule) — and stamp `self-referential: true` on the issue, **because the
   alerts most likely to want a fixer are the ones that disable it** — the pod, the pull, the PVC
   attach, the git token or the CI runners it needs are the broken thing. Verified against 11 alert
   shapes from the corpus (7 self, 4 dispatchable).
@@ -491,13 +496,18 @@ never harder posture on quiet ones.
   [`../loki-tenancy.md`](../loki-tenancy.md) §Tightening says must land its three moves together —
   open on FU-249), kubectl READS under the coordinator SA (the brief names no
   permission: [`agents/kube-reads.sh`](../../agents/kube-reads.sh) lists the SA's reads when the brief is
-  rendered, with the `kubectl auth can-i` check for anything else; a read it cannot make that
+  rendered, with the `kubectl auth can-i` check for anything else, and after them every CHANGE RBAC
+  grants the SA — any verb other than get/list/watch, cluster-wide and per namespace, read from
+  `auth can-i --list` in every namespace, with the sentence that a listed grant is not permission to
+  act; the same output is the responder's and island intake's kube paragraph; a read it cannot make that
   mattered is a `TOOL_GAP` line), gh, the fresh clone. belt =
   `deep_dig_*` gauges (job `deep_dig`) + `DeepDigStale` (2 d, restart-gap hardened like
   `RetroReportOverdue`); `meta-alert-crosscheck.sh` names the firing `dig` set once per sweep as
   `routing-dig`, never as untriaged machinery. What the seat reads: the findings in the bucket
-  (`devbox run garage-s3 s3 ls s3://agent-transcripts/homelab/` for the `dig-<date>/` prefixes) —
-  surfacing them on the board is the next step, not built here. **Island findings are consumed:**
+  (`devbox run garage-s3 s3 ls s3://agent-transcripts/homelab/` for the `dig-<date>/` prefixes); what
+  each finding BECAME — intake's ruling, the issue, its merged PR — is the Responder dashboard (uid
+  `responder-budget`), fed hourly by [`triage-outcomes-argo.yaml`](../../agents/coordinator/triage-outcomes-argo.yaml)
+  (fate vocabulary: `agents/triage_outcomes.py`), the responder's and the probe's records beside it. **Island findings are consumed:**
   a `cause-found` finding whose text names an island (`gateway/`) is a `text:` input to that
   island's intake sitting — [`island-intake-argo.yaml`](../../agents/coordinator/island-intake-argo.yaml),
   daily 05:00Z, brief [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md) — which folds, files and queues

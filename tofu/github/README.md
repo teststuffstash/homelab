@@ -27,6 +27,10 @@ Plus, the repos themselves are managed here (fully, not click-ops):
   [management box](../../docs/management-box.md). No provider attribute exists and REST has only the PR
   one, so the loop sets both through GraphQL `updateRepository` and checks the answer. Outsiders can
   still comment on existing issues and PRs; the agents' comment trust predicate covers that.
+- **Operator as direct collaborator** (`collaborators.tf`): one additive `admin` row per managed repo.
+  The operator's org membership is private, so a token that cannot see it reads their comments as
+  CONTRIBUTOR and the agents' comment trust predicate withholds them; a direct row is meant to make them
+  read as COLLABORATOR. New repos are covered by a parse of this root's files, with no second edit.
 - **Deploy keys** (`deploy_keys.tf`): the rasmus-soot-cv write deploy key + its org PR-ruleset
   exclusion (#751; key material in the wallet, `homelab-cv-deploy/`).
 - **Agent labels** — NOT here anymore: `labels.tf` was retired 2026-08-04 (FU-068); the whole

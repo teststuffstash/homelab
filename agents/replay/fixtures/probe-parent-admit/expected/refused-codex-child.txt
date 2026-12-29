@@ -1,0 +1,5 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"prober","task":"probe-parent-probe-platform-1730000000","round":0,"harness":"claude"}
+OUT probe REFUSED — gateway admission rc=3: [gateway-http 503: {"error":"tokenreview-transient"}]; no probe run, next cron tick retries
+OUT → gateway(sessions): released s-child-1 (the codex child)
+ERR → gateway(sessions): defer — [gateway-http 503: {"error":"tokenreview-transient"}] retry_after=?s — FAIL CLOSED at http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions, not dispatching (rc 3 — the caller decides the next path).
+RC 1

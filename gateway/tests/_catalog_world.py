@@ -73,6 +73,10 @@ def catalog_doc(behaviour: str) -> dict:
                                     "id": "gemini-4-argon", "name": "Gemini 4 Argon", "family": "gemini",
                                     "provider": {"npm": "@ai-sdk/google",
                                                  "api": "https://opencode.ai/inference/go/google/v1beta"}}
+    elif behaviour == "catalog-no-anthropic":  # GW-CATALOG-GO's list prices: no `anthropic` object
+        del doc["anthropic"]
+    elif behaviour == "catalog-bad-price":  # a list-price row whose `cost.output` is not a number
+        doc["anthropic"]["models"]["claude-opus-5-6"]["cost"]["output"] = "20"
     elif behaviour == "catalog-no-provider":
         doc = {"opencode": doc["opencode-go"]}
     elif behaviour == "catalog-empty":

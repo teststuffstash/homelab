@@ -48,35 +48,33 @@ def test_one_trailing_space_is_a_difference() -> None:
     assert got == "patch" and c.patched == [(50, BODY)] and c.created == []
 
 
-def test_a_non_oserror_from_the_read_propagates() -> None:
+def test_a_non_oserror_from_the_read_writes_nothing() -> None:
     c = Calls()
-    err = RuntimeError("boom")
 
     def lister() -> list[tuple[int, str]]:
-        raise err
+        raise RuntimeError("boom")
 
-    with pytest.raises(RuntimeError) as ei:
-        keep_refusal(BODY, lister, c.create, c.patch)
-    assert ei.value is err and c.created == [] and c.patched == []
-
-
-def test_an_exception_from_create_propagates() -> None:
-    err = RuntimeError("boom")
-
-    def create(_b: str) -> None:
-        raise err
-
-    with pytest.raises(RuntimeError) as ei:
-        keep_refusal(BODY, lambda: [(1, "Looks good to me.")], create, lambda _i, _b: None)
-    assert ei.value is err
+    assert keep_refusal(BODY, lister, c.create, c.patch) == "none"
+    assert c.created == [] and c.patched == []
 
 
-def test_an_exception_from_patch_propagates() -> None:
-    err = RuntimeError("boom")
+def test_an_exception_from_create_does_not_leave() -> None:
+    sent: list[str] = []
 
-    def patch(_i: int, _b: str) -> None:
-        raise err
+    def create(body: str) -> None:
+        sent.append(body)
+        raise RuntimeError("boom")
 
-    with pytest.raises(RuntimeError) as ei:
-        keep_refusal(BODY, lambda: [(10, OLD)], lambda _b: None, patch)
-    assert ei.value is err
+    got = keep_refusal(BODY, lambda: [(1, "Looks good to me.")], create, lambda _i, _b: sent.append("patch"))
+    assert got == "create" and sent == [BODY]
+
+
+def test_an_exception_from_patch_does_not_leave_and_no_create_follows() -> None:
+    sent: list[object] = []
+
+    def patch(cid: int, body: str) -> None:
+        sent.append((cid, body))
+        raise RuntimeError("boom")
+
+    got = keep_refusal(BODY, lambda: [(10, OLD)], sent.append, patch)
+    assert got == "patch" and sent == [(10, BODY)]

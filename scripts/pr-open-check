@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# pr-open-check — homelab's body checks, run by `pr-open` (agents/pr-open.sh step 5) before a worker's
+# PR opens: bash scripts/pr-open-check --base <branch> --body-file <file>
+# Today one check, the old launcher rule (ADR-178). `ci` is the gate and repeats it; this one tells the
+# worker while the body is still its to write. It cannot see the base = it says so and passes.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base=""; body=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --base) base="${2:?}"; shift 2 ;;
+    --body-file) body="${2:?}"; shift 2 ;;
+    *) echo "pr-open-check: unknown argument '$1'" >&2; exit 2 ;;
+  esac
+done
+[ -n "$base" ] && [ -r "$body" ] || { echo "pr-open-check: needs --base and a readable --body-file" >&2; exit 2; }
+t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+git fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" 2>/dev/null || true
+if ! git diff --no-renames --name-only "origin/$base...HEAD" > "$t/files" 2>/dev/null; then
+  echo "pr-open-check: cannot compare with origin/$base here; left to ci"; exit 0
+fi
+args=(--files "$t/files" --text "$body" --head-ref "$(git rev-parse --abbrev-ref HEAD)")
+git show "origin/$base:islands/launch/README.md" > "$t/table" 2>/dev/null && args+=(--base-table "$t/table")
+bash scripts/old-launcher-lint.sh "${args[@]}"

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/homelab/islands/retro/specs/reconcile.schema.json",
+  "$comment": "MACHINE half of the `reconcile` action of retro_pipeline.py; the HUMAN half is reconcile.md.",
+  "x-interface": "reconcile",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "properties": {
+    "cli": {
+      "type": "object",
+      "properties": {
+        "series": { "type": "string", "pattern": "^[a-z0-9-]+$", "default": "platform" },
+        "store": { "type": "string", "description": "local directory; without it, the bucket" },
+        "now": { "type": "string", "format": "date-time", "description": "default: the time of the run" }
+      },
+      "x-requirements": ["RETRO-RECONCILE-RUN"]
+    },
+    "exit": {
+      "enum": [0, 1, 2],
+      "description": "0 reconciled, or nothing published; 1 refused or failed (`retro pipeline failed: …` last on stderr); 2 usage",
+      "x-requirements": ["RETRO-RECONCILE-RUN"]
+    },
+    "state": {
+      "description": "_retro/<series>/findings.json as the run writes it",
+      "$ref": "findings.schema.json#/$defs/state",
+      "x-requirements": ["RETRO-RECONCILE-RUN"]
+    }
+  },
+  "$defs": {
+    "work": {
+      "description": "one entry of `reconciliation.work`, keyed by URL: an answered read, or an errored one; no other field",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["state", "merged_at", "updated_at", "labels"],
+          "additionalProperties": false,
+          "properties": {
+            "state": { "enum": ["open", "closed"] },
+            "merged_at": { "type": ["string", "null"] },
+            "updated_at": { "type": ["string", "null"] },
+            "labels": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["error"],
+          "additionalProperties": false,
+          "properties": { "error": { "type": "string" } }
+        }
+      ],
+      "x-requirements": ["RETRO-RECONCILE-RUN"]
+    }
+  },
+  "x-errors": {
+    "no report carries a valid retro-findings-json block: ": "no report of any publication parses; each defect follows as `<model>: <error>`, joined with `; `"
+  },
+  "x-requirements": ["RETRO-RECONCILE-RUN"]
+}

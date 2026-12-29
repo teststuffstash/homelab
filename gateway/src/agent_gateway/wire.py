@@ -5,7 +5,7 @@ recorded BEFORE the parser sees it, so a shape the parser refuses is still on fi
 
 - `public` — the read sent no credential and no account header: the bytes are kept verbatim.
 - `account` — anything else: sanitised structurally BEFORE persistence (capture.py's manner: structure,
-  key names, numbers, booleans and nulls stay; every string becomes `{"len": n}`).
+  key names, numbers, booleans and nulls stay; every string becomes `{"len": n}`, or `{"json": …}` when it is itself a JSON object or array).
 
 The class is decided here, not by the caller's say-so: a source declared `account` is account, and a
 read whose sent headers carry a credential or an account header is account whatever its source says.
@@ -67,12 +67,20 @@ def sanitise(value, depth: int = 0, keep: frozenset[str] = frozenset(), key: str
              identities: frozenset[str] = frozenset()):
     """Structure kept; every string becomes its length (a depth past the bound collapses to its type) —
     except a string directly under a key in `keep` (or in a list under one), kept verbatim unless it is
-    credential-shaped (GW-REDACT's patterns) or equal to a held identity (the rail's account id), which stays a length."""
+    credential-shaped (GW-REDACT's patterns) or equal to a held identity (the rail's account id), which stays a length.
+    A string that is itself a JSON object or array becomes `{"json": <its sanitised structure>}` (GW-WIRE-RECORD)."""
     if isinstance(value, bool) or value is None or isinstance(value, (int, float)):
         return value
     if isinstance(value, str):
         if key is not None and key in keep and value not in identities and redact(value) == value:
             return value
+        if depth < MAX_DEPTH and value.lstrip()[:1] in ("{", "["):
+            try:
+                doc = json.loads(value)
+            except ValueError:
+                doc = None
+            if isinstance(doc, (dict, list)):
+                return {"json": sanitise(doc, depth + 1, keep, None, identities)}
         return {"len": len(value)}
     if depth >= MAX_DEPTH:
         return {"len": 0}

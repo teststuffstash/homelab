@@ -166,6 +166,30 @@ def test_dispatch_ceiling(world, repo_max_wip, worker_pods_of_the_repo, expected
     _check_exit0(run, _scan_argv(expected_wip, SCAN_ITEM))
 
 
+LIMIT_Q = "Which limit does a caller's count give?"
+LIMIT_ARGS, LIMIT_ROWS = page_params(tables(PAGE), LIMIT_Q)
+
+
+@rule("SCAN-DISPATCH-ITEM")
+@pytest.mark.parametrize(LIMIT_ARGS, LIMIT_ROWS)
+def test_dispatch_limit_given(monkeypatch, world, wip, worker_pods_of_the_repo, expected_wip, expected_stderr, expected_exit):
+    monkeypatch.delenv("REPO_MAX_WIP", raising=False)
+    with allure.step(f"Given {world}: --wip {wip}; pods {worker_pods_of_the_repo}"):
+        assert world == WORLD
+        cmd = [sys.executable, "-m", "scan_island.dispatch", "argv", *STACK, "--unit", UNIT_SCAN]
+        if _cell(wip) is not None:
+            cmd += ["--wip", _cell(wip)]
+        run = KubeWorld(WORLD).run(cmd)
+    if expected_exit == "2":
+        assert _cell(expected_stderr) == REFUSED
+        _check_exit2(run)
+    elif worker_pods_of_the_repo == "not read":
+        assert run.rc == 0 and run.stderr == "" and run.calls == []  # no pod read
+        assert json.loads(run.stdout) == _scan_argv(expected_wip, SCAN_ITEM)
+    else:
+        _check_exit0(run, _scan_argv(expected_wip, SCAN_ITEM))
+
+
 LOOP_Q = "Which stack arguments does the argv carry?"
 LOOP_ARGS, LOOP_ROWS = page_params(tables(PAGE), LOOP_Q)
 

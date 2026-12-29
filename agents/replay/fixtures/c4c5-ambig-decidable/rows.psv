@@ -69,3 +69,9 @@ strike-no-resumable-recent | strike-no-resumable | gh/issue-list-inprog.json @ p
 # report-no-resumable = CONTROL: the same world with the terminal comment an AGENT_REPORT: (a
 #                     deliberate stop) that carries no resumable line — stays HELD (`no-strike.txt`).
 report-no-resumable | strike-no-resumable | gh/api-repos-teststuffstash-homelab-issues-329-comments-per-page-100.json @ patches/report-no-resumable.jq |      | no-strike
+# record-by-a-user    = the strike-resumable world, plus a NEWER comment in the record's shape by a User that
+#                     names another branch: it is no record, the App's one rules (same stream).
+record-by-a-user | strike-resumable | gh/api-repos-teststuffstash-homelab-issues-329-comments-per-page-100.json @ patches/record-by-a-user.jq |      | strike-resumable
+# branch-not-a-token  = the strike-resumable world, the App's record naming a branch outside the launcher's
+#                     token alphabet: read as a record without the line → the git evidence decides.
+branch-not-a-token | strike-no-resumable | gh/api-repos-teststuffstash-homelab-issues-329-comments-per-page-100.json @ patches/branch-not-a-token.jq |      | goal-abandoned

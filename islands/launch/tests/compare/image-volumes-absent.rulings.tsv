@@ -1,0 +1,8 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a fixture must match at least one of ITS patterns; every pattern must match at least one differing line.
+# The first three arms (empty list, unset, an object that is not a list) are equal.
+image-volumes/absent	spec	LAUNCH-CARD-FACTS ⚖ "a value that is a text" and the ⚖ paragraph that holds its rule: a text is no list, so the island gives no line where the old launcher printed its warning for a list it cannot read	^-OUT WARN: fixer.imageVolumes is unreadable 
+image-volumes/absent	spec	LAUNCH-CARD-FACTS ⚖ "a value that is a text": the old launcher's unreadable card line for text that is not JSON; the island gives no image-volume line for a text	^-OUT unparseable: MOUNT\[\] VOLUME\[\] CARD\[- \*\*Data volumes: the claim
+image-volumes/absent	spec	LAUNCH-CARD-FACTS ⚖ "a value that is a text": the line break that closes the old launcher's card line	^-OUT \]$
+image-volumes/absent	spec	LAUNCH-CARD-FACTS ⚖ "a value that is a text": the island's four fragments are all empty for a text	^\+OUT unparseable: MOUNT\[\] VOLUME\[\] CARD\[\]$

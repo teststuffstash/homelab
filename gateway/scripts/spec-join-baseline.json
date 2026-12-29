@@ -97,6 +97,13 @@
   "case-unspecified": 0,
   "row-unproven": 0
  },
+ "GW-GIT-BROKER": {
+  "row-unkeyed": 0,
+  "header-unthreaded": 0,
+  "cell-mismatch": 0,
+  "case-unspecified": 0,
+  "row-unproven": 0
+ },
  "GW-HEALTH": {
   "row-unkeyed": 0,
   "header-unthreaded": 0,

@@ -23,9 +23,9 @@ Two modes, one script (mounted from a ConfigMap into every step of version-set-p
         the image actually ships — and pushes group consumer=CONSUMER.
   --self-test                    parsing + exposition assertions, no network.
 
-The jail's claude-code is NOT probed here: the seat is host-built, and its sessions already report
-their version over the OTLP rail (claude_code_* `otel_scope_version`, role=jail) — the
-PrometheusRule beside this file records it into the same series.
+The jail's claude-code is NOT probed here: the seat is host-built, so the host reports its built
+image (claude-jail `tools/jail-metrics.sh rebuild` → `jail_image_built_timestamp_seconds`, scraped by
+job jail-host-node) — the PrometheusRule beside this file records it into the same series.
 
 Pushgateway contract (docs/patterns/observability.md §Batch jobs push): fixed grouping key
 (job=version_set_probe, consumer=<pins|jail|coordinator|worker>), PUT-replace, byte-identical

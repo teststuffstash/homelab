@@ -1,0 +1,13 @@
+# broker-first-sites — every loop-git-token fetch asks the git broker, and nothing else (#5040, #5385).
+#
+# CONDITION UNDER REPLAY. The nine committed fetch sites: coordinator-session.sh ×2,
+# coordinate-argo.yaml, reviewer-session.sh, review-argo.yaml, composition.yaml ×4. Most sit in YAML
+# `args:` where run.sh extracts no block, so this suite reads the COMMITTED text: each site still
+# holds the broker's fetch for its role, with the retry flags and the bearer, and no other server is
+# named for a token — the old proxy would answer the same token and hide a broken broker call.
+name: loop-fetch-guard-broker-first-sites
+mode: suite
+source: agents/coordinator-session.sh
+entrypoint: agents/replay/fixtures/loop-fetch-guard/broker-first-sites/suite.sh
+requires:
+  - python3

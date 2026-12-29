@@ -241,6 +241,30 @@ rule — `pass out quick on lan proto tcp to 192.168.32.0/19 nopfsync`, after th
 pass-out rule — and the same 2×16 pull then ran with `stale`/`state-mismatch` flat on both nodes and
 zero `BAD state` lines (28 before). Every HAProxy connection is now unsynced on both legs; the
 forwarded and NAT states still sync.
+**The NAT states are the remaining leg (read 2026-12-21, not fixed):** the MASTER, then on 26.7.5, dropped pod → GitHub
+flows as BAD state in the :00/:30 clone bursts (`state-mismatch` +1,815 in 20 s; `GitFetchStalls` is the detector).
+The operator's ruling: detector first, then `no-sync` on the outbound NAT for WAN TCP 443, as code, in a window. Both nodes run
+26.7.11p3 since 2026-12-26, so read `state-mismatch` for a few days on that pf before building it (FU-297).
+**Read on 26.7.11p3 (2026-12-28, #5613): it still climbs, and the stalls follow the jumps.** `pfctl -si` +
+`netstat -s -p pfsync` on both nodes every 10 s, 10:11Z → 20:11Z, opnsense-nx02 MASTER throughout. The MASTER's
+`state-mismatch` went 8,619 → 68,134 (+59,515) in three episodes and stayed almost flat outside them (2–14 per hour
+from 14:00Z on); the BACKUP's stayed at 236. The two large episodes are pfsync stale-state storms on both nodes; the third is small on both (BACKUP +5,032
+stale states). Each stalled clone (`git_fetch_tail_stall` series born, 30-s steps) follows one within minutes:
+
+| Episode (Z) | MASTER `state-mismatch` | MASTER stale states | Largest 10-s sample | Stalls born (Z) |
+|---|---|---|---|---|
+| 10:40:01 → 10:55:03 | +46,800 | +476,600 | +15,072 at 10:42:32 | 10:42:00, 10:44:30, 10:52:00 |
+| 11:00:34 → 11:00:54 | +10,566 | +49,510 | +7,836 at 11:00:44 | 11:02:30 |
+| 13:06:57 → 13:07:37 | +1,483 | +2,170 | +653 at 13:07:17 | 13:09:30 |
+
+Three corrections to the 12-21 picture. (1) **The trigger is a burst of GitHub flows, not the clock**: the 09:30Z,
+10:00Z and 14:00Z–20:00Z cron bursts were flat (0 to +16) with no stall; the episodes are CI-ride load (at 10:40Z the
+port-443 states came mostly from nx-01 and wk-04, to GitHub `140.82.0.0/16` and Fastly `199.232.0.0/16`). (2) **A
+stale storm alone drops little**: 12:37Z had +112,000 stale states on the MASTER (+257,000 on the BACKUP) and only
++321 `state-mismatch`, no stall. (3) **Every NAT'd flow is two synced states on the MASTER** — the LAN-in state (the
+default LAN allow rule) and the WAN-out NAT state (the generated `route-to` pass-out rule) — so the `no-sync` fix is a
+rule for each leg, as #2532 + #2535 were for HAProxy. The fix itself still waits behind the MASTER converge flip and
+FU-298 (a).
 
 **WAN follows the master** (2026-09-30). The ISP gives ONE lease to ONE MAC and both nodes wear
 Big Data's `em0` MAC, so only the CARP MASTER may be on the WAN — two holders flap the MAC on the

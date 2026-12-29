@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# reviewer-session — review a project PR with Claude Code (subscription) in a scoped pod.
+# reviewer-session — review a project PR in a scoped pod, on the rail and harness the agent-gateway picks.
 #
 # The GATE between "worker opened a PR" and "GitHub auto-merges it". Shape-wise it's the worker's
 # sibling (agent-session.sh): clone the PROJECT repo, check out the PR branch, run a headless pass,
@@ -8,17 +8,14 @@
 # verdict into a mechanical merge gate, and GitHub's auto-merge completes the PR. Nobody clicks merge.
 #
 # Two distinct identities, on purpose:
-#   • LLM auth = the operator SUBSCRIPTION via the ADR-087 ref rail (the pod holds only
-#     ref:agent-coordinator/coordinator-claude; the egress proxy injects the token — FU-066d): free at
-#     margin, a strong model, deliberately DECORRELATED from the cheap OpenRouter model that wrote the
-#     PR. Reviewer must be at least as capable as the author; same model = same blind spots. Review +
-#     coordination are the SAFETY NET, so they run on the SUBSCRIPTION with a capable model — NOT the cheap
-#     OpenRouter models the workers use. Don't cheap out on the reviewer. On the PLATFORM stack the gateway
-#     picks the model (policy.json roles.reviewer = tier `heavy` → anthropic `[opus, fable]`, so opus); the
-#     `sonnet` default below is the old-proxy path's (every other stack, and the gateway's fallback).
-#     (Proven live: on sleep-tracking#9 a *sonnet* reviewer caught the *coordinator's* own misjudgment —
-#     dispatching a review on a DIRTY, superseded PR — and recommended close. Sonnet is sufficient here;
-#     opus is available for a genuinely high-stakes PR via --model, but it is not the default.)
+#   • LLM session = the agent-gateway's (POST /sessions, role `reviewer`, the stack that claims the repo
+#     in agents/stacks.json; the reviewer-gateway-admit block). The gateway picks the rail, the harness
+#     and the model (policy.json roles.reviewer, a strong tier), deliberately DECORRELATED from the cheap
+#     model that wrote the PR: the reviewer must be at least as capable as the author, and the same model
+#     has the same blind spots. Review + coordination are the SAFETY NET — don't cheap out on them.
+#     The pod pulls its own LLM env in-pod; no credential or ref is in the launcher or the manifest.
+#     There is no other path: a review the gateway does not admit waits for the next tick, and --model
+#     is refused.
 #   • VISIBILITY — the reviewer must see enough to reason about MESSY situations, not just the diff: it
 #     does a FULL `gh repo clone` (master present) + `gh pr checkout`, so it can diff the PR against
 #     current master and spot conflicts/supersession (that's how it found master's ced837d superseded #9).
@@ -32,8 +29,10 @@
 # there. The reviewer only READS the diff + submits a review — it never executes project code (CI does
 # that), so it needs neither the project's egress/budget sandbox nor merge rights.
 #
-#   bash agents/reviewer-session.sh sleep-tracking 8
+#   AGENT_GATEWAY_CALLER_SA=sleep-agents/agentstack-loop bash agents/reviewer-session.sh sleep-tracking 8 --loop-ns sleep-agents
 #       → clone teststuffstash/sleep-tracking, `gh pr checkout 8`, /code-review, submit verdict, exit.
+# A hand run has no mounted caller token, so without both (the jail canary mint, and a bind namespace
+# that caller is granted) the gateway does not admit it and no pod is created.
 #
 # The project-specific review rubric lives IN THE PROJECT REPO at .agents/review.md (versioned with
 # the code, visible to PR authors) and is appended as Claude's system prompt — the same mechanism the
@@ -79,7 +78,7 @@ KUBECTL="$(command -v kubectl || true)"
 [ -x "$KUBECTL" ] || KUBECTL="kubectl"
 
 ORIG_ARGS=("$@")   # the gateway-outcome re-admission re-enters with the SAME argv (reviewer-gateway-outcome)
-PROJECT="${1:?usage: reviewer-session <project> <pr-number> [--repo owner/name] [--model m] [--rubric path]}"
+PROJECT="${1:?usage: reviewer-session <project> <pr-number> [--repo owner/name] [--rubric path]}"
 PR="${2:?usage: reviewer-session <project> <pr-number> ...}"
 shift 2 || true
 # Stack for the telemetry attrs (cost attribution): derived from the claims mirror, tolerant of
@@ -89,9 +88,9 @@ STACK_LABEL="${STACK_LABEL:-$(jq -r --arg r "$PROJECT" \
   "$(dirname "$0")/stacks.json" 2>/dev/null | head -1)}"
 STACK_LABEL="${STACK_LABEL:-none}"
 
-# Pro/Max subscription ⇒ sonnet (a strong reviewer, free at margin). Override for a high-stakes PR
-# (e.g. --model opus) or a metered run. Rubric path is relative to the project repo root.
-REPO_SLUG=""; MODEL="sonnet"; RUBRIC=".agents/review.md"; PERM_MODE="bypassPermissions"; ROUND="1"; GO_SERVED=0; MODEL_RAIL=""
+# The model is the gateway's (set at admission); --model is parsed only to be refused there.
+# Rubric path is relative to the project repo root.
+REPO_SLUG=""; MODEL=""; RUBRIC=".agents/review.md"; PERM_MODE="bypassPermissions"; ROUND="1"; GO_SERVED=0; MODEL_RAIL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo)            REPO_SLUG="$2"; shift 2;;   # owner/name or full URL; default teststuffstash/<project>
@@ -99,8 +98,7 @@ while [ $# -gt 0 ]; do
     --rubric)          RUBRIC="$2"; shift 2;;      # project-relative path to the review system prompt
     --permission-mode) PERM_MODE="$2"; shift 2;;
     --round)           ROUND="$2"; shift 2;;       # review iteration on this PR (transcript prefix reviewer-r<N>)
-    --loop-ns)         LOOP_NS_ARG="$2"; shift 2;;  # FU-080 perStack: run the reviewer pod in <stack>-agents as agentstack-loop; the review-bot token is fetched per-run from the proxy's TokenReview-gated /loop-git-token?role=reviewer (no Secret in that ns)
-    --decorrelate-from) DECORRELATE_FROM="$2"; shift 2;;  # model family to decorrelate from (M5 evidence row — the served model, never the requested id)
+    --loop-ns)         LOOP_NS_ARG="$2"; shift 2;;  # FU-080 perStack: run the reviewer pod in <stack>-agents as agentstack-loop; the review-bot token is fetched per-run from the git broker's TokenReview-gated /loop-git-token?role=reviewer (no Secret in that ns)
     *) echo "unknown arg: $1" >&2; exit 2;;
   esac
 done
@@ -113,8 +111,8 @@ done
 # the Sensor path reviewed, APPROVED and auto-merged agent-runtime#57 for a stack that had opted
 # out — in the same minute the tick logged the correct skip. reviewer-optout.sh is the single read
 # and the single (fail-CLOSED) posture; it prints its own reason to stderr.
-# FIRST, deliberately: before the head-sha probe, before the latch, before the pod. A disabled
-# stack must cost neither a GitHub call nor a subscription session.
+# FIRST, deliberately: before the head-sha probe, before gateway admission, before the pod. A
+# disabled stack must cost neither a GitHub call nor a model session.
 # ⚠ The prompt's STEP 0 cannot stand in for this. That self-guard runs INSIDE the reviewer pod —
 # by then the review the operator disabled has already been dispatched and paid for. This is the
 # shell-level backstop the two Argo comments already claim exists.
@@ -132,8 +130,8 @@ fi
 # edge path still dispatched a review, approved it, and auto-merge still fired — exactly the
 # homelab#204 shape one lane over. slo-teeth.sh is the single read and the single (FAIL-OPEN)
 # posture; it prints its own reason to stderr.
-# FIRST, deliberately: before the head-sha probe, before the latch, before the pod. A burnt
-# stack must cost neither a GitHub call nor a subscription session.
+# FIRST, deliberately: before the head-sha probe, before gateway admission, before the pod. A
+# burnt stack must cost neither a GitHub call nor a model session.
 # FAIL-OPEN: a dead Prometheus must never freeze every merge lane (rule #6 in reverse —
 # availability of the gate < the gate). An unreachable metric is NOT evidence of a burnt budget.
 # >>>REPLAY:slo-teeth-gate>>>
@@ -289,7 +287,8 @@ if [ -n "${LOOP_NS_ARG:-}" ]; then
   # Assignment THEN export (homelab#617): `export X="$(…)" || …` reports export's status, so a
   # failed fetch never fired this guard and the review ran blind — the reviewer twin of the
   # coordinator bug, caught by replay loop-fetch-guard/reviewer-fetch-retry (2026-09-23).
-  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\")\" || { echo 'FATAL: loop-reviewer token fetch refused/failed — not reviewing blind'; exit 1; }; export GH_TOKEN; "
+  # The git broker is the only source of this token (homelab#5385): no second server.
+  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\")\" || { echo 'FATAL: loop-reviewer token fetch refused/failed — not reviewing blind'; exit 1; }; export GH_TOKEN; "
 fi
 # <<<REPLAY:loop-fetch-guard<<<
 [ -f "$HERE/../argocd/components/agent-images/images.env" ] && . "$HERE/../argocd/components/agent-images/images.env" # pinned agent image versions (no :latest)
@@ -385,7 +384,7 @@ fi
 # pin (homelab#3444) is what stops new verdicts from landing on an unread head.
 # Placement: after the currency gate (it reads that probe's JSON — no extra API call unless an own
 # CHANGES_REQUESTED is live at the content commit, then the one lastEditedAt read), BEFORE
-# gateway admission, the latch and the pod. FAIL-OPEN: an unreadable/odd probe (no reviews or
+# gateway admission and the pod. FAIL-OPEN: an unreadable/odd probe (no reviews or
 # commits array, no non-merge commit) dispatches as before; STEP 0 stays the backstop. The one
 # lastEditedAt read is still attempted on that dispatch, so STEP 0 is handed the body-edit time and
 # not "unread" (homelab#4703); REVIEW_VERDICT_FLOOR stays empty.
@@ -465,212 +464,94 @@ case "$OWN_VERDICT" in
   *)
     read -r _ov_state _ov_at _ov_sha <<<"$OWN_VERDICT"
     _ov_sp=""
-    [ "$REVIEW_SAME_PATCH" = none ] || _ov_sp=", same patch as ${REVIEW_SAME_PATCH#* } where the verdict was filed (a rebase is not new content)"
+    if [ "$REVIEW_SAME_PATCH" != none ]; then
+      if [ "${REVIEW_SAME_PATCH% *}" = "${REVIEW_SAME_PATCH#* }" ]; then
+        _ov_sp=", GitHub shows the verdict on this commit although it was submitted before it (no patches to compare)"
+      else
+        _ov_sp=", same patch as ${REVIEW_SAME_PATCH#* } where the verdict was filed (a rebase is not new content)"
+      fi
+    fi
     echo "→ review of ${REPO_SLUG}#${PR} skipped — own live ${_ov_state} (${REVIEWER_LOGIN}, ${_ov_at}) at content commit ${_ov_sha}${_ov_sp} (own-verdict gate: STEP 0 would stand aside with own-verdict-at-head; a new non-merge commit, a dismissal, or a PR-body edit after an own CHANGES_REQUESTED re-opens it)"
     exit 0
     ;;
 esac
 # <<<REPLAY:reviewer-own-verdict-gate<<<
 
-# ── FU-270: admission through the agent-gateway's POST /sessions (PLATFORM stack only) ──────────
+# ── FU-270: admission through the agent-gateway's POST /sessions — the review's ONLY path ──────────
 # The worker's shape (agents/agent-session.sh, the gateway-sessions block) through the ONE shared
-# helper (agents/gateway-admit.sh): AGENT_GATEWAY=sessions is an env knob its dispatchers set for
-# the platform stack only (the review-<stack> cron in the agentstack Composition, the review-perstack
-# Sensor in review-argo.yaml), and this launcher guards on the same stack name. Under it the /route
-# consult, the FU-188 shadow pin, the FU-088 latch and the Go failover ladder are all SKIPPED — the
-# gateway's admission walk IS the capacity answer and owns the model (GW-SESSIONS-ADMIT).
-#   • The FU-188 pin's CONSTRAINT is the gateway's to hold: the request names NO harness, so the
-#     walk follows the role's rail order and the harness follows the picked cell (gateway/specs/
-#     endpoints/sessions.md §The harness follows the cell): an anthropic or Go cell → `claude`, a
-#     codex cell → `codex`. `--harnesses claude,codex` is what this pod runs — any other answer (an
-#     openai-only cell → opencode) fails closed in the helper. Policy roles.reviewer.rails lists no
-#     openrouter (never an openrouter-rail model this pod cannot ride, the 2026-08-26 class).
+# helper (agents/gateway-admit.sh). Every run asks: the stack is the one that claims the repo in
+# agents/stacks.json, and the gateway's admission walk IS the capacity answer and owns the model
+# (GW-SESSIONS-ADMIT).
+#   • The request names NO harness, so the walk follows the role's rail order and the harness follows
+#     the picked cell (gateway/specs/endpoints/sessions.md §The harness follows the cell): an
+#     anthropic or Go cell → `claude`, a codex cell → `codex`. `--harnesses claude,codex` is what
+#     this pod runs — any other answer (an openai-only cell → opencode) fails closed in the helper.
 #     REVIEW_HARNESS carries the answer into the pod, whose RUNPART runs `claude -p` or `agent-codex`.
-#   • Decorrelation from the author: the gateway has no family-exclusion input. Nothing regresses —
-#     the pin held /route at shadow, so decorrelate_from was computed and discarded (Goal #1769) —
-#     and the evidence stays: the author's served model is logged beside the admitted one.
-#   • An explicit --model is a model pin the gateway cannot take: that review keeps the old-proxy
-#     path, loudly. No dispatcher passes one (the assembly review is unpinned, FU-270) — it is the
-#     hand-run override (`--model opus` for a high-stakes PR) only.
-# Transition safety (seat ruling 2026-11-01): defer (rc 1) defers as the FU-088 latch does today
-# (exit 0 — the level-triggered reflex re-picks); refused-before-request (rc 2) or fail-closed (rc 3)
-# falls back to the old-proxy path below with one loud line, so a gateway outage never stops review.
+#   • Decorrelation from the author: the gateway has no family-exclusion input (FU-188).
+#   • A repo no stack claims, then an explicit --model (the gateway serves the model), are refused
+#     before any request: exit 2, no pod.
+# Not admitted = wait: defer (rc 1), refused-before-request (rc 2) and fail-closed (rc 3) print one
+# line and exit 0 with no pod — the level-triggered review tick picks the head again. The strike
+# re-entry runs this same block. A held key (rc 3, HTTP 409) is the one exit 3.
 # >>>REPLAY:reviewer-gateway-admit>>>
 . "${HERE}/gateway-admit.sh"
-GW_SESSIONS=""; REVIEW_GW_LABEL=""; GW_TOKEN_MOUNT=""; GW_TOKEN_VOLUME=""
-# The pod's harness: claude everywhere but a gateway dispatch that names codex (never read off a
-# refused admission — gw_admit sets GW_HARNESS before its usability check).
-REVIEW_HARNESS="claude"
-REVIEW_LLM_ENV='        - name: ANTHROPIC_BASE_URL
-          value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic"
-        - name: ANTHROPIC_AUTH_TOKEN
-          value: "ref:agent-coordinator/coordinator-claude"'
-if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
-  _gw_stack="$(jq -r --arg r "$PROJECT" \
-    '[.stacks[] | select([.repos[]? | if type=="object" then .name else . end] | index($r)) | .name][0] // ""' \
-    "$HERE/stacks.json" 2>/dev/null)" || _gw_stack=""
-  if [ "$_gw_stack" != "platform" ]; then
-    echo "WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack '${_gw_stack:-unresolved}' — reviewer admission is platform-only (FU-270); this review takes the old-proxy path" >&2
-  elif [ -n "${MODEL_SET_EXPLICIT:-}" ]; then
-    echo "WARN gateway(sessions): explicit --model ${MODEL} — the gateway owns the model, so this review keeps the old-proxy path (FU-270: transition fallback)" >&2
-  else
-    _gw_rc=0
-    gw_preflight_caller || _gw_rc=$?
-    if [ "$_gw_rc" = 0 ]; then
-      # The same-key gate, BEFORE the request (homelab#4541; the worker's twin is agent-session.sh,
-      # homelab#3713/#4142): a re-admission of the same (stack, task, round, attempt, bind)
-      # supersedes the active session (GW-SESSIONS-RETRY), so a second dispatcher admitting over a
-      # live review cut that review's token and was then refused at the FU-092 gate below, whose
-      # exit released the second session too — the running pod was left with no session (PR#4525,
-      # 2026-12-14: the exporter edge and the cron reflex, 12 s apart). Pod half: a live pod of
-      # this key refuses here, with the FU-092 line and its exit 3, and no request is sent.
-      # Terminal → the request goes out (the FU-092 gate reaps it at create); absent or
-      # unreadable → the session-list half decides.
-      _gw_holder=""
-      # shellcheck disable=SC2086  # $KUBE is deliberately unquoted: empty must expand to no argument (kube.sh)
-      _gw_holder="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" --ignore-not-found -o jsonpath='{.status.phase}' 2>/dev/null)" || _gw_holder=""
-      case "$_gw_holder" in
-        ""|Succeeded|Failed) ;;
-        *) echo "REVIEW REFUSED: pod ${POD} already ${_gw_holder} — this (pr, head) is under review (FU-092 key); no gateway request." >&2; exit 3;;
-      esac
-      # Session-list half: with no pod of the key, an active gateway session of this (stack, task,
-      # round, attempt, bind) admitted under 300 s ago is a dispatcher that has not reached its pod
-      # create yet. Refused, exit 3, no request. Older than 300 s with no pod is a leak, and the
-      # request goes out. A list read that fails (curl error, non-200, a body that does not parse)
-      # names no holder: fail-open.
-      if [ -z "$_gw_holder" ]; then
-        _gw_lsf="$(mktemp)"; _gw_lhttp=""; _gw_lhit=""
-        _gw_ltask="${TASK_KEY:-review-${PROJECT}-${PR}}"
-        _gw_lhttp="$(curl -sS --max-time 10 -o "$_gw_lsf" -w '%{http_code}' -H @<(gw_auth_header) \
-            -X GET "${GW_URL}/sessions?task=${_gw_ltask}" 2>/dev/null)" || _gw_lhttp="000"
-        if [ "$_gw_lhttp" = "200" ]; then
-          _gw_lhit="$(jq -r --arg task "$_gw_ltask" --argjson round "$ROUND" --argjson attempt "${AGENT_GATEWAY_ATTEMPT:-1}" \
-              --arg ns "$NS" --arg sa "$POD_SA" --arg pod "$POD" --argjson now "$(date -u +%s)" '
-            first(.sessions[]? | objects
-              | select(.state == "active" and .stack == "platform" and .task == $task
-                       and .round == $round and .attempt == $attempt and (.id | type) == "string"
-                       and .bind == {namespace: $ns, serviceaccount: $sa, pod: $pod})
-              | ((.created_at | try fromdateiso8601 catch null) as $c | select($c != null)
-                 | ($now - $c) | floor) as $age
-              | select($age < 300)
-              | "\(.id) \($age)")' "$_gw_lsf" 2>/dev/null)" || _gw_lhit=""
-        fi
-        rm -f "$_gw_lsf"
-        if [ -n "$_gw_lhit" ]; then
-          echo "REVIEW REFUSED: session ${_gw_lhit%% *} admitted ${_gw_lhit##* }s ago for pod ${POD} — this (pr, head) is being dispatched (FU-092 key); no gateway request." >&2; exit 3
-        fi
-      fi
-      # --attempt: this launcher's own re-admission counter at the SAME round (GW-SESSIONS-RETRY),
-      # set only by its strike re-entry (reviewer-gateway-outcome); unset = attempt 1.
-      gw_admit --stack platform --role reviewer --task "${TASK_KEY:-review-${PROJECT}-${PR}}" --round "$ROUND" \
-        --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harnesses claude,codex --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
-    fi
-    case "$_gw_rc" in
-      0)
-        GW_SESSIONS=1; trap 'gw_release' EXIT
-        REVIEW_HARNESS="$GW_HARNESS"
-        echo "→ gateway(sessions): reviewer served ${GW_MODEL}; author's served model ${DECORRELATE_FROM:-unknown} (evidence only — no family exclusion at the gateway; FU-188)"
-        # The pod's harness invocation model is the gateway's, rail prefix stripped (GW-MODEL-RESOLVE);
-        # a codex ride reads CODEX_MODEL from its pulled env (agent-codex) — MODEL is then a label.
-        MODEL="$GW_WIRE_MODEL"; MODEL_RAIL="$GW_RAIL"; GO_SERVED=0
-        [ "$GW_RAIL" = "opencode" ] && GO_SERVED=1
-        # The skipped region: no /route consult (AGENT_ROUTER=off) and no FU-088 latch / Go ladder
-        # (the go-failover gate's adopted arm — the gateway decided the model and the capacity).
-        AGENT_ROUTER="off"; _router_adopted="gateway"
-        # The pod pulls its own LLM env (GW-SESSIONS-PULL): the URL + key NAMES as plain values, a
-        # projected token (audience agent-gateway) to authenticate the pull — no credential in the
-        # launcher or the manifest, the old /anthropic ref included.
-        REVIEW_LLM_ENV="        - name: AGENT_GATEWAY_PULL_URL
+GW_SESSIONS=""
+_gw_stack="$(jq -r --arg r "$PROJECT" \
+  '[.stacks[] | select([.repos[]? | if type=="object" then .name else . end] | index($r)) | .name][0] // ""' \
+  "$HERE/stacks.json" 2>/dev/null)" || _gw_stack=""
+if [ -z "$_gw_stack" ]; then
+  echo "REVIEW REFUSED: no stack in agents/stacks.json claims the repo '${PROJECT}' — the gateway admits a review for its stack." >&2
+  exit 2
+fi
+if [ -n "${MODEL_SET_EXPLICIT:-}" ]; then
+  echo "REVIEW REFUSED: --model ${MODEL} — the gateway serves the model of a review; run without --model." >&2
+  exit 2
+fi
+_gw_rc=0
+gw_preflight_caller || _gw_rc=$?
+if [ "$_gw_rc" = 0 ]; then
+  # --attempt: this launcher's own re-admission counter at the SAME round (GW-SESSIONS-RETRY),
+  # set only by its strike re-entry (reviewer-gateway-outcome); unset = attempt 1.
+  gw_admit --stack "$_gw_stack" --role reviewer --task "${TASK_KEY:-review-${PROJECT}-${PR}}" --round "$ROUND" \
+    --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harnesses claude,codex --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
+fi
+case "$_gw_rc" in
+  0)
+    GW_SESSIONS=1; trap 'gw_release' EXIT
+    REVIEW_HARNESS="$GW_HARNESS"
+    echo "→ gateway(sessions): reviewer served ${GW_MODEL}"
+    # The pod's harness invocation model is the gateway's, rail prefix stripped (GW-MODEL-RESOLVE);
+    # a codex ride reads CODEX_MODEL from its pulled env (agent-codex) — MODEL is then a label.
+    MODEL="$GW_WIRE_MODEL"; MODEL_RAIL="$GW_RAIL"; GO_SERVED=0
+    [ "$GW_RAIL" = "opencode" ] && GO_SERVED=1
+    # The pod pulls its own LLM env (GW-SESSIONS-PULL): the URL + key NAMES as plain values, a
+    # projected token (audience agent-gateway) to authenticate the pull — no credential in the
+    # launcher or the manifest.
+    REVIEW_LLM_ENV="        - name: AGENT_GATEWAY_PULL_URL
           value: \"${GW_PULL_URL}\"
         - name: AGENT_GATEWAY_ENV_KEYS
           value: \"${GW_ENV_KEYS}\""
-        GW_TOKEN_MOUNT=$'\n        - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }'
-        GW_TOKEN_VOLUME=$'\n    - name: gateway-token\n      projected:\n        sources:\n          - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 600, path: token }'
-        REVIEW_GW_LABEL=", \"homelab.teststuff.net/gateway-session\": \"${GW_SESSION_ID}\"";;
-      1)
-        echo "→ review of ${PROJECT}#${PR} deferred — gateway ${GW_DEFER_REASON} (retry_after=${GW_RETRY_AFTER}s)"
-        exit 0;;
-      *)
-        # FU-270: transition fallback — deleted when the old proxy retires.
-        echo "WARN gateway admission refused rc=${_gw_rc} — old-proxy fallback" >&2;;
-    esac
-  fi
-fi
-# <<<REPLAY:reviewer-gateway-admit<<<
-
-# ── ADR-096: consult the router at the model-decision seam (POST /route) ──
-# role: reviewer → class review; the class policy orders the subscription rail first, so behaviour
-# is unchanged while capacity is ok — the routed pick replaces the literal, not the doctrine.
-# AGENT_ROUTER=shadow (default): consult + log the divergence, dispatch unchanged.
-# =authoritative: the decision REPLACES the model — but an explicit --model always wins.
-# =off: today's behavior exactly.
-# decorrelate_from is the M5 evidence row (the newest round's SERVED model, never the requested
-# id) — the router excludes that FAMILY across rails (#516's primitive).
-# Fail-open: unreachable proxy → static behavior, one loud line.
-_srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {}' "$HERE/stacks.json" 2>/dev/null)" || _srow="{}"
-[ -n "$_srow" ] || _srow='{}'
-_stack_rmode="$(printf '%s' "$_srow" | jq -r '.routerMode // ""')"
-if [ -z "${AGENT_ROUTER:-}" ] && [ -n "$_stack_rmode" ]; then AGENT_ROUTER="$_stack_rmode"; fi
-AGENT_ROUTER="${AGENT_ROUTER:-shadow}"
-# FU-188 INCIDENT PIN (2026-08-26): the review-class route can return an openrouter-rail model
-# (the ADR-115 market basis), which this subscription-only session cannot ride — the pod is
-# hardwired to the /anthropic surface, so the ride 404s with no verdict AND no strike
-# (oracle-fleet#277: 72 dead dispatches/24h, zero generations, router re-picks forever). Until
-# FU-188 legs (a)+(b) land, the reviewer consults in shadow at most; workers are untouched
-# (chainless stacks REQUIRE authoritative — agent-session.sh chainless-guard).
-if [ "$AGENT_ROUTER" = "authoritative" ]; then
-  echo "→ router: authoritative DOWNGRADED to shadow for the reviewer (FU-188 incident pin)"
-  AGENT_ROUTER="shadow"
-fi
-if [ "$AGENT_ROUTER" != "off" ]; then
-  ROUTER_URL="${AGENT_EGRESS_PROXY:-${AGENT_OPENROUTER_PROXY:-http://openrouter-proxy.agent-egress.svc.cluster.local:8080}}"
-  # No chain sent for reviewer — the class policy (class review) orders the rails server-side.
-  # No key_ref — the reviewer uses the subscription rail exclusively (ref:coordinator-claude).
-  # >>>REPLAY:route-request>>>
-  _route_labels="[]"
-  _route_urgency=""
-  _task="${TASK_KEY:-review-${PROJECT}-${PR}}"
-  _req="$(jq -nc --arg stack "$(printf '%s' "$_srow" | jq -r '.name // ""')" \
-      --arg task "$_task" --arg session "reviewer-${PROJECT}-${PR}-r${ROUND}" \
-      --arg urgency "$_route_urgency" \
-      --argjson labels "$_route_labels" \
-      --arg decorrelate_from "${DECORRELATE_FROM:-}" \
-      '{stack: $stack, task: $task, role: "reviewer", session: $session,
-        decorrelate_from: (if $decorrelate_from == "" then null else $decorrelate_from end),
-        labels: $labels, urgency: (if $urgency == "" then null else $urgency end)}')"
-  _decision="$(curl -fsS --max-time 5 -H "Content-Type: application/json" \
-      -d "$_req" "$ROUTER_URL/route" 2>/dev/null)" || _decision=""
-  if [ -z "$_decision" ]; then
-    echo "→ router: $ROUTER_URL unreachable — static model chain (fail-open, AGENT_ROUTER=$AGENT_ROUTER)"
-  else
-    _verdict="$(printf '%s' "$_decision" | jq -r '.decision // "?"')"
-    _rmodel="$(printf '%s' "$_decision" | jq -r '.model // ""')"
-    _rwhy="$(printf '%s' "$_decision" | jq -r '[.reason, .basis, (if .half_open then "half-open" else empty end)] | map(select(. != null and . != "")) | join(",")')"
-    echo "→ router(${AGENT_ROUTER}): ${_verdict} ${_rmodel:-—} [${_rwhy}] (static would be: ${MODEL})"
-    if [ "$AGENT_ROUTER" = "authoritative" ]; then
-      if [ -n "${MODEL_SET_EXPLICIT:-}" ]; then
-        echo "→ router: explicit --model ${MODEL} wins over the routed decision (ADR-096 override rule)"
-      elif [ "$_verdict" = "dispatch" ] && [ -n "$_rmodel" ]; then
-        MODEL="$_rmodel"; _router_adopted=1
-        # Consume the structured carrier when available
-        _resolved="$(printf '%s' "${_decision:-}" | jq -r '.resolved // empty' 2>/dev/null)"
-        if [ -n "$_resolved" ] && [ "$_resolved" != "null" ]; then
-          MODEL_RAIL="$(printf '%s' "$_resolved" | jq -r '.rail // ""')"
-          MODEL_HARNESS="$(printf '%s' "$_resolved" | jq -r '.harness // ""')"
-          MODEL_MODEL="$(printf '%s' "$_resolved" | jq -r '.model // ""')"
-          if [ -n "$MODEL_MODEL" ]; then
-            eval "$(python3 "$HERE/model_id.py" --shell "$MODEL")"
-          fi
-        fi
-        GO_SERVED=0
-        [ "${MODEL_RAIL:-}" = "opencode-go" ] && GO_SERVED=1
-      elif [ "$_verdict" = "defer" ]; then
-        _router_defer=1
-      fi
+    GW_TOKEN_MOUNT=$'\n        - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }'
+    GW_TOKEN_VOLUME=$'\n    - name: gateway-token\n      projected:\n        sources:\n          - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 600, path: token }'
+    REVIEW_GW_LABEL=", \"homelab.teststuff.net/gateway-session\": \"${GW_SESSION_ID}\"";;
+  1)
+    echo "→ review of ${PROJECT}#${PR} deferred — gateway ${GW_DEFER_REASON} (retry_after=${GW_RETRY_AFTER}s)"
+    exit 0;;
+  *)
+    # A held key (rc 3, HTTP 409): a second dispatcher of a live (pr, head) stops here with the
+    # FU-092 line and its exit 3.
+    if [ "$_gw_rc" = 3 ]; then
+      case "${GW_DEFER_REASON:-}" in "gateway-http 409:"*)
+        echo "REVIEW REFUSED: gateway held — this (pr, head) is under review (FU-092 key)." >&2
+        exit 3;;
+      esac
     fi
-  fi
-  # <<<REPLAY:route-request<<<
-fi
+    # At rc 2 the helper leaves no reason; its own PREFLIGHT REFUSED line carries the detail.
+    [ "$_gw_rc" != 2 ] || GW_DEFER_REASON="refused-before-request"
+    echo "→ review of ${PROJECT}#${PR} deferred — gateway ${GW_DEFER_REASON}"
+    exit 0;;
+esac
+# <<<REPLAY:reviewer-gateway-admit<<<
 
 # In-pod prep, run under `bash -lc` so the image's gh-wrapper (reads the LIVE ~1h token from
 # GH_TOKEN_FILE) is on PATH. gh repo clone → a full clone (master present) so /code-review can diff
@@ -1082,7 +963,7 @@ STEP 0 — SELF-GUARD (you are the LAST line of defense against automation loops
     • mergeStateStatus is DIRTY or UNKNOWN. DIRTY belongs to the merge-conflict lane (the coordinator dispatches a worker to rebase); UNKNOWN means GitHub is still computing mergeability and clears in seconds. Latching agent/error here would wedge the PR out of the very lane that owns its state, because agent/error excludes it from EVERY clause.
     • the checks on the CURRENT head have not concluded — some check is QUEUED/PENDING/IN_PROGRESS, or nothing has reported yet (gh pr checks ${PR}). Your dispatch premise was green-at-head; a push or a re-run since then belongs to the next pass, not to you. (A check that concluded FAILURE is not this case and is not yours either — the coordinator ci-red clause owns it. Stand aside the same way and name what you saw.)
       EXCEPTION — UN-ARMED MAJOR (label  major  present AND  autoMergeRequest  is null): the coordinator dispatched you, not the reflex, and a concluded FAILURE is the SUBJECT, not a precondition (coordinator README §Dependency major bumps; the 2026-09-28 #2046/#2047 drill). Run the migration lens on the red head. Explain the red under  ## Evidence  from the record the check itself left (the  management-sentinel  comment names the plan error and, since 2026-09-28, its  on <file> line N  position; the  ci  log names the failing step). If the red is an adaptation THIS repo needs (a provider block that became an attribute, a removed flag, a lockfile pin), --request-changes naming the exact edit — the coordinator dispatches a worker on the PR branch. If the red is environmental (an init failure on the box, a runner outage) or the record is unreadable, say so in the review body and stand aside with pre=checks-red-unattributed instead. Checks still RUNNING remain a precondition in both lanes.
-    • a LIVE verdict of YOUR OWN identity already exists for THIS EXACT COMMIT, i.e. submitted at or after the newest non-merge commit — OR filed on a commit whose patch equals the patch of this commit: a rebase is not new content (Renovate re-makes its commit with the same patch on every behind-base run). The launcher compared the patches for you (git patch-id --stable over the PR diff against its merge base):  ${REVIEW_SAME_PATCH}  ( none , or two short shas: the content commit, then the commit your newest verdict was filed on). When it is two shas and the first is the newest non-merge commit you see, your verdicts whose commit oid starts with the second count as live verdicts at this commit, in this rule and in (b) alike; otherwise only the time rule applies. Count ONLY reviews whose state field is APPROVED or CHANGES_REQUESTED in the reviews JSON — exactly the filter the reflex breaker count uses. A review shown DISMISSED is an ENDED round (someone dismissed it — a coordinator arbitration ruling or a human), NOT a verdict: never count it and never reconstruct its original state, because the dismissal is the point — the PR is reviewable again and the level-triggered path re-dispatches it. Counting a dismissed review as your own verdict refuses that re-review forever (homelab#556). A live verdict at head means another pass got there first; the work is done and its record is already on the PR. EXCEPTION — THE BODY-EDIT RE-REVIEW: the launcher read the time of the last edit of the PR body for you:  ${PR_BODY_EDITED_AT}  (a timestamp,  never , or  unread ). When your NEWEST live verdict at this commit is CHANGES_REQUESTED and that value is a timestamp LATER than the submittedAt of that verdict, the author answered your verdict in the PR body: this is NOT a precondition failure — go on and review, and the verdict you submit is the next round (your earlier verdict stays on the PR). An APPROVED never re-opens on a body edit, and  never  or  unread  re-opens nothing. ORDER: test (b) FIRST — when an EARLIER live verdict of yours at this commit is left unanswered as (b) defines it, the state is the anomaly of (b) and this exception does not apply.
+    • a LIVE verdict of YOUR OWN identity already exists for THIS EXACT COMMIT, i.e. submitted at or after the newest non-merge commit — OR filed on a commit whose patch equals the patch of this commit: a rebase is not new content (Renovate re-makes its commit with the same patch on every behind-base run). The launcher compared the patches for you (git patch-id --stable over the PR diff against its merge base):  ${REVIEW_SAME_PATCH}  ( none , or two short shas: the content commit, then the commit your newest verdict was filed on). When it is two shas and the first is the newest non-merge commit you see, your verdicts whose commit oid starts with the second count as live verdicts at this commit, in this rule and in (b) alike. When the two shas are the SAME sha, GitHub itself shows your verdicts on this commit although they were submitted before it was made: your verdicts whose commit oid starts with that sha count as live at this commit just the same, in this rule and in (b) alike, and no patches were compared (there was nothing to compare). Otherwise only the time rule applies. Count ONLY reviews whose state field is APPROVED or CHANGES_REQUESTED in the reviews JSON — exactly the filter the reflex breaker count uses. A review shown DISMISSED is an ENDED round (someone dismissed it — a coordinator arbitration ruling or a human), NOT a verdict: never count it and never reconstruct its original state, because the dismissal is the point — the PR is reviewable again and the level-triggered path re-dispatches it. Counting a dismissed review as your own verdict refuses that re-review forever (homelab#556). A live verdict at head means another pass got there first; the work is done and its record is already on the PR. EXCEPTION — THE BODY-EDIT RE-REVIEW: the launcher read the time of the last edit of the PR body for you:  ${PR_BODY_EDITED_AT}  (a timestamp,  never , or  unread ). When your NEWEST live verdict at this commit is CHANGES_REQUESTED and that value is a timestamp LATER than the submittedAt of that verdict, the author answered your verdict in the PR body: this is NOT a precondition failure — go on and review, and the verdict you submit is the next round (your earlier verdict stays on the PR). An APPROVED never re-opens on a body edit, and  never  or  unread  re-opens nothing. ORDER: test (b) FIRST — when an EARLIER live verdict of yours at this commit is left unanswered as (b) defines it, the state is the anomaly of (b) and this exception does not apply.
     • the linked issue could not be read (403/NOT_FOUND) — ISSUE_UNREADABLE. When the OWN credential of the reviewer cannot read the issue this PR claims to fix, the session must NOT emit a content verdict from that premise. The Touches: footprint, sprout depth, and issue body are all unavailable; a verdict built without them is unreliable (homelab#1038: four false CHANGES_REQUESTED on sleep-tracking#137). Post a standing-aside comment with pre=issue-unreadable, emit a TOOL_GAP line naming the issue read failure, and stop. On reproduction (a second session hitting the same unreadable issue), escalate via the platform-intake filing contract (coordinator README, "Cross-boundary filing") — do NOT keep standing aside.
   IDEMPOTENT ASIDE — the aside is keyed by (content commit, precondition), NOT by pass and NOT by the branch tip. Before posting, read the existing comments — the  comments  field of the STEP 0 call above already have them, no second call needed: if one of YOUR asides (author.login  ${REVIEWER_LOGIN} ) already carries a marker naming the newest NON-MERGE commit AND this same precondition, post NOTHING, emit a SILENT_DEDUP_ASIDE record to a marker file, and exit silently. Several passes can hit one precondition while the queue drains, and a pile of near-identical bot comments is itself an anomaly signal — never manufacture the thing this guard watches for. The dedup key is a MACHINE MARKER (ADR-103 channel-separation precedent: match on the marker, never on prose — two asides for the same precondition whose only difference is the prose tail never match; the PR#547 asides landed at efc90c5a and at fd2efc80 for one content commit), first line exactly:
     STANDING ASIDE: <precondition> at <content-commit-sha8> — no verdict; the level-triggered review path re-dispatches when this settles. <!-- standing-aside head=<content-commit-sha8> pre=<precondition-slug> -->
@@ -1429,7 +1310,9 @@ if [ "${REVIEW_HARNESS:-claude}" = "codex" ]; then
   review_codex
   RC=$?
 else
-  claude -p "$PROMPT" --model "$MODEL" $RUBRIC_FLAG ${MCP_FLAG:-} --permission-mode "$PERM_MODE" --output-format json > /tmp/result.json
+  # #5045: a bound review pod (AGENT_GATEWAY_PULL_URL set) runs on the pulled exact ANTHROPIC_MODEL
+  _claude_model="$MODEL"; [ -z "${AGENT_GATEWAY_PULL_URL:-}" ] || _claude_model="${ANTHROPIC_MODEL:-$MODEL}"
+  claude -p "$PROMPT" --model "$_claude_model" $RUBRIC_FLAG ${MCP_FLAG:-} --permission-mode "$PERM_MODE" --output-format json > /tmp/result.json
   RC=$?
 fi
 # >>>REPLAY:reviewer-exit-contract>>>
@@ -1560,63 +1443,9 @@ if ! printf '%s\n' "$_COMBINED" | bash -n /dev/stdin 2>/dev/null; then
   echo "FATAL: combined pod script has a syntax error — review dispatch aborted before pod creation (homelab#1113)" >&2
   exit 1
 fi
-# FU-270: a gateway-admitted review's FIRST step is the in-pod env pull (GW_PULL_PRELUDE, empty on
-# the old-proxy path) — ahead of the transcript trap: a failed pull exits 97 before claude starts.
+# FU-270: the review pod's FIRST step is the in-pod env pull (GW_PULL_PRELUDE) — ahead of the
+# transcript trap: a failed pull exits 97 before claude starts.
 ARGS="[\"bash\",\"-lc\",$(printf '%s%s\n%s\n%s\n%s' "${GW_PULL_PRELUDE:-}" "$UPLOADER" "$PREP" "$TOUCHESPART" "$RUNPART" | jq -Rs .)]"
-
-# >>>REPLAY:reviewer-go-failover-gate>>>
-# FU-088(a): defer while the subscription is 429-latched (covers the Sensor path too, which
-# dispatches this script directly without the reflex tick's guard). Level-triggered upstream —
-# the backstop tick re-picks this PR once the latch clears, so a skip loses nothing.
-# FAIL-OVER LADDER (homelab#424, ADR-096 shadow): when the subscription is latched, probe the Go rail
-# (/opencode-limit). If Go is available (limited=false), serve the review from the Go rail
-# instead of deferring. An explicit --model always wins — the failover only kicks in when
-# the operator didn't pin a model.
-# The /route consult above may have already resolved the model (authoritative mode). In that case
-# only the deferral arm applies. In shadow/off/unreachable mode the routed verdict did NOT replace
-# the model, so the legacy ladder remains the dispatch's only capacity gate — identical to the
-# pattern agent-session.sh uses downstream of a shadow consult.
-if [ -n "${_router_defer:-}" ]; then
-  echo "→ review of ${PROJECT}#${PR} deferred — ${_rwhy:-router deferral}"
-  exit 0
-elif [ -z "${_router_adopted:-}" ]; then
-  # shadow/off, or the router was unreachable/declined: the routed verdict did NOT replace the
-  # model, so this dispatch's ONLY capacity gate is the legacy ladder — exactly as agent-session.sh
-  # keeps its static chain + FU-088 gates intact downstream of the consult in shadow mode.
-  if ! bash "$HERE/subscription-latch.sh"; then
-    # Subscription is latched — probe the Go rail before deferring.
-    # Reuse the same proxy base URL that subscription-latch.sh uses (AGENT_EGRESS_PROXY env).
-    PROXY="${AGENT_EGRESS_PROXY:-http://openrouter-proxy.agent-egress.svc.cluster.local:8080}"
-    go_reply="$(curl -fsS --max-time 5 "$PROXY/opencode-limit" 2>/dev/null)" || go_reply=""
-    go_limited="true"
-    if [ -n "$go_reply" ]; then
-      go_limited="$(printf '%s' "$go_reply" | jq -r '.limited // false' 2>/dev/null)" || go_limited="true"
-    fi
-    if [ "$go_limited" = "false" ]; then
-      # Go rail is available — use it for this review (only when no explicit --model was passed).
-      if [ -z "${MODEL_SET_EXPLICIT:-}" ]; then
-        # 2026-09-17: qwen3.5-plus is DEAD — the vendor still lists it in /v1/models but every
-        # call returns `400 … Model is unavailable` (3/3 probes), and it left the published
-        # pricing table. Its listing is not a liveness signal. The replacement is its own lane's
-        # successor, qwen3.7-plus: tool_use round-trip probed the same day (4.3s,
-        # thinking+tool_use), $0.40/$1.60/cR $0.04 and a **$60/mo** pool — where the first pick
-        # (qwen3.8-max, also tool-verified) carried only $15, i.e. ~22 rounds at the measured ≈$1
-        # draw. Failover duty wants POOL, not tier: a max-tier reviewer that runs out mid-latch
-        # reviews nothing. qwen3.6-plus is the same pool at a higher output price (0.50/3.00).
-        MODEL="opencode-go/qwen3.7-plus"
-        GO_SERVED=1
-        echo "→ Anthropic latched — serving review of ${PROJECT}#${PR} from the Go rail (opencode-go/qwen3.7-plus)"
-      else
-        echo "→ review of ${PROJECT}#${PR} deferred — subscription rate-limited (explicit --model=${MODEL} pinned, cannot failover to Go)"
-        exit 0
-      fi
-    else
-      echo "→ review of ${PROJECT}#${PR} deferred — subscription rate-limited (FU-088 latch)"
-      exit 0
-    fi
-  fi
-fi
-# <<<REPLAY:reviewer-go-failover-gate<<<
 
 # FU-092 atomic gate (the worker pattern): a TERMINAL same-key holder is reaped — the dispatch
 # predicate (reflex/Sensor: bot_review_at_head=none) already guarantees this head has no verdict
@@ -1637,18 +1466,12 @@ esac
 # >>>REPLAY:reviewer-rail-label>>>
 # A review served from the Go rail draws the OPENCODE windows, not the Anthropic subscription —
 # so it must not carry the FU-088 semaphore's label (that selector counts Anthropic slots) and
-# must carry the rail label the Go semaphore counts (OPENCODE_MAX_RUNNING). The worker launcher
-# has decided this since 2026-08-17 (agent-session.sh, the `opencode-go/*` case); the reviewer's
-# pod template hardcoded the subscription label, so every Go-rail failover ride took an Anthropic
-# slot it could not use and was invisible to the Go bound. Found live 2026-09-17 on the two
-# qwen3.7-plus reviews: both labelled subscription-session=claude, neither labelled rail.
-# The inversion is what makes it worth a guard: failover fires precisely BECAUSE the Anthropic
-# window is latched, so the rides routing around it were consuming the slots they were meant to
-# free — five of them would have blocked subscription dispatch outright.
-# A gateway-admitted review (GW_SESSIONS): GW_MODEL keeps the rail prefix the stripped invocation
-# MODEL lost. Never GW_MODEL alone — a refused admission (the old-proxy fallback) leaves it set.
-_label_model="${MODEL:-}"; [ -z "${GW_SESSIONS:-}" ] || _label_model="${GW_MODEL:-}"
-case "$_label_model" in
+# must carry the rail label the Go semaphore counts (OPENCODE_MAX_RUNNING), as the worker launcher
+# does (agent-session.sh, the `opencode-go/*` case). Found live 2026-09-17: Go-served reviews took
+# Anthropic slots they could not use and were invisible to the Go bound.
+# Only an admitted review reaches here. GW_MODEL keeps the rail prefix the stripped invocation
+# MODEL lost.
+case "$GW_MODEL" in
   opencode-go/*) REVIEW_RAIL_LABEL=', "homelab.teststuff.net/rail": opencode-go';;
   # A codex-rail ride draws the ChatGPT subscription, never the Anthropic one: no FU-088 semaphore
   # label, the rail label instead (the gateway holds the codex rail's own slot count).
@@ -1751,12 +1574,10 @@ spec:
         - name: AGENT_TS_SECRET_ACCESS_KEY
           valueFrom:
             secretKeyRef: { name: agent-transcripts-s3, key: writer_secret_access_key, optional: true }
-        # Subscription auth rides the ADR-087 ref rail (FU-066d) — the reviewer checks out
-        # LLM-authored PR code, so it of all roles must not hold the raw ~1y token. The pod carries
-        # only the opaque ref; the proxy resolves + injects (token + oauth beta). Do NOT also set
-        # ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN — they take auth precedence over this path.
-        # FU-270: a gateway-admitted review carries the pull URL + env key names instead (the
-        # reviewer-gateway-admit block) and pulls its LLM env in-pod — no ref, no token.
+        # LLM auth: the pod carries the gateway's pull URL + env key names (the reviewer-gateway-admit
+        # block) and pulls its LLM env in-pod — no credential and no ref here (it checks out
+        # LLM-authored PR code). Do NOT also set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN — they
+        # would take auth precedence over the pulled env.
 ${REVIEW_LLM_ENV}
         # gh clone / pr checkout / pr review: the REVIEW-BOT App token (distinct identity from the PR
         # author, or Approve self-rejects). Env is the frozen fallback; the image's gh-wrapper prefers
@@ -1793,7 +1614,7 @@ echo "→ waiting for ${POD} (clone + checkout + review)…"
 # verdict text. A caller that ingests this (the coordinator) gets a couple of lines, not the full run, and
 # we record exact tokens+cost — Claude Code computes total_cost_usd itself (subscription-equivalent).
 raw=$("$KUBECTL" $KUBE -n "$NS" logs -f "${POD}" 2>/dev/null || true)
-printf '%s\n' "$raw" | awk '/^\{/{exit} NF'                       # preamble before claude's JSON
+printf '%s\n' "$raw" | awk '/^\{/{f = 1} !f && NF'                       # preamble before claude's JSON
 json=$(printf '%s\n' "$raw" | awk '/^\{/{f=1} f')                 # claude's JSON result (from first {)
 if [ -n "$json" ]; then
   printf '%s' "$json" | jq -r '"→ reviewer \(.subtype // "done"): in=\(.usage.input_tokens // 0) out=\(.usage.output_tokens // 0) cache_read=\(.usage.cache_read_input_tokens // 0) turns=\(.num_turns // 0) cost=$\(.total_cost_usd // 0)", (.result // "")' 2>/dev/null \
@@ -1873,12 +1694,13 @@ review_outcome_class() {
   esac
 }
 if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
-  GW_OUTCOME=""; GW_OUTCOME_SUB=""; GW_STRUCK=""
+  GW_OUTCOME=""; GW_OUTCOME_SUB=""; GW_STRUCK=""; GW_REPORTED=""
   read -r GW_OUTCOME GW_OUTCOME_SUB <<< "$(review_outcome_class "${_pod_phase:-}" "${_pod_rc}" "${raw:-}")" || true
   if [ -n "$GW_OUTCOME" ]; then
     _gw_ores="$(curl -fsS --max-time 10 -H 'Content-Type: application/json' -H @<(gw_auth_header) -X POST \
         "${GW_URL}/sessions/${GW_SESSION_ID}/outcome" \
         -d "$(jq -nc --arg c "$GW_OUTCOME" --arg s "$GW_OUTCOME_SUB" '{class: $c} + (if $s != "" then {subclass: $s} else {} end)')" 2>/dev/null)" \
+      && GW_REPORTED=1 \
       && GW_STRUCK="$(printf '%s' "$_gw_ores" | jq -r '.strike.class // empty' 2>/dev/null || true)" \
       && echo "→ gateway(sessions): outcome ${GW_OUTCOME} (${GW_OUTCOME_SUB}) reported for ${GW_SESSION_ID} (attempt ${AGENT_GATEWAY_ATTEMPT:-1})${GW_STRUCK:+ — strike ${GW_STRUCK} counted}" \
       || echo "WARN gateway(sessions): outcome ${GW_OUTCOME} for ${GW_SESSION_ID} NOT reported — no strike counted from this ride" >&2
@@ -1886,7 +1708,12 @@ if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
     echo "→ gateway(sessions): no outcome reported for ${GW_SESSION_ID} (pod ${_pod_phase:-unknown}, exit ${_pod_rc}) — this end is no verdict on the ride"
   fi
   gw_release
-  if [ -n "$GW_STRUCK" ]; then
+  # #5045: a non-clean anthropic outcome answered with no strike (a refused id the gateway holds,
+  # or a relayed 429) re-admits through the same path a counted strike takes.
+  _gw_nostrike=""
+  [ -z "$GW_REPORTED" ] || [ -n "$GW_STRUCK" ] || [ "$GW_OUTCOME" = "clean" ] || [ "${MODEL_RAIL:-}" != "anthropic" ] || _gw_nostrike=1
+  if [ -n "$GW_STRUCK" ] || [ -n "$_gw_nostrike" ]; then
+    _gw_lbl="strike ${GW_STRUCK}"; [ -n "$GW_STRUCK" ] || _gw_lbl="outcome ${GW_OUTCOME} with no strike (rail anthropic)"
     _gw_attempt="${AGENT_GATEWAY_ATTEMPT:-1}"; _gw_why=""
     if [ "$_gw_attempt" -gt "$REVIEW_AUTO_ATTEMPTS" ]; then
       _gw_why="cap ${REVIEW_AUTO_ATTEMPTS} reached"
@@ -1916,13 +1743,13 @@ if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
       fi
     fi
     if [ -z "$_gw_why" ]; then
-      echo "→ gateway(sessions): strike ${GW_STRUCK} — re-admitting review round ${ROUND} at attempt $(( _gw_attempt + 1 )) (the gateway excludes the struck cell; this ride posted nothing)"
+      echo "→ gateway(sessions): ${_gw_lbl} — re-admitting review round ${ROUND} at attempt $(( _gw_attempt + 1 )) (the gateway excludes the struck cell; this ride posted nothing)"
       export REVIEW_T0
       _gw_rc=0
       AGENT_GATEWAY_ATTEMPT="$(( _gw_attempt + 1 ))" bash "$0" "${ORIG_ARGS[@]}" || _gw_rc=$?
       exit "$_gw_rc"
     fi
-    echo "→ gateway(sessions): strike ${GW_STRUCK} at attempt ${_gw_attempt} — no automatic re-admission (${_gw_why}); the level-triggered review path re-dispatches"
+    echo "→ gateway(sessions): ${_gw_lbl} at attempt ${_gw_attempt} — no automatic re-admission (${_gw_why}); the level-triggered review path re-dispatches"
   fi
 fi
 # <<<REPLAY:reviewer-gateway-outcome<<<
@@ -1933,20 +1760,23 @@ if [ "${_pod_rc}" = "0" ]; then
   # homelab#560: gated on a successful run. A failed/terminal-less session rings NOTHING — the red
   # workflow IS the signal, and the level-triggered backstops re-pick at their natural cadence; a
   # ring→fail→ring loop on a persistent failure is its own anomaly signal, not an accelerator.
-  # FU-080 doorbell routing: carry {stack,loop_ns} for a GRADUATED stack so the coordinator Sensor's
-  # per-stack trigger inlines into <loop_ns>; else plain {repo}. Best-effort (miss → */10 cron covers).
-  _grad="$(jq -r --arg r "$PROJECT" '.stacks[]|select((.graduated // false)==true)|select([.repos[]]|index($r))|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
+  # FU-080 doorbell routing: carry {stack,loop_ns} for a repo of any stack in stacks.json so the
+  # coordinator Sensor's per-stack trigger inlines into <loop_ns>; a repo no stack lists rings plain
+  # {repo}. Best-effort (miss → */10 cron covers).
+  # >>>REPLAY:reviewer-ring-door>>>
+  _rstack="$(jq -r --arg r "$PROJECT" '.stacks[]|select([.repos[]]|index($r))|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
   # FU-085 compound: a CHANGES_REQUESTED verdict IS item-shaped — carry the unit so the Sensor's
   # workflow runs the scan's fast-path (scoped re-validation + dispatch) instead of a full sweep.
   # Computed HERE in script code (never the LLM); any other verdict rings the plain doorbell and
   # the full scan/cron decide. The fast-path re-validates, so a stale unit costs a few gh calls.
   _unit=""
   [ "${_verdict:-}" = "CHANGES_REQUESTED" ] && _unit=",\"unit\":\"changes-requested|${PROJECT}|pr-${PR}\""
-  if [ -n "$_grad" ] && [ "$_grad" != "null" ]; then
-    _door="{\"repo\":\"${PROJECT}\",\"stack\":\"${_grad}\",\"loop_ns\":\"${_grad}-agents\"${_unit}}"
+  if [ -n "$_rstack" ] && [ "$_rstack" != "null" ]; then
+    _door="{\"repo\":\"${PROJECT}\",\"stack\":\"${_rstack}\",\"loop_ns\":\"${_rstack}-agents\"${_unit}}"
   else
     _door="{\"repo\":\"${PROJECT}\"${_unit}}"
   fi
+  # <<<REPLAY:reviewer-ring-door<<<
   curl -m 5 -s -X POST -H "Content-Type: application/json" -d "$_door" \
     "${AGENT_LOOP_WEBHOOK:-http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000}/coordinate" \
     >/dev/null 2>&1 && echo "→ coordinator doorbell rung (/coordinate ${_door})" || true

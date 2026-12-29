@@ -30,7 +30,7 @@ run's window starts at the same checkpoint and is longer.
 
 `_retro/<series>/checkpoint.json` — `{until, covered_at, bundle_id, run_id, report_pr}`. Written only
 by `retro_pipeline.py publish`; it never moves backwards and never moves on a refused window. The
-oldest checkpoint across all series is the prune floor of the shared activity state.
+prune floor of the shared activity state is taken from the checkpoints of all series: the earliest `until` and the earliest `covered_at`, each on its own ([RETRO-ACTIVITY-PRUNE](activity.md#retro-activity-prune)).
 
 ## frozen bundle
 
@@ -48,10 +48,8 @@ source and fails the run.
 
 ## cell
 
-One ride of a run, named by its **harness** (`claude`, `goose`), never by a model on the platform
-stack. On the platform stack a cell is one gateway admission for role `retro`; the gateway serves the
-model. Off-platform (and on a refused platform admission) a cell rides the old proxy on its
-harness's **transition model**.
+One ride of a run, named by its **harness** (`claude`, `goose`), never by a model. On every stack a cell
+is one gateway admission for role `retro`; the gateway serves the model.
 
 ## served model
 
@@ -112,3 +110,15 @@ ADR-103 (3)'s weekly platform KPI: distinct platform-logic failure events (coord
 prompt / scan defects) in the window. Today a cell counts it in prose under the report's
 `## Platform KPIs` heading; no code computes or stores it
 ([findings.md#retro-kpi-bucket-a](findings.md#retro-kpi-bucket-a)).
+
+## entry point
+
+`islands/retro/bin/pipeline.sh`: it takes the arguments of `agents/retro_pipeline.py` and starts the island's member or that script ([RETRO-SWITCH-SELECT](switch-over.md#retro-switch-select)).
+
+## member
+
+One part of the retro as one implementation runs it — an action of the pipeline, the PromQL guard or the report floor: the island's (`impl="new"`) or the old script's (`impl="old"`).
+
+## erred
+
+A run that exits with anything but 0, a `prepare` that exits 3 excepted ([RETRO-SWITCH-REPORT](switch-over.md#retro-switch-report)).

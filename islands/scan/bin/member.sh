@@ -4,6 +4,8 @@
 # Sourced by each entry point under bin/:  scan_island_run <member> [<owner/repo>] [args…]
 # The revert is the next line: set it to 1 and each pod's next clone of master runs the old scripts.
 SCAN_ISLAND_FALLBACK_DEFAULT=0
+# The stacks whose scan is the island's. Taking a name out is that stack's revert, from its next scan.
+SCAN_ISLAND_STACKS="platform circles idp sleep oracle"
 
 SCAN_ISLAND_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCAN_ISLAND_ROOT="$(cd "$SCAN_ISLAND_BIN/../../.." && pwd)"
@@ -27,14 +29,25 @@ scan_island_run() {
     updater)       module=scan_island.updater;       script=update-pr-branch.sh ;;
     major-handoff) module=scan_island.major_handoff; script=major-handoff.sh ;;
     review-reflex) module=scan_island.review_tick;   script=review-reflex.sh ;;
+    scan)          module=scan_island.scan.stack;    script=coordinator-scan.sh ;;
+    switchboard)   module=scan_island.scan.wake.switchboard; script=coordinator-scan.sh ;;
     *) echo "scan-island: unknown member $member" >&2; return 2 ;;
   esac
 
   # Selection: scan_island_impl (above), the one home of the flag's reading.
   impl="$(scan_island_impl)"
+  # The stack's run serves the stacks listed above, and never a janitor call: one Sensor serves every stack (SCAN-SWITCH-SELECT).
+  if [ "$member" = scan ]; then
+    case " $SCAN_ISLAND_STACKS " in *" ${SCAN_STACK:-none} "*) ;; *) impl=old ;; esac
+    if [ "${SCAN_JANITOR:-}" = 1 ]; then impl=old; fi
+  fi
   echo "scan-island: member=$member impl=$impl" >&2
 
   if [ "$impl" = new ]; then
+    # The switchboard's member takes the ring as arguments, not the old script's: its five variables, unset = empty (SCAN-SWITCH-SELECT).
+    if [ "$member" = switchboard ]; then
+      set -- --repo "${SCAN_REPO:-}" --unit "${SCAN_UNIT:-}" --loop-ns "${SCAN_RING_NS:-}" --source "${SCAN_SOURCE:-}" --rail "${SCAN_RAIL:-}"
+    fi
     PYTHONPATH="$SCAN_ISLAND_ROOT/islands/scan/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m "$module" "$@"
   elif [ -n "$script" ]; then
     bash "$SCAN_ISLAND_ROOT/agents/$script" "$@"

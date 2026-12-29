@@ -1,9 +1,9 @@
-"""The 5 labelled LAUNCH-BUNDLE-FIX-ROUND cases: the rows of "The fix-round items" that run over the
+"""The 6 labelled LAUNCH-BUNDLE-FIX-ROUND cases: the rows of "The fix-round items", run over the
 recorded world `homelab-4193-fix-round`.
 
 id = the row's description cell. The `reviews_read` / `arbitrate_on` cells are prose, so the case
 carrying the row's id sets up what they describe; a varied answer is a copy, the world's own answer
-is never changed. The row `agent-session-paginated-reviews` has no case (its world is hand-written).
+is never changed.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ CASE_IDS = [
     "the ruling is on the issue only",
     "context-prefetch/fix-round-unreadable",
     "the reviews read fails",
+    "the newest review is on the second page",
 ]
 REPO, ISSUE, PR = "teststuffstash/homelab", 4191, 4193
 RULING_ON_PR = "## Coordinator Ruling (homelab-agents-1234[bot], 2026-12-06T06:06:32Z)"
@@ -38,6 +39,15 @@ RULING_ON_ISSUE = "## Coordinator Ruling (homelab-agents-1234[bot], 2026-12-06T0
 
 def _without_ruling(comments):
     return [c for c in copy.deepcopy(comments) if not str(c.get("body")).startswith("ARBITRATE")]
+
+
+def _two_pages(reviews):
+    """A copy of the recorded reviews: 100 × `CHANGES_REQUESTED`, then `APPROVED` and `DISMISSED`."""
+    at = {r["submitted_at"][11:]: r for r in copy.deepcopy(reviews)}
+    return {
+        reviews_call(REPO, PR): [at["05:59:23Z"]] * 100,
+        reviews_call(REPO, PR, 2): [at["06:15:18Z"], at["05:56:04Z"]],
+    }
 
 
 @pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-BUNDLE-FIX-ROUND"), id=i) for i in CASE_IDS])
@@ -56,6 +66,10 @@ def test_fix_round_items(case_id: str) -> None:
     def read(call: str):
         if case_id == "the reviews read fails" and call == reviews_call(REPO, PR):
             raise RuntimeError("boom")
+        if case_id == "the newest review is on the second page":
+            paged = _two_pages(world.answer(reviews_call(REPO, PR)))
+            if call in paged:
+                return paged[call]
         answer = world.answer(call)
         if case_id == "context-prefetch/fix-round-unreadable" and call == reviews_call(REPO, PR):
             return []
@@ -91,7 +105,11 @@ def test_fix_round_items(case_id: str) -> None:
     with allure.step(f"then reviews.md is ordered {md_cell}"):
         if md_cell != "—":
             assert isinstance(result, FixRound)
-            pairs = re.findall(r"(\w+) \((\d\d:\d\d:\d\dZ)\)", md_cell)
+            pairs = [
+            (state, time)
+            for count, state, time in re.findall(r"(?:(\d+) × )?(\w+) \((\d\d:\d\d:\d\dZ)\)", md_cell)
+            for _ in range(int(count or 1))
+        ]
             headings = [ln for ln in result.reviews_md.splitlines() if ln.startswith("### ")]
             assert len(headings) == len(pairs)
             for heading, (state, time) in zip(headings, pairs, strict=True):
@@ -106,4 +124,4 @@ def test_fix_round_items(case_id: str) -> None:
             assert isinstance(result, FixRound)
             assert result.arbitration_md is not None
             first = result.arbitration_md.splitlines()[0]
-            assert first == (RULING_ON_PR if case_id == "context-prefetch/fix-round-with-arbitration" else RULING_ON_ISSUE)
+            assert first == (RULING_ON_PR if "PR conversation" in arb_cell else RULING_ON_ISSUE)

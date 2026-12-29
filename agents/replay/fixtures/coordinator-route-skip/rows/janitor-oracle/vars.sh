@@ -1,0 +1,1 @@
+ARGV=(--stack oracle --janitor)

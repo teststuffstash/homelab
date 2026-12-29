@@ -22,14 +22,15 @@
     "model_row": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "visibility", "minimal_client_version", "state", "class", "retry_at"],
+      "required": ["id", "visibility", "minimal_client_version", "state", "class", "retry_at", "last_tried_at"],
       "properties": {
         "id": { "type": "string", "minLength": 1, "description": "the record entry's `slug`, verbatim" },
         "visibility": { "type": "string", "minLength": 1, "description": "verbatim; not an enumeration" },
         "minimal_client_version": { "type": "string", "minLength": 1 },
         "state": { "$ref": "#/$defs/canary_state" },
         "class": { "type": ["string", "null"], "description": "the excluding strike's class while the id is excluded, else null" },
-        "retry_at": { "$ref": "#/$defs/timestamp", "description": "the cooldown's end (excluded) or the backoff's end (a 429'd canary), else null" }
+        "retry_at": { "$ref": "#/$defs/timestamp", "description": "the cooldown's end (excluded) or the backoff's end (a 429'd canary), else null" },
+        "last_tried_at": { "$ref": "#/$defs/timestamp", "description": "when the id's latest canary was admitted, whatever came of it; null for an id never tried" }
       },
       "x-requirements": ["GW-CATALOG-CODEX", "GW-CATALOG-CODEX-CANARY"]
     },

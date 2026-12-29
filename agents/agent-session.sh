@@ -258,8 +258,8 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 # Under the knob the router consult, the #158 rail-degrade, the chainless guard, the model_id
 # parse and the FU-088 subscription/Go gates are all SKIPPED: the gateway's admission walk IS the
 # capacity answer (count + window + latch + credential), and a second launcher-side opinion would
-# re-introduce the self-routing UC-1 exists to delete. PLATFORM STACK ONLY: the gateway's policy
-# names its stacks, and the canary is platform's — any other stack keeps today's path, loudly.
+# re-introduce the self-routing UC-1 exists to delete. STACK SET ONLY: the gateway's policy
+# names its stacks — only the stacks in the /sessions set (agents/gateway-admit.sh) ride it; any other stack keeps today's path, loudly.
 # FAIL CLOSED: unreachable / non-200 / unparseable = the router-defer exit (no pod). It never falls
 # back onto the old proxy's rail by itself — only a wrapper's AGENT_GATEWAY_FALLBACK_EXIT (above)
 # hands the refusal back to a caller that keeps one (FU-270: transition fallback).
@@ -272,20 +272,34 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 # >>>REPLAY:gateway-sessions>>>
 # The mechanics (caller token, POST /sessions, the answer's checks, the release, the in-pod pull
 # prelude) are the shared helper's — agents/gateway-admit.sh, one implementation for every launcher
-# the gateway admits; this block owns only what is THIS launcher's: the platform-only guard, the
+# the gateway admits; this block owns only what is THIS launcher's: the stack-set guard, the
 # --model / interactive refusals, the bind (its pod), and the harness invocation model.
 # A replay composition has no $HERE — $REPLAY_ROOT/agents covers it (coordinator-scan.sh's idiom).
 . "${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/gateway-admit.sh"
-GW_SESSIONS=""; GW_CLAUDE_MODEL=""; GW_POD=""; GW_TRAP_HOOK=""; GW_POD_SENT=""
+GW_SESSIONS=""; GW_CLAUDE_MODEL=""; GW_POD=""; GW_TRAP_HOOK=""; GW_POD_SENT=""; POD_MANIFEST=""
+# The launch island's switch-over seam (islands/launch/specs/launcher-switch.md). Sourced on first use;
+# a checkout without the glue, or with one that does not parse, launches as if the seam were not here.
+_gw_ride_member() {
+  declare -F launch_island_ride_shadow >/dev/null && return 0
+  local _m="${HERE:-${REPLAY_ROOT:+$REPLAY_ROOT/agents}}/../islands/launch/bin/launcher.sh"
+  # shellcheck source=/dev/null
+  { [ -r "$_m" ] && . "$_m"; } || return 1
+  declare -F launch_island_ride_shadow >/dev/null
+}
 if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
   _gw_stack="$(printf '%s' "$_srow" | jq -r '.name // ""' 2>/dev/null)" || _gw_stack=""
-  if [ "$_gw_stack" = "platform" ]; then
+  if gw_stack_in_set "$_gw_stack"; then
     GW_SESSIONS=1
   else
-    echo "WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack '${_gw_stack:-unresolved}' — the /sessions canary is platform-only (FU-270); this ride takes today's /route path" >&2
+    echo "WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack '${_gw_stack:-unresolved}' — not in the /sessions set (FU-270); this ride takes today's /route path" >&2
   fi
 fi
 if [ -n "${GW_SESSIONS:-}" ]; then
+  # Does the island's launcher take this ride? Asked before anything is asked of the gateway; it does
+  # not return when it does.
+  if _gw_ride_member && [ "$(launch_island_ride_impl "${ORIG_ARGS[@]}")" = "new" ]; then
+    launch_island_ride "${ORIG_ARGS[@]}"
+  fi
   # The gateway owns the model (GW-SESSIONS-ADMIT: no caller names one) — an explicit --model is a
   # contradiction, not an override, so it refuses instead of being silently dropped.
   if [ -n "${MODEL_SET:-}" ]; then
@@ -318,58 +332,20 @@ if [ -n "${GW_SESSIONS:-}" ]; then
     issue-[0-9]*|pr-[0-9]*) GW_POD="agent-${PROJECT}-${TASK//[^a-z0-9]/-}-r${ROUND}";;
     *) GW_POD="agent-${PROJECT}-$(date -u +%H%M%S)";;
   esac
-  # The same-key gate's pod half (LAUNCH-ADMIT-LAUNCHER "A live same-key holder", homelab#3713),
-  # BEFORE the request: a re-admission of the same (stack, task, round, attempt, bind) supersedes
-  # the active session (GW-SESSIONS-RETRY), so a relaunch over a live ride would cut that ride's
-  # env pull and then refuse at the atomic pod gate below — both rides lost. A live pod of this
-  # (task, round) is reported and the launch exits 0: no request, no release. Terminal → the request
-  # goes out (the atomic gate reaps it at create); absent or unreadable → the session-list half
-  # below decides. Only a
-  # (task, round)-named launch has a key; a clock-named one reads nothing.
-  case "$TASK" in issue-[0-9]*|pr-[0-9]*)
-    _gw_holder=""
-    # shellcheck disable=SC2086  # $KUBE is deliberately unquoted: empty must expand to no argument (kube.sh)
-    _gw_holder="$("$KUBECTL" $KUBE -n "$PROJECT" get pod "$GW_POD" --ignore-not-found -o jsonpath='{.status.phase}' 2>/dev/null)" || _gw_holder=""
-    case "$_gw_holder" in
-      ""|Succeeded|Failed) ;;
-      *) echo "→ already riding — pod ${PROJECT}/${GW_POD} (${_gw_holder})" >&2; exit 0;;
-    esac
-    # The session-list half (the island's same_key.py, SESSION_GRACE_S = 300): with no pod of the
-    # key (absent or unreadable), a gateway session of this (stack, task, round, attempt, bind)
-    # admitted under 300 s ago is a launch that has not reached its pod create yet — a relaunch in
-    # that admit-to-create window would supersede it (homelab#4142 r1). Reported, exit 0, no
-    # request. Older than 300 s with no pod is a leak, and the request goes out. A list read that
-    # fails (curl error, non-200, a body that does not parse) names no holder: fail-open, as above.
-    if [ -z "$_gw_holder" ]; then
-      _gw_lsf="$(mktemp)"; _gw_lhttp=""; _gw_lhit=""
-      _gw_lhttp="$(curl -sS --max-time 10 -o "$_gw_lsf" -w '%{http_code}' -H @<(gw_auth_header) \
-          -X GET "${GW_URL}/sessions?task=${TASK}" 2>/dev/null)" || _gw_lhttp="000"
-      if [ "$_gw_lhttp" = "200" ]; then
-        _gw_lhit="$(jq -r --arg task "$TASK" --argjson round "$ROUND" --argjson attempt "${AGENT_GATEWAY_ATTEMPT:-1}" \
-            --arg ns "$PROJECT" --arg pod "$GW_POD" --argjson now "$(date -u +%s)" '
-          first(.sessions[]? | objects
-            | select(.state == "active" and .stack == "platform" and .task == $task
-                     and .round == $round and .attempt == $attempt and (.id | type) == "string"
-                     and .bind == {namespace: $ns, serviceaccount: "agentstack-worker", pod: $pod})
-            | ((.created_at | try fromdateiso8601 catch null) as $c | select($c != null)
-               | ($now - $c) | floor) as $age
-            | select($age < 300)
-            | "\(.id) \($age)")' "$_gw_lsf" 2>/dev/null)" || _gw_lhit=""
-      fi
-      rm -f "$_gw_lsf"
-      if [ -n "$_gw_lhit" ]; then
-        echo "→ already riding — session ${_gw_lhit%% *} (admitted ${_gw_lhit##* }s ago)" >&2; exit 0
-      fi
-    fi
-  ;; esac
   # harness only when --harness was EXPLICIT (it narrows the walk to its dialect); rail only from
-  # the operator knob (an override the gateway logs). Defer and fail-closed are the router-defer
+  # the operator knob (an override the gateway logs). Every other defer and fail-closed is the router-defer
   # exit (stderr line, exit 1): the dispatcher's requeue path is unchanged, and an unusable
   # dispatch was released by the helper before it returned.
   _gw_rc=0
-  gw_admit --stack platform --role "${AGENT_GATEWAY_ROLE:-worker}" --task "${TASK:-adhoc}" --round "$ROUND" \
+  gw_admit --stack "$_gw_stack" --role "${AGENT_GATEWAY_ROLE:-worker}" --task "${TASK:-adhoc}" --round "$ROUND" \
       --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harness "${HARNESS_SET:+$HARNESS}" --rail "${AGENT_GATEWAY_RAIL:-}" \
       --canary "${AGENT_GATEWAY_CANARY:-}" --bind "${PROJECT}/agentstack-worker/${GW_POD}" || _gw_rc=$?
+  if [ "$_gw_rc" = 3 ]; then
+    case "${GW_DEFER_REASON:-}" in "gateway-http 409:"*)
+      echo "PREFLIGHT REFUSED: gateway held — (task=${TASK}, round=${ROUND}) is owned by a live session; resume/wait, don't fork (workflow.md idempotency key)." >&2
+      exit 3;;
+    esac
+  fi
   case "$_gw_rc" in 0) ;; 2) _gw_fallback 2; exit 2;; 3) _gw_fallback 3; exit 1;; *) exit 1;; esac
   # An exit releases the session unless this launch's pod may still be riding (operator ruling,
   # homelab#3895). Before the pod create is sent (GW_POD_SENT empty): release, no pod read — no
@@ -381,9 +357,20 @@ if [ -n "${GW_SESSIONS:-}" ]; then
   # that another launch's pod refused, the pod read is that launch's.
   # The context-prefetch trap below chains this hook, because a later `trap … EXIT` replaces an
   # earlier one.
+  # A launch that ends before its create hands the island its exit code to compare, after the release:
+  # the comparison may take a minute and must not hold the rail slot. Only an `exit` is an answer: after
+  # a signal bash runs this trap with the last command's status (0, not 143), and a crash decided nothing.
   gw_release_on_exit() {
-    [ -n "${GW_SESSION_ID:-}" ] || return 0
-    if [ -z "${GW_POD_SENT:-}" ]; then gw_release; return 0; fi
+    local _rc="${GW_EXIT_RC:-$?}" _cmd="${GW_EXIT_CMD:-$BASH_COMMAND}" _sid="${GW_SESSION_ID:-}"
+    [ -z "${POD_MANIFEST:-}" ] || rm -f "$POD_MANIFEST"
+    [ -n "$_sid" ] || return 0
+    if [ -z "${GW_POD_SENT:-}" ]; then
+      gw_release
+      if [ "${_cmd%% *}" = exit ] && _gw_ride_member; then
+        GW_SESSION_ID="$_sid"; launch_island_ride_shadow "$_rc" "" "${ORIG_ARGS[@]}"; GW_SESSION_ID=""
+      fi
+      return 0
+    fi
     local _ph
     # shellcheck disable=SC2086  # $KUBE is deliberately unquoted: empty must expand to no argument (kube.sh)
     _ph="$("$KUBECTL" $KUBE -n "$PROJECT" get pod "$GW_POD" --ignore-not-found -o jsonpath='{.status.phase}' 2>/dev/null)" || _ph="unreadable"
@@ -1776,8 +1763,13 @@ if [ -n "${RECIPE:-}" ]; then
     _claude_model="${GW_CLAUDE_MODEL:-$_claude_model}"
     _go_ctx="${GW_CONTEXT_TOKENS:+CLAUDE_CODE_MAX_CONTEXT_TOKENS=${GW_CONTEXT_TOKENS} }"
   fi
+  # #5045: a BOUND ride (the pod pulls its env) takes the model from the pulled ANTHROPIC_MODEL,
+  # expanded in-pod — the command carries no alias. Everything else keeps today's value.
+  _claude_model_arg="${_claude_model}"
+  [ -z "${GW_SESSIONS:-}" ] || [ -z "${GW_PULL_PRELUDE:-}" ] || [ "$HARNESS" != "claude" ] || [ "${MODEL_RAIL:-}" != "anthropic" ] \
+    || _claude_model_arg='"$ANTHROPIC_MODEL"'
   case "$HARNESS" in
-    claude) RUN_CMD="${CTX_PRELUDE}${MCP_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; ${_go_ctx}claude -p --model ${_claude_model}${MCP_CONFIG_B64:+ --mcp-config /tmp/mcp-config.json} --dangerously-skip-permissions --max-turns ${CLAUDE_MAX_TURNS:-200} --append-system-prompt-file /tmp/fix-recipe.yaml 'The appended system prompt is this repo'\\''s recipe (goose format) with the platform environment card at the top — TRUST the card over any assumption. Follow the recipe exactly; your task is its prompt with issue=${ISSUE_N}. End your final message with the JSON object its response schema describes (single line, all required keys).'";;
+    claude) RUN_CMD="${CTX_PRELUDE}${MCP_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; ${_go_ctx}claude -p --model ${_claude_model_arg}${MCP_CONFIG_B64:+ --mcp-config /tmp/mcp-config.json} --dangerously-skip-permissions --max-turns ${CLAUDE_MAX_TURNS:-200} --append-system-prompt-file /tmp/fix-recipe.yaml 'The appended system prompt is this repo'\\''s recipe (goose format) with the platform environment card at the top — TRUST the card over any assumption. Follow the recipe exactly; your task is its prompt with issue=${ISSUE_N}. End your final message with the JSON object its response schema describes (single line, all required keys).'";;
     goose)  RUN_CMD="${CTX_PRELUDE}printf '%s' '${RECIPE_B64}' | base64 -d > /tmp/fix-recipe.yaml; GOOSE_MAX_TOKENS=16384 goose run --recipe /tmp/fix-recipe.yaml --params issue=${ISSUE_N}${MCP_GOOSE_FLAG}";;
     # </dev/null: opencode >=2 `run` reads a piped stdin as extra prompt input and waits for EOF; the
     # pod's stdin is an open pipe that never closes, so the run idles in epoll forever — no network,
@@ -2272,7 +2264,7 @@ $(printf '%s' "$PF_CI_FAILURE_MD" | sed 's/^/    /')"
         # deleting a bundle a live pod has mounted is the failure mode this must not have.
         # FU-270: `${GW_TRAP_HOOK:-}` chains the gateway session's exit hook (gw_release_on_exit) (set only after a /sessions
         # dispatch) — this trap REPLACES the one the gateway-sessions block installed. Empty = no-op.
-        trap '[ -n "${PF_CM_CREATED:-}" ] && [ -z "${PF_POD_CREATED:-}" ] && "$KUBECTL" $KUBE -n "$NS" delete configmap "${PF_CM_NAME}" --ignore-not-found >/dev/null 2>&1 || true; ${GW_TRAP_HOOK:-}' EXIT
+        trap 'GW_EXIT_RC=$? GW_EXIT_CMD=$BASH_COMMAND; [ -n "${PF_CM_CREATED:-}" ] && [ -z "${PF_POD_CREATED:-}" ] && "$KUBECTL" $KUBE -n "$NS" delete configmap "${PF_CM_NAME}" --ignore-not-found >/dev/null 2>&1 || true; ${GW_TRAP_HOOK:-}' EXIT
         # Record the ConfigMap mount for the pod manifest
         PF_CM_MOUNT=$'\n        - { name: context-bundle, mountPath: /work/context }'
         PF_CM_VOLUME=$'\n    - name: context-bundle\n      configMap: { name: '"${PF_CM_NAME}"$' }'
@@ -2472,6 +2464,26 @@ OR_KEY_ENV="        - name: OPENROUTER_API_KEY
           valueFrom:
             secretKeyRef: { name: ${SECRET}, key: OPENROUTER_API_KEY }"
 CRED_BROKER_ENV=""; OC_INJECT=""
+# #5040: a ride holds ONE git-token URL (agent-runtime's entrypoint retries it and has no second),
+# so the launcher picks the address at dispatch: the git broker when its /healthz answers 200,
+# else the old proxy's /git-token (the fallback until #4822 retires it). `AGENT_GIT_BROKER=""`
+# skips the probe. A ride the healthy broker refuses (its Secret missing from Role
+# git-broker-tokens) does NOT fall back — see the agentstack onboarding table.
+GIT_BROKER="${AGENT_GIT_BROKER-http://git-broker.agent-egress.svc.cluster.local:8080}"
+GIT_TOKEN_URL="${PROXY_URL}/git-token?ns=${NS}"
+if [ -n "$PROXY_URL" ]; then
+  if [ -z "$GIT_BROKER" ]; then
+    GIT_ADDR_NOTE="old proxy (AGENT_GIT_BROKER empty)"
+  else
+    _hz_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${GIT_BROKER}/healthz" 2>/dev/null)" || _hz_code="no answer"
+    if [ "$_hz_code" = "200" ]; then
+      GIT_TOKEN_URL="${GIT_BROKER}/git-token?ns=${NS}"; GIT_ADDR_NOTE="git broker (/healthz 200)"
+    else
+      GIT_ADDR_NOTE="old proxy (git broker /healthz: ${_hz_code:-no answer})"
+    fi
+  fi
+  echo "→ cred-inject git address: ${GIT_ADDR_NOTE}"
+fi
 if [ "$HARNESS" = "claude" ]; then
   OR_KEY_ENV=""   # subscription tier: no OpenRouter key at all — the pod's only cred is the claude ref
 fi
@@ -2483,7 +2495,7 @@ if [ -n "${GW_SESSIONS:-}" ]; then
   if [ -n "$PROXY_URL" ]; then
     echo "→ cred-inject (gateway sessions): no OpenRouter key/ref; git tokens fetched per-op from the proxy (FU-089)"
     CRED_BROKER_ENV="        - name: GIT_CRED_BROKER_URL
-          value: \"${PROXY_URL}/git-token?ns=${NS}\""
+          value: \"${GIT_TOKEN_URL}\""
   fi
 fi
 if [ -z "${GW_SESSIONS:-}" ] && [ -n "$PROXY_URL" ] && [ "$HARNESS" = "claude" ]; then
@@ -2492,7 +2504,7 @@ if [ -z "${GW_SESSIONS:-}" ] && [ -n "$PROXY_URL" ] && [ "$HARNESS" = "claude" ]
   # clone died tokenless — the goose/opencode-only gate was the gap).
   echo "→ cred-inject (claude): git tokens fetched per-op from the proxy (FU-089)"
   CRED_BROKER_ENV="        - name: GIT_CRED_BROKER_URL
-          value: \"${PROXY_URL}/git-token?ns=${NS}\""
+          value: \"${GIT_TOKEN_URL}\""
 fi
 if [ -z "${GW_SESSIONS:-}" ] && [ -n "$PROXY_URL" ] && { [ "$HARNESS" = "goose" ] || [ "$HARNESS" = "opencode" ]; }; then
   echo "→ cred-inject: pod holds ref:${NS}/${SECRET}; git tokens fetched per-op from the proxy (ADR-087)"
@@ -2501,7 +2513,7 @@ if [ -z "${GW_SESSIONS:-}" ] && [ -n "$PROXY_URL" ] && { [ "$HARNESS" = "goose" 
   # leg B: the entrypoint's credential helper + gh wrapper fetch the live token per operation from
   # the proxy's /git-token endpoint — the env/mount below stay as fallback until FU-020 removes them.
   CRED_BROKER_ENV="        - name: GIT_CRED_BROKER_URL
-          value: \"${PROXY_URL}/git-token?ns=${NS}\""
+          value: \"${GIT_TOKEN_URL}\""
   if [ "$HARNESS" = "opencode" ]; then
     OC_INJECT=1
     # agent-finalize's or_usage() reads the key's usage via OPENROUTER_HOST — under injection the
@@ -2852,6 +2864,12 @@ if [ "${EGRESS_ENFORCE:-}" = "true" ] && [ "${EGRESS_PROFILE:-}" != "node" ]; th
     HOST_ALIASES=$'  hostAliases:\n    - ip: "127.0.0.1"\n      hostnames:\n        - "registry.npmjs.org"'
   fi
 fi
+# homelab#3088: scripts/diff-ci.sh asks two Helm chart hosts whether a chart gate can run and skips the
+# gate when they do not answer. Under enforced egress they never do: the ask only drops SYNs, which keeps
+# AgentWorkerEgressDropped firing. No claim lists either host in extraFQDNs; one that does drops this stub.
+if [ "${EGRESS_ENFORCE:-}" = "true" ]; then
+  HOST_ALIASES="${HOST_ALIASES:-  hostAliases:}"$'\n    - ip: "127.0.0.1"\n      hostnames:\n        - "prometheus-community.github.io"\n        - "kyverno.github.io"'
+fi
 # <<<REPLAY:opencode-hostaliases<<<
 
 # ── docker-mode pod fragments (kata microVM + dind sidecar; every accommodation is a spike
@@ -2960,8 +2978,12 @@ if [ -n "$DOCKER" ]; then
   # --driver-opt default-load=true --use --bootstrap` (see the env card's Docker: YES bullet).
   # daemon.json's registry-mirrors is Hub-only, which is all it can ever cover (dockerd design).
   DOCKER_ENV=$'        - name: DOCKER_HOST\n          value: "unix:///docker-run/docker.sock"\n        - name: BUILDKITD_TOML\n          value: "/docker-run/buildkitd.toml"\n        - name: NIX_CACHE_URL\n          value: "'"$NIX_CACHE_VIP"$'"\n        - name: REGISTRY_MIRROR_DOCKER_IO\n          value: "'"$MIRROR_DOCKER_IO"$'"\n        - name: REGISTRY_MIRROR_GHCR\n          value: "'"$MIRROR_GHCR"$'"\n        - name: REGISTRY_MIRROR_MCR\n          value: "'"$MIRROR_MCR"$'"'
+  # >>>REPLAY:docker-volumes>>>
   DOCKER_MOUNT=$'\n        - { name: docker-run, mountPath: /docker-run }'
-  DOCKER_VOLUMES=$'\n    - name: docker-run\n      emptyDir: {}\n    - name: docker-lib\n      ephemeral:\n        volumeClaimTemplate:\n          spec:\n            accessModes: ["ReadWriteOnce"]\n            volumeMode: Block\n            storageClassName: longhorn-scratch\n            resources: { requests: { storage: 20Gi } }'
+  # docker-run is in memory (#5611): it carries the daemon's socket from dind to the agent. Since kata 4 the
+  # agent sees the files of an emptyDir on the node's disk and cannot connect to a socket on it.
+  DOCKER_VOLUMES=$'\n    - name: docker-run\n      emptyDir:\n        medium: Memory\n    - name: docker-lib\n      ephemeral:\n        volumeClaimTemplate:\n          spec:\n            accessModes: ["ReadWriteOnce"]\n            volumeMode: Block\n            storageClassName: longhorn-scratch\n            resources: { requests: { storage: 20Gi } }'
+  # <<<REPLAY:docker-volumes<<<
   # NATIVE SIDECAR (initContainers + restartPolicy Always): the kubelet terminates it when the
   # main container completes — without this the pod sat phase=Running on a live dockerd after the
   # agent exited, wedging the WIP=1 pre-flight + the scan's project-WIP hold for 3 DAYS (found
@@ -3256,7 +3278,7 @@ case "$TASK" in issue-[0-9]*|pr-[0-9]*)
 ;; esac
 # FU-160 phase 1 of 2. Everything above this line is the launcher's DETERMINISTIC dispatch cost —
 # the router consult, the rail probe, the card + recipe build, the pre-flight guards, the
-# subscription latch, the credit gate, the stack-cache probe, the argv ceiling. It closes here
+# subscription latch, the credit gate, the stack-cache probe, the argv ceiling. It closes below
 # ── FU-270: the pod's LLM env — today's two goose lines, or the gateway's PULL wiring ──────────────
 # GW-SESSIONS-PULL (operator ruling 2026-10-17): the launcher holds no LLM credential and writes no
 # Secret. The pod gets (1) the pull URL and the env key NAMES as plain values, (2) a projected
@@ -3278,14 +3300,9 @@ if [ -n "${GW_SESSIONS:-}" ]; then
   SUB_LABEL="${SUB_LABEL}, \"homelab.teststuff.net/gateway-session\": \"${GW_SESSION_ID}\""
 fi
 # <<<REPLAY:gateway-env-pull<<<
-# because past this point a pod exists and the cost stops being ours.
-run_phase dispatch-gates
-GW_POD_SENT="1"   # homelab#3895: from here an exit reads the pod before it releases the session (gw_release_on_exit)
-cat <<EOF | "$KUBECTL" $KUBE -n "$NS" create -f - \
-  || { PF_POD_RACE="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.metadata.uid}' 2>/dev/null || echo UNREADABLE)"; \
-       [ -z "$PF_POD_RACE" ] || PF_POD_CREATED="1"; \
-       echo "PREFLIGHT REFUSED (atomic): create of ${POD} failed — a racing dispatcher won the (task, round) key, or the manifest is invalid (see kubectl error above)." >&2; \
-       exit 3; } # Empty ⇒ no pod exists ⇒ the bundle is ours and the trap cleans it up. A uid **or an unreadable probe** ⇒ set the flag and leak one ConfigMap. That asymmetry is the point and is not a bug to tidy: an unreadable read must never authorise a destructive write (ground rule #6).
+# (just before the create), because past that point a pod exists and the cost stops being ours.
+POD_MANIFEST="$(mktemp)"
+cat > "$POD_MANIFEST" <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -3358,6 +3375,11 @@ ${DIND_CONTAINER}
           value: "1"
         - name: DENO_NO_UPDATE_CHECK
           value: "1"
+        # nixpkgs' claude-code wrapper defaults FORCE_AUTOUPDATE_PLUGINS=1, which overrides
+        # CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: once per session, up to ten minutes in, claude asks
+        # api.anthropic.com for plugin updates (DENIED by the egress CNP; a ride's model traffic is the gateway's).
+        - name: FORCE_AUTOUPDATE_PLUGINS
+          value: "0"
         # opencode-1.18.18: SDK init fetches to models.opencode.ai + registry.npmjs.org are
         # not suppressible on the pinned build (tested 2026-08-26: no knob found). OPENCODE_DISABLE_AUTOUPDATE
         # silences the periodic autoupdate check only, not one-time SDK init fetches. The CNP Policy DENY
@@ -3518,7 +3540,22 @@ ${CLAUDE_ENV}
   volumes:${UV_VOLUME}${DOCKER_VOLUMES}${SC_VOLUME}${IV_VOLUME}${PF_CM_VOLUME}${RETRO_GH_VOLUME}${GW_TOKEN_VOLUME}
 EOF
 
+# >>>REPLAY:pod-create>>>
+# The island's planned pod beside this one, before the create: its plan reads the pod list, and would
+# find this ride there. Never fails a launch; the report and the bound on its time are the glue's.
+if [ -n "${GW_SESSIONS:-}" ] && _gw_ride_member; then
+  launch_island_ride_shadow pod "$POD_MANIFEST" "${ORIG_ARGS[@]}"
+fi
+run_phase dispatch-gates   # after the comparison: its time is the launcher's, not the pod's start-up
+GW_POD_SENT="1"   # homelab#3895: from here an exit reads the pod before it releases the session (gw_release_on_exit)
+"$KUBECTL" $KUBE -n "$NS" create -f - < "$POD_MANIFEST" \
+  || { rm -f "$POD_MANIFEST"; POD_MANIFEST=""; PF_POD_RACE="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.metadata.uid}' 2>/dev/null || echo UNREADABLE)"; \
+       [ -z "$PF_POD_RACE" ] || PF_POD_CREATED="1"; \
+       echo "PREFLIGHT REFUSED (atomic): create of ${POD} failed — a racing dispatcher won the (task, round) key, or the manifest is invalid (see kubectl error above)." >&2; \
+       exit 3; } # Empty ⇒ no pod exists ⇒ the bundle is ours and the trap cleans it up. A uid **or an unreadable probe** ⇒ set the flag and leak one ConfigMap. That asymmetry is the point and is not a bug to tidy: an unreadable read must never authorise a destructive write (ground rule #6).
+rm -f "$POD_MANIFEST"; POD_MANIFEST=""
 PF_POD_CREATED="1"
+# <<<REPLAY:pod-create<<<
 if [ -n "${PF_CM_CREATED:-}" ]; then
   PF_POD_UID="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.metadata.uid}' 2>/dev/null || true)"
   if [ -n "$PF_POD_UID" ]; then
@@ -3896,15 +3933,19 @@ if [ -n "$RUN_CMD" ]; then
     #     itself, a harness-scoped strike: the walk moves to another harness, not another model;
     #     anything else → unknown, its own class riding as `subclass` — `oom` → unknown/oom); a tasked ride that did not strike → clean (a CHANGES_REQUESTED round is not a
     #     strike — rounds are the scan's), and so does a worker's deliberate stop (clean/worker-stop-report);
-    #   • an AD-HOC ride → clean when agent-finalize's stats line says `exit_status: clean` or its pod
-    #     Succeeded, else NOTHING: its task key is shared by every ad-hoc ride, and a strike there would
-    #     exclude cells for all of them. (The stats line first: right after the log follow returns the
-    #     pod can still read Running — the 2026-10-17 canary's clean ride reported nothing.)
+    #   • an AD-HOC ride → clean when agent-finalize's stats line says `exit_status: clean`, else
+    #     NOTHING: its task key is shared by every ad-hoc ride, and a strike there would exclude cells
+    #     for all of them. The pod phase is no witness (Succeeded whenever finalize exits 0, whatever
+    #     the harness did; homelab#5053), so no stats line = no report.
+    #   • EXCEPT an ENTRY CANARY (AGENT_GATEWAY_CANARY set; its key canary-<cell> is its own): a
+    #     non-clean stats line reports the class the tasked mapping gives it (failed / ci-failed / empty
+    #     error_class → unknown; quota → harness-gave-up; a vocabulary member → itself), so the cell
+    #     is struck. No automatic re-admission, no AGENT_STRIKE comment; no stats line → no verdict.
     # On a counted strike (the outcome answer's `strike`) with salvage = none, the launcher re-enters
     # itself with the SAME argv (same --round: an infra failure consumes no round) and attempt + 1 —
     # at most AGENT_GATEWAY_AUTO_ATTEMPTS (2) automatic re-admissions; the gateway's walk excludes the
     # struck cell. A failed report is non-fatal (no retry: the gateway saw no strike from us).
-    GW_OUTCOME=""; GW_STRUCK=""; GW_SERVED_MODEL=""
+    GW_OUTCOME=""; GW_STRUCK=""; GW_SERVED_MODEL=""; GW_REPORTED=""; GW_NOSTRIKE_RETRY=""
     if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
       if [ -n "${STRIKE_APPLIES:-}" ]; then
         if [ -n "${STRIKE_LINE:-}" ] || [ "${STRIKE_BY_POD:-false}" = "true" ]; then
@@ -3928,17 +3969,29 @@ if [ -n "$RUN_CMD" ]; then
           GW_OUTCOME="clean"
         fi
       else
-        if [ "$(printf '%s' "${STATS:-}" | jq -r '.exit_status // ""' 2>/dev/null || true)" = "clean" ]; then
+        _gw_xs="$(printf '%s' "${STATS:-}" | jq -r '.exit_status // ""' 2>/dev/null || true)"
+        if [ "$_gw_xs" = "clean" ]; then
           GW_OUTCOME="clean"
-        else
-          _gw_phase="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
-          [ "$_gw_phase" != "Succeeded" ] || GW_OUTCOME="clean"
+        elif [ -n "$_gw_xs" ] && [ -n "${AGENT_GATEWAY_CANARY:-}" ]; then
+          # an ENTRY canary has its own task key (canary-<cell>), so its failure may strike: the
+          # class is the tasked-ride mapping of the same stats line (homelab#5053)
+          ERR_CLASS="$(printf '%s' "${STATS:-}" | jq -r '
+            (.error_class // "") as $e
+            | if ((.exit_status // "") == "failed" or (.exit_status // "") == "ci-failed") then "unknown"
+              elif $e == "" then "unknown" else $e end' 2>/dev/null || echo unknown)"
+          case "${ERR_CLASS:-unknown}" in
+            harness-death|harness-fault|auth-storm|timeout|provider-5xx|no-pr|unknown|turn-cap|tool-loop) GW_OUTCOME="${ERR_CLASS:-unknown}";;
+            quota) GW_OUTCOME="harness-gave-up";;
+            worker-stop-report) GW_OUTCOME="clean";;
+            *) GW_OUTCOME="unknown";;
+          esac
         fi
       fi
       if [ -n "$GW_OUTCOME" ]; then
         _gw_ores="$(curl -fsS --max-time 10 -H 'Content-Type: application/json' -H @<(gw_auth_header) -X POST \
             "${GW_URL}/sessions/${GW_SESSION_ID}/outcome" \
             -d "$(jq -nc --arg c "$GW_OUTCOME" --arg s "${ERR_CLASS:-}" '{class: $c} + (if $s != "" and $s != $c then {subclass: $s} else {} end)')" 2>/dev/null)" \
+          && GW_REPORTED=1 \
           && GW_STRUCK="$(printf '%s' "$_gw_ores" | jq -r '.strike.class // empty' 2>/dev/null || true)" \
           && echo "→ gateway(sessions): outcome ${GW_OUTCOME} reported for ${GW_SESSION_ID} (attempt ${AGENT_GATEWAY_ATTEMPT:-1})${GW_STRUCK:+ — strike ${GW_STRUCK} counted}" \
           || echo "WARN gateway(sessions): outcome ${GW_OUTCOME} for ${GW_SESSION_ID} NOT reported — no strike counted from this ride" >&2
@@ -3965,7 +4018,19 @@ if [ -n "$RUN_CMD" ]; then
       # locally). Riding the existing salvage gate, it gets no automatic re-admission: the next cell
       # rides the same pod envelope, and a false "nothing to resume" loses work (#33's direction).
       [ "${ERR_CLASS:-}" != "oom" ] || _gw_salvage="unknown"
-      if [ -n "$GW_STRUCK" ] && [ -n "${STRIKE_APPLIES:-}" ] && [ "$_gw_salvage" = "none" ] \
+      # #5045: a non-clean anthropic outcome the gateway answered with NO strike (a refused model id
+      # held by the gateway, or a relayed 429) is re-admitted like a counted one — the ride is lost
+      # either way; the gateway defers or serves another cell. The launcher's AGENT_STRIKE line is
+      # never posted for it (the re-entry exits below); at the cap or with salvage it posts as today.
+      [ -z "$GW_REPORTED" ] || [ -n "$GW_STRUCK" ] || [ "$GW_OUTCOME" = "clean" ] || [ "${MODEL_RAIL:-}" != "anthropic" ] \
+        || GW_NOSTRIKE_RETRY=1
+      if [ -n "$GW_NOSTRIKE_RETRY" ] && [ -n "${STRIKE_APPLIES:-}" ] && [ "$_gw_salvage" = "none" ] \
+         && [ "$_gw_attempt" -le "${AGENT_GATEWAY_AUTO_ATTEMPTS:-2}" ]; then
+        echo "→ gateway(sessions): outcome ${GW_OUTCOME} answered with no strike (rail anthropic) — re-admitting round ${ROUND} at attempt $(( _gw_attempt + 1 )) (no AGENT_STRIKE line; no coordinator hop)"
+        rm -f "$RUNLOG"
+        AGENT_GATEWAY_ATTEMPT="$(( _gw_attempt + 1 ))" bash "$0" "${ORIG_ARGS[@]}"
+        exit $?
+      elif [ -n "$GW_STRUCK" ] && [ -n "${STRIKE_APPLIES:-}" ] && [ "$_gw_salvage" = "none" ] \
          && [ "$_gw_attempt" -le "${AGENT_GATEWAY_AUTO_ATTEMPTS:-2}" ]; then
         echo "→ gateway(sessions): strike ${GW_STRUCK} — re-admitting round ${ROUND} at attempt $(( _gw_attempt + 1 )) (the gateway excludes the struck cell; no coordinator hop)"
         rm -f "$RUNLOG"

@@ -1,0 +1,9 @@
+{
+  "_comment": "The codex entry-canary declaration (GW-CATALOG-CODEX-CANARY, gateway/specs/endpoints/catalog-codex.md), read from GATEWAY_CODEX_CANARY. It lets a canary session spend the ChatGPT subscription, so it is a codeowner path like wire.json. A canary runs only for a listed id with no clean ride; max_per_refresh is what one weekly run may try (homelab#4054).",
+  "role": "prober",
+  "harness": "codex",
+  "max_per_refresh": 3,
+  "cooldown_s": 86400,
+  "backoff_s": 3600,
+  "backoff_max_s": 14400
+}

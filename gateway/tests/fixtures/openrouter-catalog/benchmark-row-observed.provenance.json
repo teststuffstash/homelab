@@ -1,0 +1,8 @@
+{
+  "source": "openrouter-mcp-benchmarks",
+  "class": "account",
+  "url": "https://mcp.openrouter.ai/mcp",
+  "sha256": "cc61822ddb29271919db13ec05eac5125c832282d2ef00654dc107236ec63321",
+  "fetched_at": "2026-12-23T00:42:06Z",
+  "path": "result.content.0.text.json.data.0"
+}

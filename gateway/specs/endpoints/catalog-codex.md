@@ -20,7 +20,7 @@ rail's list is the account's own `GET /models` answer, which the gateway already
 | Requirement | Governs (schema) | Error codes | Status |
 |---|---|---|---|
 | [GW-CATALOG-CODEX](#gw-catalog-codex) | `output`, `$defs.model_row`, `$defs.source_state` | — | v0 — `⚑ gap`, see the index |
-| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | `$defs.model_row` (`state`, `class`, `retry_at`), `output.canary`; sessions.schema.json `post.input.canary` (unchanged and not annotated for this requirement: its `x-requirements` stay `GW-SESSIONS-ADMIT`, `GW-CATALOG-OR-CANARY`; `provider: codex` names this rail) + the defer reasons `canary-budget`, `canary-not-due`, `not-in-catalog` | `malformed-body` (a canary from another role) | v0 — `⚑ gap`, see the index |
+| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | `$defs.model_row` (`state`, `class`, `retry_at`, `last_tried_at`), `output.canary`; sessions.schema.json `post.input.canary` (unchanged and not annotated for this requirement: its `x-requirements` stay `GW-SESSIONS-ADMIT`, `GW-CATALOG-OR-CANARY`; `provider: codex` names this rail) + the defer reasons `canary-budget`, `canary-not-due`, `not-in-catalog` | `malformed-body` (a canary from another role) | v0 |
 
 ## Flow overview
 
@@ -36,7 +36,7 @@ flowchart LR
   S --> A{"POST /sessions\ncanary: {codex/id, codex}"}
   A -->|admitted, clean turn| E[("id eligible")]
   A -->|struck| X[("id excluded\nuntil retry_at")]
-  A -->|429, no outcome| B[("id backs off\nstays candidate")]
+  A -->|last request a 429| B[("id backs off\nstays candidate")]
   E --> V
   X --> V
   B --> V
@@ -51,12 +51,12 @@ flowchart LR
 | Requirement | Section | Status |
 |---|---|---|
 | [GW-CATALOG-CODEX](#gw-catalog-codex) | the codex catalog | `⚑ gap (2026-11-29, PR #3867 → work #4041)`: the leg has no metric family; a refused record shows on the view's `last_outcome` only |
-| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | the codex catalog | ⚑ gap (2026-12-02, PR #4044 → work #3310): no launcher reads this view — gateway/scripts/canary-codex.sh rides the policy's cell, and no in-cluster trigger exists (as on openrouter); the deployed declaration is the codeowner's |
+| [GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary) | the codex catalog | — |
 
 ### GW-CATALOG-CODEX
 
 `GET /catalog/codex` always answers 200, asks for no credential and returns none. The leg makes no upstream
-read and holds no credential ⚖: its only vendor input is the `codex-models` wire record as the store holds it, so the view shows no vendor string that the allowlist in force at the record's read did not keep; the canary fields (each row's `state`, `class`, `retry_at` and the view's `canary` block) are the gateway's own ([GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary)).
+read and holds no credential ⚖: its only vendor input is the `codex-models` wire record as the store holds it, so the view shows no vendor string that the allowlist in force at the record's read did not keep; the canary fields (each row's `state`, `class`, `retry_at`, `last_tried_at` and the view's `canary` block) are the gateway's own ([GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary)).
 
 The leg keeps a parsed snapshot in the store: the model rows and the `fetched_at` of the record they were
 parsed from. On every read it compares the record's `fetched_at` with the snapshot's (the time changes whenever
@@ -73,7 +73,7 @@ non-empty list; every entry is an object whose `slug`, `visibility` and `minimal
 strings; every other key is ignored. One entry that fails refuses the whole record. A `{"len": n}` in place of
 one of the three strings is a refused shape. An empty `models` list is refused ⚖.
 
-A model row is `id` (the entry's `slug`), `visibility` and `minimal_client_version`, each verbatim, plus the canary's `state`, `class` and `retry_at` ([GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary)), rows in the record's order; the view also carries the `canary` block. `visibility` is not an enumeration: a value never seen before is shown as recorded ⚖. A hidden
+A model row is `id` (the entry's `slug`), `visibility` and `minimal_client_version`, each verbatim, plus the canary's `state`, `class`, `retry_at` and `last_tried_at` ([GW-CATALOG-CODEX-CANARY](#gw-catalog-codex-canary)), rows in the record's order; the view also carries the `canary` block. `visibility` is not an enumeration: a value never seen before is shown as recorded ⚖. A hidden
 model is a row like any other ⚖. `source` is `source` (`codex-models`), `fetched_at` (the snapshot's; `null`
 with no snapshot), `age_s` (the clock minus `fetched_at`; `null` with no snapshot), `models` (the snapshot's
 row count) and `last_outcome`.
@@ -89,8 +89,7 @@ on file as each row says.
 Legend: `snapshot` = the parsed snapshot in the store before the call (`none`, or its rows and the `fetched_at` of
 the record they were parsed from); `record` = the `codex-models` wire record on file, its body and its
 `fetched_at`; `at` = the clock at `GET /catalog/codex`; `models?` = the view's rows in order, each
-`id · visibility · minimal_client_version`; `tests/fixtures/codex-catalog/models.json` = the recorded account
-answer's `models` list, cut from the door.
+`id · visibility · minimal_client_version`; `tests/fixtures/codex-catalog/models.json` = the recorded account answer's `models` list, cut from the door, eight entries in this order, as slug · visibility · minimal_client_version: gpt-reserve · hide · 0.144.0, gpt-6-astra · list · 0.153.0, gpt-6-sol · list · 0.155.0, gpt-6-luna · list · 0.155.0, gpt-5.6-sol · list · 0.144.0, gpt-5.6-terra · list · 0.144.0, gpt-5.6-luna · list · 0.144.0, codex-auto-review · hide · 0.98.0.
 
 | description | snapshot | record | at | last_outcome? | fetched_at? | age_s? | models? |
 |---|---|---|---|---|---|---|---|
@@ -170,8 +169,7 @@ requirement is the turn half.
 
 **The declaration** is a file of its own, the one `GATEWAY_CODEX_CANARY` names (never `policy.json`, never code ⚖; the
 world is [codex-canary](../worlds/README.md#policy-worlds)): `role`, `harness`, `max_per_refresh`, `cooldown_s`,
-`backoff_s` and `backoff_max_s`. The cap is a count per catalog refresh, the island's rule of ONE entry canary per rail
-per refresh; the rail is unpriced, so there is no `usd_per_day` ⚖. No file, a missing path or an empty file means no
+`backoff_s` and `backoff_max_s`. The cap is a count per catalog refresh, and the declaration owns it (the world's is 1; the deployed one is 3, so that one weekly run can catch up on a vendor release of several ids: operator ruling 2026-12-23, homelab#4054); the rail is unpriced, so there is no `usd_per_day` ⚖. No file, a missing path or an empty file means no
 declaration is loaded: every codex canary then defers `canary-budget`, so a gateway deployed without one sends upstream
 exactly what it sent before. A malformed file refuses to start.
 
@@ -183,15 +181,16 @@ openrouter canary, as before.
 `eligible` without a canary ⚖ when the outcome store holds at least one `clean` judged ride on rail `codex` for it (the
 store keys a ride by its session's rail and model, and a codex session's model is `codex/<id>`, so view id `m-e` is
 looked up as rail `codex`, model `codex/m-e`): these are the ids that already ride. A hidden id is shown `candidate` like
-any other ⚖; the fourth check below never admits its canary, so it stays `candidate`.
+any other ⚖; the fourth check below never admits its canary, so it stays `candidate`. A canary session's own `clean` counts here only when it counts as a verdict below.
 
-**The verdict** is the canary session's outcome and only that: a strike on any other ride never excludes an id ⚖. A
-`clean` outcome makes the id `eligible`. A strike on the canary makes it `excluded`, `class` the strike's class and
-`retry_at` the outcome's time plus `cooldown_s`; at `retry_at` itself the id is `candidate` again, `class` and `retry_at`
-back to `null` ⚖. A 429 on the canary's turn with no `clean` outcome after it is no verdict ⚖: the id stays `candidate`
-with `retry_at` the 429's time plus `backoff_s`, the step doubling per consecutive 429'd canary up to `backoff_max_s`,
-and that session is not counted in the window. Any verdict clears `retry_at` and the step. The states and the window's
-count are kept in the store and survive a restart.
+**The verdict** is the canary session's outcome, checked against how the ride ended: a strike on any other ride never excludes an id ⚖. How it ended is the session's LAST request as the gateway recorded it ([GW-RAIL-CODEX](openai-responses.md#gw-rail-codex) says how a request ends). A ride makes several requests, and an early success says nothing about a later failure. ⚖ The reporter is a launcher that reads an exit status, so its `clean` is not enough alone.
+
+- The last request `completed`, outcome `clean`: the id is `eligible`.
+- The last request was answered 429: no verdict, whatever is reported ⚖. The id stays `candidate` with `retry_at` the 429's time plus `backoff_s`, the step doubling per consecutive 429'd canary up to `backoff_max_s`, and that session is not counted in the window. This holds after an earlier completed request too: the ride was cut short, so it proved nothing (the alternative, `eligible` on any completed request, is the fault this rule removes).
+- The last request ended any other way, or none is recorded, and the outcome is `clean`: no verdict ⚖. The id stays `candidate`, `retry_at` `null`, the session counted. The report and the record disagree; the alternative, `excluded`, would punish an id for a request that was recorded late, after a store outage.
+- A strike, unless the last request was a 429: `excluded`, `class` the strike's class and `retry_at` the outcome's time plus `cooldown_s`; at `retry_at` itself the id is `candidate` again, `class` and `retry_at` back to `null` ⚖.
+
+The check is made when the outcome is reported, on the requests recorded by then (a failed last request still waiting in another replica's buffer after a store outage is missed: unverified — accepted, the window is seconds). ⚖ A canary judged before the gateway recorded how requests end keeps its verdict (the alternative, judging it again without the fact, would drop ids that work). Any verdict clears `retry_at` and the step. The states, how each request ended, `last_tried_at` and the window's count are kept in the store and survive a restart (the two in the middle: unverified — no row restarts between the ride and the report).
 
 **The snapshot an admission reads.** Before the fourth check, a codex canary admission makes
 [GW-CATALOG-CODEX](#gw-catalog-codex)'s own read of the record — the record's `fetched_at` against the snapshot's, a newer
@@ -223,8 +222,7 @@ store, as on openrouter.
 
 **The dispatched session** has rail `codex`, model `codex/<id>`, wire id `<id>`, and the declaration's harness.
 
-**The view.** Each model row carries `state`, `class` (the excluding strike's class, else `null`) and `retry_at` (the
-cooldown's or the backoff's end, else `null`). The view's `canary` block is `declared` (a declaration is loaded),
+**The view.** Each model row carries `state`, `class` (the excluding strike's class, else `null`), `retry_at` (the cooldown's or the backoff's end, else `null`) and `last_tried_at` (when the id's latest canary was admitted, whatever came of it; `null` for an id never tried). A `candidate` with a `last_tried_at` was tried and has not passed. The view's `canary` block is `declared` (a declaration is loaded),
 `max_per_refresh` (the declaration's; `null` with none) and `admitted_this_refresh` (the window's count; 0 with no
 declaration, since nothing is admitted).
 
@@ -251,8 +249,7 @@ otherwise. `decision?` / `reason?` / `retry_after_s?` are the admission answer's
 
 #### Not due, or held by the rail
 
-Legend: the canary is `{codex/m-n, codex}` from role `prober`; `arranged` = what else the row sets up; `at` = when the
-ask comes.
+Legend: the canary is `{codex/m-n, codex}` from role `prober`; `arranged` = what else the row sets up; `at` = when the ask comes; a `revoked` credential record does not resolve (`credential-unresolved`).
 
 | description | arranged | at | decision? | reason? | retry_after_s? |
 |---|---|---|---|---|---|
@@ -276,11 +273,36 @@ rides. `admitted?` = `canary.admitted_this_refresh` after the rides.
 
 | description | rides | state? | class? | retry_at? | admitted? |
 |---|---|---|---|---|---|
-| a clean canary makes the id eligible | its turn answers 200; outcome `clean` | eligible | null | null | 1 |
+| a clean canary makes the id eligible | its one request ends completed; outcome `clean` | eligible | null | null | 1 |
 | a struck canary excludes it, with the class ⚖ | its turn answers 200; outcome strike `harness-gave-up` | excluded | harness-gave-up | T0 + 86460 s | 1 |
 | an excluded id is a candidate again at its retry_at ⚖ | struck as above; the view read at T0 + 86460 s | candidate | null | null | 1 |
 | a 429'd canary is no verdict: the id backs off ⚖ | its turn answers 429; no outcome | candidate | null | T0 + 3660 s | 0 |
-| a verdict resets the backoff | a 429'd canary at T0 + 60 s, then a canary at T0 + 3660 s whose outcome is `clean` | eligible | null | null | 1 |
+| a verdict resets the backoff | a 429'd canary at T0 + 60 s, then a canary at T0 + 3660 s whose one request ends completed and whose outcome is `clean` | eligible | null | null | 1 |
+
+#### How the ride ended
+
+Legend: `requests` = how each request of `m-n`'s canary ended, in order (`completed`, `failed`, `incomplete` = answered 200, the stream's terminal event `response.completed`, `response.failed`, `response.incomplete`; `429` = answered 429; `none` = it made no request). `outcome` = what is reported after them (`none` = nothing). The canary is admitted at T0 + 60 s and all of it happens at that instant; `state?`, `class?`, `retry_at?`, `admitted?` as in §The verdict (codex); `last_tried?` = `m-n`'s `last_tried_at`.
+
+| description | requests | outcome | state? | class? | retry_at? | last_tried? | admitted? |
+|---|---|---|---|---|---|---|---|
+| every request completed: eligible | completed, completed | clean | eligible | null | null | T0 + 60 s | 1 |
+| the first completes and the last fails: a reported clean is no pass ⚖ | completed, failed | clean | candidate | null | null | T0 + 60 s | 1 |
+| none completes: a reported clean is no pass | failed | clean | candidate | null | null | T0 + 60 s | 1 |
+| an incomplete last answer is no pass | completed, incomplete | clean | candidate | null | null | T0 + 60 s | 1 |
+| a failure the ride recovered from does not count ⚖ | failed, completed | clean | eligible | null | null | T0 + 60 s | 1 |
+| a clean with no request recorded is no pass ⚖ | none | clean | candidate | null | null | T0 + 60 s | 1 |
+| a 429 last is no verdict, though an earlier request completed ⚖ | completed, 429 | clean | candidate | null | T0 + 3660 s | T0 + 60 s | 0 |
+| a 429 the ride got past does not count | 429, completed | clean | eligible | null | null | T0 + 60 s | 1 |
+| a strike after a 429 last is no verdict either ⚖ | 429 | harness-gave-up | candidate | null | T0 + 3660 s | T0 + 60 s | 0 |
+| a strike on a ride that got past its 429 excludes ⚖ | 429, completed | harness-gave-up | excluded | harness-gave-up | T0 + 86460 s | T0 + 60 s | 1 |
+| a ride nobody reports is a try without a verdict | completed, failed | none | candidate | null | null | T0 + 60 s | 1 |
+
+And one table for the ids around it. Legend: `before` = what the store holds for `m-n`, and no canary is admitted in the row.
+
+| description | before | state? | last_tried? |
+|---|---|---|---|
+| an id never tried | nothing | candidate | null |
+| a verdict from before the gateway recorded how requests end stands ⚖ | a canary admitted at T0 − 86400 s, reported `clean`, its requests on file without how they ended | eligible | T0 − 86400 s |
 
 #### An id that already rides
 
@@ -303,6 +325,34 @@ sessions and the ask; no `GET /catalog/codex` is made in any row. `at` = when th
 | the next record opens the next window, with no view read between ⚖ | 1 (on m-g, still riding) | a record fetched at T0 + 21600 s, listing the same five ids, is on file | T0 + 21660 s | dispatch | none | none | 1 |
 | a late probe keeps the window closed and the retry short ⚖ | 1 (on m-g, still riding) | no record newer than T0 | T0 + 21700 s | defer | canary-budget | 60 | 1 |
 
+#### The launcher (codex)
+
+`scripts/canary-codex.sh` reads the view and rides the ids that are due until the window's cap is reached. Due = visibility `list`, state `candidate`, and `retry_at` null or past (a past one: unverified — expected to be due). ⚖ Ids never tried (`last_tried_at` null) go first, newest first; ids tried before follow, the one tried longest ago first. So a failing id never keeps a new one waiting, and every due id is reached: with `n` ids never tried and a cap of 3, the last of them in run `n ÷ 3`, rounded up, unless newer ones arrive. The alternative, newest first alone, would give the same three failing ids every run. ⚖ Newest = the highest version number in the id (`gpt-6.2-sol` → 6.2), compared by number; ids of one version keep the view's order, and an id with no number comes last. The view carries no release date; the alternative, the record's order alone, is the vendor's to change. It asks for at most `max_per_refresh` − `admitted_this_refresh` rides.
+
+The gateway stays the judge. Its own defer is printed and ends the run (unverified — expected; the rows ride nothing). ⚖ A busy rail is such a defer: the week's remaining ids wait for the next run, since nothing is lost but time.
+
+⚖ The exit code says whether the question was asked. 0: nothing was due, the gateway deferred, or every ride got under way, whatever its verdict, because the view keeps the answer. Not 0: the view cannot be read, it shows `declared: false`, an admission was refused or got no answer, or a ride's pod never started (the last two: unverified — expected; the rows ride nothing).
+
+⚖ A CronWorkflow (`argocd/resources/agent-gateway/`) runs it once a week (operator ruling 2026-12-23, homelab#4054), on Tuesday, after Monday's weekly image rebuild, so that a new id meets the newest codex client. A week with no due id spends nothing. An id that failed is due again after its cooldown, so it is tried again in a later run when no new id takes the slot: at most three small rides a week in all. (Unverified: no row reads the manifest.)
+
+Legend: `scripts/canary-codex.sh --dry-run < /dev/null` against a fake HTTP server that hands it the row's own view; the page's worlds and shared legend do not apply here. It rides nothing. `models` = the view's rows as `id · visibility · state · retry_at · last_tried_at`; `later` = one hour after the run; `1 w` / `2 w` = one / two weeks before it. `canary` = the view's block as `declared / max_per_refresh / admitted_this_refresh`. `walk?` = the ids of its `== canary n/N: <id>` lines, in order (`none` = no such line). `exit?` = its exit code.
+
+| description | models | canary | walk? | exit? |
+|---|---|---|---|---|
+| ids never tried are ridden newest first, up to the cap ⚖ | gpt-6-sol · list · candidate · null · null, gpt-6.3-astra · list · eligible · null · null, gpt-6.2-astra · list · candidate · null · null, gpt-6.2-sol · list · candidate · null · null, gpt-5.6-luna · list · candidate · null · null | true / 3 / 0 | gpt-6.2-astra, gpt-6.2-sol, gpt-6-sol | 0 |
+| an id that failed before waits behind the ones never tried ⚖ | gpt-6.2-astra · list · candidate · null · 1 w, gpt-6.2-sol · list · candidate · null · 1 w, gpt-6-sol · list · candidate · null · 1 w, gpt-6-luna · list · candidate · null · null, gpt-5.6-luna · list · candidate · null · null | true / 3 / 0 | gpt-6-luna, gpt-5.6-luna, gpt-6.2-astra | 0 |
+| among tried ids the one tried longest ago is first ⚖ | gpt-6.2-astra · list · candidate · null · 1 w, gpt-6-sol · list · candidate · null · 2 w | true / 3 / 0 | gpt-6-sol, gpt-6.2-astra | 0 |
+| versions compare by number, not as text | gpt-6.9-sol · list · candidate · null · null, gpt-6.10-sol · list · candidate · null · null | true / 3 / 0 | gpt-6.10-sol, gpt-6.9-sol | 0 |
+| an id with no number comes last ⚖ | codex-next · list · candidate · null · null, gpt-6-sol · list · candidate · null · null | true / 3 / 0 | gpt-6-sol, codex-next | 0 |
+| a hidden id is not ridden | gpt-reserve · hide · candidate · null · null, gpt-6-sol · list · candidate · null · null | true / 3 / 0 | gpt-6-sol | 0 |
+| an excluded id and one still backing off are not due | gpt-6-sol · list · excluded · later · 1 w, gpt-6-luna · list · candidate · later · 1 w, gpt-5.6-luna · list · candidate · null · null | true / 3 / 0 | gpt-5.6-luna | 0 |
+| what the window already admitted counts | gpt-6.2-astra · list · candidate · null · null, gpt-6.2-sol · list · candidate · null · null | true / 3 / 2 | gpt-6.2-astra | 0 |
+| nothing due: nothing is ridden | gpt-6.3-astra · list · eligible · null · null | true / 3 / 0 | none | 0 |
+| no declaration is an error, not an empty week ⚖ | gpt-6-sol · list · candidate · null · null | false / null / 0 | none | 1 |
+| an unreadable view is an error | the server answers 503 | — | none | 1 |
+
+(`—` under `canary` = no view was served.)
+
 #### The view (codex canary)
 
 Legend: `models?` = each row's `id · state · class · retry_at`, in the record's order. `canary?` = the view's `canary`
@@ -310,7 +360,7 @@ block.
 
 | description | declaration | rides | models? | canary? |
 |---|---|---|---|---|
-| the view shows each id's state and the window's count | codex-canary | one clean canary on m-n | `m-n · eligible · null · null`, `m-g · candidate · null · null`, `m-e · eligible · null · null`, `m-f · candidate · null · null`, `m-h · candidate · null · null` | declared true, max_per_refresh 1, admitted_this_refresh 1 |
+| the view shows each id's state and the window's count | codex-canary | one canary on m-n: its one request ends completed, outcome `clean` | `m-n · eligible · null · null`, `m-g · candidate · null · null`, `m-e · eligible · null · null`, `m-f · candidate · null · null`, `m-h · candidate · null · null` | declared true, max_per_refresh 1, admitted_this_refresh 1 |
 | no declaration: the block says so | none | none | `m-n · candidate · null · null`, `m-g · candidate · null · null`, `m-e · eligible · null · null`, `m-f · candidate · null · null`, `m-h · candidate · null · null` | declared false, max_per_refresh null, admitted_this_refresh 0 |
 
 <details markdown="1"><summary>Evidence — latest run</summary>

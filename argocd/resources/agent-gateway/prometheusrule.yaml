@@ -390,3 +390,27 @@ spec:
           annotations:
             summary: 'The gateway dispatched less than 90 % of the sessions it was asked for over the last 7 days — below its KPI target'
             description: 'gateway:sessions_dispatched:ratio_7d is {{ $value | humanizePercentage }} (target: at least 90 %; at least 50 session requests in the 7 d, the prober''s left out). Check: (1) sum by (role, stack) (increase(gateway_sessions_total{job="agent-gateway",decision="defer"}[7d])) names who was deferred; (2) gateway_subscription_utilization and gateway_cells_cooled name the rail that was full or cooled; (3) the policy''s rails for that role in argocd/resources/agent-gateway/policy.json. A defer is the gateway''s designed answer when every listed rail is held; this alert is about the share, not one defer. The KPI and its target are named in gateway/README.md §KPIs. Panel: Agents — model health → Sessions dispatched, share of those asked for (7 d) — the alert fires below 0.90.'
+    # ── The subscription's weekly pool, from the gateway's own gauge (#5026) ──
+    # Replaces the reading of the old proxy's SubscriptionWeeklyPoolLow (its gauge moves only when a
+    # request passes through that proxy; it is deleted with it, #4822). Both may fire until then.
+    # Behaviour fixture: weekly-pool.promtool-{rules,test}.
+    # The gauges render on ONE pod, the leader, so a roll or a change of leader leaves a gap of a
+    # few minutes between the old pod's last sample (ended with a stale marker) and the new pod's
+    # first. max_over_time[6m] bridges a gap of up to 5 m, so neither a firing alert resolves nor a
+    # pending one restarts its 30 m; the price is a clearing that lags by up to 6 m. max() drops the
+    # pod/instance labels. The reset gauge is unix seconds, so "more than a day away" is reset - time().
+    - name: agent-gateway-weekly-pool
+      rules:
+        - alert: GatewayWeeklyPoolLow
+          expr: |
+            (max(max_over_time(gateway_subscription_utilization{job="agent-gateway",rail="anthropic",window="7d"}[6m])) > 0.90)
+            and
+            ((max(max_over_time(gateway_subscription_reset_seconds{job="agent-gateway",rail="anthropic",window="7d"}[6m])) - time()) > 86400)
+          for: 30m
+          labels:
+            severity: warning
+            triage: none
+            rail: anthropic
+          annotations:
+            summary: 'The Claude subscription weekly pool is above 90 % with more than a day to its reset'
+            description: 'gateway_subscription_utilization for the anthropic rail, window 7d, reads {{ $value | humanizePercentage }} (the gateway''s own reading of the subscription''s weekly pool) and its reset, gateway_subscription_reset_seconds, is more than a day away. The gateway starts to defer the rail at the 7d value of rails.anthropic.admission.utilization_thresholds in argocd/resources/agent-gateway/policy.json; batch agent work will starve toward the reset. A capacity fact the operator reads on Grafana, not a triage target. Panel: Agent gateway → Subscription utilization by rail and window.'

@@ -84,8 +84,10 @@ Two interacting rules shape every option below:
    private repo joins). No public/private split.
 4. **Sized for the platform, not for today.** Today's traffic (2 repos, mostly one fixer PR at a
    time) makes every option look cheap — that's not the design target. The target is **multiple
-   IDP-sized stacks** (see `/workspace/idp`: a TARA-Login fork, Ory Hydra, an identity-store
-   service, a passkey component + an `idp-iac` repo per the FU-025 per-stack model — ≈4–5 repos
+   IDP-sized stacks** (see `/workspace/idp-bootstrap/ARCHITECTURE.md` §Repos: `idp-login`, our own login
+   app with passkeys and the identity store inside; `idp-system`, the composition + specs, with an
+   unmodified TARA-Login as a test-only reference; later `idp-self-service`; + an `idp-iac` repo per
+   the FU-025 per-stack model — ≈4 repos, Ory Hydra being an upstream image, not a repo —
    with the ADR-082 full-stack gate in CI), each generating agent PRs and Renovate PRs. The scarce
    units at that scale: **reviewer runs** (one operator subscription, shared globally with the
    coordinator) and **ARC runner pool time** (self-hosted wall clock — gates merge latency, and
@@ -241,7 +243,7 @@ latency (they queue); at ~4–8 min per review on an autonomous pipeline, that's
 staling chain above only ever runs between PRs sharing a base, so the reflex picks one PR per lane
 and the updater's main leg updates one per lane — the default branch is one lane, every `goal/**`
 base is another, and a master merge cannot dismiss a goal-lane approval. `REVIEW_CONCURRENCY` and
-the FU-088 subscription latch are untouched and stay the fleet-wide ceiling; lanes buy parallelism
+the gateway's admission are the fleet-wide ceiling; lanes buy parallelism
 inside it. The same currency reading retired **BEHIND as a first-review precondition**: an
 update-branch merge does NOT dismiss a review (GitHub re-points the review's `commit_id` —
 approvals survived 4 updater merges on PR#1386, 2026-09-05), while the skip starved real work
@@ -381,8 +383,8 @@ Levers that shrink L before it ever hurts (see [`../renovate.md`](../renovate.md
   `.github/renovate-global.json` (`groupName` `github-actions` / `github-actions (major)`) ride
   `behind-base-branch` instead: Renovate rebases those itself and re-extracts master on every
   rebase (a call site added on master after the PR opened gets bumped — the agent-coordinator#14
-  defect), and `agents/update-pr-branch.sh` + the FU-124 nudge in `agents/coordinator-scan.sh`
-  skip them while untouched — an updater push would mark the PR edited and Renovate would stop
+  defect), and `agents/update-pr-branch.sh` (the only mover of a BEHIND PR since the scan's nudge was retired, #5100)
+  skips them while untouched — an updater push would mark the PR edited and Renovate would stop
   maintaining it (ADR-141, minted in homelab PR#2003 — GitHub Actions majors merge on their own;
   this carve-out is one of its consequences).
 - **Dep-bump review** — decided: split by class (FU-046), see §Decisions below.
@@ -471,8 +473,9 @@ floor only policy and scheduling help, which is why the O(N²) options above are
   there the budget IS a dispatch bound, which is what the breakers enforce.
 - **Subscription/OpenRouter capacity — the FU-088 dispatch gates.** Orthogonal to the breakers
   above: those bound *how often* a buggy predicate can dispatch, these bound dispatch against
-  the *shared account's headroom*. Every subscription launcher probes the latch pre-spawn and
-  defers report-only. The ONE home of the full story (latch, thresholds, semaphore layering,
+  the *shared account's headroom*. A session's capacity is the agent-gateway's admission answer
+  (`POST /sessions`, GW-SESSIONS-ADMIT); `agents/subscription-latch.sh` answers clear to the callers
+  that still ask and probes nothing. The ONE home of the full story (admission, semaphore layering,
   credit floor, alerts) is [`workflow.md`](workflow.md) §Capacity gates.
 - **Flaky CI** — a flaky red steals the PR's queue slot (next PR gets updated first). Acceptable:
   FIFO is a fairness preference, not a correctness requirement.

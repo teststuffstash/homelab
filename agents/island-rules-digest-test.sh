@@ -10,7 +10,8 @@
 #
 # Scenarios: a change in the window → one session + the report committed + ONE PR; no change → no
 # session, a one-line record; the island gauges unreadable → the report is still written ("not
-# measured" reaches the session); a session that prints no report → no PR, no success push.
+# measured" reaches the session); a session that prints no report → no PR, no success push. Every run
+# sits behind a stubbed gateway that dispatches; one scenario refuses (no session, no report, no PR).
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 YAML="${YAML:-$REPO/agents/coordinator/island-rules-digest-argo.yaml}"
@@ -51,8 +52,6 @@ case "\$1" in
   clone)
     dest="\${@: -1}"; mkdir -p "\$dest"
     (cd "$REPO" && "$REALGIT" ls-files -z | tar --null -T - -cf -) | (cd "\$dest" && tar -xf -)
-    printf '#!/bin/bash\necho anthropic\n' > "\$dest/agents/subscription-latch.sh"
-    printf '#!/bin/bash\necho old-proxy-model\n' > "\$dest/agents/resolve-model.sh"
     cd "\$dest" || exit 1
     export GIT_AUTHOR_NAME=Op GIT_AUTHOR_EMAIL=op@example.org GIT_COMMITTER_NAME=Op GIT_COMMITTER_EMAIL=op@example.org
     "$REALGIT" init -q -b master && "$REALGIT" add -A \
@@ -90,16 +89,24 @@ cat > "$BIN/curl" <<'EOF'
 case "$*" in
   *api/v1/query*) echo "curl prom $*" >> "$H/calls.log"; [ -f "$H/prom.json" ] || exit 22; cat "$H/prom.json"; exit 0;;
   *metrics/job/island_rules_digest*) { echo "curl pgw"; cat; } >> "$H/pgw.log"; exit 0;;
+  *"-X DELETE"*/sessions/*) echo "curl $*" >> "$H/calls.log"; exit 0;;
+  *"-X POST"*/sessions*)
+    echo "curl $*" >> "$H/calls.log"
+    _o=""; _p=""; for _a in "$@"; do [ "$_p" = "-o" ] && _o="$_a"; _p="$_a"; done
+    if [ "$SCENARIO" = refused ]; then printf '{"error":"down"}' > "$_o"; printf '503'; exit 0; fi
+    printf '%s' '{"decision":"dispatch","session":{"id":"s-dg-1","token":"gws_DIGESTTOKEN","expires_at":"2026-01-12T07:00:00Z"},"rail":"anthropic","harness":"claude","model":"claude/gw-digest-model","env":{"ANTHROPIC_BASE_URL":"http://agent-gateway.invalid/anthropic","ANTHROPIC_AUTH_TOKEN":"gws_DIGESTTOKEN","ANTHROPIC_MODEL":"gw-digest-model"},"context_tokens":200000}' > "$_o"
+    printf '200'; exit 0;;
 esac
 echo "curl $*" >> "$H/calls.log"; exit 0
 EOF
 printf '#!/bin/bash\necho "s5cmd $*" >> "$H/calls.log"\n' > "$BIN/s5cmd"
 chmod +x "$BIN"/*
+printf 'fake-caller-token-projected' > "$TMP/gw-caller-token"
 
 run() { # <scenario> [prom: yes|no]
   SCENARIO="$1"; H="$TMP/h-$1"; rm -rf "$H" "$TMP/r" "$TMP/w"; mkdir -p "$H" "$TMP/r" "$TMP/w" "$TMP/home"; export H SCENARIO
   [ "${2:-yes}" = yes ] && printf '%s' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"island_intake_queued","island":"gateway","job":"island_intake"},"value":[0,"2"]}]}}' > "$H/prom.json"
-  ( cd "$TMP" && PATH="$BIN:$PATH" HOME="$TMP/home" TMPR="$TMP/r" GH_TOKEN=x AGENT_GATEWAY="" PUSHGATEWAY=http://pgw \
+  ( cd "$TMP" && PATH="$BIN:$PATH" HOME="$TMP/home" TMPR="$TMP/r" GH_TOKEN=x AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" PUSHGATEWAY=http://pgw \
       PROMETHEUS=http://prom ISLAND_GAUGE_RE="island_intake_.+" REPORT_REPO=teststuffstash/homelab REPORT_DIR=docs/agents/retros/island-rules \
       AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e AGENT_TS_ACCESS_KEY_ID=k AGENT_TS_SECRET_ACCESS_KEY=s \
       bash "$TMP/digest-script.sh" ) > "$H/out.txt" 2> "$H/err.txt"
@@ -113,7 +120,10 @@ section "a change in the window → one session, the report committed, ONE PR"
 run changes
 [ "$RC" -eq 0 ] && ok "the run succeeds" || bad "changes rc" "rc=$RC $(tail -5 "$H/out.txt")"
 [ "$(jq -r '.counts.commits' "$TMP/r/digest/changes.json" 2>/dev/null)" = 1 ] && ok "the change record holds the one window commit" || bad "change record" "$(jq -c .counts "$TMP/r/digest/changes.json" 2>&1)"
-has   "the session ran on the role's model (old path: resolve-model)" "$H/calls.log" "claude -p"
+has   "the gateway is asked as stack platform, role retro" "$H/calls.log" '"stack":"platform","role":"retro","task":"island-rules-2026-01-11"'
+[ "$(jq -r '[.model, .rail] | join(" ")' "$TMP/r/ts-manifest.json" 2>/dev/null)" = "gw-digest-model gateway:anthropic" ] \
+  && ok "the session ran on the gateway's model" || bad "digest model" "$(cat "$TMP/r/ts-manifest.json" 2>&1 | head -5)"
+has   "…and the session is released" "$H/calls.log" "-X DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-dg-1"
 has   "…the brief is the committed brief file" "$TMP/r/digest/brief.md" "# Island rules digest — the session brief"
 has   "…and names the inputs" "$TMP/r/digest/brief.md" "digest/changes.json"
 [ -f "$TMP/r/digest/diffs/islands_intake_rules_intake.md.diff" ] && grep -q '^+A session now does one more thing' "$TMP/r/digest/diffs/islands_intake_rules_intake.md.diff" \
@@ -149,6 +159,15 @@ run noreport
 hasnt "no PR" "$H/calls.log" "gh pr create"
 hasnt "no last_success" "$H/pgw.log" "island_rules_digest_last_success_timestamp_seconds"
 has   "the transcript is still captured" "$H/calls.log" "session.log"
+
+section "the gateway does not admit → a wait: no session, no report, no PR"
+run refused
+[ "$RC" -eq 1 ] && ok "the run fails (exit 1 → the retry wrapper)" || bad "refused rc" "rc=$RC $(tail -5 "$H/out.txt")"
+hasnt "no claude run" "$H/calls.log" "claude "
+hasnt "no PR" "$H/calls.log" "gh pr create"
+[ ! -e "$REPORT" ] && ok "no report" || bad "report" "$REPORT exists"
+hasnt "no last_success" "$H/pgw.log" "island_rules_digest_last_success_timestamp_seconds"
+has   "the cause is said" "$H/err.txt" "gateway admission refused rc=3 — not admitted"
 
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
 if [ "$FAIL" -ne 0 ]; then printf 'failed:\n'; printf '  - %s\n' "${FAILED[@]}"; exit 1; fi

@@ -2,15 +2,17 @@
   {
     "id": 100,
     "user": {
-      "login": "homelab-agents-1234"
+      "login": "homelab-agents-1234",
+      "type": "Bot"
     },
-    "body": "<!-- agent-summary -->\n\ud83e\udd16 **Agent activity** \u2014 picking this up (round 1)."
+    "body": "<!-- agent-summary -->\n🤖 **Agent activity** — picking this up (round 1)."
   },
   {
     "id": 101,
     "user": {
-      "login": "homelab-agents-1234"
+      "login": "homelab-agents-1234",
+      "type": "Bot"
     },
-    "body": "AGENT_STRIKE: error_class=unknown\n\nThe worker went terminal without pushing. The issue is still actionable \u2014 the deliverable is unchanged.\n\nNo branch was pushed this round; the next ride starts from scratch."
+    "body": "AGENT_STRIKE: error_class=unknown\n\nThe worker went terminal without pushing. The issue is still actionable — the deliverable is unchanged.\n\nNo branch was pushed this round; the next ride starts from scratch."
   }
 ]

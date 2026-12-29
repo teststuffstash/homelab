@@ -1,0 +1,8 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
+# The three fixtures print the config file the component writes, decoded: its JSON is equal on all three. What differs is only the old launcher's own `→ opencode …` lines.
+opencode-session-config	old	the page has no pin of the session's provider and prints no line about one; the old path's OpenRouter pin and its `→ opencode …` lines have no counterpart — specs/pod.md LAUNCH-POD-HARNESS-CMD, opencode (the config file grants every permission and holds the MCP server, nothing else)	^-OUT → opencode session pin unavailable 
+opencode-session-config/with-mcp	old	the page has no pin of the session's provider and prints no line about one; the old path's OpenRouter pin and its `→ opencode …` lines have no counterpart — specs/pod.md LAUNCH-POD-HARNESS-CMD, opencode (the config file grants every permission and holds the MCP server, nothing else)	^-OUT → opencode session pin unavailable 
+opencode-session-config/with-mcp	old	no line says the MCP server is attached; the file holds it as `stack-mcp` — specs/pod.md LAUNCH-POD-HARNESS-CMD, "The config files are JSON on one line"	^-OUT → opencode MCP server attached: stack-mcp 
+opencode-session-config/gateway	old	no line says whose provider and model the session runs; the model is `gateway/` and the dispatch's GW_WIRE_MODEL — specs/pod.md LAUNCH-POD-HARNESS-CMD, opencode	^-OUT → opencode: provider \+ model = the gateway's OPENCODE_CONFIG_CONTENT 

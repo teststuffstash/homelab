@@ -7,7 +7,7 @@ from test_argv_cases import CASES, ROWS
 
 
 def test_every_argv_row_has_a_case_and_every_case_a_row() -> None:
-    assert len(ROWS) == 4 and set(CASES) == {r.id for r in ROWS}
+    assert len(ROWS) == 5 and set(CASES) == {r.id for r in ROWS}
 
 
 def test_every_schema_flag_is_known_and_boolean_flags_take_no_value() -> None:

@@ -557,7 +557,7 @@
             "index": 33
            },
            "103": {
-            "text": "BEHIND > 7 d — MgmtRouterFirmwareBehind; nothing applies it while the master leg is shadow (management-box.md §Router firmware)",
+            "text": "BEHIND > 7 d — MgmtRouterFirmwareBehind; check the test VM, BACKUP and MASTER outcomes and STOP markers (management-box.md §Router firmware)",
             "color": "red",
             "index": 34
            },
@@ -597,12 +597,12 @@
             "index": 41
            },
            "132": {
-            "text": "minors behind upstream — the bump is due (MgmtSubstrateBehind after 7 d)",
+            "text": "minors behind upstream — MgmtSubstrateBehind once the next minor has been adoptable for 7 d (past its 7 d floor and, with a window calendar, its first substrate window)",
             "color": "orange",
             "index": 42
            },
            "133": {
-            "text": "UNSUPPORTED upstream — MgmtSubstrateUnsupported",
+            "text": "UNSUPPORTED upstream — a gauge, no alert of its own (MgmtSubstrateBehind runs on the next minor's age)",
             "color": "red",
             "index": 43
            }

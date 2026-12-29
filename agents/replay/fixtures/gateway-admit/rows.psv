@@ -3,6 +3,7 @@
 # id                    | world | patch | env | expect                | params
 bound-dispatch          |       |       |     | bound-dispatch        |
 unbound-dispatch        |       |       |     | unbound-dispatch      |
+unbound-exact-model      |       |       |     | unbound-exact-model   |
 unbound-env-newline     |       |       |     | unbound-env-newline   |
 unbound-answer-bound    |       |       |     | unbound-answer-bound  |
 harness-not-run         |       |       |     | harness-not-run       |
@@ -13,3 +14,8 @@ both-modes              |       |       |     | both-modes            |
 bad-bind                |       |       |     | bad-bind              |
 bad-round               |       |       |     | bad-round             |
 missing-role            |       |       |     | missing-role          |
+lane-oracle            |       |       | | lane-oracle |
+lane-circles           |       |       | | lane-circles |
+lane-sleep             |       |       | | lane-sleep |
+lane-idp            |       |       | | lane-idp |
+lane-unresolved        |       |       | | lane-unresolved |

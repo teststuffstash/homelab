@@ -1,3 +1,2 @@
-# ── observation point ── not retro-session code: reached only when the cell continues onto the
-# old-proxy path below the blocks (off-platform, or the platform transition fallback).
-echo "OLD-PROXY PATH: --harness ${HARNESS} --model ${MODEL} (gateway attempted: ${RETRO_GW:-no})"
+# ── observation point ── not retro-session code: reached only if something runs after the gateway cell.
+echo "RAN PAST THE GATEWAY CELL"

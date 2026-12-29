@@ -1,0 +1,98 @@
+# The cad site: a small Python server (no database) plus one volume, built by Forgejo rasmus/cad
+# (scripts/publish.sh — crane, no Docker daemon). `:main` + pullPolicy Always is deliberate: the
+# repo's CI restarts this Deployment after each push (cad-rollout.yaml), and the immutable
+# `:<sha>` tags stay in the registry for a rollback (`kubectl set image` → then re-sync).
+# Served via the homelab Gateway as cad.homelab.teststuff.net (homelab-gateway/httproute-cad.yaml).
+# No accounts: LAN/VPN-only is the access control.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cad
+  namespace: cad
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy: { type: Recreate } # the volume is ReadWriteOnce
+  selector:
+    matchLabels: { app: cad }
+  template:
+    metadata:
+      labels: { app: cad }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: cad
+          image: registry.teststuff.net/cad:main
+          imagePullPolicy: Always
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5 # building a print file keeps Python busy for some seconds
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          resources:
+            requests: { cpu: 10m, memory: 128Mi }
+            # One job at a time; the biggest photo it accepts (64 MP PNG) peaks at 660 MB.
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: cad-data }
+---
+# The children's drawings (re-encoded photos, ≤ ~1 MB each) and their traced cutters. The server
+# stops at 500 saved cutters. Irreplaceable, so the default 2-replica `longhorn` class plus the
+# daily backup (docs/longhorn-backup.md §Classes), and ArgoCD never prunes it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cad-data
+  namespace: cad
+  labels:
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/daily-backup: enabled
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cad
+  namespace: cad
+spec:
+  selector: { app: cad }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+# Lets the platform Gateway's HTTPRoute (ns homelab-gateway) point at Service cad here.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: homelab-gateway-httproute-to-cad
+  namespace: cad
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: homelab-gateway
+  to:
+    - group: ""
+      kind: Service
+      name: cad

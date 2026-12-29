@@ -12,6 +12,7 @@ dependencies = [
 dev = [
     "allure-pytest>=2.16,<3",
     "pytest>=9.0.3,<10",
+    "pytest-xdist>=3.6,<4",
     "ruff>=0.9,<1",
 ]
 

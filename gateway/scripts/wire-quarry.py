@@ -5,13 +5,14 @@
     wire-quarry.py show <source>
     wire-quarry.py find --key <name>
     wire-quarry.py cut <source> [--path a.b.c] --out <fixture.json>
+    wire-quarry.py lint [--dir tests/fixtures] [--baseline scripts/fixture-provenance-baseline.json]
 
-Reads `GET /wire` and `GET /wire/<source>` and nothing else: no credential is held or sent, nothing is
+The door verbs read `GET /wire` and `GET /wire/<source>` and nothing else: no credential is held or sent, nothing is
 written to the door. `cut` writes the chosen fragment of a recorded answer (values and key order as
 recorded) plus `<fixture stem>.provenance.json` beside it. Standard library only.
 
 Exit codes: 0 ok · 2 usage · 3 the door is silent · 4 the source is not recorded · 5 the path (or a
-JSON body) is not there · 6 the record is truncated (`complete: false`).
+JSON body) is not there · 6 the record is truncated (`complete: false`) · 7 `lint` found a fault.
 """
 
 from __future__ import annotations
@@ -170,6 +171,69 @@ def cmd_cut(a: argparse.Namespace) -> int:
     return 0
 
 
+SIDECAR_SUFFIX = ".provenance.json"
+SIDECAR_KEYS = ("source", "class", "url", "sha256", "fetched_at", "path")
+LINT_REASONS = ("world", "gap")
+LINT_EXIT = 7
+
+
+def cmd_lint(a: argparse.Namespace) -> int:
+    """Every file under --dir has a sidecar or a baseline line (never both); every sidecar is well-formed;
+    a baseline line whose file is gone or has gained a sidecar is a fault. One stderr line per fault,
+    ordered by the path it names (text order; ties keep the order of the checks below), exit 7."""
+    root, base = Path(a.dir), Path(a.baseline)
+    if not root.is_dir():
+        print(f"wire-lint: {a.dir} is not a directory", file=sys.stderr)
+        return LINT_EXIT
+    try:
+        baseline = json.loads(base.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        baseline = None
+    if not isinstance(baseline, dict):
+        print(f"wire-lint: baseline {a.baseline} is not a JSON object", file=sys.stderr)
+        return LINT_EXIT
+
+    files = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+    fileset = set(files)
+
+    def sidecar_of(rel: str) -> str:
+        p = Path(rel)
+        return p.with_name(p.stem + SIDECAR_SUFFIX).as_posix()
+
+    sidecars = {f for f in files if f.endswith(SIDECAR_SUFFIX)}
+    fixtures = [f for f in files if f not in sidecars]
+    faults: list[tuple[str, int, str]] = []
+    for f in fixtures:
+        has_sidecar = sidecar_of(f) in fileset
+        if not has_sidecar and f not in baseline:
+            faults.append((f, 0, f"{f} has no provenance sidecar and no baseline line"))
+    beside = {sidecar_of(f) for f in fixtures}
+    for s in sorted(sidecars):
+        try:
+            doc = json.loads((root / s).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            doc = None
+        if not isinstance(doc, dict):
+            faults.append((s, 1, f"{s} is not a JSON object"))
+        else:
+            for k in SIDECAR_KEYS:
+                v = doc.get(k)
+                if not isinstance(v, str) or not v:
+                    faults.append((s, 2, f"{s} lacks {k}"))
+        if s not in beside:
+            faults.append((s, 3, f"{s} has no fixture beside it"))
+    for f, reason in baseline.items():
+        if f not in fixtures:
+            faults.append((f, 5, f"baseline names {f}, which is not there"))
+        elif sidecar_of(f) in fileset:
+            faults.append((f, 4, f"baseline names {f}, which has a sidecar"))
+        if reason not in LINT_REASONS:
+            faults.append((f, 6, f"baseline reason {reason} for {f}"))
+    for _, _, line in sorted(faults, key=lambda x: (x[0], x[1])):
+        print(f"wire-lint: {line}", file=sys.stderr)
+    return LINT_EXIT if faults else 0
+
+
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="wire-quarry.py", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="verb", required=True)
@@ -185,6 +249,10 @@ def main(argv: list[str]) -> int:
     c.add_argument("--path", default="")
     c.add_argument("--out", required=True)
     c.set_defaults(fn=cmd_cut)
+    ln = sub.add_parser("lint")
+    ln.add_argument("--dir", default="tests/fixtures")
+    ln.add_argument("--baseline", default="scripts/fixture-provenance-baseline.json")
+    ln.set_defaults(fn=cmd_lint)
     args = p.parse_args(argv)
     try:
         return args.fn(args)

@@ -1,0 +1,3 @@
+OUT launch {"repo":"main-repo","unit":"-"}
+OUT exit {"repo":"main-repo","unit":"-"}
+RC 0

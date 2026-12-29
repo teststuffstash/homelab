@@ -12,11 +12,20 @@ import pytest
 
 from worlds import SCHEMA_PART, World, WorldError, load_world, supplier_schema, world_ids
 
-IDS = ["gw-defer", "gw-dispatch-bound", "gw-dispatch-unbound", "gw-error", "gw-list"]
+IDS = [
+    "gw-defer",
+    "gw-dispatch-bound",
+    "gw-dispatch-unbound",
+    "gw-error",
+    "gw-list",
+    "gw-outcome-clean",
+    "gw-outcome-strike",
+    "gw-outcome-uncounted",
+]
 PLACEHOLDER_TOKEN = "gws_" + "A" * 32
 
 
-def test_the_five_worlds_exist() -> None:
+def test_the_eight_worlds_exist() -> None:
     assert world_ids() == IDS
 
 
@@ -43,6 +52,9 @@ def test_validation_bites_when_a_required_property_is_removed(world_id) -> None:
         "gw-defer": "reason",
         "gw-error": "error",
         "gw-list": "sessions",
+        "gw-outcome-strike": "strike",
+        "gw-outcome-uncounted": "outcome",
+        "gw-outcome-clean": "outcome",
     }[world_id]
     body = copy.deepcopy(world.get("body"))
     del body[schema_required]
@@ -95,3 +107,10 @@ def test_no_world_holds_a_real_credential() -> None:
         "sonnet",
         unbound.get("body", "env", "ANTHROPIC_BASE_URL"),
     }
+
+
+def test_outcome_worlds_say_whether_a_strike_was_counted() -> None:
+    assert load_world("gw-outcome-strike").get("body", "strike") == {"class": "harness-death", "scope": "model"}
+    assert load_world("gw-outcome-uncounted").get("body", "strike") is None
+    assert load_world("gw-outcome-clean").get("body", "outcome", "class") == "clean"
+    assert load_world("gw-outcome-clean").get("body", "strike") is None

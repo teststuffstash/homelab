@@ -8,6 +8,7 @@ KUBECTL="kubectl"; KUBE=""; HOSTNAME=""; REVIEW_T0=""; AGENT_GATEWAY_ATTEMPT=""
 REVIEW_RIDE_AT="2026-12-14T10:00:00Z"
 ORIG_ARGS=(homelab 42 --loop-ns platform-agents)
 _pod_phase="Failed"; _pod_rc="1"; raw="claude: fatal: stream closed"
+MODEL_RAIL=""
 GW_REPLY_STRIKE="null"; GW_OUTCOME_FAILS=""; POD_START=""
 GH_PR_JSON='{"reviews":[{"author":{"login":"homelab-reviewer"},"state":"APPROVED","submittedAt":"2026-12-13T09:00:00Z"}],"comments":[{"author":{"login":"homelab-agents"},"createdAt":"2026-12-14T10:05:00Z"}],"labels":[{"name":"agent/fix"}]}'
 . "$REPLAY_WORLD/vars.sh"
@@ -24,7 +25,8 @@ curl() {
   local _d="" _u="" _prev=""
   for _a in "$@"; do
     case "$_prev" in -d) _d="$_a";; esac
-    case "$_a" in http*) _u="$_a";; esac
+    # `-H @<(gw_auth_header)`: read it, as curl does — unread, its writer races a closed pipe
+    case "$_a" in http*) _u="$_a";; @/dev/fd/*) cat "${_a#@}" >/dev/null;; esac
     _prev="$_a"
   done
   printf 'CALL curl POST %s %s\n' "$_u" "$_d" >> "$REPLAY_ACTIONS"

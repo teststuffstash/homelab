@@ -69,6 +69,10 @@ spec:
             # GW-WIRE-PROBE: the wire declarations (wire.json, the policy ConfigMap). Unset = no probe, no kept string.
             - name: GATEWAY_WIRE
               value: /etc/agent-gateway/wire.json
+            # GW-CATALOG-CODEX-CANARY: who may ride a codex entry canary and how many (codex-canary.json, the policy
+            # ConfigMap). Unset = every codex canary defers `canary-budget`.
+            - name: GATEWAY_CODEX_CANARY
+              value: /etc/agent-gateway/codex-canary.json
             # GW-WIRE-RECORD: the recorder's bound. models.dev's api.json was 7328018 bytes on 2026-12-21 and the
             # default (1048576) cut it before the three provider subtrees the tier evidence reads (homelab#2977).
             - name: GATEWAY_WIRE_MAX_BYTES

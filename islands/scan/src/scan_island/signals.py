@@ -22,6 +22,8 @@ import time
 import urllib.error
 import urllib.request
 
+from scan_island.scan.wake.collapse import PREFIX
+
 DEFAULT_GATEWAY = "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091"
 NAMESPACE_FILE = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
 TIMEOUT = 5
@@ -150,8 +152,8 @@ def board(argv: list[str] | None = None) -> int:
     return 0
 
 
-def read_workflow(ns: str, pod: str) -> dict | None:
-    """The item of `kubectl get workflows` named `pod`; None when the read fails or no item has that name."""
+def read_workflow(ns: str, pod: str) -> tuple[dict, list] | None:
+    """(the item of `kubectl get workflows` named `pod`, every item); None when the read fails or no item has that name."""
     try:
         p = subprocess.run(
             ["kubectl", "-n", ns, "get", "workflows.argoproj.io", "-o", "json"],
@@ -163,11 +165,36 @@ def read_workflow(ns: str, pod: str) -> dict | None:
         if p.returncode != 0:
             return None
         items = json.loads(p.stdout).get("items", [])
-        return next(
-            (i for i in items if isinstance(i, dict) and (i.get("metadata") or {}).get("name") == pod), None
-        )
+        wf = next((i for i in items if isinstance(i, dict) and (i.get("metadata") or {}).get("name") == pod), None)
+        return None if wf is None else (wf, items)
     except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
         return None
+
+
+def cron_submitted(wf: dict) -> bool:
+    return bool(((wf.get("metadata") or {}).get("labels") or {}).get("workflows.argoproj.io/cron-workflow"))
+
+
+def is_waiting_ring(item: object, me: str) -> bool:
+    """A pending sibling as the doorbell's collapse picks one, less a cron pass and the scan's own launches' rings."""
+    try:
+        name = item["metadata"]["name"]
+        if not name.startswith(PREFIX) or name == me or cron_submitted(item):
+            return False
+        if ((item.get("status") or {}).get("phase") or "Pending") != "Pending":
+            return False
+        params = ((item.get("spec") or {}).get("arguments") or {}).get("parameters") or []
+        return not any(p.get("name") == "source" and p.get("value") == "scan-pass" for p in params)
+    except (KeyError, TypeError, AttributeError):
+        return False
+
+
+def ring_waited(items: list, me: str) -> bool:
+    """A ring was waiting for this cron-submitted scan: one its collapse deleted, or one still pending."""
+    absorbed = os.environ.get("SCAN_RINGS_ABSORBED", "")
+    if re.fullmatch(r"[0-9]+", absorbed) and absorbed.strip("0"):
+        return True
+    return any(is_waiting_ring(i, me) for i in items)
 
 
 def segment(text: str | None) -> str:
@@ -186,12 +213,12 @@ def dispatch(argv: list[str]) -> int:
     gateway, pod, ns = surroundings()
     if not a.project or gateway is None or pod is None:
         return 0
-    wf = read_workflow(ns, pod)
+    found = read_workflow(ns, pod)
+    wf, items = found if found else (None, [])
     now = int(time.time())
     mark = a.scan_start if a.mark is None else a.mark
     janitor = os.environ.get("SCAN_JANITOR") == "1"
-    labels = ((wf or {}).get("metadata") or {}).get("labels") or {}
-    cron = wf is not None and bool(labels.get("workflows.argoproj.io/cron-workflow"))
+    cron = wf is not None and cron_submitted(wf)
     phases = [f'agent_dispatch_phase_seconds{{phase="scan"}} {now - mark}']
     stamp = None
     if wf is not None and not cron:
@@ -203,8 +230,9 @@ def dispatch(argv: list[str]) -> int:
                 phases.insert(0, f'agent_dispatch_phase_seconds{{phase="ring-to-scan"}} {max(ring, 0)}')
             except ValueError:
                 pass
-    elif wf is not None:
-        stamp = "agent_dispatch_cron_woken_timestamp"
+    elif wf is not None:  # cron-submitted: no ring-to-scan sample, no ring submitted this Workflow
+        woken = "edge" if ring_waited(items, pod) else "cron"
+        stamp = f"agent_dispatch_{woken}_woken_timestamp"
     if janitor:
         stamp = None
     path = f"/metrics/job/agent_dispatch_phase/project/{a.project}/role/coordinator-scan"

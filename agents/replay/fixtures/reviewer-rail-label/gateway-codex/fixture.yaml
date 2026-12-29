@@ -7,7 +7,7 @@
 #
 # THE CONTRACT: the pod carries `rail: codex` and NOT the FU-088 semaphore's subscription-session
 # label — a codex ride counted as an Anthropic slot would take the very capacity whose latch sent the
-# review to codex (the `go` row's inversion, one rail over).
+# review to codex (the `gateway-go` row's inversion, one rail over).
 name: reviewer-rail-label-gateway-codex
 mode: actions
 source: agents/reviewer-session.sh

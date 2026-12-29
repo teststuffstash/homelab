@@ -28,3 +28,5 @@ configMapGenerator:
     options:
       labels:
         grafana_dashboard: "1"
+      annotations:
+        grafana_folder: dependency-upgrades # the island that owns it (docs/patterns/observability.md §2)

@@ -341,7 +341,7 @@ spec:
             ---
             # FU-080 loop-token legs (perStack): minted CENTRALLY in agent-coordinator (the App
             # private keys never enter a stack-reachable namespace — deliberately NOT the per-repo
-            # agents-github-app pattern) and served ONLY by the egress proxy's TokenReview-gated
+            # agents-github-app pattern) and served to the loop ONLY by the git broker's TokenReview-gated
             # /loop-git-token. No Secret ever sits in {{ $loopns }}.
             apiVersion: generators.external-secrets.io/v1alpha1
             kind: GithubAccessToken
@@ -615,7 +615,7 @@ spec:
                         - name: crashnet
                           # The coordinator image (bash + jq + s5cmd), same pin as the loop
                           # CronWorkflows above — the deploy-pin sweep bumps them together.
-                          image: registry.teststuff.net/agent-coordinator:2026.12.21-g32a74e77f0b7.57
+                          image: registry.teststuff.net/agent-coordinator:2026.12.28-ge0860651e925.62
                           command: ["bash", "-lc"]
                           args:
                             - |
@@ -898,7 +898,7 @@ spec:
                 # Serialize the */10 cron tick against the doorbell edge's inline Workflow (both
                 # take this namespaced mutex) so a graduated stack can't double-scan itself. A
                 # no-op for a non-graduated stack (the cron is the sole contender). Per-stack
-                # capacity stays subscription-latch only (FU-080 (5): ConfigMap semaphores can't cross ns).
+                # capacity is the agent-gateway's admission only (FU-080 (5): ConfigMap semaphores can't cross ns).
                 synchronization:
                   mutexes:
                     - name: coordinator-scan
@@ -908,36 +908,43 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.21-g32a74e77f0b7.57
+                      image: registry.teststuff.net/agent-coordinator:2026.12.28-ge0860651e925.62
                       command: ["bash", "-lc"]
                       args:
                         - |
                           set -e
                           SA_TOKEN="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+                          # The git broker is the only source of this token (homelab#5385): no second server.
                           GH_TOKEN="$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer ${SA_TOKEN}" \
-                            "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
+                            "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
                             || { echo "FATAL: loop-git token fetch refused/failed — not scanning blind"; exit 1; }
                           export GH_TOKEN
                           rm -rf /work/homelab
                           _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-                          timeout 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
+                          # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+                          export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+                          _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+                          _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; } || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
                           export SCAN_STACK={{ $stack }} LOOP_NS={{ $loopns }}
-                          exec bash /work/homelab/agents/coordinator-scan.sh --spawn
+                          exec bash /work/homelab/islands/scan/bin/scan.sh --spawn
                       env:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
+                        # The scan island's switch in this pod (islands/scan/specs/switch-over.md): "" takes the
+                        # default line and the stack list of islands/scan/bin/member.sh; "1" runs the old scripts.
+                        - { name: SCAN_ISLAND_FALLBACK, value: "" }
                       volumeMounts:
                         - { name: work, mountPath: /work }
                       resources:
                         requests: { cpu: "100m", memory: "256Mi" }
                         limits: { memory: "512Mi" }
-            {{- if get $loop "graduated" }}
+            {{- if get (default (dict) (get $xr.spec "coordinator")) "enabled" }}
             ---
             # FU-080 per-stack REVIEW backstop: the stack's OWN review reflex — SCAN_STACK-scoped, dispatching
             # reviewer pods INTO {{ $loopns }} as agentstack-loop (reviewer-session.sh --loop-ns; the
             # review-bot token fetched per-run from the broker role=reviewer). Mirrors the global review
-            # cron but per-stack; the polling token is broker role=coordinator (read). The GLOBAL review
-            # reflex SKIPS graduated stacks (review-reflex.sh) so exactly one reflex reviews this stack.
+            # cron but per-stack; the polling token is broker role=coordinator (read). The GLOBAL review reflex and `review`
+            # workflow leave every stack of the stacks file to this cron, rendered with the loop when the coordinator is on.
             apiVersion: argoproj.io/v1alpha1
             kind: CronWorkflow
             metadata:
@@ -981,30 +988,33 @@ spec:
                 entrypoint: main
                 volumes:
                   - { name: work, emptyDir: { medium: Memory, sizeLimit: 1Gi } } # tmpfs: the per-run clone stays off the node disk (SSD wear); counts toward the memory limit
-                  {{- if eq $stack "platform" }}
                   # FU-270 (GW-SESSIONS-AUTH): the gateway caller token for reviewer-session.sh's
                   # admission (it runs in THIS pod, under review-reflex.sh), audience agent-gateway;
-                  # kubelet rotates it and the helper re-reads it per call. Platform only, with the knob.
+                  # kubelet rotates it and the helper re-reads it per call. Every stack, with the
+                  # knob: the launcher's /sessions set (agents/gateway-admit.sh) decides who rides it.
                   - name: gateway-token
                     projected:
                       sources:
                         - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 600, path: token }
-                  {{- end }}
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.21-g32a74e77f0b7.57
+                      image: registry.teststuff.net/agent-coordinator:2026.12.28-ge0860651e925.62
                       command: ["bash", "-lc"]
                       args:
                         - |
                           set -e
+                          # The git broker is the only source of this token (homelab#5385): no second server.
                           GH_TOKEN="$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" \
-                            "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
+                            "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
                             || { echo "FATAL: loop-git token fetch refused/failed — not polling blind"; exit 1; }
                           export GH_TOKEN
                           rm -rf /work/homelab
                           _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-                          timeout 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
+                          # Bounded clone + one retry — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+                          export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+                          _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+                          _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; } || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
                           export SCAN_STACK={{ $stack }}
                           {{- if eq $stack "platform" }}
                           exec bash /work/homelab/islands/scan/bin/review-reflex.sh
@@ -1014,21 +1024,20 @@ spec:
                       env:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
-                        {{- if eq $stack "platform" }}
-                        # FU-270, the reviewer flip: the PLATFORM stack's reviews admit through the
-                        # agent-gateway's POST /sessions (agents/reviewer-session.sh, the
-                        # reviewer-gateway-admit block, which guards on the same stack name). Env-only
-                        # knob, gated here like the worker's (coordinator-session.sh GW_KNOB_ENV).
+                        # FU-270, the reviewer flip: the reviews of the stacks in the /sessions set
+                        # (agents/gateway-admit.sh) admit through the agent-gateway's POST /sessions
+                        # (agents/reviewer-session.sh, the reviewer-gateway-admit block, which decides
+                        # on that set). Env-only knob, set for every stack here: the launcher's set
+                        # decides, so a later change of the set is one line in one place (#4749).
                         - { name: AGENT_GATEWAY, value: "sessions" }
+                        {{- if eq $stack "platform" }}
                         # The scan island's switch for this member alone (islands/scan/specs/switch-over.md): "" takes
                         # the default line of islands/scan/bin/member.sh; "1" runs agents/review-reflex.sh.
                         - { name: SCAN_ISLAND_FALLBACK, value: "" }
                         {{- end }}
                       volumeMounts:
                         - { name: work, mountPath: /work }
-                        {{- if eq $stack "platform" }}
                         - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
-                        {{- end }}
                       resources:
                         requests: { cpu: "100m", memory: "256Mi" }
                         limits: { memory: "512Mi" }
@@ -1078,19 +1087,23 @@ spec:
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-coordinator:2026.12.21-g32a74e77f0b7.57
+                      image: registry.teststuff.net/agent-coordinator:2026.12.28-ge0860651e925.62
                       command: ["bash", "-lc"]
                       args:
                         - |
                           set -e
                           SA_TOKEN="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+                          # The git broker is the only source of this token (homelab#5385): no second server.
                           GH_TOKEN="$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer ${SA_TOKEN}" \
-                            "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
+                            "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator")" \
                             || { echo "FATAL: loop-git token fetch refused/failed — not sweeping blind"; exit 1; }
                           export GH_TOKEN
                           rm -rf /work/homelab
                           _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-                          timeout 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
+                          # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+                          export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+                          _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+                          _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; } || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
                           export SCAN_STACK={{ $stack }} LOOP_NS={{ $loopns }} SCAN_JANITOR=1
                           exec bash /work/homelab/agents/coordinator-scan.sh --spawn
                       env:
@@ -1180,9 +1193,15 @@ spec:
                     - 192.168.40.20/32 # docker.io mirror VIP
                     - 192.168.40.21/32 # ghcr mirror VIP
                     - 192.168.40.31/32 # mcr.microsoft.com mirror VIP
+                    - 192.168.40.34/32 # pypi.org mirror VIP
+                    - 192.168.40.35/32 # registry.npmjs.org mirror VIP
+                    - 192.168.40.23/32 # nix-cache VIP
+                    - 192.168.40.27/32 # devbox-search VIP
                   toPorts:
                     - ports:
                         - { port: "80", protocol: TCP }
+                        # dockerd's HTTPS-first try; the mirrors answer it (homelab#3712)
+                        - { port: "443", protocol: TCP }
                 # Egress proxy + git-cred broker — the ONLY LLM/credential exit
                 - toEndpoints:
                     - matchLabels:
@@ -1195,6 +1214,13 @@ spec:
                 - toEndpoints:
                     - matchLabels:
                         k8s:io.kubernetes.pod.namespace: devbox-search
+                # pypi-cache / npm-cache — the package pull-through caches (FU-048, FU-294)
+                - toEndpoints:
+                    - matchLabels:
+                        k8s:io.kubernetes.pod.namespace: pypi-cache
+                - toEndpoints:
+                    - matchLabels:
+                        k8s:io.kubernetes.pod.namespace: npm-cache
                 # garage — transcript uploads (agent-finalize)
                 - toEndpoints:
                     - matchLabels:
@@ -1266,8 +1292,8 @@ spec:
             # claim carries prober.enabled (no XRD default on the object: an omitted defaulted
             # object is API-server-stamped and OutOfSyncs every claim — the 2026-07-16 lesson).
             # SUBSCRIPTION rail by operator direction 2026-08-07 (platform roles ride the
-            # subscription): claude/<model, default haiku> via the platform-namespace ref
-            # agent-egress/claude-session-<loopns> (the ES below). REPORT-ONLY: the pod holds no
+            # subscription): every prober's PARENT session is admitted by the agent-gateway, which
+            # picks its model (below). REPORT-ONLY: the pod holds no
             # git/gh credential at all, so the session can read prod and write nothing; 🌱 issue
             # filing is flip-time work once a brief exists (roles.md §prober). The brief lives at
             # .agents/probe.md in mainRepo — LOCATION is the only contract; content shape waits
@@ -1284,14 +1310,12 @@ spec:
             # provider block through agent-codex, hands the child's env to the outer session and
             # releases the session on exit. A defer (headroom, cap, credential) is not a failed tick:
             # the child falls back to claude and the report names the harness it ran (⚖).
-            # prober.gateway: sessions (FU-270, operator ruling 2026-11-01 — the platform claim's
-            # lanes move onto the agent-gateway): the PARENT session admits too — one unbound
-            # prober session through the shared helper agents/gateway-admit.sh (the pod's homelab
-            # clone), its env handed to the outer claude; the model is the gateway's. A defer is
-            # the latch's defer (next tick); a refusal or fail-closed falls back to this pod's
-            # old-proxy env (FU-270: transition fallback). Absent = the parent stays on the ref rail.
+            # THE PARENT session (FU-270; homelab#5323): the pod of EVERY stack's prober admits one unbound
+            # prober session through the shared helper agents/gateway-admit.sh (the pod's homelab clone) and
+            # hands its env to the outer claude; the model is the gateway's. A defer ends the tick (exit 0,
+            # next tick); a refusal or fail-closed ends it non-zero. There is no other rail, so the pod env
+            # carries no model address or token. The claim's prober.gateway and prober.model have no effect.
             {{- $childRail := default "" (get $pr "childRail") }}
-            {{- $parentGw := default "" (get $pr "gateway") }}
             apiVersion: argoproj.io/v1alpha1
             kind: CronWorkflow
             metadata:
@@ -1315,17 +1339,15 @@ spec:
                 entrypoint: main
                 volumes:
                   - { name: work, emptyDir: {} }
-                  {{- if or $childRail $parentGw }}
                   # GW-SESSIONS-AUTH: the caller token, audience agent-gateway, pod-bound (the reaper's pod).
                   - name: gateway-token
                     projected:
                       sources:
                         - serviceAccountToken: { audience: agent-gateway, expirationSeconds: 3600, path: token }
-                  {{- end }}
                 templates:
                   - name: main
                     container:
-                      image: registry.teststuff.net/agent-base:2026.12.21-gaa8c70ffd15b.154
+                      image: registry.teststuff.net/agent-base:2026.12.28-g1e7c671fbe4c.161
                       command: ["bash", "-lc"]
                       args:
                         - |
@@ -1335,18 +1357,16 @@ spec:
                           # 2026-09-02 (the #1136 idiom sweep, incident postmortem): SOFT token fetch — this
                           # template had no GH_TOKEN at all, and anonymous git from our IP 401-throttles under
                           # load. Absent/refused token degrades to the old anonymous clone, never a new FATAL.
-                          GH_TOKEN="$(curl -fsS --max-time 10 --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator" 2>/dev/null || true)"
+                          # The git broker is the only source of this token (homelab#5385): no second server.
+                          GH_TOKEN="$(curl -fsS --max-time 10 --retry 3 --retry-delay 2 --retry-connrefused -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns={{ $loopns }}&role=coordinator" 2>/dev/null || true)"
                           _hu="https://github.com/teststuffstash/homelab.git"; _mu="https://github.com/teststuffstash/{{ $mainRepo }}.git"
                           _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
                           timeout 120 git clone -c "$_ah" --depth 1 -b master "$_hu" /work/homelab || { echo "FATAL: homelab clone timed out/failed — not running blind (homelab#134)"; exit 1; }
-                          if ! SUBSCRIPTION_TIER=dispatch bash /work/homelab/agents/subscription-latch.sh; then
-                            echo "probe DEFERRED — subscription limited (FU-088); next cron tick retries"; exit 0
-                          fi
                           git clone -c "$_ah" --depth 1 "$_mu" /work/main
                           if [ ! -f /work/main/.agents/probe.md ]; then
                             echo "NO PROBE BRIEF: {{ $mainRepo }}/.agents/probe.md does not exist — the prober is enabled but has nothing to run. Write the brief (roles.md §prober; oracle UC-1 probe-e2e is the donor shape)."; exit 0
                           fi
-                          # The nested child's rail (prober.childRail). Default: a claude child on this pod's env.
+                          # The nested child's rail (prober.childRail). Default: a claude child on the parent's gateway session.
                           export PROBE_CHILD_HARNESS=claude PROBE_CHILD_MODEL="$PROBE_MODEL"
                           if [ -n "${PROBE_CHILD_RAIL:-}" ]; then
                             _gw_hdr() { printf 'Authorization: Bearer %s\n' "$(cat /var/run/secrets/agent-gateway/token)"; }
@@ -1368,32 +1388,29 @@ spec:
                             rm -f /work/gw-admit.json
                           fi
                           # >>>REPLAY:probe-parent-admit>>>
-                          # The PARENT session's rail (prober.gateway). Default: this pod's env (the old proxy's ref rail).
-                          PROBE_PARENT_ENV=(); PROBE_PARENT_MODEL="$PROBE_MODEL"
-                          if [ "${PROBE_GATEWAY:-}" = sessions ]; then
-                            . "${REPLAY_ROOT:-/work/homelab}/agents/gateway-admit.sh"
-                            _gwp_env="$(mktemp)"; _gwp_rc=0
-                            gw_preflight_caller || _gwp_rc=$?
-                            if [ "$_gwp_rc" -eq 0 ]; then
-                              gw_admit --stack "$PROBE_STACK" --role prober --task "probe-parent-$(hostname)" \
-                                --harness claude --harnesses claude --env-file "$_gwp_env" || _gwp_rc=$?
-                            fi
-                            case "$_gwp_rc" in
-                              0)
-                                mapfile -t PROBE_PARENT_ENV < "$_gwp_env"
-                                PROBE_PARENT_MODEL="$GW_WIRE_MODEL"
-                                # A claude child inherits the parent's env, so it rides the same session and model.
-                                if [ "$PROBE_CHILD_HARNESS" = claude ]; then PROBE_CHILD_MODEL="$GW_WIRE_MODEL"; fi
-                                trap 'gw_release; if declare -F _gw_release >/dev/null; then _gw_release; fi' EXIT;;
-                              1)
-                                rm -f "$_gwp_env"
-                                echo "probe DEFERRED — gateway: [${GW_DEFER_REASON}] retry_after=${GW_RETRY_AFTER}s; next cron tick retries"; exit 0;;
-                              *)
-                                # FU-270: transition fallback — deleted when the old proxy retires.
-                                echo "gateway admission refused rc=${_gwp_rc} — old-proxy fallback" >&2;;
-                            esac
-                            rm -f "$_gwp_env"
+                          # The PARENT session is admitted by the gateway: no admission, no parent run.
+                          . "${REPLAY_ROOT:-/work/homelab}/agents/gateway-admit.sh"
+                          _gwp_env="$(mktemp)"; _gwp_rc=0
+                          gw_preflight_caller || { _gwp_rc=$?; GW_DEFER_REASON="no gateway caller token"; }
+                          if [ "$_gwp_rc" -eq 0 ]; then
+                            gw_admit --stack "$PROBE_STACK" --role prober --task "probe-parent-$(hostname)" \
+                              --harness claude --harnesses claude --env-file "$_gwp_env" || _gwp_rc=$?
                           fi
+                          case "$_gwp_rc" in
+                            0)
+                              mapfile -t PROBE_PARENT_ENV < "$_gwp_env"
+                              PROBE_PARENT_MODEL="$GW_WIRE_MODEL"
+                              # A claude child inherits the parent's env, so it rides the same session and model.
+                              if [ "$PROBE_CHILD_HARNESS" = claude ]; then PROBE_CHILD_MODEL="$GW_WIRE_MODEL"; fi
+                              trap 'gw_release; if declare -F _gw_release >/dev/null; then _gw_release; fi' EXIT;;
+                            1)
+                              rm -f "$_gwp_env"
+                              echo "probe DEFERRED — gateway: [${GW_DEFER_REASON}] retry_after=${GW_RETRY_AFTER}s; next cron tick retries"; exit 0;;
+                            *)
+                              rm -f "$_gwp_env"
+                              echo "probe REFUSED — gateway admission rc=${_gwp_rc}: [${GW_DEFER_REASON:-refused before any request}]; no probe run, next cron tick retries"; exit 1;;
+                          esac
+                          rm -f "$_gwp_env"
                           # <<<REPLAY:probe-parent-admit<<<
                           # Run the probe session, capturing the full report
                           CLAUDE_EXIT=0
@@ -1431,15 +1448,8 @@ spec:
                         {{- if $childRail }}
                         - { name: PROBE_CHILD_RAIL, value: {{ $childRail | quote }} }
                         {{- end }}
-                        {{- if $parentGw }}
-                        - { name: PROBE_GATEWAY, value: {{ $parentGw | quote }} }
                         - { name: PROBE_STACK, value: {{ $stack | quote }} }
-                        {{- end }}
-                        {{- if or $childRail $parentGw }}
                         - { name: AGENT_GATEWAY_URL, value: "http://agent-gateway.agent-egress.svc.cluster.local:8080" }
-                        {{- end }}
-                        - { name: ANTHROPIC_BASE_URL, value: "http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic" }
-                        - { name: ANTHROPIC_AUTH_TOKEN, value: "ref:agent-egress/claude-session-{{ $loopns }}" }
                         - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
                         - { name: AGENT_TS_ENDPOINT, value: "http://garage.garage.svc.cluster.local:3900" }
                         - name: WRITER_ID
@@ -1450,16 +1460,15 @@ spec:
                             secretKeyRef: { name: agent-transcripts-s3, key: writer_secret_access_key }
                       volumeMounts:
                         - { name: work, mountPath: /work }
-                        {{- if or $childRail $parentGw }}
                         - { name: gateway-token, mountPath: /var/run/secrets/agent-gateway, readOnly: true }
-                        {{- end }}
                       resources:
                         requests: { cpu: "100m", memory: "256Mi" }
                         limits: { memory: "1Gi" }
             ---
-            # ADR-087: the prober's subscription credential, a ONE-PER-IDENTITY Secret in the
+            # ADR-087: the loop namespace's subscription credential, a ONE-PER-IDENTITY Secret in the
             # PLATFORM namespace (`ref:agent-egress/claude-session-{{ $loopns }}`) — no copy in this
-            # stack's namespaces. The prober's identity: a loop namespace = probe role.
+            # stack's namespaces. The prober template no longer reads it (homelab#5323: its parent is
+            # admitted by the gateway); it stays until the old proxy's retirement (homelab#4822).
             # The identity-namespace label is what the egress proxy reads stack attribution and
             # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
             # it names the namespace this Secret stands for.
@@ -1489,7 +1498,7 @@ spec:
             # ADR-087 leg A (loop-ns variant): the egress proxy resolves ref:<loopns>/<secret> by
             # reading LABELED session Secrets here. Same Role+RoleBinding as the fixer-ns variant
             # below, but rendered into {{ $loopns }} (homelab#1085 — the fixer-ns variant never renders
-            # here). The prober's own ref is ref:agent-egress/claude-session-{{ $loopns }}, not a Secret here.
+            # here). The claude-session-{{ $loopns }} Secret above lives in agent-egress, not here.
             apiVersion: rbac.authorization.k8s.io/v1
             kind: Role
             metadata:
@@ -1972,6 +1981,8 @@ spec:
                   toPorts:
                     - ports:
                         - { port: "80", protocol: TCP }
+                        # dockerd's HTTPS-first try; the mirrors answer it (homelab#3712)
+                        - { port: "443", protocol: TCP }
                 {{- if $docker }}
                 # docker=true: kata worker pods run dnsPolicy None + the LAN resolver (the FU-072
                 # service-VIP gap), so DNS leaves to the router — keep the L7 dns rule so toFQDNs

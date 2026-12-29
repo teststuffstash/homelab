@@ -163,6 +163,46 @@ bounded build); handoff-G4 waits on claude-jail#11.
       strike the scan HOLDS every pass (the #3774 class) — the stall table's "riding, no pod" row should say: read
       the gateway log for `superseded`, re-queue by hand (in-progress → queued) with the cause, as on #4095. The
       supersede's admit-to-create window was closed by PR #4161 the same night.
+- [ ] island-drive-G17 — 2026-12-23 (fourth drive, log `island-drive/logs/scan-2026-12-22.jsonl`), what the switch-over
+      section lacks: (a) read an assembly's evidence size before opening it — over ~1 MB the specs reviewer reads it in
+      part and holds it; land the Goal in parts, then label `goal/post-launch` by hand (FU-334); (b) check a PR's
+      `Spec changes:` list against every ⚖ row before the specs verdict (cost a round on four PRs); (c) a flip PR edits a
+      clause file, so it needs a replay fixture (ADR-103) from its first push; (d) arm the flip only after a shadow run
+      in which both sides print the same `spawn`; (e) a ring made before the caller syncs starts the OLD scan and
+      absorbs later rings — ring once after the sync; (f) finished scan pods go quickly: read their log in Loki
+      (tenant `platform-agents`). G5 re-sighted.
+- [ ] island-drive-G18 — 2026-12-23: seat clones. A clone OF a clone has the first clone as `origin`, so its
+      `origin/master` is stale and a push goes nowhere (card's rename rule, unmet); two clones share one uv environment,
+      so tests ran the other clone's code — one `UV_PROJECT_ENVIRONMENT` per clone. Both gave a green or red that meant nothing.
+- [ ] island-drive-G19 — 2026-12-23: (a) an intake sitting's cause can be wrong while its numbers are right — #5011 named
+      the scan as the label's writer, the worker is; the unit lens found it, so give the unit lens the claim to refute, not
+      only the body; (b) a change that makes an old member run LESS needs the full list of what that member WRITES first;
+      (c) before calling a PR wedged, read when its last ci ended: the reflexes look every 5–15 min (#5006, a false alarm);
+      (d) the drive's own grant ("while the island is not live") lapses at its flip — the brief must say what holds after.
+- [ ] island-drive-G20 — 2026-12-23 (four islands at once, logs `*-2026-12-23.jsonl`): (a) §Sittings names no source for `process/` +
+      `masked/`; `prep-rows.sh` beside the skill now builds them (closes G4 when the step cites it). (b) One spawn per LANE per scan: an item on
+      its own Goal base took the shared gateway files before older master items; the drive orders by native edges, set BEFORE the labels.
+      (c) 19 queued, 2 riding: ≥3 armed PRs on master stop new master rides, and each merge re-runs the others' CI. More sittings do not
+      help then; read the hold lines first. (d) A background command ending in `tail`/`echo` reports success for a failed verb: end it with
+      the verb's own exit. (e) A sitting ran `pkill kubectl`: prompts say "end only processes you started, by pid".
+- [ ] island-drive-G21 — 2026-12-23 evening (sixth drive, same logs): (a) before a merge that lowers a limit, read what every enforcer of it
+      believes NOW, not only that the new limit is deployed (#5005, the old proxy's stale 0.95); (b) a member's shadow runs on the pod's Python
+      and through the real entry point, not the jail's `python3 -m`; (c) a member's metric can come from a ride trying it in its own pod: judge a
+      first run by its timestamp; (d) a job that "finished but opened no PR" → read the gate's red rows first, they may be red on master at the
+      pod's path; (e) `FU-124: nudged updater` lines in a scan log are branch updates; (f) every event got its own reply, ~100 of them no-ops, and
+      the context reached 600k: answer only what needs an act, wind down by ~300k.
+- [ ] island-drive-G22 — 2026-12-23 night (seventh drive, same logs): (a) "riding" in `pipeline.sh` is a label: the drive reported four starts that were
+      four refused sessions; count worker pods (`agent-<repo>-issue-*` Running) before saying an item rides. (b) A queued item stuck on master's lane: a
+      Goal base of its own is its own lane and PR cap (#5096 rode within minutes after 126 min queued). (c) A new child's `Touches` never names a whole
+      `tests/` directory: the footprint hold ignores `Base:`, and #5096's held 13 siblings (`fp_conflict` shows it). (d) A sitting is told a ruling to follow:
+      ask it to check that no later one replaced it (#3713 → #4622). (e) A body fix made while the review runs is never re-read (#5110): edit it again.
+      (f) G21(f) re-sighted: 520k tokens, most of it one reply per event and full subagent reports.
+      (g) Disarming a PR is no hold: the review reflex re-arms every open non-draft one (#5173, 13 min). Hold = `gh pr ready --undo`.
+      (h) `pr-wait … | tail` in the background exits 0 on its timeout: a wait is a merge only when `gh pr view` says MERGED (#5152).
+- [ ] island-drive-G23 — 2026-12-26 (log `scan-2026-12-25.jsonl`): (a) a flip PR needs ONE repo-wide sweep for "platform only" / "not live"
+  before the first push — #5502 took five review rounds, four of them stale copies; (b) a spec page that repeats a switch's value makes every later flip a
+  spec review: name the line, not its value; (c) before a stack flips, search the old member for behaviour that depends on the stack (repositories
+  without a `fixer` were missed); (d) read the OLD member's own log at each flip: four stacks had scanned nothing for 4.5 h with exit 0.
 
 ## onboard-metal-node
 
@@ -276,6 +316,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       `## Spec changes`. Fix home is likely the island rules (`islands/intake/rules/intake.md` §A queue-ready body,
       spec shape: "new rows live under `## Spec changes`"), not this skill's text.
 
+- [ ] intake-G4 — sighted 2026-12-27 (#5599): a seat-run sitting bound its new issue under a live Goal and held
+      the labels for the lenses; the Goal's checkpoint adopted the undispositioned member and queued it, and the item
+      was dispatched before the repaired body landed. "Write, do not label" does not hold under someone else's
+      Goal. Fix shape (skill step 4 + island-drive §Sittings): bind a filed issue to its Goal only in the repair
+      pass, after the labels; until then name the Goal in prose.
+
 ## maintenance-window
 
 - [x] maintenance-window-G1 — a fix that addressed only the instances in view, reported as the
@@ -331,6 +377,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       a GitOps-managed Deployment inside a window — a hand `kubectl scale` is reverted by selfHeal, and the root app
       reverts a paused child Application. Improvised: automated off on the root `platform` AND the child, both
       syncPolicies recorded, restored and compared after (the gateway README documents it for that case, #4537).
+- [ ] maintenance-window-G13 — sighted 2026-12-26/27 (Talos v1.14.8 box-run rollout, #5571): the skill has no
+      guidance for a rollout the BOX runs for hours while the seat watches — whether the seat opens a window at all
+      (a seat window HOLDS the box), what the watch is (the improvised `rollout-watch.sh`), and when a
+      workload-health hold may be acked (not when the held node is genuinely down: nx-01 stood ~7 h). Resight
+      12-27 (#5439): an ArgoCD-run operator roll watched with another improvised script (`cnpg-watch.sh`). Fix shape:
+      a "watching a machine-run rollout" section — the window with `--admit-reconciler`/`--admit-apply`, one watch verb.
 
 ## opnsense-as-code
 
@@ -410,6 +462,7 @@ bounded build); handoff-G4 waits on claude-jail#11.
       dispatch CI on the branch, read the PR-only skipped steps against the diff, record both.
       Resight 2026-11-29 (skill-retro, #3869): handed over as red by `pin-only-lint` while the red gate was the
       ADR-103 ratchet replay. "Red by design" names every failed step and means only the guarded check.
+      Resight 2026-12-27 (#5589): dispatched at the start; 50+ min on a busy pool, the hand-off waited. Promote.
 - [ ] seat-review-G2 — dates 2026-11-21, 2026-12-09 (skill-retro): the scope line ("a change the bot cannot review
       … by design") made the seat refuse two legitimate uses until overridden: the reviewer rail latched for hours
       ("seat review, dont stop because of the latch") and a draft PR the bot skips. Fix shape: both join the
@@ -417,6 +470,8 @@ bounded build); handoff-G4 waits on claude-jail#11.
 - [ ] seat-review-G3 — sighted 2026-11-22 (skill-retro, #3627): the review read the diff and verified none of its
       runtime claims ("Did it check any of the facts?"). Fix shape: the prompt lists the PR's runtime claims (runs
       on a runner, needs no credentials, …) and marks each verified/unverified, as the subagent card's report does.
+      Resight 2026-12-27 (#5589): the brief listed nine runtime claims this way; the review verified seven against
+      source and found the one blocking defect in a script the PR did not touch (the Garage backup). Two dates: promote.
 
 ## seat-card
 

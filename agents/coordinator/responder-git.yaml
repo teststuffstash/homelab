@@ -43,6 +43,9 @@ spec:
     - allure-behavior-snippets
     - circles
     - circles-iac
+    - idp-system
+    - tara-reference
+    - idp-iac
     - homelab
 ---
 apiVersion: external-secrets.io/v1

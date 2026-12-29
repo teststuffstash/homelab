@@ -20,12 +20,12 @@ from ._codex_world import CODEX_POLICY
 from ._rail_rows import NONE, inputs
 from .conftest import (
     ISLAND,
+    POLICY_FIXTURE,
     attach_json,
     bearer,
     check,
     given,
     open_session,
-    quiet,
     rule,
     then,
     then_eq,
@@ -36,11 +36,10 @@ from .conftest import (
 pytestmark = rule("GW-MODEL-RESOLVE")
 
 # The deploy half of the island, when this checkout carries it (the monorepo; absent in a
-# service-only checkout): the deployed policy.json and the fleet's model table.
+# service-only checkout): the deployed policy.json.
 DEPLOYED_POLICY = ISLAND.parent / "argocd" / "resources" / "agent-gateway" / "policy.json"
-MODEL_CLASSES = ISLAND.parent / "argocd" / "resources" / "openrouter-proxy" / "model-classes.json"
-# ⚖ (operator, 2026-10-17): no opencode, openrouter or codex id is checked against model-classes.json —
-# that table is the old proxy's. Since homelab#3309 no tier snapshot is committed either: the admission
+# ⚖ The known anthropic ids are the ones the policy-codex world's anthropic rail names. No opencode,
+# openrouter or codex id is checked: since homelab#3309 no tier snapshot is committed — the admission
 # walks the gateway's runtime derivation (GW-MODEL-TIERS), the priced rails' lists order nothing and
 # leave the deployed policy post-launch, and the codex ids ARE that rail's candidate set.
 
@@ -109,25 +108,32 @@ async def test_family_model(gw, upstreams, rail, session_model, body_model, expe
     await _model_case(gw, upstreams, rail, session_model, body_model, expected_status, expected_code, expected_upstream_model)
 
 
+@pytest.fixture
+def policy(request) -> Policy:
+    """The world's policy; a row's `policy` cell (indirect) is its legend text, not a document."""
+    return Policy.load(POLICY_FIXTURE)
+
+
 # -- The dispatch answer names the policy id ------------------------------------------------------
-DISPATCH_ROWS = [  # description | role | rail? | model?
-    ("a worker lands on the Go rail's standard model", "worker", "opencode", "opencode-go/deepseek-v4.1-flash"),
-    ("a reviewer lands on the subscription's heavy list, first id", "reviewer", "anthropic", "claude/sonnet"),
-    ("a coordinator lands on the subscription's standard model", "coordinator", "anthropic", "claude/sonnet"),
-    ("a responder lands on the subscription's standard model", "responder", "anthropic", "claude/sonnet"),
-    ("a retro lands on the subscription's heavy list, first id", "retro", "anthropic", "claude/sonnet"),
-    ("a prober lands on the subscription's light model", "prober", "anthropic", "claude/haiku"),
-    ("a researcher lands on openrouter's heavy model", "researcher", "openrouter", "deepseek/deepseek-v4.1-flash"),
+DISPATCH_ROWS = [  # description | role | policy | rail? | model?
+    ("a worker lands on the Go rail's standard model", "worker", "[opencode, openrouter] · standard · opencode-go/deepseek-v4.1-flash", "opencode", "opencode-go/deepseek-v4.1-flash"),
+    ("a reviewer lands on the subscription's heavy list, first id", "reviewer", "[anthropic, opencode] · heavy · [claude/sonnet, claude/opus]", "anthropic", "claude/sonnet"),
+    ("a coordinator lands on the subscription's standard model", "coordinator", "[anthropic, opencode] · standard · claude/sonnet", "anthropic", "claude/sonnet"),
+    ("a responder lands on the subscription's standard model", "responder", "[anthropic, opencode] · standard · claude/sonnet", "anthropic", "claude/sonnet"),
+    ("a retro lands on the subscription's heavy list, first id", "retro", "[anthropic, openrouter] · heavy · [claude/sonnet, claude/opus]", "anthropic", "claude/sonnet"),
+    ("a prober lands on the subscription's light model", "prober", "[anthropic] · light · claude/haiku", "anthropic", "claude/haiku"),
+    ("a researcher lands on openrouter's heavy model", "researcher", "[openrouter, anthropic] · heavy · deepseek/deepseek-v4.1-flash", "openrouter", "deepseek/deepseek-v4.1-flash"),
 ]
 
 
-@pytest.mark.parametrize(("role", "expected_rail", "expected_model"), [r[1:] for r in DISPATCH_ROWS], ids=[r[0] for r in DISPATCH_ROWS])
-async def test_dispatch_names_policy_id(gw, policy, role, expected_rail, expected_model):
+@pytest.mark.parametrize(("role", "policy", "expected_rail", "expected_model"), [r[1:] for r in DISPATCH_ROWS], ids=[r[0] for r in DISPATCH_ROWS], indirect=["policy"])
+async def test_dispatch_names_policy_id(gw, request, role, policy, expected_rail, expected_model):
+    cell = request.node.callspec.params["policy"]  # the `policy` column: the fixture's param, the policy it loads is the same world's
     world()
     with given(f"role = {role}: rails {policy.roles[role].rails}, tier {policy.roles[role].tier}; nothing struck, nothing cooled"):
         attach_json("the policy's lists for the role's rails and tier",
                     {rail: policy.rails[rail].models[policy.roles[role].tier] for rail in policy.roles[role].rails})
-    with when(f"POST /sessions · {inputs(role=role)} (stack platform)"):
+    with when(f"POST /sessions · {inputs(role=role, policy=cell)} (stack platform)"):
         doc = await open_session(gw, role=role, task=f"t-{role}")
     then_eq("expected_rail", doc["rail"], expected_rail, claim=f"rail? = {expected_rail}")
     then_eq("expected_model", doc["model"], expected_model, claim=f"model? = {expected_model} (the FIRST id of rails.{expected_rail}.models.{policy.roles[role].tier})")
@@ -175,7 +181,7 @@ async def test_anthropic_body_untouched(gw, upstreams, rail, body_model, expecte
 
 # -- The deployed policy --------------------------------------------------------------------------
 DEPLOYED_ROWS = [  # description | policy_document | shape? | unknown_ids? | opencode_max_sessions?
-    ("the deployed policy loads under the island's loader, every id known ⚖", "argocd/resources/agent-gateway/policy.json", "the worlds' shape", NONE, 3),
+    ("the deployed policy loads under the island's loader, every anthropic id known ⚖", "argocd/resources/agent-gateway/policy.json", "the worlds' shape", NONE, 3),
 ]
 
 
@@ -184,36 +190,26 @@ DEPLOYED_ROWS = [  # description | policy_document | shape? | unknown_ids? | ope
                          [r[1:] for r in DEPLOYED_ROWS], ids=[r[0] for r in DEPLOYED_ROWS])
 def test_deployed_policy_loads(policy, policy_document, expected_shape, expected_unknown_ids, expected_opencode_max_sessions):
     world(note="against the deployed policy (the configMapGenerator source)")
-    with given("the worlds' rails and roles, and model-classes.json's anthropic spellings (the opencode, openrouter and codex ids "
+    with given("the worlds' rails, roles and known anthropic ids (the opencode, openrouter and codex ids "
                "have no committed candidate set to check against — GW-MODEL-TIERS derives the walked lists at runtime)"):
         rails_world = Policy.load(CODEX_POLICY)  # the policy-codex world: policy-default's rails + codex (lit in the deployed policy 2026-10-22)
-        known_spellings = None
-        concurrency = None
-        if MODEL_CLASSES.exists():
-            mc = json.loads(MODEL_CLASSES.read_text(encoding="utf-8"))
-            known_spellings = {wire for m in mc["models"].values() if isinstance(m, dict) for wire in m["ids"].values()}
-            concurrency = mc["rails"]["opencode-go"]["concurrency"]
-            attach_json("model-classes.json: the anthropic spellings and the opencode-go concurrency", {"spellings": sorted(known_spellings), "concurrency": concurrency})
     with when(f"Policy.from_dict({policy_document}) · {inputs(policy_document=policy_document)}"):
         deployed = Policy.from_dict(json.loads((ISLAND.parent / policy_document).read_text(encoding="utf-8")))
 
-    def ids_of(rail: str) -> set[str]:
-        r = deployed.rails[rail]
+    def ids_of(source: Policy, rail: str) -> set[str]:
+        r = source.rails[rail]
         return {m for m in (*(x for lst in r.models.values() for x in lst), *r.side_models)}
 
     shape = {"rails": sorted(deployed.rails), "roles": sorted(deployed.roles), "tiers": {r: sorted(v.models) for r, v in deployed.rails.items()}}
     want = {"rails": sorted(rails_world.rails), "roles": sorted(policy.roles), "tiers": {r: ["heavy", "light", "standard"] for r in deployed.rails}}
     then_eq("expected_shape", "the worlds' shape" if shape == want else "differs", expected_shape,
             claim=f"shape? = {expected_shape}: policy-codex's rails {want['rails']}, policy-default's roles, every rail's tiers light/standard/heavy")
-    unknown: dict[str, list[str]] = {}
-    if known_spellings is not None:
-        unknown["anthropic (model-classes.json spelling)"] = sorted(ids_of("anthropic") - known_spellings)
-    with then(f"unknown_ids? = {expected_unknown_ids} — every deployed anthropic id is spelled as model-classes.json ⚖",
-              expected_unknown_ids={"expected": expected_unknown_ids, "actual": ", ".join(f"{r}: {u}" for r, u in unknown.items() if u) or NONE},
-              checked={r: sorted(ids_of(r)) for r in deployed.rails}):
-        assert not any(unknown.values()), unknown
+    known = ids_of(rails_world, "anthropic")
+    unknown = sorted(ids_of(deployed, "anthropic") - known)
+    with then(f"unknown_ids? = {expected_unknown_ids} — every deployed anthropic id is named by the policy-codex world ⚖",
+              expected_unknown_ids={"expected": expected_unknown_ids, "actual": ", ".join(unknown) or NONE},
+              known=sorted(known),
+              checked=sorted(ids_of(deployed, "anthropic"))):
+        assert not unknown, f"deployed anthropic ids the policy-codex world does not name: {unknown}"
     then_eq("expected_opencode_max_sessions", deployed.rails["opencode"].max_sessions, expected_opencode_max_sessions,
-            claim=f"opencode_max_sessions? = {expected_opencode_max_sessions} (= model-classes.json rails.opencode-go.concurrency {concurrency})")
-    if concurrency is not None:
-        with quiet():
-            check("opencode-go concurrency", concurrency, expected_opencode_max_sessions)
+            claim=f"opencode_max_sessions? = {expected_opencode_max_sessions} (rails.opencode.max_sessions)")

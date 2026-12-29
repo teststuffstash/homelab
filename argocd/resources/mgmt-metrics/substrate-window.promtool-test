@@ -1,0 +1,143 @@
+# Behaviour fixture for the substrate window's belt (ADR-180, docs/management-box.md §MB6
+# "Detection") — MgmtSubstrateHeldPastWindow.
+#
+#   devbox run -- promtool test rules argocd/resources/mgmt-metrics/substrate-window.promtool-test
+#
+# promtool's clock starts at 0; time() is the test clock, and every timestamp series is written
+# relative to it. The series are what mgmt/scripts/mgmt-sentinel.sh writes at the end of a pass
+# (mgmt_substrate_window_prom): held_since per PR from the hold ledger, and the last CLOSED
+# window's opening and close (its settle end, 8 h after the opening with the committed slot).
+# Expected times are derived from the rule, not from a run: the expr is true for a patch-class PR
+# held since BEFORE the last window opened, from 1 h to 25 h after that window closed (both ends
+# exclusive), and the alert fires after it has been true for 5 minutes.
+rule_files:
+  - substrate-window.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  # The last window closed as the test starts (close = 0, opened 8 h before = -28800). PR 5601, a
+  # Talos patch, has been held since a day before the close (-86400) — before the opening.
+  #   > 1 h after the close: first true at 1 h 1 m (at 1 h exactly 3600 is not > 3600) → pending
+  #   5 m → firing from 1 h 6 m.
+  #   < 25 h: last true at 24 h 59 m, false at 25 h exactly (90000 is not < 90000) → resolved. One
+  #   firing of under a day; the PR is still held at 30 h and nothing fires.
+  - interval: 1m
+    name: "a patch PR held since before the last window opened fires 1h after it closed — once, for under a day"
+    input_series:
+      - series: 'mgmt_substrate_window_held_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",pr="5601",component="talos",class="patch"}'
+        values: "-86400x1900"
+      - series: 'mgmt_substrate_window_last_open_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "-28800x1900"
+      - series: 'mgmt_substrate_window_last_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "0x1900"
+    alert_rule_test:
+      - { eval_time: 30m, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - { eval_time: 1h, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - { eval_time: 1h5m, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - eval_time: 1h6m
+        alertname: MgmtSubstrateHeldPastWindow
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100", pr: "5601", component: talos, class: patch }
+      - eval_time: 24h59m
+        alertname: MgmtSubstrateHeldPastWindow
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100", pr: "5601", component: talos, class: patch }
+      - { eval_time: 25h, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - { eval_time: 30h, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+
+  # NOT before the opening: PR 5602 was first seen at the opening instant itself (held_since ==
+  # last_open — the boundary: `<` is strict), PR 5603 one hour into the window. Neither was waiting
+  # for that window, so neither fires after it — at any time in the day the rule could be true.
+  - interval: 1m
+    name: "a PR first held at the opening instant, or during the window, does not fire for that window"
+    input_series:
+      - series: 'mgmt_substrate_window_held_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",pr="5602",component="talos",class="patch"}'
+        values: "-28800x1500"
+      - series: 'mgmt_substrate_window_held_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",pr="5603",component="talos",class="patch"}'
+        values: "-25200x1500"
+      - series: 'mgmt_substrate_window_last_open_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "-28800x1500"
+      - series: 'mgmt_substrate_window_last_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "0x1500"
+    alert_rule_test:
+      - { eval_time: 1h6m, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - { eval_time: 12h, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - { eval_time: 24h59m, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+
+  # The attended class is a person's: held for a month (-2592000), across the window, it never
+  # fires here — a Kubernetes bump and a two-component PR alike.
+  - interval: 1m
+    name: "the attended class never fires, however long it is held"
+    input_series:
+      - series: 'mgmt_substrate_window_held_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",pr="5579",component="kubernetes",class="attended"}'
+        values: "-2592000x1500"
+      - series: 'mgmt_substrate_window_held_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",pr="5580",component="kubernetes+talos",class="attended"}'
+        values: "-2592000x1500"
+      - series: 'mgmt_substrate_window_last_open_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "-28800x1500"
+      - series: 'mgmt_substrate_window_last_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "0x1500"
+    alert_rule_test:
+      - { eval_time: 1h6m, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - { eval_time: 24h, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+
+  # ONCE PER WINDOW, never standing. The next window closes 14 d later (close 1209600, opened
+  # 1180800); the sentinel's series move at that instant. 4032 five-minute steps = 14 d.
+  #   PR 5601 (held since -86400) is still open: silent from 25 h to the next close (13 d), fires
+  #   again from 14 d 1 h 6 m, silent again at 15 d 1 h.
+  #   PR 5604 was first held at 5 d (432000) — between the two windows: it did not wait for the
+  #   first (nothing at 1 h 6 m: its series does not exist yet), and it did wait for the second.
+  #   1440 five-minute steps = 5 d.
+  - interval: 5m
+    name: "a PR held across several windows fires once after each, and is silent in between"
+    input_series:
+      - series: 'mgmt_substrate_window_held_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",pr="5601",component="talos",class="patch"}'
+        values: "-86400x4400"
+      - series: 'mgmt_substrate_window_held_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",pr="5604",component="talos",class="patch"}'
+        values: "_x1439 432000x2960"
+      - series: 'mgmt_substrate_window_last_open_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "-28800x4031 1180800x368"
+      - series: 'mgmt_substrate_window_last_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "0x4031 1209600x368"
+    alert_rule_test:
+      - eval_time: 1h10m
+        alertname: MgmtSubstrateHeldPastWindow
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100", pr: "5601", component: talos, class: patch }
+      - { eval_time: 2d, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - { eval_time: 13d, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - { eval_time: 14d1h, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - eval_time: 14d1h10m
+        alertname: MgmtSubstrateHeldPastWindow
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100", pr: "5601", component: talos, class: patch }
+          - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100", pr: "5604", component: talos, class: patch }
+      - { eval_time: 15d1h, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+
+  # The entry ENDED before the close: the PR merged in the window (or was closed, or its target
+  # changed — the ledger drops it and the series stops; here at 30 m, the close being 0). A series
+  # that is gone holds nothing: silent when the rule's day begins.
+  - interval: 1m
+    name: "a PR whose hold ended — merged, closed, retargeted — is silent"
+    input_series:
+      - series: 'mgmt_substrate_window_held_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",pr="5601",component="talos",class="patch"}'
+        values: "-86400x30"
+      - series: 'mgmt_substrate_window_last_open_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "-28800x200"
+      - series: 'mgmt_substrate_window_last_close_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "0x200"
+    alert_rule_test:
+      - { eval_time: 1h6m, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - { eval_time: 3h, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+
+  # No calendar on the box (the policy block unreadable): the window series do not exist, and a
+  # held PR alone fires nothing — an unknown window is not a passed one.
+  - interval: 1m
+    name: "held, but no window series (no calendar): nothing fires"
+    input_series:
+      - series: 'mgmt_substrate_window_held_since_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100",pr="5601",component="talos",class="patch"}'
+        values: "-86400x200"
+    alert_rule_test:
+      - { eval_time: 1h6m, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }
+      - { eval_time: 3h, alertname: MgmtSubstrateHeldPastWindow, exp_alerts: [] }

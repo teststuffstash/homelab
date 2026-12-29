@@ -31,7 +31,7 @@
       "x-requirements": ["RETRO-FINDINGS-BLOCK"],
       "x-errors": {
         "report requires exactly one retro-findings-json block": "zero or several blocks",
-        "invalid finding envelope": "schema_version ≠ 1 or findings not a list",
+        "invalid finding envelope": "no JSON object, schema_version ≠ 1, findings not a list of at most six, or a candidate that is no object or has a field of the wrong form",
         "candidate contains unsupported fields (acceptance belongs in decisions)": "a field outside the five",
         "finding requires occurrence evidence": "evidence empty",
         "related_work requires canonical GitHub issue/PR URLs": "a non-canonical related ref"

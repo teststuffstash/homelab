@@ -1,0 +1,3 @@
+OUT model word: sonnet
+OUT model in effect with the pulled env: sonnet
+RC 0

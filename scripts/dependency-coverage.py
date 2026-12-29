@@ -403,8 +403,12 @@ def extract_devbox_lock(lockfile):
                          "match": [f'"{key}"'] + ([rev.group(1)[:12]] if rev else [])})
             continue
         name = key.split("@", 1)[0]
-        rows.append({"name": name, "version": pkg.get("version", "?"), "where": [lockfile],
-                     "match": [f'"{key}"', f"-{name}-{pkg.get('version', '')}"]})
+        match = [f'"{key}"', f"-{name}-{pkg.get('version', '')}"]
+        if pkg.get("source") == "anthropic-releases":
+            # the stamp's claude-code (ADR-179) has no nix store path: a bump's added line is its
+            # `resolved` URL, `…/claude-code-releases/<version>/linux-x64/claude`
+            match.append(f"claude-code-releases/{pkg.get('version', '')}/")
+        rows.append({"name": name, "version": pkg.get("version", "?"), "where": [lockfile], "match": match})
     return rows
 
 

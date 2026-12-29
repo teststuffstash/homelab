@@ -21,6 +21,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass
+from dataclasses import fields as dataclass_fields
 
 log = logging.getLogger("gateway.store")
 
@@ -54,7 +55,11 @@ CREATE TABLE IF NOT EXISTS sessions (
   live_pod TEXT,
   live_pod_uid TEXT,
   release_reason TEXT,
-  canary_provider TEXT
+  canary_provider TEXT,
+  version TEXT,
+  version_ran TEXT,
+  refused_at REAL,
+  refused_ok INTEGER
 );
 CREATE INDEX IF NOT EXISTS sessions_active ON sessions (rail, released_at, expires_at);
 CREATE INDEX IF NOT EXISTS sessions_task ON sessions (task);
@@ -69,7 +74,8 @@ CREATE TABLE IF NOT EXISTS requests (
   tokens_cache_read INTEGER NOT NULL DEFAULT 0,
   tokens_cache_write INTEGER NOT NULL DEFAULT 0,
   incomplete TEXT,
-  provider TEXT NOT NULL DEFAULT ''
+  provider TEXT NOT NULL DEFAULT '',
+  ended TEXT
 );
 CREATE INDEX IF NOT EXISTS requests_session ON requests (session_id, ts);
 CREATE TABLE IF NOT EXISTS outcomes (
@@ -153,6 +159,15 @@ CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS held_versions (
+  version TEXT PRIMARY KEY,
+  cli_version TEXT,
+  since REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cli_seen (
+  cli_version TEXT PRIMARY KEY,
+  seen_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS capacity_marks (
   kind TEXT NOT NULL,
   key TEXT NOT NULL,
@@ -192,6 +207,10 @@ CREATE TABLE IF NOT EXISTS headroom_snapshots (
   source TEXT NOT NULL,
   limited INTEGER NOT NULL,
   windows TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS session_efforts (
+  session_id TEXT PRIMARY KEY,
+  effort TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS codex_turn_states (
   session_id TEXT PRIMARY KEY,
@@ -237,9 +256,14 @@ _ADDED_COLUMNS = {
                  "bind_serviceaccount": "TEXT", "bind_pod": "TEXT", "env_delivered_at": "REAL",
                  "caller": "TEXT", "requests_incomplete": _COUNTER, "attempt": "INTEGER NOT NULL DEFAULT 1",
                  "live_namespace": "TEXT", "live_pod": "TEXT", "live_pod_uid": "TEXT", "release_reason": "TEXT",
-                 "canary_provider": "TEXT"},  # GW-CATALOG-OR: the cell a canary session is pinned to (NULL = not a canary)
+                 "canary_provider": "TEXT",  # GW-CATALOG-OR: the cell a canary session is pinned to (NULL = not a canary)
+                 "version": "TEXT",  # GW-MODEL-VERSION: the exact id the session was dispatched on (NULL = none known)
+                 "version_ran": "TEXT",  # GW-MODEL-VERSION: the version the family's first 2xx request named (NULL = none yet)
+                 "refused_at": "REAL",  # GW-MODEL-REFUSAL: when the vendor answered 404 on the dispatched version (NULL = never)
+                 "refused_ok": "INTEGER"},  # GW-MODEL-REFUSAL: 1 = the family got a 2xx after that 404
     "requests": {"tokens_cache_read": _COUNTER, "tokens_cache_write": _COUNTER, "incomplete": "TEXT",
-                 "provider": "TEXT NOT NULL DEFAULT ''"},  # GW-RAIL-OPENROUTER: the serving provider's slug ('' = none named)
+                 "provider": "TEXT NOT NULL DEFAULT ''",  # GW-RAIL-OPENROUTER: the serving provider's slug ('' = none named)
+                 "ended": "TEXT"},  # GW-RAIL-CODEX: how a codex request ended (`completed`, `failed`, `incomplete`, …); NULL = not recorded
     # GW-CATALOG-OR §The entry canary (operator 2026-10-22): a 429'd canary's re-try horizon on its cell —
     # `retry_at` (the horizon's end), `backoff_s` (the step it doubled to), `limit_source` (the 429 body's);
     # all NULL once a verdict lands. The cell stays `candidate` throughout.
@@ -298,7 +322,7 @@ _SESSION_COLS = (
     "created_at", "expires_at", "released_at", "requests", "tokens_in", "tokens_out",
     "tokens_cache_read", "tokens_cache_write", "bind_namespace", "bind_serviceaccount", "bind_pod",
     "env_delivered_at", "caller", "requests_incomplete", "attempt", "live_namespace", "live_pod", "live_pod_uid",
-    "release_reason", "canary_provider",
+    "release_reason", "canary_provider", "version", "version_ran", "refused_at", "refused_ok",
 )
 
 
@@ -337,6 +361,10 @@ class Session:
     live_pod_uid: str | None = None
     release_reason: str | None = None  # released (DELETE) | superseded | pod-gone; NULL = not released
     canary_provider: str | None = None  # GW-CATALOG-OR: the (model, provider) cell this canary session is pinned to
+    version: str | None = None  # GW-MODEL-VERSION: the exact model id the session was dispatched on (the anthropic rail)
+    version_ran: str | None = None  # GW-MODEL-VERSION: the version its family's first 2xx request named
+    refused_at: float | None = None  # GW-MODEL-REFUSAL: when the dispatched version was answered 404
+    refused_ok: int | None = None  # GW-MODEL-REFUSAL: 1 = the family got a 2xx after that 404
 
     @property
     def bound(self) -> bool:
@@ -388,6 +416,12 @@ class Session:
             "requests_incomplete": self.requests_incomplete,
             "bind": self.bind_public(),
         }
+
+
+def _session(row) -> Session:
+    """GW-STORE §A column the release does not know: only the fields this release has are read — a newer
+    release's column in the row is left where it is."""
+    return Session(**{f.name: row[f.name] for f in dataclass_fields(Session)})
 
 
 # The Postgres backend (GW-STORE, Goal homelab#4465 pin 2): the same _SCHEMA, translated once here —
@@ -527,8 +561,11 @@ class _Postgres:
             # under the Store's lock, so a call blocked in recv on a dead primary would freeze the whole loop —
             # streams included — and never raise the OperationalError that marks the store unavailable; and a
             # vanished replica's backend would hold create_session_capped's rail lock until the server reaps it
+            # prepare_threshold=None, never a server-side prepared statement (GW-STORE §A column the release does
+            # not know): a newer release adds columns while this one serves, and a prepared `SELECT *` / `RETURNING *`
+            # then fails with `cached plan must not change result type` for as long as the connection lives
             conn = psycopg.connect(self.uri, autocommit=True, connect_timeout=5, options=PG_SERVER_OPTIONS,
-                                   row_factory=_pg_row_factory, **PG_TCP_KEEPALIVE)
+                                   row_factory=_pg_row_factory, prepare_threshold=None, **PG_TCP_KEEPALIVE)
             try:
                 self._apply_schema(conn)
             except BaseException:
@@ -696,9 +733,14 @@ class Store:
     def _insert_session(self, fields: dict) -> None:
         cols = [c for c in _SESSION_COLS if c in fields]
         self._x(f"INSERT INTO sessions ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})", [fields[c] for c in cols])
+        # GW-SESSIONS-ENV §A role's effort level: a table of its own, never a `sessions` column — a release from
+        # before GW-STORE §A column the release does not know reads that table's rows whole into Session and fails
+        # on a column it does not know.
+        if fields.get("effort") is not None:
+            self._x("INSERT INTO session_efforts (session_id, effort) VALUES (?,?)", (fields["id"], fields["effort"]))
 
     def create_session(self, **fields) -> Session:
-        with self._lock:
+        with self._lock, self._be.transaction(None):
             self._insert_session(fields)
         return self.get_session(fields["id"])  # type: ignore[return-value]
 
@@ -715,10 +757,73 @@ class Store:
             self._insert_session(fields)
         return self.get_session(fields["id"])
 
+    def set_version_ran(self, session_id: str, ran: str) -> None:
+        """GW-MODEL-VERSION: keep the version the session's first judged request named; a later request never replaces it."""
+        with self._lock:
+            self._x("UPDATE sessions SET version_ran = ? WHERE id = ? AND version_ran IS NULL", (ran, session_id))
+
+    # -- GW-MODEL-REFUSAL: the held versions, the Claude Code versions seen, and a ride's refusal --------------------
+    def hold_version(self, version: str, cli_version: str | None, since: float) -> None:
+        """Hold `version` (the first hold stands: a second 404 never moves its time)."""
+        with self._lock:
+            self._x("INSERT INTO held_versions (version, cli_version, since) VALUES (?,?,?) ON CONFLICT(version) DO NOTHING",
+                    (version, cli_version, since))
+
+    def unhold_version(self, version: str) -> None:
+        with self._lock:
+            self._x("DELETE FROM held_versions WHERE version = ?", (version,))
+
+    def held_versions(self) -> dict[str, dict]:
+        """{version: {cli_version, since}} of every stored hold."""
+        with self._lock:
+            rows = self._x("SELECT version, cli_version, since FROM held_versions").fetchall()
+        return {r[0]: {"cli_version": r[1], "since": float(r[2])} for r in rows}
+
+    def cli_seen_set(self, cli_version: str, at: float) -> None:
+        """The last request seen from a Claude Code version; an older time never replaces a newer one."""
+        with self._lock:
+            self._x("INSERT INTO cli_seen (cli_version, seen_at) VALUES (?,?) ON CONFLICT(cli_version) DO UPDATE SET"
+                    " seen_at = excluded.seen_at WHERE excluded.seen_at >= cli_seen.seen_at", (cli_version, at))
+
+    def cli_seen(self) -> dict[str, float]:
+        with self._lock:
+            rows = self._x("SELECT cli_version, seen_at FROM cli_seen").fetchall()
+        return {r[0]: float(r[1]) for r in rows}
+
+    def set_refused(self, session_id: str, at: float) -> None:
+        with self._lock:
+            self._x("UPDATE sessions SET refused_at = ? WHERE id = ? AND refused_at IS NULL", (at, session_id))
+
+    def set_refused_ok(self, session_id: str) -> None:
+        """A 2xx on the family after the refusal (a 2xx before it counts for nothing)."""
+        with self._lock:
+            self._x("UPDATE sessions SET refused_ok = 1 WHERE id = ? AND refused_at IS NOT NULL", (session_id,))
+
+    def session_refused(self, session_id: str) -> bool:
+        """Whether the session's dispatched version was answered 404 and its family got no 2xx after that."""
+        with self._lock:
+            row = self._x("SELECT 1 FROM sessions WHERE id = ? AND refused_at IS NOT NULL AND refused_ok IS NULL", (session_id,)).fetchone()
+        return row is not None
+
+    def version_runs(self) -> list[tuple[str | None, str, str, str, str]]:
+        """GW-MODEL-VERSION: (caller, role, model, version, version_ran) of every anthropic session dispatched on an exact
+        version whose first judged request is on file, oldest first."""
+        with self._lock:
+            rows = self._x("SELECT caller, role, model, version, version_ran FROM sessions"
+                           " WHERE rail = 'anthropic' AND version IS NOT NULL AND version_ran IS NOT NULL"
+                           " ORDER BY created_at, id").fetchall()
+        return [(r[0], r[1], r[2], r[3], r[4]) for r in rows]
+
     def get_session(self, session_id: str) -> Session | None:
         with self._lock:
             row = self._x("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        return Session(**dict(row)) if row else None
+        return _session(row) if row else None
+
+    def session_effort(self, session_id: str) -> str | None:
+        """The effort level the session was admitted with; None = it has none."""
+        with self._lock:
+            row = self._x("SELECT effort FROM session_efforts WHERE session_id = ?", (session_id,)).fetchone()
+        return row[0] if row else None
 
     def sessions_by_task(self, task: str) -> list[Session]:
         """Every session carrying exactly `task` (GET /sessions?task= — GW-SESSIONS-AUTH), released
@@ -727,12 +832,12 @@ class Store:
         needs no _migrate step)."""
         with self._lock:
             rows = self._x("SELECT * FROM sessions WHERE task = ? ORDER BY created_at, id", (task,)).fetchall()
-        return [Session(**dict(r)) for r in rows]
+        return [_session(r) for r in rows]
 
     def get_by_token_hash(self, token_hash: str) -> Session | None:
         with self._lock:
             row = self._x("SELECT * FROM sessions WHERE token_hash = ?", (token_hash,)).fetchone()
-        return Session(**dict(row)) if row else None
+        return _session(row) if row else None
 
     def release(self, session_id: str, now: float | None = None, reason: str = "released") -> Session | None:
         now = time.time() if now is None else now
@@ -754,7 +859,7 @@ class Store:
             rows = self._x(
                 "SELECT * FROM sessions WHERE released_at IS NULL AND expires_at > ? AND live_pod IS NOT NULL", (now,)
             ).fetchall()
-        return [Session(**dict(r)) for r in rows]
+        return [_session(r) for r in rows]
 
     def deliver_env(self, session_id: str, token_hash: str, now: float) -> bool:
         """GW-SESSIONS-PULL's at-most-once write: store the freshly minted token's hash and stamp
@@ -811,7 +916,7 @@ class Store:
     # -- requests -------------------------------------------------------------------------------
     def record_request(
         self, session_id: str, status: int, upstream_ms: int, usage: Usage | None = None, ts: float | None = None,
-        incomplete: str | None = None, provider: str = "", once: bool = False,
+        incomplete: str | None = None, provider: str = "", once: bool = False, ended: str | None = None,
     ) -> bool:
         """The request row and its session's counter update, in ONE transaction — both land or neither does.
         `once` (GW-STORE-OUTAGE's flush of a buffered row): the row is written only when no row of the session
@@ -820,18 +925,18 @@ class Store:
         ts = time.time() if ts is None else ts
         u = usage or Usage()
         values = (session_id, ts, status, upstream_ms, u.tokens_in, u.tokens_out, u.tokens_cache_read, u.tokens_cache_write,
-                  incomplete, provider)
+                  incomplete, provider, ended)
         cols = ("INSERT INTO requests (session_id, ts, status, upstream_ms, tokens_in, tokens_out, tokens_cache_read,"
-                " tokens_cache_write, incomplete, provider)")
+                " tokens_cache_write, incomplete, provider, ended)")
         with self._lock, self._be.transaction(None):
             if once:
-                cur = self._x(cols + " SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM requests"
+                cur = self._x(cols + " SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM requests"
                               " WHERE session_id = ? AND ts = ? AND status = ? AND upstream_ms = ?)",
                               (*values, session_id, ts, status, upstream_ms))
                 if cur.rowcount != 1:
                     return False
             else:
-                self._x(cols + " VALUES (?,?,?,?,?,?,?,?,?,?)", values)
+                self._x(cols + " VALUES (?,?,?,?,?,?,?,?,?,?,?)", values)
             self._x(
                 "UPDATE sessions SET requests = requests + 1, tokens_in = tokens_in + ?, tokens_out = tokens_out + ?,"
                 " tokens_cache_read = tokens_cache_read + ?, tokens_cache_write = tokens_cache_write + ?,"
@@ -883,17 +988,18 @@ class Store:
                 (session_id,)).fetchall()
         return {r[0] for r in rows}
 
-    def cell_outcomes(self, rail: str, model: str) -> dict[str, tuple[int, int]]:
+    def cell_outcomes(self, rail: str, model: str, canaries: bool = True) -> dict[str, tuple[int, int]]:
         """Per provider of (rail, model): (clean rides, judged rides) — a ride = a session whose
         2xx answers that provider served and whose LATEST outcome is reported; clean = that outcome
         is `clean` (GW-RAIL-OPENROUTER §Selection: the clean-ride rate the order reads). Provider
         `''` is the model's own cell — the only one on the rails that pin none (the Go rail's clean
-        rate, GW-MODEL-TIERS §The rail choice), the unattributed rides on openrouter."""
+        rate, GW-MODEL-TIERS §The rail choice), the unattributed rides on openrouter. `canaries=False` leaves the entry
+        canary sessions out (GW-CATALOG-CODEX-CANARY: a canary's own `clean` counts only as the verdict judges it)."""
         with self._lock:
             rows = self._x(
                 "SELECT p.provider, o.class, COUNT(*) FROM"
                 " (SELECT DISTINCT r.session_id, r.provider FROM requests r JOIN sessions s ON s.id = r.session_id"
-                "  WHERE s.rail = ? AND s.model = ? AND r.status BETWEEN 200 AND 299) p"
+                "  WHERE s.rail = ? AND s.model = ? AND r.status BETWEEN 200 AND 299" + ("" if canaries else " AND s.canary_provider IS NULL") + ") p"
                 " JOIN outcomes o ON o.id = (SELECT id FROM outcomes WHERE session_id = p.session_id ORDER BY id DESC LIMIT 1)"
                 " GROUP BY p.provider, o.class", (rail, model)).fetchall()
         out: dict[str, list[int]] = {}
@@ -1114,15 +1220,34 @@ class Store:
 
     def canary_sessions_since(self, since: float, rail: str = "openrouter") -> int:
         """The canary admissions the per-refresh cap counts: canary sessions since `since`, minus those
-        with no verdict — a 429 on the ride and no `clean` outcome after it (GW-CATALOG-OR §The entry
-        canary, operator 2026-10-22: a 429'd canary consumes no admission)."""
+        with no verdict. Openrouter: a 429 on the ride and no `clean` outcome after it (GW-CATALOG-OR §The entry
+        canary, operator 2026-10-22: a 429'd canary consumes no admission). Codex: the ride's LAST request was
+        answered 429 (GW-CATALOG-CODEX-CANARY §The verdict — a 429 the ride got past counts)."""
+        if rail == "codex":
+            no_verdict = ("COALESCE((SELECT r.status FROM requests r WHERE r.session_id = s.id ORDER BY r.id DESC LIMIT 1), 0) = 429")
+        else:
+            no_verdict = ("(EXISTS (SELECT 1 FROM requests r WHERE r.session_id = s.id AND r.status = 429)"
+                          " AND NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.session_id = s.id AND o.class = 'clean'))")
         with self._lock:
             (n,) = self._x(
                 "SELECT COUNT(*) FROM sessions s WHERE s.canary_provider IS NOT NULL AND s.rail = ? AND s.created_at >= ?"
-                " AND NOT (EXISTS (SELECT 1 FROM requests r WHERE r.session_id = s.id AND r.status = 429)"
-                "          AND NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.session_id = s.id AND o.class = 'clean'))",
+                f" AND NOT ({no_verdict})",
                 (rail, since)).fetchone()
         return int(n)
+
+    def session_last_request(self, session_id: str) -> dict | None:
+        """The session's last recorded request: `status` and `ended` (how a codex request ended; NULL = not recorded)
+        — None when the session has no request on file."""
+        with self._lock:
+            row = self._x("SELECT status, ended FROM requests WHERE session_id = ? ORDER BY id DESC LIMIT 1",
+                          (session_id,)).fetchone()
+        return dict(row) if row else None
+
+    def codex_last_tried(self) -> dict[str, float]:
+        """When each codex id's latest canary was admitted, whatever came of it: `codex/<id>` → created_at."""
+        with self._lock:
+            rows = self._x("SELECT model, MAX(created_at) AS t FROM sessions WHERE canary_provider = 'codex' GROUP BY model").fetchall()
+        return {r["model"].removeprefix("codex/"): float(r["t"]) for r in rows}
 
     def session_throttled(self, session_id: str) -> bool:
         """Whether the session's ride saw an upstream 429 (the ledger's fact) — a canary's no-verdict."""

@@ -117,6 +117,7 @@ reset — is 502 `upstream-unreachable` (nothing reached the vendor; the request
 dead upstream is visible on the session and in `gateway_requests_total{status="502"}`). The
 connect-timeout half of `upstream-timeout` is unverified — expected to answer 504 like the read
 half; the `upstream-slow` world fakes only the read.
+Every call on the session writes one request row and adds 1 to the session's `requests`, whatever the upstream answered (a 429, a 401/403, no connection, a timeout).
 
 **Stream completeness.** A 2xx is recorded **complete** only when its body reached its end: a
 non-streamed body read to its last byte, a stream that carried its terminal event — `message_stop`
@@ -339,14 +340,9 @@ no upstream body; `retry_after?` = the answer's `retry-after` header (`(none)` =
 ## GW-MODEL-RESOLVE
 
 A [session](../glossary.md#session) pins one model; **no caller names a model**. The body's
-`model` is resolved against the session: it must name the session's model (as the harness spells
-it), else 403 `model-not-session`, logged with the session id and both names. The
+`model` is resolved against the session: it must name the session's model as the harness spells it — the wire id (on the anthropic rail, a member of the family, below); the policy spelling with its rail prefix is not the harness's and is refused, else 403 `model-not-session`, logged with the session id and both names. The
 [wire id](../glossary.md#wire-id) sent upstream is the policy id with its rail prefix removed —
-`opencode-go/x` → `x` on the Go rail; an openrouter id is already bare. ⚖ On the `anthropic`
-rail the policy names an alias (`claude/sonnet`, as `model-classes.json` spells it) that the claude
-CLI resolves to a dated id before the request leaves the pod, so the check there is by **family**
-(the alias name is a prefix-family of the dated id: `sonnet` ⊂ `claude-sonnet-4-6`) and the body is
-forwarded **untouched** (the old proxy's "anthropic leg: model untouched", kept). ⚖ A rail may
+`opencode-go/x` → `x` on the Go rail; an openrouter id is already bare. ⚖ On the `anthropic` rail the policy names a family (`claude/sonnet`), and the session is dispatched on an exact version of it ([GW-MODEL-VERSION](catalog-anthropic.md#gw-model-version)) or, when none is known, on the bare alias the claude CLI resolves. The check there stays by **family**: a body passes when it names the bare alias or an id that starts with `claude-<alias>-` (`sonnet` and `claude-sonnet-4-6` for `claude/sonnet`). So a CLI, or a sub-agent, that uses another version of the family is served, never refused; the alternative, an exact check, would end a ride over a version difference. The body is forwarded **untouched** (the old proxy's "anthropic leg: model untouched", kept). ⚖ A rail may
 declare `side_models` in [policy](../glossary.md#policy) — the families a harness's own side-calls
 name regardless of the session's model: claude-code makes small calls on the haiku family
 (`ANTHROPIC_SMALL_FAST_MODEL`'s default) under a sonnet session, so the anthropic rail admits the
@@ -368,16 +364,23 @@ a gap ([below](#gaps-the-adr-096-ladder)); strikes and cooldowns are
 `agent-gateway-policy` configMapGenerator's source) loads under the island's loader with the worlds'
 shape — the [`policy-codex`](../worlds/README.md#policy-worlds) world's rails (`policy-default`'s
 plus `codex`, the rail lit 2026-10-22, FU-270), `policy-default`'s roles, every rail's tiers
-`light` / `standard` / `heavy` — and every id it names is **known** ⚖: every anthropic model and
-side-model id is a `models.*.ids` value of `model-classes.json` (the `claude/<alias>` spelling the
-subscription rail resolves); ⚖ no opencode, openrouter or codex id is checked against
-`model-classes.json`, the old proxy's table, which carries no Go or codex id (operator, 2026-10-17),
-nor against a committed candidate set — none is committed since homelab#3309: the admission walks
+`light` / `standard` / `heavy` — and every anthropic id it names is **known**: every anthropic model and
+side-model id is an id the [`policy-codex`](../worlds/README.md#policy-worlds) world's anthropic rail
+names (`claude/haiku`, `claude/sonnet`, `claude/opus`, `claude/fable`), so a family reaches the
+deployed policy only after a world names it; ⚖ no opencode, openrouter or codex id is checked against
+a committed candidate set — none is committed since homelab#3309: the admission walks
 the [tier evidence](../glossary.md#tier-evidence)'s runtime derivation
 ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)), whose candidates are the gateway's own catalog reads
 on the priced rails and the policy's ids on `codex`; the priced rails' lists order nothing and leave
 the deployed policy in the Goal's post-launch step ([homelab#3305](https://github.com/teststuffstash/homelab/issues/3305)). The opencode rail's
-`max_sessions` is `model-classes.json`'s `rails.opencode-go.concurrency`.
+`max_sessions` is 3, the Go rail's concurrency bound: the old proxy's model table declared it
+(`rails.opencode-go.concurrency`), and the deployed policy declares it now.
+
+⚖ The known anthropic ids are the `policy-codex` world's, the world this paragraph already takes the
+rails from. The alternatives not taken: a check of the `claude/<alias>` shape alone, which passes a
+misspelled family (`claude/sonet`) that the claude CLI cannot resolve; and a list file of known ids,
+which would be a second home for the ids. The old proxy's model table held this set; it retires with
+the old proxy (homelab#4822).
 
 **World: [`policy-default`](../worlds/README.md#policy-worlds)**, every fake upstream at
 `upstream-ok`; a session's (rail, policy model) pair is reached through the admission that lands
@@ -388,7 +391,7 @@ there ([`policy-default`'s roles](../worlds/README.md#policy-worlds)).
 Legend: `session_model` = the policy id the session pins (the dispatch answer's `model`);
 `body_model` = the body's `model` (`(absent)` = no key); `code?` = the error envelope's code
 (`(none)` on a 200); `upstream_model?` = the `model` the upstream received (`(no upstream call)` on
-a refusal).
+a refusal); a body names the session's model by its wire id; the prefixed policy id does not name it.
 
 | description | rail | session_model | body_model | status? | code? | upstream_model? |
 |---|---|---|---|---|---|---|
@@ -416,17 +419,17 @@ Legend as above; on the anthropic rail `upstream_model?` is the body's own spell
 ### The dispatch answer names the policy id
 
 One `POST /sessions` per role (stack `platform`, the role's default tier and harness), on a store
-with nothing struck or cooled. Legend: `rail?` / `model?` = the dispatch answer's `rail` and `model`.
+with nothing struck or cooled. Legend: `policy` = the role's `rails` · its tier · that tier's list on the first rail (a list's head is taken); `rail?` / `model?` = the dispatch answer's `rail` and `model`.
 
-| description | role | rail? | model? |
-|---|---|---|---|
-| a worker lands on the Go rail's standard model | `worker` | `opencode` | `opencode-go/deepseek-v4.1-flash` |
-| a reviewer lands on the subscription's heavy list, first id | `reviewer` | `anthropic` | `claude/sonnet` |
-| a coordinator lands on the subscription's standard model | `coordinator` | `anthropic` | `claude/sonnet` |
-| a responder lands on the subscription's standard model | `responder` | `anthropic` | `claude/sonnet` |
-| a retro lands on the subscription's heavy list, first id | `retro` | `anthropic` | `claude/sonnet` |
-| a prober lands on the subscription's light model | `prober` | `anthropic` | `claude/haiku` |
-| a researcher lands on openrouter's heavy model | `researcher` | `openrouter` | `deepseek/deepseek-v4.1-flash` |
+| description | role | policy | rail? | model? |
+|---|---|---|---|---|
+| a worker lands on the Go rail's standard model | `worker` | `[opencode, openrouter] · standard · opencode-go/deepseek-v4.1-flash` | `opencode` | `opencode-go/deepseek-v4.1-flash` |
+| a reviewer lands on the subscription's heavy list, first id | `reviewer` | `[anthropic, opencode] · heavy · [claude/sonnet, claude/opus]` | `anthropic` | `claude/sonnet` |
+| a coordinator lands on the subscription's standard model | `coordinator` | `[anthropic, opencode] · standard · claude/sonnet` | `anthropic` | `claude/sonnet` |
+| a responder lands on the subscription's standard model | `responder` | `[anthropic, opencode] · standard · claude/sonnet` | `anthropic` | `claude/sonnet` |
+| a retro lands on the subscription's heavy list, first id | `retro` | `[anthropic, openrouter] · heavy · [claude/sonnet, claude/opus]` | `anthropic` | `claude/sonnet` |
+| a prober lands on the subscription's light model | `prober` | `[anthropic] · light · claude/haiku` | `anthropic` | `claude/haiku` |
+| a researcher lands on openrouter's heavy model | `researcher` | `[openrouter, anthropic] · heavy · deepseek/deepseek-v4.1-flash` | `openrouter` | `deepseek/deepseek-v4.1-flash` |
 
 ### The policy is the only home of a model id
 
@@ -451,12 +454,13 @@ bytes` = identical).
 
 Legend: `policy_document` = the deployed document, relative to the repo root; `shape?` = its
 rails, roles and tiers against the worlds' (`the worlds' shape` as the prose above states it);
-`unknown_ids?` = the deployed anthropic ids not spelled as `model-classes.json` (`(none)`); `opencode_max_sessions?` =
-`rails.opencode.max_sessions`, which equals `model-classes.json`'s `rails.opencode-go.concurrency`.
+`unknown_ids?` = the deployed anthropic model and side-model ids that the `policy-codex` world's
+anthropic rail does not name (`(none)`; the rail names an id when one of its `models` lists or its
+`side_models` holds it); `opencode_max_sessions?` = `rails.opencode.max_sessions` (3).
 
 | description | policy_document | shape? | unknown_ids? | opencode_max_sessions? |
 |---|---|---|---|---|
-| the deployed policy loads under the island's loader, every id known ⚖ | `argocd/resources/agent-gateway/policy.json` | `the worlds' shape` | `(none)` | `3` |
+| the deployed policy loads under the island's loader, every anthropic id known ⚖ | `argocd/resources/agent-gateway/policy.json` | `the worlds' shape` | `(none)` | `3` |
 
 ### Gaps: the ADR-096 ladder
 
@@ -639,7 +643,7 @@ gateway pod keeps three things of its own:
   ([GW-METRICS](metrics.md#gw-metrics)). While any row waits, a new request row queues behind it,
   never written ahead of it, and the loop writes the buffer whether the flag is set or not. A row the
   store refuses for a reason that is not an outage (a defect in the row, not a store that does not
-  answer) is retried on the next passes and dropped after its third failed flush, logged and counted
+  answer) is retried on the next passes and dropped after its third failed flush — the pass that drops it goes on to write the rows behind it —, logged and counted
   the same ⚖ (the alternative, retrying it forever, leaves the flag — and every admission's defer — set
   for good behind one bad row). A pod that ends during an outage loses its unflushed rows ⚖
   (accepted by the Goal: the alternative is a durable local queue — the volume two replicas exist to
@@ -891,12 +895,12 @@ rail, task `outage-control`, served once while the store answers.
 
 Legend: `route` = the call made (`{id}` = the session's id, `<task>` = its task; the outcome's body `{"class":
 "clean", "evidence": "dummy"}`); `store` = the database at the call (`refusing`; `answering again` = a lookup found it
-refusing — the outage flag set —, then it takes connections again and the flush ran once; `refusing after the session
+refusing — the outage flag set —, then it takes connections again and the flush ran once, and the route then answers as with the store up: `GET /sessions/{id}` 200 with the session, `DELETE /sessions/{id}` 200, releasing it; `refusing after the session
 read` = the database answers the route's session read, then refuses every connection before its capture read); `status?`;
 `code?` = the error envelope's code (`—` = none); `retry_after?` = the answer's `retry-after` header (`—` = none);
 `flag_after?` = this pod's outage flag right after the call (`set` / `clear`); `ride_after?` =
 the status of one `POST /openai/v1/chat/completions` of the session made right after, the store as at the call
-(`200` = it still rides, `401` = `session-released`).
+(`200` = it still rides, `401` = `session-released`); a route the store answers answers as it always does — a lookup 200, a release 200.
 
 | description | route | store | status? | code? | retry_after? | flag_after? | ride_after? |
 |---|---|---|---|---|---|---|---|

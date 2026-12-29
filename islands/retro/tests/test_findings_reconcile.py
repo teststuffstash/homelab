@@ -34,6 +34,15 @@ ROWS = [
     ('evidence that is not a URL', '—', '—', '—', 'verified', 'not-a-url', '—', '—', '—', 'decision evidence must be URLs'),
     ('matched work that is not a GitHub reference', '—', 'https://example.com/x', '—', '—', 'yes', '—', '—', '—', 'matched_work must contain canonical GitHub references'),
     ('a canonical issue that is a pull request', '—', '—', 'pr-merged', 'new_work_needed', 'yes', '—', '—', '—', 'canonical_issue must be a GitHub issue URL'),
+    ('⚖ an acceptance written with an offset is compared as an instant', 'pr-merged', '—', 'issue-open', 'new_work_needed', 'yes', '2026-11-15T22:00:00+02:00', 'insufficient_evidence', 'no', '—'),
+    ('⚖ an acceptance after the merge, written with an offset, does not hold it', 'pr-merged', '—', 'issue-open', 'new_work_needed', 'yes', '2026-11-15T19:30:00-02:00', 'new_work_needed', 'yes', '—'),
+    ('a merge at the instant of the acceptance does not hold it', 'pr-merged', '—', 'issue-open', 'new_work_needed', 'yes', '2026-11-15T20:28:47Z', 'new_work_needed', 'yes', '—'),
+    ('⚖ an acceptance without an offset names no instant', 'pr-merged', '—', 'issue-open', 'new_work_needed', 'yes', '2026-11-16T00:00:00', 'insufficient_evidence', 'no', '—'),
+    ('⚖ an acceptance that is no time names no instant', 'pr-merged', '—', 'issue-open', 'new_work_needed', 'yes', 'yesterday', 'insufficient_evidence', 'no', '—'),
+    ('an acceptance that names no instant holds nothing without a merged PR', '—', '—', 'issue-open', 'new_work_needed', 'yes', 'yesterday', 'new_work_needed', 'yes', '—'),
+    ('⚖ a decision with no acceptance time is held by a merged related PR', 'pr-merged', '—', 'issue-open', 'new_work_needed', 'yes', '—', 'insufficient_evidence', 'no', '—'),
+    ('a disproved decision with evidence', '—', '—', '—', 'disproved', 'yes', '—', 'disproved', 'no', '—'),
+    ('a decision that is no object', '—', '—', '—', '(no object)', '—', '—', '—', '—', 'decision must be an object'),
 ]
 
 def _url(name: str) -> str:
@@ -50,7 +59,9 @@ def _items(cell: str) -> list[str]:
 def build(related, matched, canonical, requested, evidence, accepted_at):
     """(related_work, decision, fetch) for one row's input cells."""
     related_work = _items(related)
-    if all(c == "—" for c in (matched, canonical, requested, evidence, accepted_at)):
+    if requested == "(no object)":
+        decision = "verified"
+    elif all(c == "—" for c in (matched, canonical, requested, evidence, accepted_at)):
         decision = None
     else:
         decision = {"evidence": {"yes": ["https://github.com/teststuffstash/homelab/issues/3429"], "no": []}.get(evidence, [evidence])}

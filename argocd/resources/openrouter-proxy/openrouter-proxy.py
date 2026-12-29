@@ -152,6 +152,11 @@ ANTHROPIC_UTIL_THRESHOLD = float(os.environ.get("ANTHROPIC_UTIL_THRESHOLD", "0.8
 def _window_threshold(w: str) -> float:
     return float(os.environ.get(f"ANTHROPIC_UTIL_THRESHOLD_{w.upper()}", ANTHROPIC_UTIL_THRESHOLD))
 ANTHROPIC_UTIL_THRESHOLD_BY_WINDOW = {w: _window_threshold(w) for w in ("5h", "7d")}
+# A utilization reading is a verdict only while it is fresh: the vendor can reset a window before its
+# `-reset` epoch, and this leg sees that only on a response of its own. A stack whose sessions ride
+# the agent-gateway sends it none, so an old reading would hold dispatch until the epoch. The
+# gateway's own admission carries the live limit; here an old reading fails open.
+ANTHROPIC_WINDOWS_MAX_AGE_S = int(os.environ.get("ANTHROPIC_WINDOWS_MAX_AGE_S", "7200"))
 # homelab#422: Go subscription windows (budget/span/ANCHOR) + utilization thresholds + the
 # WINDOW-DRAW pricing moved to gometer — the shared home (ADR-108), see GO_WINDOWS /
 # GO_UTIL_THRESHOLDS / window_draw() there. The proxy serves /opencode-limit from gometer.
@@ -190,13 +195,17 @@ def _effective_thresholds(tier: str | None) -> dict[str, float]:
 def _dispatch_verdict(now: float, tier: str | None = None) -> tuple[bool, str | None, dict]:
     """The composite launcher answer: (limited, reason, windows). 429 latch wins; otherwise a
     window past the utilization threshold that hasn't reset yet defers dispatch. A window whose
-    reset epoch has passed is dead data, never a verdict — stale headers can't wedge dispatch."""
+    reset epoch has passed, or a reading older than ANTHROPIC_WINDOWS_MAX_AGE_S, is dead data,
+    never a verdict — stale headers can't wedge dispatch."""
     _check_anthropic_expiry()  # ring doorbell on epoch expiry (limited→ok transition)
     with _latch_lock:
         until = _latch["until"]
         windows = {k: dict(v) for k, v in _latch["windows"].items()}
+        fresh = now - _latch["headers_at"] <= ANTHROPIC_WINDOWS_MAX_AGE_S
     if until > now:
         return True, "429-latch", windows
+    if not fresh:
+        return False, None, windows
     eff = _effective_thresholds(tier)
     for w, data in sorted(windows.items()):
         thr = eff.get(w, ANTHROPIC_UTIL_THRESHOLD)
@@ -4562,6 +4571,25 @@ def _self_test() -> int:
     _check_anthropic_expiry()
     check(doorbell_rings.get(("anthropic", None), 0) == 1,
           f"doorbell anthropic: re-latch + clear re-arms the edge (got {doorbell_rings})")
+
+    print("\n=== Anthropic utilization verdict: an old reading is no verdict ===")
+    # The 2026-12-23 shape: 7d at 0.95, the epoch days away, no response on this leg since.
+    with _latch_lock:
+        _saved_latch = dict(_latch)
+        _latch.update(until=0.0, rung_edge=True, windows={
+            "7d": {"utilization": 0.95, "reset": time.time() + 3 * 86400, "status": "allowed_warning"}})
+    for age, want in ((60, (True, "utilization-7d")), (ANTHROPIC_WINDOWS_MAX_AGE_S + 60, (False, None))):
+        with _latch_lock:
+            _latch["headers_at"] = time.time() - age
+        got = _dispatch_verdict(time.time(), "dispatch")
+        check(got[:2] == want, f"verdict on a reading {age}s old: {want} (got {got[:2]})")
+        check(got[2]["7d"]["utilization"] == 0.95, "the old reading is still reported, only not acted on")
+    with _latch_lock:
+        _latch["until"] = time.time() + 60
+    check(_dispatch_verdict(time.time(), "dispatch")[:2] == (True, "429-latch"),
+          "a live 429 latch holds whatever the reading's age")
+    with _latch_lock:
+        _latch.update(_saved_latch)
 
     print("\n=== OR capacity doorbell transition tests (issue#809) ===")
     # Mirror D1-D4 for the OpenRouter capacity-down hold path.

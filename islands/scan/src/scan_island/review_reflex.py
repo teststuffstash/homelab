@@ -45,6 +45,7 @@ OPEN_LIST_ENTRY = {
     "baseRefName": str,
     "headRefName": str,
 }
+# The scan pass's entries (scan/prs/) read the probe without a review's `commit`; the pick and the breakers read VERDICT_PROBE.
 COMMIT_REVIEW_PROBE = {
     "commits": [{"oid": str, "committedDate": str}],
     "reviews": [{"author": Nullable({"login": str}), "state": str, "submittedAt": str}],
@@ -55,7 +56,7 @@ LAST_EDITED_QUERY = (
     "{pullRequest(number:$number){number lastEditedAt}}}"
 )
 PULL_COMMITS = merges.PULL_COMMITS_READ
-BREAKER_PROBE = {
+VERDICT_PROBE = {
     "commits": [{"oid": str, "committedDate": str}],
     "reviews": [{"author": Nullable({"login": str}), "state": str, "submittedAt": str, "commit": Nullable({"oid": str})}],
 }
@@ -102,6 +103,17 @@ def _bot(review: dict, bot: str) -> bool:
     return author is not None and author["login"].removesuffix("[bot]") == bot
 
 
+def _shown_on_content(probe: dict, bot: str) -> set[str]:
+    """The states of the bot's verdicts GitHub shows on a commit of the PR not older than its newest non-merge commit: such a
+    verdict counts as newer than that commit, whatever its `submittedAt` (GitHub moves a verdict onto a later commit)."""
+    content = max((c["committedDate"] for c in probe["commits"] if not c["merge"]), default="")
+    newest = {c["oid"] for c in probe["commits"] if c["committedDate"] >= content}
+    return {
+        r["state"] for r in probe["reviews"]
+        if _bot(r, bot) and r["state"] in VERDICTS and r["commit"] is not None and r["commit"]["oid"] in newest
+    }
+
+
 def _last_edited(slug: str, n: int) -> str | None:
     """The pull request's `lastEditedAt` ("" for a body never edited); None when the read is unreadable (a failing call,
     a non-JSON answer, a non-empty `errors`, or an answer without the PR's `number` or the key `lastEditedAt`)."""
@@ -132,12 +144,13 @@ def _body_edits(slug: str, n: int) -> list[str] | None:
 def _candidate(slug: str, pr: dict, bot: str, required: list[str]) -> bool | None:
     """True when the PR is reviewable now, False when not, None when one of its own reads is unreadable."""
     n = pr["number"]
-    probe = renovate.commit_probe(slug, n, "commits,reviews", COMMIT_REVIEW_PROBE)
+    probe = renovate.commit_probe(slug, n, "commits,reviews", VERDICT_PROBE)
     if probe is None:
         return None
+    shown = _shown_on_content(probe, bot)
     content = max((c["committedDate"] for c in probe["commits"] if not c["merge"]), default="")
     verdicts = [r["submittedAt"] for r in probe["reviews"] if r["state"] in VERDICTS]
-    if pr["reviewDecision"] == "CHANGES_REQUESTED" and not content > max(verdicts, default=""):
+    if pr["reviewDecision"] == "CHANGES_REQUESTED" and ("CHANGES_REQUESTED" in shown or not content > max(verdicts, default="")):
         # no newer content: reviewable again only when the body was edited after the newest verdict
         edited = _last_edited(slug, n)
         if edited is None:
@@ -145,7 +158,8 @@ def _candidate(slug: str, pr: dict, bot: str, required: list[str]) -> bool | Non
             return False
         if not edited > max(verdicts, default=""):
             return False
-    if max((r["submittedAt"] for r in probe["reviews"] if _bot(r, bot) and r["state"] == "APPROVED"), default="") > content:
+    approved = max((r["submittedAt"] for r in probe["reviews"] if _bot(r, bot) and r["state"] == "APPROVED"), default="")
+    if "APPROVED" in shown or approved > content:
         return False
     pull = renovate.read("api", f"repos/{slug}/pulls/{n}", shape=PULL)
     if pull is None:
@@ -232,7 +246,7 @@ def breakers(slug: str, n: int, bot: str, cap: int) -> bool | None:
     None when the commit and review probe or the body-edits read is unreadable (no decision). The count is the PR's own
     bot verdicts. With no APPROVED at head, a verdict at head is unanswered when no body edit is later than it and earlier
     than the next verdict at head (the newest needs no answer); the body-edits read is made for two or more at head only."""
-    probe = renovate.commit_probe(slug, n, "commits,reviews", BREAKER_PROBE)
+    probe = renovate.commit_probe(slug, n, "commits,reviews", VERDICT_PROBE)
     if probe is None:
         _warn(slug, f"#{n} commit/review probe unreadable — no decision")
         return None

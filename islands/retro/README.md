@@ -5,8 +5,9 @@ running code.** The retro island will be written new under `islands/retro/`, bes
 scripts it replaces — the way [`gateway/`](../../gateway/README.md) replaced the old router —
 against the pages in [specs/](specs/README.md). The location is **provisional** (the final home is
 the operator's call). The files under [What this replaces](#what-this-replaces--still-live) are
-the running retro and stay authoritative until a separate switch-over change; **nothing live reads
-or calls anything under `islands/`.** Carved from the spike PR #3147 (`agents/islands/retro/`,
+the running retro and stay authoritative, member by member, until the change that switches each over.
+**Live from here:** the daily `reconcile` run and the weekly harvest's `publish`, through [`bin/pipeline.sh`](bin/pipeline.sh) with the old
+script behind `RETRO_ISLAND_FALLBACK` ([specs/switch-over.md](specs/switch-over.md), #5020). Carved from the spike PR #3147 (`agents/islands/retro/`,
 2026-11-07/08); index: [islands/README.md](../README.md).
 
 What the running retro does today, which the new build must keep doing:
@@ -31,8 +32,8 @@ The old members — the running retro. A build reads them to explain a differenc
 | tests | `agents/retro-activity-test.py`, `agents/retro-pipeline-test.py`, `agents/retro-findings-test.py`, `agents/retro-cadence-test.sh` (runs the three), `agents/retro-rank-test.sh`; `devbox.json` task `retro-test`; `scripts/diff-ci.sh` row `retro-test` |
 | manifests | `agents/coordinator/retro-argo.yaml` (WorkflowTemplate `retro-session` + CronWorkflows `retro-session`, `retro-feedback-triage`), `agents/coordinator/retro-activity-argo.yaml` (`retro-activity` + `retro-activity-collect` */30 + `retro-findings-reconcile` 07:30), `agents/coordinator/retro-git.yaml` (the read-only fleet token) — all listed in `agents/coordinator/kustomization.yaml` |
 | runtime-read templates (stay in place) | `docs/agents/retros/BRIEF.md`, `docs/agents/retros/CROSS-REVIEW.md`, `docs/agents/retros/SERIES-BRIEF.md` — `retro-session.sh` substitutes them; the rest of `docs/agents/retros/` is the series' output, historical, never edited |
-| detector | `RetroReportOverdue` in `argocd/resources/pushgateway/prometheusrule.yaml` (a shared file — the retro owns that one rule) + `argocd/resources/pushgateway/retro-report.promtool-{rules,test}` |
-| replay fixtures | `agents/replay/fixtures/retro-quiet-guard`, `retro-gateway-cell`, `retro-key/*`, `retro-cell-report/*`, `retro-harvest`, `retro-harvest-push`, `retro-push-belt`, `retro-activity-window`, `retro-rank-snapshot-exclusion` |
+| detector | `RetroReportOverdue` in `argocd/resources/pushgateway/prometheusrule.yaml` (a shared file — the retro owns the three rules `RetroReportOverdue`, `RetroIslandMemberErred` and `RetroReconcileStale` in it) + `argocd/resources/pushgateway/retro-report.promtool-{rules,test}` |
+| replay fixtures | `agents/replay/fixtures/retro-quiet-guard`, `retro-gateway-cell`, `retro-cell-report/*`, `retro-harvest`, `retro-harvest-push`, `retro-push-belt`, `retro-activity-window`, `retro-rank-snapshot-exclusion` |
 | fixtures it shares with the launch island | `retro-gh-token-env/*`, `retro-pg-env` (pin `agent-session.sh`'s rendering of `RETRO_GH_SECRET` / `RETRO_PG_SECRET`), `argv-payload/retro-handoff` (pins the argv ceiling at the retro hand-off) — the code is the launch island's |
 
 Not members, though named alike: `agents/ledger.py` + the `ledger-reflex` (the emitter the retro
@@ -49,7 +50,7 @@ notice the switch-over.
 | what | from | how |
 |---|---|---|
 | `POST /sessions` for role `retro` (caller `agent-coordinator:agent-coordinator`, bind into the ride namespace) | the gateway island — [`gateway/specs/endpoints/sessions.md`](../../gateway/specs/endpoints/sessions.md), [`access.md`](../../gateway/specs/access.md) | through `agent-session.sh` + `agents/gateway-admit.sh` (`AGENT_GATEWAY=sessions`); the served model comes back on the ride log's dispatch line |
-| the ride itself (pod, env rendering, `RETRO_GH_TOKEN`, `PGUSER`/`PGPASSWORD`, `pr-open`) | the launch island — `agents/agent-session.sh` | `--harness`, `--task`, `--run`; the old-proxy branch also `--model`, `--openrouter-secret` |
+| the ride itself (pod, env rendering, `RETRO_GH_TOKEN`, `PGUSER`/`PGPASSWORD`, `pr-open`) | the launch island — `agents/agent-session.sh` | `--harness`, `--task`, `--run` |
 | the task ledger `s3://agent-transcripts/_ledger.jsonl` | the ledger emitter — `agents/ledger.py` | read whole, windowed by `ts` ([RETRO-LEDGER-WINDOW](specs/pipeline.md#retro-ledger-window)) |
 | GitHub activity (issues, timelines, reviews, check runs, agent-summary markers) | GitHub via `retro-git` (read-only) | [RETRO-ACTIVITY-COLLECT](specs/activity.md#retro-activity-collect) |
 | repo scope | the AgentStack claims (live) over `agents/stacks.json` | `kubectl get agentstacks` |
@@ -63,6 +64,7 @@ notice the switch-over.
 | reports `docs/agents/retros/<date>-<series>-rN-<model>.md` via a PR | the operator, the next run's numbering | [harvest.md](specs/harvest.md) |
 | `_retro/<series>/{checkpoint,findings,decisions,…}.json`, `_retro/activity.json` | the seat, the next run | [pipeline.md](specs/pipeline.md), [findings.md](specs/findings.md) |
 | `retro_report_last_success_timestamp{job="platform-retro",series,outcome?}` | `RetroReportOverdue` | [RETRO-BELT](specs/harvest.md#retro-belt) |
+| `retro_island_member_{last_run_timestamp_seconds,last_exit_code,erred}{member,series,impl}` | `RetroIslandMemberErred`, `RetroReconcileStale` | [RETRO-SWITCH-REPORT](specs/switch-over.md#retro-switch-report) |
 | accepted findings as issues (`agent-fix` + `agent/queued`, bound to `retro-batch: <series>-rN`) | the stack loops | [RETRO-ACCEPT-QUEUE](specs/findings.md#retro-accept-queue) |
 | a named series' PR on its stack repo (e.g. oracle-fleet's rules PR) | the stack | its brief, `pr-open` (ADR-157) |
 
@@ -79,7 +81,11 @@ cell-path change), `docs/agents/issue-authoring.md` §The lineage contract (a qu
 
 ## Revert class
 
-**Today:** nothing deploys from here and nothing live reads it — a revert PR, no runtime effect.
+**Today:** the WorkflowTemplate `retro-activity` starts `bin/pipeline.sh` from its pod's fresh `master`
+clone: the island's `reconcile`, and the old script for `collect`. The harvest of `retro-session` starts
+the island's `publish` the same way. The revert is a **revert PR** or the one
+line `RETRO_ISLAND_FALLBACK_DEFAULT=1` in `bin/member.sh`, in force from the next run; a week fired again
+while its report PR is open takes the template's `fallback=1` instead ([RETRO-SWITCH-SELECT](specs/switch-over.md#retro-switch-select)).
 The old members run from a fresh `git clone --depth 1 -b master` inside the pod (the cells then
 check out the bundle's `source_revision`), so a bad change to them also reverts by a **revert PR**;
 the image `registry.teststuff.net/agent-coordinator` is referenced **untagged** in all four
@@ -92,12 +98,13 @@ templates (it floats) and reverts only by rebuilding it. The detector is `RetroR
 - The specs get a rows review but no evidence: homelab's claim lists `islands/retro/specs` under
   `extraSpecs` (#3379), with no tests root declared, so an unproven row needs its `🚧 WIP` / `⚑ gap` mark.
 - Evidence is local and partial: `tests/` (run by `scripts/ci.sh` at `pr-open` via `diff-ci` and in
-  required `ci`, #3391) carries `rule()`-labelled cases for `RETRO-GUARD-EXPR`,
-  `RETRO-REPORT-FLOOR`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACCEPT-QUEUE` and `RETRO-STORE-READ`, and packs them with `scripts/evidence.sh` (Goal #3384); nothing is published
+  required `ci`, #3391) carries `rule()`-labelled cases for `RETRO-GUARD-BUSY`, `RETRO-GUARD-LEDGER`, `RETRO-GUARD-EXPR`, `RETRO-GUARD-QUIET`,
+  `RETRO-GUARD-RUN`, `RETRO-REPORT-FLOOR`, `RETRO-HARVEST-NAME`, `RETRO-HARVEST-PARTIAL`, `RETRO-HARVEST-PR`, `RETRO-BELT`, `RETRO-HARVEST-RUN`, the `RETRO-CELL-*` / `RETRO-FINDINGS-*` rows, `RETRO-ACTIVITY-COLLECT`,
+  `RETRO-ACTIVITY-SCORE`, `RETRO-ACTIVITY-PRUNE`, `RETRO-COLLECT-RUN`, `RETRO-ACCEPT-QUEUE`, `RETRO-STORE-READ`, `RETRO-RECONCILE-RUN`, `RETRO-SWITCH-SELECT`, `RETRO-SWITCH-REPORT`, `RETRO-WINDOW-CUTOFF`, `RETRO-BUNDLE-FROZEN`, `RETRO-PUBLISH-CHECKPOINT` and `RETRO-LEDGER-WINDOW`, and packs them with `scripts/evidence.sh` (Goal #3384); nothing is published
   (specs §Rule 5).
 - The old-proxy transition path — the self-routing sites, the key mint, `retroKeySecret` and the
-  `subscription-capacity` semaphore — is old contract; the new build admits only through the
-  gateway. The retro-cell's `subscription` input is declared and read by nothing.
+  `subscription-capacity` semaphore — is old contract; the new build mints no key and rides no old proxy
+  ([RETRO-CELL-PATH](specs/cell.md#retro-cell-path)). The retro-cell's `subscription` input is declared and read by nothing.
 - `retro-rank.py`, its suite and fixture have no live caller.
 - The bucket-A count is estimated per cell, computed nowhere; the cells disagree.
 - `retro_queue.py` finds its own issues by scanning every issue of the target repo (`state=all`, all

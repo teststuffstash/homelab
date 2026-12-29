@@ -10,6 +10,16 @@ scrub only the **TODO-shaped** references (`FU: FU-NNN` gap-register cells, `Tra
 the lint reds them as TODO-RETIRED); every other reference is a **provenance name** — a stable
 coordinate in a never-reused namespace — and stays untouched, forever.
 
+- **FU-234** *(archived 2026-12-25)* — **Ride scratch has its own disk tag; the `fast` tier is retired.** #5475:
+  `longhorn-scratch` selects `scratch` (nx-01 `intel7600p` alone, wk-metal-01 `mx500` beside `bulk`); `longhorn-fast`
+  deleted. Applied 2026-12-25 19:56Z in window seat-1798228419-5699; a ride-shaped 20Gi block volume on nx-01 got its
+  replica on `intel7600p`. Inert leftover: the AgentStack claim's `storage.fast` key and its ResourceQuota line. Design:
+  [`storage-ledger.md`](storage-ledger.md) §Amendment, 2026-12-25.
+- **FU-250** *(archived 2026-12-23)* — **The apex consumer claim's Workspace was red: RUM could not apply.** Ruling
+  2026-11-30: RUM is set by hand in the Cloudflare dashboard; `.spec.rum` only declares it and a read-only drift
+  Workspace reds on mismatch ([`docs/cloudflare.md`](cloudflare.md) §Web Analytics). Oracle set `rum: "off"` on the
+  `minutark` claim; read 2026-12-23: route, mcp and `-rum` Workspaces all Synced/Ready. Closed with #1334 at Goal
+  #1302's verdict.
 - **FU-327** *(archived 2026-12-13)* — **A goal branch behind master wedged its assembly PR on false specs findings:
       fixed.** Mechanism confirmed on #3821: CI tested the merge ref while the pack's tree/specs were `pull/N/head`
       (affects ANY behind PR). #4410 (merged 2026-12-12 23:22Z): conftest records `git.tested` (+parents),

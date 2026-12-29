@@ -1,4 +1,4 @@
-# probe-parent-admit — the decision table (family contract in fixture.yaml). Row state (the knob,
+# probe-parent-admit — the decision table (family contract in fixture.yaml). Row state (the stack,
 # the gateway's reply, a codex child) lives in rows/<id>/vars.sh.
 # id                 | world | patch | env | expect             | params
 knob-off             |       |       |     | knob-off           |
@@ -7,3 +7,4 @@ dispatch-codex-child |       |       |     | dispatch-codex-child |
 defer                |       |       |     | defer              |
 fail-closed          |       |       |     | fail-closed        |
 no-caller-token      |       |       |     | no-caller-token    |
+refused-codex-child  |       |       |     | refused-codex-child |

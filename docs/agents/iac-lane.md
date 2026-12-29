@@ -185,7 +185,7 @@ is granted ONLY by the set-judged debouncer:
   loses a trigger. Same rule the scan holds on its side (`coordinator-scan.sh`'s header, the "Deliberately
   EXCLUDES" block).
 - **Decide**: 0 pending → exit. 1 → deterministic gates, queue. ≥2 → ONE sonnet set-pass
-  (latch-gated, subscription-semaphore held only across decide) emits cause/downstream/
+  (gateway-admitted, or the set stays pending; subscription-semaphore held only across decide) emits cause/downstream/
   independent as fenced JSON; the SHELL applies it (ADR-094 — the LLM judges, launcher-owned
   code acts). Downstream issues get `agent/linked` + a comment naming the cause; `unsure` waits.
 - **Queue-time deny = the ❌ table only** (`.github/`, `.agents/`, `devbox.json|lock`, `policy/`, `CODEOWNERS`,
@@ -195,7 +195,7 @@ is granted ONLY by the set-judged debouncer:
 - **Backstop** (machinery slot 3): a 2h cron re-derives the pending set a lost bell left behind,
   with `wait=10s` — normal latency stays bell-shaped; the cron only rescues drops.
 - **Bounds**: no ledger of its own — set-passes ≤ verdict rings/day (≤ `RESPONDER_DAILY_MAX`),
-  plus the FU-088 latch and the shared claude semaphore.
+  plus the gateway's admission (or the set stays pending) and the shared claude semaphore.
 - **Re-entry**: if a linked issue's alert refires after the cause-fix merged, the responder's
   fp/subject belts reopen the SAME issue; removing `agent/linked` re-enters it in the pending set.
   A reopen **restores a record, not a queue** (#228, 2026-08-09): GitHub brings a reopened issue

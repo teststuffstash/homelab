@@ -1,0 +1,8 @@
+# #5040 — which address a ride's GIT_CRED_BROKER_URL gets: AGENT_GIT_BROKER empty → the old proxy's URL, no probe sent.
+name: cred-inject-unconditional-broker-disabled
+mode: actions
+source: agents/agent-session.sh
+parts:
+  - file:bridge.sh
+  - block:cred-inject
+  - file:post.sh

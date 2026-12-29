@@ -1,4 +1,4 @@
-"""The GitHub recorder: ONE `gh api -i` read per run (one issue or pull request, the sub-issues of one issue, or one issue search inside one repo), one entry holding the whole answer.
+"""The GitHub recorder: ONE `gh api -i` read per run (one issue or pull request, the sub-issues of one issue, one issue search, or one page of a list read: the changed or open items, a timeline, reviews, commits, check runs), one entry holding the whole answer.
 
     python3 islands/retro/src/retro_island/record_github.py --path /repos/teststuffstash/homelab/issues/3730 \
         --out islands/retro/specs/worlds/github-refs/issue-open.json --recorded-by "<who>"
@@ -23,6 +23,14 @@ from pathlib import Path
 
 _PATH = re.compile(r"^/repos/([^/\s?]+/[^/\s?]+)/(?:issues|pulls)/[0-9]+$")
 _SUBS = re.compile(r"^/repos/([^/\s?]+/[^/\s?]+)/issues/[0-9]+/sub_issues$")
+_REPO = r"([^/\s?]+/[^/\s?]+)"
+_N = r"[0-9]+"
+_PAGE = re.compile(r"^[1-9][0-9]*$")
+_SINCE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+_LIST_ISSUES = re.compile(rf"^/repos/{_REPO}/issues$")
+_PAGED = re.compile(
+    rf"^/repos/{_REPO}/(?:issues/{_N}/timeline|pulls/{_N}/(?:reviews|commits)|commits/[0-9a-f]{{40}}/check-runs)$"
+)
 _REPOQ = re.compile(r"^repo:([^/\s?]+/[^/\s?]+)$")
 _STATUS = re.compile(rb"^HTTP/[0-9.]+ ([0-9]{3})(?: .*)?$")
 _SECRET = re.compile(rb"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_")
@@ -50,6 +58,34 @@ def _find_repo(path: str, query: dict) -> str:
     if m:
         if query != {}:
             raise Refused("an issue or pull request read takes no query")
+        return m.group(1)
+    m = _LIST_ISSUES.match(path)
+    if m:
+        keys = set(query)
+        if keys == {"state", "since", "sort", "direction", "per_page", "page"}:
+            ok = (
+                query["state"] == "all"
+                and _SINCE.match(query["since"])
+                and query["sort"] == "updated"
+                and query["direction"] == "asc"
+            )
+        elif keys == {"state", "per_page", "page"}:
+            ok = query["state"] == "open"
+        else:
+            ok = False
+        if not (ok and query["per_page"] == "100" and _PAGE.match(query["page"])):
+            raise Refused("an issue list read takes exactly the changed-items or the open-items query")
+        return m.group(1)
+    m = _PAGED.match(path)
+    if m:
+        want = {"per_page", "page"} | ({"filter"} if path.endswith("/check-runs") else set())
+        if (
+            set(query) != want
+            or query["per_page"] != "100"
+            or not _PAGE.match(query["page"])
+            or query.get("filter", "all") != "all"
+        ):
+            raise Refused("a paged read takes per_page=100 and page=<N> (check runs also filter=all) and no other")
         return m.group(1)
     m = _SUBS.match(path)
     if m:

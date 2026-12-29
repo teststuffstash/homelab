@@ -161,8 +161,8 @@ systems; they say nothing about this pod.
 
 | Outcome | When | Writes (apply mode) |
 |---|---|---|
-| **queue** | one ride finishes it: ONE deliverable with no nameable split (step 4), one PR, every path `machine-merge`. Counts are hints, never the test: ≲ 5 paths in `Touches` (paths that follow the code — tests, spec page, baselines, the facts file's per-issue paths, bookkeeping — do not count), key rows on ≤ 2 requirements | body rewritten to the shape below (§A queue-ready body); then §Review and repair; then labels `agent-fix` + `task/fix` or `task/build` + `agent/queued` (+ `experiment/open` when the body carries a block — §Experiment); one `intake: queue — <reason>` comment |
-| **goal** | real work the island wants that no single ride finishes — a nameable split (step 4) or a design pin children elaborate — and the whole fits the Goal ceiling (§A bot-authored Goal) | the Goal + its branch + 2–5 bound children (each queue-shaped) + dispositions + `goal-lint` PASS; then §Review and repair; then `agent/queued` on the CHILDREN only (+ `experiment/open` on a child that carries a block — §Experiment); then, last, on each absorbed input ONE `intake: goal → #<goal> — <reason>` comment and close it (§A bot-authored Goal — the absorbed inputs close last) |
+| **queue** | one ride carries it: ONE deliverable — on a build island up to one whole requirement, its tables and rows and the code and tests that prove them — with no cut step 4 admits, one PR, every path `machine-merge` (ADR-177). Counts are hints, never the test: paths in `Touches` (paths that follow the code — tests, spec page, baselines, the facts file's per-issue paths, bookkeeping — do not count) and key rows grow with the requirement; key rows on several requirements is the cue to check step 4's parallel cut | body rewritten to the shape below (§A queue-ready body); then §Review and repair; then labels `agent-fix` + `task/fix` or `task/build` + `agent/queued` (+ `experiment/open` when the body carries a block — §Experiment); one `intake: queue — <reason>` comment |
+| **goal** | real work the island wants that no single ride finishes — a cut step 4 admits (ADR-177) or a design pin children elaborate — and the whole fits the Goal ceiling (§A bot-authored Goal) | the Goal + its branch + 2–5 bound children (each queue-shaped) + dispositions + `goal-lint` PASS; then §Review and repair; then `agent/queued` on the CHILDREN only (+ `experiment/open` on a child that carries a block — §Experiment); then, last, on each absorbed input ONE `intake: goal → #<goal> — <reason>` comment and close it (§A bot-authored Goal — the absorbed inputs close last) |
 | **seat** (the operator) | an entry of step 3's closed list holds — or the item waits only on an open issue or PR (step 3) | labels `agent-fix` + `agent/blocked`; ONE comment: `intake: seat — <the entry: the one fact needed>` and, on its own line, `blocked-on: human` — or `blocked-on: issue=<n>` / `pr=<n>` when no entry holds and the wait is that item (the scan's suppression grammar, README §Blocked-on marker). **Comment only, no labels, when the body itself keeps the item out of the loop** ("not an agent-loop item", "the seat sequences it") — a human's lineage line outranks your label set |
 | **fold** | two or more inputs are one change (same requirement, same fix) | the SURVIVOR takes the merged body and its outcome; the others get `intake: fold → #<survivor>` and close as duplicate (§Hard limits — whose issue it is) |
 | **close** | the claim no longer holds (live-verified), the work merged since filing, or the honest answer is "leave the `⚑ gap` standing" and nothing live depends on it | `intake: close — <evidence: the line, the PR, the date>` and close (`not planned` for standing gaps; §Hard limits — whose issue it is) |
@@ -249,20 +249,28 @@ systems; they say nothing about this pod.
    sibling has. The filed part and its origin are disjoint: step 2 never folds one into the
    other, and a re-read of the origin treats its parity issue as filed. No sibling set in the
    facts, no parity check.
-4. **How big is it? The test is a nameable split, not a count.** Name two or more parts that each
-   merge alone, leave master correct and carry their own Acceptance (`part A = …, part B = …`,
-   why each stands alone) → `goal` within the ceiling, else `seat` (entry (c)) with the draft Goal
-   below the comment's first line — breaker #1 is the operator's. No such split → `queue`, however
-   long it looks: numbered Deliverable items are steps, a requirement counts only where its rows
-   gain behaviour for their own reason, and paths that follow the code do not count. One unit
-   that looks larger than a ride's budget is still `queue`, never a Goal and never `seat`: the
-   launcher's estimator picks the tier and escalates above the top one; `agent-budget/*` is the
-   human's or the coordinator's override, never an intake write. A
-   `seat` whose body now argues for an option the operator ruled out gets its body rewritten to
-   what stays open (§Hard limits — whose issue it is).
+4. **How big is it? One ride carries up to one requirement; a cut needs a reason, not a name
+   (ADR-177).** On a build island the queued unit is up to one whole requirement — all its tables
+   and rows and the code and tests that prove them; a nameable split is not by itself a reason to
+   cut. Cut only where a part could not be built in one ride (size alone is never that: see the
+   budget line below), where parts must land separately for master to stay correct, or where parts
+   belong to different requirements that can ride in parallel. Name the parts — each merges alone,
+   leaves master correct and carries its own Acceptance (`part A = …, part B = …`, which reason
+   holds) → `goal` within the ceiling (parallel parts are children of one Goal on its own base, so
+   they do not share master's `REPO_PR_CAP`), else `seat` (entry (c)) with the draft Goal below the
+   comment's first line — breaker #1 is the operator's. Never a serial chain of `blockedBy` /
+   `blocked-on: issue=` slices on the default branch where one ride could carry the whole. No such
+   reason → `queue`, however long it looks: numbered Deliverable items are steps, a requirement
+   counts only where its rows gain behaviour for their own reason, and paths that follow the code do
+   not count. One unit that looks larger than a ride's budget is still `queue`, never a Goal and
+   never `seat`: the launcher's estimator picks the tier and escalates above the top one;
+   `agent-budget/*` is the human's or the coordinator's override, never an intake write. A `seat`
+   whose body now argues for an option the operator ruled out gets its body rewritten to what stays
+   open (§Hard limits — whose issue it is).
    **How deep to cut.** When the input orders further parts after the one you cut (a tracker
    whose body names its next steps), keep cutting until the queued work outlasts the next
-   scheduled sitting: the following parts as items ordered by native `blockedBy` edges — a
+   scheduled sitting: the following parts — each a cut step 4 admits, never a slice one ride
+   could carry with the part before (ADR-177) — as items ordered by native `blockedBy` edges — a
    Goal's children within the ceiling, or queue-shaped items on the default branch, each
    `blockedBy` the part it follows (the scan holds a queued issue while its blocker is open), so
    the loop runs them back to back without a sitting between. Leave a part for a later sitting
@@ -273,9 +281,9 @@ systems; they say nothing about this pod.
    B: …` — each branch a decision you pinned ⚖ with its own Acceptance lines. The ride reads the
    merged part and takes the branch that fact selects: it selects, it never decides (step 3),
    and a value you did not name is its stop and report, never its choice. That the next part
-   edits the same file as the one before is a reason to chain it, never to leave it. "Its shape
-   is clearer after" is not such a fact: pin ⚖ (step 3). Depth never turns one ride's part into
-   a Goal.
+   edits the same file as the one before is a reason to carry it in the same ride where one ride
+   can, else to chain it, never to leave it. "Its shape is clearer after" is not such a fact: pin
+   ⚖ (step 3). Depth never turns one ride's part into a Goal.
 5. **Is it worth a ride now?** A gap row that is honest, read by nobody live, and whose fix would
    buy the contract nothing it uses this month is `standing`, not `queue`. Say why in one line.
    "Worth it" is the island's contract gaining a row it relies on or losing a gap a consumer hits;

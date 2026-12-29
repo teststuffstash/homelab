@@ -20,9 +20,9 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # Every mgmt/scripts/mgmt-*-test.sh (discovered, so a new fixture can never be left out). The slow
 # ones are named first so none starts last (measured: reconcile's rollout part and policy ~40 s,
-# ansible ~30 s, helm ~23 s; the rest ≤15 s). mgmt-reconcile-test runs as its four parts
+# sentinel ~45 s, ansible ~30 s, helm ~23 s; the rest ≤15 s). mgmt-reconcile-test runs as its five parts
 # (MGMT_RECONCILE_PART) — whole, at ~75 s, it was the critical path on its own.
-JOBS_LIST="reconcile:rollout policy reconcile:hold ansible helm reconcile:legacy reconcile:verify"
+JOBS_LIST="reconcile:rollout sentinel policy reconcile:hold ansible helm reconcile:legacy reconcile:kata reconcile:verify"
 for f in "$HERE"/mgmt-*-test.sh; do
   s="${f##*/mgmt-}"; s="${s%-test.sh}"
   case " $JOBS_LIST " in *" $s "*|*" $s:"*) ;; *) JOBS_LIST="$JOBS_LIST $s" ;; esac

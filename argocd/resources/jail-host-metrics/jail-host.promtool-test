@@ -1,0 +1,26 @@
+# A night's sleep or a Wi-Fi drop stays silent; a full day without a scrape fires.
+rule_files:
+  - jail-host.promtool-rules
+
+evaluation_interval: 5m
+
+tests:
+  - interval: 5m
+    name: "down for 12 h then back: silent. Down past 24 h: fires"
+    input_series:
+      - series: 'up{job="jail-host-node",instance="192.168.2.165:9100"}'
+        values: "0x144 1x12 0x300"
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: JailHostNotScraped
+        exp_alerts: []
+      - eval_time: 36h
+        alertname: JailHostNotScraped
+        exp_alerts: []
+      - eval_time: 38h
+        alertname: JailHostNotScraped
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, job: jail-host-node, instance: "192.168.2.165:9100" }
+            exp_annotations:
+              summary: "The jail host (pop-os) has not been scraped for 24 h"
+              description: "Prometheus has had no answer from 192.168.2.165:9100 for a day. It scrapes the laptop's Wi-Fi address, so check that Wi-Fi is up, then `tools/jail-metrics.sh check` on the host."

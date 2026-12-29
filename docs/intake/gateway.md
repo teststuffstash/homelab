@@ -31,8 +31,7 @@ Body shape: spec
   declaration lives in a file of its own on a codeowner path, never in a machine-merged one.
 - Assemblies: `gateway/**` has no codeowner, so a gateway-only assembly merges on the two bot
   approvals; the Goal's verdict is the operator's point.
-- An entry canary is the loop's to launch, on every rail, capped at ONE ride per rail per catalog
-  refresh: the trigger that launches it is island work like any other, never a `seat`.
+- An entry canary is the loop's to launch, on every rail, capped per catalog refresh by the rail's own declaration (codex: `argocd/resources/agent-gateway/codex-canary.json`; openrouter: the policy's `canary` block): the trigger that launches it is island work like any other, never a `seat`.
 - Operator-only: (a) the Go key mint (rolled 2026-11-16, ≈1-year key; FU-156 carries the pre-expiry warning), the codex login (seed); (b) a window on an `attended` or `manual` surface;
   (e) any ruling the tracker marks "ruling pending" (FU-270 names them).
 

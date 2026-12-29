@@ -22,6 +22,7 @@ detector (FU-063), Issues:read feeds collect_agent_issues / collect_issue_lifecy
 POLL_INTERVAL_SECONDS (120), RUN_WINDOW_HOURS (24 — also bounds series cardinality: one series per run in window).
 """
 
+import base64
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -133,14 +135,25 @@ STAMP_WEBHOOK_URL = os.environ.get("STAMP_WEBHOOK_URL", "").strip()
 # The tofu `protected_repos` four that actually carry the required `iac-sentinel` status check
 # (repo_rulesets.tf, mirrored by scripts/iac-sentinel.sh's own SENTINEL_REPOS) — POSTing for a
 # repo outside this set would wake a Sensor evaluation whose merge wait doesn't depend on it.
-SENTINEL_REPOS = frozenset({"homelab", "sleep-iac", "oracle-iac", "circles-iac"})
+SENTINEL_REPOS = frozenset({"homelab", "sleep-iac", "oracle-iac", "circles-iac", "idp-iac"})
 # The reviewer App's login (GraphQL bare; REST appends "[bot]" — stripped where compared). Feeds
 # the bot_approved_head arm of the review edge-trigger, mirroring review-reflex.sh's $bot.
 REVIEWER_BOT = os.environ.get("REVIEWER_BOT", "homelab-reviewer").strip()
-# FU-100 per-stack review edge routing: repo → loop_ns for GRADUATED stacks, read from
+# The SECOND review identity (ADR-155): on the repos the specs reviewer covers, the master ruleset
+# requires 2 approvals and homelab-specs-reviewer approves EVERY PR there (a fixed-body mechanical
+# approval when no specs/rule-test path is touched — agents/specs-reviewer-session.sh header), always
+# AFTER homelab-reviewer. Until it has approved, a PR waits on a bot, not on the human codeowner.
+# Mirrors SPECS_REVIEW_REPOS in agents/coordinator/specs-review-argo.yaml.
+SPECS_REVIEWER_BOT = os.environ.get("SPECS_REVIEWER_BOT", "homelab-specs-reviewer").strip()
+SPECS_REVIEW_REPOS = frozenset(os.environ.get("SPECS_REVIEW_REPOS", "homelab oracle-fleet").split())
+# CODEOWNERS read for the codeowner-park predicate: public repos raw (rate-limit-free, the STACKS_URL
+# precedent), private ones via the contents API (unreadable under today's PAT → None = legacy verdict).
+RAW_BASE = os.environ.get("RAW_BASE", "https://raw.githubusercontent.com").rstrip("/")
+CODEOWNERS_TTL = int(os.environ.get("CODEOWNERS_TTL_SECONDS", "600"))
+# FU-100 per-stack review edge routing: repo → loop_ns for a repo of any stack, read from
 # agents/stacks.json (the committed mirror — fetched raw from the public repo, the same source
 # the shell emitters read from their homelab clone; this pod has no clone, and the raw fetch is
-# rate-limit-free). A graduated repo's POST carries {stack, loop_ns} so the review Sensor's
+# rate-limit-free). A stack repo's POST carries {stack, loop_ns} so the review Sensor's
 # per-stack trigger inlines the review INTO <loop_ns>; a failed/absent lookup fails SOFT to a
 # plain {repo} POST = the global trigger, which DEFERS graduated repos to their */15 cron
 # (latency, never a wrong review). Empty STACKS_URL disables the routing entirely.
@@ -149,7 +162,7 @@ STACKS_URL = os.environ.get(
     "https://raw.githubusercontent.com/teststuffstash/homelab/master/agents/stacks.json",
 ).strip()
 STACKS_TTL = int(os.environ.get("STACKS_TTL_SECONDS", "600"))
-# "map": GRADUATED repos only → {"stack", "loop_ns"} (the review/coordinate edge routing).
+# "map": every stack repo → {"stack", "loop_ns"} (the review/coordinate edge routing).
 # "stack_of": EVERY repo → stack name, from the same one fetch — the goal series carry a `stack`
 # label so the convergence tile is `sum by (stack) (…)` (#209) instead of a label_replace chain
 # duplicating stacks.json inside dashboard JSON.
@@ -623,10 +636,10 @@ def newest_nonmerge_commit_at_rest(repo, number):
         return ""
 
 
-def graduated_loop_ns(repo):
-    """repo → {"stack", "loop_ns"} when it belongs to a GRADUATED stack, else None (FU-100).
+def stack_loop_ns(repo):
+    """repo → {"stack", "loop_ns"} when it belongs to a stack of stacks.json, else None (FU-100).
     stacks.json is cached STACKS_TTL seconds; a failed refresh keeps the last-good map and
-    retries next TTL (stale beats absent — graduation flips are rare, and the */15 per-stack
+    retries next TTL (stale beats absent — membership changes are rare, and the */15 per-stack
     cron backstops any routing miss). Poll-loop-only caller, so no lock needed."""
     if not STACKS_URL:
         return None
@@ -641,7 +654,6 @@ def graduated_loop_ns(repo):
             _stacks_cache["map"] = {
                 r: {"stack": s["name"], "loop_ns": f"{s['name']}-agents"}
                 for s in data.get("stacks", [])
-                if s.get("graduated")
                 for r in s.get("repos", [])
             }
             _stacks_cache["stack_of"] = {
@@ -654,12 +666,12 @@ def graduated_loop_ns(repo):
 
 
 def stack_of(repo):
-    """repo → stack name for ANY stack in stacks.json, graduated or not ("unknown" if absent).
+    """repo → stack name for ANY stack in stacks.json ("unknown" if absent).
 
-    Rides graduated_loop_ns' TTL-cached fetch — one stacks.json read serves both. "unknown" is
+    Rides stack_loop_ns' TTL-cached fetch — one stacks.json read serves both. "unknown" is
     deliberate: a repo the mirror doesn't know is honestly unattributed rather than silently
     folded into some other stack's convergence number."""
-    graduated_loop_ns(repo)  # refreshes both maps under the shared TTL
+    stack_loop_ns(repo)  # refreshes both maps under the shared TTL
     return _stacks_cache["stack_of"].get(repo, "unknown")
 
 
@@ -689,9 +701,9 @@ def maybe_dispatch_cired(repo, number, head_sha, *, ci_state, armed, draft, labe
     if key in _cired_dispatched:
         return
     payload = {"repo": repo, "number": str(number), "head_sha": head_sha}
-    grad = graduated_loop_ns(repo)   # graduated stack → {stack, loop_ns} so it routes to the per-stack coordinate
-    if grad:
-        payload.update(grad)
+    pair = stack_loop_ns(repo)   # a stack repo → {stack, loop_ns} so it routes to the per-stack coordinate
+    if pair:
+        payload.update(pair)
     body = json.dumps(payload).encode()
     try:
         req = urllib.request.Request(
@@ -746,14 +758,14 @@ def maybe_dispatch_conflict(repo, number, head_sha, *, review_decision, labels):
     if key in _conflict_dispatched:
         return
     payload = {"repo": repo, "number": str(number), "head_sha": head_sha}
-    # FU-144: a graduated stack's POST carries {stack, loop_ns} so the coordinator Sensor's
+    # FU-144: a stack repo's POST carries {stack, loop_ns} so the coordinator Sensor's
     # per-stack trigger scans INSIDE <loop_ns> — a plain {repo} POST takes the global trigger,
     # which SKIPS graduated stacks entirely and would leave the wake doing nothing at all (the
     # `coordinate-now` sting, workflow.md §Triggers ⚠). A failed/absent lookup fails SOFT to the
     # plain payload = today's behaviour, i.e. the cron backstop.
-    grad = graduated_loop_ns(repo)
-    if grad:
-        payload.update(grad)
+    pair = stack_loop_ns(repo)
+    if pair:
+        payload.update(pair)
     body = json.dumps(payload).encode()
     try:
         req = urllib.request.Request(
@@ -764,7 +776,7 @@ def maybe_dispatch_conflict(repo, number, head_sha, *, review_decision, labels):
             resp.read()
         _conflict_dispatched.add(key)
         print(f"conflict-edge: POST /coordinate for {repo}#{number} @ {head_sha[:8]}"
-              f"{' (loop_ns ' + grad['loop_ns'] + ')' if grad else ''}", flush=True)
+              f"{' (loop_ns ' + pair['loop_ns'] + ')' if pair else ''}", flush=True)
     except Exception as e:
         print(f"conflict-edge: POST failed for {repo}#{number}: {e}", flush=True)
 
@@ -897,7 +909,7 @@ def maybe_dispatch_merged(repo, vanished):
     sibling platform repos, where this was the ONLY missing edge; the gap was in fact
     fleet-wide). The poll sees OPEN PRs, so the edge is a DISAPPEARANCE diff: a number gone from
     the repo's open set is read once via REST (`merged` is authoritative; closed-unmerged rings
-    nothing and is remembered), and a merge POSTs /coordinate with the graduated pair so the
+    nothing and is remembered), and a merge POSTs /coordinate with the stack pair so the
     stack's own loop takes it. In-memory prev-set: a pod restart forgets one window and misses
     merges during the outage — the cron backstop owns those, same best-effort contract as the
     sibling dispatchers; over-ringing is legal (a doorbell costs a scan, and the receiver-side
@@ -923,9 +935,9 @@ def maybe_dispatch_merged(repo, vanished):
             continue
         payload = {"repo": repo, "number": str(number),
                    "merged_sha": (pr.get("merge_commit_sha") or "")}
-        grad = graduated_loop_ns(repo)
-        if grad:
-            payload.update(grad)
+        pair = stack_loop_ns(repo)
+        if pair:
+            payload.update(pair)
         body = json.dumps(payload).encode()
         try:
             req = urllib.request.Request(
@@ -936,7 +948,7 @@ def maybe_dispatch_merged(repo, vanished):
                 resp.read()
             _merged_rung.add(key)
             print(f"merge-edge: POST /coordinate for merged {repo}#{number}"
-                  f"{' (loop_ns ' + grad['loop_ns'] + ')' if grad else ''}", flush=True)
+                  f"{' (loop_ns ' + pair['loop_ns'] + ')' if pair else ''}", flush=True)
         except Exception as e:
             print(f"merge-edge: POST failed for {repo}#{number}: {e} — retrying next poll", flush=True)
             unresolved.add(number)
@@ -1049,12 +1061,12 @@ def maybe_dispatch_review(repo, number, head_sha, *, ci_state, review_decision, 
     if key in _review_dispatched:
         return
     payload = {"repo": repo, "number": str(number), "head_sha": head_sha}
-    # FU-100: a graduated repo's event carries {stack, loop_ns} so the review Sensor's per-stack
+    # FU-100: a stack repo's event carries {stack, loop_ns} so the review Sensor's per-stack
     # trigger routes it INTO <loop_ns>; plain payloads take the global trigger alone (which
     # defers graduated repos to their */15 cron — the belt when this lookup degrades).
-    grad = graduated_loop_ns(repo)
-    if grad:
-        payload.update(grad)
+    pair = stack_loop_ns(repo)
+    if pair:
+        payload.update(pair)
     body = json.dumps(payload).encode()
     try:
         req = urllib.request.Request(
@@ -1065,7 +1077,7 @@ def maybe_dispatch_review(repo, number, head_sha, *, ci_state, review_decision, 
             pass
         _review_dispatched.add(key)
         print(f"review dispatch: {repo}#{number} @{head_sha[:8]} → webhook"
-              f"{' (loop_ns ' + grad['loop_ns'] + ')' if grad else ''}", flush=True)
+              f"{' (loop_ns ' + pair['loop_ns'] + ')' if pair else ''}", flush=True)
     except Exception as exc:
         print(f"review dispatch FAILED for {repo}#{number}: {exc}", flush=True)
 
@@ -1095,7 +1107,7 @@ query($org:String!, $cursor:String, $goals:Int!, $issues:Int!) {
     repositories(first:__PAGE__, after:$cursor, orderBy:{field:NAME, direction:ASC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        name
+        name isPrivate
         agentIssues: issues(states:OPEN, first:50,
                             labels:["agent/queued","agent/in-progress","agent/blocked","agent/error"]) {
           nodes { number labels(first:10){ nodes { name } } }
@@ -1167,6 +1179,160 @@ def armed_behind_no_approval(pr):
         and (pr.get("reviewDecision") or "") == "" and not pr.get("isDraft")
 
 
+# ── codeowner-park precision (2026-12-22): "bot-approved + REVIEW_REQUIRED" alone read every island
+# PR as parked in the window between the two bot approvals and while it re-checked BEHIND (#4882,
+# #4905, #4913, #4918, #4922; BlockingCodeownerParkWaiting on #4894/#4902, both merged on bot
+# approvals alone). A park now needs a CODEOWNERS-owned changed file AND every required bot's live
+# approval (dismiss_stale_reviews_on_push = true on the master rulesets, so state APPROVED is live).
+_codeowners_cache = {}   # (repo, base) -> (monotonic at, rules list | None)
+_pr_files_cache = {}     # (repo, number, head_sha) -> [paths]
+CODEOWNERS_LOCATIONS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")  # GitHub's search order
+
+
+def _codeowners_glob_re(pattern):
+    """One CODEOWNERS pattern → compiled regex over repo-relative paths (gitignore-style, GitHub's
+    subset: no `!`, no `[]`). A leading or inner `/` anchors to the root, else any depth; a trailing
+    `/` = everything beneath; a pattern naming a directory also owns its contents, except `dir/*`,
+    which GitHub documents as NOT matching nested files; `*`/`?` stop at `/`, `**` crosses it."""
+    anchored = pattern.startswith("/") or "/" in pattern.strip("/")
+    dir_only = pattern.endswith("/")
+    core = pattern.strip("/")
+    out, i = [], 0
+    while i < len(core):
+        if core.startswith("**/", i):
+            out.append("(?:.*/)?"); i += 3
+        elif core.startswith("**", i):
+            out.append(".*"); i += 2
+        elif core[i] == "*":
+            out.append("[^/]*"); i += 1
+        elif core[i] == "?":
+            out.append("[^/]"); i += 1
+        else:
+            out.append(re.escape(core[i])); i += 1
+    if dir_only:
+        tail = "/.*"
+    elif core.endswith("/*"):
+        tail = ""
+    else:
+        tail = "(?:/.*)?"
+    return re.compile(("^" if anchored else "^(?:.*/)?") + "".join(out) + tail + "$")
+
+
+def parse_codeowners(text):
+    """CODEOWNERS text → [(regex, owned)] in file order. A pattern with no owners REMOVES ownership
+    (the carve-out rows), so `owned` is part of the rule, not a filter."""
+    rules = []
+    for raw in (text or "").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        rules.append((_codeowners_glob_re(parts[0]), len(parts) > 1))
+    return rules
+
+
+def codeowned_paths(rules, paths):
+    """The subset of `paths` a CODEOWNERS rule owns — LAST matching pattern wins (GitHub)."""
+    owned = []
+    for path in paths:
+        verdict = False
+        for rx, has_owner in rules:
+            if rx.match(path):
+                verdict = has_owner
+        if verdict:
+            owned.append(path)
+    return owned
+
+
+def fetch_codeowners(repo, base, private):
+    """repo@base → parsed CODEOWNERS rules; [] = the repo has none (no codeowner gate at all); None =
+    unreadable (the caller keeps the legacy verdict). TTL-cached per (repo, base)."""
+    key = (repo, base)
+    now = time.monotonic()
+    hit = _codeowners_cache.get(key)
+    if hit and now - hit[0] < CODEOWNERS_TTL:
+        return hit[1]
+    rules = None
+    try:
+        for loc in CODEOWNERS_LOCATIONS:
+            try:
+                if private:
+                    obj = gh(f"/repos/{ORG}/{repo}/contents/{loc}?ref={urllib.parse.quote(base, safe='')}")
+                    text = base64.b64decode(obj.get("content") or "").decode("utf-8", "replace")
+                else:
+                    req = urllib.request.Request(
+                        f"{RAW_BASE}/{ORG}/{repo}/{urllib.parse.quote(base)}/{loc}",
+                        headers={"User-Agent": "homelab-github-exporter"})
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        text = resp.read().decode("utf-8", "replace")
+                rules = parse_codeowners(text)
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+        else:
+            # Every location 404s: on a public repo that IS "no CODEOWNERS"; on a private one a 404
+            # can equally be a permission answer, so it stays unknown.
+            rules = None if private else []
+    except Exception as exc:
+        print(f"codeowners read FAILED for {repo}@{base} (park verdict falls back to legacy): {exc}",
+              flush=True)
+        rules = None
+    _codeowners_cache[key] = (now, rules)
+    return rules
+
+
+def fetch_pr_files(repo, number, head_sha):
+    """Changed paths of one PR (renames count both sides); None = unreadable. Cached per head."""
+    key = (repo, number, head_sha)
+    if key in _pr_files_cache:
+        return _pr_files_cache[key]
+    paths = []
+    try:
+        for page in range(1, 31):  # GitHub serves at most 3000 files
+            batch = gh(f"/repos/{ORG}/{repo}/pulls/{number}/files?per_page=100&page={page}")
+            if not isinstance(batch, list):
+                return None
+            for f in batch:
+                for k in ("filename", "previous_filename"):
+                    if f.get(k):
+                        paths.append(f[k])
+            if len(batch) < 100:
+                break
+    except Exception as exc:
+        print(f"pr files read FAILED for {repo}#{number}: {exc}", flush=True)
+        return None
+    if head_sha:
+        _pr_files_cache[key] = paths
+    return paths
+
+
+def required_bots_approved(repo, reviews):
+    """Every review identity the repo's ruleset waits on has a live APPROVED (pure)."""
+    approved = {((rv.get("author") or {}).get("login") or "").removesuffix("[bot]")
+                for rv in reviews if rv and rv.get("state") == "APPROVED"}
+    need = {REVIEWER_BOT} | ({SPECS_REVIEWER_BOT} if repo in SPECS_REVIEW_REPOS else set())
+    return need <= approved
+
+
+def codeowner_park_verdict(repo, pr, private=False):
+    """True when a REVIEW_REQUIRED PR waits on the HUMAN codeowner and nothing else: every required
+    bot approved live AND a changed file is CODEOWNERS-owned at the base branch. An unreadable
+    CODEOWNERS or file list keeps the legacy verdict (parked) — a missed real park is the worse error."""
+    reviews = (pr.get("reviews") or {}).get("nodes") or []
+    if not required_bots_approved(repo, reviews):
+        return False
+    rules = fetch_codeowners(repo, pr.get("baseRefName") or "", private)
+    if rules is None:
+        return True
+    if not rules:
+        return False
+    paths = fetch_pr_files(repo, pr["number"], pr.get("headRefOid") or "")
+    if paths is None:
+        return True
+    return bool(codeowned_paths(rules, paths))
+
+
 def collect_open_prs(lines):
     """Emit per-open-PR review + CI state — the input the running-agents dashboard's stall detector
     needs (a green, unapproved PR with no reviewer acting on it = the 2.5h silent stall measured
@@ -1184,7 +1350,7 @@ def collect_open_prs(lines):
     global _errors
     lines += [
         "# TYPE github_pull_request_codeowner_park gauge",
-        "# HELP github_pull_request_codeowner_park One row per green undrafted PR the bot APPROVED while GitHub still says REVIEW_REQUIRED — only the delegated codeowner read moves it (FU-166(a): the needs-meta clause-4 predicate on the one-poller; reviews[], never latestReviews[] — the PR#235 aside trap).",
+        "# HELP github_pull_request_codeowner_park One row per green undrafted REVIEW_REQUIRED PR every required review bot APPROVED that changes a CODEOWNERS-owned path — only the delegated codeowner read moves it (FU-166(a): the needs-meta clause-4 predicate on the one-poller; reviews[], never latestReviews[] — the PR#235 aside trap).",
         "# TYPE github_pull_request_reflex_wait gauge",
         "# HELP github_pull_request_reflex_wait One row per green undrafted REVIEW_REQUIRED PR with NO bot approval yet — the review reflex's own queue (the dashboard split's other half). Labels armed/merge_state say WHY a row is not progressing: armed=false is invisible to the reflex (FU-079), merge_state=dirty is skipped.",
         "# TYPE github_pull_request_open gauge",
@@ -1387,7 +1553,13 @@ def collect_open_prs(lines):
                     why = dict(ident,
                                armed="true" if pr.get("autoMergeRequest") is not None else "false",
                                merge_state=(pr.get("mergeStateStatus") or "unknown").lower())
-                    if bot_approved_at:
+                    if bot_approved_at and not codeowner_park_verdict(
+                            repo["name"], pr, private=bool(repo.get("isPrivate"))):
+                        # Bot-approved but NOT a human park: the second bot's approval is still due
+                        # or no changed file is CODEOWNERS-owned (GitHub flips the decision on the
+                        # next re-check). Neither queue's row — the reflex refuses an approved head.
+                        pass
+                    elif bot_approved_at:
                         lines.append(metric("github_pull_request_codeowner_park", why, 1))
                         # #1115: blocking-edge read for PARKED PRs only — resolve the closing issue
                         # and read its blocking dependencies. One REST call per parked PR (parks are
@@ -2876,6 +3048,22 @@ def self_test():
     assert stack_of("oracle-fleet") == "oracle"
     assert stack_of("some-unclaimed-repo") == "unknown", "unattributed, not folded into a stack"
 
+    # #5543: the pair follows membership alone. The lookup reads a real stacks file (file://), so
+    # the flag's three states (false, absent, true — stacks off, bare, on) go through its own read
+    # rather than a hand-set map.
+    global STACKS_URL
+    saved_stacks_url, saved_cache = STACKS_URL, dict(_stacks_cache)
+    STACKS_URL = "file://" + os.path.abspath(os.path.join(
+        _HERE, "..", "..", "..", "agents", "replay", "fixtures", "ring-stack", "exporter-stacks.json"))
+    _stacks_cache["at"] = None
+    try:
+        for name in ("off", "bare", "on"):
+            assert stack_loop_ns(f"{name}-repo") == {"stack": name, "loop_ns": f"{name}-agents"}, name
+        assert stack_loop_ns("some-unclaimed-repo") is None
+    finally:
+        STACKS_URL = saved_stacks_url
+        _stacks_cache.update(saved_cache)
+
     _GOAL_TREES.clear()
     ingest_goal_tree("oracle-fleet", _FIXTURE)
     tree = _GOAL_TREES["oracle-fleet"]
@@ -3414,7 +3602,7 @@ def self_test():
     # pinned here.
     global COORDINATE_WEBHOOK_URL
     _stacks_cache.update({
-        "at": time.monotonic(),  # fresh ⇒ graduated_loop_ns never refreshes over the network
+        "at": time.monotonic(),  # fresh ⇒ stack_loop_ns never refreshes over the network
         "map": {"circles": {"stack": "circles", "loop_ns": "circles-agents"}},
         "stack_of": {"oracle-fleet": "oracle", "circles": "circles"},
     })
@@ -3460,10 +3648,10 @@ def self_test():
             "a changes-requested PR belongs to that clause, which resolves the conflict itself"
         # No head SHA ⇒ nothing to dedup on, so nothing is sent (the poll retries next cycle).
         assert conflict("some-repo", 280, {"merge-conflict"}, head_sha="") == []
-        # A GRADUATED repo routes into its own loop_ns; an unknown one falls SOFT to {repo} (the
+        # A stack repo routes into its own loop_ns; an unknown one falls SOFT to {repo} (the
         # global trigger + its cron backstop) rather than inventing a namespace.
-        grad = conflict("circles", 281, {"merge-conflict"})[0][1]
-        assert grad["stack"] == "circles" and grad["loop_ns"] == "circles-agents", grad
+        routed = conflict("circles", 281, {"merge-conflict"})[0][1]
+        assert routed["stack"] == "circles" and routed["loop_ns"] == "circles-agents", routed
         assert "stack" not in conflict("some-repo", 282, {"merge-conflict"})[0][1]
         # Dedup per (repo, number, head_sha): one wake per conflicted head — a resolution round
         # that pushes NO commit keeps the same head and must not re-ring…
@@ -3957,6 +4145,8 @@ def self_test():
         # Assert full path format to catch org-less URL regressions (FU-108, #1469)
         assert path.startswith(f"/repos/{ORG}/"), \
             f"All /repos/ paths must include org segment; got: {path}"
+        if "/pulls/" in path and "/files" in path:
+            return [{"filename": "src/owned.py"}]
         if "/pulls/" in path and "/dependencies" not in path and "/issues/" not in path:
             return {"body": "This PR fixes #456"}
         if "/dependencies/blocking" in path:
@@ -3968,6 +4158,9 @@ def self_test():
 
     globals()['graphql'] = _mock_graphql_park_blocking
     globals()['gh'] = _mock_gh_park_blocking
+    saved_fetch_codeowners = globals()['fetch_codeowners']
+    globals()['fetch_codeowners'] = lambda repo, base, private: parse_codeowners("/src/ @owner")
+    _pr_files_cache.clear()
     try:
         park_lines = []
         collect_open_prs(park_lines)
@@ -3997,10 +4190,104 @@ def self_test():
         else:
             globals().pop('graphql', None)
         globals()['gh'] = saved_gh_for_park
+        globals()['fetch_codeowners'] = saved_fetch_codeowners
+        _pr_files_cache.clear()
         _open_prs_prev.clear()
         _open_prs_prev.update(saved_open_prs_prev)
         _AGENT_ISSUE_NUMBERS.clear()
         _GOAL_TREES.clear()
+
+    # ── codeowner-park precision (2026-12-22): a park is a CODEOWNERS-owned changed file + EVERY
+    # required bot's live approval. Driven through collect_open_prs against the COMMITTED root
+    # CODEOWNERS (the contract source), so the expectations below follow from that file:
+    # no `*` row and no `islands/` row → islands/** is unowned; `/.agents/ @RasmusSoot` and
+    # `/agents/ @RasmusSoot` own those trees, `/.github/workflows/` (owner-less) un-owns the
+    # workflows under `/.github/`; `/argocd/components/  @RasmusSoot` then the
+    # owner-less carve-out `/argocd/components/agent-images/images.env` (last match wins → unowned).
+    # homelab ∈ SPECS_REVIEW_REPOS → homelab-specs-reviewer's approval is required too (ADR-155).
+    assert not codeowned_paths(parse_codeowners("docs/* @o"), ["docs/a/b.md"]), "docs/* is not recursive"
+    assert codeowned_paths(parse_codeowners("docs/* @o"), ["docs/a.md"]), "docs/* owns its direct files"
+    assert codeowned_paths(parse_codeowners("*.js @o"), ["a/b/c.js"]), "*.js matches at any depth"
+    assert codeowned_paths(parse_codeowners("apps/ @o"), ["x/apps/y.txt"]), "apps/ matches any apps dir"
+    assert not codeowned_paths(parse_codeowners("/apps/ @o"), ["x/apps/y.txt"]), "/apps/ is root-anchored"
+    assert codeowned_paths(parse_codeowners("* @o\n/islands/"), ["a.md"]) == ["a.md"]
+    assert not codeowned_paths(parse_codeowners("* @o\n/islands/"), ["islands/x.py"]), "owner-less row un-owns"
+    _co_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "CODEOWNERS")
+    with open(_co_path) as fh:
+        _real_rules = parse_codeowners(fh.read())
+    _rv = lambda login: {"author": {"login": login}, "state": "APPROVED", "submittedAt": "2026-12-22T20:00:00Z"}
+    _one_bot = [_rv("homelab-reviewer")]
+    _both = [_rv("homelab-reviewer"), _rv("homelab-specs-reviewer")]
+    # number → (reviews, changed files, expected park)
+    _cases = {
+        1: (_one_bot, ["islands/scan/run.py"], False),            # island PR, one bot approval
+        2: (_both, ["islands/scan/run.py", "islands/scan/specs/s.md"], False),  # both bots, no CODEOWNERS match
+        3: (_both, [".agents/review.md"], True),                  # owned path, both bots → the human read
+        4: (_both, ["agents/meta-events.sh", "islands/x.py"], True),  # one owned file is enough
+        8: (_both, [".github/workflows/ci.yml"], False),          # owner-less /.github/workflows/ after /.github/
+        5: (_one_bot, [".agents/review.md"], False),              # owned, but the specs reviewer is still due
+        6: (_both, ["argocd/components/agent-images/images.env"], False),  # carve-out wins (last match)
+        7: (_both, ["argocd/components/agent-images/image-paths.yaml"], True),  # the owned rest of it
+    }
+
+    def _pr_node(n, reviews):
+        return {"number": n, "isDraft": False, "createdAt": "2026-12-22T19:00:00Z",
+                "updatedAt": "2026-12-22T20:00:00Z", "reviewDecision": "REVIEW_REQUIRED",
+                "baseRefName": "master", "headRefName": f"fix/case-{n}", "mergeStateStatus": "BEHIND",
+                "labels": {"nodes": []}, "reviews": {"nodes": reviews}, "headRefOid": f"sha{n}",
+                "autoMergeRequest": {"enabledAt": "2026-12-22T19:00:00Z"},
+                "commits": {"nodes": [{"commit": {"committedDate": "2026-12-22T19:00:00Z",
+                                                  "messageHeadline": "x",
+                                                  "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+
+    def _mock_graphql_precision(query, variables):
+        return {"organization": {"repositories": {
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+            "nodes": [{"name": "homelab", "isPrivate": False, "agentIssues": {"nodes": []},
+                       "pullRequests": {"nodes": [_pr_node(n, c[0]) for n, c in _cases.items()]}}]}}}
+
+    def _mock_gh_precision(path, token=None):
+        m = re.match(rf"^/repos/{ORG}/homelab/pulls/(\d+)/files", path)
+        if m:
+            return [{"filename": f} for f in _cases[int(m.group(1))][1]]
+        if "/pulls/" in path and "/issues/" not in path:
+            return {"body": ""}
+        return {}
+
+    saved_open_prs_prev = dict(_open_prs_prev)
+    saved_fetch_codeowners = globals()['fetch_codeowners']
+    globals()['graphql'] = _mock_graphql_precision
+    globals()['gh'] = _mock_gh_precision
+    globals()['fetch_codeowners'] = lambda repo, base, private: _real_rules
+    _pr_files_cache.clear()
+    try:
+        prec_lines = []
+        collect_open_prs(prec_lines)
+        parked = {int(m) for m in re.findall(
+            r'^github_pull_request_codeowner_park\{[^}]*number="(\d+)"', "\n".join(prec_lines), re.M)}
+        want = {n for n, c in _cases.items() if c[2]}
+        assert parked == want, f"codeowner park set: got {sorted(parked)}, want {sorted(want)}"
+        # an unreadable CODEOWNERS keeps the legacy verdict: a missed real park is the worse error
+        globals()['fetch_codeowners'] = lambda repo, base, private: None
+        _pr_files_cache.clear()
+        assert codeowner_park_verdict("homelab", _pr_node(2, _both)) is True
+        assert codeowner_park_verdict("homelab", _pr_node(1, _one_bot)) is False
+        # a public repo with no CODEOWNERS at all has no codeowner gate
+        globals()['fetch_codeowners'] = lambda repo, base, private: []
+        assert codeowner_park_verdict("homelab", _pr_node(3, _both)) is False
+    finally:
+        if saved_graphql:
+            globals()['graphql'] = saved_graphql
+        else:
+            globals().pop('graphql', None)
+        globals()['gh'] = saved_gh_for_park
+        globals()['fetch_codeowners'] = saved_fetch_codeowners
+        _pr_files_cache.clear()
+        _open_prs_prev.clear()
+        _open_prs_prev.update(saved_open_prs_prev)
+        _AGENT_ISSUE_NUMBERS.clear()
+        _GOAL_TREES.clear()
+
     # ── #1187: cired edge-trigger coverage — real run_attempt on rollup + REST-fallback paths ──
     # The rollup path (statusCheckRollup readable, ci_state == "failure") calls ci_state_from_runs
     # to fetch the real run_attempt so a same-head rerun re-rings the doorbell (homelab#1166).
@@ -4646,7 +4933,7 @@ def self_test():
           "GraphQL partial-data error classification and counter metrics (homelab#1405), "
           "poll_forever incremental-cycle behavior with monotonic _body growth, dedup counter "
           "per cycle, and _last_success-only-on-full-success, dependency coverage gauges + "
-          "Renovate liveness + their alert-copy pins (homelab#1992), per-subject mgmt-apply refusals (FU-252))")
+          "Renovate liveness + their alert-copy pins (homelab#1992), per-subject mgmt-apply refusals (FU-252), codeowner-park precision (CODEOWNERS match + every required bot))")
     return 0
 
 

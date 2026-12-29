@@ -187,8 +187,10 @@ master-bound PR with the design-agents corpus as context, merges the small (aler
 thresholds/annotations, doc currency, scaffold-tier manifests, fixture/lint upkeep — "a bit
 wonky for a couple of days" is acceptable; the alert belts are the net), and escalates the big
 (design forks, new machinery, governance/gate changes, budget semantics, new credentials/egress,
-anything irreversible or ADR-shaped). A session that has NOT loaded the corpus does not execute
-the gate — the corpus load at session start is what makes the read a codeowner read. Cluster
+anything irreversible or ADR-shaped). **Since 2026-12-23 (ADR-110 amended) the read's context for
+`agents/**` is a family slice, executed through `/codeowner-read`**: an Opus reader subagent loads
+the family's read map once and reads each parked PR against it; the seat approves or escalates on
+its verdict. A path with no family file is not read by the seat — it stays the operator's. Cluster
 identities still approve and merge nothing; the seat's authority derives from the human starting
 the session (jail == human). The Goal lane keeps its own checkpoint model.
 

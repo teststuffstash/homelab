@@ -1,4 +1,0 @@
-CALL kubectl -n platform-agents get pod reviewer-homelab-42-0a1b2c3d --ignore-not-found -o jsonpath={.status.phase}
-CALL curl GET http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions?task=review-homelab-42 [auth: Bearer fake-caller-token-projected]
-ERR REVIEW REFUSED: session 2355b7a2 admitted 12s ago for pod reviewer-homelab-42-0a1b2c3d — this (pr, head) is being dispatched (FU-092 key); no gateway request.
-RC 3

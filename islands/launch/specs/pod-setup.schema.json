@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/pod-setup.schema.json",
+  "$comment": "MACHINE half of what a ride's pod is given beside its model access and git (pod-setup.md is the human half; pod.schema.json owns the LLM slot and the git broker). `inputs` is what the function takes, `answer` what it gives. No value of the answer is a credential: the two transcript keys are references to the Secret agent-transcripts-s3.",
+  "x-interface": "pod-setup",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "properties": {
+    "inputs": {
+      "type": "object",
+      "required": ["repo", "stack", "namespace", "pod", "base", "rail", "harness", "model", "flags", "knobs"],
+      "properties": {
+        "repo": { "type": "string" },
+        "stack": { "type": "string" },
+        "namespace": { "type": "string" },
+        "pod": { "type": "string" },
+        "base": { "type": "string", "description": "BASE_REF, the base the pre-flight found" },
+        "no_arm": { "type": "boolean", "description": "the pre-flight answered that the ride must not arm" },
+        "rail": { "type": "string", "description": "the dispatch's rail: opencode, anthropic or another" },
+        "harness": { "enum": ["claude", "goose", "opencode", "codex"] },
+        "model": { "type": "string", "description": "the dispatch's GW_MODEL" },
+        "egress_profile": { "type": ["string", "null"], "description": "the claim's fixer.egress.profile; null = not declared" },
+        "flags": { "type": "array", "items": { "type": "string" }, "description": "the dispatch's flags after the repo (dispatch.schema.json argv)" },
+        "images": { "type": "array", "items": { "type": "array", "prefixItems": [{"type":"string"},{"type":"string"},{"type":"string"},{"type":"string"}] }, "description": "the claim's image volumes as (name, mountPath, reference, outcome), image_volumes.py" },
+        "process_image": { "type": ["string", "null"], "description": "the spec process image by digest when mounted (specs_process.py); null = not mounted" },
+        "bundle": { "enum": ["configmap", "argv-fallback", "none"], "description": "how the bundle arrives (delivery.py)" },
+        "knobs": { "type": "object", "additionalProperties": { "type": "string" }, "description": "the launcher variables: AGENT_NPM_CACHE_URL, AGENT_PYPI_CACHE_URL, AGENT_DEVBOX_SEARCH_HOST, GOOSE_MAX_TURNS, AGENT_PUSHGATEWAY_URL, AGENT_STACK_CACHE" }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "required": [
+        "BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS", "DEVBOX_NO_UPDATE_CHECK", "VERSION_CACHE_TTL",
+        "DEVBOX_DISABLE_TELEMETRY", "DO_NOT_TRACK", "ALLURE_NO_ANALYTICS", "DENO_NO_UPDATE_CHECK",
+        "FORCE_AUTOUPDATE_PLUGINS", "OPENCODE_DISABLE_AUTOUPDATE", "UV_PYTHON_PREFERENCE", "DEVBOX_SEARCH_HOST",
+        "NIX_CONFIG", "NPM_CONFIG_REGISTRY", "GOOSE_MODE", "GOOSE_MAX_TURNS"
+      ],
+      "properties": {
+        "GOOSE_MAX_TURNS": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "NIX_CONFIG": { "const": "experimental-features = nix-command flakes\nflake-registry =" },
+        "UV_DEFAULT_INDEX": { "type": "string", "description": "python-profile rides only, with the three below" },
+        "PIP_INDEX_URL": { "type": "string" },
+        "PIP_TRUSTED_HOST": { "type": "string" },
+        "UV_FROZEN": { "const": "1" },
+        "UV_CACHE_DIR": { "const": "/uv-cache", "description": "present only with the agent-uv-cache claim mounted", "x-requirements": ["LAUNCH-SETUP-DISK"] }
+      },
+      "dependentRequired": {
+        "UV_DEFAULT_INDEX": ["PIP_INDEX_URL", "PIP_TRUSTED_HOST", "UV_FROZEN"],
+        "PIP_INDEX_URL": ["UV_DEFAULT_INDEX", "PIP_TRUSTED_HOST", "UV_FROZEN"],
+        "PIP_TRUSTED_HOST": ["UV_DEFAULT_INDEX", "PIP_INDEX_URL", "UV_FROZEN"],
+        "UV_FROZEN": ["UV_DEFAULT_INDEX", "PIP_INDEX_URL", "PIP_TRUSTED_HOST"]
+      },
+      "x-requirements": ["LAUNCH-SETUP-TOOLS"]
+    },
+    "report": {
+      "type": "object",
+      "required": [
+        "PROJECT", "REPO_URL", "AGENT_STACK", "AGENT_TASK", "AGENT_ROUND", "BASE_REF", "AGENT_RAIL", "HARNESS", "MODEL",
+        "AGENT_DISPATCH_EPOCH", "AGENT_PUSHGATEWAY_URL", "AGENT_TS_ENDPOINT", "AGENT_TS_BUCKET", "NODE_NAME",
+        "AGENT_TS_ACCESS_KEY_ID", "AGENT_TS_SECRET_ACCESS_KEY"
+      ],
+      "properties": {
+        "AGENT_ARM_PR": { "const": "0", "description": "left out unless the pre-flight answered that the ride must not arm" },
+        "WORK_BRANCH": { "type": "string", "description": "left out without --work-branch" },
+        "AGENT_RAIL": { "type": "string", "not": { "enum": ["opencode", "anthropic"] } },
+        "AGENT_DISPATCH_EPOCH": { "type": "string", "pattern": "^[0-9]+$" },
+        "NODE_NAME": { "type": "object", "required": ["valueFrom"], "description": "spec.nodeName" },
+        "AGENT_TS_ACCESS_KEY_ID": { "$ref": "#/$defs/transcriptRef" },
+        "AGENT_TS_SECRET_ACCESS_KEY": { "$ref": "#/$defs/transcriptRef" },
+        "AGENT_REPORT_URL": false,
+        "AGENT_SESSION_KEY": false,
+        "OPENROUTER_KEY_HASH": false
+      },
+      "x-requirements": ["LAUNCH-SETUP-REPORT"]
+    },
+    "telemetry": {
+      "type": "object",
+      "description": "the seven variables of a claude ride; {} for any other harness",
+      "x-requirements": ["LAUNCH-SETUP-REPORT"]
+    },
+    "annotations": {
+      "type": "object",
+      "properties": { "agent.teststuff.net/struck-model": { "type": "string" } },
+      "x-requirements": ["LAUNCH-SETUP-REPORT"]
+    },
+    "volumes": {
+      "type": "array",
+      "items": { "type": "object", "required": ["name"] },
+      "description": "the volumes this part adds, in the page's order: uv-cache, stack-cache, iv-<name>…, specs-process, context-bundle",
+      "x-requirements": ["LAUNCH-SETUP-DISK"]
+    },
+    "mounts": {
+      "type": "array",
+      "items": { "type": "object", "required": ["name", "mountPath"] },
+      "x-requirements": ["LAUNCH-SETUP-DISK"]
+    },
+    "clones": { "type": "string", "description": "the commands put before the harness; \"\" = none", "x-requirements": ["LAUNCH-SETUP-DISK"] },
+    "lines": { "type": "array", "items": { "type": "string" }, "x-requirements": ["LAUNCH-SETUP-DISK"] }
+  },
+  "$defs": {
+    "transcriptRef": {
+      "type": "object",
+      "required": ["valueFrom"],
+      "properties": {
+        "valueFrom": {
+          "type": "object",
+          "required": ["secretKeyRef"],
+          "properties": {
+            "secretKeyRef": {
+              "type": "object",
+              "required": ["name", "key", "optional"],
+              "properties": {
+                "name": { "const": "agent-transcripts-s3" },
+                "key": { "enum": ["writer_access_key_id", "writer_secret_access_key"] },
+                "optional": { "const": true }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

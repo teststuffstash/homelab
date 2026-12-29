@@ -127,6 +127,7 @@ subjects:
   - { kind: ServiceAccount, name: agentstack-loop, namespace: sleep-agents }
   - { kind: ServiceAccount, name: agentstack-loop, namespace: oracle-agents }
   - { kind: ServiceAccount, name: agentstack-loop, namespace: circles-agents }
+  - { kind: ServiceAccount, name: agentstack-loop, namespace: idp-agents }
 ---
 # BINDING #3 — the homelab worker. homelab is the platform's own -iac, so it gets agent-read-infra
 # (fulfillment: PVs, Longhorn, ArgoCD apps, claims), not agent-read-app. Namespace-scoped: the

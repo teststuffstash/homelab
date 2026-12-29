@@ -53,10 +53,10 @@ and no `task/*` label, two collaborator comments.
 | Stage | Input | Expected output | Requirements |
 |---|---|---|---|
 | ① the call | [`uc-1/argv.json`](uc-1/argv.json) | the parse; no refusal | LAUNCH-DISPATCH-ARGV |
-| ② preflight | the issue body (no machine block), no open PR, no parent | base `master`, armed; no goal; recipe `.agents/fix.yaml` | LAUNCH-PREFLIGHT-BODY, LAUNCH-PREFLIGHT-ARM, LAUNCH-PREFLIGHT-DUPLICATE, LAUNCH-PREFLIGHT-GOAL-BUDGET, LAUNCH-DISPATCH-RECIPE |
+| ② preflight | the issue body (no machine block), no open PR, no parent | base `master`, armed; no goal | LAUNCH-PREFLIGHT-BODY, LAUNCH-PREFLIGHT-ARM, LAUNCH-PREFLIGHT-DUPLICATE, LAUNCH-PREFLIGHT-GOAL-BUDGET |
 | ③ admit | [`uc-1/admit-request.json`](uc-1/admit-request.json) | [`uc-1/admit-response.json`](uc-1/admit-response.json) accepted; `GW_WIRE_MODEL=deepseek-v4.1-flash` | LAUNCH-ADMIT-LAUNCHER, LAUNCH-ADMIT-BOUND, LAUNCH-ADMIT-HELPER |
 | ④ bundle | the issue + its comments | [`uc-1/index.txt`](uc-1/index.txt); `issue.md` with both comments, no withheld line | LAUNCH-BUNDLE-DIRECTIVE, LAUNCH-BUNDLE-TRUST, LAUNCH-BUNDLE-DELIVERY |
-| ⑤ pod | ③ + ④ + the carded recipe | [`uc-1/pod.json`](uc-1/pod.json) | LAUNCH-POD-IDENTITY, LAUNCH-POD-ENV-PULL, LAUNCH-POD-CRED, LAUNCH-POD-HARNESS-CMD, LAUNCH-CARD-GROUND-RULES, LAUNCH-CARD-FACTS |
+| ⑤ pod | ③ + ④ + the carded recipe | [`uc-1/pod.json`](uc-1/pod.json) | LAUNCH-POD-IDENTITY, LAUNCH-POD-ENV-PULL, LAUNCH-POD-CRED, LAUNCH-POD-HARNESS-CMD, LAUNCH-DISPATCH-RECIPE, LAUNCH-CARD-GROUND-RULES, LAUNCH-CARD-FACTS |
 | ⑦ outcome | stats `{exit_status: clean, pr_url: …}`, no strike signature | [`uc-1/outcome-request.json`](uc-1/outcome-request.json) | LAUNCH-OUTCOME-CLASSIFY, LAUNCH-OUTCOME-GATEWAY |
 | ⑧ release + ring | — | one `DELETE /sessions/«id»`; `{"repo":"homelab","stack":"platform","loop_ns":"platform-agents","unit":"-"}` to `/coordinate` (platform is `graduated: true`); exit 0 | LAUNCH-OUTCOME-DOORBELL |
 
@@ -69,13 +69,13 @@ and no `task/*` label, two collaborator comments.
 | Q3 | ① with an outsider's `ARBITRATE` comment on #2588 | `issue.md` ends with the `1 comment(s) by non-collaborators withheld` line; the comment text appears in no bundle file |
 | Q4 | ① with the pod ending `harness-death` (stats), salvage none | outcome `{class: harness-death}`; the launcher re-enters with `AGENT_GATEWAY_ATTEMPT=2`, same round, and the re-entered launcher sends `attempt: 2` |
 | Q5 | ① with the gateway's answer carrying `session.token` | one DELETE of that session; `dispatch-unusable: a credential in a bound answer …`; no pod; exit 1 |
-| Q6 | ① for a `circles` repo (stack `circles`) | one `WARN gateway(sessions): … IGNORED for stack 'circles'` line; the old path runs ([LAUNCH-ADMIT-NO-MODEL](../admission.md#launch-admit-no-model) ⚑ gap) |
+| Q6 | ① for a repo of a stack outside the `/sessions` set (a made-up stack `example`; no real stack is outside it) | one `WARN gateway(sessions): … IGNORED for stack 'example'` line; the old path runs ([LAUNCH-ADMIT-NO-MODEL](../admission.md#launch-admit-no-model) ⚑ gap) |
 
 ## What this use case does not cover (so nobody infers it)
 
 A fix round on an existing PR (`--work-branch`: `pr.md`, `reviews.md`, `arbitration.md`,
 `ci-failure.md` — [context.md](../context.md)); a goal child and its budget gate; a `Base:`-stacked
-ride; the spec-process mount; an unbound lane (`gw_admit_lane`); the old path's routing, latches and
-strike comments (⚑ gap rows on [admission.md](../admission.md) and [outcome.md](../outcome.md)); a
+ride; the spec-process mount; an unbound lane (`gw_admit_lane`); the old path's routing and latches
+(⚑ gap rows on [admission.md](../admission.md)); the strike comments, which are the pod's ([outcome.md](../outcome.md#what-the-island-does-not-build)); a
 launcher killed before the ride ends ([outcome.md](../outcome.md)'s precondition). Each is a
 requirement's own rows.

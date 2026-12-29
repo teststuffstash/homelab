@@ -1,8 +1,9 @@
 # Island facts — the retro island (fresh build)
 
 > The §Island facts block for the **retro** island — a component to be BUILT FRESH under
-> [`islands/retro/`](../../islands/retro/README.md) beside the old code it replaces; nothing live
-> reads that directory. The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
+> [`islands/retro/`](../../islands/retro/README.md) beside the old code it replaces; its
+> daily `reconcile` run and weekly `publish` are live ([switch-over.md](../../islands/retro/specs/switch-over.md)), the rest is
+> read by nothing live. The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
 > file holds only the island's facts, under `## Sources` the island's own rows of its §What you read
 > table, and under `## What a ride can do` the recipe, write tier, gates and reach. Island index:
 > [`islands/README.md`](../../islands/README.md).
@@ -30,8 +31,14 @@ Body shape: spec
   the page's rows are the test source, worlds are recorded whole, new components are Python, and
   replay is a comparison. A `queue`/`goal` body that asks a worker to match, port or carry over an
   old member is not queue-ready.
+- **The evidence pack names its rules** — a `queue`/`goal` body whose acceptance adds a requirement to
+  the lists of requirements with labelled cases has `islands/retro/scripts/evidence.sh` in `Touches`.
+  The two lists are in [`islands/retro/specs/README.md`](../../islands/retro/specs/README.md#rules--the-pinned-process-and-what-this-island-adds), Rule 5,
+  and [`islands/retro/README.md`](../../islands/retro/README.md#open), §Open: their sentences say the
+  listed rules are packed by that script, and the script names each packed rule itself (its `PAGES`
+  entry and its summary loop).
 - **The comparison** = the replay families the island's specs name per requirement
-  (`retro-quiet-guard`, `retro-gateway-cell`, `retro-key/*`, `retro-cell-report/*`, `retro-harvest`, `retro-harvest-push`, `retro-push-belt`, `retro-activity-window`) — `agents/replay/fixtures/**`, **read-only** — plus the in-process suites `agents/retro-{activity,pipeline,findings}-test.py` (standalone test scripts of the OLD members, not fixtures: they are part of the comparison, never edited from here): each is run against the old member
+  (`retro-quiet-guard`, `retro-gateway-cell`, `retro-cell-report/*`, `retro-harvest`, `retro-harvest-push`, `retro-push-belt`, `retro-activity-window`) — `agents/replay/fixtures/**`, **read-only** — plus the in-process suites `agents/retro-{activity,pipeline,findings}-test.py` (standalone test scripts of the OLD members, not fixtures: they are part of the comparison, never edited from here): each is run against the old member
   and the new component, and every difference gets a ruling (`spec` / `old` / `new`); equality is not
   required and is not the acceptance. A build item never edits a fixture (an existing
   assertion changed is a red flag, `agents/jail-subagent-card.md`). The runtime-read templates `docs/agents/retros/{BRIEF,CROSS-REVIEW,SERIES-BRIEF}.md` stay in place; reports under `docs/agents/retros/` are historical.
@@ -48,7 +55,11 @@ Body shape: spec
   `islands/retro/tests/` exist, undeclared) and no evidence is published, so the review sees
   neither: an unproven row needs its `🚧 WIP → #<issue>` or `⚑ gap` mark. `gateway/scripts/spec_gate.py`
   reads `gateway/specs` only (no spec gate or join ratchet here). A worker whose `Touches:`
-  reaches this root gets the pinned spec process mounted, versioned by `islands/retro/specs/README.md`. **Nothing deploys**: no pod, manifest or image reads `islands/`.
+  reaches this root gets the pinned spec process mounted, versioned by `islands/retro/specs/README.md`. No image carries `islands/`.
+- **Live on merge**: the retro workflows run a fresh `master` clone, so a merge under `islands/retro/src/` or
+  `islands/retro/bin/` is in the next run of an action the entry point starts the island's member for
+  ([switch-over.md](../../islands/retro/specs/switch-over.md): the list and the fallback flag, in
+  `islands/retro/bin/member.sh`).
 - **Switch-over is `seat`**, never `queue`/`goal`: making any live caller (a scan, a workflow, a
   launcher, a Sensor) read or call the new component — or retiring an old member — is a separate
   change the seat designs against the old component's slice.
@@ -64,7 +75,7 @@ Body shape: spec
 | Which worlds are recorded | `ls islands/retro/specs/worlds/` and [`worlds/README.md`](../../islands/retro/specs/worlds/README.md) | a row names its world; a world nobody recorded is recorder work, never a hand-written one |
 | What exists of the island's code and tests | `ls islands/retro/ islands/retro/tests/` and [`islands/retro/README.md`](../../islands/retro/README.md) §Open; the suite is `islands/retro/scripts/ci.sh` | a component row is queue-ready only once the evidence it would turn green can exist |
 | What the old member does on the same case | the replay family the requirement's index row names: `bash agents/replay/run.sh agents/replay/fixtures/<family>` (families: [`agents/replay/families.tsv`](../../agents/replay/families.tsv)) | read-only; the old member is `agents/retro_*.py`, `agents/retro-session.sh` |
-| The island's limits, their live values, its alert rules, a capacity or grants ledger | none of its own — nothing under `islands/retro/` is deployed, read or scheduled. The old member's are the agent loop's: [agent-loop.md §Sources](agent-loop.md#sources) | an item that turns on a live value is about the old member, and is the agent-loop island's |
+| The island's limits, their live values, its alert rules, a capacity or grants ledger | its own series are `retro_island_*` on the pushgateway, its alert rules in [`argocd/resources/pushgateway/prometheusrule.yaml`](../../argocd/resources/pushgateway/prometheusrule.yaml). Limits and grants are the agent loop's: [agent-loop.md §Sources](agent-loop.md#sources) | an item that turns on a limit or a grant is the agent-loop island's |
 
 No row here is a series an experiment may read: a body on this island carries `Experiment: none` ([intake rules](../../islands/intake/rules/intake.md) §Experiment).
 

@@ -4,3 +4,5 @@
 # spec = the page is wrong (fix the page) · old = the old member is wrong (the page says so) · new = the component is wrong (fix it).
 # A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
 # a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
+strong-link | old | decision differs: old: no unit; new: in review — the old member's unit entry prints nothing for an issue an open pull request links, and its report run moves the label at the end of the scan; the entry now prints `report c4c5-in-review` (SCAN-CLAUSE-PHANTOM) for the relabel stage, so the move is the pass's own.
+trailer | old | decision differs: old: no unit; new: in review — the old member's unit entry prints nothing for an issue an open pull request links by `Issue: #<n>`, and its report run moves the label at the end of the scan; the entry now prints `report c4c5-in-review` (SCAN-CLAUSE-PHANTOM) for the relabel stage, so the move is the pass's own.

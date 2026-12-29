@@ -6,11 +6,8 @@ kind: Kustomization
 namespace: agent-egress
 
 resources:
-  - namespace.yaml
   - rbac.yaml
   - pvc.yaml
-  - openrouterkey.yaml
-  - externalsecret.yaml
   - ingest-token.yaml
   - deployment.yaml
   - service.yaml
@@ -38,3 +35,5 @@ configMapGenerator:
     options:
       labels:
         grafana_dashboard: "1" # the Grafana sidecar discovers this label across ALL namespaces
+      annotations:
+        grafana_folder: agent-loop # the island that owns it (docs/patterns/observability.md §2)

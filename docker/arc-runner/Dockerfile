@@ -13,7 +13,7 @@
 # image before a pod asks — a first pull cost 429–909 s and failed a sentinel run, 2026-09-03).
 # Phase 2 (FU-015): a warm /nix store layer per devbox.lock closure.
 # The baked lock (FU-305, 2026-10-10): /opt/baked/<repo>/devbox.{json,lock} = the pair that realised.
-FROM ghcr.io/actions/actions-runner:2.338.2
+FROM ghcr.io/actions/actions-runner:2.339.1
 
 USER root
 RUN apt-get update \
@@ -40,7 +40,7 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 # current. The first `devbox` call in this build (warm-one) did exactly that — the image pinned
 # 0.21.0 but every job ran whatever was latest at build time (0.23.0 on 2026.11.30; some layers
 # cached 0.22.0 too, which broke agent-runtime's devbox-install-action). The ENV makes the pin real.
-ARG DEVBOX_VERSION=0.23.0
+ARG DEVBOX_VERSION=0.23.1
 RUN curl -fsSL "https://github.com/jetify-com/devbox/releases/download/${DEVBOX_VERSION}/devbox_${DEVBOX_VERSION}_linux_amd64.tar.gz" \
       | tar -xz -C /usr/local/bin devbox \
  && chmod 0755 /usr/local/bin/devbox

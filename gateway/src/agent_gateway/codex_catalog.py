@@ -86,13 +86,21 @@ class CodexCatalog:
             if row["retry_at"] is not None and now < row["retry_at"]:
                 return "candidate", None, row["retry_at"]
             return "candidate", None, None
-        clean, _judged = self.store.cell_outcomes(CANARY_RAIL, f"codex/{cid}").get("", (0, 0))
+        clean, _judged = self.store.cell_outcomes(CANARY_RAIL, f"codex/{cid}", canaries=False).get("", (0, 0))
         return ("eligible" if clean >= 1 else "candidate"), None, None
 
-    def judge(self, model: str, provider: str, clean: bool, klass: str | None, now: float) -> None:
-        """A canary session's outcome → the id's state: clean → eligible; a strike → excluded with its class until now + cooldown_s."""
+    def judge(self, model: str, provider: str, clean: bool, klass: str | None, now: float, session_id: str | None = None) -> None:
+        """A canary session's outcome → the id's state. A strike → excluded with its class until now + cooldown_s. A `clean`
+        counts only when the ride's LAST request, as the gateway recorded it, completed → eligible; a last request that was
+        answered 429 is no verdict (the backoff the 429 set stands); any other ending, or none on file, leaves the id a
+        candidate with nothing pending (GW-CATALOG-CODEX-CANARY §The verdict)."""
         cid = model.removeprefix("codex/")
         if clean:
+            last = self.store.session_last_request(session_id) if session_id is not None else None
+            if last is None or last["status"] == 429 or last["ended"] != "completed":
+                log.warning("codex canary: clean reported on %s but the ride's last request is %s — no verdict",
+                            cid, "not recorded" if last is None else f"status {last['status']} ended {last['ended']}")
+                return
             self.store.codex_cell_set(cid, "eligible", None, now, None)
             log.info("codex canary: clean — %s eligible", cid)
         else:
@@ -132,9 +140,10 @@ class CodexCatalog:
         now = self.clock()
         fetched = snap[0] if snap else None
         models = []
+        tried = self.store.codex_last_tried()
         for m in (snap[1].get("models", []) if snap else []):
             state, klass, retry_at = self.state(m["id"], now)
-            models.append({**m, "state": state, "class": klass, "retry_at": iso(retry_at)})
+            models.append({**m, "state": state, "class": klass, "retry_at": iso(retry_at), "last_tried_at": iso(tried.get(m["id"]))})
         d = self.decl
         return {"models": models,
                 "source": {"source": SOURCE, "fetched_at": iso(fetched),

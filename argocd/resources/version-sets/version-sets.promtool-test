@@ -21,15 +21,15 @@ tests:
         values: "1x400"
       - series: 'version_set_pin_present{job="version_set_probe",instance="",consumer="pins"}'
         values: "0x400"
-      # the seat's own OTLP session counter (role=jail; the jail_name label comes from JAIL_NAME)
-      - series: 'claude_code_active_time_seconds_total{job="otel-collector",role="jail",jail_name="homelab",otel_scope_version="2.1.281",session_id="s1"}'
-        values: "0+30x400"
+      # the seat: the claude-jail image as built on the host (value = its build time)
+      - series: 'jail_image_built_timestamp_seconds{job="jail-host-node",instance="192.168.2.165:9100",host="pop-os",service="claude",tool="claude-code",version="2.1.281"}'
+        values: "1000x400"
     promql_expr_test:
       # the seat is recorded into the same family as the probed images
-      - expr: version_set:running_info{consumer="jail/homelab"}
+      - expr: version_set:running_info{consumer="jail/claude"}
         eval_time: 2h
         exp_samples:
-          - labels: 'version_set:running_info{consumer="jail/homelab",tool="claude-code",version="2.1.281"}'
+          - labels: 'version_set:running_info{consumer="jail/claude",tool="claude-code",version="2.1.281"}'
             value: 1
     alert_rule_test:
       - eval_time: 23h
@@ -42,7 +42,7 @@ tests:
           - exp_labels: { tool: claude-code, severity: warning, triage: none }
             exp_annotations:
               summary: 'The claude-code version set is split: 3 different versions are running'
-              description: 'Members of the claude-code set (the worker image, the coordinator+reviewer image, the seat) run 3 different versions for over a day. Which member runs what: `version_set:running_info{tool="claude-code"}`. Cluster images re-align when they rebuild from the stamp (homelab#2014, docs/dependency-upgrades.md §Version SETS); a jail/* member is the host-built seat — rebuild claude-jail on the host.'
+              description: 'Members of the claude-code set (the worker image, the coordinator+reviewer image, the seat) run 3 different versions for over a day. Which member runs what: `version_set:running_info{tool="claude-code"}`. Cluster images re-align when they rebuild from the stamp (homelab#2014, docs/dependency-upgrades.md §Version SETS); a jail/* member is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
       - eval_time: 25h
         alertname: VersionSetBehindPin
         exp_alerts: []
@@ -69,8 +69,8 @@ tests:
         values: "1x800"
       - series: 'version_set_pin_info{job="version_set_probe",instance="",consumer="pins",tool="kind",version="0.31.0"}'
         values: "1x800"
-      - series: 'claude_code_active_time_seconds_total{job="otel-collector",role="jail",jail_name="homelab",otel_scope_version="2.1.291",session_id="s1"}'
-        values: "0+30x800"
+      - series: 'jail_image_built_timestamp_seconds{job="jail-host-node",instance="192.168.2.165:9100",host="pop-os",service="claude",tool="claude-code",version="2.1.291"}'
+        values: "1000x800"
     alert_rule_test:
       - eval_time: 50h
         alertname: VersionSetMembersDisagree
@@ -110,34 +110,64 @@ tests:
           - exp_labels: { consumer: coordinator, tool: claude-code, version: 2.1.289, severity: warning, triage: none }
             exp_annotations:
               summary: 'coordinator ships claude-code 2.1.289, not the stamped version'
-              description: 'coordinator runs claude-code 2.1.289 for over two days while homelab master stamps a different version (`version_set_pin_info{tool="claude-code"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is the host-built seat — rebuild it.'
+              description: 'coordinator runs claude-code 2.1.289 for over two days while homelab master stamps a different version (`version_set_pin_info{tool="claude-code"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
           - exp_labels: { consumer: coordinator, tool: kubectl, version: 1.36.1, severity: warning, triage: none }
             exp_annotations:
               summary: 'coordinator ships kubectl 1.36.1, not the stamped version'
-              description: 'coordinator runs kubectl 1.36.1 for over two days while homelab master stamps a different version (`version_set_pin_info{tool="kubectl"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is the host-built seat — rebuild it.'
+              description: 'coordinator runs kubectl 1.36.1 for over two days while homelab master stamps a different version (`version_set_pin_info{tool="kubectl"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
 
-  # ── The seat upgrades mid-window: the newest session's version wins at once ─────────────────────
-  # 2.1.281 sessions until 2h, then 2.1.291 sessions. A plain last_over_time[3d] would report BOTH
-  # for three days (a false split); the last-seen pick reports only 2.1.291 from the first new
-  # session on.
+  # ── The seat rebuilds: the newest build's version wins at once ──────────────────────────────────
+  # 2.1.281 built at t=1000 until 2h, then a rebuild ships 2.1.291 (build time 9000). The 30 d memory
+  # keeps BOTH series; the newest-build pick reports only 2.1.291 from the first new sample on.
   - interval: 4m
-    name: "a rebuilt seat reads as its new version immediately, not after the 3 d window"
+    name: "a rebuilt jail image reads as its new version immediately, not after the 30 d memory"
     input_series:
-      - series: 'claude_code_active_time_seconds_total{job="otel-collector",role="jail",jail_name="homelab",otel_scope_version="2.1.281",session_id="old"}'
-        values: "0+30x30"
-      - series: 'claude_code_active_time_seconds_total{job="otel-collector",role="jail",jail_name="homelab",otel_scope_version="2.1.291",session_id="new"}'
-        values: "_x31 0+30x60"
+      - series: 'jail_image_built_timestamp_seconds{job="jail-host-node",instance="192.168.2.165:9100",host="pop-os",service="claude",tool="claude-code",version="2.1.281"}'
+        values: "1000x30"
+      - series: 'jail_image_built_timestamp_seconds{job="jail-host-node",instance="192.168.2.165:9100",host="pop-os",service="claude",tool="claude-code",version="2.1.291"}'
+        values: "_x31 9000x60"
     promql_expr_test:
-      - expr: version_set:running_info{consumer="jail/homelab"}
+      - expr: version_set:running_info{consumer="jail/claude"}
         eval_time: 1h
         exp_samples:
-          - labels: 'version_set:running_info{consumer="jail/homelab",tool="claude-code",version="2.1.281"}'
+          - labels: 'version_set:running_info{consumer="jail/claude",tool="claude-code",version="2.1.281"}'
             value: 1
-      - expr: version_set:running_info{consumer="jail/homelab"}
+      - expr: version_set:running_info{consumer="jail/claude"}
         eval_time: 3h
         exp_samples:
-          - labels: 'version_set:running_info{consumer="jail/homelab",tool="claude-code",version="2.1.291"}'
+          - labels: 'version_set:running_info{consumer="jail/claude",tool="claude-code",version="2.1.291"}'
             value: 1
+
+  # ── The host sleeps: the image reading outlives the scrape, a rebuild clears it ─────────────────
+  # The laptop is scraped for 1 h, then gone (asleep, away) — no jail runs at all. The image it last
+  # reported (2.1.289) is still what the next jail start would run, so it stays a member and fires
+  # after 2 d against the 2.1.291 stamp. The host wakes at 60 h and the rebuild reports 2.1.291:
+  # the verdict clears without any jail session.
+  - interval: 4m
+    name: "a stale image fires while the host sleeps; the rebuild alone clears it"
+    input_series:
+      - series: 'jail_image_built_timestamp_seconds{job="jail-host-node",instance="192.168.2.165:9100",host="pop-os",service="claude",tool="claude-code",version="2.1.289"}'
+        values: "1000x15 _x885"
+      - series: 'jail_image_built_timestamp_seconds{job="jail-host-node",instance="192.168.2.165:9100",host="pop-os",service="claude",tool="claude-code",version="2.1.291"}'
+        values: "_x900 20000x60"
+      - series: 'version_set_running_info{job="version_set_probe",instance="",consumer="worker",tool="claude-code",version="2.1.291"}'
+        values: "1x960"
+      - series: 'version_set_pin_info{job="version_set_probe",instance="",consumer="pins",tool="claude-code",version="2.1.291"}'
+        values: "1x960"
+    alert_rule_test:
+      - eval_time: 47h
+        alertname: VersionSetBehindPin
+        exp_alerts: []
+      - eval_time: 49h
+        alertname: VersionSetBehindPin
+        exp_alerts:
+          - exp_labels: { consumer: jail/claude, tool: claude-code, version: 2.1.289, severity: warning, triage: none }
+            exp_annotations:
+              summary: 'jail/claude ships claude-code 2.1.289, not the stamped version'
+              description: 'jail/claude runs claude-code 2.1.289 for over two days while homelab master stamps a different version (`version_set_pin_info{tool="claude-code"}`, from version-sets/devbox.lock). A cluster consumer has not rebuilt from the stamp (check its build-image run and deploy-pin PR); a jail/* consumer is a host-built claude-jail image — run `tools/jail-metrics.sh rebuild` on the host.'
+      - eval_time: 61h
+        alertname: VersionSetBehindPin
+        exp_alerts: []
 
   # ── kubectl skew vs the LIVE fleet minor ──────────────────────────────────────────────────────
   # Fleet 36. worker 37 (+1, inside the policy) silent; coordinator 34 (−2) fires after 1h.

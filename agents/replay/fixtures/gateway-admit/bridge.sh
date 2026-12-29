@@ -6,6 +6,8 @@
 set -u
 _gw_tokf="$(mktemp)"; printf 'fake-caller-token-projected' > "$_gw_tokf"
 AGENT_GATEWAY_CALLER_TOKEN_FILE="$_gw_tokf"
+# This family pins the old admission alone; the launch island's seam in front of it is gateway-admit-island's.
+LAUNCH_ISLAND_FALLBACK=1; LAUNCH_ISLAND_SHADOW=0; AGENT_PUSHGATEWAY_URL=""
 . "$REPLAY_ROOT/agents/gateway-admit.sh"
 GW_REPLY_HTTP="200"; GW_REPLY_BODY='""'; ENVF="$REPLAY_WORLD/llm.env"; ADMIT_ARGS=()
 . "$REPLAY_WORLD/vars.sh"
@@ -24,4 +26,7 @@ curl() {
   printf '%s' "$GW_REPLY_HTTP"
 }
 gw_preflight_caller
-rc=0; gw_admit "${ADMIT_ARGS[@]}" || rc=$?
+rc=0
+if [ -n "${LANE:-}" ]; then   # the lane function: gw_admit_lane answers 0 (dispatch) or 1 (not admitted)
+  gw_admit_lane "$ENVF" "${ADMIT_ARGS[@]}" || rc=$?
+else gw_admit "${ADMIT_ARGS[@]}" || rc=$?; fi

@@ -4,7 +4,7 @@
 #   argo -n agent-coordinator submit --from cronworkflow/retro-session
 #
 # Shape (run-3, docs/agents/retros/BRIEF.md is the spec): guard → assemble → cell A (claude
-# harness) → cell B (goose harness) → harvest→PR. A cell is a HARNESS; on the platform stack each
+# harness) → cell B (goose harness) → harvest→PR. A cell is a HARNESS; on every stack each
 # cell is ONE agent-gateway admission for role `retro` and the gateway serves the model (FU-270,
 # operator ruling 2026-11-01 — the controlled two-model comparison is given up); the harvest names
 # each report after the model its session was SERVED. Sequential cells: the claude cell may hold a
@@ -71,9 +71,8 @@ spec:
       # The two cells' HARNESSES — never models (FU-270, operator ruling 2026-11-01: the gateway
       # picks the model per role/tier and the report records the one it served). The harness
       # stays a choice because retro-session.sh's ride command is harness-literal (`claude -p` /
-      # `goose run`), so it narrows each admission to its dialect. Off-platform stacks (and a
-      # refused platform admission — FU-270: transition fallback) ride the old proxy on the
-      # harness's transition model in retro-session.sh (claude → opus, goose → deepseek-v4-pro).
+      # `goose run`), so it narrows each admission to its dialect. This holds for every stack;
+      # a cell the gateway does not admit fails and does not run.
       - { name: harnessA, value: "claude" }
       # Empty harnessB = a SINGLE-cell series (homelab#3140): cell-b runs as a no-op and the harvest
       # reads one leg — for a series whose output is ONE PR (two cells would open two). The default
@@ -85,6 +84,11 @@ spec:
       # repo's `.agents/<series>.md`, pointed at by docs/agents/retros/SERIES-BRIEF.md — and its
       # own guard (guardExpr below).
       - { name: series, value: "" }
+      # RETRO_ISLAND_FALLBACK for ONE submitted run: "1" = the old script. Empty = the default line of
+      # islands/retro/bin/member.sh, the switch for every run (islands/retro/specs/switch-over.md).
+      # To run the old script for a week that is fired again while its report PR is open, set "1" here:
+      # that harvest reads the default line from the PR's checkout, not from master.
+      - { name: fallback, value: "" }
       # Where the harvest files the report PR (oracle-fleet#1043): the default is the loop retro's
       # home. A NAMED series files in its stack repo, where the stack reads it — the harvest keeps
       # its homelab clone for the scripts and clones reportRepo for the branch, push and PR (its
@@ -103,10 +107,9 @@ spec:
       # namespace: the launcher renders secretKeyRefs the pod resolves in-ns (the RETRO_GH_SECRET
       # shape, agent-session.sh).
       - { name: cellPgSecret, value: "" }
-      # A PRE-MINTED OpenRouterKey Secret to pin for the API cell (old-proxy path only). Empty (the default) no longer
-      # means "spend the stack's fixer budget key" — since homelab#270 retro-session.sh mints the
-      # cell its OWN ephemeral xs/$0.50 key (the xs ENFORCED cap since PR#1650) and refuses the ride if it can't. Set this only to
-      # override that (e.g. a hand-minted key with a different cap).
+      # NO EFFECT: a non-empty value is exported to the cell step as RETRO_OPENROUTER_SECRET (empty, the default, sets no variable), but neither
+      # launcher reads it (agents/retro-session.sh, the retro island's cell command): both take model and credential from the gateway's admission.
+      # A site of the old path, leaves with the old proxy: islands/retro/specs/cell.md §Self-routing left on the transition path.
       - { name: retroKeySecret, value: "" }
       # Level-trigger per WINDOW (was a ledger-growth count since the newest report FILE): the
       # guard refuses a window whose ledger holds fewer tasks than this; refused windows are not
@@ -199,7 +202,10 @@ spec:
             # upload-pack → 401 → authenticated retry) — ~700 anonymous hits/day on GitHub's per-IP throttle
             # from an "authenticated" loop. `clone -c` persists it for later fetch/push. Empty = anonymous.
             _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+            export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+            _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+            _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
             cd /work/homelab
             STACK="{{workflow.parameters.stack}}"
             # fixer busy? (both cells hold the RIDE namespace's WIP slot — refuse, don't
@@ -281,6 +287,7 @@ spec:
             # <<<REPLAY:retro-quiet-guard<<<
         env: &tsenv
           - { name: HOME, value: "/home/node" }
+          - { name: RETRO_ISLAND_FALLBACK, value: "{{workflow.parameters.fallback}}" }
           # optional like its siblings: an absent mirror degrades (anonymous clone, unset env),
           # never a new CreateContainerConfigError for guard/retro-cell/harvest.
           - name: GH_TOKEN
@@ -326,9 +333,9 @@ spec:
           # run — see continueOn on the DAG tasks). A missing log is a WARN in the harvest, not an
           # artifact-save error that reports as something else entirely.
           - { name: ride-log, path: /work/ride.log, archive: { none: {} }, optional: true }
-      # GW-SESSIONS-AUTH (FU-270): the platform cell's admission is authenticated as THIS pod's
+      # GW-SESSIONS-AUTH (FU-270): the cell's admission is authenticated as THIS pod's
       # ServiceAccount (agent-coordinator) — the gateway policy's `callers` entry grants it role
-      # retro and the bind into the ride namespace (openrouter-operator). The projected token is
+      # retro and the bind into the ride namespaces (agents/retro-project.sh). The projected token is
       # read per call by agents/gateway-admit.sh (its default path); kubelet rotates it.
       volumes:
         - name: gateway-token
@@ -354,7 +361,10 @@ spec:
             # upload-pack → 401 → authenticated retry) — ~700 anonymous hits/day on GitHub's per-IP throttle
             # from an "authenticated" loop. `clone -c` persists it for later fetch/push. Empty = anonymous.
             _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+            export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+            _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+            _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
             cd /work/homelab
             # Both models analyse the exact same frozen evidence and source revision.
             REV=$(python3 -c 'import json; print(json.load(open("/work/bundle.json"))["source_revision"])')
@@ -370,9 +380,8 @@ spec:
             # An absent mirror degrades pod-side (optional secretKeyRef → the env var is simply
             # unset, and the brief tells the model to name unreachable repos rather than guess).
             export RETRO_GH_SECRET=retro-git
-            # Only the OVERRIDE is passed through. Unset, the launcher mints this cell's own
-            # capped key (homelab#270) — the empty default used to mean the ride quietly fell
-            # back to the stack fixer's standing key, which is what run 3's dead cell-b spent.
+            # Only a non-empty OVERRIDE is passed through, and nothing reads it: neither agents/retro-session.sh
+            # nor the retro island's cell command (see the retroKeySecret parameter above).
             if [ -n "{{workflow.parameters.retroKeySecret}}" ]; then
               export RETRO_OPENROUTER_SECRET="{{workflow.parameters.retroKeySecret}}"
             fi
@@ -464,7 +473,10 @@ spec:
             # upload-pack → 401 → authenticated retry) — ~700 anonymous hits/day on GitHub's per-IP throttle
             # from an "authenticated" loop. `clone -c` persists it for later fetch/push. Empty = anonymous.
             _ah="http.extraHeader="; [ -n "${GH_TOKEN:-}" ] && _ah="http.extraHeader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab
+            # Bounded clone + one retry under a loop mutex — rationale: coordinate-argo.yaml, submit-coordinate-perstack.
+            export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+            _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
+            _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
             cd /work/homelab
             STACK="{{workflow.parameters.stack}}"
             # The series names the report, the branch, the PR and the belt's grouping key; empty =
@@ -480,8 +492,8 @@ spec:
             # read off the cell's own ride log, from a DISPATCH fact, never the report's prose —
             # the gateway admission's `→ gateway(sessions): dispatch <model> [` line (printed
             # by agents/gateway-admit.sh from the admission response), else retro-session.sh's
-            # old-proxy line `→ <stack> <run> cell <harness>:<model> —` (off-platform, or the
-            # FU-270 transition fallback). The scan stops at the report's BEGIN marker, so a
+            # old-proxy line `→ <stack> <run> cell <harness>:<model> —`, which no launcher prints
+            # any more (the retro island's RETRO-HARVEST-NAME states the same two reads). The scan stops at the report's BEGIN marker, so a
             # report quoting either line cannot rename itself. No log, or no admission = no
             # served model: the cell is `<harness>:unserved` (it produced no report either).
             served_model() {
@@ -614,12 +626,14 @@ spec:
                 --title "retros: ${SERIES} ${RUN} ($N report(s), scheduled retro)" --body "$PR_BODY")
             fi
             # <<<REPLAY:retro-harvest-push<<<
+            # >>>REPLAY:retro-harvest-publish>>>
             REPORT_ARGS=()
             for report in "$REPORT_DIR"/"${DATE}-${SERIES}-${RUN}-"*.md; do
               REPORT_ARGS+=(--report "$(basename "$report")=$report")
             done
-            python3 "$HL/agents/retro_pipeline.py" publish --series "$SERIES" --bundle /work/bundle.json \
+            bash "$HL/islands/retro/bin/pipeline.sh" publish --series "$SERIES" --bundle /work/bundle.json \
               --pr "$REPORT_PR" "${REPORT_ARGS[@]}"
+            # <<<REPLAY:retro-harvest-publish<<<
             # The publication checkpoint is independent of whether the human has merged the PR.
             # ADR-103 rule-3 belt (FU-058, 2026-08-10): a report that LANDED is the only success
             # signal — the cron trigger counter increments on guard-refused runs too (the 08-10

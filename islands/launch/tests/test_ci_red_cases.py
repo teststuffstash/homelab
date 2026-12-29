@@ -62,7 +62,7 @@ def test_ci_red_item(case_id: str) -> None:
             runs = answer["workflow_runs"]
             if runs_cell.startswith("the first two runs change places"):
                 runs[0], runs[1] = runs[1], runs[0]
-            elif runs_cell.startswith("each of the three runs concluded failure"):
+            elif runs_cell.startswith("the three runs concluded failure"):
                 failed = [r for r in runs if r["conclusion"] == "failure"]
                 assert len(failed) == 3
                 for r in failed:

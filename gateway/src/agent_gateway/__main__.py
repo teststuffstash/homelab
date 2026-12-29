@@ -36,7 +36,21 @@ def main() -> None:
     server.run()
 
 
+def git_broker() -> None:
+    """`python -m agent_gateway git-broker` — the git credential broker (git_broker.py): no settings, no store, no policy."""
+    import uvicorn
+
+    from .git_broker import create_broker_app
+
+    configure(os.environ.get("GATEWAY_LOG_LEVEL", "INFO"))
+    uvicorn.run(create_broker_app(), host="0.0.0.0", port=int(os.environ.get("GATEWAY_PORT", "8080")),
+                log_config=None, access_log=False, timeout_graceful_shutdown=10)
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["git-broker"]:
+        git_broker()
+        raise SystemExit(0)
     if sys.argv[1:2] == ["migrate"]:  # the one-shot SQLite → Postgres copy (migrate.py), not the server
         from .migrate import main as migrate_main
 

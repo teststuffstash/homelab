@@ -268,7 +268,7 @@ class CodexProxy:
             await resp.aclose()
             elapsed = time.monotonic() - t0
             self.metrics.request(row.rail, DIALECT, 429, elapsed, role=row.role, stack=row.stack)
-            ride.record(row.id, 429, int(elapsed * 1000), ts=self.sessions.clock())
+            ride.record(row.id, 429, int(elapsed * 1000), ts=self.sessions.clock(), ended="rate-limited")
             if row.canary_provider == "codex" and self.sessions.codex_catalog is not None:
                 # GW-CATALOG-CODEX-CANARY: a 429 on the canary's turn is no verdict — the id backs off and stays candidate
                 ride.side("the codex canary's throttle", None, self.sessions.codex_catalog.throttle, row.model, self.sessions.clock())
@@ -324,7 +324,7 @@ class CodexProxy:
     def _upstream_error(self, row, status: int, code: str, detail: str, t0: float, cap: Capture | None = None) -> Response:
         elapsed = time.monotonic() - t0
         self.metrics.request(row.rail, DIALECT, status, elapsed, role=row.role, stack=row.stack)
-        self.sessions.ride.record(row.id, status, int(elapsed * 1000), ts=self.sessions.clock())
+        self.sessions.ride.record(row.id, status, int(elapsed * 1000), ts=self.sessions.clock(), ended=code)
         log.warning("%s codex session=%s: %s", code, row.id, detail)
         if cap is not None:
             self._record(cap, "client-response", status, {"content-type": "application/json"}, code, 0, None)
@@ -345,7 +345,7 @@ class CodexProxy:
                 usage = usage_of(obs)
                 self.metrics.request(row.rail, DIALECT, status, elapsed, role=row.role, stack=row.stack)
                 self.metrics.tokens(row.rail, usage, role=row.role, stack=row.stack)
-                self.sessions.ride.record(row.id, status, int(elapsed * 1000), usage, ts=self.sessions.clock())
+                self.sessions.ride.record(row.id, status, int(elapsed * 1000), usage, ts=self.sessions.clock(), ended=obs.outcome)
                 log.info("responses rail=codex session=%s outcome=%s status=%d ms=%d in=%d cache_read=%d out=%d",
                          row.id, obs.outcome, status, int(elapsed * 1000), usage.tokens_in, usage.tokens_cache_read,
                          usage.tokens_out)

@@ -1,0 +1,162 @@
+# Behaviour fixture for etcd-db-size.promtool-rules — `devbox run prometheus-rules-lint` runs it.
+# Case 1 is REAL: each member's allocated and in-use bytes and quota from Prometheus at 5-minute
+# steps, 2026-12-24 17:00Z (t=0) → 12-25 05:00Z, the window in which the stock
+# etcdDatabaseHighFragmentationRatio fired eight times. The other cases are synthetic, 0 → 90 min.
+# GiB/MiB in bytes: 1.2 GiB = 1288490189, 500 MiB = 524288000, 900 MiB = 943718400,
+# 360 MiB = 377487360, 1.5 GiB = 1610612736, 800 MiB = 838860800.
+rule_files:
+  - etcd-db-size.promtool-rules
+evaluation_interval: 1m
+
+tests:
+  - interval: 5m
+    name: "replay 12-24 17:00Z → 12-25 05:00Z: ratio dips under 0.5, file at 14 % of quota — silent throughout"
+    input_series:
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '297693184x138 298299392x5'
+      - series: 'etcd_mvcc_db_total_size_in_use_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '151343104 163176448 164909056 153137152 151351296 152076288 154259456 166576128 159559680 150257664 149680128 148701184 148914176 157196288 152977408 152899584 154091520 155447296 152281088 158359552 160030720 151953408 157437952 167706624 159506432 153964544 152420352 152449024 159817728 165580800 159219712 156778496 158785536 153432064 156147712 163725312 154116096 158457856 159256576 152907776 156594176 154329088 144453632 150589440 150970368 149356544 149688320 147156992 145129472 150949888 151105536 152031232 148303872 146112512 146313216 149897216 146292736 147525632 148070400 146067456 148144128 153997312 151166976 148242432 150765568 152399872 157847552 174030848 165998592 150884352 152850432 153305088 153628672 156172288 149909504 148070400 148787200 146731008 145367040 153505792 149655552 144449536 145629184 147075072 144076800 155172864 154894336 145473536 156225536 162676736 151060480 149782528 148979712 145027072 147968000 149569536 149106688 160641024 157790208 146407424 149602304 150716416 145903616 148443136 145670144 147959808 152707072 152604672 149676032 152186880 149655552 145592320 156139520 157540352 146227200 151937024 151789568 146886656 149000192 151584768 145342464 154136576 153214976 145149952 146317312 152915968 160796672 162406400 155402240 151576576 149581824 149520384 145698816 150298624 148819968 146415616 157474816 180260864 172867584 161918976 158879744 165400576 173129728 165761024 153174016'
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: '300711936x144'
+      - series: 'etcd_mvcc_db_total_size_in_use_in_bytes{instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: '150814720 162856960 164196352 152862720 150429696 151932928 153104384 166346752 159035392 149725184 149024768 148480000 148422656 156909568 152276992 152535040 153251840 151281664 151896064 157605888 159227904 151527424 156418048 167440384 159141888 153223168 151396352 152195072 157982720 165261312 158633984 156368896 157933568 152813568 155406336 162447360 153395200 157876224 157863936 152510464 154902528 154173440 144130048 150175744 150298624 149143552 149266432 147091456 143974400 150585344 150024192 151789568 147615744 145498112 145436672 149651456 145788928 146313216 147578880 145604608 147456000 153268224 150585344 147832832 149778432 150511616 156581888 170815488 164159488 150401024 152023040 152686592 152313856 155856896 149385216 147345408 147697664 146391040 144351232 153153536 149245952 143822848 144875520 146702336 143233024 149057536 154374144 144805888 150614016 161673216 150208512 149430272 148193280 144564224 146337792 149073920 148094976 160210944 157151232 145952768 147558400 150515712 145158144 147914752 145178624 146591744 151883776 152018944 148905984 151928832 149151744 145219584 155414528 157339648 145477632 150110208 150720512 146350080 147775488 150839296 144355328 153464832 152494080 144764928 145584128 152338432 159956992 161882112 154771456 151236608 148979712 149250048 145063936 149880832 148140032 144973824 155955200 179728384 172326912 161308672 158269440 160202752 169230336 164769792 152596480'
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: '299188224x31 299769856x107 300351488 300859392x3'
+      - series: 'etcd_mvcc_db_total_size_in_use_in_bytes{instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: '152526848 164319232 166805504 153739264 152285184 152698880 157200384 166862848 160550912 150687744 150609920 148971520 150495232 157401088 154341376 153133056 154984448 156491776 153104384 159133696 161005568 152326144 158797824 168321024 160616448 154468352 153604096 152838144 161968128 165908480 160034816 159223808 159666176 153505792 157769728 164278272 155041792 158793728 160645120 153350144 157671424 154550272 145285120 150949888 151715840 149454848 150740992 147419136 146161664 151547904 153206784 152305664 149336064 146329600 147189760 150274048 147365888 147865600 149053440 147058688 149118976 154361856 152010752 148905984 151928832 154640384 159825920 174477312 167010304 151212032 153309184 153550848 154345472 156221440 150392832 148062208 149536768 146624512 145879040 153473024 150507520 144441344 146440192 147136512 144568320 155914240 155533312 145719296 157921280 162930688 151826432 150003712 149557248 145244160 148824064 149745664 149909504 160858112 158507008 147648512 150867968 151252992 146866176 148697088 146563072 148754432 153899008 153169920 150396928 152420352 150441984 146702336 156909568 157626368 146960384 152076288 152428544 147136512 150818816 151527424 146210816 154161152 153882624 145383424 146612224 153559040 161689600 162320384 156192768 151830528 150618112 149745664 146591744 150396928 149647360 147484672 163708928 181907456 173731840 162054144 159780864 167309312 176762880 165912576 154087424'
+      - series: 'etcd_server_quota_backend_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '2147483648x144'
+      - series: 'etcd_server_quota_backend_bytes{instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: '2147483648x144'
+      - series: 'etcd_server_quota_backend_bytes{instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: '2147483648x144'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+      - eval_time: 6h
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+      - eval_time: 12h
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname="EtcdDatabaseFragmentedNearQuota"}[12h])
+        eval_time: 12h
+        exp_samples: []
+
+  - interval: 5m
+    name: "positive control: 1.2 GiB allocated, 500 MiB in use, 2 GiB quota — fires for that member only"
+    input_series:
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '1288490189x18'
+      - series: 'etcd_mvcc_db_total_size_in_use_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '524288000x18'
+      - series: 'etcd_server_quota_backend_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '2147483648x18'
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: '300711936x18'
+      - series: 'etcd_mvcc_db_total_size_in_use_in_bytes{instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: '156000000x18'
+      - series: 'etcd_server_quota_backend_bytes{instance="192.168.2.65:2381",job="kube-etcd",node="cp-02"}'
+        values: '2147483648x18'
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: '300711936x18'
+      - series: 'etcd_mvcc_db_total_size_in_use_in_bytes{instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: '156000000x18'
+      - series: 'etcd_server_quota_backend_bytes{instance="192.168.2.57:2381",job="kube-etcd",node="cp-03"}'
+        values: '2147483648x18'
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              instance: "192.168.2.51:2381"
+              job: kube-etcd
+              node: cp-01
+
+  - interval: 5m
+    name: "under the size floor: ratio 0.4 at 900 MiB of 2 GiB — silent"
+    input_series:
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '943718400x18'
+      - series: 'etcd_mvcc_db_total_size_in_use_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '377487360x18'
+      - series: 'etcd_server_quota_backend_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '2147483648x18'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname="EtcdDatabaseFragmentedNearQuota"}[90m])
+        eval_time: 90m
+        exp_samples: []
+
+  - interval: 5m
+    name: "not fragmented: 1.5 GiB allocated, 1.2 GiB in use — silent"
+    input_series:
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '1610612736x18'
+      - series: 'etcd_mvcc_db_total_size_in_use_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '1288490189x18'
+      - series: 'etcd_server_quota_backend_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '2147483648x18'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname="EtcdDatabaseFragmentedNearQuota"}[90m])
+        eval_time: 90m
+        exp_samples: []
+
+  - interval: 5m
+    name: "shorter than the hold: the positive control for 30 min, then in-use back over half — silent"
+    input_series:
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '1288490189x18'
+      - series: 'etcd_mvcc_db_total_size_in_use_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '524288000x6 838860800x11'
+      - series: 'etcd_server_quota_backend_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '2147483648x18'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+
+  - interval: 5m
+    name: "no quota sample: the positive control's sizes held over 1 h — silent"
+    input_series:
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '1288490189x18'
+      - series: 'etcd_mvcc_db_total_size_in_use_in_bytes{instance="192.168.2.51:2381",job="kube-etcd",node="cp-01"}'
+        values: '524288000x18'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: EtcdDatabaseFragmentedNearQuota
+        exp_alerts: []
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname="EtcdDatabaseFragmentedNearQuota"}[90m])
+        eval_time: 90m
+        exp_samples: []

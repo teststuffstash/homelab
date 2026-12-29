@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://teststuff.net/islands/launch/specs/bundle-run.schema.json",
+  "$comment": "MACHINE half of the bundle's ConfigMap (bundle-run.md is the human half): the object the launcher creates, how the bundle arrives, the text it puts in the pod's command and the lines it prints. What the bundle holds is context.schema.json's.",
+  "x-interface": "bundle-run",
+  "x-use-cases": ["UC-1"],
+  "type": "object",
+  "x-requirements": {
+    "/properties/configmap": ["LAUNCH-BUNDLE-RUN"],
+    "/properties/mode": ["LAUNCH-BUNDLE-RUN"],
+    "/properties/command_text": ["LAUNCH-BUNDLE-RUN"],
+    "/properties/lines": ["LAUNCH-BUNDLE-RUN"]
+  },
+  "properties": {
+    "configmap": {
+      "description": "the one ConfigMap of the bundle: <pod>-context in the pod's namespace, one key for each file of the bundle, the file's text as its value; sent on standard input of `kubectl -n <namespace> create -f -`",
+      "type": "object",
+      "required": ["apiVersion", "kind", "metadata", "data"],
+      "properties": {
+        "apiVersion": { "const": "v1" },
+        "kind": { "const": "ConfigMap" },
+        "metadata": {
+          "type": "object",
+          "required": ["name", "namespace"],
+          "properties": {
+            "name": { "type": "string", "pattern": "^agent-.+-context$" },
+            "namespace": { "type": "string" }
+          }
+        },
+        "data": {
+          "type": "object",
+          "propertyNames": { "enum": ["index.txt", "issue.md", "pr.md", "reviews.md", "arbitration.md", "ci-failure.md"] },
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "mode": { "description": "how the bundle arrives; context.schema.json's delivery.mode", "enum": ["configmap", "argv-fallback"] },
+    "command_text": {
+      "description": "the text put in front of the pod's command; empty when the bundle is a ConfigMap",
+      "type": "string",
+      "pattern": "^(mkdir -p /work/context; (printf '%s' '[A-Za-z0-9+/=]*' \\| base64 -d > /work/context/(index\\.txt|issue\\.md); ){2})?$"
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^→ context pre-fetch: (ConfigMap .+ already exists \\(same-key pod .+\\) — a stale bundle; deleting it and recreating once|bundle written to ConfigMap .+ in ns .+ \\(off argv\\)|ConfigMap creation failed — falling back to argv delivery(: .+)?|ownerReference patch failed — .+ stays until a later launch of the same key finds it stale)$"
+      }
+    }
+  }
+}

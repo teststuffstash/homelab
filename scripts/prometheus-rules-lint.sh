@@ -223,6 +223,22 @@ else
   echo "  FAIL kernel-oops pattern fixture or alloy-config missing ($kf, $kc)" >&2; rc=1
 fi
 
+# LOCK-PLANE LITERALS (2026-12-22): ArgoLockPlaneWedged carries two numbers it cannot read from a
+# metric — the semaphore's limit (the subscription-capacity ConfigMap's `claude`) and the anthropic
+# rail's admission threshold (the gateway policy's utilization_thresholds). Its predecessor read the
+# old proxy's semaphore_max, which stayed 5 after the pool went to 15; pin both to their homes.
+lr=argocd/resources/argo-workflows-alerts/prometheusrule.yaml; lc=agents/coordinator/reflexes-argo.yaml
+lp=argocd/resources/agent-gateway/policy.json
+lexpr=$(yq -r '.spec.groups[].rules[] | select(.alert == "ArgoLockPlaneWedged") | .expr' "$lr")
+llimit=$(yq eval-all -r 'select(.kind == "ConfigMap" and .metadata.name == "subscription-capacity") | .data.claude' "$lc")
+lthr=$(jq -r '[.rails.anthropic.admission.utilization_thresholds[]] | unique | if length == 1 then .[0] else "mixed" end' "$lp")
+if [ -n "$llimit" ] && grep -qF "locks_held{lock_name=\"subscription-capacity/claude\"}) < $llimit " <<<"$lexpr" \
+   && grep -qE "\) < $lthr\$" <<<"$lexpr"; then
+  echo "  ok  $lr ArgoLockPlaneWedged literals (limit $llimit = $lc, threshold $lthr = $lp)"
+else
+  echo "  FAIL $lr: ArgoLockPlaneWedged must compare held < ${llimit:-?} ($lc subscription-capacity.claude) and utilization < $lthr ($lp rails.anthropic.admission.utilization_thresholds)" >&2; rc=1
+fi
+
 # FU-158 behaviour half (PR#310's deferred codeowner hook): run every promtool BEHAVIOUR fixture.
 # Fixture pairs live beside their PrometheusRule as <name>.promtool-{rules,test} (deliberately not
 # *.yaml — manifest-lint kubeconforms every yaml under argocd/resources/). `promtool test rules`

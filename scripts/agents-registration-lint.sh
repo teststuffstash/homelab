@@ -21,17 +21,19 @@ list_repos() { # <file>
   local buf extracted raw n_ex n_raw
   buf="$(cat "$1")"
   extracted="$(printf '%s\n' "$buf" | awk '
+    done { next }
     /^[[:space:]]+repositories:/ { f=1; next }
     f && /^[[:space:]]+-[[:space:]]/ {
       line=$0; sub(/#.*/,"",line); sub(/^[[:space:]]+-[[:space:]]*/,"",line)
       gsub(/[[:space:]]/,"",line); if (line != "") print line; next
     }
-    f { exit }
+    f { done=1 }
   ')"
   raw="$(printf '%s\n' "$buf" | awk '
+    done { next }
     /^[[:space:]]+repositories:/ { f=1; next }
     f && /^[[:space:]]+-[[:space:]]/ { n++; next }
-    f { exit }
+    f { done=1 }
     END { print n+0 }
   ')"
   n_ex="$(printf '%s\n' "$extracted" | grep -c . || true)"
@@ -83,14 +85,28 @@ for target in agents/coordinator/git-token.yaml agents/coordinator/reviewer-git.
     fi
   done
 done
+# The git broker's grant (#5040): its Role names each Secret, and a ride on a healthy broker has no second
+# address, so a stack the Role lacks cannot clone. The other fixer repos' names come from the claims,
+# which this mirror does not carry: GitBrokerTokenAbsent reports those.
+BROKER_RBAC=argocd/resources/agent-gateway/git-broker-rbac.yaml
+granted="$(sed -n 's/^ *- \([a-z0-9-]*git-[a-z0-9-]*\) *$/\1/p' "$HERE/$BROKER_RBAC")"
+[ -n "$granted" ] || { echo "agents-registration-lint: PROBE-FAIL — no Secret name read from $BROKER_RBAC" >&2; exit 3; }
+while read -r stack main; do
+  for s in "loop-git-$stack" "loop-reviewer-git-$stack" "loop-intake-git-$stack" "agent-git-$main"; do
+    if ! grep -qx "$s" <<< "$granted"; then
+      echo "MISSING: $s (stack $stack in agents/stacks.json) not in $BROKER_RBAC resourceNames" >&2
+      fail=1
+    fi
+  done
+done < <(jq -r '.stacks[] | "\(.name) \(.mainRepo)"' "$HERE/agents/stacks.json")
 # The merge-path CALLERS check (v2 2026-07-10 → retired in two steps): the update-pr-branch caller
 # went with ADR-111 (in-cluster updater), the renovate-approve caller with ADR-170 phase 2 — the
 # in-cluster automerge stamp serves every repo in the stacks.json universe, so a stack repo needs no
 # per-repo workflow for the merge path. Nothing per-repo is left to check.
 
 if [ "$fail" -ne 0 ]; then
-  echo "agents-registration-lint: FAILED — a stack repo is invisible to the coordinator/reviewer/responder" >&2
-  echo "token (the stale-registration class; add it to the list AND verify the exporter /apps page" >&2
+  echo "agents-registration-lint: FAILED — a stack is missing above: from the git broker's Role (add the name)" >&2
+  echo "or from a coordinator/reviewer/responder token (the stale-registration class; add it to the list AND verify the exporter /apps page" >&2
   echo "covers it, or ESO token generation 422s)." >&2
   exit 1
 fi

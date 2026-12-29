@@ -50,6 +50,9 @@ spec:
     - allure-behavior-snippets
     - circles
     - circles-iac
+    - idp-system
+    - tara-reference
+    - idp-iac
     - homelab
 ---
 # Drive the generator → write the Secret the retro cell reads as GH_TOKEN. Same remap pattern as

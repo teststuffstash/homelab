@@ -1,7 +1,8 @@
 """`python -m scan_island.scan.walk <owner/repo> --default-branch <name>`: the lane walk (SCAN-LANE-WALK).
 
 Reads unit lines on stdin, `<clause> <item> <base>`, and prints one `spawn <clause> <owner/repo>#<n> base=<base>`
-line per (repo, base) lane winner. Writes nothing. A line naming a clause outside PRIORITY exits 2.
+line per (repo, base) lane winner, then `ring <owner/repo>` once when a unit it was fed is not its lane's winner and its item
+is not the winner's item. Writes nothing. A line naming a clause outside PRIORITY exits 2.
 """
 
 from __future__ import annotations
@@ -122,9 +123,13 @@ def main(argv: list[str]) -> int:
     for u in units:
         lanes.setdefault(u.base, []).append(u)
     threshold = int(os.environ.get("SCAN_AGING_N", "3"))
+    ring = False
     for lane in sorted(lanes.values(), key=lambda ls: min(number(u) for u in ls)):
         w = pick(args.repo, lane, threshold)
         print(f"spawn {w.clause} {args.repo}#{number(w)} base={w.base}")
+        ring = ring or any(u.item != w.item for u in lane)
+    if ring:
+        print(f"ring {args.repo}")
     return 0
 
 

@@ -1,0 +1,8 @@
+{
+  "message": "Validation Failed",
+  "errors": [
+    "Can not dismiss a pending review"
+  ],
+  "documentation_url": "https://docs.github.com/rest/pulls/reviews#dismiss-a-review-for-a-pull-request",
+  "status": "422"
+}

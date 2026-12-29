@@ -153,6 +153,8 @@ transitions:
       - agents/replay/fixtures/review-pick/behind-first-review-admitted
       - agents/replay/fixtures/review-pick/blocked-cr-rebased-held
       - agents/replay/fixtures/review-pick/rebased-same-patch-held
+      - agents/replay/fixtures/review-pick/moved-cr-held
+      - agents/replay/fixtures/review-pick/moved-cr-body-edited-picked
       - agents/replay/fixtures/review-pick/rebased-changed-patch-admitted
       - agents/replay/fixtures/reviewer-currency/behind-proceeds
       - agents/replay/fixtures/reviewer-currency/dirty-skips
@@ -174,13 +176,18 @@ transitions:
       - agents/replay/fixtures/reviewer-own-verdict/rebased-same-patch-skips
       - agents/replay/fixtures/reviewer-own-verdict/rebased-changed-patch-dispatches
       - agents/replay/fixtures/reviewer-own-verdict/rebased-same-patch-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/moved-approval-skips
+      - agents/replay/fixtures/reviewer-own-verdict/moved-cr-body-edited-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/moved-cr-skips
+      - agents/replay/fixtures/reviewer-own-verdict/moved-two-live-dispatches
+      - agents/replay/fixtures/reviewer-own-verdict/verdict-on-older-commit-changed-patch-dispatches
     guards:
       - desc: "ONE pick per (repo, base) LANE, oldest first within the lane (ADR-125 (1),
           homelab#1422) — group_by(.baseRefName) over the SAME filtered candidate set. Master-lane
           and goal-lane PRs cannot stale each other approvals (dismiss-on-push only reaches PRs
           sharing a base), so serializing them together bought nothing and cost goal #278 361
-          starved minutes. K (REVIEW_CONCURRENCY) and the FU-088 subscription latch are unchanged
-          and stay the fleet-wide ceiling"
+          starved minutes. K (REVIEW_CONCURRENCY) and the gateway's admission
+          are the fleet-wide ceiling"
         anchor: { file: agents/review-reflex.sh, pattern: "group_by\\(\\.baseRefName" }
       - desc: "bot-approval-at-head over NON-MERGE commits (branch_updated ≠ content_pushed)"
         anchor: { file: agents/review-reflex.sh, pattern: "UPDATER MERGE COMMITS ARE NOT NEW CONTENT" }
@@ -188,8 +195,8 @@ transitions:
         anchor: { file: agents/review-reflex.sh, pattern: 'sub\("\\\\\[bot\\\\\]\$"' }
       - desc: "never reviewDecision (codeowner repos hold it REVIEW_REQUIRED forever)"
         anchor: { file: agents/review-reflex.sh, pattern: "bot_approved_head" }
-      - desc: "capacity gate (429 latch / 80% utilization / session semaphore)"
-        anchor: { file: agents/review-reflex.sh, pattern: "subscription-latch.sh" }
+      - desc: "capacity gate: the agent-gateway's admission answer (POST /sessions, GW-SESSIONS-ADMIT)"
+        anchor: { file: agents/reviewer-session.sh, pattern: ">>>REPLAY:reviewer-gateway-admit>>>" }
       - desc: "deterministic-name key: reviewer pod = (repo, pr, head-sha8), atomic create — was gap MP-G02 (FU-092, 2026-07-27)"
         anchor: { file: agents/reviewer-session.sh, pattern: "pod name IS the .repo, pr, head-sha8. idempotency key" }
       - desc: "per-stack reviewer.enabled knob, honored by ALL THREE dispatch sites from ONE shared

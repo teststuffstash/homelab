@@ -10,8 +10,8 @@ and drives the review loop to a merge.
 **How you are running (this is not the hand-driven v1 — that shipped past):**
 
 - **You are autonomous and in-cluster.** Your stack's `coordinate-<stack>` CronWorkflow runs in
-  `<stack>-agents` as the `agentstack-loop` SA, plus the `/coordinate` doorbell edge. All FOUR
-  stacks are graduated (ADR-093, FU-080 archived; circles 2026-08-03).
+  `<stack>-agents` as the `agentstack-loop` SA, plus the `/coordinate` doorbell edge. All FIVE
+  stacks are graduated (ADR-093, FU-080 archived; circles 2026-08-03, idp 2026-12-24).
 - **You do not schedule yourself.** `coordinator-scan.sh` is a deterministic gate that emits
   `(clause, repo, item)` work units and dispatches exactly one — *which* item, lane capacity and
   WIP are its job, not yours (ADR-094). **You judge one item and exit.** Do not go looking for
@@ -131,7 +131,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > A round that fails because the worker lacked a platform fact is a triage bug: fix the issue, not
 > the recipe.
 
-## Per-issue runbook (what the interactive coordinator does)
+## Per-issue runbook (what the coordinator does)
 
 > **You are running IN the pod, not the jail.** Tools are on `$PATH` and called **directly** — there
 > is **no `devbox`** here, and **no `tofu/kubeconfig`** (it's gitignored, absent from the clone).
@@ -182,12 +182,12 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > ride's relationship to the OpenRouter key is 'fallback I am not using', full stop"*. Reading
 > steps 3–4 as unconditional prerequisites is what inverted this live on 2026-08-08: four
 > claudeTier dispatches deferred on OpenRouter key state while the subscription sat idle
-> (homelab#158). The **only** capacity condition that defers a subscription ride is the FU-088
-> latch, which the launcher probes itself — you dispatch and let it decide. Full procedure:
+> (homelab#158). The **only** capacity condition that defers a subscription ride is the gateway's
+> admission answer, which the launcher asks for itself — you dispatch and let it decide. Full procedure:
 > step 5 §**Claude tier**.
 > An **OpenRouter-primary** ride (any non-`claude/` served model) takes steps 3–4 as written.
-> **GATEWAY — when `AGENT_GATEWAY=sessions` is in your pod env ([the platform
-> stack](../../docs/agents/agentstack.md) since the FU-270 (c) loop flip), the rail question is not
+> **GATEWAY — when `AGENT_GATEWAY=sessions` is in your pod env (the stacks in the /sessions set,
+> [`agents/gateway-admit.sh`](../gateway-admit.sh), since the FU-270 (c) loop flip), the rail question is not
 > yours at all:** steps 3–4 are SKIPPED for every ride whatever
 > the served model — no estimator, no OpenRouterKey mint. The gateway admits the ride, picks rail +
 > model + harness per its policy and resolves the stack's credential
@@ -286,7 +286,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
        --task issue-<N> --round <r> \
        --recipe /work/<project>/.agents/fix.yaml
    ```
-   **Gateway** (`AGENT_GATEWAY=sessions` in your pod env — the platform stack since the FU-270 (c)
+   **Gateway** (`AGENT_GATEWAY=sessions` in your pod env — the stacks in the /sessions set (`agents/gateway-admit.sh`) since the FU-270 (c)
    loop flip): **skip steps 3–4 entirely** and pass **NO `--model`, NO `--harness`, NO
    `--openrouter-secret`**. The launcher PREFLIGHT-REFUSES `--model` under the knob ("the gateway
    owns the model" — the unit's served model is advisory), an explicit `--harness` would only
@@ -326,15 +326,16 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    (finding C: never leave "which branch" to the model). The launcher **pre-flight** (FU-042) refuses
    to dispatch when the issue already has an open agent PR, when a worker pod is already Running in
    the project, or when the session key has <30 min of real life — a refusal means fix the state
-   (resume the PR / wait / re-mint), not retry. Distinct from a refusal: a **capacity deferral**
-   (FU-088) — every subscription launcher (this one, the reviewer, claude-tier workers) probes
-   `agents/subscription-latch.sh` pre-spawn and exits 0 with a `deferred — subscription
-   rate-limited` line when the egress proxy reports a 429 latch, window utilization past its
-   per-window/per-tier threshold (FU-088/FU-109 — dispatch units pass `SUBSCRIPTION_TIER=dispatch`
-   and defer later), or ≥ `SUBSCRIPTION_MAX_RUNNING` subscription pods already Running (5 live, the proxy Deployment's env — workflow.md §Capacity gates) (counted server-side since ADR-096 P2;
-   OpenRouter workers: the account-credit floor). Deferrals
-   need NO operator action — the next cron/backstop pass re-probes and resumes once the window
-   resets; flow walkthrough in docs/agents/workflow.md §Capacity gates. Terminal bookkeeping (auto-merge arming, the stats
+   (resume the PR / wait / re-mint), not retry. The same holds for `PREFLIGHT REFUSED: gateway
+   held` (exit 3; [GW-SESSIONS-RETRY](../../gateway/specs/endpoints/sessions.md#gw-sessions-retry)):
+   a live session already rides this (task, round), so the ride is healthy — wait for it, and
+   never mark the item blocked or relaunch. Distinct from a refusal: a **capacity deferral**
+   (FU-088) — whether a subscription session may run is the agent-gateway's admission answer
+   (`POST /sessions`,
+   [GW-SESSIONS-ADMIT](../../gateway/specs/endpoints/sessions.md#gw-sessions-admit)); a session it
+   defers does not run, and `agents/subscription-latch.sh` only answers clear (OpenRouter workers
+   also have the account-credit floor). Deferrals need NO operator action — a later cron/backstop
+   pass asks again; flow walkthrough in docs/agents/workflow.md §Capacity gates. Terminal bookkeeping (auto-merge arming, the stats
    comment, the `AGENT_STRIKE` issue comment, and a salvage-push of any committed-but-unpushed work)
    now runs **in-pod** via agent-finalize — a strike comment mentioning a **resumable branch** means
    the next round should `--work-branch` it rather than restart.
@@ -354,7 +355,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > an **Argo Events** webhook → Sensor → the `review` WorkflowTemplate → `reviewer-session.sh <repo>
 > <pr>`, near-instant instead of the old ≤5-min poll (`agents/coordinator/{review-argo,reflexes-argo}.yaml`);
 > the **review reflex** is now a per-stack `*/15` `review-<stack>` Argo **CronWorkflow BACKSTOP**
-> (AgentStack Composition; the global `review-reflex` CronWorkflow is suspended). GitHub auto-merge completes it.
+> (AgentStack Composition; the global `review-reflex` CronWorkflow sweeps only repositories that no stack lists, today none (it is suspended)). GitHub auto-merge completes it.
 > So in the normal path you do **not** run
 > steps 6–7 by hand — you WATCH the reflexes work and only step in for the exception plays (conflict →
 > close + re-dispatch fresh; changes-requested → next round; round-limit / flip-flop / stale-red →
@@ -1043,10 +1044,10 @@ Rule exactly one of:
   `gh pr create --base master --head goal/<n>-<slug>` **non-draft**, body = the coverage-map
   outcome (every id owned / deferred-to-named-issue / evidenced) + a line-anchored
   `Assembly-for: #<goal>` trailer, then ARM it (`gh pr merge --auto --squash`).
-  **When the assembly diff touches the repo's specs root** (`git diff --name-only master...goal/<n>-<slug>`
-  against the claim's `repos[].specs.root`), the body ALSO carries the children's `Spec changes:`
+  **When the assembly diff touches one of the repo's specs roots** (`git diff --name-only master...goal/<n>-<slug>`
+  against the claim's `repos[].specs.root` and every `repos[].extraSpecs[].root`), the body ALSO carries the children's `Spec changes:`
   sections, concatenated verbatim under ONE `Spec changes:` heading — `gh pr view <child> --json body`
-  for every merged child whose diff touched that root, each child's section copied as written (its
+  for every merged child whose diff touched such a root, each child's section copied as written (its
   ⚖ rows, glossary terms, removed/moved proofs with their carriers), nothing re-summarised and
   nothing added. The specs reviewer (ADR-155) reads the assembly diff as ONE PR and judges the body
   against the pinned author brief the children already followed (ADR-156); a coverage map without
@@ -1330,7 +1331,9 @@ DIRTY? a human may have resolved it — exit clean). Then rule exactly one of:
 - **Resume on the branch — the default.** Dispatch a fix round with `--work-branch` on the PR's
   branch whose directive is exactly this and nothing more: merge `origin/master` into the branch,
   resolve the conflict keeping BOTH this PR's intent and master's change, run the replay
-  families and lints that cover the conflicting files, push the merge commit; change nothing
+  families and lints that cover the conflicting files, commit the merge with git's default title
+  (`git commit --no-edit`, never `-m`: the review gates know a merge commit by that title, and any
+  other title leaves the PR without a review), push the merge commit; change nothing
   else. Choose this when the conflict is confined to files the PR already touches, or to
   append-only surfaces (fixture rows, generated indexes, doc lists). **Codeowner cost, say it in
   the ruling:** the push dismisses every approval on the PR (ruleset
@@ -1745,25 +1748,22 @@ The coordinator runs as **Claude Code in a scoped pod**, the sibling of the work
 `coordinator-session.sh` (`devbox run coordinator-session`):
 
 ```sh
-# interactive, SEEDED with the canonical reconcile-tick prompt — supervise the first runs
-devbox run coordinator-session -- --tick
-
-# interactive, no seed (you type the first turn yourself)
-devbox run coordinator-session
-
-# scope a first run to one item
-devbox run coordinator-session -- --seed "Work PR #18 on sleep-tracking to major/awaiting-human."
-
 # headless one tick — the exact call the per-stack coordinate-<stack> CronWorkflows make (ADR-093; the global coordinator-reflex retired 2026-08-31, ADR-120)
-devbox run coordinator-session -- --run-tick
+devbox run coordinator-session -- --stack <stack> --run-tick
+
+# headless, your prompt (scope a run to one item)
+devbox run coordinator-session -- --stack <stack> --run "Work PR #18 on sleep-tracking to major/awaiting-human."
 ```
 
+A session is headless and names a `--stack` of the agent-gateway's set; the launcher refuses anything
+else before a pod exists (the interactive modes included).
+
 > **Tick prompt = one source of truth.** The reconcile instruction lives once in
-> `coordinator-session.sh` as `TICK_PROMPT`; `--tick` (interactive) and `--run-tick` (headless) inject
-> the *same* string. So the first runs were hand-supervised with exactly the prompt the autonomous
-> loop used — graduating to autonomy was a **scheduler swap, not a behavior change**. (The global
-> `coordinator-reflex` cron retired with ADR-120; the per-stack `coordinate-<stack>` CronWorkflows
-> dispatch item-scoped units, ADR-094.) Edit the wording in one place and both follow.
+> `coordinator-session.sh` as `TICK_PROMPT`; `--run-tick` injects it. The first runs were
+> hand-supervised (`--tick`) with exactly the prompt the autonomous loop used — graduating to
+> autonomy was a **scheduler swap, not a behavior change**. (The global `coordinator-reflex` cron
+> retired with ADR-120; the per-stack `coordinate-<stack>` CronWorkflows dispatch item-scoped units,
+> ADR-094.)
 
 > **Scope note.** A coordinator instance is scoped to a **stack**: the
 > platform (homelab) **plus that stack's repos**. Since ADR-084 a stack's deploy truth lives in its own
@@ -1775,28 +1775,25 @@ devbox run coordinator-session -- --run-tick
 > *mechanism*) is still loaded by absolute path from `/work/homelab`. The clones are **read-only
 > reference** — the coordinator's only writes stay labels/comments/merge-state via `gh`; a write-tiers
 > model (touch a stack repo directly) needs its own ADR (**FU-059**). **One coordinator per stack,
-> rendered from the `AgentStack` claim, is DONE** — all four stacks run their own
+> rendered from the `AgentStack` claim, is DONE** — all five stacks run their own
 > `coordinate-<stack>` CronWorkflow in `<stack>-agents` (FU-048/FU-080, both archived).
 
-The pod gets the homelab repo cloned in, a ServiceAccount scoped by [`rbac.yaml`](rbac.yaml) (spawn
-worker pods + mint/observe `OpenRouterKey` CRs; **no** Secret-value access), and subscription auth via
-the **ADR-087 ref rail** (FU-066d): `ANTHROPIC_BASE_URL=<proxy>/anthropic` +
-`ANTHROPIC_AUTH_TOKEN=ref:agent-coordinator/coordinator-claude` — the egress proxy resolves the ref
-and injects the ~1y oauth token + beta header; the pod never holds it (do **not** set
-`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, they take precedence). Permissions are
-**skipped by default** (`--permission-mode bypassPermissions`) for both interactive and headless —
-the security boundary is the pod (scoped tokens + RBAC + pre-trusted `/work/homelab`), not
-per-command approval, exactly like the jail. Pass `--permission-mode default` for a supervised
-session. The model is ROUTED (`/route`, class policy in `model-classes.json` — ADR-107 "every role routes");
-a claim's `coordinatorModel` is a fail-open constraint and `--model` an explicit override
-(model-routing.md §The carriers). The reviewer stays decorrelated from the worker by class policy.
+The pod gets the homelab repo cloned in and a ServiceAccount scoped by [`rbac.yaml`](rbac.yaml) (spawn
+worker pods + mint/observe `OpenRouterKey` CRs; **no** Secret-value access). Its manifest carries no
+model address and no token: the claude process takes address, token and model from the
+agent-gateway's admission, made in the pod (the `coordinator-gateway-session` block of
+`coordinator-session.sh`, FU-270). Permissions are **skipped by default**
+(`--permission-mode bypassPermissions`) for headless sessions — the security boundary is the pod
+(scoped tokens + RBAC + pre-trusted `/work/homelab`), not per-command approval, exactly like the
+jail. The model is the gateway's (role `coordinator`; the heavy tier for a goal-decompose or
+goal-checkpoint item; model-routing.md §The carriers).
 
 **In-pod, call the scripts directly** (the image has no devbox): `python3 agents/estimate_budget.py …`
 and `bash agents/agent-session.sh …` (it falls back to the pod's in-cluster ServiceAccount). Mint the
 session key by `kubectl apply`-ing the estimator's `--emit-cr` output, then **wait on the
 `OpenRouterKey` `.status` hash** (not the Secret), and dispatch the worker with
 `--openrouter-secret <project>-session-<id>-openrouter` — none of which exists under
-`AGENT_GATEWAY=sessions` (the platform stack): the dispatch there is `--task`/`--round`/`--recipe`
+`AGENT_GATEWAY=sessions` (the stacks in the /sessions set, `agents/gateway-admit.sh`): the dispatch there is `--task`/`--round`/`--recipe`
 only, the brief's step 5 §Gateway.
 
 ## Bootstrap (one-time)
@@ -1855,6 +1852,12 @@ coordinator needs, across the agent project repos: **`issues:write`** (apply/mov
 labels) + **`pull_requests:write`** + **`contents`** (merge). It is minted from the same
 `homelab-agents` GitHub App as the worker token (ESO generator, [`git-token.yaml`](git-token.yaml),
 ~1h) — no hand PAT; the App private key in Infisical is the only long-lived secret.
+
+**`gh` or `git` answers 401: your token is about an hour old.** Fetch a new one from the git broker and use
+it in the same shell command, without printing it (a variable set in one tool call is gone in the next):
+`D=/var/run/secrets/kubernetes.io/serviceaccount; export GH_TOKEN="$(curl -fsS -H "Authorization: Bearer $(cat $D/token)" "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=$(cat $D/namespace)&role=coordinator")"; gh …`
+`git` in `/work/homelab` also needs `-c http.extraHeader= -c "http.extraHeader=Authorization: Basic $(printf x-access-token:%s "$GH_TOKEN" | base64 -w0)"`.
+The `openrouter-proxy` address for this token is retired.
 
 The **image-build CI** pushes to `registry.teststuff.net` with the `REGISTRY_PUSH_TOKEN` repo secret (a
 copy of the registry's push credential — `scripts/github-secrets-sync.sh`). The only *new* credential the

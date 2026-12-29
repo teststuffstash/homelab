@@ -73,8 +73,8 @@ fi
 #
 # THIRD RAIL (issue #444): an `opencode/` id (no "-go") puts the Zen FREE tier on a slot, e.g.
 # SLOT_HAIKU=opencode/nemotron-3-ultra-free. The shim routes both opencode prefixes; the
-# launcher verifies each against ITS OWN catalog below. Zen slots meter $0 by operator
-# direction — free-tier ids (ending "-free", or big-pickle) are the intended occupants.
+# launcher verifies each against ITS OWN catalog below. Free-tier ids (ending "-free",
+# or big-pickle) are the intended occupants of a Zen slot; the shim warns on any other.
 SLOT_HAIKU="${SLOT_HAIKU:-opencode-go/deepseek-v4-flash}"  # cR $0.0028/M list, ÷2 effective
 SLOT_SONNET="${SLOT_SONNET:-opencode-go/kimi-k3}"      # $0.30/M cached read
 SLOT_OPUS="${SLOT_OPUS:-opencode-go/qwen3.8-max}"      # qwen-max class, ~$0.50/M cached read

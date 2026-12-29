@@ -8,3 +8,7 @@ blanked: ["env[].value", "args[]", "command[]", "metadata.annotations[kubectl.ku
 reads:
   - argv: ["kubectl", "-n", "platform-agents", "get", "workflows.argoproj.io", "-o", "json"]
     file: "get.workflows.platform-agents.json"
+writes:
+  - op: "delete-workflow"
+    argv: ["kubectl", "-n", "platform-agents", "delete", "workflow", "{name}", "--ignore-not-found"]
+    exit: 0

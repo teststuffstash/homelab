@@ -230,7 +230,7 @@ leg-by-leg.
 
 | tier | legs | rule |
 |---|---|---|
-| **baseline** (every ride, every stack) | kube-apiserver (READ-RBAC visibility, homelab#97) · DNS (kube-dns) · **registry mirrors (docker.io `.40.20`, ghcr `.40.21`, mcr `.40.31`, pypi `.40.34` — moved here by homelab#520; npm `.40.35` — FU-294, so a `none`-profile ride can `npm ci` / regenerate a lock)** · egress proxy + git-cred broker (`agent-egress` — the only LLM+credential exit) · nix-cache · devbox-search · garage · monitoring/pushgateway · github.com + `*.githubusercontent.com` + cache.nixos.org | open to everybody; each leg carries a one-line rationale |
+| **baseline** (every ride, every stack) | kube-apiserver (READ-RBAC visibility, homelab#97) · DNS (kube-dns) · **registry mirrors (docker.io `.40.20`, ghcr `.40.21`, mcr `.40.31`, pypi `.40.34` — moved here by homelab#520; npm `.40.35` — FU-294, so a `none`-profile ride can `npm ci` / regenerate a lock)**, on :80 and :443 (the image mirrors answer :443 in plain HTTP, so dockerd's HTTPS-first try falls back at once — homelab#3712) · egress proxy + git-cred broker (`agent-egress` — the only LLM+credential exit) · nix-cache · devbox-search · garage · monitoring/pushgateway · github.com + `*.githubusercontent.com` + cache.nixos.org | open to everybody; each leg carries a one-line rationale |
 | **capability-gated** (`fixer.docker: true`) | kata LAN-resolver DNS leg (`192.168.2.1` — ⚠ DEAD since 2026-09-04, `dnsPolicy: None` removed with the FU-072 workaround; deletion = FU-072's next action) · kata LAN-VIP belt (nix-cache `.40.23` / devbox-search `.40.27` — kata rides install via them) · upstream registry FQDN `ghcr.io` (dockerd's `registry-mirrors` is Hub-only, so the dind's own ghcr pulls go direct until the gate configs route ghcr through the mirror per-tool; then this leg is deleted — the recorded plan) | gated ONLY for risk, cost, or genuine capability-specificity — the gate's reason is written at the leg |
 | **ecosystem profile** | `python` → pypi.org / files.pythonhosted.org (the `.40.34` mirror VIP is baseline; ⚠ these legs are NOT merely a fallback — a python ride runs `UV_FROZEN=1`, so a project's locked install fetches the URLs its committed `uv.lock` carries and lands HERE by design, [`../patterns/python-stack.md`](../patterns/python-stack.md) §caches) · `node` → registry.npmjs.org (the `.40.35` npm mirror VIP is baseline and every ride's `NPM_CONFIG_REGISTRY`, so this leg is only for a tool that ignores npm config and dials upstream itself) | claim-selected |
 | **harvest-earned** | `extraFQDNs` | per-stack, monitor-phase evidence, never speculation (unchanged) |
@@ -289,7 +289,7 @@ stack name; a PROBE-FAILED read warns and falls back to the file alone. The refl
 the in-cluster path was **verified 2026-07-12** (report-only Job, same SA/image/clone as
 coordinator-reflex: all three stacks listed from claims, no fallback warning).
 
-**All FOUR stacks are on claims (2026-07-12; circles joined 2026-08-03):**
+**All FIVE stacks are on claims (2026-07-12; circles joined 2026-08-03, idp 2026-12-23):**
 
 | Stack | Claim |
 |---|---|
@@ -297,8 +297,9 @@ coordinator-reflex: all three stacks listed from claims, no fallback warning).
 | sleep | `sleep-iac//sleep-tracking/agent/agentstack.yaml` (sleep-tracking egress ENFORCED; sleep-iac + snore-recorder monitor) |
 | platform | `agents/fixer/openrouter-operator/agentstack.yaml` (no `-iac` repo — homelab IS its deployment truth; ALL fixer repos egress ENFORCED) |
 | circles | `circles-iac//circles/agent/agentstack.yaml` (bootstrap 2026-08-03; egress monitor) |
+| idp | `idp-iac//idp-system/agent/agentstack.yaml` (bootstrap 2026-12-23; egress monitor) |
 
-(Enforce states re-read from the live claims 2026-08-30 — the claim, not this table, is the
+(Enforce states re-read from the live claims 2026-08-30, idp's 2026-12-24 — the claim, not this table, is the
 authority; re-check before citing.)
 
 **stacks.json is NOT deleted — it is the committed MIRROR of the claims.** Two consumers a
@@ -341,16 +342,18 @@ catalog problem.
   exception in the loop home is the write-only transcripts S3 key). The scan runs `SCAN_STACK`-
   scoped; item sessions dispatch into the loop home (`coordinator-session.sh --loop-ns`) and
   reach the fixer namespaces through the cross-ns loop RoleBindings — no cluster-scoped grant.
-  The GLOBAL reflex SKIPS graduated stacks (a fourth knob, `loop.graduated`, also renders the
-  per-stack `review-<stack>` cron) — and since ADR-120 (2026-08-31) the global coordinate surface
+  The global review reflex and the global `review` workflow leave every stack of the stacks file to
+  its own `review-<stack>` cron, which the Composition renders when `loop.perStack` and
+  `coordinator.enabled` are both true; the old scan script still tests `loop.graduated` until #5535.
+  Since ADR-120 (2026-08-31) the global coordinate surface
   is the **[switchboard](../glossary.md)**: Sensor-edge-only resolver (repo-dumb rings + capacity fan-out), its
   cron retired, so an UNGRADUATED stack has NO scan path until its claim flips these knobs
   (the switchboard warns per ring); Argo Events (bus + Sensors) deliberately stay global —
   trigger plumbing is dumb pipe, and a per-stack JetStream bus is 3×1Gi of state for near-zero
   event volume; the global Sensors route graduated events INTO `<stack>-agents` data-driven
   (`body.loop_ns` — coordinate doorbell, and the review edge since FU-100, 2026-07-27). Oracle
-  graduated first (oracle-iac claim, 2026-07-18); sleep + platform followed 2026-07-26, circles 2026-08-03 —
-  **all four per-stack since**. Per-role machinery inventory: [`roles.md`](roles.md).
+  graduated first (oracle-iac claim, 2026-07-18); sleep + platform followed 2026-07-26, circles 2026-08-03,
+  idp 2026-12-24 — **all per-stack since**. Per-role machinery inventory: [`roles.md`](roles.md).
 - **GitHub-side + `.agents/` recipes stay OUTSIDE the claim (deferred, shape decided) — refined
   same day by the permission-tier split below (FU-068):** the *Issues-tier* slice (labels) has a
   designed in-cluster path via `provider-upjet-github`; the *Administration-tier* slice

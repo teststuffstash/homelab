@@ -27,6 +27,8 @@ on its own, whatever the change's merit.
    each edit (`scripts/gate-drift.sh`, extracted from the base commit so the PR cannot edit it):
    `gh run list --commit <head-sha> --workflow CI --json databaseId -q '.[0].databaseId'`, then
    `gh run view <id> --log | sed -n '/GATE-DRIFT-BEGIN/,/GATE-DRIFT-END/p'`. Quote its lines.
+   A block that says the report of an earlier commit's run stands (an updater rerun) names that
+   commit: read that commit's run the same way and quote its lines.
    - **(A) master's gate × this PR's content → DIFFERS** means the PR's content passes only
      because of the script edit.
    - **(B) master's tests × this PR's scripts → DIFFERS** means a case master's tests pinned no

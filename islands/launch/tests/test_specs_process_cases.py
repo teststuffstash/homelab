@@ -1,4 +1,4 @@
-"""The 5 labelled LAUNCH-CARD-SPECS-PROCESS cases: one per row of "Mounted, unmounted, or nothing".
+"""The 6 labelled LAUNCH-CARD-SPECS-PROCESS cases: one per row of "Mounted, unmounted, or nothing".
 
 id = the row's description cell; every input cell is read from the page at collection. `reaches` runs
 the scan's own predicate (`agents/footprint.sh` `fp_conflict`) in place.
@@ -47,6 +47,8 @@ def _read_pin(cell: str):
             raise FileNotFoundError(path)
         if path != PIN_PATH:
             pytest.fail(f"read_pin called with {path}, want {PIN_PATH}")
+        if cell == "a file with no SNIPPETS_WHEEL= line":
+            return "# the pin file\nSNIPPETS_VERSION=0.6.5\n"
         if cell == "v0.6.5, image published":
             return WHEEL.format(v="0.6.5")
         assert cell == "a version with no published image", cell

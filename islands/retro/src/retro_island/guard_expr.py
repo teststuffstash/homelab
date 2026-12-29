@@ -8,6 +8,7 @@ transport failure (Prometheus unreachable — the old parser is never called the
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 
 FIRE, QUIET, FAIL = 0, 3, 1
@@ -60,3 +61,22 @@ def decide(body: str | None) -> Decision:
     if code == QUIET:
         return Decision(code, 0, True, "no", reason)
     return Decision(code, 1, None, "no", reason)
+
+
+def main() -> int:
+    """`python3 -m retro_island.guard_expr`: the answer's body on stdin, the verdict as the exit code.
+
+    A fire and a quiet week print one stdout line, a failure one stderr line (the old member's streams).
+    """
+    code, reason = verdict(sys.stdin.read())
+    if code == FIRE:
+        print(f"guard: FIRE — {reason}")
+    elif code == QUIET:
+        print(f"GUARD REFUSED: quiet week — {reason}; the window rolls forward")
+    else:
+        print(f"GUARD FAILED: {reason}", file=sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

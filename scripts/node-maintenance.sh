@@ -96,7 +96,7 @@
 #         block on Longhorn's instance-manager PDB) — `settle` waits it out or moves it, see below
 #   WARN  a DETACHED volume's last replica is stopped on this node — offline for the window, back
 #         with the disk (the cluster runs node-drain-policy=allow-if-replica-is-stopped, so the
-#         drain proceeds; replica-1 classes longhorn-single/-fast/-scratch are replica-1 BY DESIGN)
+#         drain proceeds; replica-1 classes longhorn-single/-scratch are replica-1 BY DESIGN)
 #   FAIL  any attached Longhorn volume cluster-wide is already degraded (a second outage on
 #         top of a rebuild is how a 2-replica volume loses data)
 #   FAIL  a PodDisruptionBudget covering a pod here allows 0 disruptions AND covers pods on other

@@ -44,7 +44,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "${HERE}/machine-comment.sh"
 . "${HERE}/kube.sh"
 . "${HERE}/pr-last-edited.sh"   # pr_last_edited_merge — the body-edit leg of the changes-requested hold
-. "${HERE}/renovate-currency.sh"   # the Renovate-currency predicate — the FU-124 nudge, shared with update-pr-branch.sh
 # >>>REPLAY:config-defaults>>>
 # Config defaults that extracted clause blocks depend on. The replay harness (run.sh)
 # prepends this block to every composition sourced from coordinator-scan.sh, so a
@@ -59,12 +58,12 @@ ISSUE_LIST_LIMIT="${ISSUE_LIST_LIMIT:-200}"
 # responder-argo.yaml and fix-debounce-argo.yaml have all used `--pick-rail` since #439, so on
 # 2026-09-18 — Anthropic 7d at 0.95, Go 7d at 0.03 — every other role failed over to the Go rail
 # while the coordinator alone deferred, and a coordinator that never spawns stops dispatch for the
-# WHOLE loop (PR#1755 sat CHANGES_REQUESTED with CI green and no fix round). Same ladder, and the
-# Go model id keeps its ONE home in agents/subscription-latch.sh — no model literal enters here.
+# WHOLE loop (PR#1755 sat CHANGES_REQUESTED with CI green and no fix round). Same call today, but
+# agents/subscription-latch.sh only answers clear: capacity is the gateway's admission (#5485).
 # In THIS block, not beside the dispatch sites, for the reason stated above: run.sh prepends it to
 # every composition, so the extracted clauses get the helpers without a per-fixture copy.
 #
-# coordinator_rail: echoes "anthropic" or an `opencode-go/<model>` id; exit 1 = BOTH rails latched.
+# coordinator_rail: prints `anthropic` and exits 0.
 coordinator_rail() {
   SUBSCRIPTION_TIER=dispatch bash "${HERE}/subscription-latch.sh" --pick-rail
 }
@@ -108,10 +107,11 @@ dispatch_model() {
   if goal_lane_clause "${1:-}" && goal_lane_gateway "${3:-}"; then printf '%s' "${4:-}"; else rail_model "${2:-}" "${4:-}"; fi
 }   # homelab#840: gh's unstated 30-result default silently hid queued #110 for 24 days (46 open issues, window floor #840). 200 is well above any repo's open-issue count; the scan prints a loud TRUNCATED warning if the fetch fills the limit.
 # Goal #1640 acceptance 5: the router's `/router-status` — the ONE home of live CELL state
-# (`pair_cooldowns`, `serving_classes`, `generations_24h`). ClusterIP-local, unauthenticated, the
-# same endpoint the launcher's FU-088 probe reads. The fleet reader ASKS it; it never rebuilds the
-# state from a comment timeline. An unreadable status is fail-closed (rule #6).
-ROUTER_STATUS_URL="${ROUTER_STATUS_URL:-${AGENT_EGRESS_PROXY:-${AGENT_OPENROUTER_PROXY:-http://openrouter-proxy.agent-egress.svc.cluster.local:8080}}}"
+# (`pair_cooldowns`, `serving_classes`, `generations_24h`). This script gives NO address for it
+# (homelab#5564, the old proxy's retirement): the fleet reader runs only where ROUTER_STATUS_URL is
+# set, as its replay families set it. Where it runs it ASKS the endpoint, never rebuilds the state
+# from a comment timeline, and an unreadable status is fail-closed (rule #6).
+ROUTER_STATUS_URL="${ROUTER_STATUS_URL:-}"
 # ── the ONE issue-body parser (ADR-122 (3), homelab#1431) ──────────────────────────────────────
 # Every body-grammar READ in this file goes through `agents/issue_body.py`; no reader here carries
 # its own line-anchored regex any more (`Touches:` alone had four spellings in this file). The
@@ -411,13 +411,13 @@ unit_lane_default_record() {   # unit_lane_default_record <repo> <default-branch
 
 unit_lane_default() {   # unit_lane_default <repo> → its default branch, `master` when unrecorded
   local d
-  d="$(printf '%s' "$REPO_DEFAULT_BRANCHES" | awk -F'|' -v r="${1:-}" '$1 == r { print $2; exit }')"
+  d="$(printf '%s' "$REPO_DEFAULT_BRANCHES" | awk -F'|' -v r="${1:-}" '!f && $1 == r { print $2; f = 1 }')"
   printf '%s' "${d:-master}"
 }
 
 unit_lane_of() {   # unit_lane_of <repo> <item> → the lane's base branch (never empty)
   local b
-  b="$(printf '%s' "$UNIT_LANES" | awk -F'|' -v r="${1:-}" -v i="${2:-}" '$1 == r && $2 == i { print $3; exit }')"
+  b="$(printf '%s' "$UNIT_LANES" | awk -F'|' -v r="${1:-}" -v i="${2:-}" '!f && $1 == r && $2 == i { print $3; f = 1 }')"
   [ -n "$b" ] || b="$(unit_lane_default "${1:-}")"
   printf '%s' "$b"
 }
@@ -486,6 +486,14 @@ EOF
 # Per-pass accumulator: newline-joined lines "repo|item|class|who|base" (ADR-125 lane label)
 # Gets flushed once after the stacks loop via item_class_flush.
 ITEM_CLASS_ROWS=""
+# The pass's read status (homelab#4768): how many repos reached BOTH list reads, and whether any of
+# those reads failed. Only a pass that read at least one repo with every read ok may empty the board.
+SCAN_READS_REPOS=0
+SCAN_READS_FAILED=0
+scan_reads_note() {   # $1 = the repo's `gh issue list` status, $2 = its `gh pr list` status
+  SCAN_READS_REPOS=$((SCAN_READS_REPOS + 1))
+  if [ "${1:-1}" != 0 ] || [ "${2:-1}" != 0 ]; then SCAN_READS_FAILED=1; fi
+}
 
 item_class_push() {   # accumulate one item class row for batch push
   local repo="${1:?}" item="${2:?}" class="${3:?}" who="${4:?}" base="${5:-}"
@@ -505,14 +513,28 @@ item_class_push() {   # accumulate one item class row for batch push
 }
 
 item_class_flush() {   # batch-push all accumulated rows, carrying first-transition timestamps
+  # `--pass-complete` (the one flush after the stacks loop ONLY) lets a pass with no row empty the
+  # board — when it read at least one repo and every list read succeeded. The early flush before a
+  # hard exit passes nothing: that pass did not finish its reads (homelab#4768).
+  local reads_ok=""
+  if [ "${1:-}" = --pass-complete ] && [ "${SCAN_READS_REPOS:-0}" -gt 0 ] && [ "${SCAN_READS_FAILED:-1}" = 0 ]; then reads_ok=1; fi
   # The scan island's member (Goal #4141): one `board` call, the rows on standard input; the body below is the fallback.
   if [ "$(scan_island_impl 2>/dev/null)" = new ]; then
-    [ -z "$ITEM_CLASS_ROWS" ] || printf '%b' "$ITEM_CLASS_ROWS" | tr '|' ' ' | scan_island_signals board || true
+    if [ -n "$ITEM_CLASS_ROWS" ]; then
+      printf '%b' "$ITEM_CLASS_ROWS" | tr '|' ' ' | scan_island_signals board || true
+    elif [ -n "$reads_ok" ]; then
+      printf '' | scan_island_signals board --reads-ok || true
+    fi
     ITEM_CLASS_ROWS=""
     return 0
   fi
   [ -n "$SCAN_PHASE_PGW" ] && [ -n "$SCAN_PHASE_POD" ] || return 0
-  [ -z "$ITEM_CLASS_ROWS" ] && return 0
+  if [ -z "$ITEM_CLASS_ROWS" ]; then
+    # No row, reads ok: one empty-body PUT replaces the group with nothing (keeps push_time fresh).
+    [ -z "$reads_ok" ] || printf '' | curl -fsS --max-time 5 -X PUT --data-binary @- \
+      "${SCAN_PHASE_PGW}/metrics/job/agent_board/namespace/${SCAN_PHASE_NS}" >/dev/null 2>&1 || true
+    return 0
+  fi
 
   local now rows_body metrics_before metric_line repo item class who base since_ts ts_line
   now="$(sp_now)"
@@ -1468,8 +1490,10 @@ stacks_json() {
   local file cluster
   file="$(cat "$STACKS_FILE")"
   if cluster="$($KUBECTL $KUBE get agentstacks.platform.teststuff.net -o json 2>/dev/null)"; then
-    STACKS_CACHE="$(jq -n --argjson c "$cluster" --argjson f "$file" '
-      (($c.items // []) | map({
+    # Both documents go in on stdin, never as an argument: the kernel caps ONE argument at 128 KiB
+    # and the claims of five stacks are over it (2026-12-25: every scan read an empty stack list).
+    STACKS_CACHE="$(printf '%s\n%s\n' "$cluster" "$file" | jq -n '
+      input as $c | input as $f | (($c.items // []) | map({
         name: .metadata.name,
         repos: [.spec.repos[].name],
         mainRepo: (.spec.mainRepo // "homelab"),
@@ -1507,6 +1531,11 @@ stacks_json() {
 # Populate the cache HERE, in the main shell — every later call sites inside $(…) subshells, where
 # an assignment would not survive. One cluster read per scan, not one per jq lookup.
 STACKS_CACHE="$(stacks_json)"
+# An empty list is a failed read, never a quiet board: said and exited non-zero, so the run is red.
+if ! jq -e '(.stacks | length) > 0' >/dev/null 2>&1 <<<"$STACKS_CACHE"; then
+  echo "FATAL coordinator-scan: the stack list is empty (claims merge failed) — nothing scanned" >&2
+  exit 1
+fi
 
 # ── FU-144 RECEIVER-SIDE FAN-OUT (ruled 2026-08-12; builds with the collapse per ADR-106 (5)) ───
 # An emitter that edits a repo must not need to know stack mechanics — `{repo}` is the honest
@@ -2071,10 +2100,12 @@ for name in $(stacks_json | jq -r '.stacks[].name'); do
     # unfiltered list so the goal lane can find goals that have LEFT agent/queued for the
     # non-dispatchable tracking state. Deriving beats a second call — the App's GraphQL pool is
     # what this loop actually runs out of (FU-084).
+    # >>>REPLAY:scan-reads-issue>>>
     openall_fetch_rc=0
     openall="$(gh issue list --repo "$slug" --state open --limit "$ISSUE_LIST_LIMIT" --json number,title,labels,body,isPinned,blockedBy,parent,author 2>/dev/null)" || openall_fetch_rc=$?
     jq -e . >/dev/null 2>&1 <<<"${openall:-null}" || { openall='[]'; openall_fetch_rc=1; }
     if [ "$openall_fetch_rc" != 0 ]; then openall='[]'; fi
+    # <<<REPLAY:scan-reads-issue<<<
     if [ "$(printf '%s' "$openall" | jq 'length' 2>/dev/null || echo 0)" -ge "$ISSUE_LIST_LIMIT" ]; then
       echo "[$repo] ⚠ TRUNCATED: open-issue fetch filled ISSUE_LIST_LIMIT=$ISSUE_LIST_LIMIT — the oldest open issues are INVISIBLE to this scan; raise the limit"
     fi
@@ -2436,13 +2467,11 @@ EOF_DBCAND
     # <<<REPLAY:il-g06-detect<<<
     # TRACKS rule 1 (open-PR bound) needs the count BEFORE the queued loop; the merge-path
     # clauses below reuse this same fetch (moved up 2026-08-03, ADR-097 — do not re-fetch).
-    # mergeStateStatus is REQUIRED here: the FU-124 nudge below selects on it, and gh returns a
-    # field it was not asked for as absent -> jq reads null -> the selector matched nothing, ever
-    # (found 2026-08-05; the nudge had been silently falling back to the GitHub cron it exists to
-    # stop depending on). Adding a selector field without adding it to --json is the failure mode.
-    # `reviewDecision` is the nudge's OTHER selector field since #1649 (the merge-ready half of
-    # leg 1's predicate) — same rule: it is in this fetch, and a selector added without it here
-    # would match nothing.
+    # mergeStateStatus is REQUIRED here: the REPO_BLOCKPARK_CAP count below selects on it, and gh
+    # returns a field it was not asked for as absent -> jq reads null -> the selector matches
+    # nothing, ever. Adding a selector field without adding it to --json is the failure mode.
+    # `reviewDecision` is the same kind of field (the REPO_PR_CAP / REPO_BLOCKPARK_CAP split reads
+    # it) — same rule: it is in this fetch, and a selector added without it here would match nothing.
     # ⚠ It happened AGAIN the very next commit to touch a selector: 671a053 (2026-08-02) scoped
     # the changes-requested clause on .author.login WITHOUT adding author here — the clause
     # matched NOTHING for four days (fixed 2026-08-06, with headRefName added for the FU-143
@@ -2452,12 +2481,15 @@ EOF_DBCAND
     # are not — circles#31 rode `fix/p0-bake-resolution`, #32 rode `fix/32-p0-page-sunburst`).
     # prsjson_fetch_rc (homelab#3048): 0 only when the list was read AND parsed. A failed read falls
     # back to '[]', which the fleet-fault un-latch would otherwise read as "no open PR" (a vacuous CI leg).
+    # >>>REPLAY:scan-reads-pr>>>
     prsjson_fetch_rc=0
     prsjson="$(gh pr list --repo "$slug" --state open --limit "$ISSUE_LIST_LIMIT" --json number,title,labels,reviewDecision,autoMergeRequest,mergeStateStatus,author,headRefName,body,baseRefName,headRefOid 2>/dev/null)" || { prsjson_fetch_rc=1; prsjson='[]'; }
     jq -e . >/dev/null 2>&1 <<<"${prsjson:-null}" || { prsjson_fetch_rc=1; prsjson='[]'; }
+    scan_reads_note "$openall_fetch_rc" "$prsjson_fetch_rc"   # the pass's read status (homelab#4768)
+    # <<<REPLAY:scan-reads-pr<<<
     # TRACKS rule 1 counts ARMED PRs only. The bound exists because updater churn is
-    # O(open PRs x merges) — and the updater only ever touches armed PRs (the nudge below selects
-    # autoMergeRequest != null; un-armed PRs are "invisible to the merge path", FU-079). Counting
+    # O(open PRs x merges) — and the updater only ever touches armed PRs (the updater's pick
+    # is armed PRs only (agents/update-pr-branch.sh); un-armed PRs are "invisible to the merge path", FU-079). Counting
     # un-armed PRs charged the budget for work the updater never does: circles' twelve human-gated
     # research/comparison PRs held issue #17 out of dispatch indefinitely, silently, on 2026-08-05.
     # A parked PR awaiting a human is not churn — it is the human gate doing its job.
@@ -3235,14 +3267,14 @@ EOF_GOVERNANCE
       # merge-conflict, …) are exempt: they REDUCE the count.
       # FU-199 / #1240 CAP SPLIT: per_base_armed counts only machine-flowing PRs
       # (reviewDecision == "APPROVED"). Codeowner-parked PRs count toward REPO_BLOCKPARK_CAP.
-      qbase_armed="$(printf '%s' "$per_base_armed" | awk -F'|' -v b="$qbase" '$1 == b {print $2; exit}' || echo 0)"
+      qbase_armed="$(printf '%s' "$per_base_armed" | awk -F'|' -v b="$qbase" '!f && $1 == b {print $2; f = 1}' || echo 0)"
       if [ "${qbase_armed:-0}" -ge "$REPO_PR_CAP" ]; then
         orphans="${orphans}[$repo] ⏳ PR budget (${qbase_armed} machine-flowing PRs against ${qbase} ≥ cap ${REPO_PR_CAP} — TRACKS rule 1, updater churn):\n  issue #${qnum} — ${qtitle}\n"
         item_class_push "$repo" "issue-${qnum}" "cap-held" "operator" "${qbase:-}"
         continue
       fi
       # FU-199 / #1240 CAP SPLIT: codeowner-parked PRs have their own larger bound.
-      qbase_blockpark="$(printf '%s' "$per_base_blockpark" | awk -F'|' -v b="$qbase" '$1 == b {print $2; exit}' || echo 0)"
+      qbase_blockpark="$(printf '%s' "$per_base_blockpark" | awk -F'|' -v b="$qbase" '!f && $1 == b {print $2; f = 1}' || echo 0)"
       if [ "${qbase_blockpark:-0}" -ge "$REPO_BLOCKPARK_CAP" ]; then
         orphans="${orphans}[$repo] ⏳ BLOCKPARK budget (${qbase_blockpark} codeowner-parked PRs against ${qbase} ≥ cap ${REPO_BLOCKPARK_CAP} — FU-199):\n  issue #${qnum} — ${qtitle}\n"
         item_class_push "$repo" "issue-${qnum}" "blockpark" "operator" "${qbase:-}"
@@ -3904,7 +3936,7 @@ EOF_GOVERNANCE
         fi
         gfbody="$GF_BODY"
         gbd="${gopen_n} open / ${gclosed_n} closed of ${gtotal_n} descendants"
-        gcur="$(printf '%s\n' "$gfbody" | awk '/^burn-down:/{sub(/^burn-down: /,""); print; exit}')"
+        gcur="$(printf '%s\n' "$gfbody" | awk '!f && /^burn-down:/{sub(/^burn-down: /,""); print; f = 1}')"
         # gf_rc=2 (comments UNREADABLE) skips the write outright: the `-` sentinel means
         # CONFIRMED absent, and a blind create risks a second store comment (PR#398 r2).
         if [ "$gcur" != "$gbd" ] && [ "${gf_rc:-2}" != "2" ]; then
@@ -4223,67 +4255,10 @@ EOF_GTHEMES_OPEN
     # UN-ARMED — an armed PR is the review reflex's, never the coordinator's (arming is the boundary).
     # (prsjson fetched ABOVE the queued loop since ADR-097 — the open-PR cap reads it first.)
     prs="$(printf '%s' "$prsjson" | jq -r '[.[]|(.labels|map(.name)) as $L|select((($L|index("major/awaiting-human"))|not) and (($L|index("agent/error"))|not) and ((($L|index("major")) and (.autoMergeRequest==null)) or ($L|index("merge-conflict")) or (.reviewDecision=="CHANGES_REQUESTED")))|"  PR #\(.number) — \(.title)"]|.[]')"
-    # FU-124: an ARMED PR stuck BEHIND relies on GitHub's cron sweeper as its sole updater
-    # trigger for the LAST open PR, and GitHub drops scheduled runs (sleep#100 hung ~1h).
-    # DETERMINISTIC nudge: call the update-branch API directly — idempotent at GitHub (422 =
-    # already current), self-limiting (a nudged PR stops being BEHIND), FAIL-LOUD on 403 (a
-    # token-scope gap must be visible, not silent). No LLM, no unit, no session.
-    # ⚠ MERGE-READY ONLY (#1649) — this loop is the THIRD call site of the update-branch mutation
-    # (the other two are `agents/update-pr-branch.sh` legs 1 and 2) and it is a SIBLING of leg 1's
-    # pick, so it carries leg 1's predicate or it bypasses the merge queue. It did bypass it: the
-    # selector was armed ∧ BEHIND alone, so every armed+BEHIND PR was nudged on every master push —
-    # including the codeowner parks leg 1 deliberately leaves BEHIND (measured #1649: PR#1576 ×87,
-    # PR#1540 ×92, PR#1541 ×50 merge commits, each with its own `ci` run; the commits are authored
-    # by THIS loop's identity, coordinator-git, not by the updater's homelab-merge — which is how
-    # the churn was attributed to the updater for a week). The nudge now takes the half of leg 1's
-    # predicate the snapshot can decide — `reviewDecision == APPROVED`, "nothing but currency + CI
-    # left" — and leaves everything else to the updater, which owns the full predicate (the
-    # `bot_approved_head` arm needs `reviews` + a per-candidate commits probe this fetch does not
-    # carry, and duplicating it here would be a second reader of one predicate). A park
-    # (REVIEW_REQUIRED) is therefore never nudged: it waits for its human, as leg 1 intends.
-    # RENOVATE OWNS ITS OWN CURRENCY (ADR-153, 2026-10-12 — `rebaseWhen: behind-base-branch` is the org
-    # default; it was ADR-141's two grouped Actions rules alone). The same predicate as
-    # agents/update-pr-branch.sh leg 1, at this third call site: an UNTOUCHED Renovate PR (every
-    # non-merge commit Renovate's) is Renovate's to rebase — a foreign merge flips it "Edited/Blocked"
-    # and Renovate can then neither rebase nor autoclose it (sleep-tracking#185) — EXCEPT when it is
-    # merge-ready: this loop's candidates are armed + BEHIND + APPROVED already, so GREEN is the one
-    # test left, read from the shared per-PR probe (`renovate_probe`: commits + REST check-runs/status — the
-    # fields are not listable, the 500k-node cap 2026-09-08), paid only for Renovate-authored candidates.
-    # Green → nudge (currency is the only gap, the updater's); not green or no rollup → skip.
-    # Unreadable probe = HOLD (rule #6), never a nudge on unknown authorship.
-    # >>>REPLAY:fu124-nudge>>>
-    for u in $(printf '%s' "$prsjson" | jq -r '.[]|select((.autoMergeRequest!=null) and (.mergeStateStatus=="BEHIND") and (.reviewDecision=="APPROVED"))|.number'); do
-      u_oid="$(printf '%s' "$prsjson" | jq -r --argjson u "$u" '.[]|select(.number==$u)|.headRefOid//""')"
-      # Login shape (homelab#2007): `app/<slug>` from pr list, `<slug>[bot]` from the commits probe —
-      # strip both before the prefix test (the update-pr-branch.sh RENOVATE_LOGIN_JQ def, inlined).
-      # The predicate is agents/renovate-currency.sh's (shared with update-pr-branch.sh — one reader).
-      if renovate_author "$(printf '%s' "$prsjson" | jq -c --argjson u "$u" '.[]|select(.number==$u)')"; then
-        if ! u_cj="$(renovate_probe "$slug" "$u" "$u_oid")"; then
-          echo "  [$repo] FU-124: #${u} commit/checks probe unreadable — HOLDING, not nudging (rule #6; the updater cron retries)"
-          continue
-        fi
-        if renovate_untouched "$u_cj"; then
-          if renovate_green "$u_cj"; then
-            echo "  [$repo] FU-124: #${u} Renovate-authored, untouched and MERGE-READY (armed, APPROVED, green) — currency is the only gap, the updater's (ADR-153); nudging"
-          elif renovate_merged_into "$u_cj"; then
-            # A foreign merge commit is on it (an earlier nudge or updater pass whose update missed):
-            # Renovate has disowned it, so skipping would leave a zombie — hand it back (2026-10-24).
-            renovate_handback "$slug" "$u" "  [$repo] FU-124:"
-            continue
-          else
-            echo "  [$repo] FU-124: #${u} Renovate-authored, untouched and not green — Renovate's to rebase (rebaseWhen behind-base-branch, ADR-153); skipping"
-            continue
-          fi
-        fi
-      fi
-      if gh api -X PUT "repos/${slug}/pulls/${u}/update-branch" \
-        ${u_oid:+-f expected_head_sha="$u_oid"} >/dev/null 2>&1; then
-        echo "  [$repo] FU-124: nudged updater — update-branch on armed BEHIND PR #${u}"
-      else
-        echo "  [$repo] FU-124: update-branch on PR #${u} failed (422 = race safe; other = investigate) — updater cron remains the backstop"
-      fi
-    done
-    # <<<REPLAY:fu124-nudge<<<
+    # The scan issues no update-branch and ticks no Renovate rebase box for an armed, approved, BEHIND PR:
+    # the updater (agents/update-pr-branch.sh, ADR-111: the exporter's behind edge + a */15 CronWorkflow)
+    # is the only mover of one, so its pick and lane hold are never bypassed (homelab#5100). Pinned by the
+    # fu124-nudge replay family (a whole-file static check).
     # ADR-094 units: each predicate row IS an action class — (clause, repo, item), the LLM never picks.
     # AUTHOR-scoped (2026-08-02, found live on snore#15): the fix-round play only has a mandate
     # over WORKER-authored PRs (same WORKER_AUTHOR scope as the reflex's C9). A human/operator PR
@@ -5623,7 +5598,9 @@ EOF_GTHEMES_OPEN
                   # Anchored at start-of-comment, never a substring — same discipline as
                   # AGENT_INFEASIBLE: (homelab#257). Both producers write the same line
                   # (one parser, ADR-103).
-                  strike="$(jq -r '[.[] | (.body // "") | select(test("^AGENT_STRIKE:|^AGENT_REPORT:"))] | last // ""' <<<"$icmt")"
+                  # A terminal record is the App's: only a comment by a Bot counts, so the newest App record
+                  # rules whatever is written after it.
+                  strike="$(jq -r '[.[] | select((.user.type // "") == "Bot") | (.body // "") | select(test("^AGENT_STRIKE:|^AGENT_REPORT:"))] | last // ""' <<<"$icmt")"
                   if [ -n "$strike" ]; then
                     # Determine which type of terminal comment this is
                     term_type="AGENT_STRIKE"
@@ -5637,6 +5614,8 @@ EOF_GTHEMES_OPEN
                     # resume…`, which then word-split in the dispatch loop (the #1780 dispatch
                     # arrived carrying `work-branch=**`). Anchor the match, strip the backticks,
                     # and cut at the FIRST whitespace: the bare branch name and nothing else.
+                    # A name outside the launcher's token alphabet (coordinator-session.sh --launch) is no
+                    # branch: the record reads as one without the line.
                     branch="$(jq -rn --arg s "$strike" '
                       $s
                       | [ split("\n")[]
@@ -5645,7 +5624,7 @@ EOF_GTHEMES_OPEN
                           | gsub("`"; "")
                           | sub("[ \t].*$"; "")
                           | select(. != "")
-                        ] | first // ""
+                        ] | first // "" | select(test("^[A-Za-z0-9._/=-]+$"))
                     ')"
                     if [ -n "$branch" ]; then
                       # repo-qualified key: issue numbers are only unique per repo
@@ -5986,7 +5965,9 @@ EOF_GTHEMES_OPEN
     #
     #   (class, provider) — a repeated serving strike on one provider LATCHES THE PROVIDER. The
     #       router's (model, provider) pair cooldown IS that state (`/router-status` →
-    #       `pair_cooldowns`); the scan ASKS for it, it does not rebuild it from a timeline.
+    #       `pair_cooldowns`); the scan ASKS for it, it does not rebuild it from a timeline. It asks
+    #       only where ROUTER_STATUS_URL is set (none by default, homelab#5564): in production the
+    #       scan island's fleet stage (SCAN-CLAUSE-FLEET) is what attributes strikes.
     #   (class, model)    — a repeated serving strike ACROSS providers NOMINATES THE MODEL for the
     #       ledger: a record, never a label.
     #   neither           — the "us" case: our recipe, our repo, our task. This, and ONLY this,
@@ -6017,7 +5998,7 @@ EOF_GTHEMES_OPEN
     fleet_strike_issues=""       # us-case: "error_class=issue_nums" → label + comment + file
     fleet_model_nominations=""   # model-case: "model=providers" → a record (filing), never a label
     fleet_provider_latches=""    # provider-case: "model|provider" → report only (the router owns it)
-    if [ -n "$dispatchable" ]; then
+    if [ -n "$dispatchable" ] && [ -n "$ROUTER_STATUS_URL" ]; then   # no router address, no reader
       # ── ASK THE ROUTER FIRST (rule #6: fail-closed and loud) ────────────────────────────────
       router_status="$(curl -fsS --max-time 5 "${ROUTER_STATUS_URL}/router-status" 2>/dev/null)" || router_status=""
       if ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"${router_status:-null}"; then
@@ -7642,11 +7623,9 @@ EOF
     # "Sonnet is sufficient here; opus is available for a genuinely high-stakes PR via --model, but
     # it is not the default." A review is a review. Escalate a SPECIFIC hard goal with GOAL_MODEL,
     # do not raise the floor for the whole clause.
-    # G-A 8 (#781): this case map is DEAD — replaced by the goal-decompose class policy in
-    # model-classes.json. coordinator-session.sh now calls resolve-model.sh with --role coordinator
-    # and the clause-derived class (goal-decompose for goal-decompose/goal-checkpoint, dispatch
-    # for everything else via role_defaults). GOAL_MODEL survives as the env escape hatch in
-    # coordinator-session.sh. The comment above is left as a historical marker (ADR-094).
+    # G-A 8 (#781): this case map is DEAD. coordinator-session.sh reads the clause from --item itself
+    # (goal-decompose for goal-decompose/goal-checkpoint: the gateway's heavy tier). GOAL_MODEL
+    # survives as the env escape hatch there. The comment above is a historical marker (ADR-094).
     # ADR-097: the launcher-owned AGENT_WIP_LIMIT for this repo (live workers + 1, ceiling-capped;
     # 1 on probe failure). Computed by the scan, carried as pod env — never LLM-assembled.
     uwip="$(printf '%b' "$wipmap" | awk -v r="$urepo" '$1==r{print $2}' | sed -n 1p)"
@@ -8024,8 +8003,10 @@ EOF
         # this pass loses its agent_item_class series whenever one dispatch hard-fails (the
         # pre-batch behavior was push-per-item and never had this window). Idempotent: the flush
         # clears the accumulator, so the ordinary end-of-pass flush becomes a no-op.
+        # >>>REPLAY:scan-early-flush>>>
         item_class_flush
         exit $dispatch_rc
+        # <<<REPLAY:scan-early-flush<<<
       else
         # Success — ONE unit per lane per pass (ADR-125). `dispatch_succeeded` now means "this pass
         # dispatched at least once"; the walk moves on to the NEXT LANE rather than ending the pass.
@@ -8037,9 +8018,6 @@ EOF
       done
     done
     # <<<REPLAY:fu146-dispatch-loop<<<
-  else
-    echo "  run it (interactive, supervised):"
-    echo "    devbox run coordinator-session -- --stack ${name} --repos \"${repos% }\" --main-repo ${mainrepo} --tick"
   fi
 done
 
@@ -8114,6 +8092,6 @@ fi
 # file, so a per-stack flush would POST every stack to the SAME job=agent_board,namespace=<ns>
 # group and pushgateway's replace-by-metric-name semantics would leave only the last stack's rows.
 # Accumulate across the whole pass and flush ONCE, here, after the stacks loop.
-item_class_flush
+item_class_flush --pass-complete
 
 [ -n "$any_work" ] || echo "no stack has actionable work — nothing to spawn (no LLM woken)."

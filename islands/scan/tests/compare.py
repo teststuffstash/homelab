@@ -83,6 +83,7 @@ class Spec:
     repo: Callable[[Family, Row], str]
     old: Callable[[Family, Row], list[str]]
     new: Callable[[Family, Row], list[str]]
+    env: dict[str, str] = field(default_factory=dict)  # set on the new component's run, over the row's own
 
     @property
     def family(self) -> Family:
@@ -109,6 +110,7 @@ SPECS = {
         lambda fam, row: "teststuffstash/testrepo",  # updater/bridge.sh:3
         old_updater,
         lambda fam, row: [sys.executable, "-m", "scan_island.updater", "teststuffstash/testrepo"],
+        {"UPDATER_DEADRUN": "0"},  # updater.md SCAN-UPDATER-DEADRUN: the old updater has no such leg
     ),
 }
 
@@ -393,8 +395,8 @@ def lift_row(spec: Spec, fam: Family, row: Row, tmp: Path) -> Lifted:
         if k == "STUB_GH_GRAPHQL":
             if v != "drained":
                 raise NotLiftable(f"{entry}: no counterpart in the fake gh")
-            for w in writes:  # gh porcelain writes are GraphQL mutations; REST writes keep serving
-                if w["method"] == "gh":
+            for w in writes:  # gh porcelain writes are GraphQL mutations; REST writes (and `gh run`) keep serving
+                if w["method"] == "gh" and w["path"].split()[0] != "run":
                     probe = re.sub(r"\{[a-z_]+\}", "1", w["path"]).split()
                     faults.append((w["op"], "fail", _failure(probe, {k: v}, entry)))
         elif k.startswith("STUB_GH_"):
@@ -450,16 +452,18 @@ def _serve_parents(groups: dict, rec_dir: Path, repo: str, n: str, commits: list
 
 
 def _serve_ci(groups: dict, rec_dir: Path, repo: str, out: Path, lifted_reads: list[dict]) -> None:
-    """The ci read (updater.md SCAN-UPDATER-PICK) of every pull request of the lifted snapshot that is armed ∧ BEHIND and
-    not CHANGES_REQUESTED, when the family answers no check-runs read for that head: a copy of a recorded check-runs
-    answer addressed to the family's head SHA, its `ci` run `completed` / `success` (the leg then finds no red)."""
+    """The ci read (updater.md SCAN-UPDATER-PICK, SCAN-UPDATER-UNSTRAND) of every pull request of the lifted snapshot that
+    is armed ∧ BEHIND, when the family answers no check-runs read for that head: a copy of a recorded check-runs answer
+    addressed to the family's head SHA, its `ci` run `completed`, with the conclusion under which the read changes
+    nothing the family's row decides — `success` for leg 1's (the leg then finds no red), `failure` for a
+    CHANGES_REQUESTED one (leg 2 then updates)."""
     snapshot = next((r for r in lifted_reads if r["argv"][:2] == ["pr", "list"]), None)
     if snapshot is None:
         return
     group = groups.get(("api", f"repos/{repo}/commits/{SHA}/check-runs?per_page=100"))
     served = {tuple(r["argv"]) for r in lifted_reads}
     for pr in json.loads((out / snapshot["file"]).read_text("utf-8")):
-        if not (pr.get("autoMergeRequest") is not None and pr.get("mergeStateStatus") == "BEHIND" and pr.get("reviewDecision") != "CHANGES_REQUESTED"):
+        if not (pr.get("autoMergeRequest") is not None and pr.get("mergeStateStatus") == "BEHIND"):
             continue
         argv = ("api", f"repos/{repo}/commits/{pr['headRefOid']}/check-runs?per_page=100")
         if argv in served:
@@ -470,7 +474,7 @@ def _serve_ci(groups: dict, rec_dir: Path, repo: str, out: Path, lifted_reads: l
         for run in body["check_runs"]:
             run["head_sha"] = pr["headRefOid"]
             if run["name"] == "ci":
-                run["status"], run["conclusion"] = "completed", "success"
+                run["status"], run["conclusion"] = "completed", "failure" if pr.get("reviewDecision") == "CHANGES_REQUESTED" else "success"
         name = f"lifted.ci.{pr['number']}.json"
         (out / name).write_text(json.dumps(body, ensure_ascii=False) + "\n", "utf-8")
         lifted_reads.append({"argv": list(argv), "file": name})
@@ -554,7 +558,7 @@ def new_stream(spec: Spec, row: Row, subject: Sequence[str] | None = None) -> tu
         except (NotLiftable, ReplayRed) as e:
             return None, f"not liftable: {e}"
         try:
-            run = lifted.world.run(list(subject or spec.new(fam, row)), env=lifted.env)
+            run = lifted.world.run(list(subject or spec.new(fam, row)), env={**lifted.env, **spec.env})
         except UnrecordedCall as e:
             return None, f"unrecorded: {e}"
         calls = call_lines(run.argvs, tmp)

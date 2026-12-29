@@ -1,0 +1,9 @@
+CALL gh pr view 42 --repo teststuffstash/test-project --json headRefOid,state,mergeStateStatus,reviews,commits
+CALL gh api repos/teststuffstash/test-project/pulls/42
+CALL gh api -H Accept: application/vnd.github.diff repos/teststuffstash/test-project/compare/master...3cfe713b00000000000000000000000000000000
+CALL gh api -H Accept: application/vnd.github.diff repos/teststuffstash/test-project/compare/master...ac04e01e00000000000000000000000000000000
+OUT REACHED: past-own-verdict-gate
+OUT REVIEW_SAME_PATCH: none
+OUT PR_BODY_EDITED_AT: unread
+OUT REVIEW_VERDICT_FLOOR: <empty>
+RC 0

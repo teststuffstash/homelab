@@ -1,0 +1,8 @@
+# id	ruling	line	pattern
+# pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
+# Every differing line of the stream must match at least one of ITS patterns; every pattern must match at least one differing line.
+# The family is one stream (actions mode): its id is the family's name. A stream that is equal has no ledger line.
+preflight-malformed-block	spec	LAUNCH-PREFLIGHT-BODY "The refusal's line": the parser's own `issue_body: …` line is not passed on	^-ERR issue_body: 
+preflight-malformed-block	spec	LAUNCH-PREFLIGHT-BODY "The refusal's line": the old refusal line goes on after the issue to name the key and say how the block is fixed	^-ERR PREFLIGHT REFUSED: malformed machine block on [^ ]+ — 
+preflight-malformed-block	spec	LAUNCH-PREFLIGHT-BODY "The refusal's line": the refusal line ends with the issue	^\+ERR PREFLIGHT REFUSED: malformed machine block on [^ ]+$
+preflight-malformed-block	spec	LAUNCH-PREFLIGHT-BODY first paragraph "the launcher refuses with exit 1" and the `rc?` cell of "an unknown key: the refusal is one line": the exit of the read is 1, the parser's 2 is no answer of the read	^[-+]OUT malformed_rc=[12]$

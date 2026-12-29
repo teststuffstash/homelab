@@ -1,0 +1,2 @@
+OUT repos=[alpha-app beta-app gamma-app other] loop_ns=[]
+RC 0

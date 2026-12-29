@@ -183,7 +183,7 @@ apply_case() {  # <name> <expected: allowed | outside | rule-name> <policy> <res
   out="$T/plan-$name.bin"
   changes="$(jq -n --argjson rc "$rcs" --argjson nit "$nit" '{resource_changes:$rc, output_changes:(if $nit == null then {} else {node_install_targets:$nit} end)}' | mgmt_plan_digest "$out")" \
     || { fail=$((fail+1)); echo "FAIL apply:$name — mgmt_plan_digest rc≠0"; return; }
-  outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$pol" main)" || { fail=$((fail+1)); echo "FAIL apply:$name — allowlist unreadable"; return; }
+  outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$pol" main whole)" || { fail=$((fail+1)); echo "FAIL apply:$name — allowlist unreadable"; return; }
   hits="$(mgmt_talos_gate "$pol" main "$out")" || { fail=$((fail+1)); echo "FAIL apply:$name — talos gate rc≠0"; return; }
   hits="$hits$(printf '%s\n' "$changes" | mgmt_helm_gate "$pol" main "$out")" || { fail=$((fail+1)); echo "FAIL apply:$name — helm gate rc≠0"; return; }
   if [ -n "$outside" ]; then got=outside
@@ -249,7 +249,7 @@ H_APPS="$(helm_rc argocd_apps argocd-apps '["update"]' 2.0.5 2.0.6)"
 apply_case helm-listed-update   allowed            "$POL_HELM" "[$H_APPS]"
 apply_case helm-argocd-update   allowed            "$POL_HELM" "[$(helm_rc argocd argocd '["update"]' 9.5.21 9.5.22)]"
 apply_case helm-longhorn-update allowed            "$POL_HELM" "[$(helm_rc longhorn longhorn '["update"]' 1.12.0 1.12.1)]"
-# Cilium is class 6 by ruling — never a row, so always outside (a human apply)
+# a release with no row is always outside (a human apply) — here Cilium, which POL_HELM does not list
 apply_case helm-cilium          outside            "$POL_HELM" "[$(helm_rc cilium cilium '["update"]' 1.19.1 1.19.2)]"
 # without the rows (master before the policy change) a helm change stays outside — the code alone widens nothing
 POL_NOHELM="$T/policy-nohelm.yaml"; _yq 'del(.apply_helm)' "$POL" >"$POL_NOHELM"
@@ -309,6 +309,141 @@ split_case no-helm                no "$POL_HELM" "[$CM_X]"
 # its second tick (the release alone) are both `allowed` — no helm-not-alone left
 apply_case split-live-step-rest  allowed "$POL_HELM" "[$T_METAL]"
 apply_case split-live-tick2-helm allowed "$POL_HELM" "[$H_ARGO]"
+
+# ── The Cilium row (operator 2026-12-27): its PATCH upgrades are the box's, a minor or major is not.
+# Contract (mgmt_helm_gate `helm-bump`, policy/mgmt/plan-input.yaml `bump: patch`): a row that carries
+# `bump: patch` admits ONLY a chart version X.Y.Z → X.Y.Z' with Z' > Z and the release's values untouched;
+# a row without the field is not judged. POL_CIL = POL_HELM + the Cilium row (mode on — the gate does not
+# read `mode`); the plans go through the loop's own digest, as above.
+POL_CIL="$T/policy-cilium.yaml"
+_yq '.apply_helm.main += [{"address":"helm_release.cilium","cap_min":60,"bump":"patch","require_ok":["cilium-backend","bgp"]}]' "$POL_HELM" >"$POL_CIL"
+helm_rcv() {  # <tf-name> <release> <from> <to> <before values json> <after values json> [<after_unknown json>]
+  jq -cn --arg n "$1" --arg r "$2" --arg f "$3" --arg t "$4" --argjson bv "$5" --argjson av "$6" --argjson unk "${7:-{\}}" \
+    '{address:"helm_release.\($n)", type:"helm_release", change:{actions:["update"],
+      before:{name:$r, namespace:"kube-system", version:$f, values:$bv}, after:{name:$r, namespace:"kube-system", version:$t, values:$av}, after_unknown:$unk}}'
+}
+CV='["ipam:\n  mode: kubernetes\n"]'; CV2='["ipam:\n  mode: cluster-pool\n"]'
+# 1.20.4 → 1.20.6: same major.minor, 6 > 4, values equal → admitted (the first live run's shape)
+apply_case cilium-patch              allowed   "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV")]"
+# 1.20.9 → 1.20.10: 10 > 9 as NUMBERS (a string compare reads "10" < "9") → admitted
+apply_case cilium-patch-two-digits   allowed   "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.9 1.20.10 "$CV" "$CV")]"
+# 1.20.6 → 1.21.0: the minor moves → refused; 1.20.6 → 2.0.0: the major moves → refused
+apply_case cilium-minor              helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.6 1.21.0 "$CV" "$CV")]"
+apply_case cilium-major              helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.6 2.0.0 "$CV" "$CV")]"
+# a minor whose patch number also grows (1.20.4 → 1.21.5) is still a minor
+apply_case cilium-minor-higher-patch helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.21.5 "$CV" "$CV")]"
+# 1.20.6 → 1.20.4: Z' < Z, a downgrade → refused (forward only)
+apply_case cilium-downgrade          helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.6 1.20.4 "$CV" "$CV")]"
+# a pre-release is not a plain X.Y.Z → refused, inside the minor (1.20.7-rc.1) and across it (1.21.0-pre.4)
+apply_case cilium-prerelease         helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.6 1.20.7-rc.1 "$CV" "$CV")]"
+apply_case cilium-minor-prerelease   helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.6 1.21.0-pre.4 "$CV" "$CV")]"
+# the version stands still and the values move: a config change of the CNI, not a patch upgrade → refused
+apply_case cilium-values-only        helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.4 "$CV" "$CV2")]"
+# a patch bump that ALSO moves the values → refused; so is one whose values are known only after apply
+apply_case cilium-patch-plus-values  helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV2")]"
+apply_case cilium-patch-values-unknown helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV" '{"values":true}')]"
+# `after_unknown` MIRRORS a known list as a list of `false` leaves, never as an absent key (the plan JSON
+# format, "after_unknown": a value is unknown where the leaf is `true`) — and `helm_release.cilium` sets
+# `values = [yamlencode(…)]`, a list. So a real patch plan carries {"values":[false]}: every leaf known,
+# before == after → `same` → admitted. Only a `true` leaf is "known after apply" → refused. The same for
+# a `set` block list ([{name: false, value: false}] known; one `true` leaf in it unknown).
+apply_case cilium-patch-values-list-known     allowed   "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV" '{"values":[false]}')]"
+apply_case cilium-patch-values-list-unknown   helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV" '{"values":[true]}')]"
+apply_case cilium-patch-set-blocks-known      allowed   "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV" '{"values":[false],"set":[{"name":false,"value":false}],"metadata":true}')]"
+apply_case cilium-patch-set-block-leaf-unknown helm-bump "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV" '{"values":[false],"set":[{"name":false,"value":true}]}')]"
+# a `bump` value the box does not know refuses everything, a patch included (fail closed)
+POL_CIL_BAD="$T/policy-cilium-badbump.yaml"; _yq '(.apply_helm.main[] | select(.address == "helm_release.cilium") | .bump) = "minor"' "$POL_CIL" >"$POL_CIL_BAD"
+apply_case cilium-unknown-bump-rule  helm-bump "$POL_CIL_BAD" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV")]"
+# the rule is the ROW's: the rows without `bump` keep taking minors and values changes (argo-cd 9.5.22 →
+# 9.7.1 was the box's, #2464) with the Cilium row beside them
+apply_case cilium-row-leaves-others  allowed   "$POL_CIL" "[$(helm_rcv argocd argocd 9.5.22 9.7.1 "$CV" "$CV2")]"
+# the detail line names the kind of bump (what a human reads in the refusal's comment)
+# shellcheck disable=SC2053  # $5 is a glob on purpose (the line's stable part)
+ptc() { local got; got="$(mgmt_helm_patch_bump "$2" "$3" "$4")"; if [[ "$got" == $5 ]]; then pass=$((pass+1)); echo "PASS patch-bump:$1"; else fail=$((fail+1)); echo "FAIL patch-bump:$1 — got '$got'"; fi; }
+ptc patch-silent   1.20.4 1.20.6 same ""
+ptc v-prefix-patch v1.20.4 v1.20.6 same ""
+ptc minor-named    1.20.6 1.21.0 same "*MINOR bump*"
+ptc major-named    1.20.6 2.0.0  same "*MAJOR bump*"
+ptc downgrade      1.20.6 1.20.4 same "*DOWNGRADE*"
+ptc from-unread    -      1.20.6 same "*not a plain X.Y.Z*"
+ptc shape-changed  1.20.4 v1.20.6 same "*shape changed*"
+ptc values-unread  1.20.4 1.20.6 ""   "*values (unread)*"
+# the side channel's last column, from the digest: `same` when before == after, `changed` when not
+got="$(cut -f1,5,6,7 "$T/plan-cilium-patch.bin.helm" | tr '\t' '|')|$(cut -f7 "$T/plan-cilium-patch-plus-values.bin.helm")|$(cut -f7 "$T/plan-cilium-patch-values-unknown.bin.helm")|$(cut -f7 "$T/plan-cilium-patch-values-list-known.bin.helm")|$(cut -f7 "$T/plan-cilium-patch-values-list-unknown.bin.helm")"
+if [ "$got" = "helm_release.cilium|1.20.4|1.20.6|same|changed|changed|same|changed" ]; then pass=$((pass+1)); echo "PASS apply:helm-side-channel-values-word"
+else fail=$((fail+1)); echo "FAIL apply:helm-side-channel-values-word — got '$got'"; fi
+# … and never a value: the string "cluster-pool" (the changed value) is in no side channel of that plan
+if ! grep -q "cluster-pool\|kubernetes" "$T/plan-cilium-patch-plus-values.bin.helm"; then pass=$((pass+1)); echo "PASS apply:helm-side-channel-no-values"
+else fail=$((fail+1)); echo "FAIL apply:helm-side-channel-no-values"; fi
+# apply_split: a Cilium PATCH beside another change is still taken in steps (the rest first); a Cilium MINOR
+# beside another change is `helm-bump` — another rule, so nothing is split and the loop refuses
+split_case cilium-patch-plus-rest 'rest|helm_release.cilium|kubernetes_config_map.x=update' "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
+split_case cilium-minor-plus-rest no "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.6 1.21.0 "$CV" "$CV"), $CM_X]"
+# THE COMMITTED POLICY: its Cilium row must refuse a minor and a major (a row edit that drops `bump: patch`
+# turns every Cilium minor into an unattended apply — this is the pin), and admit a patch at the gate
+apply_case committed-cilium-minor helm-bump "$POL" "[$(helm_rcv cilium cilium 1.20.4 1.21.0 "$CV" "$CV")]"
+apply_case committed-cilium-major helm-bump "$POL" "[$(helm_rcv cilium cilium 1.20.4 2.0.0 "$CV" "$CV")]"
+apply_case committed-cilium-patch allowed   "$POL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV")]"
+# … and names the two box-verdict checks of FU-258's gate, by the names mgmt-verdict.sh reports them under
+got="$(mgmt_helm_row "$POL" main helm_release.cilium | jq -r '(.require_ok // []) | sort | join(",")')"
+if [ "$got" = "bgp,cilium-backend" ] && grep -q 'add cilium-backend ok ok' "$HERE/mgmt-verdict.sh" && grep -q 'add bgp ok ok' "$HERE/mgmt-verdict.sh"; then pass=$((pass+1)); echo "PASS apply:committed-cilium-require-ok"
+else fail=$((fail+1)); echo "FAIL apply:committed-cilium-require-ok — got '$got' (or mgmt-verdict.sh no longer reports those names)"; fi
+# mgmt_helm_row_mode: absent = on (the three older rows), shadow, anything else = rc 1 and nothing printed
+got="$(mgmt_helm_row_mode '{"address":"a"}')|$(mgmt_helm_row_mode '{"mode":"shadow"}')|$(mgmt_helm_row_mode '{"mode":"on"}')"
+if [ "$got" = "on|shadow|on" ]; then pass=$((pass+1)); echo "PASS apply:helm-row-mode"; else fail=$((fail+1)); echo "FAIL apply:helm-row-mode — got '$got'"; fi
+fail_ helm-row-mode-unknown 'mgmt_helm_row_mode "{\"mode\":\"off\"}"'
+# mgmt_helm_apply_note — what the sentinel's PR comment says in place of "the box applies after merge":
+# a minor on the patch-only row → its helm-bump line; a patch on a SHADOW row → helm-shadow; a patch on an
+# `on` row, and a helm-not-alone plan (the loop takes that in steps) → nothing
+POL_CIL_SH="$T/policy-cilium-shadow.yaml"; _yq '(.apply_helm.main[] | select(.address == "helm_release.cilium") | .mode) = "shadow"' "$POL_CIL" >"$POL_CIL_SH"
+note_case() {  # <name> <glob the note must match ("" = nothing printed)> <policy> <resource_changes>
+  local out="$T/plan-note-$1.bin" changes got
+  changes="$(jq -n --argjson rc "$4" '{resource_changes:$rc, output_changes:{}}' | mgmt_plan_digest "$out")"
+  got="$(printf '%s\n' "$changes" | mgmt_helm_apply_note "$3" main "$out")"
+  # shellcheck disable=SC2053
+  if [[ "$got" == $2 ]]; then pass=$((pass+1)); echo "PASS helm-note:$1"; else fail=$((fail+1)); echo "FAIL helm-note:$1 — got '$got'"; fi
+}
+note_case minor-on-patch-row 'helm-bump — helm_release.cilium: 1.20.6 → 1.21.0 is a MINOR bump*' "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.6 1.21.0 "$CV" "$CV")]"
+note_case patch-on-shadow-row 'helm-shadow — helm_release.cilium: its apply_helm row is mode: shadow' "$POL_CIL_SH" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV")]"
+note_case minor-on-shadow-row 'helm-bump — *' "$POL_CIL_SH" "[$(helm_rcv cilium cilium 1.20.6 1.21.0 "$CV" "$CV")]"
+note_case patch-on-on-row "" "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV")]"
+note_case not-alone-is-the-loops "" "$POL_CIL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
+note_case no-helm-change "" "$POL_CIL" "[$CM_X]"
+# the committed row ships in SHADOW: a merged Cilium patch is read, journalled and refused, not applied
+note_case committed-row-is-shadow 'helm-shadow — helm_release.cilium: *' "$POL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV")]"
+# ── A SHADOW row widens NOTHING the box applies (review on PR#5575). Contract (policy/mgmt/plan-input.yaml
+# `mode`, docs/management-box.md §"Helm release applies"): a row that is not `on` puts its address inside the
+# allowlist ONLY for a plan whose single changed address is that release — the plan the shadow read is
+# about, which ends in the `helm-shadow` refusal. Beside any other change the release is OUTSIDE, as it was
+# before it had a row, so the whole plan is refused and `apply_split` never applies the rest.
+# The plan shape: a Cilium patch + one other allowlisted change, through the loop's own sequence
+# (mgmt_apply_allowed … whole → the gates → mgmt_split_step).
+# control 1: the other change alone is the box's (else `outside` below would prove nothing)
+apply_case shadow-control-rest-alone      allowed        "$POL_CIL_SH" "[$CM_X]"
+# control 2: with the row ON the same plan is inside the allowlist and split-able (helm-not-alone → rest first)
+apply_case shadow-control-on-row-mixed    helm-not-alone "$POL_CIL"    "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
+# the shadow row, alone: inside (the gate and the preflight reads run; the loop then refuses helm-shadow)
+apply_case shadow-row-alone               allowed        "$POL_CIL_SH" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV")]"
+# the shadow row beside another change: OUTSIDE — the whole plan is refused, as before the row existed
+apply_case shadow-row-mixed               outside        "$POL_CIL_SH" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
+apply_case committed-shadow-cilium-mixed  outside        "$POL"        "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
+# … beside a release whose row is on (argo-cd), too: two releases, the shadow one outside
+apply_case shadow-row-beside-on-release   outside        "$POL_CIL_SH" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $H_ARGO]"
+# what the refusal names: exactly the shadow release, never the allowlisted rest
+sh_out="$T/plan-shadow-mixed-names.bin"
+sh_ch="$(jq -n --argjson rc "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]" '{resource_changes:$rc, output_changes:{}}' | mgmt_plan_digest "$sh_out")"
+got="$(printf '%s\n' "$sh_ch" | mgmt_apply_allowed "$POL_CIL_SH" main whole | tr '\n' ' ')"
+if [ "$got" = "helm_release.cilium " ]; then pass=$((pass+1)); echo "PASS apply:shadow-row-mixed-names-the-release"
+else fail=$((fail+1)); echo "FAIL apply:shadow-row-mixed-names-the-release — got '$got'"; fi
+# a caller that hands over a SUBSET of the plan (mgmt_runner_admit's rest, no `whole`) never gets a shadow
+# row's address inside — one line there is not "the release alone in the plan"
+got="$(printf 'helm_release.cilium\tupdate\n' | mgmt_apply_allowed "$POL_CIL_SH" main | tr '\n' ' ')|$(printf 'helm_release.cilium\tupdate\n' | mgmt_apply_allowed "$POL_CIL" main | tr '\n' ' ')"
+if [ "$got" = "helm_release.cilium |" ]; then pass=$((pass+1)); echo "PASS apply:shadow-row-subset-is-outside"
+else fail=$((fail+1)); echo "FAIL apply:shadow-row-subset-is-outside — got '$got'"; fi
+# the gate holds on its own (as helm-not-listed does): a shadow row beside another change is `helm-shadow`,
+# another rule than helm-not-alone, so mgmt_split_step takes nothing apart
+split_case shadow-cilium-plus-rest no "$POL_CIL_SH" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
+split_case committed-shadow-cilium-plus-rest no "$POL" "[$(helm_rcv cilium cilium 1.20.4 1.20.6 "$CV" "$CV"), $CM_X]"
 # the scope check: equal (order-free) passes; a missing address (tofu excluded a dependent too) and an
 # extra one (the scoped plan carried more than was named) each fail closed and are named
 sk() {  # <name> <want-rc> <want output ('|' TAB, ';' lines)> <expected> <scoped>
@@ -413,6 +548,39 @@ left="$(grep -c . "$T/vseq")"
 if [ "$left" = 2 ]; then pass=$((pass+1)); echo "PASS verdict-poll:deadline-reading-count (4 readings)"
 else fail=$((fail+1)); echo "FAIL verdict-poll:deadline-reading-count — $((6-left)) readings, want 4"; fi
 poll_case unrunnable        2 "1 1 1 1"     2
+# A row's `require_ok` (mgmt_verdict_poll's third argument): a reading passes only when the named checks
+# read `ok` in it too. RSEQ = one "<rc>:<cilium-backend status>:<bgp status>" per call. Contract: the rank
+# alone passes degraded → degraded; with the requirement a degraded reading whose BGP is peer-down does not.
+reqpoll_case() {  # <name> <want-rc> <seq> <baseline rc> <require csv> [grep -x for the output]
+  local name="$1" want="$2" seq="$3" vb="$4" req="$5" pat="${6:-}" out rc
+  printf '%s\n' $seq >"$T/rseq"
+  out="$( mgmt_verdict() { local v; v="$(head -1 "$T/rseq")"; sed -i 1d "$T/rseq"; [ -n "$v" ] || v="1:absent:absent"
+            IFS=: read -r vr cb bg <<<"$v"
+            jq -cn --arg cb "$cb" --arg bg "$bg" '{reasons:["prometheus: not-ready"], checks:[{check:"cilium-backend", status:$cb, detail:"13/14 agents hold the backend"}, {check:"bgp", status:$bg, detail:"27/28 established"}]}'
+            return "$vr"; }
+          echo 0 >"$T/hclock"; _mgmt_now() { cat "$T/hclock"; }
+          _mgmt_sleep() { echo $(( $(cat "$T/hclock") + $1 )) >"$T/hclock"; }
+          MGMT_POSTCHECK_INTERVAL=30 MGMT_POSTCHECK_TIMEOUT=90 mgmt_verdict_poll "$vb" "$T/rpoll.json" "$req" )"; rc=$?
+  if [ "$rc" = "$want" ] && { [ -z "$pat" ] || grep -qx -- "$pat" <<<"$out"; }; then pass=$((pass+1)); echo "PASS verdict-poll-require:$name (rc=$rc)"
+  else fail=$((fail+1)); echo "FAIL verdict-poll-require:$name — want rc=$want${pat:+ + '$pat'}, got rc=$rc: $out"; fi
+}
+# baseline degraded (Prometheus), after degraded with both required checks ok → no worse AND ok → pass
+reqpoll_case degraded-required-ok     0 "2:ok:ok"                              2 cilium-backend,bgp
+# the same ranks, but BGP reads degraded at the end: WITHOUT the requirement it passes (rank no worse) …
+reqpoll_case no-require-rank-only     0 "2:ok:degraded"                        2 ""
+# … WITH it, it is polled to the deadline (4 readings) and STOPS naming the check
+reqpoll_case required-bgp-degraded    2 "2:ok:degraded 2:ok:degraded 2:ok:degraded 2:ok:degraded" 2 cilium-backend,bgp "box verdict: a required read is not ok — bgp degraded: 27/28 established"
+# the agents come back during the roll's tail: not ok twice, then ok → pass (the poll waits, it does not act)
+reqpoll_case required-recovers        0 "2:degraded:degraded 2:ok:degraded 2:ok:ok" 2 cilium-backend,bgp
+# a backend that never returns (FU-258's symptom) → STOP naming cilium-backend
+reqpoll_case required-backend-missing 2 "0:degraded:ok 0:degraded:ok 0:degraded:ok 0:degraded:ok" 0 cilium-backend,bgp "box verdict: a required read is not ok — cilium-backend degraded: 13/14 agents hold the backend"
+# a check the verdict did not run (skip — the kube API was down) is not ok either
+reqpoll_case required-skipped         2 "0:skip:ok 0:skip:ok 0:skip:ok 0:skip:ok" 0 cilium-backend,bgp
+# mgmt_verdict_not_ok on a JSON that carries no such check, and on no JSON at all → `absent`, never ok
+echo '{"checks":[{"check":"bgp","status":"ok"}]}' >"$T/vno.json"
+got="$(mgmt_verdict_not_ok "$T/vno.json" cilium-backend,bgp)|$(mgmt_verdict_not_ok "$T/never-written.json" bgp)"
+if [ "$got" = "cilium-backend absent: |bgp absent: " ]; then pass=$((pass+1)); echo "PASS verdict-not-ok:absent-is-not-ok"
+else fail=$((fail+1)); echo "FAIL verdict-not-ok:absent-is-not-ok — got '$got'"; fi
 
 # no baseline rc (the pre-FU-302 call shape) → the verdict is never read
 printf '0\n' >"$T/vseq"; post_case no-verdict-baseline 0 "ok"
@@ -731,7 +899,7 @@ awk "/^remote='/{f=1} f{print} f && /^   exit \\\$rc'/{exit}" "$HERE/mgmt-tf.sh"
 [ -s "$TC/remote.sh" ] && ! grep -q "'" "$TC/remote.sh" && bash -n "$TC/remote.sh"
 tc_ok "mgmt-tf.sh: the box-side script parses (no stray quote)" $? "$(bash -n "$TC/remote.sh" 2>&1 | head -3)"
 grep -A3 -F 'if [ "$MODE" = apply ] && [ $rc = 0 ] && [ "${SCOPED:-1}" = 0 ]; then' "$TC/remote.sh" \
-  | grep -qF '( . "$L" && mgmt_refresh_talosconfig "$R/tofu" /var/lib/mgmt/state/main/terraform.tfstate ) >&2 \'
+  | grep -qF '( . "$L" && mgmt_refresh_talosconfig "$R/tofu" "$V/state/main/terraform.tfstate" ) >&2 \'
 tc_ok "mgmt-tf.sh: a successful FULL apply refreshes, in a subshell that cannot change rc" $? "call not found behind the full-apply condition"
 
 # ── mgmt_talosconfig_vs_git: the provisioning refusal's comparison (mgmt-provision-secrets.sh) ──
@@ -829,8 +997,133 @@ bk next-helm-not-alone '[[ "$(mgmt_refusal_next "main: helm-not-alone — the he
 bk next-helm-other-rules '[[ "$(mgmt_refusal_next "main: helm-action — the helm change fails the auto-apply precondition — human apply")" == "the plan installs, replaces or removes a helm release"*"Helm release applies)" ]] && [[ "$(mgmt_refusal_next "main: helm-not-listed — the helm change fails the auto-apply precondition — human apply")" == *"no apply_helm row"*"Helm release applies)" ]] && [[ "$(mgmt_refusal_next "main: helm precondition unreadable — human apply")" == "the box could not read the helm changes of the plan"* ]]'
 bk next-helm-split-not-clean '[[ "$(mgmt_refusal_next "main: helm-not-alone and the split is not clean (2 expected, 3 planned) — human apply")" == "the box could not split the mixed plan into clean steps: read the box journal"* ]] && [[ "$(mgmt_refusal_next "main: apply_split unreadable — human apply")" == "the box could not split the mixed plan"* ]] && [[ "$(mgmt_refusal_next "main: helm-not-alone and the split is not clean (2 expected, ? planned — the step\x27s plan errored) — human apply")" == "the box could not split the mixed plan into clean steps"* ]] && [[ "$(mgmt_refusal_next "main: helm-not-alone and the split is not clean (2 expected, ? planned — the step\x27s plan summary failed) — human apply")" == "the box could not split the mixed plan"* ]]'
 bk next-helm-never-generic '! grep -q "Node taints\|^human apply in a window: devbox" <<<"$(for r in helm-not-alone helm-action helm-not-listed; do mgmt_refusal_next "main: $r — the helm change fails the auto-apply precondition — human apply"; done; mgmt_refusal_next "main: helm precondition unreadable — human apply"; mgmt_refusal_next "main: helm-not-alone and the split is not clean (2 expected, ? planned) — human apply"; mgmt_refusal_next "main: apply_split unreadable — human apply")"'
+# helm-bump (a `bump: patch` row meeting a minor) and helm-shadow (a row in shadow), worded as mgmt-apply.sh
+# writes them: each names its own next step — the attended runbook path, the row flip — never the generic one
+bk next-helm-bump-and-shadow '[[ "$(mgmt_refusal_next "main: helm-bump — the helm change fails the auto-apply precondition — human apply")" == *"PATCH upgrades only"*"Class-6 bump: Cilium)" ]] && [[ "$(mgmt_refusal_next "main: helm-shadow — helm_release.cilium 1.20.4 → 1.20.6 passed the gate and the preflight reads; its apply_helm row is mode: shadow, so the box does not apply it — human apply, or flip the row")" == *"mode: shadow"*"flips the row to on"* ]]'
 bk next-generic-unchanged '[[ "$(mgmt_refusal_next "main: 2 address(es) outside the apply allowlist — human apply")" == "human apply in a window: devbox run mgmt-tf -- plan, read it, apply <plan-id>. Node taints of a running fleet rollout clear when it ends" ]] && [[ "$(mgmt_refusal_next "main: talos-controlplane — 1 Talos config change(s) fail the auto-apply precondition — human apply")" == "human apply in a window"* ]]'
 rm -rf "$B"
+
+# ── the substrate window's classifier (ADR-180, docs/management-box.md §MB6 "What counts as a substrate
+# PR"; build order 1) — the pure half: mgmt_substrate_class, mgmt_substrate_shapes, mgmt_substrate_change
+# over synthetic plans through the loop's own digest. The sentinel's use of them, the live half of the
+# Talos shape and the two replays are mgmt-sentinel-test.sh (the real script, end to end).
+sc() {  # <name> <from> <to> <box path on|off> <want "class[ why]">
+  local got; got="$(mgmt_substrate_class "$2" "$3" "$4" | tr '\t' ' ')"
+  if [ "$got" = "$5" ]; then pass=$((pass+1)); echo "PASS substrate-class:$1 ($got)"
+  else fail=$((fail+1)); echo "FAIL substrate-class:$1 — want '$5', got '$got'"; fi
+}
+# §MB6: patch = same minor, higher patch AND a proven unattended box path; attended = a minor, a major,
+# a downgrade, anything unparseable, and every component without that path.
+sc patch-with-path        1.14.8 1.14.9  on  "patch"
+sc patch-two-digits       1.14.9 1.14.10 on  "patch"                                     # 10 > 9 as NUMBERS
+sc patch-without-path     1.14.8 1.14.9  off "attended a patch, but no unattended box path"
+sc minor                  1.14.8 1.15.0  on  "attended a minor"
+sc major                  1.14.8 2.0.0   on  "attended a major"
+sc downgrade-patch        1.14.8 1.14.1  on  "attended a downgrade"
+sc downgrade-minor        1.14.8 1.13.9  on  "attended a downgrade"                       # a lower minor with a higher patch is still down
+sc downgrade-major        2.0.0  1.99.99 on  "attended a downgrade"
+sc pre-release            1.14.8 1.15.0-beta.1 on "attended the version it moves to is not a plain X.Y.Z"
+sc unknown-to             1.14.8 '?'     on  "attended the version it moves to is not a plain X.Y.Z"
+sc unknown-from           '?'    1.14.9  on  "attended the version it moves from is not a plain X.Y.Z"
+# what may leave the box of a version: a short plain token, the leading v dropped — else `?`
+sv() { local got; got="$(_mgmt_sub_ver "$2")"; if [ "$got" = "$3" ]; then pass=$((pass+1)); echo "PASS substrate-ver:$1"; else fail=$((fail+1)); echo "FAIL substrate-ver:$1 — want '$3', got '$got'"; fi; }
+sv plain v1.14.8 1.14.8; sv no-v 1.36.1 1.36.1; sv empty "" '?'; sv markdown '1.2.3 @x' '?'; sv html '<b>' '?'; sv long "$(printf '1%.0s' {1..60})" '?'
+
+# sub_plan <out> <talos before> <talos after> <k8s: before after | "absent"> <cilium before> <cilium after> [values: same|changed]
+#   two nodes (wk-03 a worker, cp-01 a control plane) at one Talos version each side; the Cilium release;
+#   the kubernetes_version output. Prints the changed lines (the digest's stdout).
+sub_plan() {
+  local out="$1" tb="$2" ta="$3" k="$4" cb="$5" ca="$6" vals="${7:-same}" kb ka
+  kb="${k%% *}"; ka="${k##* }"
+  jq -n --arg tb "$tb" --arg ta "$ta" --arg k "$k" --arg kb "$kb" --arg ka "$ka" --arg cb "$cb" --arg ca "$ca" --arg vals "$vals" '
+    def nodes($v): {"wk-03": {role: "worker", version: $v, schematic: "s"}, "cp-01": {role: "controlplane", version: $v, schematic: "s"}};
+    {resource_changes: (
+       (if ($tb != $ta) or ($k != "absent" and $kb != $ka) then [("wk-03", "cp-01") | {address: "talos_machine_configuration_apply.node[\"\(.)\"]", type: "talos_machine_configuration_apply", index: ., mode: "managed",
+            change: {actions: ["update"], before: {apply_mode: "no_reboot"}, after: {apply_mode: "no_reboot"}, after_unknown: {}}}] else [] end)
+       + (if $cb == "" then [] else [{address: "helm_release.cilium", type: "helm_release", mode: "managed",
+            change: {actions: (if $cb != $ca or $vals == "changed" then ["update"] else ["no-op"] end),
+                     before: {name: "cilium", namespace: "kube-system", version: $cb, values: ["a"]},
+                     after: {name: "cilium", namespace: "kube-system", version: $ca, values: [(if $vals == "changed" then "b" else "a" end)]}, after_unknown: {}}}] end)),
+     output_changes: ({node_install_targets: {actions: (if $tb != $ta then ["update"] else ["no-op"] end), before: nodes($tb), after: nodes($ta), after_unknown: false}}
+       + (if $k == "absent" then {} else {kubernetes_version: {actions: (if $kb == "-" then ["create"] elif $kb != $ka then ["update"] else ["no-op"] end),
+            before: (if $kb == "-" then null else $kb end), after: $ka, after_unknown: false}} end))}' | mgmt_plan_digest "$out"
+}
+# sub <name> <policy> <rollout> <head: sub_plan args, "|"-separated> <master: same, or "none"> <nodes "a b"|""> <want: lines, tabs as spaces, joined by " / ">
+sub() {
+  local name="$1" pol="$2" roll="$3" h="$4" m="$5" nodes="$6" want="$7" ch got rc
+  local -a ha ma
+  IFS='|' read -r -a ha <<<"$h"
+  ch="$(sub_plan "$T/sub-$name.h" "${ha[@]}")" || { fail=$((fail+1)); echo "FAIL substrate:$name — the head fixture did not digest"; return; }
+  if [ "$m" != none ]; then IFS='|' read -r -a ma <<<"$m"; sub_plan "$T/sub-$name.m" "${ma[@]}" >/dev/null || { fail=$((fail+1)); echo "FAIL substrate:$name — the master fixture did not digest"; return; }; fi
+  # shellcheck disable=SC2086  # the node list is word-split on purpose
+  got="$(printf '%s\n' "$ch" | mgmt_substrate_change "$pol" main "$T/sub-$name.h" "$T/sub-$name.m" "$roll" $nodes)"; rc=$?
+  got="rc$rc $(printf '%s' "$got" | tr '\t' ' ' | paste -sd/ - | sed 's|/| / |g')"
+  if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "PASS substrate:$name"
+  else fail=$((fail+1)); echo "FAIL substrate:$name"; echo "     want [$want]"; echo "     got  [$got]"; fi
+}
+APPL='v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.20.4'   # master = the applied state: nothing moves
+# POL_CP: Talos config applies on control planes are the box's (the committed toggle); Cilium's row reads
+# `mode: shadow` there, as committed. POL_CIL (above): the Cilium row with no `mode` = on.
+# Talos patch, both nodes named by the install impact, rollout on, the box applies the plan whole → patch
+sub talos-patch "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "$APPL" "wk-03 cp-01" \
+  "rc0 held talos 1.14.8 1.14.9 patch  2 / pr patch  talos 1.14.8→1.14.9"
+# the same bump with `reconcile_rollout.enabled` off (or unreadable): Talos has no box path → attended
+sub talos-patch-rollout-off "$POL_CP" false 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "$APPL" "wk-03 cp-01" \
+  "rc0 held talos 1.14.8 1.14.9 attended a patch, but no unattended box path 2 / pr attended talos: a patch, but no unattended box path talos 1.14.8→1.14.9"
+sub talos-patch-rollout-unread "$POL_CP" "" 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "$APPL" "wk-03 cp-01" \
+  "rc0 held talos 1.14.8 1.14.9 attended a patch, but no unattended box path 2 / pr attended talos: a patch, but no unattended box path talos 1.14.8→1.14.9"
+# a patch whose plan the box would REFUSE — the control-plane toggle off fails the Talos gate on cp-01 → attended
+sub talos-patch-gate-refuses "$POL_NOCP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "$APPL" "wk-03 cp-01" \
+  "rc0 held talos 1.14.8 1.14.9 patch  2 / pr attended the box would not apply this plan whole after the merge (talos-controlplane) talos 1.14.8→1.14.9"
+# the version moves in the DECLARATION but the install impact named no node (live already runs it, or
+# a reinstall-class window): no Talos shape
+sub talos-no-node-named "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "$APPL" "" "rc0 "
+# Cilium: attended while its row reads shadow; patch once the row is on; a minor is attended either way
+sub cilium-patch-shadow "$POL_CP" true 'v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.20.6' "$APPL" "" \
+  "rc0 held cilium 1.20.4 1.20.6 attended a patch, but no unattended box path  / pr attended cilium: a patch, but no unattended box path cilium 1.20.4→1.20.6"
+sub cilium-patch-row-on "$POL_CIL" true 'v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.20.6' "$APPL" "" \
+  "rc0 held cilium 1.20.4 1.20.6 patch   / pr patch  cilium 1.20.4→1.20.6"
+sub cilium-minor-row-on "$POL_CIL" true 'v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.21.0' "$APPL" "" \
+  "rc0 held cilium 1.20.4 1.21.0 attended a minor  / pr attended cilium: a minor cilium 1.20.4→1.21.0"
+# a Cilium patch that also moves the release's values: the box refuses it (helm-bump) → attended
+sub cilium-patch-and-values-row-on "$POL_CIL" true 'v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.20.6|changed' "$APPL" "" \
+  "rc0 held cilium 1.20.4 1.20.6 patch   / pr attended the box would not apply this plan whole after the merge (helm-bump) cilium 1.20.4→1.20.6"
+# NOT HELD: a values change with the chart version unchanged
+sub cilium-values-only "$POL_CIL" true 'v1.14.8|v1.14.8|1.36.1 1.36.1|1.20.4|1.20.4|changed' "$APPL" "" "rc0 "
+# Kubernetes: every change is attended — a patch included (no box path), and a minor
+sub k8s-patch "$POL_CP" true 'v1.14.8|v1.14.8|1.36.1 1.36.8|1.20.4|1.20.4' "$APPL" "" \
+  "rc0 held kubernetes 1.36.1 1.36.8 attended a patch, but no unattended box path  / pr attended kubernetes: a patch, but no unattended box path kubernetes 1.36.1→1.36.8"
+sub k8s-minor "$POL_CP" true 'v1.14.8|v1.14.8|1.36.1 1.37.0|1.20.4|1.20.4' "$APPL" "" \
+  "rc0 held kubernetes 1.36.1 1.37.0 attended a minor  / pr attended kubernetes: a minor kubernetes 1.36.1→1.37.0"
+# MIXED: two patches of two components with BOTH box paths on — still attended, and the key is the sorted set
+sub mixed-two-patches "$POL_CIL" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.6' "$APPL" "wk-03 cp-01" \
+  "rc0 held cilium 1.20.4 1.20.6 patch   / held talos 1.14.8 1.14.9 patch  2 / pr attended 2 components — one release is one component cilium 1.20.4→1.20.6 + talos 1.14.8→1.14.9"
+sub mixed-three "$POL_CIL" true 'v1.14.8|v1.14.9|1.36.1 1.36.8|1.20.4|1.20.6' "$APPL" "wk-03 cp-01" \
+  "rc0 held cilium 1.20.4 1.20.6 patch   / held kubernetes 1.36.1 1.36.8 attended a patch, but no unattended box path  / held talos 1.14.8 1.14.9 patch  2 / pr attended 3 components — one release is one component cilium 1.20.4→1.20.6 + kubernetes 1.36.1→1.36.8 + talos 1.14.8→1.14.9"
+# MASTER-RELATIVE: the same planned value in both plans is master's own pending move, not this head's …
+sub master-own-talos "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "wk-03 cp-01" \
+  "rc0 master talos 1.14.9"
+sub master-own-k8s-and-cilium "$POL_CP" true 'v1.14.8|v1.14.8|1.36.1 1.36.8|1.20.4|1.20.6' 'v1.14.8|v1.14.8|1.36.1 1.36.8|1.20.4|1.20.6' "" \
+  "rc0 master cilium 1.20.6 / master kubernetes 1.36.8"
+# … a different value is this head's, and `from` is what MASTER declares (1.14.9), not the applied 1.14.8 …
+sub master-pending-head-further "$POL_CP" true 'v1.14.8|v1.14.10|1.36.1 1.36.1|1.20.4|1.20.4' 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "wk-03 cp-01" \
+  "rc0 held talos 1.14.9 1.14.10 patch  2 / pr patch  talos 1.14.9→1.14.10"
+# … and one component each: master's Talos bump is pending, the head adds Kubernetes
+sub master-talos-head-k8s "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.8|1.20.4|1.20.4' 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' "wk-03 cp-01" \
+  "rc0 master talos 1.14.9 / held kubernetes 1.36.1 1.36.8 attended a patch, but no unattended box path  / pr attended kubernetes: a patch, but no unattended box path kubernetes 1.36.1→1.36.8"
+# the `kubernetes_version` output on its FIRST plan (no applied value yet — the commit that adds it,
+# until the box applies it): master's own once master carries it; on a head alone there is no applied
+# value to move from, which is unparseable → attended (fail closed, never "no change")
+sub k8s-output-new-on-master "$POL_CP" true 'v1.14.8|v1.14.8|- 1.36.1|1.20.4|1.20.4' 'v1.14.8|v1.14.8|- 1.36.1|1.20.4|1.20.4' "" \
+  "rc0 master kubernetes 1.36.1"
+sub k8s-output-new-bumped-on-head "$POL_CP" true 'v1.14.8|v1.14.8|- 1.36.8|1.20.4|1.20.4' 'v1.14.8|v1.14.8|- 1.36.1|1.20.4|1.20.4' "" \
+  "rc0 held kubernetes 1.36.1 1.36.8 attended a patch, but no unattended box path  / pr attended kubernetes: a patch, but no unattended box path kubernetes 1.36.1→1.36.8"
+# UNREADABLE → rc 1, never "no change": a head plan with no kubernetes_version output; master's plan
+# missing (not made) or without the output — each only matters once the head shows a shape
+sub head-no-k8s-output "$POL_CP" true 'v1.14.8|v1.14.8|absent|1.20.4|1.20.4' "$APPL" "" "rc1 "
+sub master-plan-missing "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' none "wk-03 cp-01" "rc1 "
+sub master-no-k8s-output "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' 'v1.14.8|v1.14.8|absent|1.20.4|1.20.4' "wk-03 cp-01" "rc1 "
+sub no-shape-needs-no-master "$POL_CP" true "$APPL" none "" "rc0 "
 
 echo "mgmt-policy-test: PASS $pass/$((pass+fail))"
 [ $fail = 0 ]

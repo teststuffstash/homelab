@@ -1533,7 +1533,7 @@ corpus-batch filter stops keying jail-lane on ¬agent-fix; `devbox run board` (t
 operator view, platform pilot) renders backlog as aggregates and lists only human-actionable
 classes.
 
-### ADR-110 — The maintenance session: the codeowner gate is the corpus-loaded SESSION, not the per-PR tap
+### ADR-110 — The maintenance session: the codeowner gate is the corpus-loaded SESSION, not the per-PR tap (amended 2026-12-23 — a family slice replaces the corpus)
 
 **Decision** (operator, 2026-08-18, the board-clearing session that proved the shape): for the
 MAINTENANCE stream — no single Goal, reacting to alerts/board items — the human codeowner gate
@@ -1558,6 +1558,19 @@ human" ruling; the gate stays human — the human's unit changed from tap to ses
 verdict-writer AND merge-executor in-session; CLAUDE.md §How changes land gains the
 maintenance-session paragraph in the G01-flip session (unparked same day); double-review
 (subagent → seat → bot) unchanged for seat-authored work.
+
+**Amended 2026-12-23 (operator): the read's context is a family SLICE, not the corpus.** The
+design-agents corpus is operator-typed only since 2026-09-27 and read per island since
+2026-10-26, so no session the seat starts on its own can meet the corpus condition, and parked
+`agents/**` PRs went back to per-PR operator reads. For machine PRs under `agents/**` the gate is
+now executed through the [`codeowner-read`](../.claude/skills/codeowner-read/SKILL.md) skill: an
+Opus reader subagent loads one family's read map once and reads each parked PR of that family
+against it; the seat approves the small and escalates the big by the rubric above. What does
+NOT move: cluster identities approve and merge nothing, the authority is the operator-started
+session, and a path with no family file stays the operator's read. **Considered:** keeping the
+corpus condition (it no longer loads); a standing approval with no read (rejected above, still
+rejected — the slice read is what makes it a codeowner read); un-owning `agents/**` (the
+[census](spikes/codeowner-catches.md) found every outage-class catch there).
 
 ### ADR-111 — The merge-path updater moves in-cluster; "GitHub-hosted by design" is superseded
 
@@ -1647,6 +1660,8 @@ with a fail-open degrade, not window accounting — new designs don't get to cit
 **Consequences:** chunk G (homelab#438) builds the module split + ingest; the ledger sqlite
 stays the single window authority; operator console usage stays unmetered by declared practice
 (operator: paid rides go through claude-go; the opencode TUI is for free-model play only).
+
+**Addendum (2026-12-26, homelab#5565):** the receiver of half (1), the old proxy's ingest listener and window ledger, retires with the old proxy (operator rulings on homelab#4746 and homelab#4822), so from this change the jail's shim meters nothing and pushes nothing. This narrows the scope of half (1) to a meter that exists. Its rule is unchanged: the jail's toolchain depends on nothing in the cluster, and a meter of the jail's usage pushes its rows and is never a route. Half (2) stands.
 
 ### ADR-106 — Goal lane v1.2: single-mode feature goals, origin lineage, the findings store, a demoted fence, a freed mutex
 
@@ -3225,6 +3240,15 @@ use, so the platform runs its own first-seen clock ([renovate.md §The image
 clock](renovate.md#the-image-clock)); a prod pin absent from git gives the stacks nothing to read
 (Postgres, FU-323). Revisit: shrink to 10 days if stacks routinely land the bump within a few.
 
+**Amended 2026-12-27 (operator): cluster substrate is exempt from the 14-day offset.** Talos,
+Kubernetes and Cilium (dependency class 6) wait the global 7-day cooldown, not 14: the offset buys
+stacks time to run a platform component in their own test clusters, and no stack runs Talos or
+Cilium there, nor in practice pins the Kubernetes version. The Consequences line naming Cilium
+among the manual lanes floored by the offset is superseded for class 6. No Renovate manager reads
+the substrate pins today; the rule that exempts these packages lands with the class-6 proposer
+(FU-319, homelab#1988). First consumer: `MgmtSubstrateBehind`'s clock
+([management-box.md](management-box.md) §MB2).
+
 ### ADR-167 — Jail clusters: a jail's kind/k3d gate runs in a throwaway kata+dind pod on nx-01, never on the jail host (2026-11-22)
 **Status:** Proposed (2026-11-22; cap, priority and egress are defaults for the operator to confirm).
 **Decision:** a jail session or its subagent that needs a Docker daemon runs `scripts/jail-cluster.sh`:
@@ -3355,3 +3379,84 @@ work and lets a reviewer reject a correct solution solely because its implementa
 Leaving behaviour open would also deprive the reviewer of an independent standard.
 **Consequences:** earlier issues supply evidence only. Scratch probes (ADR-172) stop when the
 deciding question is answered. Required spec rows and literal text requirements stay exact.
+
+### ADR-177 — A build island's queued item is one requirement, and a ride may build it with subagents (2026-12-22)
+**Status:** Accepted.
+**Decision:** [Island intake](../islands/intake/rules/intake.md) step 4 queues up to one whole
+requirement per item on a build island — its tables, rows and the code and tests that prove them.
+A cut is taken only where a part could not be built in one ride, must land separately for master
+to stay correct, or belongs to another requirement that can ride in parallel; parallel parts are
+children of one Goal on its own base, never a serial `blockedBy` chain on master. The platform
+worker ([`.agents/fix.yaml`](../.agents/fix.yaml)) may build a deliverable's independent parts with
+subagents inside its ride and lands them as one branch and one PR. Spec-first stays (ADR-176).
+**Considered:** keeping small slices (rejected: cost per line and serial wall clock); dropping
+spec-first and porting by replay comparison (rejected by the operator: it copies the old bugs).
+**Why:** scan-island rides on #4867/#4858/#4844/#4818 took 3–19 min and 14–28 turns for +135..+260
+lines on claude/sonnet — far under a ride's capacity. Cut one slice per hourly tick, the scan
+decision became a multi-week chain, and every ~150-line slice paid an intake sitting, two lens
+reviews, a ride and two PR reviews.
+**Consequences:** fewer, larger PRs and fewer review passes per line. The specs reviewer's pack
+grows (watch `SpecsReviewPartialRead`). A ride that runs out of budget leaves a resumable branch,
+as today.
+
+### ADR-178 — The old launcher takes only changes that cannot wait, and each carries the launch island's page (2026-12-23)
+**Status:** Accepted (operator, 2026-12-23).
+**Decision:** a change to a file the [launch island](../islands/launch/README.md) replaces (§What this
+replaces is the list) needs a reason on the record: an outage, the old proxy's retirement, a
+switch-over step, or an operator ruling, each with its issue. The same change updates the page under
+`islands/launch/specs/` that holds the behaviour, or says why no page does. Anything else is work for
+the island. `scripts/old-launcher-lint.sh` enforces both in `ci` (the pull request description) and in
+`githooks/pre-push` (the commit messages), and `scripts/pr-open-check` tells a worker before its PR opens; [island intake](intake/agent-loop.md) forwards an item with
+no reason; the code reviewer checks that the reason is true.
+**Considered:** an intake rule alone (rejected: 10 of the 15 commits to these files between 2026-12-09
+and 2026-12-23 came from seat sessions, which intake mostly never sees); a full freeze (rejected: the old
+launcher runs every ride until the switch-overs); a second list of files in the lint (rejected: it
+would outlive the switch-overs).
+**Why:** the same behaviour was being built twice. #5099 and #5107 changed the old launcher and left the
+island's pages stating the old rule, which a build from those pages would have brought back.
+**Consequences:** a known fault that can wait stays until the island takes that part over. A fix that edits a page gets a
+specs review, and can conflict with a launch Goal's branch on that page. A member that retires leaves the
+table, and the check with it.
+
+### ADR-179 — The fleet's Claude Code version comes from Anthropic's release pointer, not nixpkgs (2026-12-24)
+**Status:** Accepted (operator, 2026-12-24). Amends the claude-code member of the version sets
+([dependency-upgrades.md §Version SETS](dependency-upgrades.md#version-sets--what-must-move-together-operator-ruling-2026-09-27-owner-2014)).
+**Decision:** the weekly `devbox-update` writes the stamp's `claude-code@latest` entry from
+Anthropic's `latest` pointer and that release's manifest (version + the linux-x64 binary's sha256);
+claude-code leaves `version-sets/devbox.json`. The entry keeps its key and `version` field, so every
+reader of the stamp is unchanged. The worker image downloads that binary and checks the sum; the
+coordinator image and the seat keep installing the stamped version from Anthropic (npm, the
+installer). A model launch mid-week is handled by running the job again. Mechanism:
+`scripts/devbox-update.sh` (`stamp_claude_code`).
+**Considered:** staying on the devbox index (rejected: nixpkgs only re-fetches Anthropic's binary,
+and the unstable channel sat on 2.1.347 for a week while Opus 5.6 and Sonnet 5.6 needed 2.1.354);
+a nixpkgs-master rev pin (rejected: a hand pin someone must remove); Anthropic's `stable` pointer
+(rejected: it trails by about a week, the same gap on every model launch); a separate stamp file
+(rejected: four readers to change for no gain).
+**Why:** the harness has to be at least as new as the models the gateway offers; the only source
+that is never behind is the publisher's.
+**Consequences:** no soak — a bad release reaches the fleet on the next run; the cluster pin
+stays the revert and `version-sets/claude-code.pin` holds a version back. An unreadable pointer
+keeps the committed entry on the schedule and fails a hand run. Nothing yet ties the gateway's
+model list to the stamped version: a model moved before a re-stamp still runs on an old harness.
+
+### ADR-180 — Substrate bumps merge only in a fixed window, and `management-sentinel` is what withholds them (2026-12-27)
+**Status:** Accepted (operator, 2026-12-27: the five founding rulings and the rulings on the design's questions, both
+quoted in [management-box.md §MB6](management-box.md)). Built: the classifier (build order 1), the slot's policy block, calendar
+and Renovate-cron lint (2) and the shadow status, hold ledger, metrics and alerts (3) — nothing is withheld yet. Still open: `max_releases` above 1. Tracker: FU-319.
+**Decision:** the sentinel classifies a head from its PLAN, by what the head changes beyond master's own pending plan (a
+Talos version move, the Cilium chart version, the Kubernetes version), and posts `pending` — "plan ok, held" — on its
+one existing context. Inside the window the box releases one PR at a time, each when the previous one is done by the
+box's own evidence and its estimate fits (or the window is under 30 min old); only a patch of a component with a proven unattended box path
+is released by the clock — Talos alone at first, Cilium once its apply row is `on`. Minors, and every Kubernetes bump,
+are released by a person. The slot is declared once, in `policy/mgmt/plan-input.yaml`: the night after the 1st and 3rd
+Saturday, Sunday 00:00–06:00 Europe/Tallinn.
+**Considered:** Renovate's `schedule` as the gate (our merges are GitHub auto-merge, which it does not hold); merge at
+once and let the box wait (ruled out: PRs stay open); a separate required context (ruled out: no third check);
+un-arming until the window (no reader); a path rule for "substrate" (holds comment edits, misses overrides).
+**Why:** a substrate merge is the one merge that drains nodes, and nothing decided when it happens; the sentinel already
+plans every head and owns the required status. The slot is the measured quietest weekend night (table in §MB6).
+**Consequences:** a required status that stays `pending` for up to three weeks: of sixteen readers seven need a change,
+all ruled (the agent loop's four review predicates, `pr-wait`, the scan's PR cap, the updater's leg 1).
+Every writer of the status classifies, `mgmt-human-plan` included; the apply loop defers a substrate change that reached
+master unreleased. `MgmtSubstrateBehind` turns window-aware; two new alerts; the Kubernetes draft convention becomes a hold.

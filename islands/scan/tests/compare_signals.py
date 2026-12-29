@@ -53,6 +53,7 @@ FAMILY_HOLDS = {  # the fixture directories each family directory holds (`sessio
 }
 NEW_ENTRY = [sys.executable, "-m", "scan_island.signals"]
 WF_FILE = "get.workflows.platform-agents.json"
+PENDING = ("coordinate-perstack-nk26h", "coordinate-perstack-pm9cg")  # recorded rings the old side's fixture does not hold
 CRON_LABEL = "workflows.argoproj.io/cron-workflow"
 SCAN_START = "1786464900"  # the bridge's DISPATCH_PHASE_T0
 SEEDED = {("homelab", "833", "held-merged-unlinked", "operator", "master"): "1786000000",
@@ -336,6 +337,8 @@ def _kube(case: Case) -> KubeWorld:
     if case.workflow == "unreadable":
         kw.fault(WF_FILE, "fail")
         return kw
+    for name in PENDING:
+        kw.set(WF_FILE, ("items", _workflow_index(name), "status", "phase"), "Succeeded")
     file, source, cron = WORKFLOW_PODS[case.pod]
     meta = json.loads((FIXTURE_DIRS["dispatch-phase"] / "world" / "kubectl" / file).read_text("utf-8"))["metadata"]
     assert meta["name"] == case.pod
@@ -396,7 +399,7 @@ def old_decision(case: Case, old: OldRun) -> Decision | str:
 def run_new(case: Case, subject: list[str] | None = None):
     """(rc, stderr, recorded requests) of one new-side process; UnrecordedCall when a world met a call it holds no answer for."""
     argv = list(subject) if subject is not None else [*NEW_ENTRY, *case.argv]
-    env = {"SCAN_PHASE_POD": case.pod, "SCAN_PHASE_NS": case.ns, "HOSTNAME": "", "SCAN_JANITOR": "1" if case.janitor else ""}
+    env = {"SCAN_PHASE_POD": case.pod, "SCAN_PHASE_NS": case.ns, "HOSTNAME": "", "SCAN_JANITOR": "1" if case.janitor else "", "SCAN_RINGS_ABSORBED": ""}
     w = _push_world(case)
     if case.family == "dispatch-phase":
         kw = _kube(case)

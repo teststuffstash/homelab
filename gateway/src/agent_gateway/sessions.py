@@ -43,7 +43,7 @@ from .config import (
 from .control import ControlPlaneAuth, authorize_outcome, visible_to
 from .credentials import CredentialResolver, CredentialTransient, CredentialUnresolved
 from .headroom import Headroom, Verdict
-from .liveness import PodSource
+from .liveness import PodSource, PodState
 from .metrics import Metrics
 from .outcomes import OutcomeRefused, Outcomes, parse_outcome, public_outcome
 from .providers import Endpoint, EndpointSnapshot, eligible, order
@@ -59,12 +59,15 @@ from .pull import (
 from .ridecache import FLUSH_S, RideCache
 from .store import UNMINTED_PREFIX, Session, Store, iso
 from .tiers import clean_rate, cost_per_clean_ride, same_model
+from .versions import active_holds, dispatch_version
 
 log = logging.getLogger("gateway.sessions")
 
 TOKEN_PREFIX = "gws_"
 # GW-STORE-OUTAGE: a 503 store-unavailable's retry-after (data plane and control plane) — the flush loop's interval,
 # the soonest this pod reads the store again
+# GW-SESSIONS-RETRY ⚖: the launchers' own freshness bound for a bound session that has not pulled yet (#4593).
+HELD_UNPULLED_S = 300.0
 STORE_RETRY_AFTER = str(int(FLUSH_S))
 TOKEN_CHARS = 32  # url-safe chars after the prefix
 
@@ -137,7 +140,7 @@ class Admission:
     caller_pod: str | None = None  # GW-SESSIONS-LIVENESS: the caller's pod (a pod-bound caller token)
     caller_pod_uid: str | None = None
     attempt: int = 1  # GW-SESSIONS-RETRY: the consumer's automatic re-admission counter at this round
-    prefer: str = "cheapest"  # GW-SESSIONS-ADMIT §The preferred end of the list: `strongest` walks each list from its end
+    prefer: str = "cheapest"  # GW-SESSIONS-ADMIT §The preferred end of the list: `strongest` walks each list strongest first, by the derivation's score
 
 
 def parse_admission(policy: Policy, body: object) -> Admission:
@@ -212,11 +215,12 @@ def parse_admission(policy: Policy, body: object) -> Admission:
                      harness_explicit=harness_explicit, prefer=prefer)
 
 
-def assemble_env(self_url: str, harness: str, token: str, wire: str) -> dict[str, str]:
+def assemble_env(self_url: str, harness: str, token: str, wire: str, effort: str | None = None) -> dict[str, str]:
     """The pod's complete LLM env for `harness`, pointing at THIS gateway (GW-SESSIONS-ENV).
 
     `claude` gets exactly ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL (the names
-    agents/agent-session.sh renders today). The openai-dialect harnesses get what their PINNED CLI
+    agents/agent-session.sh renders today), then CLAUDE_CODE_EFFORT_LEVEL when the session has an
+    `effort` level; no other harness reads it. The openai-dialect harnesses get what their PINNED CLI
     was observed to read (agent-base 2026.10.15, in-cluster probe 2026-10-17 — the specs rows):
     goose 1.49.0 reads OPENAI_BASE_URL / OPENAI_API_KEY / GOOSE_MODEL only once GOOSE_PROVIDER
     names the openai provider; opencode 1.18.35 ignores OPENCODE_MODEL and its built-in openai
@@ -224,11 +228,14 @@ def assemble_env(self_url: str, harness: str, token: str, wire: str) -> dict[str
     openai-compatible provider block carrying the base url, the token and the model.
     """
     if harness == "claude":
-        return {
+        claude = {
             "ANTHROPIC_BASE_URL": f"{self_url}/anthropic",
             "ANTHROPIC_AUTH_TOKEN": token,
             "ANTHROPIC_MODEL": wire,
         }
+        if effort is not None:
+            claude["CLAUDE_CODE_EFFORT_LEVEL"] = effort
+        return claude
     if harness == "opencode":
         return {"OPENCODE_CONFIG_CONTENT": json.dumps(opencode_config(f"{self_url}/openai/v1", token, wire), separators=(",", ":"))}
     env = {"OPENAI_BASE_URL": f"{self_url}/openai/v1", "OPENAI_API_KEY": token}
@@ -290,12 +297,27 @@ class SessionService:
         self.orcatalog = None  # an orcatalog.OpenRouterCatalog: the cells' entry states + the canary gate (app.py hands it in)
         self.tier_derivation = None  # a tierview.TierDerivation: the lists the walk reads (GW-SESSIONS-ADMIT; app.py hands it in)
 
-    def tier_models(self, rail: str, tier: str) -> tuple[str, ...] | None:
+    @staticmethod
+    def _axis(adm) -> str | None:
+        """The score axis the role's admissions walk (GW-SESSIONS-ADMIT §A role's score axis); None = the block's."""
+        return getattr(adm.role, "score", None)
+
+    def tier_models(self, rail: str, tier: str, axis: str | None = None) -> tuple[str, ...] | None:
         """The ordered list the walk reads for (rail, tier) — the DERIVED one (GW-SESSIONS-ADMIT §Where a tier's
         list comes from), never the policy's. None = the rail has no derivation (held `tiers-underived`); an
         empty tuple = derived, but this tier has no list there (the rail is passed over for the tier)."""
         td = self.tier_derivation
-        return td.walk(rail, tier) if td is not None else None
+        return td.walk(rail, tier, axis) if td is not None else None
+
+    def strongest_first(self, rail: str, tier: str, models: tuple[str, ...], axis: str | None = None) -> tuple[str, ...]:
+        """GW-SESSIONS-ADMIT §The preferred end of the list: the list walked strongest first — by the score the
+        derivation's evidence gives each id (highest first). ⚖ Equal scores keep the list's order from its end; an id
+        with no score is walked after every scored one, also from the list's end (so a list with no score is simply
+        walked from its end)."""
+        sc = self.tier_derivation.scores(rail, tier, axis) if self.tier_derivation is not None else {}
+        out = list(reversed(models))
+        out.sort(key=lambda m: (sc.get(m) is None, -(sc.get(m) or 0.0)))  # stable
+        return tuple(out)
 
     def eligible_cells(self, model: str, now: float) -> set[str] | None:
         """The providers the catalog admitted on `model` (GW-CATALOG-OR: a clean canary) — None when no
@@ -370,7 +392,7 @@ class SessionService:
             # dialect overall (the Go rail serves both) while this tier's cells speak another.
             # A rail the policy does not declare skips this check and falls to the role's list
             # below (role-rail-denied): it holds no cell to speak anything.
-            cells = self.tier_models(adm.rail_override, adm.tier) or ()
+            cells = self.tier_models(adm.rail_override, adm.tier, self._axis(adm)) or ()
             if cells and not any(self._cell_speaks(adm.rail_override, m, adm.harness) for m in cells):
                 return error(400, "harness-rail-mismatch",
                              f"harness {adm.harness} speaks {HARNESS_DIALECT[adm.harness]}; no cell of "
@@ -391,8 +413,8 @@ class SessionService:
             # ridden onto a cell that cannot.
             # (a rail with no derivation stays a candidate: the walk holds it `tiers-underived`.)
             candidates = [r for r in adm.role.rails
-                          if self.tier_models(r, adm.tier) is None
-                          or any(self._cell_speaks(r, m, adm.harness) for m in self.tier_models(r, adm.tier))]
+                          if self.tier_models(r, adm.tier, self._axis(adm)) is None
+                          or any(self._cell_speaks(r, m, adm.harness) for m in self.tier_models(r, adm.tier, self._axis(adm)))]
             if not candidates:
                 return self._defer(adm, "role-rail-denied", f"no rail allowed for role {adm.role.name} serves harness {adm.harness}")
         else:
@@ -400,12 +422,41 @@ class SessionService:
             # harness named = every allowed rail is walked, and the dispatch's harness is the
             # picked CELL's (`_for_cell`).
             candidates = list(adm.role.rails)
+        # GW-SESSIONS-ADMIT §A role's harnesses: a rail none of whose tier cells the role's list admits is
+        # passed over BEFORE any rail-level check, so it is never the blocked rail a defer names.
+        # (a rail with no derivation stays a candidate: the walk holds it `tiers-underived`.)
+        if not adm.harness_explicit and adm.role.harnesses is not None:
+            candidates = [r for r in candidates
+                          if (cells := self.tier_models(r, adm.tier, self._axis(adm))) is None
+                          or any(self._role_runs(adm, r, m) for m in cells)]
+            if not candidates:
+                return self._defer(adm, "role-rail-denied",
+                                   f"no rail of role {adm.role.name} has a tier {adm.tier} cell on harness {', '.join(adm.role.harnesses)}")
         # ⚖ The same (stack, task, round, attempt) from the same caller, for the same pod (or both
-        # unbound), while the earlier session is still active = a re-run of THAT admission (a killed
-        # pod's re-run, a leaked slot): the earlier session is SUPERSEDED — released now, its token
-        # refused — and this one admitted. Never two live sessions for one attempt.
+        # unbound), while the earlier session is still active = a re-admission. The earlier session's
+        # pod decides (operator ruling, homelab#4622): a bound session's pulled pod that runs — or that
+        # the API cannot answer for — HOLDS the key (409 `held`, nothing released); a bound session not
+        # yet pulled holds it under HELD_UNPULLED_S; a gone pod, a leaked unpulled slot, and an unbound
+        # earlier session are SUPERSEDED (released, its token refused) and this one admitted.
+        now = self.clock()
+        supersede: list[str] = []
         for dup in self.store.active_duplicates(adm.stack.name, adm.task, adm.round, adm.attempt, adm.caller,
-                                                adm.bind.pod if adm.bind else None, self.clock()):
+                                                adm.bind.pod if adm.bind else None, now):
+            row = self.store.get_session(dup)
+            if row is None:
+                continue
+            if adm.bind is not None and row.bound:
+                if row.live_pod is None:
+                    if now - row.created_at < HELD_UNPULLED_S:
+                        return self._held(adm, row, f"not yet pulled and under {HELD_UNPULLED_S:g} s old")
+                else:
+                    st = PodState("unknown") if self.pods is None else await self.pods.pod(row.live_namespace or "", row.live_pod)
+                    gone = st.state in ("gone", "terminal") or (
+                        st.state == "running" and st.uid is not None and row.live_pod_uid is not None and st.uid != row.live_pod_uid)
+                    if not gone:
+                        return self._held(adm, row, f"its pod {row.live_namespace}/{row.live_pod} is {st.state}")
+            supersede.append(dup)
+        for dup in supersede:
             self._released(self.store.release(dup, self.clock(), reason="superseded"))
             log.warning("session: superseded id=%s — the same caller re-admitted %s/%s round %d attempt %d",
                         dup, adm.stack.name, adm.task, adm.round, adm.attempt)
@@ -419,16 +470,16 @@ class SessionService:
         # whose twin cell costs less per clean ride walks first, with that twin at its list's head; the
         # role's order stands for everything else (the other rail is still walked when the first yields nothing).
         # ⚖ GW-SESSIONS-ADMIT §The preferred end of the list: `prefer: strongest` walks every rail's tier
-        # list from its END (the lists are ordered cheapest first) and makes NO rail choice — the choice
+        # list strongest first, by score (the lists are ordered cheapest first) and makes NO rail choice — the choice
         # is the cheaper twin first, which is the other preference; the role's rail order stands.
         strongest = adm.prefer == "strongest"
         if strongest:
-            log.info("session: prefer strongest for %s/%s — each rail's tier %s list is walked from its strongest end, no rail choice",
+            log.info("session: prefer strongest for %s/%s — each rail's tier %s list is walked strongest first by score, no rail choice",
                      adm.stack.name, adm.task, adm.tier)
         choice = None if strongest else self.rail_choice(
             adm, [r for r in candidates
-                  if any(self._for_cell(adm, r, m).harness not in struck_harnesses
-                         for m in (self.tier_models(r, adm.tier) or ()))],
+                  if any(self._role_runs(adm, r, m) and self._for_cell(adm, r, m).harness not in struck_harnesses
+                         for m in (self.tier_models(r, adm.tier, self._axis(adm)) or ()))],
             struck_models, struck_cells, now)
         promoted: dict[str, str] = {}
         answer_choice: dict | None = None
@@ -441,7 +492,7 @@ class SessionService:
                      choice["reason"], choice["detail"])
         for rail in candidates:
             rp = self.policy.rails[rail]
-            models = self.tier_models(rail, adm.tier)
+            models = self.tier_models(rail, adm.tier, self._axis(adm))
             if models is None:
                 # ⚖ GW-SESSIONS-ADMIT: no derivation for the rail = held, the walk moves to the next rail
                 log.info("session: rail %s has no tier derivation — held for %ds", rail, self.policy.defer_retry_s)
@@ -452,9 +503,14 @@ class SessionService:
                 log.info("session: rail %s has no model for tier %s — skipped", rail, adm.tier)
                 continue
             if strongest:
-                models = tuple(reversed(models))
+                models = self.strongest_first(rail, adm.tier, models, self._axis(adm))
             if rail in promoted:
                 models = [promoted[rail]] + [m for m in models if m != promoted[rail]]
+            if first := self.policy.stopgap_first_model.get(adm.caller or ""):
+                # ⚖ GW-SESSIONS-ADMIT §A caller's stopgap first model: it reorders, never adds — a list that does not hold
+                # the id is walked as before; the preference orders the rest. Kept until the operator changes the order on homelab#2977.
+                if first in models:
+                    models = [first] + [m for m in models if m != first]
             if self.store.active_count(rail, now) >= rp.max_sessions:
                 capacity_blocked.append((rail, "rail-capacity", now + self.policy.defer_retry_s, f"{rail} at max_sessions"))
                 continue
@@ -472,7 +528,7 @@ class SessionService:
                 log.info("session: rail %s capacity-blocked (%s) until %s — skipped", rail, block.detail, iso(block.free_at))
                 capacity_blocked.append((rail, block.reason, block.free_at, block.detail))
                 continue
-            # The tier's ordered list (reversed under `prefer: strongest`): the first model this task has not struck, whose cell is not
+            # The tier's ordered list (reordered under `prefer: strongest`): the first model this task has not struck, whose cell is not
             # cooled, that an explicit harness (when the body named one) can speak, and that the
             # model's own capacity admits (the Go rail: listed in the Go catalog, its own windows
             # under threshold — GW-CATALOG-GO; one model's block never holds another).
@@ -480,6 +536,11 @@ class SessionService:
             held: list[tuple[float, str, str, str]] = []  # (free_at, reason, model, detail)
             for m in models:
                 cell_harness = self._for_cell(adm, rail, m).harness
+                if not self._role_runs(adm, rail, m):
+                    # §A role's harnesses: no candidate, so neither exhausted nor held — asked before the strikes.
+                    log.info("session: rail %s cell %s skipped — role %s runs no harness %s",
+                             rail, m, adm.role.name, cell_harness)
+                    continue
                 if cell_harness in struck_harnesses:
                     # §Harness-scoped strikes (operator 2026-10-24), read at the CELL: the harness this
                     # cell would ride is struck for the task, so the cell is excluded — the strike still
@@ -598,6 +659,13 @@ class SessionService:
         h = harness_for_cell(self._cell_dialects(rail, model), adm.harness)
         return adm if h == adm.harness else replace(adm, harness=h)
 
+    def _role_runs(self, adm: Admission, rail: str, model: str) -> bool:
+        """GW-SESSIONS-ADMIT §A role's harnesses: may the walk take this cell? Read against the ONE harness
+        the walk names for it; an explicit `harness`, or a role with no list, admits every cell."""
+        if adm.harness_explicit or adm.role.harnesses is None:
+            return True
+        return self._for_cell(adm, rail, model).harness in adm.role.harnesses
+
     def rail_choice(self, adm: Admission, candidates: list[str], struck_models: set[str],
                     struck_cells: set[tuple[str, str, str]], now: float) -> dict | None:
         """GW-MODEL-TIERS §The rail choice. The first twin pair in the role's rail order — one model
@@ -614,9 +682,9 @@ class SessionService:
         pair = None
         for i, a in enumerate(candidates):
             for b in candidates[i + 1:]:
-                for ma in self.tier_models(a, adm.tier) or ():
-                    for mb in self.tier_models(b, adm.tier) or ():
-                        if same_model(ma, mb):
+                for ma in self.tier_models(a, adm.tier, self._axis(adm)) or ():
+                    for mb in self.tier_models(b, adm.tier, self._axis(adm)) or ():
+                        if same_model(ma, mb) and self._role_runs(adm, a, ma) and self._role_runs(adm, b, mb):
                             pair = (a, ma, b, mb)
                             break
                     if pair:
@@ -832,12 +900,25 @@ class SessionService:
                 cells.add((st["rail"], st["model"], st["provider"] or ""))
         return models, cells, harnesses
 
+    def version_for(self, rail: str, model: str) -> str | None:
+        """GW-MODEL-VERSION: the exact id of the family's newest version, on the anthropic rail; None = none known (the bare alias)."""
+        if rail != "anthropic" or self.tier_derivation is None:
+            return None
+        vs = self.tier_derivation.versions(model)
+        if not vs:
+            return None
+        return dispatch_version(vs, active_holds(self.store, self.clock(), self.policy.session_ttl_s))  # GW-MODEL-REFUSAL
+
     def _dispatch(self, adm: Admission, rail: str, model: str, now: float, choice: dict | None = None,
                   on_dispatch: Callable[[], None] | None = None) -> JSONResponse:
         """Take the slot and answer `dispatch`, or `defer rail-capacity` when the capped insert finds the rail full;
         `on_dispatch` runs only after the slot is taken (a caller's dispatch count and log never precede it)."""
         sid = uuid.uuid4().hex
-        common = dict(id=sid, stack=adm.stack.name, role=adm.role.name, task=adm.task, round=adm.round, attempt=adm.attempt, rail=rail,
+        version = self.version_for(rail, model)
+        wire = version or wire_model(rail, model)
+        # GW-SESSIONS-ENV §A role's effort level: the harness decides, not the rail; kept with the session from here on
+        effort = adm.role.effort if adm.harness == "claude" else None
+        common = dict(effort=effort, version=version, id=sid, stack=adm.stack.name, role=adm.role.name, task=adm.task, round=adm.round, attempt=adm.attempt, rail=rail,
                       harness=adm.harness, model=model, created_at=now, expires_at=now + self.policy.session_ttl_s,
                       caller=adm.caller, canary_provider=adm.canary[1] if adm.canary else None)
         who = adm.caller or "(unauthenticated)"
@@ -857,16 +938,16 @@ class SessionService:
             if on_dispatch is not None:
                 on_dispatch()
             self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
-            log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s bind=%s/%s pod=%s caller=%s",
+            log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s%s bind=%s/%s pod=%s caller=%s",
                      sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
-                     adm.bind.namespace, adm.bind.serviceaccount, adm.bind.pod or "(any)", who)
+                     f" version={version}" if version else "", adm.bind.namespace, adm.bind.serviceaccount, adm.bind.pod or "(any)", who)
             return JSONResponse({
                 "decision": "dispatch",
                 "session": {"id": row.id, "expires_at": iso(row.expires_at)},
                 "rail": rail,
                 "harness": adm.harness,
                 "model": model,
-                "env_keys": list(assemble_env(self.self_url, adm.harness, "", wire_model(rail, model))),
+                "env_keys": list(assemble_env(self.self_url, adm.harness, "", wire, effort)),
                 "pull_url": f"{self.self_url}/sessions/{row.id}/env",
                 "context_tokens": self._context_tokens(rail, model),
                 "rail_choice": choice,
@@ -880,15 +961,16 @@ class SessionService:
         if adm.caller_pod and adm.caller:  # an unbound session lives in its caller's pod (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, adm.caller.split(":")[2], adm.caller_pod, adm.caller_pod_uid)
         self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
-        log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s caller=%s",
-                 sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model, who)
+        log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s%s caller=%s",
+                 sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
+                 f" version={version}" if version else "", who)
         return JSONResponse({
             "decision": "dispatch",
             "session": {"id": row.id, "token": token, "expires_at": iso(row.expires_at)},
             "rail": rail,
             "harness": adm.harness,
             "model": model,
-            "env": assemble_env(self.self_url, adm.harness, token, wire_model(rail, model)),
+            "env": assemble_env(self.self_url, adm.harness, token, wire, effort),
             "context_tokens": self._context_tokens(rail, model),
             "rail_choice": choice,
         })
@@ -944,6 +1026,8 @@ class SessionService:
         if row.env_delivered_at is not None:
             log.warning("session: env pull id=%s refused — env-already-delivered (at %s)", row.id, iso(row.env_delivered_at))
             return error(409, "env-already-delivered", "this session's env was already pulled")
+        # read BEFORE the delivered mark: a store fault after it would answer every retry 409 and the pod would never start
+        effort = self.store.session_effort(row.id)
         token = new_token()
         if not self.store.deliver_env(row.id, token_hash(token), now):
             log.warning("session: env pull id=%s refused — env-already-delivered (a racing pull won)", row.id)
@@ -951,7 +1035,7 @@ class SessionService:
         pulled = review.extra.get(POD_NAME_EXTRA) or ()
         if pulled:  # a bound session lives in the pod that pulled its env (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, row.bind_namespace, pulled[0], (review.extra.get(POD_UID_EXTRA) or (None,))[0])
-        env = assemble_env(self.self_url, row.harness, token, wire_model(row.rail, row.model))
+        env = assemble_env(self.self_url, row.harness, token, row.version or wire_model(row.rail, row.model), effort)
         log.info("session: env pulled id=%s by %s pod=%s keys=%s", row.id, review.username,
                  ",".join(review.extra.get(POD_NAME_EXTRA, ())) or "?", ",".join(env))
         return JSONResponse({"id": row.id, "expires_at": iso(row.expires_at), "env": env})
@@ -959,6 +1043,12 @@ class SessionService:
     def _refuse_pull(self, row: Session, why: str) -> JSONResponse:
         log.warning("session: env pull id=%s refused — pull-identity-refused: %s", row.id, why)
         return error(403, "pull-identity-refused", why)
+
+    def _held(self, adm: Admission, row: Session, why: str) -> JSONResponse:
+        """GW-SESSIONS-RETRY: a re-admission of a key whose earlier session is being served — nothing released, nothing minted."""
+        log.warning("session: held — %s/%s round %d attempt %d: earlier session %s is %s", adm.stack.name, adm.task,
+                    adm.round, adm.attempt, row.id, why)
+        return error(409, "held", f"the earlier session {row.id} of this (stack, task, round, attempt) is still being served: {why}")
 
     async def reap(self) -> int:
         """GW-SESSIONS-LIVENESS: release every active session whose pod is gone, terminal, or another

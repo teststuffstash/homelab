@@ -36,21 +36,24 @@
 #       rc 1  defer — the gateway said so. GW_DEFER_REASON / GW_RETRY_AFTER set; no session.
 #       rc 3  fail closed — unreachable, non-200, unknown decision, or an unusable dispatch
 #             (released here before returning). GW_DEFER_REASON names it. gw_admit picks no
-#             other path itself — the CALLER decides (gw_admit_lane maps it to rc 4).
+#             other path itself — the CALLER decides (gw_admit_lane answers it as rc 1).
 #       rc 2  refused before any request (a bad round/attempt).
+#       A BOUND call asks the launch island first (islands/launch/bin/member.sh, switch-over.md
+#       LAUNCH-SWITCH-SELECT): on `new` the island's admission answers, with the same rc and GW_*
+#       outputs; on `old` the code below answers and the island is compared with it on stderr
+#       (`launch-shadow:` lines), which changes neither. No member.sh beside agents/ = the old code alone.
 #   gw_release        DELETE /sessions/{id}; idempotent, non-fatal (the TTL is the backstop).
 #   gw_auth_header    the caller header for `curl -H @<(gw_auth_header)` — the token never rides argv.
 #   gw_admit_lane <env-file> --stack S --role R --task T [gw_admit options]
 #       The UNBOUND LANE shape: a workflow pod that runs its OWN claude (the coordinator namespace's
-#       responder, deep dig, island intake, fix-debounce set-pass). Knob, platform gate, caller
+#       responder, deep dig, island intake, fix-debounce set-pass, island rules digest). Caller
 #       preflight and gw_admit in one call; the dispatch env lands in the array GW_LLM_ENV (KEY=VALUE
-#       items for `env "${GW_LLM_ENV[@]}" claude …`, which overrides the pod's old-proxy ANTHROPIC_*;
-#       the file is read and removed). --harnesses defaults to claude (later options override).
+#       items for `env "${GW_LLM_ENV[@]}" claude …`; the file is read and removed). --harnesses
+#       defaults to claude (later options override). Calling it IS asking the gateway: it reads no
+#       knob and no stack set, and a lane has no other path to a session.
 #       rc 0 dispatch — GW_LLM_ENV + gw_admit's outputs set; the caller owns `trap gw_release EXIT`.
-#       rc 1 defer — the caller defers exactly as it defers today.
-#       rc 4 the old-proxy path — AGENT_GATEWAY is not `sessions` (silent), the stack is not platform
-#            (one line: the flip is platform-only), or the TRANSITION FALLBACK (FU-270): a refusal
-#            before any request (2) or a fail-closed (3), logged as one loud line.
+#       rc 1 not admitted — GW_DEFER_REASON names the cause: the gateway's defer, or (with one more
+#            stderr line) a refusal before any request or a fail-closed answer. The caller waits.
 #
 # The model is the GATEWAY's: no argument names one. --harness only narrows the walk to a dialect;
 # without it, a --harnesses list of exactly one entry is sent as the request's harness.
@@ -133,7 +136,35 @@ gw_preflight_caller() {
 # shellcheck disable=SC2016  # single quotes on purpose — this text expands in the pod, never here
 _GW_PULL_PRELUDE_TEXT='_gw_t="$(cat /var/run/secrets/agent-gateway/token)" && _gw_env="$(curl -fsS --max-time 30 --retry 3 --retry-delay 2 --retry-connrefused -X POST -H "Authorization: Bearer ${_gw_t}" "$AGENT_GATEWAY_PULL_URL")" || { echo "→ gateway(sessions): env pull FAILED at ${AGENT_GATEWAY_PULL_URL} — the harness does not start (FU-270)" >&2; exit 97; }; unset _gw_t; for _gw_k in ${AGENT_GATEWAY_ENV_KEYS//,/ }; do _gw_v="$(printf "%s" "$_gw_env" | jq -er --arg k "$_gw_k" ".env[\$k] | strings")" || { echo "→ gateway(sessions): the env pull answer lacks ${_gw_k} — the harness does not start (FU-270)" >&2; exit 97; }; export "${_gw_k}=${_gw_v}"; done; unset _gw_env _gw_v _gw_k; echo "→ gateway(sessions): env pulled (${AGENT_GATEWAY_ENV_KEYS})"; '
 
+# _gw_member <function> — is the launch island's glue here? Sourced on the first bound call: it only
+# defines functions and variables, and a checkout without it (or one it cannot parse) runs the old code.
+_gw_member() {
+  if ! declare -F "$1" >/dev/null; then
+    local _m; _m="$(dirname "${BASH_SOURCE[0]}")/../islands/launch/bin/member.sh"
+    # shellcheck source=/dev/null
+    [ -r "$_m" ] && . "$_m" || return 1
+    declare -F "$1" >/dev/null || return 1
+  fi
+}
+
+# The switch-over seam (islands/launch/specs/switch-over.md). _gw_seen is the directory
+# _gw_admit_old leaves the call's request, status and reply in, for the shadow; it stays empty for an
+# unbound call, whose reply holds the session token.
 gw_admit() {
+  local _gw_seen="" _gw_a _gw_bound="" _gw_old=0 _gw_rq=""
+  for _gw_a in "$@"; do [ "$_gw_a" = "--bind" ] && _gw_bound=1; done
+  if [ -z "$_gw_bound" ] || ! _gw_member launch_island_impl; then _gw_admit_old "$@"; return; fi
+  if [ "$(launch_island_impl "$@")" = "new" ]; then launch_island_admit "$@"; return; fi
+  _gw_seen="$(mktemp -d)" || _gw_seen=""
+  _gw_admit_old "$@" || _gw_old=$?
+  [ -n "$_gw_seen" ] || return "$_gw_old"
+  [ -f "$_gw_seen/request" ] && _gw_rq="$_gw_seen/request" || { printf '000' > "$_gw_seen/status"; : > "$_gw_seen/reply"; }
+  launch_island_shadow "$_gw_old" "$_gw_rq" "$(cat "$_gw_seen/status")" "$_gw_seen/reply" "$@" || true
+  rm -rf "$_gw_seen"
+  return "$_gw_old"
+}
+
+_gw_admit_old() {
   local stack="" role="" task="" round="0" attempt="1" tier="" prefer="" harness="" rail="" canary="" bind="" envfile=""
   local harnesses="claude,opencode,goose,codex"
   while [ $# -gt 0 ]; do
@@ -182,6 +213,9 @@ gw_admit() {
   resp="$(mktemp)"
   http="$(curl -sS --max-time 20 -o "$resp" -w '%{http_code}' -H 'Content-Type: application/json' \
       -H @<(gw_auth_header) -X POST "${GW_URL}/sessions" -d "$req" 2>/dev/null)" || http="000"
+  if [ -n "${_gw_seen:-}" ] && [ -n "$bind" ]; then   # the shadow's copy of a bound call (gw_admit)
+    printf '%s' "$req" > "$_gw_seen/request"; printf '%s' "$http" > "$_gw_seen/status"; cp "$resp" "$_gw_seen/reply"
+  fi
   decision=""
   [ "$http" != "200" ] || decision="$(jq -r '.decision // ""' "$resp" 2>/dev/null)" || decision=""
   case "$decision" in
@@ -231,13 +265,19 @@ gw_admit() {
   GW_MODEL="$(jq -r '.model // ""' "$resp")"
   [ -n "$GW_MODEL" ] || bad="${bad:+$bad, }model"
   # The harness invocation's model: the policy id with its rail prefix removed (GW-MODEL-RESOLVE's
-  # strip). The env carries the same values; for a bound session the launcher cannot read them.
+  # strip). For an unbound claude dispatch the exact env ANTHROPIC_MODEL replaces it (below); a bound session cannot be read by the launcher.
   case "$GW_RAIL" in
     anthropic) GW_WIRE_MODEL="${GW_MODEL#claude/}";;
     opencode)  GW_WIRE_MODEL="${GW_MODEL#opencode-go/}";;
     codex)     GW_WIRE_MODEL="${GW_MODEL#codex/}";;
     *)         GW_WIRE_MODEL="$GW_MODEL";;
   esac
+  # An UNBOUND claude dispatch: the exact id the gateway wrote into the env (e.g. claude-opus-5-6),
+  # not the stripped policy id (#5045). A bound answer carries no env — the pod reads it in-pod.
+  if [ -z "$bind" ] && [ -z "$bad" ] && [ "$GW_RAIL" = "anthropic" ] && [ "$GW_HARNESS" = "claude" ]; then
+    _gw_am="$(jq -r '.env.ANTHROPIC_MODEL // ""' "$resp" 2>/dev/null || true)"
+    [ -z "$_gw_am" ] || GW_WIRE_MODEL="$_gw_am"
+  fi
   # The harness must be one the caller runs, and its model key must be in the env (GW-SESSIONS-ENV).
   local need=""
   case "$GW_HARNESS" in
@@ -271,28 +311,36 @@ gw_admit() {
   return 0
 }
 
-# gw_admit_lane — the interface is in the header. The platform-only gate lives HERE, once, for every
-# lane (operator ruling 2026-11-01: other stacks stay on the old proxy), so a lane that serves several
-# stacks passes the item's stack and never re-states the rule.
+# GW_SESSIONS_STACKS — THE one home of the stacks whose LLM sessions ride the gateway's /sessions
+# (operator ruling 2026-12-21: every stack moves, oracle first). Every launcher gate and every
+# manifest that decides the gateway path reads this set through gw_stack_in_set; none restates a
+# stack name. Adding a stack to the rollout is a one-word change here.
+GW_SESSIONS_STACKS="platform oracle circles sleep idp"
+
+# gw_stack_in_set <stack> — rc 0 when the stack rides /sessions; an empty/unresolved stack is out.
+gw_stack_in_set() {
+  local s="${1-}" x
+  [ -n "$s" ] || return 1
+  for x in $GW_SESSIONS_STACKS; do [ "$x" = "$s" ] && return 0; done
+  return 1
+}
+
+# gw_admit_lane — the interface is in the header. Which stack a lane names is the lane's rule.
 gw_admit_lane() {
-  local envfile="${1-}" stack="" prev="" a rc=0
+  local envfile="${1-}" why="" rc=0
   [ $# -gt 0 ] && shift
-  GW_LLM_ENV=()
-  [ "${AGENT_GATEWAY:-}" = "sessions" ] || return 4
-  for a in "$@"; do [ "$prev" = "--stack" ] && stack="$a"; prev="$a"; done
-  if [ "$stack" != "platform" ]; then
-    echo "→ gateway(sessions): stack '${stack:-unresolved}' stays on the old proxy — the /sessions flip is platform-only (FU-270)" >&2
-    return 4
+  GW_LLM_ENV=(); GW_DEFER_REASON=""; GW_RETRY_AFTER=""
+  if [ -z "$envfile" ]; then why="no env-file path"; rc=2
+  elif ! gw_preflight_caller; then why="no gateway caller identity"; rc=2
+  else
+    why="a missing or malformed request field"
+    gw_admit --harnesses claude "$@" --env-file "$envfile" || rc=$?
   fi
-  [ -n "$envfile" ] || { echo "gw_admit_lane: an env-file path is required" >&2; rc=2; }
-  [ "$rc" -ne 0 ] || gw_preflight_caller || rc=$?
-  [ "$rc" -ne 0 ] || gw_admit --harnesses claude "$@" --env-file "$envfile" || rc=$?
   case "$rc" in
     0) mapfile -t GW_LLM_ENV < "$envfile"; rm -f "$envfile"; return 0;;
     1) return 1;;
+    2) GW_DEFER_REASON="refused-before-request: ${why}"; GW_RETRY_AFTER="?";;
   esac
-  # FU-270: transition fallback — deleted when the old proxy retires. A gateway outage must never
-  # stop a lane while the old proxy still serves it.
-  echo "gateway admission refused rc=${rc} — old-proxy fallback" >&2
-  return 4
+  echo "gateway admission refused rc=${rc} — not admitted [${GW_DEFER_REASON}]" >&2
+  return 1
 }

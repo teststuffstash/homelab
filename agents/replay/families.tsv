@@ -108,9 +108,7 @@ ledger-emitter-rounds	ledger-emitter-rounds
 lens-posture	lens-posture
 model-id-parse-drift	model-id-parse-drift
 opencode-phonehome-killswitch	opencode-phonehome-killswitch
-pick-rail-both	pick-rail
 pick-rail-clear	pick-rail
-pick-rail-go	pick-rail
 pr-cap-per-base	pr-cap-per-base
 pr-cap-per-base-collision	pr-cap-per-base
 pr-cap-per-base-counts	pr-cap-per-base
@@ -118,7 +116,6 @@ pr-cap-per-base-jq-extraction	pr-cap-per-base
 rail-degrade	rail-degrade
 reflex-tick-proceed	reflex-tick
 reflex-tick-skip	reflex-tick
-research-draw-roster	research-draw-roster
 responder-cause-line-absent	responder-cause-line
 responder-cause-line-already-bound	responder-cause-line
 responder-cause-line-malformed	responder-cause-line
@@ -131,11 +128,6 @@ responder-selfref-unlabelled	responder-selfref
 retro-cell-report-missing	retro-cell-report
 retro-cell-report-multi-block	retro-cell-report
 retro-cell-report-present	retro-cell-report
-retro-key-minted	retro-key
-retro-key-minted-block-style	retro-key
-retro-key-minted-labels-first	retro-key
-retro-key-pinned	retro-key
-retro-key-subscription	retro-key
 retro-rank-snapshot-exclusion	retro-rank-snapshot-exclusion
 retro-series-identity/loop	retro-series-identity
 retro-series-identity/series	retro-series-identity
@@ -143,12 +135,11 @@ review-flip-belt	review-flip-belt
 review-flip-belt-probe-fail	review-flip-belt
 review-phantom-belt	review-phantom-belt
 review-phantom-belt-goal-child	review-phantom-belt
+review-stack-scope/reflex	review-stack-scope
+review-stack-scope/workflow	review-stack-scope
 reviewer-currency-behind-skips	reviewer-currency
 reviewer-currency-current-proceeds	reviewer-currency
 reviewer-currency-probe-fail-proceeds	reviewer-currency
-reviewer-go-failover-available	reviewer-go-failover
-reviewer-go-failover-explicit-model	reviewer-go-failover
-reviewer-go-failover-limited	reviewer-go-failover
 reviewer-mcp-prep-absent	reviewer-mcp-prep
 reviewer-mcp-prep-present	reviewer-mcp-prep
 reviewer-optout	reviewer-optout
@@ -156,6 +147,9 @@ reviewer-touches-escapes-computed	reviewer-touches
 reviewer-touches-escapes-none	reviewer-touches
 reviewer-touches-unavailable	reviewer-touches
 reviewer-touches-undeclared	reviewer-touches
+ring-stack/coordinator	ring-stack
+ring-stack/debouncer	ring-stack
+ring-stack/reviewer	ring-stack
 route-request-labels	route-request
 route-request-workbranch-tight	route-request
 run-phase-metric	run-phase-metric

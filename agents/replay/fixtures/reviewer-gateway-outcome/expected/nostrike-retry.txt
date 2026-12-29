@@ -1,0 +1,7 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/0123abcd/outcome {"class":"harness-death","subclass":"rc=1"}
+CALL gw_release 0123abcd
+CALL gh pr view 42 --repo teststuffstash/homelab --json reviews,comments,labels
+CALL bash $TMP/reviewer-gateway-outcome/nostrike-retry.clause.sh homelab 42 --loop-ns platform-agents [AGENT_GATEWAY_ATTEMPT=2 REVIEW_T0 set: yes]
+OUT → gateway(sessions): outcome harness-death (rc=1) reported for 0123abcd (attempt 1)
+OUT → gateway(sessions): outcome harness-death with no strike (rail anthropic) — re-admitting review round 1 at attempt 2 (the gateway excludes the struck cell; this ride posted nothing)
+RC 0

@@ -1,9 +1,9 @@
 # gateway-sessions — FU-270 / UC-1: the launcher's admission through the agent-gateway's
 # POST /sessions (gateway/specs/endpoints/sessions.md), as one decision table.
 #
-# THE CONTRACT. `AGENT_GATEWAY=sessions` is an opt-in env knob, honoured for the PLATFORM stack
-# only. Unset → the block does nothing (no request, every GW_* empty — the /route path runs
-# unchanged). Set on another stack → one loud line, no request. Set on platform → ONE request,
+# THE CONTRACT. `AGENT_GATEWAY=sessions` is an opt-in env knob, honoured for the stacks in the
+# /sessions set (agents/gateway-admit.sh). Unset → the block does nothing (no request, every GW_* empty — the /route path runs
+# unchanged). Set on a stack outside the set (or an unresolved one) → one loud line, no request. Set on platform → ONE request,
 # `{stack: platform, role: worker, task, round}` + `harness` only when --harness was explicit +
 # `rail` only from AGENT_GATEWAY_RAIL; an explicit --model or a non-integer round refuses before
 # any request (exit 2), and so does an interactive ride (no --run / --recipe: nothing would pull).
@@ -25,22 +25,16 @@
 # AGENT_GATEWAY_CALLER_SA=<ns>/<sa>. Neither, an unmintable SA, or a malformed one refuses before
 # any request (exit 2).
 #
-# The same-key gate's pod half (LAUNCH-ADMIT-LAUNCHER "A live same-key holder", ported from the
-# launch island, homelab#3713): for an issue-/pr- task the pod the bind names is read BEFORE the
-# request; a live one (any phase but Succeeded / Failed) is one `→ already riding — …` line, exit 0,
-# no POST and no DELETE (a re-admission would supersede the live ride's session, GW-SESSIONS-RETRY —
-# homelab#3309, #4095). Terminal → the request goes out (rows holder-*). Absent or unreadable → the
-# session-list half: GET /sessions?task=<task> with the caller's token; an active session of this
-# (stack, task, round, attempt, bind) whose created_at is under 300 s before the read (the island's
-# SESSION_GRACE_S) is the holder — `→ already riding — session <id> (admitted <age>s ago)`, exit 0, no
-# POST (homelab#4142 r1: the relaunch landed in the first launch's admit-to-create window). At 300 s
-# it is a leak and the request goes out; a list read that fails falls through to the request (rows
-# holder-session-*, holder-list-*; the bridge pins the clock at GW_NOW_EPOCH).
+# A held key (homelab#4643): the gateway refuses a second admission of a live (stack, task, round,
+# attempt, bind) with HTTP 409 `held` under its write lock, which `gw_admit` reports as rc 3 with
+# GW_DEFER_REASON `gateway-http 409: …`; the launcher prints the FU-092 `PREFLIGHT REFUSED: gateway
+# held — …` line and exits 3, with no DELETE (a held admission minted no session) — rows held,
+# held-fallback-exit. No pod or session-list read is sent before the POST.
 #
 # FU-270 transition fallback: AGENT_GATEWAY_FALLBACK_EXIT=<n> (set by a wrapper that keeps an
 # old-proxy path — retro-session.sh, research-fanout.sh) turns the helper's rc 2 (refused before any
 # request) and rc 3 (fail closed) into ONE loud line + exit <n>; a defer stays exit 1 and the
-# launcher's own --model refusal stays exit 2 (rows fallback-*).
+# launcher's own --model refusal stays exit 2 (rows fallback-*). A held rc 3 (409) is not a fallback: exit 3, whatever the knob says.
 #
 # GW-CATALOG-OR's entry canary (homelab#2742): AGENT_GATEWAY_ROLE=<role> sets the body's role (default
 # worker) and AGENT_GATEWAY_CANARY=<model>@<provider> adds `canary: {model, provider}` — a prober

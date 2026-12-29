@@ -27,8 +27,10 @@ four live **rails** — `anthropic` (the operator's Claude subscription OAuth to
 | `POST /openai/v1/responses` — the codex rail (`GW-RAIL-CODEX`, `GW-CODEX-HEADROOM`, `GW-CODEX-OAUTH`) and its scoped four-boundary capture, `GET /sessions/{id}/capture` (`GW-CODEX-CAPTURE`) | [`specs/endpoints/openai-responses.md`](specs/endpoints/openai-responses.md) |
 | `GET /catalog/opencode` — the Go catalog leg: vendor models, prices and per-model plan limits, refreshed every 6 h (`GW-CATALOG-GO`) | [`specs/endpoints/catalog.md`](specs/endpoints/catalog.md) |
 | `GET /catalog/openrouter` — the OpenRouter catalog leg: the weekly ranking ∩ AA-benched, each candidate's endpoints, the cells' entry states, the floors' verdict per harness (`pinnable` / `floor`) and the budget-capped entry canary (`GW-CATALOG-OR`; the jail launcher `scripts/canary-entrants.sh` walks the pinnable candidate cells cheapest-first) | [`specs/endpoints/catalog.md#gw-catalog-or`](specs/endpoints/catalog.md#gw-catalog-or) |
+| `GET /catalog/anthropic` — the exact Claude version each family is dispatched as, its versions newest first, and who did not run it (`GW-MODEL-VERSION`), and the versions the vendor refused, held until the images' Claude Code changes (`GW-MODEL-REFUSAL`) | [`specs/endpoints/catalog-anthropic.md`](specs/endpoints/catalog-anthropic.md) |
 | The tier evidence — the per-(rail, tier) model lists the admission walks, derived by the gateway at every good catalog refresh from the evidence in its own store, ordered by cost per clean ride (the openrouter model's selected endpoint, the Go plan's discounted price), the manual benchmark rows for a model the feed lacks (the optional `GATEWAY_BENCHMARKS_MANUAL` file, self-retiring), the evidence-age gauge `TierEvidenceStale` reads; git keeps only the policy's `tiers` block; the admission's rail choice between a model's twin cells (`GW-MODEL-TIERS`) | [`specs/endpoints/catalog.md#gw-model-tiers`](specs/endpoints/catalog.md#gw-model-tiers) |
 | `GET /catalog/tiers` — the runtime derivation: after every good catalog refresh the gateway derives the per-(rail, tier) lists from its own store (the benched rows, the Go price, the selected endpoints, the manual rows in the optional `GATEWAY_BENCHMARKS_MANUAL` file, the policy's `tiers`), keeps the last good one across restarts, and shows it with the evidence behind each id and whether it equals the list the admission walks — the admission walks the derivation itself (`GW-MODEL-TIERS`) | [`specs/endpoints/catalog.md#the-derivation-at-a-refresh`](specs/endpoints/catalog.md#the-derivation-at-a-refresh) |
+| `python -m agent_gateway git-broker` — the git credential broker, a second process in this image: `GET /git-token` and `GET /loop-git-token` hand a loop pod or a ride the GitHub token of its own namespace, read from labelled Secrets in `agent-coordinator` (`GW-GIT-BROKER`); the gateway process itself serves neither route | [`specs/endpoints/git-broker.md`](specs/endpoints/git-broker.md) |
 | `GET /metrics` (`GW-METRICS`), `GET /healthz` · `GET /livez` (`GW-HEALTH`), the store's two backends (`GW-STORE`), the one leader that runs the background loops (`GW-LEADER`) | [`specs/endpoints/metrics.md`](specs/endpoints/metrics.md), [`specs/endpoints/health.md`](specs/endpoints/health.md) |
 | Role × service access inventory (`GW-ACCESS`) | [`specs/access.md`](specs/access.md) |
 | Fixture worlds (the test policy, fake upstream behaviours) | [`specs/worlds/`](specs/worlds/) |
@@ -136,13 +138,13 @@ at `report/index.html` (`scripts/lib/site.sh` names the URL; `scripts/specs-publ
 
 The test policy `tests/fixtures/policy-default.json` must stay **byte-identical** to
 `specs/worlds/policy-default.json` (the gate checks it when both exist). Model ids live only in
-policy files — never in code (`GW-MODEL-RESOLVE`): the policy carries `model-classes.json`'s
-spelling (`claude/<alias>`, `opencode-go/<id>`, bare openrouter ids) and the gateway derives
+policy files — never in code (`GW-MODEL-RESOLVE`): the policy spells its ids
+`claude/<alias>`, `opencode-go/<id>` and bare openrouter ids and the gateway derives
 the wire id by stripping the rail prefix. The deployed policy
 (`argocd/resources/agent-gateway/policy.json`, generated into the `agent-gateway-policy`
 ConfigMap by a hash-suffixed configMapGenerator, so an edit rolls the pod) carries the same shape; a
-`GW-MODEL-RESOLVE` row loads it through the same loader and checks its ids against
-`model-classes.json`. **A key NEW to the loader lands in a second PR, after the image that reads it
+`GW-MODEL-RESOLVE` row loads it through the same loader and checks its anthropic ids against the
+ids the `policy-codex` world names. **A key NEW to the loader lands in a second PR, after the image that reads it
 is deployed** — the ConfigMap rolls on sync, the image only after the deploy auto-bump (~10 min
 behind), and the loader refuses unknown keys by design (`_keys`): #2810 shipped `canary.backoff_s`
 beside its parser and the old image crash-looped the single Recreate replica for the whole gap

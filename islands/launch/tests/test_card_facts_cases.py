@@ -1,4 +1,4 @@
-"""The labelled LAUNCH-CARD-FACTS cases: the 40 rows of "A fact's line".
+"""The labelled LAUNCH-CARD-FACTS cases: the 41 rows of "A fact's line".
 
 A row's `lines?` cell gives each line by its pieces (the legend of the table); the whole text of a
 line is a key of its fact in `context.schema.json`.

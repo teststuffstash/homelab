@@ -29,8 +29,8 @@ Two places where agents run, with one boundary between them:
   `review-<stack>` CronWorkflows in a `<stack>-agents` namespace as the `agentstack-loop` SA, which
   dispatches ephemeral worker pods into the per-repo fixer namespaces. **Zero cross-boundary
   Secrets live there** — git tokens are broker-fetched per run from the egress proxy under
-  TokenReview, and LLM creds are opaque `ref:` strings resolved at the proxy (ADR-087). All FOUR
-  stacks are graduated: oracle (2026-07-18), sleep + platform (2026-07-26), circles (2026-08-03).
+  TokenReview, and LLM creds are opaque `ref:` strings resolved at the proxy (ADR-087). All FIVE
+  stacks are graduated: oracle (2026-07-18), sleep + platform (2026-07-26), circles (2026-08-03), idp (2026-12-24).
 
 The boundary between them is the interesting part: **the jail has the context and the authority;
 the cluster has the blast-radius containment.** On the **fixer lane**, work crosses that boundary

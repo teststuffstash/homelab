@@ -1,0 +1,7 @@
+# Replay comparison rulings for the `fleet-reader-rekey` and `fleet-fault-unlatch` families (agents/replay/fixtures/, read-only) — tests/compare_scan_fleet.py.
+# One line per case whose old-member decision differs from the new component's:
+#   <case> | spec|old|new | <one line of reason>
+# spec = the page is wrong (fix the page) · old = the old member is wrong (the page says so) · new = the component is wrong (fix it).
+# A ruling for a case that does not differ fails the suite. The reason states the decision on both sides as the test computes it;
+# a reason starting `decision differs:` is for a case whose computed decisions differ, and only for one.
+clean-retry-refutes | spec | decision differs: old: none; labels []; filings 0; new: us; labels [401, 402]; filings 1 — SCAN-CLAUSE-FLEET ⚖ "No strike is refuted by a clean ride": the gateway publishes no per-cell series of clean rides (`gateway_requests_total` and `gateway_tokens_total` carry no `model` label), so a strike counts for its 24 h; the old member dropped the strikes of a cell its `/router-status` listed in `generations_24h`

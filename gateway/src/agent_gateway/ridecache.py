@@ -53,6 +53,12 @@ class _Row:
     ts: float
     incomplete: str | None
     provider: str
+    ended: str | None = None
+
+
+def _ended(r: _Row) -> dict:
+    """The `ended` argument, only when the row has one (GW-RAIL-CODEX: how a codex request ended)."""
+    return {} if r.ended is None else {"ended": r.ended}
 
 
 class RideCache:
@@ -121,17 +127,17 @@ class RideCache:
 
     # -- the request buffer ------------------------------------------------------------------------
     def record(self, session_id: str, status: int, upstream_ms: int, usage: Usage | None = None, ts: float | None = None,
-               incomplete: str | None = None, provider: str = "") -> None:
+               incomplete: str | None = None, provider: str = "", ended: str | None = None) -> None:
         """Store.record_request, or into the buffer. The choice is made under the lock, together with the append:
         while the flag is set OR rows still wait, the row queues behind them (order kept, and a flush that is
         just clearing the flag sees it); a store that fails the direct write sets the flag and takes the row in
         the same lock hold — the flush can never clear the flag between the decision and the append."""
-        r = _Row(session_id, status, upstream_ms, usage or Usage(), self.clock() if ts is None else ts, incomplete, provider)
+        r = _Row(session_id, status, upstream_ms, usage or Usage(), self.clock() if ts is None else ts, incomplete, provider, ended)
         if self._buffer(r):
             return
         try:
             self.store.record_request(r.session_id, r.status, r.upstream_ms, r.usage, ts=r.ts, incomplete=r.incomplete,
-                                      provider=r.provider)
+                                      provider=r.provider, **_ended(r))
         except self.store.unavailable as e:
             self.lost(e, "a request row")
             self._buffer(r, force=True)
@@ -185,7 +191,7 @@ class RideCache:
                             return written
                     else:
                         self.store.record_request(head.session_id, head.status, head.upstream_ms, head.usage, ts=head.ts,
-                                                  incomplete=head.incomplete, provider=head.provider, once=True)
+                                                  incomplete=head.incomplete, provider=head.provider, once=True, **_ended(head))
                 except self.store.unavailable:
                     return written
                 except Exception as e:  # noqa: BLE001 — a defect on one row, never an outage

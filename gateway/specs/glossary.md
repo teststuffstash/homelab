@@ -93,8 +93,8 @@ per-stack credential refs, per-role allowed rails in preference order with a def
 harness, per-(rail, tier) ordered model list, per-rail `max_sessions` and `side_models` (the families a
 harness's side-calls may name on any session of that rail), per-model `context_tokens` (the
 non-Go rails only — a Go model's window is the Go catalog's `context`, ruling 5), `session_ttl_s`.
-**No model id lives in code** — only here, copied from
-`argocd/resources/openrouter-proxy/model-classes.json`; the deployed policy
+**No model id lives in code** — only here;
+the deployed policy
 (`argocd/resources/agent-gateway/policy.json`, the source of the `agent-gateway-policy`
 configMapGenerator) has the same shape and is loaded by a
 test row.
@@ -106,7 +106,7 @@ chosen rail: an ORDERED list — the rail's last good derivation's list for the 
 no longer order the walk; they declare the subscription rails' candidates) — the walk takes the first admissible
 model of (not struck by this task, not cooled; a bare string = a one-item list —
 [§The retry contract](endpoints/sessions.md#gw-sessions-retry)). The role's default comes from the policy; the caller
-may override it, and may ask for the list to be walked from its END (`prefer: strongest` —
+may override it, and may ask for the list to be walked strongest first, by the derivation's score (`prefer: strongest` —
 [§The preferred end of the list](endpoints/sessions.md#the-preferred-end-of-the-list)). Not the ADR-096 model tier (`cheap`/`large`/`premium`), which is a gap. The
 derived lists come from the [tier evidence](#tier-evidence).
 
@@ -185,7 +185,7 @@ The evidence the [tier](#tier) lists the admission walks are derived from
 ([GW-MODEL-TIERS](endpoints/catalog.md#gw-model-tiers)), read by the gateway from its own store at
 every good catalog refresh: every candidate policy id per rail with its Artificial Analysis row
 (the benched rows the OpenRouter leg keeps, joined by rule, never a table), its price (the
-openrouter model's SELECTED endpoint's; the [Go price](#go-price)), its clean-ride evidence and its
+openrouter model's SELECTED endpoint's; the [Go price](#go-price); a subscription model's list price), its clean-ride evidence and its
 Go monthly limit, under the policy's `tiers` block — the score axis, the per-tier **score bands** as
 fractions of the rail's top score, the cap, the `cost` terms. The lists are the derivation's output, each ordered by [cost per clean ride](#cost-per-clean-ride),
 shown on `GET /catalog/tiers` with the evidence behind each id. A tier with no priced candidate (the
@@ -203,9 +203,9 @@ The one number a [cell](#cell) is ordered and chosen by ([GW-MODEL-TIERS §Cost 
 what one ride that ENDS CLEAN costs, counting the rides that did not — the cell's price for a
 ride's output tokens over its **clean-ride rate**, plus the strike overhead on every failed ride
 in between. The price is the cell's own: on the openrouter rail the SELECTED endpoint's (never
-the headline), on the Go rail the plan's fee over what the plan bought ([Go price](#go-price)).
+the headline), on the Go rail the plan's fee over what the plan bought ([Go price](#go-price)); on a subscription rail the vendor's list price.
 The clean-ride rate is measured from the outcome store once the cell has `tiers.cost.min_rides`
-judged rides, a prior before (the selected endpoint's uptime; 1.0 on the Go rail). The terms are
+judged rides, a prior before (the selected endpoint's uptime; 1.0 on the Go and subscription rails). The terms are
 the policy's `tiers.cost`. Operator ruling 2026-10-19 (homelab#2718): per-token prices are not
 the tier order.
 
@@ -231,7 +231,7 @@ model: it twins nothing.
 
 ## canary
 
-Narrowed here to the **entry canary** ([GW-CATALOG-OR-CANARY](endpoints/catalog.md#gw-catalog-or-canary) on the openrouter rail, [GW-CATALOG-CODEX-CANARY](endpoints/catalog-codex.md#gw-catalog-codex-canary) on the codex rail): one ride through this gateway on exactly one [cell](#cell) — a `(model, provider)` cell of the openrouter rail, or a codex id alone — a session admitted with `canary: {model, provider}` (`provider: codex` names the codex rail) under the rail's canary declaration, which gives its role and harness (`rails.openrouter.canary` in the policy on openrouter, the file `GATEWAY_CODEX_CANARY` names on codex), pinned to the provider with fallbacks off and no failover on openrouter, whose outcome is the cell's verdict: `clean` → `eligible`, a strike → `excluded`. It is the catalog's own gate, on demand (as the catalog refreshes) and capped (`max_per_refresh` on both rails, plus `usd_per_day` on openrouter). The
+Narrowed here to the **entry canary** ([GW-CATALOG-OR-CANARY](endpoints/catalog.md#gw-catalog-or-canary) on the openrouter rail, [GW-CATALOG-CODEX-CANARY](endpoints/catalog-codex.md#gw-catalog-codex-canary) on the codex rail): one ride through this gateway on exactly one [cell](#cell) — a `(model, provider)` cell of the openrouter rail, or a codex id alone — a session admitted with `canary: {model, provider}` (`provider: codex` names the codex rail) under the rail's canary declaration, which gives its role and harness (`rails.openrouter.canary` in the policy on openrouter, the file `GATEWAY_CODEX_CANARY` names on codex), pinned to the provider with fallbacks off and no failover on openrouter, whose outcome is the cell's verdict: `clean` → `eligible`, a strike → `excluded`; on codex a `clean` counts only when the ride's last request, as the gateway recorded it, completed, and on both rails a 429 can leave no verdict. It is the catalog's own gate, on demand (as the catalog refreshes) and capped (`max_per_refresh` on both rails, plus `usd_per_day` on openrouter). The
 platform's unqualified **canary** ([`docs/glossary.md`](../../docs/glossary.md)) was first the
 model scout's rail probe of a (model, harness, class) cell; this one adds the provider axis, and since
 the scout's retirement (2026-11-01) it is the platform's only canary.
@@ -361,10 +361,15 @@ reality, unenforced.
 
 The `model` the upstream receives: the [policy](#policy) id with its [rail](#rail) prefix
 removed — `opencode-go/x` → `x` on the Go rail; an openrouter id is already bare; on the
-anthropic rail the body's own spelling, untouched (the policy names a `claude/<alias>` family the
-claude CLI resolves itself) — [GW-MODEL-RESOLVE](endpoints/anthropic-messages.md#gw-model-resolve).
+anthropic rail the body's own spelling, untouched (the policy names a `claude/<alias>` family; the session is dispatched on a version of it, [GW-MODEL-VERSION](endpoints/catalog-anthropic.md#gw-model-version)) — [GW-MODEL-RESOLVE](endpoints/anthropic-messages.md#gw-model-resolve).
 An absent body `model` is filled with it. Not the policy id (what a [session](#session) pins and
 the dispatch answer names) and not a [twin](#twin) (two policy ids, one model).
+
+## family and version
+
+The *family* is the Claude model the [policy](#policy) names (`claude/opus`); a *version* is one exact release of it
+(`claude-opus-5-6`). A [session](#session) pins the family and is dispatched on a version
+([GW-MODEL-VERSION](endpoints/catalog-anthropic.md#gw-model-version)).
 
 ## pin
 
@@ -398,6 +403,12 @@ Scope says what the next [walk](#walk) excludes for the task: a cell-scoped stri
 struck harness would ride. A strike is **counted** until a `clean` outcome on the same cell, model
 or harness refutes it (it stays as history with `refuted_at` set); a bare 2xx refutes nothing. Not a
 round: a logic failure is the consumer's round counter's, never a class here.
+
+## held version
+
+A [version](#family-and-version) the vendor answered 404, not dispatched until the rail has seen another Claude Code and the refusing one has been silent for `session_ttl_s`, or the refusing one gets a 2xx on it
+([GW-MODEL-REFUSAL](endpoints/catalog-anthropic.md#gw-model-refusal)). Not a [cooldown](#cooldown), which ends at a time
+the vendor names, and not a [strike](#strike), which is one task's.
 
 ## cooldown
 
@@ -434,7 +445,7 @@ gateway prunes at start only what the admission would already have let go
 One vendor read the gateway makes, named (`go-models-dev`, `codex-usage`, …) and classed `public`
 (the read sent no credential and no account header — its bytes are kept verbatim) or `account`
 (anything else — kept as structure with every string not under an allowlisted key
-([GW-WIRE-PROBE](endpoints/wire.md#gw-wire-probe)'s `keep_keys`; a credential-shaped value stays a length, and so does a value equal to the rail's account id) reduced to its length). Each source has one
+([GW-WIRE-PROBE](endpoints/wire.md#gw-wire-probe)'s `keep_keys`; a credential-shaped value stays a length, and so does a value equal to the rail's account id) reduced to its length, or kept as `{"json": …}`, its sanitised structure, when the string is itself a JSON object or array). Each source has one
 [wire record](#wire-record)
 ([GW-WIRE-RECORD](endpoints/wire.md#gw-wire-record)).
 
@@ -444,3 +455,11 @@ The latest answer of a [wire source](#wire-source) as the gateway's store keeps 
 (class, url, status, bytes, sha256, fetched_at, complete) and the latest failed read beside it — recorded before the
 parser reads the answer, replaced by the next good one, served read-only at `GET /wire/<source>`
 ([GW-WIRE-VIEW](endpoints/wire.md#gw-wire-view)).
+
+## git broker
+
+The process that answers a loop pod or a ride with the GitHub token of its own namespace ([GW-GIT-BROKER](endpoints/git-broker.md#gw-git-broker)). It runs from the gateway's image as a Deployment of its own (ADR-139 step 1) and shares none of the gateway's credentials, store or policy.
+
+## effort level
+
+How much a model reasons before it answers, as Claude Code names it: `low`, `medium`, `high`, `xhigh` or `max`. The [policy](#policy) may give a role one, and its Claude Code sessions run at it ([GW-SESSIONS-ENV](endpoints/sessions.md#a-roles-effort-level)). Not the [tier](#tier), which picks the model.

@@ -95,7 +95,7 @@ def test_an_out_of_scope_pull_request_makes_the_list_read_only():
     assert len(_heads(run_entry(w, ARGV))) == 1
 
 
-def test_a_pull_request_in_scope_makes_the_list_read_and_the_two_check_reads():
+def test_a_pull_request_in_scope_makes_the_list_read_and_the_two_check_reads_first():
     w = build("#3557", "`app/homelab-agents-1234`", "as recorded", "as recorded", "as recorded", "`ci` failure", "none")
     oid = HEADS[3557]
-    assert _heads(run_entry(w, ARGV))[1:] == [f"api repos/{REPO}/commits/{oid}/check-runs?per_page=100", f"api repos/{REPO}/commits/{oid}/status"]
+    assert _heads(run_entry(w, ARGV))[1:3] == [f"api repos/{REPO}/commits/{oid}/check-runs?per_page=100", f"api repos/{REPO}/commits/{oid}/status"]  # the hold reads follow

@@ -3,7 +3,7 @@
 `goal_gate(state)` answers the gate's verdict, exit code and the four terms of Σ for one stated
 goal state. A counted child with no settled spend is live; a riding child (a ride of it in flight)
 is charged its recorded spend and one cap; a settled child on a subscription rail
-costs $0; a child named twice is counted once, as its first entry states it. A failed ledger read or descendant fetch charges every counted child its cap. The
+costs $0; a child's cap is its own (`CountedChild.cap`); a child named twice is counted once, as its first entry states it. A failed ledger read or descendant fetch charges every counted child its cap. The
 dispatch's own reservation is charged once: a counted dispatch child's cap sits only in `live
 caps` while its spend is unknown (its recorded spend + cap once it is settled), and the degraded
 path adds no dispatch term at all. The module reads no environment variable, makes no read,
@@ -12,7 +12,7 @@ prints nothing and ends no process.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 TERMINAL_LABELS = frozenset({"goal/validated", "goal/reverted", "goal/abandoned"})
@@ -27,6 +27,7 @@ class CountedChild:
     spend: Decimal | None
     subscription: bool = False
     riding: bool = False
+    cap: Decimal = field(kw_only=True)  # what is reserved for this child
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,6 @@ class GoalState:
     settled: Decimal | None = None
     ledger_failed: bool = False
     descendant_failed: bool = False
-    child_cap: Decimal = Decimal("2")
     dispatch_key: str | None = None
 
 
@@ -64,13 +64,13 @@ def _terms(state: GoalState) -> tuple[Decimal, Decimal, Decimal]:
     if state.ledger_failed or state.descendant_failed:
         # Degraded: every counted child is charged its cap once — a counted dispatch child
         # included — so there is no separate dispatch term (goal-budget.sh's degraded branch).
-        return ZERO, state.child_cap * len(children), ZERO
+        return ZERO, sum((c.cap for c in children.values()), ZERO), ZERO
 
     settled = state.settled if state.settled is not None else ZERO
     live_caps = ZERO
     for child in children.values():
         if child.spend is None or child.riding:
-            live_caps += state.child_cap
+            live_caps += child.cap
         if child.spend is not None and not child.subscription:
             settled += child.spend
 
@@ -81,7 +81,7 @@ def _terms(state: GoalState) -> tuple[Decimal, Decimal, Decimal]:
     elif dispatch_child.spend is None or dispatch_child.riding:
         this_dispatch = ZERO  # live or riding: its cap is already inside live_caps
     else:
-        this_dispatch = state.child_cap  # settled: the cap rides with its recorded spend
+        this_dispatch = dispatch_child.cap  # settled: the cap rides with its recorded spend
     return settled, live_caps, this_dispatch
 
 

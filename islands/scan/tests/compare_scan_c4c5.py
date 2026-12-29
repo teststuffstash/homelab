@@ -5,7 +5,7 @@ Both families (`mode: table`) against `python -m scan_island.scan.clauses.c4c5_r
 `tests/replay.py`, `tests/compare.py`, `tests/compare_scan_queued.py`, `tests/world.py`, `tests/test_scan_c4c5.py` are imported, not edited.
 
 The decision is computed from each side's own run, never written:
-- `c4c5-open-pr-link`: `unit <class>` or `no unit`.
+- `c4c5-open-pr-link`: `unit <class>`, `no unit`, or (the new side only) `in review`, the line `report c4c5-in-review` of the first open pull request.
 - `c4c5-pod-liveness`: `abandoned` or `not abandoned`.
 
 A compared case is one BOTH sides decided. Any other new side is a failed comparison no ruling passes.
@@ -114,9 +114,9 @@ def new_run(case: Case, subject: list[str] | None = None):
             bodies = json.loads((world_dir(case, tmp / "b") / "gh" / "pr-list-open.json").read_text("utf-8"))
             for k, text in enumerate(bodies):
                 w.add("pr-list.json", (), copy_of=0, changes={("number",): 900002 + k, ("body",): text.replace("#100", f"#{C.N}")})
-            facts = {"live_workers": [], "session_pods": []}
+            facts = {"live_workers": [], "session_pods": [], "pr_session_pods": []}
         else:
-            facts = {"live_workers": [C.N] if has_pod(case, tmp / "c") else [], "session_pods": []}
+            facts = {"live_workers": [C.N] if has_pod(case, tmp / "c") else [], "session_pods": [], "pr_session_pods": []}
         if subject is not None:
             return w.run(list(subject))
         return C.run_entry(w, tmp, facts)
@@ -133,6 +133,8 @@ def new_decision(case: Case, run) -> str | None:
     if case.family == "c4c5-open-pr-link":
         if not lines:
             return "no unit"
+        if len(lines) == 1 and re.fullmatch(rf"report c4c5-in-review {re.escape(C.REPO)}#{C.N} pr=[0-9]+", lines[0]):  # the relabel stage's move (SCAN-CLAUSE-PHANTOM)
+            return "in review"
         m = _NEW_UNIT.match(lines[0]) if len(lines) == 1 else None
         return f"unit {m.group(1)}" if m else None
     if not lines:

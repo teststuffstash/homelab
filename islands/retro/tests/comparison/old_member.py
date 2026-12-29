@@ -92,7 +92,6 @@ def old_cell_path(tmp_path, stack, cell, review, run_id, handoff_rc):
             'bash() { printf "gateway %s %s; " "$4" "$6" >> "$CALLS"; return "$HANDOFF_RC"; }',
             clause("retro-cell-path"),
             clause("retro-gateway-cell"),
-            'printf "old-proxy %s/%s %s; " "$HARNESS" "$MODEL" "${TASK_KEY}${REVIEW:+-xrev}" >> "$CALLS"',
         ]
     )
     calls = tmp_path / "calls"

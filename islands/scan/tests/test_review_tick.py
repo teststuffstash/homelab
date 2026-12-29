@@ -47,15 +47,15 @@ esac
 
 
 def write_stacks(cell: str, tmp: Path) -> Path:
-    """`platform` → `homelab`, `agent-runtime`; `sleep` → `sleep-tracking` — each stack optionally `(graduated)`."""
+    """`platform` → `homelab`, `agent-runtime`; `sleep` → `sleep-tracking` — each stack optionally (`graduated: true|false`)."""
     stacks = []
     for part in cell.split("; "):
-        m = re.fullmatch(r"`([\w-]+)`( \(graduated\))? → (.+)", part)
+        m = re.fullmatch(r"`([\w-]+)`(?: \(`graduated: (true|false)`\))? → (.+)", part)
         if not m:
             raise ValueError(f"stacks-file cell {part!r}: no decoder")
         stack = {"name": m[1], "repos": ticks(m[3])}
         if m[2]:
-            stack["graduated"] = True
+            stack["graduated"] = m[2] == "true"
         stacks.append(stack)
     path = tmp / "stacks.json"
     path.write_text(json.dumps({"stacks": stacks}))
@@ -116,11 +116,11 @@ def events(log: Path) -> list[tuple[str, str]]:
 @allure.feature("review reflex")
 @pytest.mark.parametrize(NAMES, PARAMS)
 def test_which_repos_does_a_run_gate_and_what_does_it_start(
-    tmp_path, monkeypatch, world, scan_stack, stacks_file, kept, review_concurrency, live_reviewer_pods, open_prs, fault,
+    tmp_path, monkeypatch, world, scan_stack, agent_repos, stacks_file, kept, review_concurrency, live_reviewer_pods, open_prs, fault,
     expected_slo_teeth_argv, expected_kube_calls, expected_launches, expected_exit,
 ) -> None:
     with allure.step(f"given {world} with stack {scan_stack}, stacks file {stacks_file}, kept {kept}, live pods {live_reviewer_pods}, open PRs {open_prs}; fault {fault}"):
-        assert world == "`pr-board`; `kube-reviewers`"
+        assert world == "`pr-board`; `kube-reviewers`; `stand-in`"
         b = Board()
         open_cell(b, open_prs)
         kube = KubeWorld(KUBE)
@@ -152,6 +152,8 @@ def test_which_repos_does_a_run_gate_and_what_does_it_start(
             monkeypatch.delenv(var, raising=False)
         if scan_stack != "unset":
             env["SCAN_STACK"] = ticks(scan_stack)[0]
+        if agent_repos != "—":
+            env["AGENT_REPOS"] = ticks(agent_repos)[0]
         if review_concurrency != "—":
             env["REVIEW_CONCURRENCY"] = review_concurrency
         for n in ITEMS:  # a recorded pull request the row does not name answers the last-edited read null
@@ -161,8 +163,9 @@ def test_which_repos_does_a_run_gate_and_what_does_it_start(
         run = kube.run(COMPONENT, env=env, gh=b.w)
     with allure.step(f"then the gate is called as `{expected_slo_teeth_argv}`, the kube calls are {expected_kube_calls}, the launches are {expected_launches}, the exit is {expected_exit}"):
         lines = log.read_text().splitlines() if log.exists() else []
-        [slo_line] = [x for x in lines if x.startswith("slo-teeth ")]
-        assert slo_line == f"slo-teeth {ROOT / 'agents' / 'slo-teeth.sh'} {ticks(expected_slo_teeth_argv)[0]}", slo_line
+        slo_lines = [x for x in lines if x.startswith("slo-teeth ")]
+        teeth = f"slo-teeth {ROOT / 'agents' / 'slo-teeth.sh'}"
+        assert slo_lines == ([] if expected_slo_teeth_argv == "none" else [f"{teeth} {ticks(expected_slo_teeth_argv)[0]}"]), lines
         optouts = [x for x in lines if x.startswith("optout ")]
         assert len(optouts) == (0 if optout is None else 1), lines
         if optouts:
@@ -197,6 +200,6 @@ def test_which_repos_does_a_run_gate_and_what_does_it_start(
 
 def test_the_run_table_is_held_by_the_parameter_names_of_this_file():
     assert NAMES == [
-        "world", "scan_stack", "stacks_file", "kept", "review_concurrency", "live_reviewer_pods", "open_prs", "fault",
+        "world", "scan_stack", "agent_repos", "stacks_file", "kept", "review_concurrency", "live_reviewer_pods", "open_prs", "fault",
         "expected_slo_teeth_argv", "expected_kube_calls", "expected_launches", "expected_exit",
     ]

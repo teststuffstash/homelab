@@ -11,7 +11,7 @@ downgraded, so **restore is the only rollback** a bad Longhorn upgrade has.
 ## The target
 
 A **single-node Garage, the in-cluster release** (lockstep — below) in an unprivileged LXC, **CT 220 `backup-garage` @ `192.168.2.73`
-on nx-02**. Its rootfs is 400 G thin on nx-02's 700 G SA400 `local-lvm` pool. S3 is on `:3900`,
+on nx-02**. Its rootfs is 400 G thin on nx-02's `local-lvm` pool: 300 G, mirrored across both SA400s since 2026-12-29 (700 G on one drive before), so the pool's fill is the limit, not the filesystem's. S3 is on `:3900`,
 `/health` and `/metrics` are on `:3903`. One bucket + one key of the same name per consumer
 (`ansible/group_vars/garage_backup.yml`): `longhorn-backup`, the `cnpg-<ns>` stores, and
 `helm-evidence` — the management box's helm-apply records (FU-301, [`management-box.md`](management-box.md)
@@ -55,7 +55,7 @@ volume carries no recurring-job label and is backed up by nothing.
 
 | Class | Volumes | Why | Actual size |
 |---|---|---|---|
-| **daily** | `home-assistant-config`, `unifi-config` (with the UniFi `.unf`, §UniFi), `forgejo/gitea-shared-storage` | irreplaceable state | ≈ 2 G |
+| **daily** | `home-assistant-config`, `unifi-config` (with the UniFi `.unf`, §UniFi), `forgejo/gitea-shared-storage`, `cad/cad-data` (labels on the PVC in `argocd/resources/cad/cad.yaml`) | irreplaceable state | ≈ 2 G |
 | **none — the .unf covers it** | `unifi-mongo` | the settings-only `.unf` on `unifi-config` restores the controller; what Mongo adds is statistics (§UniFi) | — |
 | **none — the record is Garage** | `coordinator-transcripts` (×5) | a working mirror: the session exit trap uploads every file to `s3://agent-transcripts` (`agents/coordinator/transcripts-pvc.yaml`) | — |
 | **none — CNPG backs itself up** | the CNPG instance volumes (`infisical-pg-*`, `forgejo-pg-*`, `grafana-pg-*`, `oracle-pg-*`) | the Barman Cloud plugin into `cnpg-<ns>` buckets on this same Garage: WAL + daily base backups, consistent, one copy per database instead of two (ADR-147, [`postgres.md`](postgres.md) §Backups). A block backup of these is ~full every day (2 MiB amplification) | — |

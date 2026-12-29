@@ -9,6 +9,10 @@ kind: Application
 metadata:
   name: openrouter-proxy
   namespace: argocd
+  # This Application is about to be deleted (#4822): the finalizer makes that deletion remove
+  # what the Application owns, except the data claim.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 spec:

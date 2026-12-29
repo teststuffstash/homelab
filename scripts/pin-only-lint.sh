@@ -83,7 +83,8 @@
 #       it removed). Same loop as (e)–(h): the weekly `devbox-update` re-resolves `@latest` to the same
 #       version until nixpkgs moves on, and without this the lane loops merge → fail → revert → merge.
 #       The refusal holds the WHOLE weekly PR red (one lock, all packages) — the lever out is a
-#       `devbox.json` pin of the one package (docs/renovate.md §devbox). Needs jq (fail-closed without
+#       `devbox.json` pin of the one package — for the stamp's claude-code, which is not a devbox
+#       package (ADR-179), `version-sets/claude-code.pin` (docs/renovate.md §devbox). Needs jq (fail-closed without
 #       it); runs only when a lock file changed.
 #   (j) 2026-10-10 (class 13 — the box flake joins the weekly devbox-update PR, operator ruling;
 #       FU-305): `mgmt/nixos/flake.lock` is carved out of the `/mgmt/` CODEOWNERS row, and this check
@@ -505,7 +506,7 @@ if [ -n "$added_locks" ]; then
     [ -n "$lv" ] || continue
     # shellcheck disable=SC2086  # the memory is a whitespace-joined list by contract
     if grep -qxF "$lv" <<< "$(printf '%s\n' $reverted_locks)"; then
-      echo "pin-only-lint: FAIL — devbox.lock: $lv is a REVERTED lock version — the lock revert chain rolled it back within the last ${REVERT_MEMORY_DAYS} days (a merged revert-lock-* PR names it); this PR stays red until nixpkgs moves that package on (or devbox.json pins it)." >&2
+      echo "pin-only-lint: FAIL — devbox.lock: $lv is a REVERTED lock version — the lock revert chain rolled it back within the last ${REVERT_MEMORY_DAYS} days (a merged revert-lock-* PR names it); this PR stays red until upstream moves that package on, or it is pinned: devbox.json for a devbox package, version-sets/claude-code.pin for the stamp's claude-code." >&2
       rc=1
     fi
   done <<< "$added_locks"

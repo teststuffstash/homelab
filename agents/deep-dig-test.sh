@@ -18,6 +18,22 @@ SEL="$REPO/agents/deep-dig-select.sh"
 YAML="${YAML:-$REPO/agents/coordinator/deep-dig-argo.yaml}"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 BIN="$TMP/bin"; mkdir -p "$BIN"
+
+# The harnesses that ride this gate (each is named where its result is read, at the end) start here
+# and run beside the dig's own rows: every one is a separate process with its own mktemp dir, so
+# the step takes as long as the slowest of them and no longer their sum. The island intake harness runs
+# as its three parts (island-intake-test.sh §Parts). DEEP_DIG_TEST_SERIAL=1 runs them one at a time.
+RIDERS="$TMP/riders"; mkdir -p "$RIDERS"
+rider() { # <name> <command…> → $RIDERS/<name>.log, $RIDERS/<name>.rc
+  local name="$1"; shift
+  ( "$@" > "$RIDERS/$name.log" 2>&1; echo $? > "$RIDERS/$name.rc" ) &
+  [ -z "${DEEP_DIG_TEST_SERIAL:-}" ] || wait $!
+}
+for part in main review stack; do rider "intake-$part" env INTAKE_TEST_PART="$part" bash "$REPO/islands/intake/tests/island-intake-test.sh"; done
+rider digest  bash "$REPO/agents/island-rules-digest-test.sh"
+rider toolidx python3 "$REPO/agents/tool-usage-index-test.py"
+rider triage  python3 "$REPO/agents/triage-outcomes-test.py"
+rider kubereads bash "$REPO/agents/kube-reads-test.sh"
 command -v jq >/dev/null 2>&1 || { echo "deep-dig-test: needs jq (devbox run -- bash $0)"; exit 2; }
 command -v yq >/dev/null 2>&1 || { echo "deep-dig-test: needs yq (devbox run -- bash $0)"; exit 2; }
 
@@ -560,7 +576,7 @@ bash "$SEL" harvest "$H/dig.log" "$H/findings" > "$H/h.out" 2>&1; RC=$?
 
 # ────────────────────────────────────────────────────────────────────────────────────────────────
 section "FU-198 — the retry must not hold the subscription semaphore"
-# The `dig` retry exists to wait out a latched rail — i.e. to wait for CAPACITY — so a backoff that
+# The `dig` retry exists to wait out a gateway defer — i.e. to wait for CAPACITY — so a backoff that
 # holds a slot is the defect (the same class #2563 fixes for `respond`; here the lock sat one level
 # up, on `workflowSpec.synchronization`, and was held through every backoff). Whether Argo releases
 # a template-level lock during a backoff was asserted, not observed, so the release is made
@@ -595,14 +611,22 @@ _retry_backoff="$(yqw '.spec.workflowSpec.templates[] | select(.name == "dig-ret
   && ok "…and the wrapper's step calls the dig leaf" || bad "FU-198 caller edge" "dig-retry does not call dig"
 
 # ────────────────────────────────────────────────────────────────────────────────────────────────
+section "homelab#5324 — the four gateway lanes carry no old-proxy address and no ref: credential"
+for _m in deep-dig fix-debounce island-intake island-rules-digest; do
+  _f="$REPO/agents/coordinator/$_m-argo.yaml"
+  grep -qE 'openrouter-proxy|ANTHROPIC_(BASE_URL|AUTH_TOKEN)|AGENT_GATEWAY,|subscription-latch|resolve-model' "$_f" \
+    && bad "$_m: no way back to the old proxy" "$(grep -nE 'openrouter-proxy|ANTHROPIC_(BASE_URL|AUTH_TOKEN)|AGENT_GATEWAY,|subscription-latch|resolve-model' "$_f")" \
+    || ok "$_m: no way back to the old proxy"
+done
+
 section "FU-270 — the dig's session is admitted by the agent-gateway (the manifest's script, run)"
 # The gateway rollout (#1640/#1769, rulings 2026-11-01): the dig acts for the platform, so its ONE
 # session admits as stack platform, role responder, through agents/gateway-admit.sh's unbound lane
-# shape; the dispatch env overrides the pod's old-proxy pair on the claude call. A refusal before a
-# request / a fail-closed falls back to the old proxy with one loud line (FU-270: transition
-# fallback); a defer defers as the latched rail does (exit 1 → Argo's retry). The script is EXTRACTED
-# from the manifest (island-intake-test.sh's seams: /tmp and the clone path redirected; the clone,
-# the selector, the latch and the model resolver stubbed — the selection is not what is under test).
+# shape; the dispatch env is the only LLM address and credential the claude call has (homelab#5324).
+# Anything but a dispatch — a defer, a refusal before a request, a fail-closed — is exit 1 → Argo's
+# retry, and no session. The script is EXTRACTED
+# from the manifest (island-intake-test.sh's seams: /tmp and the clone path redirected; the clone and
+# the selector stubbed — the selection is not what is under test).
 yq -r "$CW | .spec.workflowSpec.templates[] | select(.name == \"dig\") | .container.args[0]" "$YAML" \
   | sed -e "s#/tmp/#$TMP/dr/#g" -e "s#/work/homelab#$TMP/dw/homelab#g" > "$TMP/dig-script.sh"   # /tmp/ FIRST: $TMP is under /tmp
 DBIN="$TMP/dbin"; mkdir -p "$DBIN"
@@ -610,8 +634,6 @@ cat > "$DBIN/git" <<EOF
 #!/bin/bash
 [ -n "\${STUB_GIT_ACTIVE:-}" ] && { echo "git stub re-entered" >&2; exit 97; }; export STUB_GIT_ACTIVE=1
 dest="\${@: -1}"; mkdir -p "\$dest"; (cd "$REPO" && $(command -v git) ls-files -z | tar --null -T - -cf -) | (cd "\$dest" && tar -xf -)
-printf '#!/bin/bash\necho anthropic\n' > "\$dest/agents/subscription-latch.sh"
-printf '#!/bin/bash\necho old-proxy-model\n' > "\$dest/agents/resolve-model.sh"
 cat > "\$dest/agents/deep-dig-select.sh" <<'SEL'
 #!/bin/bash
 case "\$1" in
@@ -643,17 +665,15 @@ EOF
 printf '#!/bin/bash\nexit 0\n' > "$DBIN/s5cmd"
 chmod +x "$DBIN"/*
 printf 'fake-caller-token-projected' > "$TMP/gw-caller-token"
-DIG_OLD_BASE="http://openrouter-proxy.agent-egress.svc.cluster.local:8080/anthropic"
 DIG_GW_BASE="http://agent-gateway.agent-egress.svc.cluster.local:8080/anthropic"
-dig_run() { # <scenario> [knob]
+dig_run() { # <scenario>
   H="$TMP/dig-$1"; rm -rf "$H" "$TMP/dr" "$TMP/dw"; mkdir -p "$H" "$TMP/dr" "$TMP/dw" "$TMP/dhome"; export H
-  [ "$1" = dispatch ] || [ "$1" = knob-off ] && printf '%s' '{"decision":"dispatch","session":{"id":"s-dig-1","token":"gws_DIGTOKEN","expires_at":"2026-10-04T10:00:00Z"},"rail":"anthropic","harness":"claude","model":"claude/gw-dig-model","env":{"ANTHROPIC_BASE_URL":"'"$DIG_GW_BASE"'","ANTHROPIC_AUTH_TOKEN":"gws_DIGTOKEN","ANTHROPIC_MODEL":"gw-dig-model"},"context_tokens":200000}' > "$H/gw-reply.json"
+  [ "$1" = dispatch ] && printf '%s' '{"decision":"dispatch","session":{"id":"s-dig-1","token":"gws_DIGTOKEN","expires_at":"2026-10-04T10:00:00Z"},"rail":"anthropic","harness":"claude","model":"claude/gw-dig-model","env":{"ANTHROPIC_BASE_URL":"'"$DIG_GW_BASE"'","ANTHROPIC_AUTH_TOKEN":"gws_DIGTOKEN","ANTHROPIC_MODEL":"gw-dig-model"},"context_tokens":200000}' > "$H/gw-reply.json"
   [ "$1" = defer ] && printf '%s' '{"decision":"defer","reason":"subscription-sessions-full","retry_after_s":600}' > "$H/gw-reply.json"
   [ "$1" = fallback ] && { printf '{"error":"down"}' > "$H/gw-reply.json"; printf '502' > "$H/gw-http"; }
   ( cd "$TMP" && env -u AGENT_TS_ACCESS_KEY_ID -u AGENT_TS_SECRET_ACCESS_KEY -u AGENT_TS_READER_ID -u AGENT_TS_READER_SECRET \
       PATH="$DBIN:$PATH" HOME="$TMP/dhome" GH_TOKEN=x PUSHGATEWAY="" AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e \
-      AGENT_GATEWAY="${2-sessions}" AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" \
-      ANTHROPIC_BASE_URL="$DIG_OLD_BASE" ANTHROPIC_AUTH_TOKEN="ref:agent-coordinator/coordinator-claude" \
+      AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" \
       bash "$TMP/dig-script.sh" ) > "$H/out.txt" 2> "$H/err.txt"
   RC=$?
 }
@@ -663,39 +683,50 @@ dnocall() { grep -qF -- "$2" "$H/calls.log" 2>/dev/null && bad "$1" "unexpected 
 dig_run dispatch
 dcall   "dispatch → POST /sessions as stack platform, role responder, task dig-<day>" '"stack":"platform","role":"responder","task":"dig-'
 dcall   "…the session runs on the GATEWAY's model (rail prefix stripped)" "claude --model gw-dig-model"
-dcall   "…and its dispatch env overrides the pod's old-proxy pair" "claude-env ANTHROPIC_BASE_URL=$DIG_GW_BASE ANTHROPIC_AUTH_TOKEN=gws_DIGTOKEN"
+dcall   "…and its dispatch env reaches claude" "claude-env ANTHROPIC_BASE_URL=$DIG_GW_BASE ANTHROPIC_AUTH_TOKEN=gws_DIGTOKEN"
 dcall   "…and the EXIT trap releases the session" "-X DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-dig-1"
 [ "$RC" -eq 0 ] && ok "…and the run succeeds" || bad "dig gw dispatch rc" "rc=$RC $(tail -3 "$H/out.txt")"
 
 dig_run defer
 dnocall "defer → no session" "claude --model"
 grep -qF "the gateway deferred [subscription-sessions-full]" "$H/out.txt" && ok "…the defer is said" || bad "dig gw defer line" "$(tail -3 "$H/out.txt")"
-[ "$RC" -eq 1 ] && ok "…and exit 1 → the dig-retry wrapper's backoff (as a latched rail does)" || bad "dig gw defer rc" "rc=$RC"
+[ "$RC" -eq 1 ] && ok "…and exit 1 → the dig-retry wrapper's backoff" || bad "dig gw defer rc" "rc=$RC"
 
 dig_run fallback
-grep -qF "gateway admission refused rc=3 — old-proxy fallback" "$H/err.txt" && ok "gateway 502 (fail-closed) → the ONE loud transition-fallback line" || bad "dig fallback line" "$(cat "$H/err.txt")"
-dcall   "…and the dig runs on the old proxy's model and pair" "claude --model old-proxy-model"
-dcall   "…(the old-proxy pair reached claude)" "claude-env ANTHROPIC_BASE_URL=$DIG_OLD_BASE"
-[ "$RC" -eq 0 ] && ok "…and a gateway outage never fails the dig" || bad "dig fallback rc" "rc=$RC"
-
-dig_run knob-off ""
-dnocall "AGENT_GATEWAY unset → no /sessions call" "/sessions"
-dcall   "…the old path, byte-for-byte" "claude --model old-proxy-model"
+grep -qF "gateway admission refused rc=3 — not admitted [gateway-http 502" "$H/err.txt" && ok "gateway 502 (fail-closed) → the one line naming the cause" || bad "dig fail-closed line" "$(cat "$H/err.txt")"
+dnocall "…and no claude run" "claude --model"
+[ "$RC" -eq 1 ] && ok "…and exit 1 → the dig-retry wrapper's backoff" || bad "dig fail-closed rc" "rc=$RC"
 
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
+# The riders started at the top are read here, each with its whole log.
+wait
+rider_rc() { cat "$RIDERS/$1.rc" 2>/dev/null || echo missing; }
 # The dig's CONSUMER (FU-320): island intake admits the dig's island findings, so its harness rides
 # this gate — diff-ci's deep-dig-test row also selects on the selector's path for that reason.
-printf '\n\033[1m── island intake (the dig'"'"'s consumer) ──\033[0m\n'
-bash "$REPO/islands/intake/tests/island-intake-test.sh"; INTAKE_RC=$?
+INTAKE_RC=0
+for part in main review stack; do
+  printf '\n\033[1m── island intake (the dig'"'"'s consumer) — part %s ──\033[0m\n' "$part"
+  cat "$RIDERS/intake-$part.log" 2>/dev/null
+  [ "$(rider_rc "intake-$part")" = 0 ] || INTAKE_RC="$part:$(rider_rc "intake-$part")"
+done
 # The island rules digest (FU-320) reads the selector's island table and rides the same CronWorkflow
 # shape, so its harness rides this gate too; its self-test pins the LIVE set, so diff-ci's deep-dig-test
 # row also selects the rule files that set is derived from (islands/intake/, gateway/*.md, docs/intake/, the digest brief).
 printf '\n\033[1m── island rules digest ──\033[0m\n'
-bash "$REPO/agents/island-rules-digest-test.sh"; DIGEST_RC=$?
+cat "$RIDERS/digest.log" 2>/dev/null; DIGEST_RC="$(rider_rc digest)"
 # The tool-usage index (homelab#4428) has no gate of its own, so its self-test rides this one.
 printf '\n\033[1m── tool-usage index ──\033[0m\n'
-python3 "$REPO/agents/tool-usage-index-test.py"; TOOLIDX_RC=$?
+cat "$RIDERS/toolidx.log" 2>/dev/null; TOOLIDX_RC="$(rider_rc toolidx)"
+# The triage-outcomes join (the Responder dashboard's feed) reads this lane's records: same gate.
+printf '\n\033[1m── triage outcomes ──\033[0m\n'
+cat "$RIDERS/triage.log" 2>/dev/null; TRIAGE_RC="$(rider_rc triage)"
+# The briefs' generated access list (agents/kube-reads.sh — the dig's step (4), the responder's and
+# intake's kube paragraph) has no gate of its own, so its fixture test rides this one.
+printf '\n\033[1m── kube access list (kube-reads) ──\033[0m\n'
+cat "$RIDERS/kubereads.log" 2>/dev/null; KUBEREADS_RC="$(rider_rc kubereads)"
 if [ "$FAIL" -ne 0 ]; then printf 'failed:\n'; printf '  - %s\n' "${FAILED[@]}"; exit 1; fi
-[ "$INTAKE_RC" -eq 0 ] || { echo "island-intake-test FAILED (rc=$INTAKE_RC)"; exit 1; }
-[ "$DIGEST_RC" -eq 0 ] || { echo "island-rules-digest-test FAILED (rc=$DIGEST_RC)"; exit 1; }
-[ "$TOOLIDX_RC" -eq 0 ] || { echo "tool-usage-index-test FAILED (rc=$TOOLIDX_RC)"; exit 1; }
+[ "$INTAKE_RC" = 0 ] || { echo "island-intake-test FAILED (part:rc=$INTAKE_RC)"; exit 1; }
+[ "$DIGEST_RC" = 0 ] || { echo "island-rules-digest-test FAILED (rc=$DIGEST_RC)"; exit 1; }
+[ "$TOOLIDX_RC" = 0 ] || { echo "tool-usage-index-test FAILED (rc=$TOOLIDX_RC)"; exit 1; }
+[ "$TRIAGE_RC" = 0 ] || { echo "triage-outcomes-test FAILED (rc=$TRIAGE_RC)"; exit 1; }
+[ "$KUBEREADS_RC" = 0 ] || { echo "kube-reads-test FAILED (rc=$KUBEREADS_RC)"; exit 1; }
