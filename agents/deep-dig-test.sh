@@ -667,6 +667,11 @@ am "$(printf '[%s,%s]' "$(alert NodeMemoryMajorPagesFaults $((T0 + 600)) '{"node
       | jq -c 'map(.startsAt |= sub("Z$"; ".72Z"))')"
 go
 jqok "a fractional startsAt keeps its REAL onset bucket (not the run's)" '[.groups[].onset] | index("'"$(iso $(( (T0 + 600) / 3600 * 3600 )))"'") != null'
+# The image's jq 1.6 adds the local daylight-saving offset in fromdateiso8601, so the bucket above
+# is right only in UTC. This toolchain's jq has no such offset, so the pin is the guard itself:
+# the selector exports TZ=UTC before any function is defined or run.
+[ "$(grep -n '^export TZ=UTC$' "$SEL" | head -1 | cut -d: -f1)" -lt "$(grep -n '^[a-z_]*() {' "$SEL" | head -1 | cut -d: -f1)" ] 2>/dev/null \
+  && ok "the selector computes in UTC whatever TZ it is started with" || bad "selector TZ" "no 'export TZ=UTC' ahead of the first function in $SEL"
 jqok "…so two onsets a day apart on one host stay two groups" '.counts.groups == 2'
 
 # group-keys — the responder's `now`-lane use of the same key (one session per group, 2026-10-20).
@@ -880,6 +885,10 @@ grep -qF '"prior": [' "$TMP/dr/brief.md" && grep -qF "the reflector's lease expi
   || bad "brief prior block" "$(grep -c prior "$TMP/dr/brief.md" 2>/dev/null) prior line(s) in $TMP/dr/brief.md"
 grep -qF 'your job is what is NEW' "$TMP/dr/brief.md" \
   && ok "…and tells the session to confirm or refute that cause, not re-derive it" || bad "brief prior rule" "no prior rule in the rendered brief"
+grep -qF '`unexplained`: NO cause was found' "$TMP/dr/brief.md" && grep -qF 'so the cause is still open: dig it' "$TMP/dr/brief.md" \
+  && ok "…and an unexplained prior leaves the cause open (the rule depends on the verdict)" || bad "brief prior verdict rule" "no unexplained wording in the rendered brief"
+grep -qF "covers its whole group, not only this alert" "$TMP/dr/brief.md" \
+  && ok "…and says a finding's cause covers its group" || bad "brief prior group rule" "no group wording in the rendered brief"
 
 dig_run defer
 dnocall "defer → no session" "claude --model"
