@@ -46,7 +46,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   - Scratch clones kept under the session scratchpad for the open PRs only: `renovate-substrate`, `rs2` (#5578), `k8s-bumps`
     (#5579, #3056).
 - **⚑ PICKUP (2026-12-28 — nx-02 recovered 21:55Z after its boot SSD's THIRD drop; root + swap now LVM raid1 on two drives).**
-  Operator wants to be PRESENT for every further step; #5629 (runbook §nx-02's boot mirror) is open and deliberately NOT armed.
+  #5629 (runbook §nx-02's boot mirror) merged 12-29 11:39Z on the operator's word. Open decision (operator): `garage_capacity` 360G on
+  the 300 G pool (`ansible/group_vars/garage_backup.yml`) — lowering it is a live layout change.
   Done 12-29 (window `seat-1798530161-3246`): the 480 G leg pulled hot, root stayed writable; no TRIM reaches either drive behind
   the SAS3008 (fstrim trims 0 B); a secure erase took the 480 G from 49 to 480 MB/s writes; mirror rebuilt 08:06Z. The backup target (`local-lvm`,
   CT 220) is on a mirrored 300 G pool since 12-29 10:03Z (window `seat-1798532565-8757`). The 960 G pulled hot 10:31Z, mirror back in a

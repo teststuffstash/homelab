@@ -17074,4 +17074,6 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   10:32:08Z, `lvchange --refresh` ×2 per volume → all `AA` 10:33:08Z. TRIM tests on scratch LVs over free extents: `hdparm
   --trim-sector-ranges` zeroes a marker on the 960 G; sustained write 9 → 12 GiB fast, floor ~39 MB/s either way; 480 G
   inconclusive. Closed `--force` past `AgentAttentionStanding` (operator's board items) and a coordinator pod's 60-min exit 137.
+- Operator: merge and wind down. #5629 armed 11:10Z, two CHANGES_REQUESTED rounds (recipes skipped the mirrored pool; the pool
+  move's "two copies at every step" was wrong after `lvremove` — single copy on the 480 G for 87 min), merged 11:39:46Z.
 
