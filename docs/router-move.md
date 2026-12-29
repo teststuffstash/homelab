@@ -265,7 +265,7 @@ stale storm alone drops little**: 12:37Z had +112,000 stale states on the MASTER
 default LAN allow rule) and the WAN-out NAT state (the generated `route-to` pass-out rule) — so the `no-sync` fix is a
 rule for each leg, as #2532 + #2535 were for HAProxy.
 
-**The two rules are code (`opnsense_nosync_rules`, the `opnsense-system` role; not on the pair yet):** `pass in quick
+**The two rules are code (`opnsense_nosync_rules`, the `opnsense-system` role):** `pass in quick
 on lan proto tcp from (lan:network) to ! 192.168.0.0/16 port 443 no-sync` and `pass out quick on wan proto tcp to any
 port 443 no-sync`, both after the generated pass-out rules and before the LAN default allow. Every outbound HTTPS
 connection from the LAN is in scope, so a failover cuts those and the client reconnects; local traffic and every
@@ -273,7 +273,8 @@ other port keep syncing. The WAN rule sets "disable reply-to": OPNsense adds `re
 OUT rule that routes the replies back out (test VM: port 443 timed out while port 80 answered; with the field set,
 443 answers and its state is the new rule's). Not proven on the test VM: the LAN-in leg under traffic (its LAN is
 isolated) and the per-state `no-sync` flag (pfsync does not run there). They reach the pair through the box's
-converge, after the MASTER converge flip (#5613).
+converge (BACKUP, then the MASTER step — `on` since 2026-12-29, its first live pass CONFIRMED the same day on #5646);
+the operator moved this fix ahead of FU-298 (a) (#5613).
 
 **WAN follows the master** (2026-09-30). The ISP gives ONE lease to ONE MAC and both nodes wear
 Big Data's `em0` MAC, so only the CARP MASTER may be on the WAN — two holders flap the MAC on the
