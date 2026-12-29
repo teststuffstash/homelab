@@ -23,13 +23,15 @@ Body shape: edit
   the agent loop's.
 - **How a merge reaches live**: a router-path PR head is applied to the **test VM** by the box and
   posts `opnsense-test-vm` ([`opnsense-test-vm.md`](../opnsense-test-vm.md) header); after merge
-  the box converges the **CARP BACKUP only** (`backup-only` mode, ADR-152); the MASTER is converged
-  by the seat (`opnsense-router-node.sh converge <node>`).
+  the box converges the **CARP BACKUP, then the MASTER** through CARP maintenance (ADR-152; `master: on` since
+  2026-12-29, [`management-box.md`](../management-box.md) §Router config converge — the rolling path). Nothing gates
+  the MASTER step on someone watching: a merged change that leaves a node different converges both.
 - **`seat`, always**: any change that needs the MASTER converged, a CARP failover, a window
   (ADR-145's shape) on a surface the [capability ledger](../management-box.md#the-capability-ledger--what-the-box-has-been-tested-doing-on-its-own-fu-097) lists `attended` or `manual`, firmware/plugin upgrades (official path, test VM first), the WAN leg, the
   cert carry's identity/privileges (the nightly run itself is the box's, FU-297), the root password or API users (wallet), and anything the
-  router-move §Status lists as next. Queue only what the test VM + BACKUP converge prove on their
-  own (a play's check-mode fix, a lint, the drill harness, docs).
+  router-move §Status lists as next. Queue only what changes NOTHING on a router (a play's check-mode fix, a
+  lint, the drill harness, docs): a queued change that alters a node's config would take the MASTER through
+  maintenance unattended, and the ledger lists that surface `attended` until its first box runs are read.
 - Never iterate destructive OPNsense endpoints (`/reboot`, `/poweroff`) — they execute
   ([`agents/jail-seat-card.md`](../../agents/jail-seat-card.md) §Safety).
 
@@ -43,7 +45,7 @@ How a sitting runs a Prometheus query or a kube read: the LIVE READS block of
 | The pair's live state and what is next (the hand-kept register) | [`router-move.md`](../router-move.md) §Status | as of its own date; anything it lists as next is `seat` |
 | Where the routers' config is declared (VIPs, HAProxy frontends, DNS overrides, BGP, DHCP) | [`ansible/group_vars/opnsense.yml`](../../ansible/group_vars/opnsense.yml), the role under `ansible/roles/opnsense-<part>/`, `opnsense/dnsmasq-dhcp.py`; a new address's range: [`ip-plan.md`](../ip-plan.md) | per-service VIP and hostname assignments are [`SERVICES.md`](../../SERVICES.md)'s |
 | Which node is the CARP master | Prometheus `router_node_carp_master{job="pve-node"}` | one series per router VM (`host`, `vmid`); exactly one is 1; **experiment** |
-| Did the box's last converge of the routers succeed | Prometheus `mgmt_router_verdict_last_result{host="mgmt"}` and `time() - mgmt_router_verdict_last_run_timestamp_seconds{host="mgmt"}` | value 1 on the last `state`; the box converges the BACKUP only; **experiment** |
+| Did the box's last converge of the routers succeed | Prometheus `mgmt_router_verdict_last_result{host="mgmt"}` and `time() - mgmt_router_verdict_last_run_timestamp_seconds{host="mgmt"}` | value 1 on the last `state`; the box converges the BACKUP, then the MASTER; **experiment** |
 | Firmware: was each node read, is an update offered | Prometheus `mgmt_router_firmware_read_ok{host="mgmt"}` and `mgmt_router_firmware_update_offered_since_timestamp_seconds{host="mgmt"}` | an upgrade itself is `seat`; **experiment** |
 | The rebuild drill's last run and stage | Prometheus `mgmt_opnsense_drill_success{host="mgmt"}`, `time() - mgmt_opnsense_drill_last_run_timestamp_seconds{host="mgmt"}` | **experiment** |
 | Age of the config backup | Prometheus `time() - opnsense_config_backup_last_success_timestamp_seconds` | pushed by the `opnsense-config-backup` CronJob; **experiment** |
