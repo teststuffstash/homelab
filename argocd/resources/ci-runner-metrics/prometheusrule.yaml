@@ -11,7 +11,7 @@
 #                 incident's rate (~2.4 GB/day on 79 G) trips it ~7 days before the disk is full;
 #                 one kind run's transient GBs do not (a 1-day regression barely moves on an hour's
 #                 dip — the fixture holds that). `for: 1h` absorbs a run starting at the edge.
-#   AlmostFull  — under 10 % free, whatever the trend: one e2e (kind node + images) needs GBs, so
+#   AlmostFull  — under 10 % free, whatever the trend: one system-test (kind node + images) needs GBs, so
 #                 at this level the next runs on that VM fail at boot.
 #   ExporterDown — the belt's own liveness: a runner whose exporter is gone has no disk belt.
 #   CacheCleanedRepeatedly — the kind-janitor's automatic cache cleanup (ADR-161) ran 3+ times in
@@ -43,7 +43,7 @@ spec:
             summary: "{{ $labels.host }} root fs is filling — under 30 % free and on course to fill within 7 days"
             description: >-
               {{ $labels.host }} ({{ $labels.instance }}) root filesystem has under 30 % free and its
-              1-day trend reaches zero within 7 days. When it does, kind-based e2e jobs on this runner
+              1-day trend reaches zero within 7 days. When it does, kind-based system-test jobs on this runner
               fail at cluster create, usually without a log blob. What to check: the slope
               (`node_filesystem_avail_bytes{host="{{ $labels.host }}",mountpoint="/"}[7d]`), then on
               the VM (ssh as `debian`, docs/ci.md §Trade-offs) `docker system df -v`,
@@ -54,15 +54,15 @@ spec:
             node_filesystem_avail_bytes{job="ci-runner-node",mountpoint="/"}
               / node_filesystem_size_bytes{job="ci-runner-node",mountpoint="/"} < 0.10
           for: 5m
-          # triage now: every e2e routed to this VM is about to fail — reds on stack PRs should be
+          # triage now: every system-test routed to this VM is about to fail — reds on stack PRs should be
           # read as runner-caused while this fires
           labels: { severity: critical, triage: now }
           annotations:
             summary: "{{ $labels.host }} root fs under 10 % free ({{ $value | humanizePercentage }})"
             description: >-
               {{ $labels.host }} ({{ $labels.instance }}) has under 10 % of its root filesystem free.
-              A kind e2e needs several GB for its node container and images, so jobs on this runner
-              are likely to fail at cluster create — read red `e2e` checks on stack PRs against this
+              A kind system-test needs several GB for its node container and images, so jobs on this runner
+              are likely to fail at cluster create — read red `system-test` checks on stack PRs against this
               alert before reading them as a code or reviewer fault. What to check on the VM:
               `df -h /`, `docker system df -v`, `docker volume ls -qf dangling=true | wc -l`,
               `docker ps -a`, and the kind-janitor journal.

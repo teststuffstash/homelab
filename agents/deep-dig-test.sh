@@ -262,6 +262,10 @@ printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":7,"ti
 go
 jqok "a search hit whose title does NOT carry the alertname explains nothing" '.counts.unexplained == 1'
 
+# A follow-up explains an alert only by a `dig-explained:` marker line inside the OPEN item — the
+# meta-state grammar (deep-dig-select.sh DIG_MARKER_AWK). A mention is how an item talks ABOUT an
+# alert: FU-093's "Next: read nx-01 `nvme1n1` NodeDiskIOSaturation after the trim" held that alert on
+# every one of its 18 December candidate nights (the 2026-12-29 audit, R1).
 scenario explained-fu
 am "[$(alert PveHostSwapUsed $((NOW - 30*3600)) '{"instance":"192.168.2.59:9100","job":"pve-node","triage":"dig"}')]"
 cat > "$REPO_SNAP/docs/follow-ups.md" <<'EOF'
@@ -273,16 +277,30 @@ cat > "$REPO_SNAP/docs/follow-ups.md" <<'EOF'
 - [x] **FU-300** — done.
 EOF
 go
-jqok "an OPEN follow-up item naming the alert explains it, by id" '.explained[0].explained_by == "follow-up FU-302"'
+jqok "a BARE mention of the alert in an open follow-up item explains nothing (no marker)" '.counts.explained == 0 and .counts.unexplained == 1'
+cat > "$REPO_SNAP/docs/follow-ups.md" <<'EOF'
+# follow-ups
+## open
+- [ ] **FU-301** — something else entirely.
+      `dig-explained: PveHostSwapUsedX` — a longer name is another alert.
+- [ ] **FU-302** — **nx-02 swap stands by design** until the NUMA rebalance.
+      `dig-explained: PveHostSwapUsed` — swap is held by design until the NUMA rebalance.
+      Next: the box's own read.
+- [x] **FU-300** — done.
+EOF
+go
+jqok "an OPEN follow-up item's marker explains it, by id, its reason carried" '.explained[0].explained_by == "follow-up FU-302: swap is held by design until the NUMA rebalance."'
+want "…and the summary line names the reason" "explained PveHostSwapUsed [instance:192.168.2.59:9100] ← follow-up FU-302: swap is held by design"
 rm -f "$REPO_SNAP/docs/follow-ups.md"
 
 scenario explained-fu-closed-only
 am "[$(alert PveHostSwapUsed $((NOW - 30*3600)) '{"instance":"192.168.2.59:9100","job":"pve-node","triage":"dig"}')]"
 cat > "$REPO_SNAP/docs/follow-ups.md" <<'EOF'
 - [x] **FU-300** — PveHostSwapUsed was a thing once.
+      dig-explained: PveHostSwapUsed — held here once.
 EOF
 go
-jqok "a CLOSED item naming the alert explains nothing" '.counts.unexplained == 1'
+jqok "a CLOSED item naming the alert, even by marker, explains nothing" '.counts.unexplained == 1'
 rm -f "$REPO_SNAP/docs/follow-ups.md"
 
 scenario explained-meta-state
@@ -472,7 +490,11 @@ all_days() { # <series-labels-json>… on every day 0..6, minus the days named i
     promday "$k" "$(day "$@")"; done; }
 RR_S="$(jq -c '. + {alertname:"RouterRunModelUnverifiable", alertstate:"firing"}' <<< "$RR_L")"
 CP_S="$(jq -c '. + {alertname:"ControlPlaneNodeMemoryLow", alertstate:"firing"}' <<< "$CP_L")"
-fu315() { printf '# follow-ups\n## open\n' > "$REPO_SNAP/docs/follow-ups.md"; cat "$DFX/fu-315.txt" >> "$REPO_SNAP/docs/follow-ups.md"; }
+# FU-315 as it read that night carried no marker — it held the alert by naming it, the rule before
+# 2026-12-29. The marker line a migration would add is appended, so the item explains it TODAY's way.
+FU315_WHY="the X250 cannot take the VMs' 5000MiB limit; restart per refill or move the CP role."
+fu315() { printf '# follow-ups\n## open\n' > "$REPO_SNAP/docs/follow-ups.md"; cat "$DFX/fu-315.txt" >> "$REPO_SNAP/docs/follow-ups.md"
+  printf '      `dig-explained: ControlPlaneNodeMemoryLow` — %s\n' "$FU315_WHY" >> "$REPO_SNAP/docs/follow-ups.md"; }
 
 [ -s "$RD" ] && [ "$(real RouterRunModelUnverifiable | jq -r .explained_by)" = "issue teststuffstash/homelab#2555" ] \
   && [ "$(real ControlPlaneNodeMemoryLow | jq -r .explained_by)" = "follow-up FU-315" ] \
@@ -486,7 +508,7 @@ jqok "both live shapes are selected as re-tests (7/7 days, firing, no finding in
   '.counts.retests == 2 and .counts.explained == 0 and ([.groups[] | select(.retest)] | length) == 2'
 jqok "…each carries its explaining record verbatim (the session reads it, tests its claim)" \
   "[.groups[].alerts[] | {alertname, subject, by: .retest.explained_by}] | sort_by(.alertname) == [
-     {alertname: \"ControlPlaneNodeMemoryLow\", subject: $(real ControlPlaneNodeMemoryLow | jq .subject), by: \"follow-up FU-315\"},
+     {alertname: \"ControlPlaneNodeMemoryLow\", subject: $(real ControlPlaneNodeMemoryLow | jq .subject), by: \"follow-up FU-315: $FU315_WHY\"},
      {alertname: \"RouterRunModelUnverifiable\", subject: \"alert:RouterRunModelUnverifiable{rail=opencode-go,requested=glm-5,role=worker,stack=platform}\", by: \"issue teststuffstash/homelab#2555\"}]"
 jqok "…in groups of their own (key retest|…)" '(.groups | length) == 2 and all(.groups[]; .key | startswith("retest|"))'
 want "…and the summary line says RE-TEST with the record" "RE-TEST ← issue teststuffstash/homelab#2555"
@@ -523,7 +545,87 @@ go
 jqok "6 of 7 days is not continuous: the issue still explains it" '.counts.selected == 0 and .explained[0].explained_by == "issue teststuffstash/homelab#2555"'
 am '[]'; all_days "$RR_S"
 go
-jqok "…nor is 7/7 days but quiet NOW" '.counts.selected == 0 and .counts.explained == 1'
+# Until 2026-12-29 this asserted "…nor is 7/7 days but quiet NOW" (not selected). 3b's quiet arm
+# reverses it on purpose: quiet now on ≥ 4 of 7 reads IS a re-test.
+jqok "7/7 days but quiet NOW is a re-test since the quiet arm (was: not selected)" '.counts.retests == 1 and .groups[0].alerts[0].firing == false'
+rm -f "$H"/prom/day-*.json; SKIP="1 2 4 6" all_days "$RR_S"     # quiet, 3 of 7: a candidate (≥ DIG_RECUR_DAYS), under the quiet bar (4)
+go
+jqok "…nor is quiet NOW on 3 of 7 days (the quiet arm needs ≥ DIG_RETEST_QUIET_D = 4)" '.counts.selected == 0 and .counts.explained == 1 and .explained[0].firing == false'
+
+# 3b's QUIET arm (the 2026-12-29 audit, R1): an alert that fires in episodes is never firing at the
+# 03:30Z read, so the firing arm alone never re-tested one. Quiet now ∧ present on ≥ 4 of the last
+# 7 daily reads (DIG_RETEST_QUIET_D, the header's default) ∧ no finding within the hold → re-test.
+scenario retest-quiet-recurring
+am '[]'; SKIP="2 4 6" all_days "$RR_S"; cp "$DFX/gh-search-RouterRunModelUnverifiable.json" "$H/gh-search.json"
+go
+jqok "a QUIET alert present on 4 of 7 days, held by an issue, is selected as a re-test" \
+  '.counts.retests == 1 and .counts.explained == 0 and .groups[0].retest and .groups[0].alerts[0].retest.explained_by == "issue teststuffstash/homelab#2555"'
+jqok "…keyed on the quiet candidate's bare subject, onset 'recurring', grouped apart" \
+  '.groups[0].alerts[0].subject == "alert:RouterRunModelUnverifiable" and .groups[0].alerts[0].firing == false and (.groups[0].key | startswith("retest|recurring|"))'
+jqok "…and the digest states the quiet bar it used" '.params.retest_quiet_d == 4'
+# Its own finding then holds it for DIG_RETEST_HOLD_D — and, since a class alert's FIRING subject
+# carries identity labels while the quiet one is bare, the two forms hold each other (dug_within).
+prior_from_run $((NOW - 10*86400)) explained    # harvested from the quiet re-test above: member alert:RouterRunModelUnverifiable
+jq -e '.[0].members == [{alertname:"RouterRunModelUnverifiable", subject:"alert:RouterRunModelUnverifiable"}]' "$H/prior.json" >/dev/null 2>&1 \
+  && ok "the quiet re-test's harvested finding carries the bare subject" || bad "quiet re-test prior" "$(cat "$H/prior.json")"
+go
+jqok "…held afterwards: 10 d later the same quiet shape is explained by the issue again, nothing selected" \
+  '.counts.selected == 0 and .explained[0].explained_by == "issue teststuffstash/homelab#2555"'
+am "[$(rr_alert)]"; all_days "$RR_S"
+go
+jqok "…and the FIRING 7/7 re-test of the same alert (labelled subject) is held by that bare finding too" \
+  '.counts.selected == 0 and (.explained[0].subject | startswith("alert:RouterRunModelUnverifiable{")) and .explained[0].explained_by == "issue teststuffstash/homelab#2555"'
+DIG_ENV="DIG_RETEST_HOLD_D=9" go
+jqok "…until its hold expires (the bare finding is 10 d old, hold 9 d)" '.counts.retests == 1'
+
+scenario retest-quiet-held-by-firing
+am "[$(rr_alert)]"; all_days "$RR_S"; cp "$DFX/gh-search-RouterRunModelUnverifiable.json" "$H/gh-search.json"
+prior_from_run $((NOW - 10*86400)) explained    # a FIRING re-test's finding: the labelled subject
+jq -e '.[0].members[0].subject | startswith("alert:RouterRunModelUnverifiable{")' "$H/prior.json" >/dev/null 2>&1 \
+  && ok "the firing re-test's harvested finding carries the labelled subject" || bad "firing re-test prior" "$(cat "$H/prior.json")"
+am '[]'; rm -f "$H"/prom/day-*.json; SKIP="2 4 6" all_days "$RR_S"
+go
+jqok "a firing series' re-test finding holds the quiet re-test of the same alert (bare subject)" \
+  '.counts.selected == 0 and .explained[0].subject == "alert:RouterRunModelUnverifiable"'
+am "[$(alert RouterRunModelUnverifiable $((NOW - 12*3600)) '{"rail":"opencode-go","stack":"platform","role":"worker","requested":"kimi-k3","severity":"warning","triage":"dig"}')]"
+all_days "$RR_S"
+go
+jqok "…but never ANOTHER labelled series: a firing kimi-k3 series is re-tested on its own hold" \
+  '.counts.retests == 1 and (.groups[0].alerts[0].subject | contains("requested=kimi-k3"))'
+
+# An alert with no identity labels keys the same bare subject firing or quiet — exact match, as before.
+scenario retest-quiet-unlabelled
+RO_L='{"severity":"warning","triage":"dig","platform_machinery":"true"}'
+RO_S="$(jq -c '. + {alertname:"RetroReportOverdue", alertstate:"firing"}' <<< "$RO_L")"
+printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":3166,"title":"RetroReportOverdue: the oracle retro group"}]' > "$H/gh-search.json"
+am '[]'; SKIP="1 3" all_days "$RO_S"
+go
+jqok "an unlabelled class alert, quiet on 5 of 7, held by an issue: a re-test on its bare subject" \
+  '.counts.retests == 1 and .groups[0].alerts[0].subject == "alert:RetroReportOverdue"'
+prior_from_run $((NOW - 3*86400)) explained
+am "[$(alert RetroReportOverdue $((NOW - 30*3600)) "$RO_L")]"; all_days "$RO_S"
+go
+jqok "…its firing form keys the same bare subject, so the finding explains it outright (prior dig, as before)" \
+  '.counts.selected == 0 and .explained[0].subject == "alert:RetroReportOverdue" and (.explained[0].explained_by | startswith("dug "))'
+
+# The live shape the audit named: NodeDiskIOSaturation on nx-01's BC711, quiet at every 03:30Z read,
+# present on 3–6 of 7 days through December, held by FU-093's bare "Next: read … after the trim".
+scenario nodediskio-nx01-live-shape
+NDIO_S='{"alertname":"NodeDiskIOSaturation","alertstate":"firing","container":"node-exporter","device":"nvme1n1","endpoint":"http-metrics","instance":"192.168.2.58:9100","job":"node-exporter","namespace":"monitoring","pod":"kube-prometheus-stack-prometheus-node-exporter-x","service":"kube-prometheus-stack-prometheus-node-exporter","severity":"warning"}'
+am '[]'; SKIP="1 3 5" all_days "$NDIO_S"
+cat > "$REPO_SNAP/docs/follow-ups.md" <<'EOF'
+## open
+- [ ] **FU-093** — **Storage-tier ledger + metering: POINTER.** **Next:** (b) metal
+      fstrim for the image store; read nx-01 `nvme1n1` `NodeDiskIOSaturation` after the trim; (c) hg5d …
+EOF
+go
+jqok "FU-093's bare mention no longer explains NodeDiskIOSaturation on nx-01: a FRESH candidate (no re-test)" \
+  '.counts.explained == 0 and .counts.retests == 0 and .groups[0].alerts[0].subject == "instance:192.168.2.58:9100" and (.groups[0].retest | not)'
+printf -- '      dig-explained: NodeDiskIOSaturation — CI write bursts on the BC711; hourly fstrim did not stop them.\n' >> "$REPO_SNAP/docs/follow-ups.md"
+go
+jqok "…with a marker it is explained, and quiet on 4 of 7 it is re-tested carrying that record" \
+  '.counts.retests == 1 and .groups[0].alerts[0].retest.explained_by == "follow-up FU-093: CI write bursts on the BC711; hourly fstrim did not stop them."'
+rm -f "$REPO_SNAP/docs/follow-ups.md"
 
 scenario retest-fresh-first
 am "[$(rr_alert), $(alert KubeDeploymentReplicasMismatch $((NOW - 8*3600)) "$(jq -nc --argjson k "$KSM" '$k + {namespace:"cf-api-proxy", deployment:"cf-api-proxy", triage:"dig"}')")]"

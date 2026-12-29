@@ -73,8 +73,8 @@ findings written before the PR merged.
   [board-sweep](../board-sweep/SKILL.md) skill. A change to the run directory or the file name
   names all five.
 - **What the explained set parses.** The `explain_*` functions read things others write: the
-  window ConfigMap, the `dig-explained:` lines in meta-state, and the item format of
-  `docs/follow-ups.md`. A PR that tightens one of those parsers names the writer.
+  window ConfigMap, and the `dig-explained:` lines in meta-state and inside open items of
+  `docs/follow-ups.md` (one parser; an item's bare mention of an alert explains nothing). A PR that tightens one of those parsers names the writer.
 - **Workflow ↔ its alert and its admission.** `DeepDigStale`
   (`argocd/resources/pushgateway/`) reads the `deep_dig_last_run_timestamp_seconds` the workflow
   pushes, and the workflow sources `agents/gateway-admit.sh` for its one session.
