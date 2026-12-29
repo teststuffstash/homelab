@@ -23,7 +23,7 @@ set -uo pipefail
 # Hermeticity: ambient launcher / model env on a developer box must never leak into the arms.
 unset MODEL PROMPT SYSFILE PERM_MODE RUBRIC_FLAG MCP_FLAG HRUN_MAX_TURNS HRUN_CALLER \
   HRUN_SYS_HEADER HRUN_CLAUDE_FLAGS HRUN_PROMPT HRUN_PROMPT_FILE REVIEW_HARNESS GO_SERVED \
-  BASH_ENV OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT HRUN_MCP_CONFIG STUB_OC_RC STUB_OC_EVENTS \
+  BASH_ENV OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT HRUN_MCP_CONFIG STUB_OC_RC STUB_OC_EVENTS STUB_OC_STDERR \
   AGENT_GATEWAY_PULL_URL ANTHROPIC_MODEL STUB_CLAUDE_RC STUB_CODEX_RC STUB_CLAUDE_STREAM \
   STUB_CLAUDE_OMIT_COST STUB_GOOSE_RC STUB_GOOSE_EVENTS GOOSE_MAX_TURNS CONTEXT_FILE_NAMES
 
@@ -430,6 +430,7 @@ printf '%s\0' "$@" > "$STUB_DIR/oc.argv0"
   printf 'PROJECT_OFF=%s\nBASH_ENV=%s\nSHELL=%s\nPWD=%s\n' "${OPENCODE_DISABLE_PROJECT_CONFIG-<unset>}" "${BASH_ENV-<unset>}" "$SHELL" "$PWD"; } > "$STUB_DIR/oc.meta"
 "$SHELL" -c 'command -v gh' > "$STUB_DIR/oc.gh" 2>/dev/null
 echo 'opencode stderr note' >&2; echo '{"not":"for the pod log"}' >&2
+[ -z "${STUB_OC_STDERR:-}" ] || printf '%b\n' "$STUB_OC_STDERR" >&2
 [ -z "${STUB_OC_EVENTS+x}" ] || { printf '%s' "$STUB_OC_EVENTS"; exit "${STUB_OC_RC:-0}"; }
 printf '%s\n' '{"type":"step_start","sessionID":"ses_stub"}' \
   '{"type":"tool_use","sessionID":"ses_stub","part":{"tool":"shell"}}' \
@@ -547,6 +548,34 @@ env PATH="$CLEANOC" HOME="$T/oc-none" HRUN_RESULT_FILE="$T/missing-oc.json" PROM
 if [ "$rc" = 127 ] && grep -q 'AGENT_COORDINATOR_IMAGE' "$T/missing-oc.out" && jq -e '.is_error' "$T/missing-oc.json" >/dev/null 2>&1; then
   ok "opencode: missing binary → rc 127, is_error, stderr names AGENT_COORDINATOR_IMAGE"
 else bad "missing opencode" "rc=$rc $(cat "$T/missing-oc.out")"; fi
+
+# the harness-fault signature (homelab#5638): the pair at column 0 marks the session, whatever the rc
+ASK='! permission requested: external_directory (/tmp/*); auto-rejecting'
+REF='Error: The user rejected permission to use this specific tool call.'
+CASK='\033[93m\033[1m! \033[0mpermission requested: external_directory (/tmp/*); auto-rejecting'
+CREF='\033[91m\033[1mError: \033[0mThe user rejected permission to use this specific tool call.'
+fault_case() { # <name> <yes|no> <stderr> <stub rc>
+  local d="$T/oc-fault-$1" rc=0 seen=no line=no; mkdir -p "$d"
+  oc_run "$d" PROMPT=p STUB_OC_STDERR="$3" STUB_OC_RC="$4" || rc=$?
+  [ ! -e "$d/opencode-harness-fault" ] || seen=yes
+  ! grep -q '^harness-run: opencode harness-fault ' "$d/stderr" || line=yes
+  if [ "$seen" = "$2" ] && [ "$line" = "$2" ] && [ "$rc" = "$4" ]; then ok "opencode harness-fault: $1"
+  else bad "opencode harness-fault: $1" "record=$seen line=$line rc=$rc $(cat "$d/stderr")"; fi
+}
+fault_case pair-rc0 yes "$ASK\n$REF" 0
+fault_case pair-coloured-rc1 yes "$CASK\n$CREF" 1
+fault_case quoted-indented no "  $ASK\n  $REF" 0
+fault_case quoted-prefixed no "> $ASK\n> $REF" 1
+fault_case ask-only no "$ASK" 0
+fault_case refusal-only no "$REF" 1
+# a marked session's record does not outlive it
+d="$T/oc-fault-pair-rc0"; oc_run "$d" PROMPT=p
+[ ! -e "$d/opencode-harness-fault" ] && ok "opencode harness-fault: the next session starts unmarked" || bad "opencode harness-fault reset" "record left"
+# one signature, two homes (agent-session.sh is not edited, ADR-178): the patterns stay identical
+sig_lines() { grep -E 'grep -qE "\^\$\{ansi\}' "$1" | grep -oE '"\^[^"]*"'; }
+if [ -n "$(sig_lines "$HERE/harness-run.sh")" ] && [ "$(sig_lines "$HERE/harness-run.sh")" = "$(sig_lines "$HERE/agent-session.sh")" ]; then
+  ok "opencode harness-fault: the patterns are the worker's"
+else bad "opencode harness-fault patterns" "differ from agent-session.sh"; fi
 
 # The REAL binary against a local fake model, where the image carries it (agent images; not the CI
 # toolchain): the shell it runs a command in keeps the shim first on PATH, and the checkout's own

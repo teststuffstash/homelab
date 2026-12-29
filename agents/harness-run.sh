@@ -328,6 +328,21 @@ opencode_result_json() {
        model: $model, result: "opencode run log unreadable", num_turns: 0, total_cost_usd: null, usage: {}}'
 }
 
+# harness_fault_sig <stderr file> — the worker's `harness-fault` signature (agent-session.sh
+# harness_fault_sig, homelab#2867): opencode auto-rejected a permission and the tool call died on it.
+# The PAIR, each line at column 0 (ANSI colour codes allowed), read off opencode's own stderr only.
+harness_fault_sig() {
+  local esc ansi
+  esc="$(printf '\033')"; ansi="(${esc}\[[0-9;]*m)*"
+  grep -qE "^${ansi}! ${ansi}permission requested: .*; auto-rejecting" "$1" 2>/dev/null \
+    && grep -qE "^${ansi}Error: ${ansi}The user rejected permission to use this specific tool call" "$1" 2>/dev/null
+}
+# What the callers read after the arm (its subshell hands no variable up): a record file for a caller
+# in the same shell (the coordinator), and one column-0 line on the pod log for a caller outside the
+# pod (the reviewer's launcher).
+_hrun_fault_record() { printf '%s' "${TMPDIR:-/tmp}/opencode-harness-fault"; }
+harness_fault_seen() { [ -e "$(_hrun_fault_record)" ]; }
+
 # harness_run_opencode — the opencode arm. Provider, token and model are the dispatch env's one
 # variable, OPENCODE_CONFIG_CONTENT (GW-SESSIONS-ENV); the arm names no model. The system file is the
 # global AGENTS.md in the config directory. `--standalone` runs a private server, so the model's
@@ -339,8 +354,10 @@ opencode_result_json() {
 # replace that shell and load plugins: its project config is off, and the project's CLAUDE.md and
 # AGENTS.md (one copy when identical), which that switch also drops, are appended to the system text.
 # Returns 127 (no binary) or 126 (the session could not be set up) before any model request.
+# A session whose stderr carries harness_fault_sig is marked, whatever its rc; the rc and the result
+# object are unchanged.
 harness_run_opencode() (
-  local caller model sysfile p p_arg="" rf rc _log _pf _wd plen cfg mcp="" doc res f
+  local caller model sysfile p p_arg="" rf rc _log _pf _wd plen cfg mcp="" doc res f _err
   local -a env_cmd=()
   # Same E2BIG guard as harness_run_claude: never pass prompt text down in a child's environment.
   local _hr_prompt_env="${HRUN_PROMPT+x}" _prompt_val="${HRUN_PROMPT-}" _prompt_var="${PROMPT-}"
@@ -348,6 +365,8 @@ harness_run_opencode() (
   caller="${HRUN_CALLER:-reviewer}"
   model="${HRUN_MODEL:-${MODEL:-}}"
   rf="${HRUN_RESULT_FILE-/tmp/result.json}"
+  _err="${TMPDIR:-/tmp}/opencode-stderr.log"
+  rm -f "$(_hrun_fault_record)" "$_err"
   _fail() {  # <rc> <result text>
     echo "FATAL: the gateway admitted this session on the opencode harness, but $2 — no session runs (bump AGENT_COORDINATOR_IMAGE if the image lacks it)" >&2
     [ -z "$rf" ] || jq -cn --arg model "$model" --arg r "$2" '{type: "result", subtype: "error_during_execution", is_error: true, harness: "opencode",
@@ -414,9 +433,13 @@ harness_run_opencode() (
     unset BASH_ENV ENV
     [ "$caller" = "coordinator" ] || export OPENCODE_DISABLE_PROJECT_CONFIG=1
     [ -z "$mcp" ] || export OPENCODE_CONFIG="$doc"
-    "${env_cmd[@]}" opencode run --standalone --auto --format json -- "$p_arg" </dev/null 2>&1 >"$_log" | grep -v '^{'
+    "${env_cmd[@]}" opencode run --standalone --auto --format json -- "$p_arg" </dev/null 2>&1 >"$_log" | grep -v '^{' | tee "$_err"
     exit "${PIPESTATUS[0]}" )
   rc=$?
+  if harness_fault_sig "$_err"; then
+    : > "$(_hrun_fault_record)"
+    echo "harness-run: opencode harness-fault — the harness auto-rejected its own permission" >&2
+  fi
 
   res="$(opencode_result_json "$_log" "$rc" "$model")"
   [ -z "$rf" ] || printf '%s\n' "$res" > "$rf"

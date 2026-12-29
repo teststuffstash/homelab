@@ -27,11 +27,13 @@ STUB
 chmod +x "$_t/bin/agent-codex"
 # opencode: records argv and the env the opencode arm hands it, and prints its event stream (the arm
 # tees stdout to the run log). OC_FAIL=1 = an error event and rc 1, the shape of a serving failure.
+[ -z "${OC_STDERR:-}" ] || printf '%s\n' "$OC_STDERR" > "$_t/oc.stderr"
 cat > "$_t/bin/opencode" <<STUB
 #!/usr/bin/env bash
 { echo "CALL opencode argc=\$# [OPENCODE_CONFIG_CONTENT=\${OPENCODE_CONFIG_CONTENT-} PROJECT_CONFIG_OFF=\${OPENCODE_DISABLE_PROJECT_CONFIG:-no}]"
   i=0; for a in "\$@"; do i=\$((i + 1)); printf 'ARG%d %s\n' "\$i" "\$a"; done
   printf 'AGENTS-MD %s\n' "\$(head -n1 "\$HOME/.config/opencode/AGENTS.md" | cut -c1-60)"; } >> "$REPLAY_ACTIONS"
+[ ! -f "$_t/oc.stderr" ] || cat "$_t/oc.stderr" >&2
 if [ "${OC_FAIL:-0}" = 1 ]; then
   echo '{"type":"error","sessionID":"ses_1","error":{"type":"provider.internal","message":"boom upstream"}}'
   exit 1
