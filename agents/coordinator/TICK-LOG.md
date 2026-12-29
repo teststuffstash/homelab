@@ -17055,3 +17055,15 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - Same window: `pve/root` + `pve/swap` → LVM raid1 on both drives, GRUB on both, `grub-pc/install_devices` repaired (it named the
   WD spinner). Sync 63 min. #5629 (unarmed, operator's word) carries the runbook section.
 - Handed off: `AgentWorkerEgressDropped` (homelab ride on nx-01, NTP to ntp.ubuntu.com, 22:29Z).
+
+## 2026-12-29 — primary seat: nx-02's mirror pull test, the 480 G leg's secure erase
+
+- #5613's sampler ended 01:15Z; two more jumps after the recorded read (21:00:14Z +741, 22:04:11Z +865), not checked against stalls.
+- Operator asked whether a trim job covers nx-02's SATA drives → `fstrim.timer` runs weekly and trims 0 B: no discard is exposed
+  for either drive behind the SAS3008 (both report TRIM, neither lists deterministic zeros after TRIM).
+- Window `seat-1798530161-3246` 07:42Z → 08:07Z: operator pulled the 480 G leg 07:43:48Z (root stayed writable), reinserted
+  07:44:33Z; `lvconvert -m0` + `vgreduce` + `pvremove`, `hdparm --security-erase` (5 min 16 s), writes 49 → 480 MB/s, repartition,
+  ESP copy, GRUB, `lvconvert -m1`; both legs `AA` 08:06Z (14 min). `maint check` clean, closed without `--force`.
+- Handed off: `AgentWorkerEgressDropped` (namespace homelab, 07:51Z; cleared before the close).
+- #5629 (still unarmed) carries the runbook text for all of it.
+
