@@ -689,6 +689,28 @@ hstub_reply opencode s-dig-hang > "$H/gw-reply.json"; : > "$H/session-hang"
     bash "$TMP/dig-script.sh" ) > "$H/out.txt" 2> "$H/err.txt"
 dcall "a harness with no turn bound meets the wall clock → outcome timeout" "/sessions/s-dig-hang/outcome -d {\"class\":\"timeout\"}"
 
+# The session clock ends inside the workflow deadline. A `timeout` shim records the clock the
+# session was given; WORKFLOW_CREATED is what Argo renders from {{workflow.creationTimestamp}}.
+printf '#!/bin/bash\necho "timeout $*" >> "$H/calls.log"\nexec %s "$@"\n' "$(command -v timeout)" > "$DBIN/timeout"; chmod +x "$DBIN/timeout"
+aged_run() { # <scenario> <seconds since the workflow was created> [stub subtype]
+  H="$TMP/dig-$1"; rm -rf "$H" "$TMP/dr" "$TMP/dw"; mkdir -p "$H" "$TMP/dr" "$TMP/dw"; export H
+  hstub_reply claude "s-dig-$1" > "$H/gw-reply.json"
+  ( cd "$TMP" && env -u AGENT_TS_ACCESS_KEY_ID -u AGENT_TS_READER_ID PATH="$DBIN:$PATH" HOME="$TMP/dhome" TMPDIR="$TMP/dr" \
+      WORKFLOW_CREATED="$(date -u -d "@$(( $(date +%s) - $2 ))" +%Y-%m-%dT%H:%M:%SZ)" HSTUB_SUBTYPE="${3:-}" \
+      GH_TOKEN=x PUSHGATEWAY="" AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" \
+      bash "$TMP/dig-script.sh" ) > "$H/out.txt" 2> "$H/err.txt"
+}
+[ "$(yqw '.spec.workflowSpec.activeDeadlineSeconds')" = 3600 ] && ok "the deadline the clamp counts from is 3600 s" || bad "deadline" "the clamp says 3600"
+aged_run late 2000
+_c="$(sed -n 's/^timeout -k 30 \([0-9]*\) bash .*harness-run.*/\1/p' "$H/calls.log" 2>/dev/null)"
+[ "${_c:-0}" -ge 1200 ] && [ "${_c:-0}" -le 1300 ] && ok "a late attempt's clock is clamped to the deadline less the margin" || bad "clock clamp" "clock=${_c:-none}"
+aged_run spent 3100
+dnocall "too little time left → no session" "session claude"
+dnocall "…and no outcome against the model" "/outcome"
+grep -qF "no session started" "$H/out.txt" && ok "…and it says why" || bad "spent clock line" "$(tail -5 "$H/out.txt" "$H/err.txt" | tr '\n' ' ')"
+aged_run turns 0 error_max_turns
+grep -qx 'session error: error_max_turns' "$TMP/dr/dig.log" && ok "a claude session ended by its turn bound says so in dig.log" || bad "error subtype" "$(tr '\n' ' ' < "$TMP/dr/dig.log")"
+
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
 # The riders started at the top are read here, each with its whole log.
 wait

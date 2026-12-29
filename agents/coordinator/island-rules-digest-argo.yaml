@@ -110,6 +110,8 @@ spec:
             # FU-270: the agent-gateway admits the session (agents/gateway-admit.sh's unbound lane).
             # The pod carries no LLM address or credential of its own: the dispatch env is the only one.
             - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
+            # The session clock is clamped to what is left of activeDeadlineSeconds, counted from here.
+            - { name: WORKFLOW_CREATED, value: "{{workflow.creationTimestamp}}" }
             - { name: CLAUDE_CODE_ENABLE_TELEMETRY, value: "1" }
             - { name: OTEL_METRICS_EXPORTER, value: "otlp" }
             - { name: OTEL_LOGS_EXPORTER, value: "otlp" }
@@ -246,6 +248,8 @@ spec:
                 # opencode and goose pass their stderr through stdout: the pod log gets it when they fail.
                 [ "$_rc" = 0 ] || grep -v '^{' "$_so" >&2 || true
                 jq -r '.result // empty' "$_rf" >>"$4" 2>/dev/null || true
+                # A failed session says why: claude's error object (error_max_turns) carries no `result`.
+                jq -r 'select(.is_error == true) | "session error: \(.subtype // "unknown")"' "$_rf" >>"$4" 2>/dev/null || true
                 cat "$4"
                 return "$_rc"
               }
@@ -275,7 +279,21 @@ spec:
               }
               : > /tmp/ts-mark; : > /tmp/digest/session.log
               _src=0
-              _lane_session 60 "${DIGEST_SESSION_TIMEOUT:-2700}" /tmp/digest/brief.md /tmp/digest/session.log || _src=$?
+              # The clock ends inside the workflow's activeDeadlineSeconds (3600, retries and semaphore wait
+              # included), 300 s short of it for the outcome report, harvest and upload. Under 300 s of
+              # session time no session starts: 126, "never ran", so no outcome is reported against a model.
+              _clock="${DIGEST_SESSION_TIMEOUT:-2700}"
+              if [ -n "${WORKFLOW_CREATED:-}" ] && _born="$(date -u -d "$WORKFLOW_CREATED" +%s)"; then
+                _left=$(( 3600 - ($(date -u +%s) - _born) - 300 ))
+                [ "$_clock" -le "$_left" ] || _clock="$_left"
+                [ "$_left" -ge 300 ] || _clock=0
+              fi
+              if [ "$_clock" -gt 0 ]; then
+                _lane_session 60 "$_clock" /tmp/digest/brief.md /tmp/digest/session.log || _src=$?
+              else
+                echo "island-rules-digest: no session started — under 300 s left before the workflow deadline" | tee -a /tmp/digest/session.log
+                _src=126
+              fi
               [ "$_src" = 0 ] \
                 || echo "WARN: the digest session failed — whatever it printed is still harvested" | tee -a /tmp/digest/session.log
               _gw_outcome "$_src" digest

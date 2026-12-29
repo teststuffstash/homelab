@@ -188,5 +188,22 @@ for h in claude codex opencode goose; do
   case "$h" in claude) has "claude: the 60-turn bound" "$H/calls.log" "--max-turns 60";; goose) has "goose: the 60-turn bound" "$H/calls.log" "goose-turns 60";; esac
 done
 
+section "the session clock ends inside the workflow deadline; a failed session says why"
+# A `timeout` shim records the clock the session was given; WORKFLOW_CREATED is what Argo renders
+# from {{workflow.creationTimestamp}}.
+printf '#!/bin/bash\necho "timeout $*" >> "$H/calls.log"\nexec %s "$@"\n' "$(command -v timeout)" > "$BIN/timeout"; chmod +x "$BIN/timeout"
+ago() { date -u -d "@$(( $(date +%s) - $1 ))" +%Y-%m-%dT%H:%M:%SZ; }
+[ "$(yqw '.spec.workflowSpec.activeDeadlineSeconds')" = 3600 ] && ok "the deadline the clamp counts from is 3600 s" || bad "deadline" "the clamp says 3600"
+WORKFLOW_CREATED="$(ago 2000)" run changes
+_c="$(sed -n 's/^timeout -k 30 \([0-9]*\) bash .*harness-run.*/\1/p' "$H/calls.log" 2>/dev/null)"
+[ "${_c:-0}" -ge 1200 ] && [ "${_c:-0}" -le 1300 ] && ok "a late attempt's clock is clamped to the deadline less the margin" || bad "clock clamp" "clock=${_c:-none}"
+WORKFLOW_CREATED="$(ago 3100)" run changes
+[ "$RC" -eq 1 ] && ok "too little time left → the run fails like a failed session" || bad "spent rc" "rc=$RC"
+hasnt "…no session" "$H/calls.log" "session claude"
+hasnt "…no outcome against the model" "$H/calls.log" "/outcome"
+has   "…and it says why" "$H/out.txt" "no session started"
+HSTUB_SUBTYPE=error_max_turns run changes
+has   "a claude session ended by its turn bound says so in session.log" "$TMP/r/digest/session.log" "session error: error_max_turns"
+
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
 if [ "$FAIL" -ne 0 ]; then printf 'failed:\n'; printf '  - %s\n' "${FAILED[@]}"; exit 1; fi

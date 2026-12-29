@@ -1478,6 +1478,11 @@ hstub_reply codex s-resp-die > "$H/gw-reply.json"
 go "$(alert hdie '{"alertname":"PVCNearFull","namespace":"monitoring","persistentvolumeclaim":"x"}')"
 wantcall "a session that dies → outcome harness-death" '/sessions/s-resp-die/outcome -d {"class":"harness-death","subclass":"rc=1"}'
 want     "…and the run says the triage failed" "WARN: triage session failed"
+scenario harness-maxturns; printf '[]' > "$H/gh/search.json"
+hstub_reply claude s-resp-turns > "$H/gw-reply.json"
+HSTUB_SUBTYPE=error_max_turns go "$(alert hturns '{"alertname":"PVCNearFull","namespace":"monitoring","persistentvolumeclaim":"x"}')"
+grep -qx 'session error: error_max_turns' "$SCRATCH/triage.log" \
+  && ok "a claude session ended by its turn bound says so in triage.log" || bad "error subtype" "$(head -5 "$SCRATCH/triage.log" | tr '\n' ' ')"
 
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
 if [ "$FAIL" -ne 0 ]; then printf 'failed:\n'; printf '  - %s\n' "${FAILED[@]}"; exit 1; fi

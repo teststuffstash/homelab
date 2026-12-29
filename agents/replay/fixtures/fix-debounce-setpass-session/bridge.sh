@@ -16,7 +16,7 @@ SNIP
 chmod +x "$_fx/bin/stub-answer"
 PATH="$_fx/bin:$PATH"
 . "$REPLAY_WORLD/vars.sh"
-export REPLAY_ACTIONS STUB_RC="${STUB_RC:-0}" STUB_HANG="${STUB_HANG:-}"
+export REPLAY_ACTIONS STUB_RC="${STUB_RC:-0}" STUB_HANG="${STUB_HANG:-}" HSTUB_SUBTYPE="${HSTUB_SUBTYPE:-}"
 printf 'fake-caller-token-projected' > "$_fx/token"
 AGENT_GATEWAY_CALLER_TOKEN_FILE="$_fx/token"
 . "$REPLAY_ROOT/agents/gateway-admit.sh"

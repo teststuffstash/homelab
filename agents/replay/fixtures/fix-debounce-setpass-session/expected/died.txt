@@ -5,4 +5,5 @@ OUT → gateway(sessions): outcome harness-death (rc=1) reported for s-sp
 OUT WARN: set-pass session failed — set stays pending
 OUT harness-run: codex has no turn bound (--max-turns 25 not applicable) — relying on the caller's wall-clock bound
 OUT {"queue":[{"repo":"teststuffstash/homelab","number":11}]}
+OUT session error: error_during_execution
 RC 0
