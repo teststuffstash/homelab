@@ -70,8 +70,9 @@ bash scripts/opnsense-playbook.sh ansible/opnsense-haproxy.yml          # or any
 
 **Matchbox** — the MANAGEMENT BOX applies these on merge (ADR-152 program step 2;
 [`docs/management-box.md`](../docs/management-box.md) §Ansible applies — the `apply_ansible.matchbox`
-row of `policy/mgmt/plan-input.yaml`, `on` since 2026-10-27). The router's CARP BACKUP is converged the same way
-(`apply_ansible.opnsense`, `backup-only` since 2026-10-27 — §Router config converge). Every Matchbox play
+row of `policy/mgmt/plan-input.yaml`, `on` since 2026-10-27). The router pair is converged the same way
+(`apply_ansible.opnsense`: the CARP BACKUP, `backup-only` since 2026-10-27, then the MASTER through CARP
+maintenance, `master: on` since 2026-12-29 — §Router config converge). Every Matchbox play
 must therefore stay **check-clean**: a second `--check` after a run must report `changed=0` (the box's
 confirm), and `--check` must not fail where a real run would succeed (no task that reads what an
 earlier task only *would* have written — guard it with `not ansible_check_mode`). By hand, over SSH (the
