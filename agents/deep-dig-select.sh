@@ -23,7 +23,9 @@
 #      argocd/platform/values/kube-prometheus-stack-triage.yaml exactly as Alertmanager would see it.
 #   2. SUBJECT — the responder's own cascade, EXTRACTED from responder-argo.yaml at run time (the
 #      `>>>REPLAY:responder-subject>>>` block), never transcribed: one home for "what is this alert
-#      about", and the responder's fixtures pin it.
+#      about", and the responder's fixtures pin it. In the selector, a firing alert whose subject is
+#      `alert:<name>` also gets the series' identity labels, `alert:<name>{k=v,…}`; a quiet recurring
+#      candidate keeps the bare form.
 #   3. EXPLAINED — a candidate is dropped (and RECORDED as dropped, with the reason) when something
 #      already owns it: a declared seat window naming the alert (FU-230 leg b), an OPEN issue in the
 #      org whose title names the alert, an OPEN follow-up item (docs/follow-ups.md), an explicit
@@ -283,7 +285,8 @@ cmd_select() {
       [ "$age" -ge "$DIG_STANDING_H" ] || [ "$(printf '%s' "$DAYS" | jq -r --arg n "$name" '.[$n] // 0')" -ge "$DIG_RECUR_DAYS" ] || continue
       local sh; sh="$(dig_subject "$a")"
       # A class subject (`alert:<name>`) carries the series' identity labels, so one series' finding
-      # or issue is not another's. Routing/ownership and scrape-target labels are not identity.
+      # or re-test hold is not another's (an issue's title still explains every series). Routing/ownership
+      # and scrape-target labels are not identity.
       local subj; subj="$(printf '%s' "$a" | jq -r --arg s "${sh%	*}" --arg n "$name" '
         if $s == "alert:" + $n then
           ([ (.labels // {}) | to_entries[]
