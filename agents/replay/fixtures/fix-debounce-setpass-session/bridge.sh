@@ -28,6 +28,7 @@ curl() {
   local _d="" _u="" _prev="" _a
   for _a in "$@"; do
     [ "$_prev" != -d ] || _d="$_a"
+    case "$_prev$_a" in -H@*) cat "${_a#@}" >/dev/null;; esac   # read the auth header, or its writer gets EPIPE
     case "$_a" in http*) _u="$_a";; esac
     _prev="$_a"
   done
