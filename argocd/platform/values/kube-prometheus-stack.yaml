@@ -242,10 +242,11 @@ additionalPrometheusRulesMap:
               summary: '{{ $labels.namespace }}/{{ $labels.pod }} evicted'
             # The `unless` ends it an hour after the eviction: a Job keeps its Evicted pod (CronJob
             # failedJobsHistoryLimit), so the status series stays 1 for as long as the object exists
-            # (2026-12-28, garage-write-probe: still firing 14 h later).
+            # (2026-12-28, garage-write-probe: still firing 14 h later). The `unless` reads a range,
+            # so scrape gaps shorter than 1h do not re-fire an old eviction.
             expr: |-
               max_over_time(kube_pod_status_reason{reason="Evicted"}[1h]) == 1
-              unless on (namespace, pod, uid) kube_pod_status_reason{reason="Evicted"} offset 1h == 1
+              unless on (namespace, pod, uid) max_over_time(kube_pod_status_reason{reason="Evicted"}[1h] offset 1h) == 1
             for: 0m
             labels:
               severity: warning
