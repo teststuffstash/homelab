@@ -1,0 +1,15 @@
+OUT >>> Case 1: the start fetch serves — both variables, the reviewer token
+OUT ROLE=reviewer
+OUT GH_TOKEN=reviewer-token
+OUT START=reviewer-token
+OUT EXIT: 0
+OUT >>> Case 2: the start fetch fails — FATAL, exit 1
+OUT FATAL: loop-reviewer token fetch refused/failed — not reviewing blind
+OUT EXIT: 1
+OUT >>> Case 3: without --loop-ns — neither variable is set
+OUT ROLE=<unset>
+OUT GH_TOKEN=<unset>
+OUT START=<unset>
+OUT EXIT: 0
+OUT LOOP_FETCH=[]
+RC 0
