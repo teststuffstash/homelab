@@ -64,8 +64,8 @@ concurrency:
 One live run per PR: a superseded PR head's run **cancels** instead of queuing; push/master runs
 keep their own serial group and **never cancel** — a cancelled push run can leave a publish
 (specs site, evidence bundle, image) half-written. Why it exists: `update-pr-branch` retriggers
-full CI on every open PR after every master move, and on a single-slot runner (oracle's e2e on
-ci-runner-01) one merge cost ~one queued e2e per open PR (~5 min each, measured 2026-08-08;
+full CI on every open PR after every master move, and on a single-slot runner (oracle's `system-test`,
+then named `e2e`, on ci-runner-01) one merge cost ~one queued run per open PR (~5 min each, measured 2026-08-08;
 oracle-fleet#222 → PR#224). ARC repos burn `maxRunners` slots the same way. Safe with the merge
 path: branch protection + auto-merge read the LATEST head sha's checks, so a cancelled
 superseded-sha run never enters any merge predicate. ⚠ Do NOT put the cancel form on
@@ -74,7 +74,7 @@ deploy/publish/bake workflows — queue-only groups there, if any.
 ⚠ **Known gap the block does NOT close (oracle-fleet#228, 2026-08-08): the same-sha
 PR-check/post-merge-push race.** A PR's `pull_request` run (group keyed by PR number) and the
 `push` run after its merge (keyed by ref) are different groups — for the same commit they run
-CONCURRENTLY. On stateless ARC jobs that's just waste; on a shared-VM heavy job (oracle's e2e)
+CONCURRENTLY. On stateless ARC jobs that's just waste; on a shared-VM heavy job (oracle's `system-test`)
 two concurrent runs starve each other into timeouts — masked while the runner was single-slot,
 exposed the day it got two. Repos with such jobs add a JOB-level group keyed by sha
 (`jobs.<heavy>.concurrency: { group: <job>-${{ github.sha }}, cancel-in-progress: false }`):
@@ -289,7 +289,7 @@ static job `ci-runner-node`; the root-fs belts `CiRunnerRootFsFillingUp` (under 
 liveness `CiRunnerNodeExporterDown` live in
 [`argocd/resources/ci-runner-metrics/`](../argocd/resources/ci-runner-metrics/prometheusrule.yaml)
 (promtool-fixtured on the incident's slope). Why: runner-01's disk filled to 100 % on leaked
-anonymous docker volumes with no series to alert on, and every kind e2e on it failed at create.
+anonymous docker volumes with no series to alert on, and every kind system-test on it failed at create.
 The cause-side fix is the `kind-janitor` reaping volumes too ([`patterns/kind-ci.md`](patterns/kind-ci.md)
 rule 2). Since 2026-11-08 the janitor also carries the VM's automatic cache limit
 ([ADR-161](adr.md)): at 70 % used, with no job on either slot, it removes unused images and build

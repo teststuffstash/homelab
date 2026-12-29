@@ -60,7 +60,7 @@ variable "ci_runner_memory_mb" {
   # true working set is ~2G + docker/kind cache; 12G was mostly page cache (9.9G available
   # measured mid-run). 6 cores at 17–26% were wasted on a single slot. 16G→12G 2026-09-08:
   # idle read 1.5G used / 8.7G cache / 14.4G available — the 4G funds wk-03's ARC headroom
-  # (variables.tf); the e2e p50 is sequencing-bound (PSI ~0), not memory-bound.
+  # (variables.tf); the system-test p50 is sequencing-bound (PSI ~0), not memory-bound.
 }
 
 variable "ci_runner_02_running" {
@@ -82,7 +82,7 @@ variable "ci_runner_02_ip_cidr" {
 
 variable "ci_runner_disk_gb" {
   type = number
-  # 80 → 120 (ADR-161, #3216): two concurrent e2e runs take ~15 GB on top of the cached images. Both
+  # 80 → 120 (ADR-161, #3216): two concurrent system-test runs take ~15 GB on top of the cached images. Both
   # thin pools were read first (pve 58 %, nx-02 69 %). Tofu grows the volume only; the guest needs
   # `growpart /dev/sda 1 && resize2fs /dev/sda1` (or a reboot, cloud-init does the same).
   default = 120

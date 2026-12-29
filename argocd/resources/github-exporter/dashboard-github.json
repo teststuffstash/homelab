@@ -818,7 +818,7 @@
         },
         "overrides": []
       },
-      "description": "Pickup latency (created_at\u2192started_at) per completed job across the run window, split by runs-on pool \u2014 the ask-D instrument (python golden-path proposal 2026-09-02). ADR-082's revisit trigger made readable: sustained proxmox-vm p90 \u2273 60s over a week says the e2e pool outgrew the single VM (2 slots) \u2192 ci-runner-02."
+      "description": "Pickup latency (created_at\u2192started_at) per completed job across the run window, split by runs-on pool \u2014 the ask-D instrument (python golden-path proposal 2026-09-02). ADR-082's revisit trigger made readable: sustained proxmox-vm p90 \u2273 60s over a week says the kind system-test pool outgrew the single VM (2 slots) \u2192 ci-runner-02."
     },
     {
       "id": 14,
