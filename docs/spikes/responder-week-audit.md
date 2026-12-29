@@ -437,7 +437,9 @@ below; the seat confirmed two of its claims against master (the selector's daily
 The paths `data/`, `data-nov/`, its own `scripts/` directory (not this repo's `scripts/`) and the
 `*.json` extracts it cites were its working files and are not kept: `data/` and `data-nov/` are downloads of the bucket runs named above.
 "Mine" and "my" in the report are the subagent's. Nothing here is a ruling. What followed the same
-day: recommendations R1 and R2 went to two change PRs; R3 (the missing reads) is not started.
+day: the operator ordered R1 and R2 built, each as its own change (in work on the branches
+`fix/dig-explained-needs-marker` and `fix/dig-prior-in-brief`, no PR open when this was written); R3
+(the missing reads) is not started and nothing tracks it beyond issue #3825's thread.
 
 **Corrections the seat's review of the text found (the report is otherwise as written):**
 
