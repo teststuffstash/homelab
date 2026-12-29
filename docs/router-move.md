@@ -276,7 +276,7 @@ is in the running kernel (opnsense/src `stable/26.7`, `if_pfsync.c`: the `if (sy
 fix is freebsd-src `4a97b40` (2026-11-19), `stable/15` `7142ff9` (2026-12-08), not in 26.7.11p3. What makes an update
 stale on a quiet LAN is not established (operator reports name virtio multiqueue, opnsense/core#8059; both nodes run 2
 queues on `vtnet0`). **Remove the workaround when the fix reaches both nodes** (the issue closed, or the commit in the
-running series' `if_pfsync.c` history): empty `opnsense_nosync_rules`, and the haproxy role's two `nopfsync` rules are
+running series' `if_pfsync.c` history): empty `opnsense_nosync_rules`; the haproxy role's two `nopfsync` rules (create-if-absent only: delete them by hand on both nodes, then drop the tasks) are
 the same bug (FU-297).
 
 **The two rules are code (`opnsense_nosync_rules`, the `opnsense-system` role):** `pass in quick
@@ -285,7 +285,9 @@ port 443 no-sync`, both after the generated pass-out rules and before the LAN de
 connection from the LAN is in scope, so every move of `.1` (a failover, the converge MASTER step, the firmware MASTER
 leg) cuts those: the new master holds no state for them, so a client likely hangs until its own timeout before it
 reconnects (not measured on the pair). Local traffic and every other port keep syncing. The role owns the `nosync:`
-description prefix — a rule removed from the list is deleted on both nodes at the next converge, so a revert removes them. The WAN rule sets "disable reply-to": OPNsense adds `reply-to` to every WAN rule, and on an
+description prefix — a rule removed from the list is deleted on both nodes at the next converge. To back out, empty the list with the
+role kept; a full `git revert` of the role removes its delete task too and leaves both rules live with a clean `--check`
+(then: delete the two by hand on both nodes and apply). The WAN rule sets "disable reply-to": OPNsense adds `reply-to` to every WAN rule, and on an
 OUT rule that routes the replies back out (test VM: port 443 timed out while port 80 answered; with the field set,
 443 answers and its state is the new rule's). Not proven on the test VM: the LAN-in leg under traffic (its LAN is
 isolated) and the per-state `no-sync` flag (pfsync does not run there). They reach the pair through the box's

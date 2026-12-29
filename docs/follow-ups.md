@@ -145,7 +145,7 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       MASTER 12-26 (#5552; attended, both nodes on 26.7.11p3). Drill read 12-21: realism 1, `version_match` 1.
       **Next:** (1) read the first UNATTENDED MASTER pass; (2) the converge MASTER step is `on` (flipped 12-29, #5645; the uncertain-toggle STOP is #5641): its first live pass, attended
       (ROADMAP §Deploy paths step 3), then the WAN `no-sync` rules (#5642; #5613; router-move.md, "The NAT states") — a TEMPORARY workaround for FreeBSD PR 298646 /
-      opnsense/src#327: **REMOVE them (empty `opnsense_nosync_rules`; the haproxy role's two too) once a firmware update brings the fix**,
+      opnsense/src#327: **REMOVE them (empty `opnsense_nosync_rules`, the role kept; the haproxy role's two by hand on both nodes — it only creates) once a firmware update brings the fix**,
       checked at every router firmware update (`gh api repos/opnsense/src/issues/327 --jq .state`); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.

@@ -401,9 +401,12 @@ opnsense_system_health:
 # generated pass-out rule's — not `quick`, so this later quick rule wins). `192.168.0.0/16` is
 # every local range (LAN, the VIPs, the cluster's, WireGuard): local traffic keeps syncing.
 # The role owns every automation rule whose description starts `nosync:` — one listed here is
-# created if absent, one not listed is DELETED (so a revert removes them, and a changed rule gets a
+# created if absent, one not listed is DELETED (so emptying the list removes them, and a changed rule gets a
 # new description: the old one goes in the same run). Each entry must be `lan`/`in` or `wan`/`out`
 # (the role asserts it): a WAN-in pass rule is the human's (ADR-152 (4)), never this list's.
+# TO BACK OUT: empty the list and let it converge — the role must still be there to delete. A full
+# `git revert` of the role takes the delete task with it and leaves both rules live with a clean
+# `--check`: after one, delete the two rules by hand on BOTH nodes and apply.
 opnsense_nosync_rules:
   - description: "nosync: wan-https, LAN to the internet, TCP 443 (ansible, #5613)"
     sequence: "92"
