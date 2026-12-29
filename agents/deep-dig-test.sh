@@ -46,12 +46,13 @@ section() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 NOW=1791093600
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }   # <epoch>
 
-# ── stub gh: `search issues` serves $H/gh-search.json (default: nothing open) ───────────────────
+# ── stub gh: `search issues` serves $H/gh-search.json (default: nothing open), `api graphql` $H/gh-graphql.json ──
 cat > "$BIN/gh" <<'EOF'
 #!/bin/bash
 printf '%s\n' "gh $*" >> "$H/calls.log"
 case "$1 $2" in
   "search issues") cat "$H/gh-search.json" 2>/dev/null || printf '[]'; exit 0;;
+  "api graphql") cat "$H/gh-graphql.json" 2>/dev/null || printf '{}'; exit 0;;   # 3c: the `pr` refs' states
 esac
 exit 0
 EOF
@@ -312,13 +313,13 @@ rm -f "$REPO_SNAP/docs/agents/meta-state.md"
 # and no harvested record ever carried: the fixture passed while the live gate re-dug the same
 # group four days running (2026-10-06…09).
 CFP_ALERT() { alert KubeDeploymentReplicasMismatch "${CFP_ONSET:-$((NOW - 3*86400))}" "$(jq -nc --argjson k "$KSM" --arg d "${1:-cf-api-proxy}" '$k + {namespace:$d, deployment:$d, triage:"dig"}')"; }
-prior_from_run() { # <finding-ts-epoch> <verdict> — harvest a finding for THIS scenario's group 0 → $H/prior.json
+prior_from_run() { # <finding-ts-epoch> <verdict> [<pr>] [<related-json>] [<cause>] — harvest a finding for THIS scenario's group 0 → $H/prior.json
   go
   local key; key="$(jq -r '.groups[0].key' "$H/digest.json")"
   # The session's `alerts` prose deliberately names nothing: the stamped members are the key.
   { echo BEGIN-DIG-FINDING
-    jq -nc --arg g "$key" --arg v "$2" '{schema:"dig-finding/v1", group:$g, alerts:["(the session wrote prose here)"], verdict:$v,
-      cause:"", evidence:[], recommendation:"", pr:"", related:[], tool_gaps:[]}'
+    jq -nc --arg g "$key" --arg v "$2" --arg pr "${3:-}" --argjson rel "${4:-[]}" --arg c "${5:-}" '{schema:"dig-finding/v1", group:$g, alerts:["(the session wrote prose here)"], verdict:$v,
+      cause:$c, evidence:[], recommendation:"", pr:$pr, related:$rel, tool_gaps:[]}'
     echo END-DIG-FINDING; } > "$H/prior-dig.log"
   rm -rf "$H/prior-findings"
   DIG_DIGEST="$H/digest.json" DIG_TS="$(iso "$1")" DIG_RUN=dig-x/dig-r1-x bash "$SEL" harvest "$H/prior-dig.log" "$H/prior-findings" >/dev/null 2>&1
@@ -378,6 +379,118 @@ am "[$(CFP_ALERT)]"
 jq -n --arg ts "$(iso $((NOW - 86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["KubeDeploymentReplicasMismatch (workload:other/other)"], verdict:"unexplained", ts:$ts}]' > "$H/prior.json"
 go
 jqok "…and a legacy finding on another subject explains nothing" '.counts.unexplained == 1'
+
+# 3c HANDLED (deep-dig-select.sh explain_prior): a cause-found prior keeps explaining a NEW episode
+# while the fix it names in its own `pr` field is open, or closed only after that episode began.
+# A fix closed BEFORE the episode began is the 10-28 shape above and stays news. `related` never
+# holds: in the 2026-12-29 audit it named the alert's own subjects and context, not a fix.
+graphql() { # <state> [<closedAt-epoch>] → the one GraphQL reply for ref r0
+  jq -nc --arg s "$1" --arg c "${2:+$(iso "${2:-0}")}" '{data: {r0: {issueOrPullRequest: {state: $s, closedAt: (if $c == "" then null else $c end)}}}}' > "$H/gh-graphql.json"
+}
+scenario explained-prior-dig-handled-open
+am "[$(CFP_ALERT)]"
+prior_from_run $((NOW - 2*86400)) cause-found homelab#4242
+graphql OPEN
+CFP_ONSET=$((NOW - 8*3600)); am "[$(CFP_ALERT)]"
+go
+jqok "a NEW episode after a cause-found whose own PR is still OPEN is held — the fix is in flight (3c)" \
+  ".counts.unexplained == 0 and .explained[0].explained_by == \"prior cause-found $(iso $((NOW - 2*86400))), handled by teststuffstash/homelab#4242 open\""
+[ "$(grep -c '^gh api graphql' "$H/calls.log")" = 1 ] && grep -qF 'repository(owner: "teststuffstash", name: "homelab") { issueOrPullRequest(number: 4242)' "$H/calls.log" \
+  && ok "…read with ONE GraphQL call naming that ref (no per-alert loop)" || bad "3c graphql call" "$(grep -c 'api graphql' "$H/calls.log") call(s): $(grep 'api graphql' "$H/calls.log" | head -c 300)"
+want "…and the reason is in the explained set" "← prior cause-found $(iso $((NOW - 2*86400))), handled by teststuffstash/homelab#4242 open"
+
+scenario explained-prior-dig-handled-closed-before
+am "[$(CFP_ALERT)]"
+prior_from_run $((NOW - 2*86400)) cause-found homelab#4242 '[]' "the reflector's lease expired on the old node"
+graphql MERGED $((NOW - 20*3600))
+CFP_ONSET=$((NOW - 8*3600)); am "[$(CFP_ALERT)]"
+go
+jqok "…but once that fix MERGED before the new episode began, the re-fire is news and is dug (the 10-28 shape)" '.counts.unexplained == 1 and .counts.explained == 0'
+# (5) the earlier finding rides in the digest — expected values are the prior_from_run inputs above
+jqok "the selected member carries its earlier finding: ts, verdict, cause, pr, subject" \
+  ".groups[0].alerts[0].prior == [{finding: \"dig-x/dig-r1-x\", ts: \"$(iso $((NOW - 2*86400)))\", verdict: \"cause-found\",
+     subject: \"workload:cf-api-proxy/cf-api-proxy\", cause: \"the reflector's lease expired on the old node\", recommendation: \"\",
+     pr: \"homelab#4242\", related: []}]"
+cp "$H/digest.json" "$TMP/dig-prior-digest.json"   # the brief-render check (FU-270 section) renders THIS digest
+
+scenario explained-prior-dig-handled-closed-after
+am "[$(CFP_ALERT)]"
+prior_from_run $((NOW - 2*86400)) cause-found homelab#4242
+graphql MERGED $((NOW - 4*3600))
+CFP_ONSET=$((NOW - 8*3600)); am "[$(CFP_ALERT)]"
+go
+jqok "…a fix that merged only AFTER this episode began still holds it (it had not landed when the episode started)" \
+  ".counts.unexplained == 0 and .explained[0].explained_by == \"prior cause-found $(iso $((NOW - 2*86400))), handled by teststuffstash/homelab#4242 (merged $(iso $((NOW - 4*3600))), after this episode began)\""
+
+scenario explained-prior-dig-related-not-handled
+am "[$(CFP_ALERT)]"
+prior_from_run $((NOW - 2*86400)) cause-found "" '["teststuffstash/homelab#4242"]'
+graphql OPEN
+CFP_ONSET=$((NOW - 8*3600)); am "[$(CFP_ALERT)]"
+go
+jqok "an OPEN issue named only in \`related\` holds nothing (context, not the fix)" '.counts.unexplained == 1'
+grep -q 'api graphql' "$H/calls.log" && bad "3c no-pr call" "a GraphQL read with no prior naming a pr" || ok "…and no prior names a pr, so no GraphQL read is made"
+
+scenario explained-prior-dig-handled-unreadable
+am "[$(CFP_ALERT)]"
+prior_from_run $((NOW - 2*86400)) cause-found homelab#4242
+CFP_ONSET=$((NOW - 8*3600)); am "[$(CFP_ALERT)]"
+go
+jqok "an unreadable PR state holds nothing (one more look, never a silent hold)" '.counts.unexplained == 1'
+unset CFP_ONSET
+
+# (5) the cap: the newest DIG_PRIOR_SHOW (2), each text cut to DIG_PRIOR_CHARS (600) + "…". Priors
+# 8, 9 and 10 days old: outside DIG_REDIG_DAYS (7), so none holds and the member is selected.
+scenario prior-shown-capped
+am "[$(CFP_ALERT)]"
+LONG="$(printf 'x%.0s' $(seq 1 700))"
+for d in 8 9 10; do prior_from_run $((NOW - d*86400)) unexplained "" '[]' "${LONG}"; cp "$H/prior.json" "$H/p$d.json"; done
+jq -s 'add' "$H/p8.json" "$H/p9.json" "$H/p10.json" > "$H/prior.json"
+go
+jqok "three earlier findings → the newest two ride, newest first" \
+  ".counts.unexplained == 1 and [.groups[0].alerts[0].prior[].ts] == [\"$(iso $((NOW - 8*86400)))\", \"$(iso $((NOW - 9*86400)))\"]"
+jqok "…each cause cut to 600 characters plus the ellipsis" '[.groups[0].alerts[0].prior[].cause | length] == [601, 601] and (.groups[0].alerts[0].prior[0].cause | endswith("x…"))'
+
+# The bucket read-back names each finding by its id (<run>/finding-N, every reader's join key): the
+# real dig_prior_findings path, through a PATH-stub s5cmd serving a local bucket.
+cat > "$BIN/s5cmd" <<'EOF'
+#!/bin/bash
+# `cp s3://<bucket>/<glob> <dest>/` from $H/bucket, keeping the path below the first wildcard (s5cmd's default)
+src="${@: -2:1}"; dst="${@: -1}"; pat="${src#s3://*/}"; pre="${pat%%\**}"
+for f in $H/bucket/$pat; do [ -f "$f" ] || continue; r="${f#$H/bucket/$pre}"; mkdir -p "$dst/$(dirname "$r")"; cp "$f" "$dst/$r"; done
+EOF
+chmod +x "$BIN/s5cmd"
+scenario prior-shown-from-bucket
+am "[$(CFP_ALERT)]"
+prior_from_run $((NOW - 9*86400)) cause-found
+mkdir -p "$H/bucket/homelab/dig-$(date -u -d "@$((NOW - 9*86400))" +%Y-%m-%d)/dig-r1-x"
+cp "$H/prior-findings/finding-1.json" "$H/bucket/homelab/dig-$(date -u -d "@$((NOW - 9*86400))" +%Y-%m-%d)/dig-r1-x/"
+DIG_ENV="-u DIG_PRIOR_FILE AGENT_TS_READER_ID=r AGENT_TS_READER_SECRET=s" go
+jqok "a finding read back from the bucket rides with its id (<run>/finding-N)" '.groups[0].alerts[0].prior[0].finding == "dig-x/dig-r1-x/finding-1"'
+
+# (5) subject forms: a firing class series is `alert:<name>{k=v,…}`, the quiet recurring candidate of
+# the same alert the bare `alert:<name>`. A finding under one form is SHOWN to the other (never held
+# by it — that is the exact key's job); a sibling series' labelled finding is not shown.
+scenario prior-shown-other-form
+am "[$SER_B]"
+for k in 0 1 2 3 4 5 6; do promday "$k" "$(day "$SB")"; done
+jq -n --arg t2 "$(iso $((NOW - 2*86400)))" --arg t1 "$(iso $((NOW - 86400)))" '[
+  {schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"cause-found", cause:"bare-form cause", ts:$t2, run:"dig-x/dig-r1-a",
+   members:[{alertname:"RetroReportOverdue", subject:"alert:RetroReportOverdue"}]},
+  {schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", cause:"sibling cause", ts:$t1, run:"dig-x/dig-r1-b",
+   members:[{alertname:"RetroReportOverdue", subject:"alert:RetroReportOverdue{series=other}"}]}]' > "$H/prior.json"
+go
+jqok "a firing series is shown the bare-form finding, not held by it, and not shown a sibling series' finding" \
+  '.counts.unexplained == 1 and .groups[0].alerts[0].subject == "alert:RetroReportOverdue{series=feedback-triage}"
+   and [.groups[0].alerts[0].prior[] | {subject, cause}] == [{subject: "alert:RetroReportOverdue", cause: "bare-form cause"}]'
+scenario prior-shown-other-form-quiet
+am "[]"
+for k in 0 1 2; do promday "$k" "$(day "$SA")"; done
+jq -n --arg t "$(iso $((NOW - 2*86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", cause:"labelled cause", ts:$t, run:"dig-x/dig-r1-c",
+   members:[{alertname:"RetroReportOverdue", subject:"alert:RetroReportOverdue{series=feedback-triage}"}]}]' > "$H/prior.json"
+go
+jqok "…and the quiet bare-form candidate is shown a finding written under a labelled series" \
+  '.counts.unexplained == 1 and .groups[0].alerts[0].subject == "alert:RetroReportOverdue" and .groups[0].alerts[0].prior[0].cause == "labelled cause"'
 
 # ────────────────────────────────────────────────────────────────────────────────────────────────
 # ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -648,8 +761,9 @@ dest="\${@: -1}"; mkdir -p "\$dest"; (cd "$REPO" && $(command -v git) ls-files -
 cat > "\$dest/agents/deep-dig-select.sh" <<'SEL'
 #!/bin/bash
 case "\$1" in
-  select) jq -n '{ts:"2026-10-04T06:00:00Z", params:{}, counts:{candidates:2, selected:1, explained:0},
-                  groups:[{key:"onset|wk-02"}], explained:[], deferred:[], windows:[]}' > "\$3";;
+  select) if [ -s "$TMP/dig-render-digest.json" ]; then cp "$TMP/dig-render-digest.json" "\$3"; else   # a REAL selector digest, for the brief render
+          jq -n '{ts:"2026-10-04T06:00:00Z", params:{}, counts:{candidates:2, selected:1, explained:0},
+                  groups:[{key:"onset|wk-02"}], explained:[], deferred:[], windows:[]}' > "\$3"; fi;;
   harvest) mkdir -p "\$3"; printf '{"verdict":"unexplained","group":"onset|wk-02","cause":"c","pr":""}' > "\$3/finding-1.json";;
 esac
 SEL
@@ -697,6 +811,18 @@ dcall   "…the session runs on the GATEWAY's model (rail prefix stripped)" "cla
 dcall   "…and its dispatch env reaches claude" "claude-env ANTHROPIC_BASE_URL=$DIG_GW_BASE ANTHROPIC_AUTH_TOKEN=gws_DIGTOKEN"
 dcall   "…and the EXIT trap releases the session" "-X DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-dig-1"
 [ "$RC" -eq 0 ] && ok "…and the run succeeds" || bad "dig gw dispatch rc" "rc=$RC $(tail -3 "$H/out.txt")"
+
+# The brief as DEPLOYED renders the selector's real digest, earlier findings included: the digest
+# the 3c scenario built (explained-prior-dig-handled-closed-before) goes through the manifest's script.
+cp "$TMP/dig-prior-digest.json" "$TMP/dig-render-digest.json"
+dig_run dispatch
+rm -f "$TMP/dig-render-digest.json"
+grep -qF '"prior": [' "$TMP/dr/brief.md" && grep -qF "the reflector's lease expired on the old node" "$TMP/dr/brief.md" \
+  && grep -qF '"finding": "dig-x/dig-r1-x"' "$TMP/dr/brief.md" \
+  && ok "the rendered brief carries a member's earlier finding (id, cause) from the real digest" \
+  || bad "brief prior block" "$(grep -c prior "$TMP/dr/brief.md" 2>/dev/null) prior line(s) in $TMP/dr/brief.md"
+grep -qF 'your job is what is NEW' "$TMP/dr/brief.md" \
+  && ok "…and tells the session to confirm or refute that cause, not re-derive it" || bad "brief prior rule" "no prior rule in the rendered brief"
 
 dig_run defer
 dnocall "defer → no session" "claude --model"

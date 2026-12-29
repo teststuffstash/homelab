@@ -30,8 +30,14 @@
 #      already owns it: a declared seat window naming the alert (FU-230 leg b), an OPEN issue in the
 #      org whose title names the alert, an OPEN follow-up item (docs/follow-ups.md), an explicit
 #      `dig-explained: <Alert> — <reason>` line in the seat's meta-state (a bare mention does NOT
-#      count — see explain_meta), or a dig finding for the same (alert, subject) within DIG_REDIG_DAYS.
+#      count — see explain_meta), or a dig finding for the same (alert, subject) within DIG_REDIG_DAYS
+#      (a `cause-found`/`fix-proposed` one only for the episode it saw — explain_prior).
 #      "Not explained by an FU/issue/meta-state" is the ADR's own wording.
+#   3c. HANDLED — a `cause-found`/`fix-proposed` finding inside DIG_REDIG_DAYS keeps explaining a NEW
+#      episode while the fix named in its own `pr` field is OPEN, or closed only after that episode
+#      began; a fix closed before it began leaves the re-fire news (explain_prior). The states come
+#      from ONE GraphQL read per run over at most DIG_PR_REF_MAX such refs, none when no prior names
+#      one (dig_ref_states). The reason reads "prior <verdict> <ts>, handled by <repo#n> open".
 #   3b. RE-TEST — an explanation is a claim about one condition, and the issue / follow-up /
 #      meta-state kinds hold forever (a window is lease-bound and a prior finding expires on its
 #      own). So an alert those three explain is SELECTED anyway, marked `retest` with the
@@ -46,6 +52,11 @@
 #      other (key `retest|<onset>|<host>`, `retest: true`). At most DIG_MAX_GROUPS groups go to the
 #      session — FRESH groups first (a re-test must never starve a new condition), then largest,
 #      then longest-standing; the rest are listed as deferred.
+#   5. PRIOR — every member of every group (fresh or re-test) carries `prior`: its newest
+#      DIG_PRIOR_SHOW (2) earlier findings from the read-back set — bucket id, ts, verdict, subject,
+#      cause and recommendation cut to DIG_PRIOR_CHARS (600), pr, related (≤ 8) — so the session
+#      confirms or refutes an earlier cause instead of re-deriving it. Shown across a class alert's
+#      two subject forms (bare `alert:<name>` ↔ one `alert:<name>{…}` series); held only on the exact key.
 #
 # OUTPUT: one JSON digest (`deep-dig-digest/v1`) on --out (default stdout), plus a human summary
 # on stderr. Rule #6 throughout — an unreadable Alertmanager is a loud exit 1, never an empty
@@ -55,8 +66,9 @@
 # SEAMS (for agents/deep-dig-test.sh and for a jail run): every outside read has an env override
 # that serves a FILE instead — DIG_AM_FILE (the Alertmanager /api/v2/alerts array), DIG_PROM_DAY_DIR
 # (day-0.json … day-N.json, each a Prometheus instant-query result), DIG_WINDOW_FILE (the
-# responder-window ConfigMap JSON), DIG_PRIOR_FILE (a JSON array of earlier dig findings). `gh` is
-# reached through PATH, so a stub serves it. Nothing here mutates anything.
+# responder-window ConfigMap JSON), DIG_PRIOR_FILE (a JSON array of earlier dig findings). `gh` (the
+# issue search, the 3c GraphQL read) and `s5cmd` are reached through PATH, so stubs serve them.
+# Nothing here mutates anything.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -72,6 +84,9 @@ DIG_MAX_GROUPS="${DIG_MAX_GROUPS:-4}"
 DIG_REDIG_DAYS="${DIG_REDIG_DAYS:-7}"
 DIG_RETEST_D="${DIG_RETEST_D:-$DIG_LOOKBACK_D}"   # 3b: present on each of the last N daily reads (≤ DIG_LOOKBACK_D)
 DIG_RETEST_HOLD_D="${DIG_RETEST_HOLD_D:-14}"      # 3b: …and no dig finding for (alert, subject) within M days
+DIG_PRIOR_SHOW="${DIG_PRIOR_SHOW:-2}"             # 5: earlier findings carried per selected member (newest first)
+DIG_PRIOR_CHARS="${DIG_PRIOR_CHARS:-600}"         # 5: …each cause/recommendation cut to this many characters
+DIG_PR_REF_MAX="${DIG_PR_REF_MAX:-20}"            # 3c: `pr` refs whose state the ONE GraphQL read asks for
 DIG_NOW="${DIG_NOW:-$(date -u +%s)}"   # pinned by the test so onset buckets and ages are stable
 RESPONDER_YAML="${RESPONDER_YAML:-$DIG_REPO/agents/coordinator/responder-argo.yaml}"
 TRIAGE_MAP="${TRIAGE_MAP:-$DIG_REPO/argocd/platform/values/kube-prometheus-stack-triage.yaml}"
@@ -139,8 +154,36 @@ dig_prior_findings() { # a JSON array of earlier harvested dig findings (members
       s5cmd --endpoint-url "${AGENT_TS_ENDPOINT:-http://garage.garage.svc.cluster.local:3900}" \
         cp "s3://${AGENT_TS_BUCKET:-agent-transcripts}/homelab/dig-$d/*/finding-*.json" "$tmp/$d/" >/dev/null 2>&1 || true
   done
-  find "$tmp" -name 'finding-*.json' -exec cat {} + 2>/dev/null | jq -s '.' 2>/dev/null
+  # Each record gains `finding` — its bucket id (`<run>/finding-N`, the join key every reader uses),
+  # in memory only: the digest's `prior` blocks name it, nothing is written back.
+  find "$tmp" -name 'finding-*.json' 2>/dev/null | sort | while read -r f; do
+    jq -c --arg b "$(basename "$f" .json)" '. + {finding: (if (.run // "") == "" then $b else .run + "/" + $b end)}' "$f" 2>/dev/null
+  done | jq -s '.' 2>/dev/null
   rm -rf "$tmp"
+}
+# A finding's `pr` → `owner/repo#n` (a bare `#n` is homelab's; `repo#n`, the brief's own `pr` form,
+# is the org's), else nothing.
+JQ_NREF='def nref: if test("^#[0-9]+$") then "\($org)/homelab" + .
+    elif test("^https://github\\.com/[^/]+/[^/]+/(issues|pull)/[0-9]+$") then
+      (capture("^https://github\\.com/(?<o>[^/]+)/(?<r>[^/]+)/(issues|pull)/(?<n>[0-9]+)$") | "\(.o)/\(.r)#\(.n)")
+    elif test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$") then .
+    elif test("^[A-Za-z0-9_.-]+#[0-9]+$") then "\($org)/" + .
+    else empty end;'
+dig_ref_states() { # → {"owner/repo#n": {state, closedAt}} for the `pr` of every cause-found/fix-proposed
+  # prior inside DIG_REDIG_DAYS (3c) — ONE GraphQL read per run, and none at all when no such prior
+  # names a PR (most nights). Unreadable ⇒ {} ⇒ nothing counts as handled (one more look, never a hold).
+  local refs q
+  refs="$(printf '%s' "$PRIOR" | jq -c --arg org "$ORG" --argjson cut "$(( DIG_NOW - DIG_REDIG_DAYS * 86400 ))" --argjson max "$DIG_PR_REF_MAX" "$JQ_NREF"'
+    [ .[]? | select(type == "object") | select((.verdict // "") | IN("cause-found", "fix-proposed"))
+      | select(((.ts // "") | fromdateiso8601? // 0) > $cut) | (.pr // "") | strings | nref ] | unique | .[:$max]' 2>/dev/null)"
+  [ -n "$refs" ] && [ "$refs" != "[]" ] || { printf '{}'; return; }
+  q="$(printf '%s' "$refs" | jq -r 'to_entries | map(.key as $i | .value | capture("^(?<o>[^/]+)/(?<r>[^#]+)#(?<n>[0-9]+)$")
+      | "r\($i): repository(owner: \"\(.o)\", name: \"\(.r)\") { issueOrPullRequest(number: \(.n)) { ... on Issue { state closedAt } ... on PullRequest { state closedAt } } }")
+      | "query { " + join(" ") + " }"')"
+  { gh api graphql -f query="$q" 2>/dev/null || true; } | jq -c --argjson refs "$refs" '. as $d
+      | [ $refs | to_entries[] | . as $e | (($d.data // {})["r\($e.key)"].issueOrPullRequest // null) as $v
+          | select($v != null and ($v.state | type) == "string") | {key: $e.value, value: {state: $v.state, closedAt: ($v.closedAt // "")}} ]
+      | from_entries' 2>/dev/null | grep . || printf '{}'
 }
 
 # ── the explanation ledger ───────────────────────────────────────────────────────────────────────
@@ -211,14 +254,31 @@ explain_prior() { # <alertname> <subject> [<startsAt of the firing episode>]
   # cause the day after its 10-25 cause shipped, and the 7-day key hid it). `explained` and
   # `unexplained` priors keep the full window — a nightly-recurring known condition must not be
   # re-dug per night (the 10-06…09 lesson). A quiet recurring candidate has no startsAt: unchanged.
-  printf '%s' "$PRIOR" | jq -r --arg n "$1" --arg s "$2" --arg st "${3:-}" --argjson cut "$(( DIG_NOW - DIG_REDIG_DAYS * 86400 ))" '
+  # 3c HANDLED: such a prior still explains the new episode while the fix it NAMES in its own `pr`
+  # field is open — or closed only after this episode began (the fix had not landed when it started).
+  # A fix closed BEFORE the episode began is the 10-28 shape and stays news. Only `pr`: an open issue
+  # naming the alert already explains it through explain_issue (checked next), and the 2026-12-29
+  # audit (docs/spikes/responder-week-audit.md) showed `related` names the alert's own subjects and
+  # context, not its fix — holding on it would have hidden two new causes of IslandIntakeUnruledOld
+  # (12-19, 12-24). REF_STATES = dig_ref_states.
+  printf '%s' "$PRIOR" | jq -r --arg n "$1" --arg s "$2" --arg st "${3:-}" --arg org "$ORG" --argjson rs "${REF_STATES:-null}" \
+      --argjson cut "$(( DIG_NOW - DIG_REDIG_DAYS * 86400 ))" "$JQ_NREF"'
     def keys_of: if (.members | type) == "array" and (.members | length) > 0 then .members
       else [ (.alerts // [])[]? | strings | capture("^(?<alertname>[^ (]+) \\((?<subject>.*)\\)$")? ] end;
-    [ .[]? | select(type == "object") | select(keys_of | any(.alertname == $n and .subject == $s))
+    ($st | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // 0) as $ste
+    | [ .[]? | select(type == "object") | select(keys_of | any(.alertname == $n and .subject == $s))
       | select(((.ts // "") | if . == "" then 0 else (fromdateiso8601? // 0) end) > $cut)
-      | select(($st == "") or ((.verdict // "") | IN("cause-found", "fix-proposed") | not)
-               or (($st | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // 0) <= ((.ts // "") | fromdateiso8601? // 0))) ]
-    | first | if . == null then "" else "dug \(.ts) (\(.verdict // "?"))" end' 2>/dev/null
+      | if ($st == "") or ((.verdict // "") | IN("cause-found", "fix-proposed") | not)
+           or ($ste <= ((.ts // "") | fromdateiso8601? // 0)) then "dug \(.ts) (\(.verdict // "?"))"
+        else ([ (.pr // "") | strings | nref ] | first // "") as $r
+          | (($rs // {})[$r] // null) as $h
+          | if $r != "" and $h != null and (($h.state == "OPEN")
+                 or (($h.closedAt // "") != "" and $ste <= ($h.closedAt | fromdateiso8601? // 0))) then
+              "prior \(.verdict) \(.ts), handled by \($r) "
+                + (if $h.state == "OPEN" then "open" else "(\($h.state | ascii_downcase) \($h.closedAt), after this episode began)" end)
+            else empty end
+        end ]
+    | first | if . == null then "" else . end' 2>/dev/null
 }
 
 dug_within() { # <alertname> <subject> <days> → "dug <ts> (<verdict>)" for a finding of ANY verdict on the
@@ -271,6 +331,7 @@ cmd_select() {
          | {id, by, node, reason, alerts, opened_at, until, closed_at, tail_until} ] | sort_by(.opened_at // "")' 2>/dev/null || true)"
   [ -n "$WIN_HISTORY" ] || WIN_HISTORY='[]'
   PRIOR="$(dig_prior_findings)"; printf '%s' "$PRIOR" | jq -e 'type == "array"' >/dev/null 2>&1 || PRIOR='[]'
+  REF_STATES="$(dig_ref_states)"; printf '%s' "$REF_STATES" | jq -e 'type == "object"' >/dev/null 2>&1 || REF_STATES='{}'
 
   local tmp; tmp="$(mktemp -d)"; : > "$tmp/cand.jsonl"
   # (1a) firing + standing
@@ -340,6 +401,31 @@ cmd_select() {
     elif [ -n "$why" ]; then printf '%s' "$c" | jq -c --arg why "$why" '{alertname, subject, firing, standing_h, days_present, explained_by: $why}' >> "$tmp/expl.jsonl"
     else printf '%s\n' "$c" >> "$tmp/keep.jsonl"; fi
   done < "$tmp/cand.jsonl"
+
+  # (5) PRIOR — every kept member (fresh or re-test) carries its (alert, subject)'s newest
+  # DIG_PRIOR_SHOW earlier findings from the read-back set, texts cut to DIG_PRIOR_CHARS, so the
+  # session confirms or refutes an earlier cause instead of re-deriving it (no session ever read the
+  # bucket: the 2026-12-29 audit). SHOWN across the two subject forms of one class alert — a firing
+  # `alert:<name>{k=v,…}` sees a finding written under the quiet bare `alert:<name>` and back — but
+  # never a sibling series' labelled one; showing is not holding, explain_prior keeps the exact key.
+  printf '%s' "$PRIOR" > "$tmp/prior.json"
+  jq -c --slurpfile p "$tmp/prior.json" --argjson show "$DIG_PRIOR_SHOW" --argjson cap "$DIG_PRIOR_CHARS" '
+    def keys_of: if (.members | type) == "array" and (.members | length) > 0 then .members
+      else [ (.alerts // [])[]? | strings | capture("^(?<alertname>[^ (]+) \\((?<subject>.*)\\)$")? ] end;
+    def bare: if startswith("alert:") then sub("\\{.*\\}$"; "") else . end;
+    def cut: if (. | length) > $cap then .[:$cap] + "…" else . end;
+    def same($c): .alertname == $c.alertname and ((.subject == $c.subject)
+        or (((.subject | bare) == ($c.subject | bare)) and ((.subject == (.subject | bare)) or ($c.subject == ($c.subject | bare)))));
+    . as $c
+    | ([ ($p[0] // [])[]? | select(type == "object")
+        | ([ keys_of[]? | select(same($c)) ] | first) as $hit | select($hit != null)
+        | {finding: (.finding // .run // ""), ts: (.ts // ""), verdict: (.verdict // ""), subject: $hit.subject,
+           cause: ((.cause // "") | tostring | cut), recommendation: ((.recommendation // "") | tostring | cut),
+           pr: (.pr // ""), related: ((.related // []) | if type == "array" then .[:8] else [] end)} ]
+      | sort_by(.ts) | reverse | .[:$show]) as $pr
+    | if ($pr | length) > 0 then $c + {prior: $pr} else $c end' "$tmp/keep.jsonl" > "$tmp/keep2.jsonl" \
+    && mv "$tmp/keep2.jsonl" "$tmp/keep.jsonl" \
+    || echo "deep-dig-select: attaching prior findings FAILED (jq) — the digest goes out without them" >&2
 
   # (4) group by onset bucket + host, rank, cap
   local bucket=$(( DIG_ONSET_BUCKET_MIN * 60 ))
