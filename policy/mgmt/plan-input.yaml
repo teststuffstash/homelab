@@ -379,7 +379,7 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
       - "ansible/roles/opnsense-carp*"
     cap_min: 45
     revert_min: 30
-    master: on              # flipped 2026-12-29 by the operator (shadow since 12-21; the shadow read was clean 12-27; the uncertain-toggle STOP is #5641) — the first pass attended
+    master: on              # flipped 2026-12-29 by the operator (shadow since 12-21; the shadow read was clean 12-27; the uncertain-toggle STOP is #5641) — the first pass is to be attended
     master_cap_min: 75
     settle_s: 60
     window_alerts: [OpnsenseConfigUnattributedRevision, RouterPairMasterCount, RouterWanGateSilent, TargetDown]

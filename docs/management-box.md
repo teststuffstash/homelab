@@ -1133,8 +1133,8 @@ What it adds to §Ansible applies:
 - **The BACKUP must hold its own config.** OPNsense's XMLRPC config sync (`core/hasync`
   `synchronizetoip`) would overwrite a BACKUP-only converge from the un-converged MASTER at the next
   sync, and ADR-152 (3)'s canary would read the MASTER's config. Read 2026-10-26 on both nodes:
-  `synchronizetoip` empty, no sync items — pfsync (state) only, config is per node (each node is
-  converged by `opnsense-router-node.sh converge <node>`). The read is a refusal on every run: sync
+  `synchronizetoip` empty, no sync items — pfsync (state) only, config is per node (the box converges each
+  node itself; by hand it is `opnsense-router-node.sh converge <node>`). The read is a refusal on every run: sync
   switched on refuses the span.
 - **The plays** are the router plays the box may run (`bgp`, `unbound`, `haproxy`, `system`) plus the
   DHCP API scripts (`opnsense/dnsmasq-dhcp.py`, `opnsense/kea-dhcp.py`), whose new `OPN_CHECK=1` is their
@@ -1194,13 +1194,13 @@ What it adds to §Ansible applies:
 ADR-152 step 3's rolling part: `ans_master_step` in
 [`mgmt/scripts/mgmt-ansible.sh`](../mgmt/scripts/mgmt-ansible.sh) (its header is the step list), policy
 `apply_ansible.opnsense.master: off | shadow | on` — landed `shadow`, the OPERATOR flipped it `on` 2026-12-29, the first `on`
-pass attended. It runs only after the BACKUP part confirmed (applied + confirmed, or already clean): the
+pass to be attended. It runs only after the BACKUP part confirmed (applied + confirmed, or already clean): the
 converged BACKUP is the canary.
 
 - **Its own reads.** The MASTER's `--check` of master (`--limit <master>`, its own script-env); clean →
   nothing (`ansible-last-opnsense-master` `converged`). The drift read uses the MASTER's OWN confirmed sha
-  (`$ADIR/ansible-confirmed-opnsense-master`, else the previous master) — it is hand-converged, so the
-  BACKUP's record says nothing about it; a clean read (any mode) is recorded, so a shadow tick seeds it.
+  (`$ADIR/ansible-confirmed-opnsense-master`, else the previous master) — the MASTER keeps its own confirmed record (it is converged in
+  its own step, and was hand-converged before 2026-12-29), so the BACKUP's record says nothing about it; a clean read (any mode) is recorded, so a shadow tick seeds it.
 - **Preflight** (shadow too): no router firmware lease or STOP marker, the MASTER is the skew-preferred
   node (`ans_skew_preferred` — leave hands `.1` back only to it), `check` ok on both nodes, and the live reads
   (`ans_live`: DNS + any HTTP reply through `.1` from the box, BGP Established — the baseline both nodes'
