@@ -30,8 +30,8 @@
     "worker":      {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "standard", "harness": "opencode"},
     "reviewer":    {"rails": ["anthropic", "opencode", "codex"],                "tier": "heavy",    "harness": "claude", "harnesses": ["claude", "codex", "opencode", "goose"]},
     "coordinator": {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude", "harnesses": ["claude", "codex", "opencode", "goose"]},
-    "responder":   {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude"},
-    "retro":       {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "heavy",    "harness": "opencode"},
+    "responder":   {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude", "harnesses": ["claude", "codex", "opencode", "goose"]},
+    "retro":       {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "heavy",    "harness": "opencode", "harnesses": ["claude", "codex", "opencode", "goose"]},
     "researcher":  {"rails": ["anthropic", "codex", "opencode", "openrouter"],  "tier": "heavy",    "harness": "opencode"},
     "prober":      {"rails": ["anthropic", "opencode", "codex"],                "tier": "standard", "harness": "claude"}
   },
