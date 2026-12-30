@@ -29,10 +29,14 @@ OUT grandchild gone
 OUT CASE a process that ignores TERM is killed
 OUT arm rc=137
 OUT grandchild gone
+OUT CASE the arm dies on TERM over a model that ignores it, and the pod disarms as it does
+OUT arm rc=143
+OUT model gone
 OUT CASE a disarmed watch touches nothing
 OUT grandchild alive
 OUT arm rc=0
 OUT REACHED: end
+ERR → session limit 1s reached — ending every process of the session (ADR-181)
 ERR → session limit 1s reached — ending every process of the session (ADR-181)
 ERR → session limit 1s reached — ending every process of the session (ADR-181)
 RC 0

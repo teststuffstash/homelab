@@ -12,7 +12,8 @@
 #   4. coord_session_watch ends the session's whole process tree at its limit — the model is a
 #      GRANDCHILD of the pod shell (harness_run's arms are subshells), so a signal to the direct
 #      children alone leaves it alive beside the handed-over launcher. It escalates to KILL for a
-#      process that ignores TERM, and a disarmed watch touches nothing.
+#      process that ignores TERM, and a disarmed watch touches nothing. A watch that has fired is
+#      waited out by coord_session_disarm, so its KILL is not cancelled when the arm dies on TERM first.
 name: coordinator-handover
 mode: actions
 source: agents/coordinator-session.sh

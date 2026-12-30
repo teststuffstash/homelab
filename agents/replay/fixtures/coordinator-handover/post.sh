@@ -29,11 +29,18 @@ COORD_SESSION_LIMIT_S=1 COORD_SESSION_KILL_GRACE_S=1 coord_session_watch
 _rc=0; { wait "$_arm" || _rc=$?; } 2>/dev/null; echo "arm rc=${_rc}"
 wait "$CS_WATCH_PID" 2>/dev/null || true
 sleep 0.3; echo "grandchild $(alive "$(cat "$T/stubborn")")"
+echo "CASE the arm dies on TERM over a model that ignores it, and the pod disarms as it does"
+( ( trap '' TERM; sleep 60 ) & echo $! > "$T/slow"; wait ) &
+_arm=$!
+COORD_SESSION_LIMIT_S=1 COORD_SESSION_KILL_GRACE_S=1 coord_session_watch
+_rc=0; { wait "$_arm" || _rc=$?; } 2>/dev/null; echo "arm rc=${_rc}"
+coord_session_disarm
+echo "model $(alive "$(cat "$T/slow")")"
 echo "CASE a disarmed watch touches nothing"
 ( sleep 3 & echo $! > "$T/left"; wait ) &
 _arm=$!
 COORD_SESSION_LIMIT_S=1 COORD_SESSION_KILL_GRACE_S=1 coord_session_watch
-kill "$CS_WATCH_PID" 2>/dev/null || true
+coord_session_disarm
 sleep 1.5; echo "grandchild $(alive "$(cat "$T/left")")"
 _rc=0; { wait "$_arm" || _rc=$?; } 2>/dev/null; echo "arm rc=${_rc}"
 rm -rf "$T"

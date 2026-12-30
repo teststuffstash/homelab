@@ -590,14 +590,23 @@ coord_session_watch() {   # the session's own time limit: the pod's deadline now
   local _me="$$" _lim="${COORD_SESSION_LIMIT_S:-3600}" _grace="${COORD_SESSION_KILL_GRACE_S:-10}"
   ( _self="$BASHPID"
     sleep "$_lim"
+    # From here the watch finishes what it started: the session's runner returns as soon as its arm
+    # dies on TERM, and coord_session_disarm then signals this watch inside the grace sleep below.
+    trap '' TERM
     echo "→ session limit ${_lim}s reached — ending every process of the session (ADR-181)" >&2
     # The model is a grandchild (harness_run's arms are subshells), so the whole tree is signalled —
     # all of it but this watch.
     _tree="$(coord_descendants "$_me" "$_self")"
-    for _p in $_tree; do kill -TERM "$_p" 2>/dev/null; done
+    for _p in $_tree; do kill -TERM "$_p" 2>/dev/null || true; done
     sleep "$_grace"
-    for _p in $_tree; do kill -KILL "$_p" 2>/dev/null; done ) &
+    for _p in $_tree; do kill -KILL "$_p" 2>/dev/null || true; done ) &
   CS_WATCH_PID=$!
+}
+coord_session_disarm() {   # the session's runner has returned: stop a watch that still waits, wait out one that fired
+  [ -n "${CS_WATCH_PID:-}" ] || return 0
+  kill "$CS_WATCH_PID" 2>/dev/null || true
+  wait "$CS_WATCH_PID" 2>/dev/null || true
+  return 0
 }
 coord_handover_holds_ring() {   # 0 when a launch was handed over: the launcher rings at its ride's end
   local _f="${COORD_HANDOVER_FILE:-}" _l=""
@@ -632,7 +641,7 @@ coord_handover() {   # run the launch the session handed over — after the sess
 SNIP
 )
       HANDOVER_PRE="export COORD_HANDOVER_FILE=/work/coord-launch; rm -f /work/coord-launch; coord_session_watch; "
-      HANDOVER_MID="kill \"\${CS_WATCH_PID:-}\" 2>/dev/null; if coord_handover_holds_ring; then CS_DOORBELL_JSON=''; fi; "
+      HANDOVER_MID="coord_session_disarm; if coord_handover_holds_ring; then CS_DOORBELL_JSON=''; fi; "
       HANDOVER_POST="coord_handover; "
     fi
     WRAPPED="CS_SESSION_START=\$(date -u +%s); ${PREP}
