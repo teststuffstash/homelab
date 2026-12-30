@@ -293,6 +293,8 @@ is stale, so it cannot drift the way the prose register did.
 | `context-repos-prelude` | actions | - | `agents/agent-session.sh` | - |
 | `coordinator-adopt-model` | table | - | `agents/coordinator-session.sh` | - |
 | `coordinator-gateway-session` | table | - | `agents/coordinator-session.sh` | - |
+| `coordinator-handover-compose` | table | - | `agents/coordinator-session.sh` | - |
+| `coordinator-handover` | actions | - | `agents/coordinator-session.sh` | - |
 | `coordinator-launch-mode` | actions | - | `agents/coordinator-session.sh` | IL-T31 |
 | `coordinator-pick-rail/anthropic` | actions | - | `agents/coordinator-scan.sh` | - |
 | `coordinator-pick-rail/both` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -661,6 +663,7 @@ is stale, so it cannot drift the way the prose register did.
 | `session-belt/fast-path-probe-fail` | actions | - | `agents/coordinator-scan.sh` | - |
 | `session-belt/fast-path` | actions | - | `agents/coordinator-scan.sh` | - |
 | `session-belt/queued` | actions | - | `agents/coordinator-scan.sh` | - |
+| `session-pod-janitor` | actions | - | `agents/coordinator-scan.sh` | - |
 | `signals-switch/board` | actions | - | `agents/coordinator-scan.sh` | - |
 | `signals-switch/dispatch` | actions | - | `agents/coordinator-scan.sh` | - |
 | `signals-switch/phase` | actions | - | `agents/coordinator-scan.sh` | - |

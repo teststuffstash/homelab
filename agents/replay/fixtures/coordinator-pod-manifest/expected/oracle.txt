@@ -9,9 +9,9 @@ STDIN   restartPolicy: Never
 STDIN   # This is a BARE pod — no Job, no controller, no owner. Without a deadline a wedge at any phase
 STDIN   # hangs forever and only surfaces via KubePodNotReady 15+ min later (homelab#94: the janitor sat
 STDIN   # 40min in ContainerCreating on a volume that could not attach, while its two sibling namespaces
-STDIN   # completed in seconds). activeDeadlineSeconds counts from pod START, so it reaps Pending wedges
-STDIN   # too, not just runaway sessions. Matches the Argo coordinate/review ticks (1800) with headroom;
-STDIN   # ride pods use their own 4h key-TTL bound (agent-session.sh).
+STDIN   # completed in seconds). activeDeadlineSeconds counts from pod START. For a detached item pod it
+STDIN   # is the last bound only (ADR-181, set above this manifest): the scan's pod stage ends a Pending
+STDIN   # wedge at one hour and the session has its own limit. Every other pod keeps one hour here.
 STDIN   activeDeadlineSeconds: 3600
 STDIN   terminationGracePeriodSeconds: 5
 STDIN   serviceAccountName: agentstack-loop
@@ -35,6 +35,13 @@ STDIN         # session's agent-session.sh invocations inherit it (its WIP pre-f
 STDIN         # so the raise stays launcher-owned end-to-end — the LLM never assembles the number.
 STDIN         - name: AGENT_WIP_LIMIT
 STDIN           value: "2"
+STDIN         # ADR-181: a hand-over is one foreground shell call of up to five minutes, and a HELD
+STDIN         # launcher one of up to the session's hour. The harness's own limits (2 min by default,
+STDIN         # 10 min at most) would kill both: the default covers the hand-over, the most a held ride.
+STDIN         - name: BASH_DEFAULT_TIMEOUT_MS
+STDIN           value: "600000"
+STDIN         - name: BASH_MAX_TIMEOUT_MS
+STDIN           value: "3600000"
 STDIN         # FU-270 (c), the loop flip: AGENT_GATEWAY=sessions for the stacks in the /sessions set (empty
 STDIN         # elsewhere — the GW_KNOB_ENV gate above; the launcher guards on the same set).
 STDIN         - name: AGENT_GATEWAY
