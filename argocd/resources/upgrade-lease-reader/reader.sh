@@ -22,7 +22,7 @@
 #   declared_window_info{id,by,node,admit_apply,reason} 1              by mgmt-apply = the box itself
 #   declared_window_opened_timestamp_seconds{id} / declared_window_until_timestamp_seconds{id}
 #   declared_window_live                                               live windows (0 = none)
-# A window's reason is the only text that says WHAT it covers, so it is a label here (cut to 160 chars;
+# A window's reason is the only text that says WHAT it covers, so it is a label here (cut to 160 characters;
 # a few windows stand at once). A missing registry ConfigMap is zero windows; any other failed read
 # exits before the push, like a failed lease read.
 # `reason` is free text and stays in the record (never a label). Cardinality: a handful of leases
@@ -97,7 +97,7 @@ malformed=0
     wby="$(esc "$(printf '%s' "$w" | jq -r '.by // ""')")"
     wnode="$(esc "$(printf '%s' "$w" | jq -r '.node // ""')")"
     wadm="$(printf '%s' "$w" | jq -r 'if .admit_apply == true then "true" else "false" end')"
-    wre="$(esc "$(printf '%s' "$w" | jq -r '.reason // ""' | cut -c1-160)")"
+    wre="$(esc "$(printf '%s' "$w" | jq -r '(.reason // "") | .[0:160]')")"   # jq slices codepoints, never a byte inside one
     echo "declared_window_info{id=\"$wid\",by=\"$wby\",node=\"$wnode\",admit_apply=\"$wadm\",reason=\"$wre\"} 1"
     wo="$(epoch "$(printf '%s' "$w" | jq -r '.opened_at // ""')")" && echo "declared_window_opened_timestamp_seconds{id=\"$wid\"} $wo"
     wu="$(epoch "$(printf '%s' "$w" | jq -r '.until // ""')")" && echo "declared_window_until_timestamp_seconds{id=\"$wid\"} $wu"

@@ -224,6 +224,12 @@ eq br-verb-failed-marker-window "seat-T-1" "$(cut -f2 "$ADIR/runner-stopped")"
 has br-verb-failed-marker-log 'ci-runner-01\.verb\.log$' "$(cut -f3 "$ADIR/runner-stopped")"; rm -f "$ADIR/runner-stopped"
 # a verb that did not fail after acting writes no marker
 VERB_RC=2; bracket "$POL_ON" "$C_ON"; eq br-drain-no-marker absent "$([ -e "$ADIR/runner-stopped" ] && echo present || echo absent)"
+# a STOP marker standing → the next recreate is refused before any plan, naming the VM and the window to close
+printf 'ci-runner-01\tseat-T-1\t/x.log\n' >"$ADIR/runner-stopped"; VERB_RC=0; rm -f "$T/flags"
+bracket "$POL_ON" "$C_ON"; rc=$?
+eq br-marker-stops-rc 3 "$rc"; eq br-marker-stops-no-verb 0 "$VERB_CALLS"; eq br-marker-stops-no-plan absent "$([ -e "$T/flags" ] && echo present || echo absent)"
+has br-marker-stops-why "runner STOP marker stands — the ci-runner-01 recreate failed after acting; close window seat-T-1" "$REFUSED"
+rm -f "$ADIR/runner-stopped"
 # verb 2 (drain refused, nothing applied) → refused; NOT recorded (nothing was recreated)
 VERB_RC=2; bracket "$POL_ON" "$C_ON"; rc=$?
 eq br-drain-refused-rc 3 "$rc"; has br-drain-refused-why "drain refused, nothing applied" "$REFUSED"

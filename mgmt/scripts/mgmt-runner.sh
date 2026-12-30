@@ -86,6 +86,12 @@ runner_bracket() {
   local pol="$1" root="$2" sha="$3" rel="$4" cands="$5" line vm name trig mode verb cov excl id out prc rch hits vrc st
   RUNNER_DIR="${MGMT_RUNNER_DIR:-$ADIR/runner}"; mkdir -p "$RUNNER_DIR"
   local pick="" shadow_only=1
+  # The STOP marker of an earlier failed recreate (below) stands until a human CLOSES the window it opened
+  # (mgmt-apply.sh drops it then): a window that merely lapsed fixed nothing, so no next recreate starts.
+  if [ -s "$ADIR/runner-stopped" ]; then
+    refuse "$sha" "$root: runner STOP marker stands — the $(cut -f1 "$ADIR/runner-stopped") recreate failed after acting; close window $(cut -f2 "$ADIR/runner-stopped") to clear it — human"
+    return 3
+  fi
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     IFS=$'\t' read -r vm name trig mode verb cov <<<"$line"
@@ -140,7 +146,7 @@ runner_bracket() {
       # The marker the dashboard and MgmtApplyRunnerVerbFailed read (mgmt_apply_runner_stopped_info): which VM,
       # which window the verb left open, its log. The deferral that follows names only a window, and the
       # refusal ends at the next master commit, so without it a failed verb reads as an ordinary held window.
-      # mgmt-apply.sh drops it once that window is no longer live (closing the window is the clear).
+      # mgmt-apply.sh drops it once that window is CLOSED (closing it is the clear; a lapse is not).
       printf '%s\t%s\t%s\n' "$name" "$(grep -oE 'window [^ ]+ open' "$RUNNER_DIR/$id.verb.log" | head -1 | cut -d' ' -f2)" \
         "$RUNNER_DIR/$id.verb.log" >"$ADIR/runner-stopped"
       refuse "$sha" "$root: $name recreate FAILED after acting — its window + silences stay open; read $RUNNER_DIR/$id.verb.log — human" "$(tail -5 "$RUNNER_DIR/$id.verb.log")" ;;

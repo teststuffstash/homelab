@@ -1564,7 +1564,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "declared_window_until_timestamp_seconds * on (id) group_left (by, node, admit_apply, reason) declared_window_info",
+          "expr": "declared_window_until_timestamp_seconds * 1000 * on (id) group_left (by, node, admit_apply, reason) declared_window_info",
           "refId": "A",
           "legendFormat": "__auto",
           "instant": true,

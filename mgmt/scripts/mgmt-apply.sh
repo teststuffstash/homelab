@@ -235,7 +235,7 @@ PROM
   fi
   rm -f "$tmp.ans"
   # what holds the box, by name: the stopped runner verb and each window the last tick deferred behind (mgmt-lib.sh)
-  mgmt_apply_holders_prom "$ADIR" "$deferred" "$held" >>"$tmp" 2>/dev/null || true
+  mgmt_apply_holders_prom "$ADIR" "$deferred" "$held" >>"$tmp" || true   # its stderr (the marker-cleared line) reaches the journal
   [ -s "$ADIR/apply-unexercised" ] && [ -n "$r" ] && awk -F'\t' '{printf "mgmt_apply_errored_unexercised{root=\"%s\",provider=\"%s\",exercised=\"%s\",locked=\"%s\"} 1\n", $1, $2, $3, $4}' "$ADIR/apply-unexercised" >>"$tmp"
   # what is blocked, by name (mgmt-lib.sh) — appended only when the whole block rendered
   if mgmt_apply_blocked_prom "$ADIR" "$a" "${sha:-}" >"$tmp.blk" 2>/dev/null; then cat "$tmp.blk" >>"$tmp"; fi
