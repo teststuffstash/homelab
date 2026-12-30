@@ -37,7 +37,7 @@
  },
  "teststuffstash/homelab": {
   "alpine": [
-   "3.24"
+   "3.25"
   ],
   "cloudflare/cloudflared": [
    "2026.12.2"
@@ -61,7 +61,7 @@
    "3.7.11"
   ],
   "docker.io/library/alpine": [
-   "3.24"
+   "3.25"
   ],
   "docker.io/library/busybox": [
    "1.38.0"
@@ -73,6 +73,7 @@
    "3.15-slim"
   ],
   "docker.io/library/registry": [
+   "3.1.5",
    "3.1.4"
   ],
   "docker.io/nginxinc/nginx-unprivileged": [
