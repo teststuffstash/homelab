@@ -133,14 +133,14 @@
     {
       "id": 14,
       "type": "table",
-      "title": "Ride phase p50 — FLEET, last hour vs baseline (what AgentRunPhaseSlow reads)",
-      "description": "The two halves of the AgentRunPhaseSlow expr, side by side, so the alert can be triaged without re-typing its PromQL. Fleet-wide and NOT scoped to $project/$issue — a degraded image cache is a node fact, not an issue's. `last hour` counts each ride once (an INSTANT quantile over the groups whose push is <1h old); `baseline` is every older group still held in the gateway. The alert fires at last-hour > 2× baseline, with a 60s floor and ≥3 fresh rides. An empty baseline column means the pushgateway was rescheduled (emptyDir) and the alert is silent until an hour of history rebuilds.",
+      "title": "Ride phase p50 — FLEET, last hour p50 vs baseline p90 (what AgentRunPhaseSlow reads)",
+      "description": "The two halves of the AgentRunPhaseSlow expr, side by side, so the alert can be triaged without re-typing its PromQL. Fleet-wide and NOT scoped to $project/$issue — a degraded image cache is a node fact, not an issue's. `last hour` counts each ride once (an INSTANT quantile over the groups whose push is <1h old); `baseline` is the 90th percentile of every older group still held in the gateway. The alert fires at last-hour p50 > 2× baseline p90, with a 60s floor and ≥3 fresh rides. An empty baseline column means the pushgateway was rescheduled (emptyDir) and the alert is silent until an hour of history rebuilds.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 7, "w": 12, "x": 12, "y": 12 },
       "fieldConfig": { "defaults": { "unit": "s", "decimals": 0 }, "overrides": [] },
       "targets": [
         { "expr": "quantile by (phase) (0.5, agent_run_phase_seconds and on (project, issue, round, role) (time() - push_time_seconds{job=\"agent_run_phase\"}) < 3600)", "instant": true, "format": "table", "refId": "A" },
-        { "expr": "quantile by (phase) (0.5, agent_run_phase_seconds and on (project, issue, round, role) (time() - push_time_seconds{job=\"agent_run_phase\"}) >= 3600)", "instant": true, "format": "table", "refId": "B" },
+        { "expr": "quantile by (phase) (0.9, agent_run_phase_seconds and on (project, issue, round, role) (time() - push_time_seconds{job=\"agent_run_phase\"}) >= 3600)", "instant": true, "format": "table", "refId": "B" },
         { "expr": "count by (phase) (agent_run_phase_seconds and on (project, issue, round, role) (time() - push_time_seconds{job=\"agent_run_phase\"}) < 3600)", "instant": true, "format": "table", "refId": "C" }
       ],
       "transformations": [
@@ -149,7 +149,7 @@
           "id": "organize",
           "options": {
             "excludeByName": { "Time": true },
-            "renameByName": { "Value #A": "p50 last 1h", "Value #B": "p50 baseline", "Value #C": "rides in 1h" }
+            "renameByName": { "Value #A": "p50 last 1h", "Value #B": "p90 baseline", "Value #C": "rides in 1h" }
           }
         },
         { "id": "sortBy", "options": { "sort": [ { "field": "p50 last 1h", "desc": true } ] } }
