@@ -96,7 +96,13 @@ spec:
                     "aliasPrefixes" (list "sleep-")
                     "aliases" (list)
                     "adopt" (list "sleep-specs-garage" "sleep-tracking-garage" "snore-recorder-garage")
-                    "infisical" (list "SNORE_S3_ACCESS_KEY_ID" "SNORE_S3_SECRET_KEY")) }}
+                    "infisical" (list "SNORE_S3_ACCESS_KEY_ID" "SNORE_S3_SECRET_KEY"))
+                  "idp" (dict
+                    "namespaces" (list "idp-system")
+                    "aliasPrefixes" (list "idp-")
+                    "aliases" (list)
+                    "adopt" (list)
+                    "infisical" (list)) }}
             {{- /* The one Infisical project provision entries publish into (homelab, env prod, path /):
                  a platform constant, never a stack field — the allowlist above names keys of THIS project. */}}
             {{- $provisionInfisicalProject := "8cf9ec95-d357-4fc4-95ac-7185cb22736c" }}
