@@ -16,7 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from launch.directive import PAGE, Deferral, trusted
+from launch.directive import PAGE, Deferral, login_of, trusted
 
 Read = Callable[[str], Any]
 
@@ -75,11 +75,6 @@ def _read_list(fn: Callable[..., str], repo: str, pr: int, read: Read) -> tuple[
         page += 1
 
 
-def _login(c: Any) -> Any:
-    user = c.get("user") if isinstance(c, dict) else None
-    return user.get("login") if isinstance(user, dict) else None
-
-
 def _where(c: dict[str, Any]) -> str:
     if c.get("line") is not None:
         return f"{c.get('path')}:{c.get('line')}"
@@ -127,21 +122,22 @@ def read_fix_round(repo: str, pr: int, issue_comments: Sequence[Any], read: Read
     if not reviews:
         return _deferral(reviews_call(repo, pr))
 
-    newest = sorted(reviews, key=lambda r: _time(r, "submitted_at"))[-1]
-    state = newest.get("state") if isinstance(newest, dict) else None
+    # an entry that is no object is no review; an answer with no object has no verdict to read
+    by_time = sorted((r for r in reviews if isinstance(r, dict)), key=lambda r: _time(r, "submitted_at"))
+    state = by_time[-1].get("state") if by_time else None
     if not isinstance(state, str) or not state:
         return _deferral(f"newest review verdict unparseable for PR #{pr}")
 
     lines = ["## Reviews (newest first)"]
     shown_reviews = sorted((r for r in reviews if trusted(r)), key=lambda r: _time(r, "submitted_at"), reverse=True)
     for r in shown_reviews:
-        lines += ["", f"### {_login(r)} — {r.get('state')} ({r.get('submitted_at')})", "", r.get("body") or ""]
+        lines += ["", f"### {login_of(r)} — {r.get('state')} ({r.get('submitted_at')})", "", r.get("body") or ""]
     inline, _ = _read_list(inline_call, repo, pr, read)
     shown = [c for c in inline if trusted(c)]
     if shown:
         lines += ["", "## Inline comments (file:line)"]
         for c in shown:
-            lines += ["", f"- **{_login(c)}** at {_where(c)} ({c.get('created_at')})"]
+            lines += ["", f"- **{login_of(c)}** at {_where(c)} ({c.get('created_at')})"]
             lines += ["  " + ln for ln in str(c.get("body") or "").splitlines()]
     reviews_md = "\n".join(lines) + "\n"
 
@@ -154,7 +150,7 @@ def read_fix_round(repo: str, pr: int, issue_comments: Sequence[Any], read: Read
     arbitration_md: str | None = None
     if candidates:
         a = sorted(candidates, key=lambda c: _time(c, "created_at"))[-1]
-        arbitration_md = f"## Coordinator Ruling ({_login(a)}, {a.get('created_at')})\n\n{a['body']}\n"
+        arbitration_md = f"## Coordinator Ruling ({login_of(a)}, {a.get('created_at')})\n\n{a['body']}\n"
 
     index = (
         "pr.md  OK" if pr_md is not None else f"pr.md  MISSING  HTTP error or empty response from pulls/{pr}",
