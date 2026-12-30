@@ -1,4 +1,4 @@
-"""The 11 labelled LAUNCH-BUNDLE-CI-RED cases of "An answer that fails, is odd or holds two", run over
+"""The 17 labelled LAUNCH-BUNDLE-CI-RED cases of "An answer that fails, is odd or holds two", run over
 the recorded world `homelab-3147-ci-red`.
 
 id = the row's description cell. Every recorded answer is served by the strict reader; a varied answer is
@@ -35,6 +35,7 @@ RUN, JOB = 42514820511, 128835415197
 def _named_read(call: str) -> str:
     """A call as the `reads?` cell names it; a call the legend has no name for stays whole."""
     names = {pr_call(REPO, PR): "PR", check_runs_call(REPO, SHA): "check runs", runs_call(REPO, BRANCH): "run list"}
+    names[check_runs_call(REPO, SHA, 2)] = "check runs page 2"
     if call in names:
         return names[call]
     for pattern, name in ((r"/actions/runs/(\d+)/jobs\?", "jobs"), (r"/actions/jobs/(\d+)/logs$", "log")):
@@ -69,6 +70,30 @@ def _vary(varied: str, call: str, answer: dict) -> None:
     elif m := re.fullmatch(r"the conclusion of the check run (.+) is replaced by (\w+)", varied):
         if read == "check runs":
             _only(answer["check_runs"], "name", m[1])["conclusion"] = m[2]
+    elif varied == "the check-runs answer is two pages: 100 copies of approve / approve, then ci":
+        if read == "check runs":
+            answer["check_runs"] = [_only(answer["check_runs"], "name", "approve / approve")] * 100
+        elif read == "check runs page 2":
+            answer["check_runs"] = [_only(answer["check_runs"], "name", "ci")]
+    elif varied == ("the check-runs answer's first page is 100 copies of approve / approve, "
+                    "and the read of its second page fails"):
+        if read == "check runs":
+            answer["check_runs"] = [_only(answer["check_runs"], "name", "approve / approve")] * 100
+        elif read == "check runs page 2":
+            raise RuntimeError("boom")
+    elif varied == ("the three runs of the run list concluded failure each have their conclusion replaced by success, "
+                    f"and the conclusion of job {JOB} is replaced by success"):
+        if read == "run list":
+            failed = [r for r in answer["workflow_runs"] if r["conclusion"] == "failure"]
+            assert len(failed) == 3
+            for r in failed:
+                r["conclusion"] = "success"
+        elif read == f"jobs {RUN}":
+            _only(answer["jobs"], "id", JOB)["conclusion"] = "success"
+    elif varied == "every run of the run list has its conclusion replaced by skipped":
+        if read == "run list":
+            for r in answer["workflow_runs"]:
+                r["conclusion"] = "skipped"
     elif varied == "the run-list answer's workflow_runs is an empty list":
         if read == "run list":
             answer["workflow_runs"] = []
@@ -116,7 +141,9 @@ def test_ci_red_answer(case_id: str) -> None:
 
     def read(call: str):
         asked.append(call)
-        answer = copy.deepcopy(world.answer(call))
+        # the world holds one page: a further page is a copy of the first, which `_vary` replaces or fails
+        recorded = check_runs_call(REPO, SHA) if call == check_runs_call(REPO, SHA, 2) else call
+        answer = copy.deepcopy(world.answer(recorded))
         _vary(varied, call, answer)
         return answer
 
@@ -157,13 +184,29 @@ def test_ci_red_answer(case_id: str) -> None:
             assert stated == []
             assert result.ci_failure_md is None
             return
-        table_cell, tail_cell = stated
+        table_cell, *tail_cells = stated
         lines = result.ci_failure_md.splitlines()
         rows = [ln.split(" | ") for ln in lines if ln.startswith("| ") and not ln.startswith("| Check ")]
         assert table_cell.startswith("table: ")
         assert [f"{r[0].removeprefix('| ')} / {r[1]}" for r in rows] == table_cell.removeprefix("table: ").split(", ")
-        m = re.fullmatch(r"tail: (.+) to (.+)", tail_cell)
-        assert m, tail_cell
-        assert lines[-1] == "```"
-        tail = lines[lines.index("```") + 1:-1]
-        assert (tail[0], tail[-1]) == (m[1], m[2])
+        below = lines[lines.index("## Log tail (last 200 lines)") + 1:]
+        if tail_cells[0].startswith("no tail: "):
+            assert below == [tail_cells[0].removeprefix("no tail: ")]
+            return
+        tails = _tails(below)
+        if tail_cells[0].startswith("tail: "):
+            assert len(tails) == 1
+            tails = {"tail": next(iter(tails.values()))}
+        stated_tails = [re.fullmatch(r"(.+): (.+) to (.+)", c).groups() for c in tail_cells]
+        assert [(n, t[0], t[-1]) for n, t in tails.items()] == stated_tails
+
+
+def _tails(below: list[str]) -> dict[str, list[str]]:
+    """Each `### <job>` line and its fenced block, in the file's order; nothing else stands there."""
+    tails: dict[str, list[str]] = {}
+    while below:
+        assert below[0].startswith("### ") and below[1] == "```", below[:2]
+        end = below.index("```", 2)
+        tails[below[0].removeprefix("### ")] = below[2:end]
+        below = below[end + 1:]
+    return tails
