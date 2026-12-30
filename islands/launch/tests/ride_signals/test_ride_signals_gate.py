@@ -21,7 +21,7 @@ def labelled(test, rows, rule_id) -> bool:
 
 
 def test_every_row_has_a_case_and_every_case_a_row() -> None:
-    assert len(door.ROWS) == 6 and set(door.CASES) == {r.id for r in door.ROWS} and len(door.CASES) == 6
+    assert len(door.ROWS) == 7 and set(door.CASES) == {r.id for r in door.ROWS} and len(door.CASES) == 7
     assert len(phases.ROWS) == 6 and set(phases.CASES) == {r.id for r in phases.ROWS} and len(phases.CASES) == 6
     assert labelled(door.test_doorbell, door.ROWS, "LAUNCH-OUTCOME-DOORBELL")
     assert labelled(phases.test_phases, phases.ROWS, "LAUNCH-OUTCOME-PHASES")
@@ -44,7 +44,7 @@ def test_no_failure_of_a_transport_leaves_the_components_as_an_exception() -> No
     def boom(_):
         raise RuntimeError("transport")
 
-    assert ring(boom, "issue-42", "homelab", StackRow("platform", True), None) is not None
+    assert ring(boom, "issue-42", "homelab", StackRow("platform"), None) is not None
     run = RunPhase(now=lambda: 3, send=boom, say=lambda _: (_ for _ in ()).throw(OSError("stderr")),
                    repo="homelab", task="issue-42", round=1, pushgateway="http://p.test", start=0)
     assert isinstance(run.close("dispatch-gates"), Push) and run.warned
