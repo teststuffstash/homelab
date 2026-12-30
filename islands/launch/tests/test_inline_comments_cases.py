@@ -1,12 +1,13 @@
-"""The 10 labelled LAUNCH-BUNDLE-FIX-ROUND cases of "Inline comments": the recorded world
+"""The 13 labelled LAUNCH-BUNDLE-FIX-ROUND cases of "Inline comments": the recorded world
 `homelab-4193-fix-round`, with the inline-comments answer each row states.
 
 id = the row's description cell. A letter followed by `(no author_association)` or `(no user)` is that
-comment with the key removed, on a copy. Empty lines are left out of the compared lines; the gate test holds them.
+comment with the key removed, on a copy; `(no user, MEMBER)` also sets its `author_association`. Empty lines are left out of the compared lines; the gate test holds them.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import allure
@@ -60,8 +61,18 @@ def stated(entry: str) -> dict:
     letter, _, removed = entry.partition(" (no ")
     comment = dict(STATED[letter])
     if removed:
-        del comment[removed.removesuffix(")")]
+        key, _, association = removed.removesuffix(")").partition(", ")
+        del comment[key]
+        if association:
+            comment["author_association"] = association
     return comment
+
+
+def answered(cell: str) -> list:
+    """The entries of a one-page `inline_read` cell, in the cell's order."""
+    # `(no user, MEMBER)` holds a comma of its own
+    entries = re.split(r", (?![A-Z]+\))", cell)
+    return ["not an object" if e == "the text not an object" else stated(e) for e in entries]
 
 
 @pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-BUNDLE-FIX-ROUND"), id=i) for i in CASE_IDS])
@@ -75,18 +86,28 @@ def test_inline_comments(case_id: str) -> None:
 
     cell = row["inline_read"]
 
+    second = inline_call(REPO, PR, 2)
+    paged = cell == "two pages: 100 × A, then the second page's read fails"
+    asked: list[str] = []
+
     def read(c: str):
+        asked.append(c)
+        if paged and c == call:
+            return [stated("A")] * 100
+        if paged and c == second:
+            raise RuntimeError("boom")
         if c == call:
             if cell == "as recorded":
                 return world.answer(c)
             if cell == "the read fails":
                 raise RuntimeError("boom")
-            return [stated(entry) for entry in cell.split(", ")]
+            return answered(cell)
         return world.answer(c)
 
     with allure.step(f"when the inline-comments read answers {cell}"):
         result = read_fix_round(REPO, PR, world.answer(comments_call(REPO, ISSUE)), read)
 
+    assert (second in asked) == paged
     assert row["rc?"] == "—"
     assert isinstance(result, FixRound)
     assert result.index[1] == "reviews.md  OK"
