@@ -20,14 +20,15 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **⚑ PICKUP (2026-12-30 late evening — launch session; arc in TICK-LOG).**
   - **Goal #5685** (launch; ten children #5686–#5694 + #5698 the dashboard, queued, rung 18:5xZ): watch the rides. #5688/#5689
     wait on #5687, #5692 on #5691, #5698 on #5686. #5694 must be on master before #5535 drops `graduated`.
-  - **PR #5695 (ADR-181, dispatch handed over or held) — CHANGES_REQUESTED, round 4, NOT merged.** Clone with the branch:
-    scratchpad `coord-fix` (gone after a restart; the branch `fix/coordinator-launch-handover` is on origin). Open findings:
-    (1) a handed-over `arbitrate` round that defers is never asked again (the `Round deferred (capacity)` re-arm is the
-    session's comment); (2) the one-hour `Pending` delete is only in the island's pod stage, not the old janitor
-    (`coordinator-scan.sh` ~1221); (3) nothing pins 48600 or the composed pod command. Asked the operator: keep "write the
-    argv and end" (then the pod posts the deferral itself) or let the session watch the launcher through its pre-flight and
-    end once the worker pod exists (rec). Non-blocking: a second line in the hand-over file, `BASH_DEFAULT_TIMEOUT_MS` for
-    every command. Reviewer's operator-lane note: `AGENT_LOG_DEADLINE_S` (30 min) in the old launcher gives up on a live ride.
+  - **PR #5695 (ADR-181, dispatch handed over or held) — round 5 pending, NOT merged** (head `cc27509b9` pushed 12-30 ~22:40Z;
+    `ci` slow, the branch falls BEHIND while the Goal's rides merge). Operator chose option B on round 4's first finding:
+    the pod starts the launcher (`coord_supervisor`), the session calls `$COORD_LAUNCH`, sees a refusal or defer with the
+    launcher's exit code, and ends once the worker pod exists. Also in: the `Pending`-over-an-hour delete in the island's pod
+    stage AND the old janitor; fixtures `coordinator-handover`, `coordinator-handover-compose`, `session-pod-janitor`.
+    Next: `bash scripts/pr-wait.sh 5695 --repo teststuffstash/homelab`, fix findings in the PR (clone: scratchpad `coord-fix`,
+    or re-clone the branch). After merge read the first coordinator pod log with `→ handed over:` and its ride's outcome
+    reported from that pod; then close #3967 and #4398. Reviewer's operator-lane note, unfixed: `AGENT_LOG_DEADLINE_S`
+    (30 min) in the old launcher gives up on a live ride.
   - **#5130:** re-ruled `blocked-on: pr=5695`; after the merge count worker sessions reaped with no outcome for 14 d.
   - **#5678:** both experiments posted (the iptables rule lets one packet through; `initcall_blacklist=ptp_kvm_init` as a pod
     annotation gives zero drops, clock +44 ms/h). The 05:00Z launch sitting should cut it as one ride to master; check it did.
