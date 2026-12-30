@@ -19,7 +19,8 @@
 #      sandbox bypassed, the brief prepended to the run in a prompt FILE that argv points at (the
 #      brief is >128 KiB — one execve argument caps at MAX_ARG_STRLEN; dispatch-codex-big-brief);
 #      its JSON stream stays off the pod log, the last agent message is printed. Before the harness the pod takes the admitted rail's label
-#      (opencode, codex); after it, ONE outcome POST (0 = clean, else harness-death; a harness that
+#      (opencode, codex); after it, ONE outcome POST (0 = clean, else harness-death; an opencode session carrying
+#      harness_fault_sig = harness-fault whatever its rc; a harness that
 #      never ran reports nothing), then ONE DELETE.
 #   3. defer (rc 1) → no claude, no latch probe, CS_DEFERRED=1 (detach_post rings no doorbell), rc 0.
 #   4. refused before any request (rc 2: no caller token) or fail closed (rc 3: non-200 /
