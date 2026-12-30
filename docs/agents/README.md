@@ -265,8 +265,9 @@ best-practices + two additions, applied here:
    "nap only"                  | 13:26→13:50                 || 2026-06-24 | 24
    ```
 
-3. **≤5 E2E tests.** Decision-table cases live at the fast parser/ingester layer; the **full-stack
-   ephemeral test is one of the ≤5 E2E slots.**
+3. **≤5 E2E tests.** Decision-table cases live at the fast parser/ingester layer. E2E means the
+   real target environment ([glossary](../glossary.md) **e2e**); the full-stack ephemeral test below
+   is a **system test**, not an E2E slot.
 
 ### Full-stack ephemeral test (the confidence gate)
 

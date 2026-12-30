@@ -1062,14 +1062,14 @@ render_env_card() {
   fi
   if [ -n "$DOCKER" ]; then
     # WHY: docker-client-in-devbox.json = FU-119; the kind-node-hangs-on-missing-mirror trap =
-    # sleep-tracking#67; the reference kind_mirror() impl is oracle-fleet scripts/e2e-kind.sh (and
+    # sleep-tracking#67; the reference kind_mirror() impl is oracle-fleet scripts/system-test-kind.sh (and
     # each docker stack's own scripts/test-integration.sh after #71). Card keeps the actionable HOW.
-    printf '%s\n' "- **Docker: YES.** A real daemon is live at \`\$DOCKER_HOST\` (\`docker info\` succeeds). The \`docker\`/\`kind\` CLIs come from your \`devbox.json\` (\`docker-client\`+\`kind\`) — if \`docker\` is 'command not found', add \`docker-client\` there (never download). Run \`kind\`/\`k3d\` here for e2e gates. **CRITICAL:** a kind/k3d NODE's own image pulls go to docker.io/ghcr.io and are egress-DENIED → the node never goes Ready and \`create\` times out (looks like 'docker is broken' — it's the MISSING MIRROR). Point the node's containerd at the mirrors BEFORE it starts — kind: \`docker exec <node> tee /etc/containerd/certs.d/<reg>/hosts.toml\` pointing at \`\$REGISTRY_MIRROR_DOCKER_IO\`/\`\$REGISTRY_MIRROR_GHCR\`; k3d: \`--registry-config\`. For a non-Hub \`FROM\` in \`docker build\` (daemon.json's own mirror is Hub-only), create the mirror builder first — \`docker buildx create --driver docker-container --driver-opt default-load=true --config \$BUILDKITD_TOML --use --bootstrap\` — and if \`docker buildx\` is 'command not found', add \`docker-buildx\` to your \`devbox.json\` (never download)."
+    printf '%s\n' "- **Docker: YES.** A real daemon is live at \`\$DOCKER_HOST\` (\`docker info\` succeeds). The \`docker\`/\`kind\` CLIs come from your \`devbox.json\` (\`docker-client\`+\`kind\`) — if \`docker\` is 'command not found', add \`docker-client\` there (never download). Run \`kind\`/\`k3d\` here for system-test gates. **CRITICAL:** a kind/k3d NODE's own image pulls go to docker.io/ghcr.io and are egress-DENIED → the node never goes Ready and \`create\` times out (looks like 'docker is broken' — it's the MISSING MIRROR). Point the node's containerd at the mirrors BEFORE it starts — kind: \`docker exec <node> tee /etc/containerd/certs.d/<reg>/hosts.toml\` pointing at \`\$REGISTRY_MIRROR_DOCKER_IO\`/\`\$REGISTRY_MIRROR_GHCR\`; k3d: \`--registry-config\`. For a non-Hub \`FROM\` in \`docker build\` (daemon.json's own mirror is Hub-only), create the mirror builder first — \`docker buildx create --driver docker-container --driver-opt default-load=true --config \$BUILDKITD_TOML --use --bootstrap\` — and if \`docker buildx\` is 'command not found', add \`docker-buildx\` to your \`devbox.json\` (never download)."
   else
     if [ "${DOCKER_BY_PATH:-}" = "not-reached" ]; then
       printf '%s\n' "- **Docker: NO.** No daemon in this ride: this repo gives one only to a ride whose issue \`Touches:\` reaches \`${DOCKER_PATHS}\`, and yours does not. A gate under those paths cannot run here — if your change needs to edit them, STOP and report that the issue's \`Touches:\` is too narrow; do not edit them and do not skip the gate."
     else
-      printf '%s\n' "- **Docker: NO.** No daemon in this ride — docker-backed e2e gates run in GitHub CI, not here; don't try to start clusters."
+      printf '%s\n' "- **Docker: NO.** No daemon in this ride — docker-backed system-test gates run in GitHub CI, not here; don't try to start clusters."
     fi
   fi
 

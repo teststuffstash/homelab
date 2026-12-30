@@ -17,6 +17,23 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-30 late evening — launch session; arc in TICK-LOG).**
+  - **Goal #5685** (launch; ten children #5686–#5694 + #5698 the dashboard, queued, rung 18:5xZ): watch the rides. #5688/#5689
+    wait on #5687, #5692 on #5691, #5698 on #5686. #5694 must be on master before #5535 drops `graduated`.
+  - **PR #5695 (ADR-181, dispatch handed over or held) — round 5 pending, NOT merged** (head `cc27509b9` pushed 12-30 ~22:40Z;
+    `ci` slow, the branch falls BEHIND while the Goal's rides merge). Operator chose option B on round 4's first finding:
+    the pod starts the launcher (`coord_supervisor`), the session calls `$COORD_LAUNCH`, sees a refusal or defer with the
+    launcher's exit code, and ends once the worker pod exists. Also in: the `Pending`-over-an-hour delete in the island's pod
+    stage AND the old janitor; fixtures `coordinator-handover`, `coordinator-handover-compose`, `session-pod-janitor`.
+    Next: `bash scripts/pr-wait.sh 5695 --repo teststuffstash/homelab`, fix findings in the PR (clone: scratchpad `coord-fix`,
+    or re-clone the branch). After merge read the first coordinator pod log with `→ handed over:` and its ride's outcome
+    reported from that pod; then close #3967 and #4398. Reviewer's operator-lane note, unfixed: `AGENT_LOG_DEADLINE_S`
+    (30 min) in the old launcher gives up on a live ride.
+  - **#5130:** re-ruled `blocked-on: pr=5695`; after the merge count worker sessions reaped with no outcome for 14 d.
+  - **#5678:** both experiments posted (the iptables rule lets one packet through; `initcall_blacklist=ptp_kvm_init` as a pod
+    annotation gives zero drops, clock +44 ms/h). The 05:00Z launch sitting should cut it as one ride to master; check it did.
+    Upstream kata bug unfiled: the operator's, another session.
+  - `intake-git.yaml` lists idp-system (pushed, synced); first token with it after 18:58Z — read the 12-31 05:00Z idp sitting.
 - **⚑ PICKUP (2026-12-30 ~11:40Z — Goal #4659's assembly #5673 is on master and deployed; arc in TICK-LOG 12-30).** Also merged:
   #5658 (FU-171 launcher half), #5667, #5676; #5570 pushed direct (`harness-run.sh` in the replay ratchet lists).
   - **No session has run on the new launchers yet.** Read the first reviewer and coordinator session after 10:45Z (pod log:
@@ -49,7 +66,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
     kind janitor (`tofu/templates/ci-runner-cloud-init.yaml.tftpl`) lists no idp-system or tara-reference prefix (oracle-fleet and
     circles kept their old cluster prefixes on purpose so it still matches); homelab's own `tests/kind-kargo/e2e.sh` and the
     env-card "docker-backed e2e gates" line keep the term; circles `goal/17-p0-mvp` needs master for the renamed job.
-    **Operator word needed for one:** `CONTEXT.md`'s "≤5 E2E tests" — rename or keep as the target-environment sense.
+    `CONTEXT.md`'s "≤5 E2E tests" KEEPS the term (operator 12-30: true end-to-end, matching the glossary row).
   - **Seen, not examined:** gitleaks hits on idp-system branch `reqs/slice-1-mined` (`mined/slice-1/quote-check.md`); the dig
     harness runs on jq ≥ 1.7 while the coordinator image ships 1.6 (one rider case failed under 1.6 + a non-UTC TZ);
     `triage_outcomes.py` ignores a finding's own PR field; `responder-behaviour-test.sh` asserts the admitted-stack set (an

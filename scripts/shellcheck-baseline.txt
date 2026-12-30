@@ -41,4 +41,4 @@ mgmt/scripts/mgmt-root-env/cloudflare.sh SC2148 1
 mgmt/scripts/mgmt-root-env/github.sh SC2148 1
 mgmt/scripts/mgmt-router-verdict.sh SC2034 2
 mgmt/scripts/mgmt-state-pull.sh SC2010 1
-tests/kind-kargo/e2e.sh SC2034 1
+tests/kind-kargo/system-test.sh SC2034 1
