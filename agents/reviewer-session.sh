@@ -277,7 +277,8 @@ echo \"→ verdict pin: reviews file on \$(cut -c1-8 /tmp/reviewed-head)\""
 # FU-080 perStack (mirror of coordinator-session.sh): --loop-ns runs the reviewer pod in the stack's
 # loop home as agentstack-loop, fetching the review-bot token (loop-reviewer-git-<stack>) per-run
 # from the broker. The reviewer-git secretKeyRef/volume below stay optional:true — inert in that ns;
-# GH_TOKEN_FILE won't exist so the gh wrapper falls back to the env LOOP_FETCH exports.
+# GH_TOKEN_FILE won't exist, so the gh wrapper renews the token from the git broker (FU-171; the
+# LOOP_GIT_* that LOOP_FETCH exports) and uses the start token only when the broker does not answer.
 NS="${LOOP_NS_ARG:-agent-coordinator}"
 POD_SA="default"
 LOOP_FETCH=""
@@ -288,7 +289,7 @@ if [ -n "${LOOP_NS_ARG:-}" ]; then
   # failed fetch never fired this guard and the review ran blind — the reviewer twin of the
   # coordinator bug, caught by replay loop-fetch-guard/reviewer-fetch-retry (2026-09-23).
   # The git broker is the only source of this token (homelab#5385): no second server.
-  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\")\" || { echo 'FATAL: loop-reviewer token fetch refused/failed — not reviewing blind'; exit 1; }; export GH_TOKEN; "
+  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\")\" || { echo 'FATAL: loop-reviewer token fetch refused/failed — not reviewing blind'; exit 1; }; export GH_TOKEN; export LOOP_GIT_ROLE=reviewer LOOP_GIT_START_TOKEN=\"\$GH_TOKEN\"; "
 fi
 # <<<REPLAY:loop-fetch-guard<<<
 [ -f "$HERE/../argocd/components/agent-images/images.env" ] && . "$HERE/../argocd/components/agent-images/images.env" # pinned agent image versions (no :latest)
