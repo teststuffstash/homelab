@@ -17,6 +17,13 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-30 ~22:45Z — rename-leftovers / idp-iac fixer session).** Armed, not merged at stop: homelab #5710
+  (rename leftovers), #5715 (gateway + git-broker grant for `idp-iac`, closes #5714 → unblocks idp-iac#13's ride), #5716
+  (idp provision bounds + `specs.idp` ReferenceGrant; must merge BEFORE idp-iac#14). idp-iac#15 merged (idp-iac is a fixer).
+  #5711 merged 21:48Z → the box recreates both runners: read its ticks. OWED after idp-iac#14 creates
+  `idp-system/idp-specs-s3`: a one-row PR to `scripts/github-secrets-sync.sh`
+  (`teststuffstash/idp-system | idp-system | idp-specs-s3 | writer | SPECS_S3`), then the operator's host sync
+  `--repo teststuffstash/idp-system`. Then trim the rename-leftovers bullet below (lines "Rename leftovers").
 - **⚑ PICKUP (2026-12-30 late evening — launch session; arc in TICK-LOG).**
   - **Goal #5685** (launch; ten children #5686–#5694 + #5698 the dashboard, queued, rung 18:5xZ): watch the rides. #5688/#5689
     wait on #5687, #5692 on #5691, #5698 on #5686. #5694 must be on master before #5535 drops `graduated`.
