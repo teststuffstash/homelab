@@ -1,0 +1,2 @@
+H=claude
+HSTUB_SUBTYPE=error_max_turns
