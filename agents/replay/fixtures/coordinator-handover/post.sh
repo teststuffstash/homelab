@@ -13,13 +13,14 @@ echo "CASE the worker pod exists: the session is released, the launcher lives on
 fresh ride
 _rc=0; coord_launch homelab --task issue-2700 --round 1 2>&1 || _rc=$?; echo "rc=${_rc}"
 if coord_launch_riding; then echo "riding=yes"; else echo "riding=no"; fi
+release
 coord_handover_end 2>&1; echo "end rc=$? rc-file=$(cat "$T/h/rc")"
 
 echo "CASE no worker pod within the watch: released all the same"
 fresh slow
 _rc=0; COORD_HANDOVER_WATCH_S=1 coord_launch homelab --task issue-2700 2>&1 || _rc=$?; echo "rc=${_rc}"
-( STUB_LABEL_FAILS=1; coord_handover_end 2>&1; echo "end rc=$?" )
-wait "$CS_SUP_PID" 2>/dev/null || true
+release
+STUB_LABEL_FAILS=1; coord_handover_end 2>&1; echo "end rc=$?"; unset STUB_LABEL_FAILS
 
 echo "CASE nothing handed over"
 fresh refuse
@@ -52,13 +53,14 @@ coord_session_disarm
 echo "model $(alive "$(cat "$T/slow")")"
 echo "CASE the limit leaves the supervisor's launcher alone"
 fresh slow
-STUB_RIDE_S=4 coord_launch homelab >/dev/null 2>&1 &     # no --task: it only watches; a session's child
+coord_launch homelab >/dev/null 2>&1 &     # no --task: it only watches; a session's child
 _sess=$!
 sleep 0.6
 COORD_SESSION_LIMIT_S=1 COORD_SESSION_KILL_GRACE_S=1 coord_session_watch
 _rc=0; { wait "$_sess" || _rc=$?; } 2>/dev/null; echo "the session's watcher rc=${_rc}"
 coord_session_disarm
 echo "supervisor $(alive "$CS_SUP_PID")"
+release
 coord_handover_end >/dev/null 2>&1; echo "launcher rc-file=$(cat "$T/h/rc")"
 echo "CASE a disarmed watch touches nothing"
 unset CS_SUP_PID
