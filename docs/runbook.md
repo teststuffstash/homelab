@@ -1482,27 +1482,47 @@ corrupt committed blobs. This is the only reliable remedy for a poisoned blob on
 
 **Symptom:** `RegistryMirrorColdBlobAbandoned` fires, or a consumer's pull fails with
 `httpReadSeeker: failed open … blobs/sha256:… net/http: timeout awaiting response headers`. A
-consumer gave up on a blob the mirror was still fetching from upstream (a slow CDN stream; docker
-waits 30 s for headers). The cache fill is tied to the request that started it, so the blob is
-**still uncached** and every later pull of it fails the same way — 2026-10-19→24 the mcr mirror
-sat wedged on one playwright layer for days (homelab#1985 S9 sweep). Mechanism + evidence: the
-alert's comment block in `argocd/resources/registry-cache/prometheusrule.yaml`.
+consumer gave up on a blob the mirror was still fetching from upstream (docker waits 30 s for
+headers, and the mirror sends nothing until it has the whole blob).
+
+**Is the blob stored?** From registry 3.1.5 the download outlives the client that started it, so a
+client that left does not mean the layer is missing. It is cut only at
+`REGISTRY_PROXY_CACHEWRITETIMEOUT` (15m on each mirror). (On 3.1.4 and earlier the fill ended with
+the client's request — 2026-10-19→24 the mcr mirror sat wedged on one playwright layer for days,
+homelab#1985 S9 sweep.) Read `err.detail` on the registry's error line; `vars.digest` names the blob:
+
+```bash
+# Loki, X-Scope-OrgID: registry-cache
+#   {namespace="registry-cache", container="registry"} |= "response completed with error"
+#     context canceled           → a client left; the fill goes on, the layer may be stored by now
+#     context deadline exceeded  → the limit cut the fill; NOT stored
+curl -s -o /dev/null -w '%{http_code} %{time_total}\n' http://<mirror VIP>/v2/<repo>/blobs/<digest>  # 200 at once = stored
+```
+
+(This `curl` starts a fill if the blob is missing.) Mechanism + evidence: the alert's comment block
+in `argocd/resources/registry-cache/prometheusrule.yaml`.
 
 **Every pull-through mirror heals this itself** (mcr since homelab#1985's fix, ghcr + docker-io
 since FU-316): its `blob-warmer` sidecar
-(`argocd/resources/registry-cache/blob-warmer.yaml`) finishes every not-stored blob of an image
-manifest cached in the last 72h, within a minute — check its `warmed`/`FAILED` lines in Loki
-(`{namespace="registry-cache", container="blob-warmer"}`). If the warmer keeps failing:
+(`argocd/resources/registry-cache/blob-warmer.yaml`) fetches every not-stored blob of an image
+manifest cached in the last 72h, one at a time — check its `warmed`/`FAILED` lines in Loki
+(`{namespace="registry-cache", container="blob-warmer"}`). It logs nothing for a blob already
+stored when it scans. If the warmer keeps failing:
 
-**Remedy — fetch it once with no client timeout** (a bounce does NOT help: nothing is cached):
+**Remedy — fetch it once with no client timeout** (a bounce does NOT help: it cuts running fills):
 
 ```bash
-# the digest: Loki, X-Scope-OrgID: registry-cache —
-#   {namespace="registry-cache", container="registry"} |= "context canceled"
 bash scripts/warm-registry-mirror.sh <repo>:<tag> http://<mirror VIP>      # the whole image
 curl -fsS -o /dev/null http://<mirror VIP>/v2/<repo>/blobs/<digest>        # or one blob
 curl -s -o /dev/null -w '%{time_total}\n' http://<mirror VIP>/v2/<repo>/blobs/<digest>  # ≈0.0x s = cached
 ```
+
+**If the layer cannot be fetched within 15 minutes** (`context deadline exceeded` again and again):
+raise `REGISTRY_PROXY_CACHEWRITETIMEOUT` on that mirror's `registry` container
+(`argocd/resources/registry-cache/mirror-<name>.yaml`). Fetching it by hand through the mirror meets
+the same limit. The warmer's `READ_TIMEOUT` on that mirror has to stay longer than the raised limit
+(set it as an `env` entry on that mirror's `blob-warmer` container; the script's default is 1200 s),
+or a fill that finishes inside the limit is logged as `FAILED`.
 
 ### Full disk / PVC sizing
 
