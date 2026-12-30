@@ -8,7 +8,10 @@
 #     CHANGES_REQUESTED alike — a round is no strike), and the deliberate stops `standing-aside`,
 #     `aside-reused`, `verdict-dropped`, `agent-error` — a decision, never a strike;
 #   • exit 10 (claude clean, no terminal) → `no-verdict`; any other exit → `harness-death`, `rc=N`;
-#   • exit 97 (the env pull failed, the harness never started), a pod not confirmed terminal, or an
+#   • an opencode ride with no terminal and the arm's `harness-run: opencode harness-fault` line at
+#     column 0 → `harness-fault`, `rc=N`, whatever the exit;
+#   • exit 97 (the env pull failed), 126 / 127 (the harness could not be set up / has no binary) —
+#     the harness never started —, a pod not confirmed terminal, or an
 #     exit contract that could not read the PR → NO report (one line), the release still happens;
 #   • the session is RELEASED after the report, never before;
 #   • a counted strike (the answer's `strike`) with attempt ≤ REVIEW_AUTO_ATTEMPTS (2), a whole

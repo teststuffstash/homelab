@@ -167,6 +167,19 @@ done
 sel nope docs/runbook.md
 is retro-row-runbook bash-islands-retro-scripts-ci-sh false
 
+# 12. the intake island's suite row runs for what its sitting cases copy (homelab#5603), and a file in
+#     a subdirectory of agents/ does not select it unless the row names it
+for p in agents/gateway-admit.sh agents/harness-run.sh islands/intake/rules/intake.md \
+  islands/intake/scripts/experiment.py islands/intake/devbox.json islands/intake/tests/island-intake-test.sh \
+  argocd/resources/agent-gateway/prometheusrule.yaml; do
+  sel nope "$p"
+  is "intake-row $p" bash-islands-intake-scripts-ci-sh true
+done
+for p in agents/coordinator/README.md agents/replay/fixtures/x; do
+  sel nope "$p"
+  is "intake-row-narrow $p" bash-islands-intake-scripts-ci-sh false
+done
+
 
 # 11. the updater-rerun rule. The API is canned (DIFF_CI_API_DIR): head H is a web-flow merge of base
 #     commit M over P, P carries a green ci, and the base changed one launch-island file since P.

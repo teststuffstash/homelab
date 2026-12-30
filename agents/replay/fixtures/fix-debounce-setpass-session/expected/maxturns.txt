@@ -1,0 +1,8 @@
+CALL session claude
+CALL brief reached claude
+CALL curl http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-sp/outcome {"class":"harness-death","subclass":"rc=1"}
+OUT → gateway(sessions): outcome harness-death (rc=1) reported for s-sp
+OUT WARN: set-pass session failed — set stays pending
+OUT 
+OUT session error: error_max_turns
+RC 0

@@ -10,14 +10,18 @@
 #      in isolation; like the launch row they render no gateway function. The request carries the
 #      stack's own name (oracle, circles, sleep and idp rows).
 #   2. In the pod, unbound: POST /sessions as role coordinator, NO harness (the walk follows the
-#      role's rails; this pod runs claude or codex), task = the pod name, tier heavy for a
+#      role's rails; this pod runs claude, codex, opencode or goose), task = the pod name, tier heavy for a
 #      goal-decompose item (else the role's). dispatch on a claude cell → claude runs with the
 #      dispatch env (it overrides an ambient ANTHROPIC_*), --model = the wire model,
-#      CLAUDE_CODE_MAX_CONTEXT_TOKENS = context_tokens; on a codex cell → agent-codex runs with the
+#      CLAUDE_CODE_MAX_CONTEXT_TOKENS = context_tokens; on an opencode cell → `opencode run` with the
+#      dispatch env and the brief as AGENTS.md; on a codex cell → agent-codex runs with the
 #      dispatch env, `-c allow_login_shell=false -c model_reasoning_effort=medium`, approvals and
 #      sandbox bypassed, the brief prepended to the run in a prompt FILE that argv points at (the
 #      brief is >128 KiB — one execve argument caps at MAX_ARG_STRLEN; dispatch-codex-big-brief);
-#      its JSON stream stays off the pod log, the last agent message is printed. Then ONE DELETE.
+#      its JSON stream stays off the pod log, the last agent message is printed. Before the harness the pod takes the admitted rail's label
+#      (opencode, codex); after it, ONE outcome POST (0 = clean, else harness-death; an opencode session carrying
+#      harness_fault_sig = harness-fault whatever its rc; a harness that
+#      never ran reports nothing), then ONE DELETE.
 #   3. defer (rc 1) → no claude, no latch probe, CS_DEFERRED=1 (detach_post rings no doorbell), rc 0.
 #   4. refused before any request (rc 2: no caller token) or fail closed (rc 3: non-200 /
 #      unreachable) → as a defer: no claude, no latch probe, CS_DEFERRED=1, rc 0, and one line

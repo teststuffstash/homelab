@@ -443,6 +443,11 @@ spec:
             # meta-events `triage` source, the retro) does it with the READER key, outside the pod.
             # >>>REPLAY:responder-capture>>>
             TS_RUN=""; TS_PREFIX=""
+            # The session files of a harness other than claude (claude's are under ~/.claude/projects).
+            _harness_logs() {
+              case "${GW_HARNESS:-claude}" in codex|opencode|goose) echo "${TMPDIR:-/tmp}/${GW_HARNESS}-run.jsonl";; esac
+              [ "${GW_HARNESS:-claude}" != codex ] || find "${CODEX_HOME:-$HOME/.codex}/sessions" -name 'rollout-*.jsonl*' -newer "$SCRATCH/ts-mark" 2>/dev/null || true
+            }
             _ts_ready() {
               [ -n "${AGENT_TS_ACCESS_KEY_ID:-}" ] || { echo "transcripts: no S3 key in pod (agent-transcripts-s3 absent?) — capture skipped"; return 1; }
               command -v s5cmd >/dev/null 2>&1 || { echo "transcripts: s5cmd not in this image — capture skipped (bump AGENT_COORDINATOR_IMAGE)"; return 1; }
@@ -463,17 +468,18 @@ spec:
               jq -n --arg role responder --arg project homelab --arg task "alert-$FP" \
                     --arg alertname "$NAME" --arg fp "$FP" --arg subject "$SUBJ" \
                     --arg model "${TS_MODEL:-}" --arg rail "${rail:-}" --arg pod "${HOSTNAME:-}" \
-                    --arg key coordinator-claude --arg ts "$TS_RUN" \
+                    --arg key coordinator-claude --arg ts "$TS_RUN" --arg harness "${GW_HARNESS:-claude}" \
                     '{role:$role, project:$project, task:$task, round:1, alertname:$alertname,
                       fingerprint:$fp, subject:$subject, model:$model, rail:$rail,
                       session_key:$key, pod:$pod, timestamp:$ts,
                       files:["alert.json","triage.log","finding.json"],
-                      grafana_query:("{pod=\""+$pod+"\"}")}' > "$SCRATCH/ts-manifest.json" 2>/dev/null || return 0
+                      grafana_query:("{pod=\""+$pod+"\"}")}
+                     + (if $harness != "claude" then {harness:$harness} else {} end)' > "$SCRATCH/ts-manifest.json" 2>/dev/null || return 0
               _ts_put "$SCRATCH/alert-one.json" alert.json
               _ts_put "$SCRATCH/triage.log"     triage.log
               _ts_put "$SCRATCH/ts-manifest.json" manifest.json
               # The session's own JSONL — only this session's, keyed by the marker touched just
-              # before the claude call. `find -newer` rather than a whole-directory sweep: the pod
+              # before the session. `find -newer` rather than a whole-directory sweep: the pod
               # walks N alerts in one loop and each prefix must carry ITS turn, not its
               # predecessors'.
               # ⚠ `|| true` is load-bearing, and its absence is a whole-loop kill: `$HOME/.claude/
@@ -482,7 +488,7 @@ spec:
               # `set -e` takes down the alert loop MID-PAYLOAD — every remaining alert in the group
               # silently untriaged, while the exhaust-upload that caused it is the one thing in
               # this script that must never be load-bearing. Caught by the harness, not by review.
-              { find "$HOME/.claude/projects" -name '*.jsonl' -newer "$SCRATCH/ts-mark" 2>/dev/null || true; } | while read -r f; do
+              { find "$HOME/.claude/projects" -name '*.jsonl' -newer "$SCRATCH/ts-mark" 2>/dev/null || true; _harness_logs; } | while read -r f; do
                 _ts_put "$f" "$(basename "$f")"
               done
               echo "transcripts: uploaded → $TS_PREFIX"
@@ -707,8 +713,44 @@ spec:
             # `^fix-verdict:`/`^alert-fp:` greps stay legacy until the clone moves (homelab#1431
             # closeout; moving it would clone on every resolve-only payload, a separate call).
             ib() { python3 /work/homelab/agents/issue_body.py "$@"; }
-            # The shared gateway admission helper (FU-270) — gw_admit_lane at the claude call below.
+            # The shared gateway admission helper (FU-270) — gw_admit_lane at the session below.
             . /work/homelab/agents/gateway-admit.sh
+            # The session runs on whichever harness the admission named, through the ONE runner
+            # (agents/harness-run.sh, homelab#5558), under a wall clock: codex and opencode have no turn bound.
+            # Its answer is the normalized result's `result`; <log> holds that and the runner's stderr.
+            _lane_session() { # <max-turns> <wall-clock s> <prompt file> <log> → the harness's rc
+              local _rc=0 _rf="$4.result.json" _so="$4.stdout"
+              rm -f "$_rf" "${TMPDIR:-/tmp}/${GW_HARNESS}-run.jsonl"
+              env "${GW_LLM_ENV[@]}" HRUN_CALLER=coordinator HRUN_MODEL="$GW_WIRE_MODEL" HRUN_PROMPT_FILE="$3" \
+                HRUN_RESULT_FILE="$_rf" HRUN_CLAUDE_FLAGS="--permission-mode bypassPermissions" \
+                timeout -k 30 "$2" bash /work/homelab/agents/harness-run.sh --max-turns "$1" "$GW_HARNESS" </dev/null >"$_so" 2>"$4" || _rc=$?
+              # opencode and goose pass their stderr through stdout: the pod log gets it when they fail.
+              [ "$_rc" = 0 ] || grep -v '^{' "$_so" >&2 || true
+              jq -r '.result // empty' "$_rf" >>"$4" 2>/dev/null || true
+              # A failed session says why: claude's error object (error_max_turns) carries no `result`.
+              jq -r 'select(.is_error == true) | "session error: \(.subtype // "unknown")"' "$_rf" >>"$4" 2>/dev/null || true
+              cat "$4"
+              return "$_rc"
+            }
+            # GW-SESSIONS-OUTCOME, the coordinator's rule (#5556), reported before the release: exit 0 = clean,
+            # 124 = timeout, else harness-death. A harness that never ran (2, 126, 127) or was signalled from
+            # outside (130, 143) says nothing about the model.
+            _gw_outcome() { # <harness rc> <subclass of a clean end>
+              local _c="" _s=""
+              case "$1" in
+                0) _c=clean; _s="$2";;
+                2|126|127|130|143) echo "→ gateway(sessions): no outcome reported for ${GW_SESSION_ID} (exit $1)"; return 0;;
+                124) _c=timeout;;
+                *) _c=harness-death; _s="rc=$1";;
+              esac
+              if curl -fsS --max-time 10 -H 'Content-Type: application/json' -H @<(gw_auth_header) -X POST \
+                   "${GW_URL}/sessions/${GW_SESSION_ID}/outcome" \
+                   -d "$(jq -nc --arg c "$_c" --arg s "$_s" '{class: $c} + (if $s != "" then {subclass: $s} else {} end)')" >/dev/null 2>&1; then
+                echo "→ gateway(sessions): outcome ${_c} (${_s:-none}) reported for ${GW_SESSION_ID}"
+              else
+                echo "WARN gateway(sessions): outcome ${_c} for ${GW_SESSION_ID} NOT reported" >&2
+              fi
+            }
 
             TODAY="$(date -u +%Y-%m-%d)"
             # FU-113(a): every non-triaging outcome writes a LEDGER MARKER (value forms that do
@@ -806,8 +848,8 @@ spec:
             # This run's name on the slots it takes: a run touches only its own.
             RUN="$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
 
-            # </dev/null on the claude call below: a piped while-read loop's stdin IS the
-            # remaining alerts — claude eats them and a multi-alert group triages only its
+            # </dev/null on the session below: a piped while-read loop's stdin IS the
+            # remaining alerts — a harness eats them and a multi-alert group triages only its
             # first member (found live 2026-07-27 by meta-alert-crosscheck.sh, run 1).
             jq -c '.alerts[] | select(.status == "firing")' "$SCRATCH/alerts.json" | {
             # A WAIT ends the run: this alert, its subject and every alert still unread in the pipe read
@@ -1452,11 +1494,11 @@ spec:
                 *) wait_out "${_take:-the budget ledger failed}";;
               esac
               # agents/gateway-admit.sh's UNBOUND lane shape: the dispatch env rides `env` onto the
-              # claude call. A stack outside the /sessions set is admitted as `platform`; its route and
+              # session, on the harness the answer names. A stack outside the /sessions set is admitted as `platform`; its route and
               # target repo stay as computed. There is no other path: any answer but a dispatch waits.
               GW_STACK="$ROUTE_STACK"; gw_stack_in_set "$GW_STACK" || GW_STACK=platform
               TS_MODEL=""; rail=""; _gw=0; GW_DEFER_REASON=""
-              gw_admit_lane "$SCRATCH/gw-llm.env" --stack "$GW_STACK" --role responder --task "alert-$FP" || _gw=$?
+              gw_admit_lane "$SCRATCH/gw-llm.env" --stack "$GW_STACK" --role responder --task "alert-$FP" --harnesses claude,codex,opencode,goose || _gw=$?
               if [ "$_gw" != 0 ]; then
                 budget give "$TODAY" "$FP" "$RUN" || true
                 case "$_gw" in
@@ -1473,7 +1515,7 @@ spec:
               fi
               # A group leader is registered only now, with its session on record.
               [ -z "$GSIBS" ] || printf '%s\t%s\n' "$GKEY" "$FP" >> "$SCRATCH/group-leaders"
-              env "${GW_LLM_ENV[@]}" claude -p "You are the RESPONDER (homelab docs/agents/roles.md): triage ONE firing Prometheus alert.
+              printf '%s' "You are the RESPONDER (homelab docs/agents/roles.md): triage ONE firing Prometheus alert.
 
             THE ALERT (JSON): $(cat "$SCRATCH/alert-one.json")
 
@@ -1516,10 +1558,12 @@ spec:
             REMEDIATION-WOULD MARKER — when your diagnosis names a mechanical remediation you WOULD have performed had the dial been armed (an IMPERATIVE cluster action the #834 dial would have granted — delete a wedged pod, restart a crashlooping workload, clear a stuck resource; a GitOps quick fix — revert/bump PR — is ALREADY a sanctioned outcome of yours and takes NO marker), emit ONE structured line at the start of a line in your output:
               REMEDIATION-WOULD: <verb> <namespace>/<kind>/<name> — <one-clause reason>
             For example: 'REMEDIATION-WOULD: delete oracle-fleet/pod/ert-mock-7f9c4-x2v1b — CrashLoopBackOff on a config already fixed on master; a delete lets the ReplicaSet re-pull.'
-            At most one per distinct remediation per session. This line is INDEPENDENT of your fix-verdict: the verdict answers whether a fixer PR helps, and an imperative remediation is by definition not a PR — so a report-only verdict that names an imperative remediation MUST still carry the line (that class is exactly what the dial measures). The ONLY reason to omit it: no mechanical imperative remediation applies — and then print NO marker at all (never 'REMEDIATION-WOULD: none'; a line that declares no action is noise to the scorer)." \
-                --model "$TS_MODEL" --permission-mode bypassPermissions --max-turns 40 </dev/null 2>&1 \
-                | tee "$SCRATCH/triage.log" \
+            At most one per distinct remediation per session. This line is INDEPENDENT of your fix-verdict: the verdict answers whether a fixer PR helps, and an imperative remediation is by definition not a PR — so a report-only verdict that names an imperative remediation MUST still carry the line (that class is exactly what the dial measures). The ONLY reason to omit it: no mechanical imperative remediation applies — and then print NO marker at all (never 'REMEDIATION-WOULD: none'; a line that declares no action is noise to the scorer)." > "$SCRATCH/brief.md"
+              _src=0
+              _lane_session 40 "${RESPONDER_SESSION_TIMEOUT:-1800}" "$SCRATCH/brief.md" "$SCRATCH/triage.log" || _src=$?
+              [ "$_src" = 0 ] \
                 || echo "WARN: triage session failed for $NAME ($FP) — alert still routes to HA; refire re-triages tomorrow" | tee -a "$SCRATCH/triage.log"
+              _gw_outcome "$_src" triage
               gw_release   # FU-270: this alert's gateway session; the trap is the backstop
               # Capture FIRST, belts after: a failure in the reopen/verdict blocks below must not
               # be able to cost the transcript, which is the whole FU-210 property.

@@ -350,7 +350,7 @@ cell's dialect is its rail's — except a Go cell, which is its model's (the mod
 `provider` override, [GW-CATALOG-GO-PARSE §The model's dialect](catalog.md#the-models-dialect)); the
 `openrouter` rail's cells serve both dialects, as its upstream does. A cell that speaks
 `roles.<role>.harness` keeps the role's harness; a cell that does not names its own dialect's
-harness (⚖ one harness per dialect, the launcher's baked defaults — `config.DIALECT_HARNESS`: anthropic → `claude`, openai → `opencode`, responses → `codex`).
+harness (⚖ one harness per dialect, the launcher's baked defaults — `config.DIALECT_HARNESS`: anthropic → `claude`, openai → `opencode`, responses → `codex`; a role whose list holds `goose` has it as the openai dialect's second harness, [§A role's harnesses](#a-roles-harnesses)).
 `roles.<role>.harness` is thus the role's harness wherever the picked cell speaks it, no longer a
 filter; the env follows the harness ([GW-SESSIONS-ENV](#gw-sessions-env)), and the launcher runs
 the harness the answer names (`agents/agent-session.sh`, the `gateway-sessions` block). The filter
@@ -388,21 +388,32 @@ Legend: `env_keys?` = the dispatch's `env` keys, in order; `active` = the active
 
 A role may name the harnesses its pods run: **`roles.<role>.harnesses`**, a list of harness names (`claude`, `opencode`, `goose`, `codex`). It is optional. When the role names one and the body names no `harness`, the walk takes a cell only where the harness it would name for that cell ([§The harness follows the cell](#the-harness-follows-the-cell)) is in the list. A cell whose harness is not in the list is skipped, as a cell an explicit `harness` cannot speak is: the walk goes on to the tier list's next cell, then to the role's next rail. A rail none of whose tier cells the list admits is passed over. It is neither a blocked rail nor an exhausted one: a `defer` never takes its reason from it, and a walk that the list leaves no cell at all answers the `defer` `role-rail-denied`, as an explicit `harness` that leaves the role no rail does. A role that names no list walks as above, every cell a candidate.
 
-⚖ The set is the role's, in the policy. Not taken: a `harnesses` list in the request body. The launchers know which harnesses they run, but a body field is a change to the wire contract and to every launcher that sends it, and until each sends it the gateway still answers a cell the pod cannot run. The callers that send no `harness` for these roles are the roles' own launchers (`agents/reviewer-session.sh` for `reviewer`, `agents/coordinator-session.sh` for `coordinator`: each runs `claude` and `codex`), so the set the body leaves open is a fact of the role; a launcher that asks as the same role and names its `harness` is answered by the next rule. What this costs: a launcher that learns another harness needs a policy edit before the walk offers it one.
+⚖ The set is the role's, in the policy. Not taken: a `harnesses` list in the request body. The launchers know which harnesses they run, but a body field is a change to the wire contract and to every launcher that sends it, and until each sends it the gateway still answers a cell the pod cannot run. The callers that send no `harness` for these roles are the roles' own launchers (`agents/reviewer-session.sh` for `reviewer`; `agents/coordinator-session.sh` for `coordinator`; the triage, `agents/coordinator/responder-argo.yaml`, and the deep dig, `agents/coordinator/deep-dig-argo.yaml`, for `responder`; the island rules digest, `agents/coordinator/island-rules-digest-argo.yaml`, for `retro`: each runs `claude`, `codex`, `opencode` and `goose`), so the set the body leaves open is a fact of the role; a launcher that asks as the same role and names its `harness` is answered by the next rule. What this costs: a launcher that learns another harness needs a policy edit before the walk offers it one.
 
 ⚖ An explicit `harness` in the body is taken as the body names it, whether or not the role's list holds it. Not taken: refusing or deferring an explicit harness outside the list. A caller that names its harness has said what its pod runs (the specs reviewer's shadow cells ask as role `reviewer` with `opencode` or `goose`), and the list answers only the question the body left open.
 
-⚖ The load refuses a `harnesses` that is not a list, that is empty, that holds a name that is no harness, or that does not hold the role's own `roles.<role>.harness`, with a `PolicyError` naming `roles.<role>.harnesses`. Not taken: loading a list without the role's harness, which would skip every cell that §The harness follows the cell says keeps the role's harness.
+⚖ The load refuses a `harnesses` that is not a list, that is empty, that holds a name that is no harness, or that does not hold the role's own `roles.<role>.harness`, with a `PolicyError` naming `roles.<role>.harnesses` (the refusal of a `harnesses` that is not a list is unverified — expected to refuse the same way: no row drives it). Not taken: loading a list without the role's harness, which would skip every cell that §The harness follows the cell says keeps the role's harness.
 
-⚖ The list is read against the ONE harness the walk names for a cell (§The harness follows the cell: the role's harness where the cell speaks it, else the cell's own dialect's — anthropic → `claude`, openai → `opencode`, responses → `codex`), never against every harness that could speak the cell. A list that holds `goose` and not `opencode` therefore skips an openai cell the role's harness does not speak: the walk names `opencode` for it. Not taken: riding that cell on `goose` because the list holds a harness of its dialect — the walk would then choose among the list's harnesses, a second rule beside "one harness per dialect", and no deployed role is shaped so.
+⚖ The list is read against the ONE harness the walk names for a cell, never against every harness that could speak the cell. That harness is the one [§The harness follows the cell](#the-harness-follows-the-cell) names (the role's harness where the cell speaks it, else the cell's own dialect's — anthropic → `claude`, openai → `opencode`, responses → `codex`), with one exception: **`goose` is the second harness of the openai dialect**. Where the walk would name `opencode`, a [harness-scoped strike](#harness-scoped-strikes) holds `opencode` for the task and the role's list holds `goose`, the walk names `goose`: the same model on the same rail. So a list that holds `goose` and not `opencode` skips an openai cell while `opencode` is unstruck, and takes it under `goose` once it is struck. With `opencode` and `goose` both struck the cell is excluded and the walk goes on to the tier list's next cell (unverified — expected to take it as any excluded cell is passed: no row drives a list with a next cell here), then to the role's next rail. A role whose list does not hold `goose`, or that names no list, has no second harness. The rule is the walk's: a body that names its `harness` is answered for that harness. Not taken: spreading openai cells over `opencode` and `goose` without a strike, a second choice with no evidence behind it (Goal homelab#4659, design pin 3); a second harness for a role with no list, whose pods the gateway does not know to run `goose`.
+
+**World: [policy-codex](../worlds/README.md#policy-worlds)**, read as the table below reads it. Legend: the columns as there; `strikes` = the harnesses the task's earlier attempts reported `harness-fault` on, one attempt per harness in the order named, each on the row's tier and the `opencode` rail (`—` = none, the body's attempt 1); the row's body asks as the next attempt; no body of this table names a `harness`.
+
+| description | world | role | role_harnesses | tier | rail | strikes | active | decision? | rail? | harness? | model? | reason? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| no strike: the openai cell rides opencode though the list holds goose ⚖ | policy-codex | reviewer | [claude, codex, opencode, goose] | standard | (policy) | — | 5/0/0 | dispatch | opencode | opencode | opencode-go/deepseek-v4.1-flash | — |
+| opencode struck: the same model rides goose ⚖ | policy-codex | reviewer | [claude, codex, opencode, goose] | standard | (policy) | opencode | 5/0/0 | dispatch | opencode | goose | opencode-go/deepseek-v4.1-flash | — |
+| goose not in the list: the struck openai cell is skipped and the list's next cell is taken | policy-codex | reviewer | [claude, codex, opencode] | standard | (policy) | opencode | 5/0/0 | dispatch | opencode | claude | opencode-go/claude-haiku-5-5 | — |
+| goose in a list without opencode takes the openai cell once opencode is struck ⚖ | policy-codex | reviewer | [claude, goose] | light | (policy) | opencode | 5/0/0 | dispatch | opencode | goose | opencode-go/deepseek-v4.1-flash | — |
+| both struck: the walk goes on to the next rail | policy-codex | reviewer | [claude, codex, opencode, goose] | light | (policy) | opencode, goose | 5/0/0 | dispatch | codex | codex | codex/fixture-model | — |
+| both struck on the only rail walked: cells-exhausted | policy-codex | reviewer | [claude, codex, opencode, goose] | light | opencode | opencode, goose | 0/0/0 | defer | — | — | — | cells-exhausted |
 
 ⚖ A body that names a `rail` and no `harness`, where the list admits no tier cell of that rail, is answered the `defer` `role-rail-denied`. Not taken: the 400 `harness-rail-mismatch`, which answers a body whose own `harness` × `rail` pair no cell speaks; here the body named no harness, and it is the policy that leaves the rail no cell.
 
-The list and the task's strikes ([GW-SESSIONS-RETRY](#gw-sessions-retry)) each skip cells, and neither changes what the other skips: a cell is taken only when the list holds its harness and no strike excludes it. A harness-scoped strike ([§Harness-scoped strikes](#harness-scoped-strikes)) on a harness of the list leaves the walk the cells the list's other harnesses ride.
+The list and the task's strikes ([GW-SESSIONS-RETRY](#gw-sessions-retry)) each skip cells, and neither changes what the other skips: a cell is taken only when the list holds its harness and no strike excludes it. A harness-scoped strike excludes every cell the struck harness would ride, except an openai cell that `goose` takes over from a struck `opencode` where the role's list holds `goose`. A harness-scoped strike ([§Harness-scoped strikes](#harness-scoped-strikes)) on a harness of the list leaves the walk the cells the list's other harnesses ride.
 
 ⚖ When every cell the list admits is struck for the task, and no rail is held only by time, the answer is the `defer` `cells-exhausted` with no `retry_after_s`, as [GW-SESSIONS-RETRY](#gw-sessions-retry) answers a walk whose every candidate cell is struck — also where a cell outside the list is unstruck: that cell is no candidate. Not taken: a defer that names a retry, or offering the cell outside the list. Waiting frees nothing, and the pod cannot run that cell.
 
-A [twin](../glossary.md#twin) cell whose harness the list does not hold is expected to take no part in the rail choice ([GW-RAIL-CHOICE](catalog.md#gw-rail-choice)): no rail is promoted for it and the role's order stands (unverified: no row drives it — neither role that carries a list in the deployed policy is allowed two rails whose lists name one model).
+A [twin](../glossary.md#twin) cell whose harness the list does not hold is expected to take no part in the rail choice ([GW-RAIL-CHOICE](catalog.md#gw-rail-choice)): no rail is promoted for it and the role's order stands (unverified: no row drives it — every list in the deployed policy holds all four harnesses, so it leaves no deployed cell out).
 
 **World: [policy-codex](../worlds/README.md#policy-worlds)**, codex [headroom](../glossary.md#headroom) fresh at 20 % / 64 %; the task `homelab-2588-r1`, round 0. The rows read these values of the world: the `reviewer` walks `anthropic`, `opencode`, `codex` at tier `heavy` with harness `claude`; `max_sessions` is 5 on `anthropic`, 3 on `opencode` and 2 on `codex`; the opencode `light` list is the one model `opencode-go/deepseek-v4.1-flash` (openai dialect: harness `opencode`), its `standard` list is `[opencode-go/deepseek-v4.1-flash, opencode-go/claude-haiku-5-5]` (openai first, anthropic second: harness `claude`); the anthropic `light` list is the one model `claude/haiku` and its `standard` list the one model `claude/sonnet` (harness `claude`), neither with a twin on another rail; every codex list is `codex/fixture-model` (harness `codex`). Legend: `role_harnesses` = the `roles.reviewer.harnesses` the row adds to its world's policy (`—` = none); `tier` / `harness` / `rail` = what the body names, `(policy)` when it does not (a named `rail` is the only rail walked); `strikes` = what the task's attempt 1 reported through the outcome endpoint after riding the anthropic cell of the row's tier (`claude/haiku` at `light`, `claude/sonnet` at `standard`) on harness `claude`, the row's body then asking as attempt 2 (`—` = no earlier attempt and no strike, the body's attempt 1): `no-verdict on claude/haiku` is a model-scoped strike, so the walk skips that model for the task; `harness-fault on harness claude` is a harness-scoped strike, so the walk skips every cell it would ride on `claude`; `active` = the active sessions per rail as `anthropic/opencode/codex`; `harness?` = the dispatch's harness; `—` in an expected cell = not part of that answer.
 
@@ -420,7 +431,7 @@ A [twin](../glossary.md#twin) cell whose harness the list does not hold is expec
 | a harness strike on a harness of the list leaves the walk the list's other harness | policy-codex | reviewer | [claude, codex] | standard | (policy) | (policy) | harness-fault on harness claude | 0/0/0 | dispatch | codex | codex | codex/fixture-model | — |
 | every cell the list admits is struck and a cell outside it is not: cells-exhausted, the cell outside is not offered ⚖ | policy-codex | reviewer | [claude, codex] | standard | (policy) | opencode | harness-fault on harness claude | 0/0/0 | defer | — | — | — | cells-exhausted |
 
-Legend: `role_harnesses` = the `roles.reviewer.harnesses` added to the world's policy (the world's `roles.reviewer.harness` is `claude`), or the deployed document `argocd/resources/agent-gateway/policy.json`, as it is (its `roles.reviewer.harnesses` and its `roles.coordinator.harnesses` are each `[claude, codex]`, and no other role of it holds the key); `load?` = the policy load's answer (`loads; … = V` = the load succeeds and the loaded policy holds V there; `PolicyError, naming X` = the load is refused, and its error names X).
+Legend: `role_harnesses` = the `roles.reviewer.harnesses` added to the world's policy (the world's `roles.reviewer.harness` is `claude`), or the deployed document `argocd/resources/agent-gateway/policy.json`, as it is (its `roles.reviewer.harnesses`, `roles.coordinator.harnesses`, `roles.responder.harnesses` and `roles.retro.harnesses` are each `[claude, codex, opencode, goose]`, and no other role of it holds the key); `load?` = the policy load's answer (`loads; … = V` = the load succeeds and the loaded policy holds V there; `PolicyError, naming X` = the load is refused, and its error names X).
 
 | description | world | role_harnesses | load? |
 |---|---|---|---|
@@ -428,7 +439,34 @@ Legend: `role_harnesses` = the `roles.reviewer.harnesses` added to the world's p
 | a name that is no harness refuses the load ⚖ | policy-codex | [claude, cursor] | PolicyError, naming roles.reviewer.harnesses |
 | an empty list refuses the load ⚖ | policy-codex | [] | PolicyError, naming roles.reviewer.harnesses |
 | a list without the role's own harness refuses the load ⚖ | policy-codex | [codex] | PolicyError, naming roles.reviewer.harnesses |
-| the deployed policy: the reviewer and the coordinator run claude and codex ⚖ | policy-codex | argocd/resources/agent-gateway/policy.json | loads; roles.reviewer.harnesses = [claude, codex], roles.coordinator.harnesses = [claude, codex], no other role holds a list |
+| the deployed policy: the reviewer, the coordinator, the responder and the retro run claude, codex, opencode and goose ⚖ | policy-codex | argocd/resources/agent-gateway/policy.json | loads; roles.reviewer.harnesses = [claude, codex, opencode, goose], roles.coordinator.harnesses = [claude, codex, opencode, goose], roles.responder.harnesses = [claude, codex, opencode, goose], roles.retro.harnesses = [claude, codex, opencode, goose], no other role holds a list |
+
+The deployed lists open the Go rail to both roles: with `anthropic` and `codex` full, each is still answered. The rows lay the deployed document's `roles.<role>` and its `rails.opencode.models` over the world's policy, and the world's Go catalog lists each of those models, with a monthly limit, as an openai-dialect one (the dialect of the deployed Go models); the body names only the role.
+
+| description | world | role | active | decision? | rail? | harness? |
+|---|---|---|---|---|---|---|
+| with anthropic and codex full, the deployed reviewer is answered on the Go rail under opencode | policy-codex | reviewer | 5/0/2 | dispatch | opencode | opencode |
+| with anthropic and codex full, the deployed coordinator is answered on the Go rail under opencode | policy-codex | coordinator | 5/0/2 | dispatch | opencode | opencode |
+
+#### A passed-over rail is named
+
+A walk passes over an allowed rail for want of a harness in two cases: no cell of its tier list runs on a harness of the role's list ([§A role's harnesses](#a-roles-harnesses)), or no cell of it speaks the body's explicit `harness` ([§Explicit tier, harness and rail](#explicit-tier-harness-and-rail)). Every `defer` of that walk, whatever its reason, ends its message, which is the text of its `session: defer` log line, with `passed over for want of a harness:`, then each such rail with the harness its cells need, then in brackets the harnesses the caller has. The harness a cell needs is the one [§The harness follows the cell](#the-harness-follows-the-cell) names for the role; a rail whose cells need several names each (unverified — expected to: no row drives a rail whose cells need more than one harness). A rail with no derivation, or with no model for the tier, is not named: no harness would give it a cell (unverified — expected to hold: no row drives such a rail).
+
+⚖ Naming the rail changes nothing else: `reason` and `retry_after_s` are what they are without it, because a passed-over rail is neither blocked nor exhausted.
+
+⚖ A `role-rail-denied` defer carries `retry_after_s` = the policy's `defer_retry_s` (60). Not taken: no `retry_after_s`, or a different wait for this reason.
+
+⚖ The message is the log's: the wire `defer` carries `decision`, `reason` and `retry_after_s` only. Not taken: a message key in the answer, which is a change to the wire contract.
+
+**World: [policy-codex](../worlds/README.md#policy-worlds)**, as [§A role's harnesses](#a-roles-harnesses) reads it. Legend: the input columns as there; `active` = the active sessions per rail as `anthropic/opencode/codex`; `walk_store` = `answering`, or `gone in the walk` (the store stops answering at the walk's first read, and the defer is `store-unavailable`); `passed_over?` = what the defer's log line says after `passed over for want of a harness:`.
+
+| description | world | role | role_harnesses | tier | harness | rail | active | walk_store | decision? | reason? | retry_after_s? | passed_over? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| the role's list passes a rail over and the defer on the other rails names it ⚖ | policy-codex | reviewer | [claude, codex] | light | (policy) | (policy) | 5/0/2 | answering | defer | rail-capacity | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
+| the body's harness passes rails over and the defer on the remaining rail names each ⚖ | policy-codex | reviewer | — | light | codex | (policy) | 0/0/2 | answering | defer | rail-capacity | 60 | rail anthropic needs claude, rail opencode needs opencode (the body names codex) |
+| the role's list leaves the walk no cell and the defer names the rail ⚖ | policy-codex | reviewer | [claude, codex] | light | (policy) | opencode | 0/0/0 | answering | defer | role-rail-denied | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
+| the body's harness leaves the walk no rail and the defer names the rail ⚖ | policy-codex | prober | — | (policy) | opencode | (policy) | 0/0/0 | answering | defer | role-rail-denied | 60 | rail anthropic needs claude, rail codex needs codex (the body names opencode) |
+| the store stops answering during the walk and the defer still names the rail ⚖ | policy-codex | reviewer | [claude, codex] | light | (policy) | (policy) | 0/0/0 | gone in the walk | defer | store-unavailable | 60 | rail opencode needs opencode (role reviewer runs claude, codex) |
 
 #### The preferred end of the list
 
@@ -652,7 +690,7 @@ after it.
 
 | description | input | v0 answer | the gap |
 |---|---|---|---|
-| ⚑ gap: labels, urgency, budget class | body carries none, none read | — | the ADR-096 ladder's inputs; `tier` is the only size knob |
+| ⚑ gap: labels, urgency, budget class | body carries no labels, urgency or budget class; none is read | — | the ADR-096 ladder's inputs; `tier` is the only size knob |
 | ⚑ gap: `POST /route` | `POST /route`, any body | 404 | not served by this gateway — consumers move to `/sessions`; the old proxy keeps serving it |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
@@ -672,7 +710,7 @@ one-item list (every policy written before this keeps loading). The [walk](../gl
 **counted [strikes](../glossary.md#strike)** ([GW-SESSIONS-OUTCOME](#gw-sessions-outcome)) and takes, rail by rail, the
 first model of the tier's list that the task has not struck: a cell-scoped strike excludes that
 (rail, model), a model-scoped one excludes the model id and its [twins](../glossary.md#twin) on every rail, a harness-scoped one excludes
-every cell the struck harness would ride ([§Harness-scoped strikes](#harness-scoped-strikes)), and a cooled cell
+every cell the struck harness would ride, except an openai cell that `goose` takes over from a struck `opencode` where the role's list holds `goose` ([§Harness-scoped strikes](#harness-scoped-strikes)), and a cooled cell
 ([GW-SESSIONS-CAPACITY](#gw-sessions-capacity)) is skipped as well. A rail with no admissible
 model is passed over, and the walk moves on to the role's next rail. ⚖ When every candidate cell is
 **struck**, and no rail is held only by time (capacity, latch, window, cooldown — those defer as
@@ -773,6 +811,9 @@ rail whole: a cell another harness speaks stays a candidate, so a mixed-dialect 
 walking its other-dialect cells while `opencode` is struck — its Claude-dialect cell is taken under
 `claude`. With an explicit `harness` that is not struck, the struck harness's own cells stay
 admissible to it: the strike names no model and no cell.
+
+Where the role's list holds `goose`, a strike on `opencode` does not exclude an openai cell: the cell is named `goose`
+on the same model, until `goose` is struck too ([§A role's harnesses](#a-roles-harnesses), which holds the rule's rows).
 
 **World: [policy-codex](../worlds/README.md#policy-worlds)**, codex headroom fresh at 20 % / 64 %; the worker walks `opencode`, `codex`, `anthropic`, `openrouter` at tier `standard` (opencode's list `[opencode-go/deepseek-v4.1-flash, opencode-go/claude-haiku-5-5]`, the first openai, the second anthropic) with harness `opencode`; no rail holds a session; the
 worker task `homelab-2867-r1`, round 1, whose attempt 1 rode (opencode, `opencode-go/deepseek-v4.1-flash`)

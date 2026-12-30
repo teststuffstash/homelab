@@ -10,8 +10,8 @@
 # request. Otherwise ONE request: `{stack: <the claiming stack>, role: reviewer, task:
 # review-<repo>-<pr>, round, attempt (sent only above 1: the strike re-entry's AGENT_GATEWAY_ATTEMPT,
 # reviewer-gateway-outcome), bind: {<loop ns>, <pod SA>, <reviewer pod name>}}` — NO harness: the walk
-# follows the role's rail order and the harness follows the picked cell; the pod runs claude AND codex
-# (`--harnesses claude,codex`), so a codex answer dispatches with REVIEW_HARNESS=codex (the RUNPART's
+# follows the role's rail order and the harness follows the picked cell; the pod runs claude, codex,
+# opencode and goose (`--harnesses claude,codex,opencode,goose`), so a codex answer dispatches with REVIEW_HARNESS=codex (the RUNPART's
 # agent-codex arm) and any other harness fails closed. `dispatch` → MODEL = the gateway's wire model
 # (rail prefix stripped), GO_SERVED from the rail, the pod env = the pull URL + key names (no ref, no
 # token), the gateway-token mount + volume and the gateway-session label set, and the session

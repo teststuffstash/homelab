@@ -1,0 +1,9 @@
+# fix-debounce-setpass-session — one row per harness, plus a session that dies and one that hangs.
+# id        | world | patch | env | expect   | params
+claude      |       |       |     | claude   |
+codex       |       |       |     | codex    |
+opencode    |       |       |     | opencode |
+goose       |       |       |     | goose    |
+died        |       |       |     | died     |
+timeout     |       |       |     | timeout  |
+maxturns    |       |       |     | maxturns |

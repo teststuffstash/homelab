@@ -706,6 +706,11 @@ spec:
               - apiGroups: [""]
                 resources: [pods, pods/log]
                 verbs: [get, list, watch, create, delete]
+              # #5602: the coordinator admits inside its pod, so it relabels its OWN pod with the
+              # admitted rail. RBAC cannot narrow `patch` to labels or to one pod of a generated name.
+              - apiGroups: [""]
+                resources: [pods]
+                verbs: [patch]
               - apiGroups: [""]
                 resources: [pods/exec]
                 verbs: [create]
