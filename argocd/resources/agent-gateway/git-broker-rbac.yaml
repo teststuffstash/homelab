@@ -16,6 +16,7 @@ rules:
       - agent-git-agent-runtime
       - agent-git-circles
       - agent-git-homelab
+      - agent-git-idp-iac
       - agent-git-idp-system
       - agent-git-openrouter-operator
       - agent-git-oracle-fleet
