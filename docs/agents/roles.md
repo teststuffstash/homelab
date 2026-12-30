@@ -483,7 +483,8 @@ never harder posture on quiet ones.
   the record, which the session tests against live evidence (rule and constants: the selector's
   header, step 3b; FU-249). Fresh groups rank ahead of re-tests under the group cap. The subject is the responder's
   own cascade, extracted from `responder-argo.yaml` at run time (one home, pinned by the responder's
-  fixtures); grouping is by ONSET (hour bucket) and HOST — the two correlation keys the 2026-10-03
+  fixtures), and a firing alert whose subject is `alert:<name>` also carries the series'
+  identity labels (`alert:<name>{k=v,…}`; a quiet recurring candidate keeps the bare form); grouping is by ONSET (hour bucket) and HOST — the two correlation keys the 2026-10-03
   audit named ([`../spikes/responder-week-audit.md`](../spikes/responder-week-audit.md)
   §2026-10-03: every real win of the paused week was a standing alert the seat had seen for days,
   each needing 20–50 tool calls); at most 4 groups per run, the rest deferred by name.

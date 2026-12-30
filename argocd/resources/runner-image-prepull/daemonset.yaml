@@ -73,7 +73,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: hold
-          image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.28-ga2c4fcea713a
+          image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.29-g3ca0b6fe81b5
           imagePullPolicy: IfNotPresent
           command: ["sleep", "infinity"]
           resources:
@@ -193,7 +193,7 @@ spec:
             capabilities: { drop: ["ALL"] }
       containers:
         - name: hold
-          image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.28-ga2c4fcea713a
+          image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.29-g3ca0b6fe81b5
           imagePullPolicy: IfNotPresent
           command: ["sleep", "infinity"]
           resources:
@@ -260,7 +260,7 @@ spec:
             capabilities: { drop: ["ALL"] }
       containers:
         - name: hold
-          image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.28-ga2c4fcea713a
+          image: ghcr.io/teststuffstash/homelab/arc-runner:2026.12.29-g3ca0b6fe81b5
           imagePullPolicy: IfNotPresent
           command: ["sleep", "infinity"]
           resources:

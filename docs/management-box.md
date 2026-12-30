@@ -1493,9 +1493,9 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Main root, any address outside the allowlist (Proxmox VMs, an unnamed Service/PVC, a node onboarding) | manual: `devbox run mgmt-tf -- plan`, then `apply <plan-id>`, in a window | — | §MB3 "When the box refuses" | a per-surface ruling + policy row; none pending except the host verb below (the runner's row is `on` since 2026-11-14) |
 | Talos config apply, workers (`no_reboot`, health-gated) | unattended | 2026-09-22 | #1875; the 1.14.1 bump auto-applied 09:43:54Z, post-check clean | — |
 | Talos config apply, control planes | unattended (`apply_controlplane_config: true`) | 2026-09-22 | the same apply, CP rows included | — |
-| Talos install rollout, workers + CPs (`mgmt-reconcile`) | unattended once the bump is merged (`reconcile_rollout.enabled: true`) | 2026-09-22 | #1879: 13/13 v1.14.1 09:43→13:17Z, canary per type, CPs last | the mechanism: nothing. The bump PR is human-proposed and operator-attended as class 6 (FU-319; a Renovate proposer is #1988's substrate row). No rollout has run since: declared = live = v1.14.1 on 13/13 |
-| Reconciler park/verify + window close on a failed sync | unattended, **harness only** | — (#1887, 123 fixture cases) | never exercised live | the next rollout that parks a node |
-| Rollout workload-health hold | unattended, **harness + replay only** | — (#1891, replay of 2026-09-22) | the replay holds on forgejo before cp-01 | the next live rollout (Talos 1.15, FU-319) |
+| Talos install rollout, workers + CPs (`mgmt-reconcile`) | unattended once the bump is merged (`reconcile_rollout.enabled: true`) | 2026-12-27 | #5571: 14/14 v1.14.8, 2026-12-26 23:15Z → 12-27 09:35Z, control planes last. nx-01 did not come back by itself (parked): a person power-cycled it through its BMC and uncordoned it. Four halts: three on the workload-health hold, one `unreadable` (Prometheus was Pending while wk-04 drained). Before it, #1879: 13/13 v1.14.1, 2026-09-22 | the mechanism: nothing. The bump PR is human-proposed and operator-attended as class 6 (FU-319; a Renovate proposer is #1988's substrate row). |
+| Reconciler park/verify + window close on a failed sync | unattended; the window close on a failed sync is **harness only** | 2026-12-27 (park and clearing) | #5571: nx-01 parked `verb-failed` 2026-12-27 01:48Z, cleared at the 07:54Z tick after the node was back and verified. The window close: #1887 fixture cases only | a live window close on a failed sync (harness only so far) |
+| Rollout workload-health hold | unattended | 2026-12-27 | #5571: three holds live (2026-12-26 23:17Z, 12-27 01:47Z and 08:44Z), the first released by an ack given by hand. Before it, #1891 and the replay of 2026-09-22 | — |
 | Talos reinstall class (install disk, EPHEMERAL, role, a new node) | manual: a human window (`node-maintenance.sh`, the onboarding skill) | — | reported as drift, never synced (§MB4) | FU-244 (PXE flags inside one sync), FU-235 (`install_disk` axis), FU-288 (BMC path) |
 | Kubernetes version | attended: an operator window around a human bump PR | never through the box (v1.36.1 predates it) | none yet; the recipe is [runbook §Class-6 bump: Kubernetes](runbook.md#class-6-bump-kubernetes--talosctl-upgrade-k8s-inside-a-window-that-holds-the-box-fu-319) (read-only dry-runs 2026-12-27) | FU-319 |
 | Cilium minor / major (`helm_release`, class 6 — the box refuses it: `helm-bump`) | attended: `devbox run helm-evidence` under a window | 2026-10-31 | #3061 (1.19.10) then #3054 (1.20.4), evidence on the backup Garage | nothing: attended and human-merged by ruling (operator 2026-12-27) |
@@ -1839,8 +1839,9 @@ Tinkerbell / Metal3 (the metal half).
 router last, and every step of it is live: the diff belt (FU-235), the impact line, the box-run
 maintenance verbs, `reconcile: auto` with WIP 1, ADR-133's three control planes, the CARP pair
 ([`router-move.md`](router-move.md) §Status) and the management network (item 7). The fleet
-rollout switch has been on since it rolled 13/13 nodes to v1.14.1 (#1879, 2026-09-22); no rollout
-has run since (declared = live = v1.14.1). Open on this section: the `install_disk` axis (FU-235),
+rollout switch has been on since it rolled 13/13 nodes to v1.14.1 (#1879, 2026-09-22); the latest
+rollout took 14/14 nodes to v1.14.8 (#5571, 2026-12-26 → 27, §The capability ledger).
+Open on this section: the `install_disk` axis (FU-235),
 PXE flags inside one sync (FU-244), a BMC path in the maintenance verbs (FU-288).
 
 ### The rollout policy — forward by default, less than a day

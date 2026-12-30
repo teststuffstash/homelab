@@ -17,6 +17,25 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-30 ~04:50Z — dig changes live, `e2e` → `system-test` done in four stacks; arc in TICK-LOG 12-29 → 12-30).**
+  Everything opened is merged: homelab #5640, #5653, #5656, #5659, #5664, #5663; oracle-fleet #1215 + #1217–#1224; circles #165;
+  idp-system #53; tara-reference #7. Rulesets require `ci` + `system-test` on those four (read back live 12-29).
+  - **Read the first dig run with both changes (12-30 03:30Z, `s3://agent-transcripts/homelab/dig-2026-12-30/`):** did it re-test a
+    quiet recurring alert, and did a session use the `prior` findings in its brief. Not read yet. #3825 stays open for the third
+    audit recommendation (the reads the dig lacks); #5403 is unblocked by #5640 and waits for intake.
+  - **Loop gaps seen while shepherding the oracle series (no issue filed):** (a) the review scan does not re-read a PR whose only
+    change since a CHANGES_REQUESTED is a merge of master (`reviewer-session.sh` `content_moved` = `merge-only`) — a stacked PR
+    whose earlier parts merged stays blocked until a non-merge commit lands; (b) the specs reviewer blocks on older check-10 gaps in
+    unchanged rows of every touched rule, and a comment-only edit to a labelled test file touches all its rules.
+  - **Rename leftovers, none blocking:** `docs/patterns/kind-ci.md` still teaches `<stack>-e2e-` cluster names; the runner VMs'
+    kind janitor (`tofu/templates/ci-runner-cloud-init.yaml.tftpl`) lists no idp-system or tara-reference prefix (oracle-fleet and
+    circles kept their old cluster prefixes on purpose so it still matches); homelab's own `tests/kind-kargo/e2e.sh` and the
+    env-card "docker-backed e2e gates" line keep the term; circles `goal/17-p0-mvp` needs master for the renamed job.
+    **Operator word needed for one:** `CONTEXT.md`'s "≤5 E2E tests" — rename or keep as the target-environment sense.
+  - **Seen, not examined:** gitleaks hits on idp-system branch `reqs/slice-1-mined` (`mined/slice-1/quote-check.md`); the dig
+    harness runs on jq ≥ 1.7 while the coordinator image ships 1.6 (one rider case failed under 1.6 + a non-UTC TZ);
+    `triage_outcomes.py` ignores a finding's own PR field; `responder-behaviour-test.sh` asserts the admitted-stack set (an
+    admission-seam leak into the responder); the dig slice has no recipe for reading stored findings (`devbox run garage-s3 …`).
 - **⚑ PICKUP (S9 class-6 automation, FU-319 / #1988; wound down 2026-12-27 ~22:15Z).** Rulings: memory
   `substrate-upgrade-cadence`, ADR-180, `docs/management-box.md` §MB6 Rulings 1–10. Cluster: Talos v1.14.8 14/14, CNPG operator
   1.31.0 (#5439, with the new PreSync backup hook #5594), wk-01/wk-02 at 8 cores, nx-01 `kexec: false` (its cold-reboot effect is
