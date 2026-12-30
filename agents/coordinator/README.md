@@ -303,6 +303,23 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    failure; the gateway's `retry_after_s` says when a later pass may retry. A counted strike
    re-admits automatically INSIDE the launcher (the same round, up to 2 attempts, the struck cell
    excluded) — you decide only after that, exactly as today.
+   **How to run the launcher — one of two ways, and no other (ADR-181).** The launcher lives as
+   long as its ride: only a live launcher reports the ride's outcome to the gateway, re-admits
+   after a counted strike and rings the doorbell.
+   - **Hand over** — the ride needs nothing more from you; this is the usual dispatch. When
+     `$COORD_HANDOVER_FILE` is set, write the launcher's arguments (everything after
+     `bash agents/agent-session.sh`) as ONE line into that file, finish your labels and comments,
+     and END your session. Your pod runs the launcher once you have ended, for the whole ride. You
+     will not see a defer or a preflight refusal, and neither needs you: a later pass asks again,
+     and the scan restores a claim that is left with no ride. The line may hold only
+     `A-Za-z0-9._/=-` and spaces; anything else is refused and nothing launches.
+   - **Hold** — only when you will act on this ride's result in this same session (read its
+     outcome, then dispatch again or rewrite the item). Run the launcher in the FOREGROUND, as the
+     command itself, with a small `--max-turns`, and wait for it to return. Your session ends at
+     one hour, so hold only a ride that is far shorter.
+   - **Never** `timeout`, `nohup`, `&` or a pipe on the launcher. A killed launcher reports
+     nothing, and one left in the background dies with your session.
+   - `$COORD_HANDOVER_FILE` unset (a run that is not a detached item pod): hold.
    **Do NOT pass a base branch.** An issue carrying a `Base: <branch>` body line is handled by the
    LAUNCHER: it reads the line, clones/forks from that branch, tells the agent to open the PR
    against it, and refuses to arm auto-merge (issue-authoring.md §Base). Absent ⇒ master, i.e. every

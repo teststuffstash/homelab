@@ -78,9 +78,8 @@ done
 if [ -n "$LAUNCH" ]; then
   [ -n "$ITEM" ] && [ -n "$DETACH" ] || { echo "--launch requires --item and --detach" >&2; exit 2; }
   [ -z "$RUN_CMD" ] && [ -z "$JANITOR" ] || { echo "--launch and --run/--run-tick/--janitor are mutually exclusive" >&2; exit 2; }
-  for _lt in $LAUNCH; do
-    case "$_lt" in *[!A-Za-z0-9._/=-]*) echo "PREFLIGHT REFUSED: --launch token '${_lt}' is not shell-inert — no pod" >&2; exit 2;; esac
-  done
+  # Tested whole, before any split: a glob character in a word loop would expand first.
+  case "$LAUNCH" in *[!A-Za-z0-9._/=\ -]*) echo "PREFLIGHT REFUSED: --launch '${LAUNCH}' holds a character that is not shell-inert — no pod" >&2; exit 2;; esac
 fi
 # ── admission refusal + the launcher's MODEL ──────────────────────────────────────────────
 # A coordinator session runs on the model the agent-gateway serves (the in-pod coord_gw_claude) or
@@ -566,11 +565,54 @@ SNIP
     [ -z "${GW_COORD:-}" ] || RUNNER="coord_gw_claude; RC=\$?; upload_transcripts"   # FU-270: the gateway session
     if [ -n "${LAUNCH:-}" ]; then RUNNER="bash /work/homelab/agents/agent-session.sh ${LAUNCH}; RC=\$?"; fi
     # <<<REPLAY:coordinator-launch-runner<<<
+    # ADR-181 — the handed-over launch. An item session that dispatches a ride it need not wait for
+    # writes the launcher's argv into $COORD_HANDOVER_FILE and ends; this pod then runs the launcher
+    # until the ride ends, with no model session alive. The launcher's outcome report, its
+    # re-admission and its doorbell need a launcher that outlives the ride, and a session never did
+    # (homelab#3895, #3967). Item sessions only: a --launch pod already is its launcher, and a
+    # janitor dispatches nothing. Single-quoted heredoc — everything resolves in the pod.
+    HANDOVER_FN=""; HANDOVER_PRE=""; HANDOVER_POST=""
+    if [ -n "$ITEM" ] && [ -z "${LAUNCH:-}" ]; then
+      HANDOVER_FN=$(cat <<'SNIP'
+coord_session_watch() {   # the session's own time limit: the pod's deadline now covers a ride
+  local _me="$$" _lim="${COORD_SESSION_LIMIT_S:-3600}"
+  ( sleep "$_lim"
+    echo "→ session limit ${_lim}s reached — ending the session's processes (the pod's deadline is the ride's, ADR-181)" >&2
+    for _st in /proc/[0-9]*/status; do
+      _p="${_st#/proc/}"; _p="${_p%/status}"
+      [ "$_p" != "$BASHPID" ] || continue
+      if grep -q "^PPid:[[:space:]]*${_me}\$" "$_st" 2>/dev/null; then kill -TERM "$_p" 2>/dev/null; fi
+    done ) &
+  CS_WATCH_PID=$!
+}
+coord_handover() {   # run the launch the session handed over — after the session has ended and released
+  local _f="${COORD_HANDOVER_FILE:-}" _argv="" _rc=0
+  [ -n "$_f" ] && [ -s "$_f" ] || return 0
+  IFS= read -r _argv < "$_f" || true
+  [ -n "$_argv" ] || return 0
+  # The whole line is tested before it is ever split: a glob character would expand in a word loop.
+  case "$_argv" in *[!A-Za-z0-9._/=\ -]*)
+    echo "→ handover REFUSED: the line holds a character outside A-Za-z0-9._/=- and space — nothing launched: ${_argv}" >&2; return 0;;
+  esac
+  # A launch pod's labels (the coordinator-rail-label block): it draws no LLM window from here on.
+  kubectl label pod "${CS_GW_TASK:-$HOSTNAME}" --overwrite homelab.teststuff.net/subscription-session- \
+    homelab.teststuff.net/rail- homelab.teststuff.net/launch=agent-session >/dev/null 2>&1 || true
+  echo "→ handover: the session has ended; this pod hosts the launcher for the ride — agent-session.sh ${_argv}"
+  bash /work/homelab/agents/agent-session.sh $_argv || _rc=$?
+  echo "→ handover: the launcher ended rc=${_rc}"
+  return 0
+}
+SNIP
+)
+      HANDOVER_PRE="export COORD_HANDOVER_FILE=/work/coord-launch; rm -f /work/coord-launch; coord_session_watch; "
+      HANDOVER_POST="kill \"\${CS_WATCH_PID:-}\" 2>/dev/null; coord_handover; "
+    fi
     WRAPPED="CS_SESSION_START=\$(date -u +%s); ${PREP}
 ${UPLOAD_FN}
 ${DETACH_FN}
 ${COORD_GW_FN}
-set +e; ${RUNNER}; detach_post; exit \$RC"
+${HANDOVER_FN}
+set +e; ${HANDOVER_PRE}${RUNNER}; detach_post; ${HANDOVER_POST}exit \$RC"
   else
     _claude="${GO_CTX_ENV}claude -p ${COMMON_FLAGS} \"\$(cat /work/coord-run)\""
     [ -z "$GW_COORD" ] || _claude="coord_gw_claude"   # FU-270: the gateway session (block above)
@@ -732,6 +774,12 @@ case "${LAUNCH:+launch}:${MODEL:-}" in
   *)               COORD_RAIL_LABEL=', "homelab.teststuff.net/subscription-session": claude';;
 esac
 # <<<REPLAY:coordinator-rail-label<<<
+# ADR-181: a detached item pod may host a launcher for a whole ride — a handed-over launch, or a
+# --launch pod — so its deadline is the ride's (agent-session.sh AGENT_POD_DEADLINE_S, 4 h) plus the
+# session's hour; the session's own limit is coord_session_watch, in the pod. Every other pod
+# keeps the hour.
+CS_POD_DEADLINE_DEFAULT=3600
+if [ -n "${ITEM:-}" ] && [ -n "${DETACH:-}" ]; then CS_POD_DEADLINE_DEFAULT=18000; fi
 # >>>REPLAY:coordinator-pod-manifest>>>
 # The rendered Pod IS the dispatch (agents/replay/fixtures/coordinator-pod-manifest pins it whole,
 # the kubectl stub's STDIN capture): the SA the gateway's TokenReview sees, the mounts the in-pod
@@ -764,7 +812,7 @@ spec:
   # completed in seconds). activeDeadlineSeconds counts from pod START, so it reaps Pending wedges
   # too, not just runaway sessions. Matches the Argo coordinate/review ticks (1800) with headroom;
   # ride pods use their own 4h key-TTL bound (agent-session.sh).
-  activeDeadlineSeconds: ${COORDINATOR_POD_DEADLINE_S:-3600}
+  activeDeadlineSeconds: ${COORDINATOR_POD_DEADLINE_S:-${CS_POD_DEADLINE_DEFAULT:-3600}}
   terminationGracePeriodSeconds: 5
   serviceAccountName: ${POD_SA}
   containers:
