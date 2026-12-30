@@ -17127,3 +17127,26 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   (c) the specs reviewer blocks on older check-10 gaps in unchanged rows of any touched rule — a prose rename paid for two legend
   fixes and one ⚖ cell change (ING-RT-PARSE-MEMBERS "serial loop" row now runs `workers` = 1).
 - Not done: listed in meta-state's 12-30 pickup.
+
+
+## 2026-12-30 — primary seat: three codeowner reads, then Goal #4659's assembly merged
+
+- Operator: codeowner reads on #5658, #5667, #5676, then #5673's conflicts, review and merge. `/codeowner-read`: #5658 (launcher
+  slice, Opus reader) APPROVE, small; #5667 (dig slice) came back REQUEST-CHANGES on one stale clause of `roles.md` that the seat
+  had added to master after the branch was cut — approved, clause corrected on master after the merge; #5676 has no family slice
+  (one dashboard path) and was read by the seat on the operator's order. All three merged.
+- #5658 sat BLOCKED after the updater's merge: two `pull_request` CI runs started for one head, concurrency cancelled one, and
+  the cancelled required `ci` kept the rollup at FAILURE. `gh run rerun` on the cancelled run cleared it.
+- #5673: merged master in a scratch clone (one conflict, the generated replay index, regenerated; replay 1313 and the dig
+  harness green). CI then red at `xr-render`: child #5602 adds `patch` on `pods` to every stack's `agentstack-loop-home` Role
+  and to `agent-coordinator`. Escalated; operator: "lets do the patch grant", and asked for the finding in the private notes repo
+  (an Opus subagent wrote K8S-N12 there). `Render-change:` line added. Both warm readers read the assembly (launchers + gateway
+  + image; the four lanes + the intake sitting): no broken seam, big by kind on three operator rulings. Bot and specs reviewer
+  approved; seat approved with the record; merged 10:45Z. Gateway rolled to `2026.12.30-g932cabb7ba4d`; `can-i patch pods`
+  answers yes for all six ServiceAccounts.
+- #5570 pushed direct (ci.yaml + the scan's mirror list). FU-171: launcher half merged; its verification step reworded (pods end
+  at 3600 s, so "a >60-min coordinator" cannot happen).
+- Operator asked whether the review island fixes the reviewer's argument size: not by itself — the island is not started and the
+  launch island still starts pods with one `bash -c` string, though it moved the context to a ConfigMap and finalize to the image.
+- Not done: listed in meta-state's 12-30 ~11:40Z pickup.
+

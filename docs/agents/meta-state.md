@@ -17,12 +17,30 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP (2026-12-30 ~11:40Z — Goal #4659's assembly #5673 is on master and deployed; arc in TICK-LOG 12-30).** Also merged:
+  #5658 (FU-171 launcher half), #5667, #5676; #5570 pushed direct (`harness-run.sh` in the replay ratchet lists).
+  - **No session has run on the new launchers yet.** Read the first reviewer and coordinator session after 10:45Z (pod log:
+    the `harness-run` arm, the outcome line, the coordinator's own-pod rail relabel) and the first lane runs (responder, the
+    12-31 03:30Z dig). Gateway is on `2026.12.30-g932cabb7ba4d`, 2/2.
+  - **#4659's Production-leg is open (a switch-over Goal: no validated label until it is read):** one reviewer and one
+    coordinator session on rail opencode. Go's monthly window stood at 0.78 of its 0.80 stop (resets on the 13th), so it needs
+    an explicit admission or the reset. goose is not expected to fire (#5665, #5666).
+  - **Accepted at merge, nothing queued:** (a) the reviewer pod's single command argument is about 111 KB of the 128 KiB
+    limit with no size guard — past it every review stops; the durable fix is `harness-run.sh` delivered as a file;
+    (b) a coordinator `harness-death` strikes the model for the item's whole life and repeated deaths end in a
+    `cells-exhausted` defer no script reads; (c) #5672 (a lane session at its wall clock loses its answer).
+  - **`patch pods` for `agentstack-loop` (five stacks) and `agent-coordinator` is live, accepted by the operator with no
+    mitigation in place.** Written up as K8S-N12 in the private notes repo's December security review (committed there,
+    unpushed). Its cheapest option: drop the relabel and the grant — only the old proxy reads that label (FU-270).
+  - **Seen once, cause unknown:** the updater's merge into #5658 started two `pull_request` CI runs for one head; the
+    cancelled one kept the required `ci` rollup red until re-run by hand (`gh run rerun`).
 - **⚑ PICKUP (2026-12-30 ~04:50Z — dig changes live, `e2e` → `system-test` done in four stacks; arc in TICK-LOG 12-29 → 12-30).**
   Everything opened is merged: homelab #5640, #5653, #5656, #5659, #5664, #5663; oracle-fleet #1215 + #1217–#1224; circles #165;
   idp-system #53; tara-reference #7. Rulesets require `ci` + `system-test` on those four (read back live 12-29).
   - **Read the first dig run with both changes (12-30 03:30Z, `s3://agent-transcripts/homelab/dig-2026-12-30/`):** did it re-test a
     quiet recurring alert, and did a session use the `prior` findings in its brief. Not read yet. #3825 stays open for the third
-    audit recommendation (the reads the dig lacks); #5403 is unblocked by #5640 and waits for intake.
+    audit recommendation (the reads the dig lacks); #5403 landed as #5667 (12-30), so the 12-31 03:30Z run is the first with the
+    per-(alert, subject) count: expect a full night (4 groups, the cap), three second digs and three lost holds — #5403's accepted cost.
   - **Loop gaps seen while shepherding the oracle series (no issue filed):** (a) the review scan does not re-read a PR whose only
     change since a CHANGES_REQUESTED is a merge of master (`reviewer-session.sh` `content_moved` = `merge-only`) — a stacked PR
     whose earlier parts merged stays blocked until a non-merge commit lands; (b) the specs reviewer blocks on older check-10 gaps in
