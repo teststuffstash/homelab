@@ -206,6 +206,7 @@ class DispatchRun:
         self.bundle: Created | None = None
         self.pod_sent: float | None = None  # when the pod's create was sent
         self.pod_made = False  # the create answered 0
+        self.create_failed = False  # the create answered, and not with 0 (a create cut off by a stop did neither)
         self.gate_bundle: str | None = None  # what the create gate said becomes of the ConfigMap
 
     # ── step 1 ────────────────────────────────────────────────────────────────────────────────────
@@ -403,6 +404,7 @@ class DispatchRun:
             self.pod_sent = time.time()
             done = _kubectl(argv, stdin, CREATE_TIMEOUT)
             self.pod_made = done.rc == 0
+            self.create_failed = not self.pod_made
             return done
         return _kubectl(argv, stdin)
 
@@ -502,7 +504,7 @@ class DispatchRun:
         finally:
             decision = ExitRelease(self.transport, _kubectl).on_exit(
                 self.asked.admission, self._caller_token, self.base_url, self.asked.admitted.bind,
-                self.pod_sent is not None)
+                self.pod_sent is not None, self.create_failed)
             if decision.stderr:
                 self.lines.append(decision.stderr)
             self._release_lines(self.asked)

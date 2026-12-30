@@ -84,9 +84,11 @@ the precedent). Two conventions:
 - **Folder**: annotate the CM `grafana_folder: <stack>` and the dashboard lands in a Grafana
   folder of that name (`sidecar.dashboards.folderAnnotation`, live with this page); an
   un-annotated CM lands in General. Use the stack name, not the app's.
-  A platform dashboard uses the name of the [island](../glossary.md) that owns its directory
-  (`gateway`, `agent-loop`, `intake`, `mgmt-box`, `substrate`, `dependency-upgrades`): the path rule is
-  `island_members` in [`intake-select.sh`](../../islands/intake/scripts/intake-select.sh). Still in
+  A platform dashboard uses the name of the [island](../glossary.md) that owns it (`gateway`,
+  `agent-loop`, `intake`, `launch`, `mgmt-box`, `substrate`, `dependency-upgrades`): the island that
+  owns its directory by the path rule `island_members` in
+  [`intake-select.sh`](../../islands/intake/scripts/intake-select.sh), or, for a dashboard that ships
+  from a directory no island owns, the island whose specs own the series it shows. Still in
   General: the seven `tofu/dashboards/` and the kube-prometheus-stack chart's own.
 - **Datasources**: bind panels to the uids in the table above by uid, never by name, and never
   hard-code the datasource's URL. Those uids are the platform's promise; the sleep lesson

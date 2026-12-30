@@ -58,7 +58,7 @@ and no `task/*` label, two collaborator comments.
 | ④ bundle | the issue + its comments | [`uc-1/index.txt`](uc-1/index.txt); `issue.md` with both comments, no withheld line | LAUNCH-BUNDLE-DIRECTIVE, LAUNCH-BUNDLE-TRUST, LAUNCH-BUNDLE-DELIVERY |
 | ⑤ pod | ③ + ④ + the carded recipe | [`uc-1/pod.json`](uc-1/pod.json) | LAUNCH-POD-IDENTITY, LAUNCH-POD-ENV-PULL, LAUNCH-POD-CRED, LAUNCH-POD-HARNESS-CMD, LAUNCH-DISPATCH-RECIPE, LAUNCH-CARD-GROUND-RULES, LAUNCH-CARD-FACTS |
 | ⑦ outcome | stats `{exit_status: clean, pr_url: …}`, no strike signature | [`uc-1/outcome-request.json`](uc-1/outcome-request.json) | LAUNCH-OUTCOME-CLASSIFY, LAUNCH-OUTCOME-GATEWAY |
-| ⑧ release + ring | — | one `DELETE /sessions/«id»`; `{"repo":"homelab","stack":"platform","loop_ns":"platform-agents","unit":"-"}` to `/coordinate` (platform is `graduated: true`); exit 0 | LAUNCH-OUTCOME-DOORBELL |
+| ⑧ release + ring | — | one `DELETE /sessions/«id»`; `{"repo":"homelab","stack":"platform","loop_ns":"platform-agents","unit":"-"}` to `/coordinate` (a stack row lists `homelab`: `platform`); exit 0 | LAUNCH-OUTCOME-DOORBELL |
 
 ### Canonical calls
 

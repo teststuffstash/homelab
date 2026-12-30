@@ -21,8 +21,8 @@ FENCE = "```"
 
 
 def test_every_row_has_a_case() -> None:
-    assert len(ROWS) == 9
-    assert len({r.id for r in ROWS}) == 9
+    assert len(ROWS) == 11
+    assert len({r.id for r in ROWS}) == 11
     from test_ci_red_cases import test_ci_red_item
     params = test_ci_red_item.pytestmark[0].args[1]
     assert [p.id for p in params] == [r.id for r in ROWS] == CASE_IDS
@@ -31,8 +31,8 @@ def test_every_row_has_a_case() -> None:
 
 
 def test_every_answer_row_has_a_case() -> None:
-    assert len(answer_cases.ROWS) == 11
-    assert len({r.id for r in answer_cases.ROWS}) == 11
+    assert len(answer_cases.ROWS) == 18
+    assert len({r.id for r in answer_cases.ROWS}) == 18
     params = answer_cases.test_ci_red_answer.pytestmark[0].args[1]
     assert [p.id for p in params] == [r.id for r in answer_cases.ROWS]
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
@@ -58,7 +58,7 @@ def test_the_recorded_world_unvaried() -> None:
     text = (
         "## CI Failures (head dd452d85)\n\n| Check | Conclusion | URL |\n|---|---|---|\n"
         "| ci | failure | https://github.com/teststuffstash/homelab/actions/runs/42514820511/job/128835415197 |\n\n"
-        f"## Log tail (last 200 lines)\n{FENCE}\na\nb\n{FENCE}\n"
+        f"## Log tail (last 200 lines)\n### ci\n{FENCE}\na\nb\n{FENCE}\n"
     )
     assert result == CiFailure(text, "ci-failure.md  OK")
     assert re.search(SCHEMA["properties"]["bundle"]["properties"]["ci_failure_md"]["pattern"], text)
@@ -165,15 +165,41 @@ def _md_tail(md: str) -> list[str]:
 
 
 def test_two_failed_jobs_in_order() -> None:
-    jobs = {"jobs": [{"id": 9, "conclusion": "timed_out"}, {"id": 8, "conclusion": "success"}, {"id": 7, "conclusion": "failure"}]}
+    jobs = {"jobs": [{"id": 9, "name": "x", "conclusion": "timed_out"}, {"id": 8, "conclusion": "success"},
+                     {"id": 7, "name": "y", "conclusion": "failure"}]}
     texts = {LOG: "".join(f"a{i}\n" for i in range(150)), log_call(R_, 7): "".join(f"b{i}\n" for i in range(150))}
     result, calls = run({**BASE, J: jobs}, texts)
     assert calls[-2:] == [log_call(R_, 9), log_call(R_, 7)]
-    tail = _md_tail(result.ci_failure_md)
-    assert len(tail) == 200 and tail[0] == "a100" and tail[49] == "a149" and tail[50] == "b0" and tail[-1] == "b149"
+    lines = result.ci_failure_md.splitlines()
+    assert lines[lines.index("## Log tail (last 200 lines)") + 1:] == [
+        "### x", FENCE, *[f"a{i}" for i in range(150)], FENCE,
+        "### y", FENCE, *[f"b{i}" for i in range(150)], FENCE,
+    ]
     del texts[log_call(R_, 7)]
     result, _ = run({**BASE, J: jobs}, texts)
     assert result == defer(log_call(R_, 7))
+
+
+@pytest.mark.parametrize("conclusion", ["success", "cancelled", "timed_out"])
+def test_ended_run_without_a_failed_job_gives_no_log(conclusion) -> None:
+    answers = {**BASE, R: {"workflow_runs": [{"id": 5, "conclusion": conclusion}]}, J: {"jobs": []}}
+    result, calls = run(answers)
+    assert result.ci_failure_md.endswith("## Log tail (last 200 lines)\n_(no log: no run of the branch can give one)_\n")
+    assert calls == [P, C, R, J]
+
+
+def test_running_run_without_a_failed_job_defers() -> None:
+    answers = {**BASE, R: {"workflow_runs": [{"id": 5, "conclusion": None}]}, J: {"jobs": []}}
+    result, _ = run(answers)
+    assert result == defer(J)
+
+
+def test_third_page_of_check_runs() -> None:
+    full = {"check_runs": [{"name": "s", "conclusion": "success"}] * 100}
+    pages = {C: full, check_runs_call(R_, "abcdef0123", 2): full, check_runs_call(R_, "abcdef0123", 3): BASE[C]}
+    result, calls = run({**BASE, **pages}, {LOG: "x\n"})
+    assert result.index == "ci-failure.md  OK"
+    assert calls[1:4] == list(pages)
 
 
 def test_tail_is_200_lines() -> None:
