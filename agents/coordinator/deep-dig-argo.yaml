@@ -333,7 +333,8 @@ spec:
               _ts_put /tmp/ts-manifest.json manifest.json
               for f in /tmp/findings/finding-*.json; do [ -f "$f" ] && _ts_put "$f" "$(basename "$f")"; done
               { find "$HOME/.claude/projects" -name '*.jsonl' -newer /tmp/ts-mark 2>/dev/null || true; _harness_logs; } | while read -r f; do _ts_put "$f" "$(basename "$f")"; done
-              _push 1 "$CAND" "$NGROUPS" "$EXPL" 1 "$N"
+              _ran=1; [ "$_clock" -gt 0 ] || _ran=0
+              _push 1 "$CAND" "$NGROUPS" "$EXPL" "$_ran" "$N"
               echo "deep-dig: $NGROUPS group(s) dug, $N finding(s) → $TS_PREFIX"
               for f in /tmp/findings/finding-*.json; do [ -f "$f" ] && jq -r '"  \(.verdict) \(.group): \(.cause | .[0:160])\(if .pr != "" then " [PR \(.pr)]" else "" end)"' "$f"; done
               exit 0

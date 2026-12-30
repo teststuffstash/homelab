@@ -618,6 +618,7 @@ cat > "$DBIN/curl" <<'EOF'
 #!/bin/bash
 echo "curl $*" >> "$H/calls.log"
 case "$*" in
+  */metrics/job/deep_dig*) cat >> "$H/push.txt"; exit 0 ;;
   *"-X DELETE"*/sessions/*) exit 0 ;;
   *"-X POST"*/sessions/*/outcome*) exit 0 ;;
   *"-X POST"*/sessions*)
@@ -697,7 +698,7 @@ aged_run() { # <scenario> <seconds since the workflow was created> [stub subtype
   hstub_reply claude "s-dig-$1" > "$H/gw-reply.json"
   ( cd "$TMP" && env -u AGENT_TS_ACCESS_KEY_ID -u AGENT_TS_READER_ID PATH="$DBIN:$PATH" HOME="$TMP/dhome" TMPDIR="$TMP/dr" \
       WORKFLOW_CREATED="$(date -u -d "@$(( $(date +%s) - $2 ))" +%Y-%m-%dT%H:%M:%SZ)" HSTUB_SUBTYPE="${3:-}" \
-      GH_TOKEN=x PUSHGATEWAY="" AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" \
+      GH_TOKEN=x PUSHGATEWAY=http://pgw AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" \
       bash "$TMP/dig-script.sh" ) > "$H/out.txt" 2> "$H/err.txt"
 }
 [ "$(yqw '.spec.workflowSpec.activeDeadlineSeconds')" = 3600 ] && ok "the deadline the clamp counts from is 3600 s" || bad "deadline" "the clamp says 3600"
@@ -707,8 +708,10 @@ _c="$(sed -n 's/^timeout -k 30 \([0-9]*\) bash .*harness-run.*/\1/p' "$H/calls.l
 aged_run spent 3100
 dnocall "too little time left → no session" "session claude"
 dnocall "…and no outcome against the model" "/outcome"
+grep -qx 'deep_dig_session_ran 0' "$H/push.txt" 2>/dev/null && ok "…and the metrics say no session ran" || bad "spent session_ran" "$(grep '^deep_dig_session_ran' "$H/push.txt" 2>/dev/null | tr '\n' ' ')"
 grep -qF "no session started" "$H/out.txt" && ok "…and it says why" || bad "spent clock line" "$(tail -5 "$H/out.txt" "$H/err.txt" | tr '\n' ' ')"
 aged_run turns 0 error_max_turns
+grep -qx 'deep_dig_session_ran 1' "$H/push.txt" 2>/dev/null && ok "a session that started and failed still counts as ran" || bad "failed session_ran" "$(grep '^deep_dig_session_ran' "$H/push.txt" 2>/dev/null | tr '\n' ' ')"
 grep -qx 'session error: error_max_turns' "$TMP/dr/dig.log" && ok "a claude session ended by its turn bound says so in dig.log" || bad "error subtype" "$(tr '\n' ' ' < "$TMP/dr/dig.log")"
 
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
