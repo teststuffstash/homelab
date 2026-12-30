@@ -17098,3 +17098,32 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - **2026-12-29 (seat) — #1280 closed not planned (operator "yes").** Evidence = the 12-16 read (ledger distribution + the 46
   non-content rulings), posted on the issue. README §ci-cause note reworded by PR. The two optional §ci-cause fixes of 12-16
   (class definitions; no marker on review/spec rulings) were not ordered.
+
+
+## 2026-12-29 → 12-30 — primary seat: the dig's codeowner slice, the dig audit and two selector changes, `e2e` → `system-test` across the stacks
+
+- Operator: "pr read" on #4827 → #5640 (deep-dig selector keys), then "create the dig slice for it". `.claude/skills/codeowner-read/dig.md`
+  (#5653, four review rounds: it described unshipped behaviour, had the hold window wrong, missed four readers of a finding). #5640 read
+  by an Opus reader against it: APPROVE, small; approved with the record, merged. Ruling saved to memory: ongoing switch-overs first,
+  the review island next, responder + dig last.
+- Operator: the Grafana "Blocked" panel, dig items first. #4696 (circles' kind gate) closed with evidence. Operator: retire the `e2e`
+  term before idp picks it up. Opus subagents renamed the gate in tara-reference (#7), circles (#165), idp-system (#53), oracle-fleet
+  (#1215); homelab #5656 requires `system-test` on all four (operator applied `tofu/github`; live rulesets read back `ci,system-test`).
+  #5630 (not mine, same change for idp) folded in and closed. #5656's first CI was red: a subagent edited a comment in the pin-only
+  `argocd/platform/arc-runners.yaml` — reverted.
+- Operator on #3825: what has the dig done for a month, is it missing tools. Opus audit over 33 nights of findings + transcripts →
+  `docs/spikes/responder-week-audit.md` §The 2026-12-29 audit (#5659; my first header claimed two change PRs that did not exist yet —
+  reviewer caught it). 448 of 525 candidate alert-nights were explained before a session ran, 177 by weak records;
+  `NodeDiskIOSaturation` on nx-01 hid all December behind FU-093's passing mention.
+- Operator: no redesign here, subagents on the first two recommendations. #5664: a follow-up explains an alert only by a
+  `dig-explained:` line inside an open item; a quiet recurring alert is re-tested when present on ≥ 4 of 7 reads; marker added to
+  FU-328. #5663: the newest two earlier findings ride in the brief per selected alert; `export TZ=UTC` in the selector (jq 1.6 in the
+  coordinator image adds the local offset in `fromdateiso8601`; pods run UTC, so dormant). Operator, after "explain dropping hold
+  rule": drop it — the replay had it holding 0 of 59. Both merged before the 12-30 03:30Z run.
+- oracle-fleet term cleanup (#1216) got a specs-review PARTIAL READ (83 touched rules). A subagent split it into eight stacked PRs
+  (#1217–#1224). Shepherding them overnight found: (a) a real fault in part 3 — the renamed kind scripts no longer selected the
+  `system-test` leg in `diff-ci` (fixed, row added); (b) the review scan does not re-read a PR whose only change since a
+  CHANGES_REQUESTED is a merge of master, so every stacked part after the first needed an empty commit to be read again;
+  (c) the specs reviewer blocks on older check-10 gaps in unchanged rows of any touched rule — a prose rename paid for two legend
+  fixes and one ⚖ cell change (ING-RT-PARSE-MEMBERS "serial loop" row now runs `workers` = 1).
+- Not done: listed in meta-state's 12-30 pickup.

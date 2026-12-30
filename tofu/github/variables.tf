@@ -86,7 +86,10 @@ variable "protected_repos" {
     # (CODEOWNERS at the repo root). Master-targeted only after the required-approval split, so
     # child PRs into goal/** stay bot-approved; the goal→master assembly PR (always touches
     # /specs/ via the provenance requirement) blocks on the human, who merges via OrgAdmin.
-    circles = { required_checks = ["ci"], require_code_owner_review = true }
+    # `system-test` (the kind+Playwright job) newly required 2026-12-29 (#4696): Renovate Playwright
+    # bumps #130/#144/#153/#154 merged with it red and left master red. Cost and the safe-to-require
+    # test (no `if:`, no `needs:`, triggers on master and `goal/**`) as in the oracle-fleet note below.
+    circles = { required_checks = ["ci", "system-test"], require_code_owner_review = true }
     # homelab — the platform lane's gate (docs/agents/iac-lane.md §The platform lane).
     # FLIPPED 2026-08-04, once its three preconditions held: homelab joined the platform claim as a
     # context-only repo (so review-reflex.sh, which derives its scan set from the claims, finally
@@ -134,28 +137,34 @@ variable "protected_repos" {
     openrouter-operator = { required_checks = ["ci"], require_code_owner_review = true }
     # idp-iac: the oracle-iac shape (private → the push guard can exist). `iac-sentinel` reports only once
     # the repo is in SENTINEL_REPOS and the sentinel token's list; until then a PR there needs the owner.
-    # idp-system: approval by the reviewer bot, a code owner on /specs/ + /.agents/ (its CODEOWNERS).
-    # `ci` only: the kind e2e joins once a workflow posts it on every PR (a required context nothing
-    # posts blocks every PR).
+    # idp-system: approval by the reviewer bot.
+    # `system-test` (the spec suite against tara-reference's chart in kind) is required since
+    # 2026-12-29: its job runs on every PR into master and `goal/**` with no path filter, no `if:`
+    # and no `needs:` (idp-system#53 gave it this name). Cost and safe-to-require test: the
+    # oracle-fleet row's note.
+    # No code-owner review on idp-system and tara-reference since 2026-12-29 (the operator: no value in a
+    # CODEOWNERS file before production). Neither repo has a CODEOWNERS file now.
     idp-iac    = { required_checks = ["ci", "iac-sentinel"], require_approval = false, restrict_workflow_pushes = true }
-    idp-system = { required_checks = ["ci"], require_code_owner_review = true }
-    # tara-reference: `e2e` = TARA installed in kind and logged into with test cards (job id; no path filter, no `if:`). Required
-    # because a red one did not stop #7 and #8 of idp-system, and the login was broken on master for a day.
-    tara-reference = { required_checks = ["ci", "e2e"], require_code_owner_review = true }
-    # `e2e` required since 2026-09-16 (oracle-fleet#369, open since 09-02 as agent/blocked because
-    # a ruleset write is outside worker scope). A red e2e did NOT block merge before: only `ci` was
-    # required, and `ci` is the gate job that runs local tests with no e2e dependency — so #363's
-    # acceptance item "e2e failure still blocks merge" was never actually true. The in-repo
-    # alternative (an assert step in `ci` reading e2e's conclusion for the same sha) was declined:
+    idp-system = { required_checks = ["ci", "system-test"] }
+    # tara-reference: `system-test` = TARA installed in kind and logged into with test cards (job id; no path filter, no `if:`;
+    # renamed from `e2e` 2026-12-29, the glossary's term). Required because a red one did not stop #7 and #8 of
+    # idp-system, and the login was broken on master for a day.
+    tara-reference = { required_checks = ["ci", "system-test"] }
+    # `system-test` (renamed from `e2e` 2026-12-29, the glossary's term) required since 2026-09-16
+    # (oracle-fleet#369, open since 09-02 as agent/blocked because a ruleset write is outside worker
+    # scope). A red kind run did NOT block merge before: only `ci` was required, and `ci` is the gate
+    # job that runs local tests with no kind dependency — so #363's acceptance item "e2e failure
+    # still blocks merge" was never actually true. The in-repo
+    # alternative (an assert step in `ci` reading the kind job's conclusion for the same sha) was declined:
     # rulesets are already the one home for "what blocks merge", and a second copy in workflow code
     # is the drift bug that home exists to prevent.
     # ⚠ The cost, accepted knowingly: merge availability now depends on the single self-hosted
-    # `[self-hosted, proxmox-vm]` runner (ci-runner-01, ADR-082). A dead e2e runner used to cost
-    # nothing; it now blocks every oracle-fleet PR. And with strict_required_status_checks_policy
-    # every master push re-runs e2e (30-min timeout, two slots) on every open PR before any can
-    # merge. Safe to require because e2e carries NO `if:` and NO `needs:` and triggers on both
+    # `[self-hosted, proxmox-vm]` runner (ci-runner-01, ADR-082). A dead system-test runner used to
+    # cost nothing; it now blocks every oracle-fleet PR. And with strict_required_status_checks_policy
+    # every master push re-runs system-test (30-min timeout, two slots) on every open PR before any can
+    # merge. Safe to require because system-test carries NO `if:` and NO `needs:` and triggers on both
     # master and `goal/**` — a context that can skip is a required check that deadlocks.
-    oracle-fleet   = { required_checks = ["ci", "e2e"], require_code_owner_review = true, required_approvals = 2 }           # specs/ = the specs reviewer's (ADR-155, 2026-10-26); CODEOWNERS keeps /docs/process/ + /.agents/ + /.claude/ on Rasmus
+    oracle-fleet   = { required_checks = ["ci", "system-test"], require_code_owner_review = true, required_approvals = 2 }   # specs/ = the specs reviewer's (ADR-155, 2026-10-26); CODEOWNERS keeps /docs/process/ + /.agents/ + /.claude/ on Rasmus
     oracle-iac     = { required_checks = ["ci", "iac-sentinel"], require_approval = false, restrict_workflow_pushes = true } # sleep-iac shape: CI + sentinel, no review; PRIVATE → the one repo the push guard can exist on
     sleep-iac      = { required_checks = ["ci", "iac-sentinel"], require_approval = false }                                  # public → no push ruleset possible
     sleep-tracking = { required_checks = ["ci", "system-test"] }                                                             # system-test = the kind+Playwright render gate (sleep goal #121); job name, not the workflow name "integration"

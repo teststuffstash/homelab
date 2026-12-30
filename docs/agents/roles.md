@@ -467,18 +467,22 @@ never harder posture on quiet ones.
   ≥ 3 of the last 7 days (Prometheus's `ALERTS` series, one instant read per day — a stock-chart
   name carries no `triage` there, so it is resolved from the relabel map as Alertmanager would), and
   that NOTHING already explains — a declared window naming it, an OPEN issue anywhere in the org
-  whose title names it, an open follow-up item, an explicit `dig-explained: <Alert> — <reason>` line
-  in the seat's meta-state (a bare mention — a wind-down's standing-alerts list — explains nothing,
-  2026-10-12), or a dig finding
+  whose title names it, an explicit `dig-explained: <Alert> — <reason>` line inside an open follow-up
+  item or in the seat's meta-state (a bare mention explains nothing in either — a wind-down's
+  standing-alerts list, 2026-10-12; a follow-up's passing "Next: read <Alert>", 2026-12-29), or a dig finding
   for the same (alert, subject) within 7 d (keyed on the `members` the harvest stamps on each
   finding from the run's own digest — never on the session's free-text `alerts`). The explained set is RECORDED in the digest with its
-  reason, so the session reads the record instead of re-deriving it. An issue, follow-up or
-  meta-state explanation is not permanent: when the alert has stood through the whole lookback
-  and no dig has looked at it for a hold period, it is selected as a **re-test** group carrying
+  reason, so the session reads the record instead of re-deriving it; each selected alert also
+  carries its newest earlier findings (`prior`, header step 5), which the session confirms or
+  refutes rather than rebuilds. An issue, follow-up or
+  meta-state explanation is not permanent: when the alert has stood through the whole lookback, or
+  is quiet now but recurred on most of it, and no dig has looked at it for a hold period, it is
+  selected as a **re-test** group carrying
   the record, which the session tests against live evidence (rule and constants: the selector's
   header, step 3b; FU-249). Fresh groups rank ahead of re-tests under the group cap. The subject is the responder's
   own cascade, extracted from `responder-argo.yaml` at run time (one home, pinned by the responder's
-  fixtures); grouping is by ONSET (hour bucket) and HOST — the two correlation keys the 2026-10-03
+  fixtures), and a firing alert whose subject is `alert:<name>` also carries the series'
+  identity labels (`alert:<name>{k=v,…}`; a quiet recurring candidate keeps the bare form); grouping is by ONSET (hour bucket) and HOST — the two correlation keys the 2026-10-03
   audit named ([`../spikes/responder-week-audit.md`](../spikes/responder-week-audit.md)
   §2026-10-03: every real win of the paused week was a standing alert the seat had seen for days,
   each needing 20–50 tool calls); at most 4 groups per run, the rest deferred by name.
