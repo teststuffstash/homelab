@@ -567,8 +567,8 @@ ROLE_HARNESSES_LOAD = [
                  id="an empty list refuses the load ⚖"),
     pytest.param("policy-codex", "[codex]", "PolicyError, naming roles.reviewer.harnesses",
                  id="a list without the role's own harness refuses the load ⚖"),
-    pytest.param("policy-codex", "argocd/resources/agent-gateway/policy.json", "loads; roles.reviewer.harnesses = [claude, codex, opencode, goose], roles.coordinator.harnesses = [claude, codex, opencode, goose], no other role holds a list",
-                 id="the deployed policy: the reviewer and the coordinator run claude, codex, opencode and goose ⚖"),
+    pytest.param("policy-codex", "argocd/resources/agent-gateway/policy.json", "loads; roles.reviewer.harnesses = [claude, codex, opencode, goose], roles.coordinator.harnesses = [claude, codex, opencode, goose], roles.responder.harnesses = [claude, codex, opencode, goose], roles.retro.harnesses = [claude, codex, opencode, goose], no other role holds a list",
+                 id="the deployed policy: the reviewer, the coordinator, the responder and the retro run claude, codex, opencode and goose ⚖"),
 ]
 
 
@@ -596,9 +596,10 @@ def test_a_roles_harnesses_load(world, role_harnesses, expected_load):
             if not deployed:
                 actual = f"loads; the loaded policy's roles.reviewer.harnesses = {held.get('reviewer')}"
             else:
-                others = sorted(set(held) - {"reviewer", "coordinator"})
-                actual = (f"loads; roles.reviewer.harnesses = {held.get('reviewer')}, roles.coordinator.harnesses = "
-                          f"{held.get('coordinator')}, " + (f"also held by {others}" if others else "no other role holds a list"))
+                named = ("reviewer", "coordinator", "responder", "retro")
+                others = sorted(set(held) - set(named))
+                actual = ("loads; " + ", ".join(f"roles.{n}.harnesses = {held.get(n)}" for n in named) + ", "
+                          + (f"also held by {others}" if others else "no other role holds a list"))
         except PolicyError as e:
             actual = "PolicyError, naming roles.reviewer.harnesses" if "roles.reviewer.harnesses" in str(e) else f"PolicyError: {e}"
     expect({"load": actual}, load=expected_load)
