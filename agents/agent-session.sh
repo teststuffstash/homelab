@@ -1069,7 +1069,7 @@ render_env_card() {
     if [ "${DOCKER_BY_PATH:-}" = "not-reached" ]; then
       printf '%s\n' "- **Docker: NO.** No daemon in this ride: this repo gives one only to a ride whose issue \`Touches:\` reaches \`${DOCKER_PATHS}\`, and yours does not. A gate under those paths cannot run here — if your change needs to edit them, STOP and report that the issue's \`Touches:\` is too narrow; do not edit them and do not skip the gate."
     else
-      printf '%s\n' "- **Docker: NO.** No daemon in this ride — docker-backed e2e gates run in GitHub CI, not here; don't try to start clusters."
+      printf '%s\n' "- **Docker: NO.** No daemon in this ride — docker-backed system-test gates run in GitHub CI, not here; don't try to start clusters."
     fi
   fi
 

@@ -1,6 +1,6 @@
 # Kargo OSS — the promotion engine for oracle (Warehouse → Freight → Stage, verified by Argo
 # Rollouts analysis, promoting by patching named ArgoCD Applications). HARDENED install, proven in
-# kind first (homelab#2798, run 39670423170; the e2e is tests/kind-kargo/e2e.sh, which renders THESE
+# kind first (homelab#2798, run 39670423170; the system test is tests/kind-kargo/system-test.sh, which renders THESE
 # values from the chart source below via yq).
 #
 # The hardening, and where the rest of it lives:

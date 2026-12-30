@@ -37,7 +37,7 @@ DOCKER_YES = (
 )
 
 DOCKER_NO = (
-    "- **Docker: NO.** No daemon in this ride — docker-backed e2e gates run in GitHub CI, not here; don't try to start clusters."
+    "- **Docker: NO.** No daemon in this ride — docker-backed system-test gates run in GitHub CI, not here; don't try to start clusters."
 )
 
 DOCKER_NOT_REACHED = (
