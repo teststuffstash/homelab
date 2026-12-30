@@ -4,7 +4,7 @@
 `follow_run` record how they were started and leave what the case says; every other module is the island's.
 `run_both` starts it with the island's own two runs, a `gh` and a `kubectl` on PATH and one server on 127.0.0.1
 that is the gateway, the Pushgateway and the doorbell. In both, a call of `gh` or `kubectl` by the command itself
-and a file it leaves behind fail the case.
+and a file it leaves behind fail the case. `AGENT_PUSHGATEWAY_URL` is empty unless a case names a stand-in.
 """
 
 from __future__ import annotations
@@ -145,6 +145,7 @@ def _env(root: Path, path: str) -> dict[str, str]:
         "GH_TOKEN": GH_SECRET,
         "GITHUB_TOKEN": GH_SECRET,
         "AGENT_GATEWAY_CALLER_TOKEN_FILE": str(root / "token"),
+        "AGENT_PUSHGATEWAY_URL": "",  # no report leaves a case that names no stand-in for it
     }
 
 
@@ -171,8 +172,9 @@ def stop_when_ready(signum: int = signal.SIGTERM) -> Callable:
 
 def run_standins(root: Path, dispatch: list[dict], follow: list[dict], argv: list[str] | None = None,
                  env: dict[str, str] | None = None, images: str | None = PINS, during: Callable | None = None,
-                 command: list[str] | None = None) -> Result:
-    """`root` is the checkout and holds everything the case makes."""
+                 command: list[str] | None = None, launcher: list[str] | None = None) -> Result:
+    """`root` is the checkout and holds everything the case makes. `launcher` = the whole command line before the
+    launcher's argv, in place of the launch run's own."""
     package = root / "standins" / "launch"
     package.mkdir(parents=True)
     real = str(ISLAND / "src" / "launch")
@@ -188,9 +190,42 @@ def run_standins(root: Path, dispatch: list[dict], follow: list[dict], argv: lis
     full = {**_env(root, str(root / "standins")), **(env or {}),
             "STANDIN_PLAN": json.dumps({"dispatch": dispatch, "follow": follow})}
     given = BASE_ARGV if argv is None else argv
-    cmd = [sys.executable, "-m", "launch.launch_run",
-           *(["--checkout", str(root), "--"] if command is None else command), *given]
+    start = [sys.executable, "-m", "launch.launch_run",
+             *(["--checkout", str(root), "--"] if command is None else command)]
+    cmd = [*(start if launcher is None else launcher), *given]
     return _result(root, *_finish(cmd, full, root, during))
+
+
+class Pushgateway:
+    """A stand-in Pushgateway that records each request and answers `status`."""
+
+    def __init__(self, status: int = 200) -> None:
+        self.requests: list[tuple[str, str, str]] = []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args) -> None:
+                pass
+
+            def _record(self) -> None:
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+                outer.requests.append((self.command, self.path, body))
+                self.send_response(status)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_GET = do_POST = do_PUT = do_DELETE = _record
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def __enter__(self) -> Pushgateway:
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.server.shutdown()
+        self.server.server_close()
 
 
 # ── with both runs ──────────────────────────────────────────────────────────────────────────────
@@ -290,6 +325,8 @@ def run_both(root: Path, argv: list[str], gateway: list[str], logs: list[str], g
                 name, status = "ring", 200
             elif self.command == "POST" and self.path.startswith("/metrics/job/agent_run_phase/"):
                 name, status = "push", 200
+            elif self.command == "PUT" and self.path == "/metrics/job/launch_island_member/member/ride-end/repo/homelab":
+                name, status = "report", 200
             with log.open("a") as handle:
                 handle.write(json.dumps({"name": name, "body": body if name in ("admission", "outcome") else ""}) + "\n")
             raw = json.dumps(payload).encode()
@@ -298,7 +335,7 @@ def run_both(root: Path, argv: list[str], gateway: list[str], logs: list[str], g
             self.end_headers()
             self.wfile.write(raw)
 
-        do_GET = do_POST = do_DELETE = _send
+        do_GET = do_POST = do_DELETE = do_PUT = _send
 
     (root / "agents").mkdir()
     for name in ("issue_body.py", "footprint.sh", "recipe-lint.sh", "pr-open.sh", "ground-rules.md"):

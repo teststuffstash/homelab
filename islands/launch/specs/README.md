@@ -59,7 +59,7 @@ What this island adds, by rule:
   the requirement that rests on it, read from the recorded worlds' provenance or "verify during
   implementation".
 - **Rule 10 (incompleteness):** the old self-routing contract — `/route`, `/router-status`,
-  `/opencode-limit`, `/anthropic-limit`, `/report`, the model literals — is a `⚑ gap` row on the requirement that replaces it, with counts from the code.
+  `/opencode-limit`, `/report`, the model literals — is a `⚑ gap` row on the requirement that replaces it, with counts from the code.
 - **Worlds:** every row names its world ([worlds/README.md](worlds/README.md)) — a recorded GitHub
   state, a launcher-variable state, or the gateway seam's reply.
 - **Supplier contract:** the gateway's pages are cited by ID

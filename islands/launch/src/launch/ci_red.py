@@ -3,8 +3,8 @@
 `read_ci_failure(repo, pr, read, read_text)` takes an injected `read(call)` that answers the parsed
 JSON of one REST call and an injected `read_text(call)` that answers the text of one (both raise when
 the call fails), and answers a `CiFailure` (`ci-failure.md`, or None, and its `index.txt` line) or a
-`Deferral` (exit 0, one line): the failing check runs of the PR's head commit and the last 200 lines
-of the log of the failed jobs of the selected run. It prints nothing, reads no environment variable
+`Deferral` (exit 0, one line): the failing check runs of the PR's head commit, every page of them, and
+the last 200 lines of the log of each failed job of the selected run. It prints nothing, reads no environment variable
 and ends no process.
 
 This leg does not build: knowing that a ride is a fix round and which PR is its open PR, and the
@@ -21,6 +21,7 @@ from launch.directive import PAGE, Deferral
 from launch.fix_round import pr_call
 
 TAIL = 200
+NO_LOG = "_(no log: no run of the branch can give one)_"
 
 
 @dataclass(frozen=True)
@@ -29,8 +30,9 @@ class CiFailure:
     index: str
 
 
-def check_runs_call(repo: str, sha: str) -> str:
-    return f"GET /repos/{repo}/commits/{sha}/check-runs?per_page={PAGE}"
+def check_runs_call(repo: str, sha: str, page: int = 1) -> str:
+    call = f"GET /repos/{repo}/commits/{sha}/check-runs?per_page={PAGE}"
+    return call if page == 1 else f"{call}&page={page}"
 
 
 def runs_call(repo: str, branch: str) -> str:
@@ -57,6 +59,10 @@ def _failing(item: Any) -> bool:
     return isinstance(item, dict) and item.get("conclusion") in ("failure", "timed_out")
 
 
+def _concluded(run: Any, conclusion: str) -> bool:
+    return isinstance(run, dict) and run.get("conclusion") == conclusion
+
+
 def _nonempty_str(v: Any) -> bool:
     return isinstance(v, str) and v != ""
 
@@ -73,13 +79,10 @@ def read_ci_failure(
         return _missing("PR head unreadable")
     sha, branch = head["sha"], head["ref"]
 
-    try:
-        checks = read(check_runs_call(repo, sha))
-    except Exception:
+    checks = _check_runs(repo, sha, read)
+    if checks is None:
         return _missing("check runs unreadable")
-    if not isinstance(checks, dict) or not isinstance(checks.get("check_runs"), list):
-        return _missing("check runs unreadable")
-    failing = [c for c in checks["check_runs"] if _failing(c)]
+    failing = [c for c in checks if _failing(c)]
     if not failing:
         return _missing("No failing check runs found")
 
@@ -91,7 +94,45 @@ def read_ci_failure(
     if not isinstance(runs, dict) or not isinstance(runs.get("workflow_runs"), list) or not runs["workflow_runs"]:
         return _deferral(rcall)
     wf = runs["workflow_runs"]
-    run = next((r for r in wf if isinstance(r, dict) and r.get("conclusion") == "failure"), wf[0])
+    run = next((r for r in wf if _concluded(r, "failure")), None)
+    if run is None:
+        run = next((r for r in wf if not _concluded(r, "skipped")), None)
+    tails: list[str] = []
+    if run is not None:
+        got = _job_tails(repo, run, rcall, read, read_text)
+        if isinstance(got, Deferral):
+            return got
+        tails = got
+        if not tails and any(isinstance(r, dict) and r.get("conclusion") is None for r in wf):
+            return _deferral(jobs_call(repo, run["id"]))
+
+    out = [f"## CI Failures (head {sha[:8]})", "", "| Check | Conclusion | URL |", "|---|---|---|"]
+    out += [f"| {c.get('name')} | {c.get('conclusion')} | {c.get('html_url')} |" for c in failing]
+    out += ["", f"## Log tail (last {TAIL} lines)", *(tails or [NO_LOG])]
+    return CiFailure("\n".join(out) + "\n", "ci-failure.md  OK")
+
+
+def _check_runs(repo: str, sha: str, read: Callable[[str], Any]) -> list[Any] | None:
+    """The check runs of every page, in order; None when a page fails or holds no list."""
+    found: list[Any] = []
+    page = 1
+    while True:
+        try:
+            answer = read(check_runs_call(repo, sha, page))
+        except Exception:
+            return None
+        if not isinstance(answer, dict) or not isinstance(answer.get("check_runs"), list):
+            return None
+        found.extend(answer["check_runs"])
+        if len(answer["check_runs"]) != PAGE:
+            return found
+        page += 1
+
+
+def _job_tails(
+    repo: str, run: Any, rcall: str, read: Callable[[str], Any], read_text: Callable[[str], str]
+) -> list[str] | Deferral:
+    """Each failed job's name and fenced tail; empty when the run has ended and can give no log."""
     run_id = run.get("id") if isinstance(run, dict) else None
     if not isinstance(run_id, int) or isinstance(run_id, bool):
         return _deferral(rcall)
@@ -105,10 +146,11 @@ def read_ci_failure(
         return _deferral(jcall)
     failed_jobs = [j for j in jobs["jobs"] if _failing(j)]
     if not failed_jobs:
+        if run.get("conclusion") not in (None, "failure"):
+            return []
         return _deferral(jcall)
 
-    lines: list[str] = []
-    lcall = jcall
+    out: list[str] = []
     for job in failed_jobs:
         lcall = log_call(repo, job.get("id"))
         try:
@@ -117,12 +159,8 @@ def read_ci_failure(
             return _deferral(lcall)
         if not isinstance(text, str):
             return _deferral(lcall)
-        lines.extend(text.splitlines())
-    tail = lines[-TAIL:]
-    if not any(line.strip() for line in tail):
-        return _deferral(lcall)
-
-    out = [f"## CI Failures (head {sha[:8]})", "", "| Check | Conclusion | URL |", "|---|---|---|"]
-    out += [f"| {c.get('name')} | {c.get('conclusion')} | {c.get('html_url')} |" for c in failing]
-    out += ["", f"## Log tail (last {TAIL} lines)", "```", *tail, "```"]
-    return CiFailure("\n".join(out) + "\n", "ci-failure.md  OK")
+        tail = text.splitlines()[-TAIL:]
+        if not any(line.strip() for line in tail):
+            return _deferral(lcall)
+        out += [f"### {job.get('name')}", "```", *tail, "```"]
+    return out
