@@ -574,19 +574,33 @@ SNIP
     HANDOVER_FN=""; HANDOVER_PRE=""; HANDOVER_POST=""
     if [ -n "$ITEM" ] && [ -z "${LAUNCH:-}" ]; then
       HANDOVER_FN=$(cat <<'SNIP'
-coord_session_watch() {   # the session's own time limit: the pod's deadline now covers a ride
-  local _me="$$" _lim="${COORD_SESSION_LIMIT_S:-3600}"
-  ( sleep "$_lim"
-    echo "→ session limit ${_lim}s reached — ending the session's processes (the pod's deadline is the ride's, ADR-181)" >&2
-    for _st in /proc/[0-9]*/status; do
-      _p="${_st#/proc/}"; _p="${_p%/status}"
-      [ "$_p" != "$BASHPID" ] || continue
-      if grep -q "^PPid:[[:space:]]*${_me}\$" "$_st" 2>/dev/null; then kill -TERM "$_p" 2>/dev/null; fi
-    done ) &
+# >>>REPLAY:coordinator-handover>>>
+coord_descendants() {   # <pid> <skip> — every live descendant of <pid>, parents first; <skip> and its own tree are left out
+  local _root="$1" _skip="${2:-}" _st _p _pp
+  for _st in /proc/[0-9]*/status; do
+    _p="${_st#/proc/}"; _p="${_p%/status}"
+    _pp="$(sed -n 's/^PPid:[[:space:]]*//p' "$_st" 2>/dev/null)"
+    [ "$_pp" = "$_root" ] || continue
+    [ "$_p" != "$_skip" ] || continue
+    printf '%s\n' "$_p"
+    coord_descendants "$_p" "$_skip"
+  done
+}
+coord_session_watch() {   # the session's own time limit: the pod's deadline now covers rides (ADR-181)
+  local _me="$$" _lim="${COORD_SESSION_LIMIT_S:-3600}" _grace="${COORD_SESSION_KILL_GRACE_S:-10}"
+  ( _self="$BASHPID"
+    sleep "$_lim"
+    echo "→ session limit ${_lim}s reached — ending every process of the session (ADR-181)" >&2
+    # The model is a grandchild (harness_run's arms are subshells), so the whole tree is signalled —
+    # all of it but this watch.
+    _tree="$(coord_descendants "$_me" "$_self")"
+    for _p in $_tree; do kill -TERM "$_p" 2>/dev/null; done
+    sleep "$_grace"
+    for _p in $_tree; do kill -KILL "$_p" 2>/dev/null; done ) &
   CS_WATCH_PID=$!
 }
 coord_handover() {   # run the launch the session handed over — after the session has ended and released
-  local _f="${COORD_HANDOVER_FILE:-}" _argv="" _rc=0
+  local _f="${COORD_HANDOVER_FILE:-}" _argv="" _rc=0 _pod="${CS_GW_TASK:-${HOSTNAME:-}}"
   [ -n "$_f" ] && [ -s "$_f" ] || return 0
   IFS= read -r _argv < "$_f" || true
   [ -n "$_argv" ] || return 0
@@ -595,13 +609,15 @@ coord_handover() {   # run the launch the session handed over — after the sess
     echo "→ handover REFUSED: the line holds a character outside A-Za-z0-9._/=- and space — nothing launched: ${_argv}" >&2; return 0;;
   esac
   # A launch pod's labels (the coordinator-rail-label block): it draws no LLM window from here on.
-  kubectl label pod "${CS_GW_TASK:-$HOSTNAME}" --overwrite homelab.teststuff.net/subscription-session- \
-    homelab.teststuff.net/rail- homelab.teststuff.net/launch=agent-session >/dev/null 2>&1 || true
+  kubectl label pod "$_pod" --overwrite homelab.teststuff.net/subscription-session- \
+    homelab.teststuff.net/rail- homelab.teststuff.net/launch=agent-session >/dev/null 2>&1 \
+    || echo "WARN handover: could not relabel pod ${_pod} as a launch pod — it keeps its session's semaphore label for the ride" >&2
   echo "→ handover: the session has ended; this pod hosts the launcher for the ride — agent-session.sh ${_argv}"
-  bash /work/homelab/agents/agent-session.sh $_argv || _rc=$?
+  bash "${COORD_HOMELAB:-/work/homelab}/agents/agent-session.sh" $_argv || _rc=$?
   echo "→ handover: the launcher ended rc=${_rc}"
   return 0
 }
+# <<<REPLAY:coordinator-handover<<<
 SNIP
 )
       HANDOVER_PRE="export COORD_HANDOVER_FILE=/work/coord-launch; rm -f /work/coord-launch; coord_session_watch; "
@@ -774,12 +790,14 @@ case "${LAUNCH:+launch}:${MODEL:-}" in
   *)               COORD_RAIL_LABEL=', "homelab.teststuff.net/subscription-session": claude';;
 esac
 # <<<REPLAY:coordinator-rail-label<<<
-# ADR-181: a detached item pod may host a launcher for a whole ride — a handed-over launch, or a
-# --launch pod — so its deadline is the ride's (agent-session.sh AGENT_POD_DEADLINE_S, 4 h) plus the
-# session's hour; the session's own limit is coord_session_watch, in the pod. Every other pod
-# keeps the hour.
+# ADR-181: a detached item pod may host a launcher for as long as it rides — a handed-over launch,
+# or a --launch pod. The launcher re-admits up to two more rides after a counted strike, so the
+# deadline is the session's hour + three rides at the ride's own bound (agent-session.sh
+# AGENT_POD_DEADLINE_S, 4 h each) + 30 min for prep and gates = 48600 s. It is a last bound only:
+# the session is bound by coord_session_watch in the pod, a pod that never starts by the start
+# limit below (the Ready wait), and each ride by its own pod's deadline. Every other pod keeps the hour.
 CS_POD_DEADLINE_DEFAULT=3600
-if [ -n "${ITEM:-}" ] && [ -n "${DETACH:-}" ]; then CS_POD_DEADLINE_DEFAULT=18000; fi
+if [ -n "${ITEM:-}" ] && [ -n "${DETACH:-}" ]; then CS_POD_DEADLINE_DEFAULT=48600; fi
 # >>>REPLAY:coordinator-pod-manifest>>>
 # The rendered Pod IS the dispatch (agents/replay/fixtures/coordinator-pod-manifest pins it whole,
 # the kubectl stub's STDIN capture): the SA the gateway's TokenReview sees, the mounts the in-pod
@@ -835,6 +853,13 @@ spec:
         # so the raise stays launcher-owned end-to-end — the LLM never assembles the number.
         - name: AGENT_WIP_LIMIT
           value: "${WIP_LIMIT}"
+        # ADR-181: a HELD launcher is one foreground shell call of the session. The harness's own
+        # default (2 min, 10 min at most) would kill it; the session's hour is the bound instead
+        # (coord_session_watch). The worker pod's values (agent-session.sh).
+        - name: BASH_DEFAULT_TIMEOUT_MS
+          value: "3600000"
+        - name: BASH_MAX_TIMEOUT_MS
+          value: "3600000"
         # FU-270 (c), the loop flip: AGENT_GATEWAY=sessions for the stacks in the /sessions set (empty
         # elsewhere — the GW_KNOB_ENV gate above; the launcher guards on the same set).
 ${GW_KNOB_ENV}
@@ -933,6 +958,25 @@ EOF
 
 echo "→ waiting for ${POD} (clone)…"
 "$KUBECTL" $KUBE -n "$NS" wait --for=condition=Ready pod/"${POD}" --timeout=180s || true
+# >>>REPLAY:coordinator-start-limit>>>
+# ADR-181: activeDeadlineSeconds counts from pod start, and a detached item pod's now covers rides —
+# so a pod wedged before its container starts (homelab#94: 40 min in ContainerCreating) would hold
+# its item's gate for that long. Its start is bounded here instead: still Pending after the wait
+# above plus COORDINATOR_START_LIMIT_S more, the pod is deleted and the launcher exits 3. The
+# dispatch is level-triggered, so a later pass makes the item's pod again.
+if [ -n "${ITEM:-}" ] && [ -n "${DETACH:-}" ]; then
+  _cs_phase="$("$KUBECTL" $KUBE -n "$NS" get pod "${POD}" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+  if [ "$_cs_phase" = "Pending" ]; then
+    "$KUBECTL" $KUBE -n "$NS" wait --for=condition=Ready pod/"${POD}" --timeout="${COORDINATOR_START_LIMIT_S:-420}s" >/dev/null 2>&1 || true
+    _cs_phase="$("$KUBECTL" $KUBE -n "$NS" get pod "${POD}" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+    if [ "$_cs_phase" = "Pending" ]; then
+      echo "PREFLIGHT REFUSED: ${NS}/${POD} did not start within its limit (still Pending) — deleted; a later pass dispatches the item again." >&2
+      "$KUBECTL" $KUBE -n "$NS" delete pod "${POD}" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+      exit 3
+    fi
+  fi
+fi
+# <<<REPLAY:coordinator-start-limit<<<
 # FU-160: `|| true` above is load-bearing for this row too — a pod that never went Ready still
 # spent that time, and a timed-out wait must publish the number rather than lose it.
 cs_phase coordinator-spinup

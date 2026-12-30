@@ -1,0 +1,19 @@
+# coordinator-handover — the handed-over launch and the session's own time limit (ADR-181).
+#
+# CONTRACT (the two in-pod functions of the coordinator-handover block, agents/coordinator-session.sh):
+#   1. coord_handover runs `agent-session.sh <the line>` with exactly the line's words as arguments,
+#      after relabelling the pod as a launch pod — and only when the file holds a line.
+#   2. A line holding any character outside `A-Za-z0-9._/=-` and space is refused WHOLE, before it is
+#      split: `;` and a glob `*` launch nothing.
+#   3. A relabel that fails prints a WARN and the launch still runs.
+#   4. coord_session_watch ends the session's whole process tree at its limit — the model is a
+#      GRANDCHILD of the pod shell (harness_run's arms are subshells), so a signal to the direct
+#      children alone leaves it alive beside the handed-over launcher. It escalates to KILL for a
+#      process that ignores TERM, and a disarmed watch touches nothing.
+name: coordinator-handover
+mode: actions
+source: agents/coordinator-session.sh
+parts:
+  - file:bridge.sh
+  - block:coordinator-handover
+  - file:post.sh

@@ -315,8 +315,8 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
      `A-Za-z0-9._/=-` and spaces; anything else is refused and nothing launches.
    - **Hold** — only when you will act on this ride's result in this same session (read its
      outcome, then dispatch again or rewrite the item). Run the launcher in the FOREGROUND, as the
-     command itself, with a small `--max-turns`, and wait for it to return. Your session ends at
-     one hour, so hold only a ride that is far shorter.
+     command itself, with a small `--max-turns`, and wait for it to return: one shell call may
+     run that long here. Your whole session ends at one hour, so hold only a ride that is far shorter.
    - **Never** `timeout`, `nohup`, `&` or a pipe on the launcher. A killed launcher reports
      nothing, and one left in the background dies with your session.
    - `$COORD_HANDOVER_FILE` unset (a run that is not a detached item pod): hold.

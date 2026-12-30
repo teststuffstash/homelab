@@ -1,0 +1,33 @@
+CALL kubectl label pod coordinator-homelab-issue-2700 --overwrite homelab.teststuff.net/subscription-session- homelab.teststuff.net/rail- homelab.teststuff.net/launch=agent-session
+OUT CASE no file
+OUT rc=0
+OUT CASE a line
+OUT → handover: the session has ended; this pod hosts the launcher for the ride — agent-session.sh homelab --task issue-2700 --round 1 --recipe /work/homelab/.agents/fix.yaml
+OUT LAUNCHER argc=7 argv=homelab --task issue-2700 --round 1 --recipe /work/homelab/.agents/fix.yaml
+OUT → handover: the launcher ended rc=7
+OUT rc=0
+OUT CASE a semicolon
+OUT → handover REFUSED: the line holds a character outside A-Za-z0-9._/=- and space — nothing launched: homelab --task issue-2700; id
+OUT rc=0
+OUT CASE a glob
+OUT → handover REFUSED: the line holds a character outside A-Za-z0-9._/=- and space — nothing launched: homelab --task *
+OUT rc=0
+OUT CASE the relabel fails
+OUT WARN handover: could not relabel pod coordinator-homelab-issue-2700 as a launch pod — it keeps its session's semaphore label for the ride
+OUT → handover: the session has ended; this pod hosts the launcher for the ride — agent-session.sh homelab --task issue-2700 --round 1
+OUT LAUNCHER argc=5 argv=homelab --task issue-2700 --round 1
+OUT → handover: the launcher ended rc=7
+OUT rc=0
+OUT CASE the limit reaches a grandchild
+OUT arm rc=143
+OUT grandchild gone
+OUT CASE a process that ignores TERM is killed
+OUT arm rc=137
+OUT grandchild gone
+OUT CASE a disarmed watch touches nothing
+OUT grandchild alive
+OUT arm rc=0
+OUT REACHED: end
+ERR → session limit 1s reached — ending every process of the session (ADR-181)
+ERR → session limit 1s reached — ending every process of the session (ADR-181)
+RC 0
