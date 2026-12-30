@@ -212,7 +212,7 @@ def _stack_of(path: str, repo: str) -> StackRow | None:
         with open(path, encoding="utf-8") as handle:
             rows = json.load(handle)["stacks"]
         row = next(r for r in rows if repo in r.get("repos", ()))
-        return StackRow(str(row["name"]), row.get("graduated") is True)
+        return StackRow(str(row["name"]))
     except (OSError, ValueError, LookupError, TypeError, AttributeError, StopIteration):
         return None
 
