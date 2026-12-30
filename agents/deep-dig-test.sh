@@ -441,8 +441,8 @@ cp "$H/prior-findings/finding-1.json" "$H/bucket/homelab/dig-$(date -u -d "@$((N
 DIG_ENV="-u DIG_PRIOR_FILE AGENT_TS_READER_ID=r AGENT_TS_READER_SECRET=s" go
 jqok "a finding read back from the bucket rides with its id (<run>/finding-N)" '.groups[0].alerts[0].prior[0].finding == "dig-x/dig-r1-x/finding-1"'
 
-# (5) subject forms: a firing class series is `alert:<name>{k=v,…}`, the quiet recurring candidate of
-# the same alert the bare `alert:<name>`. A finding under one form is SHOWN to the other (never held
+# (5) subject forms: a class series with identity labels is `alert:<name>{k=v,…}`, a label-less series
+# (or an older finding) the bare `alert:<name>`. A finding under one form is SHOWN to the other (never held
 # by it — that is the exact key's job); a sibling series' labelled finding is not shown.
 scenario prior-shown-other-form
 am "[$SER_B]"
@@ -462,7 +462,7 @@ for k in 0 1 2; do promday "$k" "$(day "$SA")"; done
 jq -n --arg t "$(iso $((NOW - 2*86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", cause:"labelled cause", ts:$t, run:"dig-x/dig-r1-c",
    members:[{alertname:"RetroReportOverdue", subject:"alert:RetroReportOverdue{series=feedback-triage}"}]}]' > "$H/prior.json"
 go
-jqok "…and the quiet bare-form candidate is shown a finding written under a labelled series" \
+jqok "…and the quiet label-less (bare) candidate is shown a finding written under a labelled series" \
   '.counts.unexplained == 1 and .groups[0].alerts[0].subject == "alert:RetroReportOverdue" and .groups[0].alerts[0].prior[0].cause == "labelled cause"'
 
 # ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -560,23 +560,22 @@ am '[]'; SKIP="2 4 6" all_days "$RR_S"; cp "$DFX/gh-search-RouterRunModelUnverif
 go
 jqok "a QUIET alert present on 4 of 7 days, held by an issue, is selected as a re-test" \
   '.counts.retests == 1 and .counts.explained == 0 and .groups[0].retest and .groups[0].alerts[0].retest.explained_by == "issue teststuffstash/homelab#2555"'
-jqok "…keyed on the quiet candidate's bare subject, onset 'recurring', grouped apart" \
-  '.groups[0].alerts[0].subject == "alert:RouterRunModelUnverifiable" and .groups[0].alerts[0].firing == false and (.groups[0].key | startswith("retest|recurring|"))'
+jqok "…keyed on the quiet candidate's labelled subject, its series', onset 'recurring', grouped apart" \
+  '.groups[0].alerts[0].subject == "alert:RouterRunModelUnverifiable{rail=opencode-go,requested=glm-5,role=worker,stack=platform}" and .groups[0].alerts[0].firing == false and (.groups[0].key | startswith("retest|recurring|"))'
 jqok "…and the digest states the quiet bar it used" '.params.retest_quiet_d == 4'
-# Its own finding then holds it for DIG_RETEST_HOLD_D — and, since a class alert's FIRING subject
-# carries identity labels while the quiet one is bare, the two forms hold each other (dug_within).
-prior_from_run $((NOW - 10*86400)) explained    # harvested from the quiet re-test above: member alert:RouterRunModelUnverifiable
-jq -e '.[0].members == [{alertname:"RouterRunModelUnverifiable", subject:"alert:RouterRunModelUnverifiable"}]' "$H/prior.json" >/dev/null 2>&1 \
-  && ok "the quiet re-test's harvested finding carries the bare subject" || bad "quiet re-test prior" "$(cat "$H/prior.json")"
+# Its own finding then holds it for DIG_RETEST_HOLD_D — the firing form too: one series, one key.
+prior_from_run $((NOW - 10*86400)) explained    # harvested from the quiet re-test above
+jq -e '.[0].members == [{alertname:"RouterRunModelUnverifiable", subject:"alert:RouterRunModelUnverifiable{rail=opencode-go,requested=glm-5,role=worker,stack=platform}"}]' "$H/prior.json" >/dev/null 2>&1 \
+  && ok "the quiet re-test's harvested finding carries the labelled subject" || bad "quiet re-test prior" "$(cat "$H/prior.json")"
 go
 jqok "…held afterwards: 10 d later the same quiet shape is explained by the issue again, nothing selected" \
   '.counts.selected == 0 and .explained[0].explained_by == "issue teststuffstash/homelab#2555"'
 am "[$(rr_alert)]"; all_days "$RR_S"
 go
-jqok "…and the FIRING 7/7 re-test of the same alert (labelled subject) is held by that bare finding too" \
+jqok "…and the FIRING 7/7 re-test of the same alert (same labelled subject) is held by that finding too" \
   '.counts.selected == 0 and (.explained[0].subject | startswith("alert:RouterRunModelUnverifiable{")) and .explained[0].explained_by == "issue teststuffstash/homelab#2555"'
 DIG_ENV="DIG_RETEST_HOLD_D=9" go
-jqok "…until its hold expires (the bare finding is 10 d old, hold 9 d)" '.counts.retests == 1'
+jqok "…until its hold expires (the finding is 10 d old, hold 9 d)" '.counts.retests == 1'
 
 scenario retest-quiet-held-by-firing
 am "[$(rr_alert)]"; all_days "$RR_S"; cp "$DFX/gh-search-RouterRunModelUnverifiable.json" "$H/gh-search.json"
@@ -585,10 +584,10 @@ jq -e '.[0].members[0].subject | startswith("alert:RouterRunModelUnverifiable{")
   && ok "the firing re-test's harvested finding carries the labelled subject" || bad "firing re-test prior" "$(cat "$H/prior.json")"
 am '[]'; rm -f "$H"/prom/day-*.json; SKIP="2 4 6" all_days "$RR_S"
 go
-jqok "a firing series' re-test finding holds the quiet re-test of the same alert (bare subject)" \
-  '.counts.selected == 0 and .explained[0].subject == "alert:RouterRunModelUnverifiable"'
+jqok "a firing series' re-test finding holds the quiet re-test of the same series (same subject)" \
+  '.counts.selected == 0 and .explained[0].subject == "alert:RouterRunModelUnverifiable{rail=opencode-go,requested=glm-5,role=worker,stack=platform}"'
 am "[$(alert RouterRunModelUnverifiable $((NOW - 12*3600)) '{"rail":"opencode-go","stack":"platform","role":"worker","requested":"kimi-k3","severity":"warning","triage":"dig"}')]"
-all_days "$RR_S"
+all_days "$RR_S" "$(jq -c '.requested = "kimi-k3"' <<< "$RR_S")"
 go
 jqok "…but never ANOTHER labelled series: a firing kimi-k3 series is re-tested on its own hold" \
   '.counts.retests == 1 and (.groups[0].alerts[0].subject | contains("requested=kimi-k3"))'
@@ -701,6 +700,66 @@ jqok "with the cap at 2, two groups are selected" '.counts.selected == 2 and (.g
 jqok "…and the third is DEFERRED, named, not dropped" '(.deferred | length) == 1 and (.deferred[0].alerts[0] | startswith("A3"))'
 jqok "…longest-standing first among equal sizes" '.groups[0].alerts[0].alertname == "A1"'
 want "the summary names the deferred group" "deferred"
+
+# ────────────────────────────────────────────────────────────────────────────────────────────────
+section "recurrence is counted per (alertname, subject), never per alertname (homelab#5403)"
+
+wf() { jq -nc --arg r "$1" --arg w "$2" '{alertname:"GithubWorkflowRunFailed", alertstate:"firing", repo:$r, workflow:$w, severity:"warning", triage:"dig"}'; }
+WF_CI="$(wf homelab CI)"; WF_BI="$(wf agent-runtime build-image)"
+wf_days() { # <k of the days that also hold build-image>…
+  local k; for k in 0 1 2 3 4 5 6; do case " $* " in *" $k "*) promday "$k" "$(day "$WF_CI" "$WF_BI")";; *) promday "$k" "$(day "$WF_CI")";; esac; done; }
+
+scenario key-quiet-workflow
+am '[]'; wf_days 3
+go
+jqok "quiet: homelab/CI on 7/7 is the one candidate (days 7), agent-runtime/build-image on 1 is none" \
+  '.counts.candidates == 1 and [.groups[].alerts[] | {subject, days_present}] == [{subject: "workflow:homelab/CI", days_present: 7}] and .spread == []'
+
+scenario key-firing-not-standing
+am "[$(alert GithubWorkflowRunFailed $((NOW - 2*3600)) '{"repo":"agent-runtime","workflow":"build-image","triage":"dig"}')]"; wf_days 0
+go
+jqok "firing 2h and on 1 read: not a candidate on homelab/CI's 7 days; CI's quiet candidate is not hidden by it" \
+  '[.groups[].alerts[] | {subject, firing}] == [{subject: "workflow:homelab/CI", firing: false}]'
+wf_days 0 1 2
+go
+jqok "…firing 2h and on 3 reads itself, it is one, with its own count" \
+  '[.groups[].alerts[] | select(.firing) | {subject, days_present}] == [{subject: "workflow:agent-runtime/build-image", days_present: 3}]'
+
+scenario key-quiet-per-node
+am '[]'
+nr() { printf '{"alertname":"NodeRebooted","alertstate":"firing","node":"%s","job":"%s","severity":"warning","triage":"dig"}' "$1" "${2:-a}"; }
+for k in 0 1 2; do promday "$k" "$(day "$(nr n1)" "$(nr n1 b)" "$(nr n2)")"; done
+go
+jqok "two nodes on 3 reads each are two candidates; two series of one key in one read are one day" \
+  '[.groups[].alerts[] | {subject, host, days_present}] | sort_by(.subject) == [{subject: "node:n1", host: "n1", days_present: 3}, {subject: "node:n2", host: "n2", days_present: 3}]'
+
+scenario key-spread
+fs() { printf '{"alertname":"%s","alertstate":"firing","instance":"%s:9100","job":"node-exporter","severity":"%s"}' "$1" "$2" "$3"; }
+F=NodeFilesystemAlmostOutOfSpace
+am '[]'
+promday 0 "$(day "$(fs $F h1 warning)")"
+promday 1 "$(day "$(fs $F h1 warning)")"
+promday 2 "$(day "$(fs $F h2 warning)")"
+promday 3 "$(day "$(fs $F h3 critical)")"
+go
+jqok "keys recurring only together are listed in spread — the critical (now) key adds neither day nor key" \
+  '.spread == [{alertname: "NodeFilesystemAlmostOutOfSpace", days_present: 3, keys: [{subject: "instance:h1:9100", days_present: 2}, {subject: "instance:h2:9100", days_present: 1}]}]'
+jqok "…in no group and no count" '.groups == [] and .counts.candidates == 0'
+want "…and the summary names it" "spread NodeFilesystemAlmostOutOfSpace: 3/7d"
+rm -f "$H"/prom/day-*.json
+for k in 0 1 2; do promday "$k" "$(day "$(fs $F "h$k" critical)")"; done
+go
+jqok "a name with no dig key is never listed" '.spread == [] and .counts.candidates == 0'
+
+scenario key-retest-hold-exact
+am "[$SER_B]"
+printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":3166,"title":"RetroReportOverdue: the oracle retro group"}]' > "$H/gh-search.json"
+for k in 0 1 2 3 4 5 6; do promday "$k" "$(day "$SB")"; done
+jq -n --arg t "$(iso $((NOW - 10*86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", ts:$t, run:"dig-x/dig-r1-a",
+  members:[{alertname:"RetroReportOverdue", subject:"alert:RetroReportOverdue"}]}]' > "$H/prior.json"
+go
+jqok "a finding on the label-less series does not hold the re-test of {series=…}" \
+  '.counts.retests == 1 and .groups[0].alerts[0].subject == "alert:RetroReportOverdue{series=feedback-triage}"'
 
 # ────────────────────────────────────────────────────────────────────────────────────────────────
 section "rule #6 — unreadable reads fail in the safe direction"

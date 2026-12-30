@@ -16,16 +16,18 @@
 #
 # WHAT `select` DOES, in order:
 #   1. CANDIDATES — every firing Alertmanager alert with `triage: dig` that has STOOD for
-#      ≥ DIG_STANDING_H hours, plus every alertname that fired on ≥ DIG_RECUR_DAYS of the last
-#      DIG_LOOKBACK_D days (Prometheus's ALERTS series, one instant read per day) — recurrence counts
-#      even when it is quiet right now. A stock-chart name has no `triage` label in Prometheus (the
+#      ≥ DIG_STANDING_H hours, plus every (alertname, subject) KEY (step 2) that fired on
+#      ≥ DIG_RECUR_DAYS of the last DIG_LOOKBACK_D days (Prometheus's ALERTS series, one instant read
+#      per day) — recurrence counts even when it is quiet right now. `days_present` is the key's own
+#      count, firing or quiet, never the alertname's (homelab#5403). A name whose `dig` keys recur only
+#      together, none alone, and that has no candidate, is recorded in `spread` and not dug. A stock-chart name has no `triage` label in Prometheus (the
 #      relabel map adds it at SEND time), so a Prometheus-only candidate's triage is resolved from
 #      argocd/platform/values/kube-prometheus-stack-triage.yaml exactly as Alertmanager would see it.
 #   2. SUBJECT — the responder's own cascade, EXTRACTED from responder-argo.yaml at run time (the
 #      `>>>REPLAY:responder-subject>>>` block), never transcribed: one home for "what is this alert
-#      about", and the responder's fixtures pin it. In the selector, a firing alert whose subject is
-#      `alert:<name>` also gets the series' identity labels, `alert:<name>{k=v,…}`; a quiet recurring
-#      candidate keeps the bare form.
+#      about", and the responder's fixtures pin it. In the selector, an alert or daily series whose
+#      subject is `alert:<name>` also gets the series' identity labels, `alert:<name>{k=v,…}` — one
+#      key, firing or quiet (dig_key).
 #   3. EXPLAINED — a candidate is dropped (and RECORDED as dropped, with the reason) when something
 #      already owns it: a declared seat window naming the alert (FU-230 leg b), an OPEN issue in the
 #      org whose title names the alert, an explicit `dig-explained: <Alert> — <reason>` line inside
@@ -43,7 +45,7 @@
 #      alert that fires in episodes is never firing at 03:30Z, so the firing arm alone never
 #      re-tested one (the 2026-12-29 audit; 4 of 7 replays to ~1.7 re-tests/week over December) —
 #      AND no dig finding for the same (alert, subject) exists within DIG_RETEST_HOLD_D days
-#      (default 14; a class subject's bare and labelled forms hold each other, see dug_within) —
+#      (default 14; the exact key only, see dug_within) —
 #      once per hold, since the re-test's own finding then holds it. The session reads the record
 #      and tests ITS claim (ADR-148).
 #   4. GROUPED by ONSET and HOST — the two correlation keys the audit named: alerts that started in
@@ -59,7 +61,9 @@
 #      two subject forms (bare `alert:<name>` ↔ one `alert:<name>{…}` series); held only on the exact key.
 #
 # OUTPUT: one JSON digest (`deep-dig-digest/v1`) on --out (default stdout), plus a human summary
-# on stderr. Rule #6 throughout — an unreadable Alertmanager is a loud exit 1, never an empty
+# on stderr. Its parts: `groups` (selected), `deferred`, `explained`, `spread` ([{alertname,
+# days_present, keys: [{subject, days_present}]}], step 1 — in no group and no `counts` figure),
+# `windows`, `params` and `counts`. Rule #6 throughout — an unreadable Alertmanager is a loud exit 1, never an empty
 # candidate set; an unreadable Prometheus day, window record, search or docs grep degrades to
 # "no evidence of an explanation" (the direction that costs one more look, never a dropped alert).
 #
@@ -113,6 +117,27 @@ dig_subject() { # <alert-json> → "<subject>\t<host>"
   elif [ -n "${_inst:-}" ] && { ! _reporter_target || _instance_is_host; }; then host="${_inst%:*}"
   else host="cluster"; fi
   printf '%s\t%s' "${SUBJ:-alert:$NAME}" "$host"
+}
+
+# The KEY's subject, for a firing alert and a daily series alike. A class subject (`alert:<name>`)
+# carries the series' identity labels, so one series' recurrence, finding or re-test hold is not
+# another's (an issue's title still explains every series). Routing/ownership and scrape-target labels
+# are not identity, except `job` on a series with none of instance/pod/container/service/endpoint: a
+# `sum by (job)` rule tells its series apart by it.
+dig_key() { # <alert-json> → "<subject>\t<host>"
+  local sh subj; sh="$(dig_subject "$1")"
+  subj="$(printf '%s' "$1" | jq -r --arg s "${sh%	*}" '
+    (.labels // {}) as $all | ($all.alertname // "unknown-alert") as $n
+    | if $s == "alert:" + $n then
+        (["instance","pod","container","service","endpoint"] | any(. as $t | $all | has($t))) as $scraped
+        | ([ $all | to_entries[]
+           | select(.key as $k | (["alertname","alertstate","severity","triage","prometheus","platform_machinery",
+                                  "instance","pod","container","service","namespace","endpoint","uid"]
+                                  + (if $scraped then ["job"] else [] end)) | index($k) | not) ]
+           | sort_by(.key) | map("\(.key)=\(.value)") | join(",")) as $l
+        | if $l == "" then $s else "\($s){\($l)}" end
+      else $s end')"
+  printf '%s\t%s' "$subj" "${sh#*	}"
 }
 
 # ── triage resolution for a label set Prometheus holds (no relabel applied yet) ─────────────────
@@ -252,17 +277,13 @@ explain_prior() { # <alertname> <subject> [<startsAt of the firing episode>]
 }
 
 dug_within() { # <alertname> <subject> <days> → "dug <ts> (<verdict>)" for a finding of ANY verdict on the
-  # same (alert, subject) newer than <days>, else nothing — the re-test hold (3b). Same key as explain_prior,
-  # with one widening: a class subject's bare form (`alert:<name>`, a quiet recurring candidate) and its
-  # labelled form (`alert:<name>{k=v,…}`, a firing series) hold each other, so a quiet re-test and a
-  # firing re-test of the same record do not both run inside one hold. Two DIFFERENT label sets still
-  # do not (each series' own hold).
+  # same (alert, subject) newer than <days>, else nothing — the re-test hold (3b). The exact key, as
+  # explain_prior: a quiet and a firing candidate of one series carry the same subject, and a bare
+  # `alert:<name>` is the label-less series only, so it holds no labelled sibling.
   printf '%s' "$PRIOR" | jq -r --arg n "$1" --arg s "$2" --argjson cut "$(( DIG_NOW - $3 * 86400 ))" '
     def keys_of: if (.members | type) == "array" and (.members | length) > 0 then .members
       else [ (.alerts // [])[]? | strings | capture("^(?<alertname>[^ (]+) \\((?<subject>.*)\\)$")? ] end;
-    def same($a): $a == $s or (($a | startswith("alert:")) and ($s | startswith("alert:"))
-      and ((($a | index("{")) == null) or (($s | index("{")) == null)) and (($a | split("{"))[0] == ($s | split("{"))[0]));
-    [ .[]? | select(type == "object") | select(keys_of | any(.alertname == $n and same(.subject)))
+    [ .[]? | select(type == "object") | select(keys_of | any(.alertname == $n and .subject == $s))
       | select(((.ts // "") | if . == "" then 0 else (fromdateiso8601? // 0) end) > $cut) ]
     | first | if . == null then "" else "dug \(.ts) (\(.verdict // "?"))" end' 2>/dev/null
 }
@@ -283,17 +304,39 @@ cmd_select() {
   local AM; AM="$(dig_fetch_am)" || { echo "PROBE_FAILED: Alertmanager unreadable ($DIG_AM_URL) — no digest, that is itself the finding" >&2; exit 1; }
   printf '%s' "$AM" | jq -e 'type == "array"' >/dev/null 2>&1 || { echo "PROBE_FAILED: Alertmanager returned no alert array" >&2; exit 1; }
 
-  # Days-present per alertname over the lookback, and the freshest label set per name.
-  local k DAYS='{}' LATEST='{}' day
+  local tmp; tmp="$(mktemp -d)"; : > "$tmp/cand.jsonl"; : > "$tmp/series.jsonl"; : > "$tmp/firing.jsonl"
+  # The daily reads, one {d: days ago, m: label set} line per series — newest day first.
+  local k day
   for k in $(seq 0 $(( DIG_LOOKBACK_D - 1 ))); do
     day="$(dig_fetch_prom_day "$k" 2>/dev/null)" || day=""
     [ -n "$day" ] || { echo "note: Prometheus day -$k unreadable — recurrence under-counted for that day" >&2; continue; }
-    DAYS="$(jq -n --argjson d "$DAYS" --argjson r "$day" '
-      ($r.data.result // []) | map(.metric.alertname) | unique
-      | reduce .[] as $n ($d; .[$n] = ((.[$n] // 0) + 1))')"
-    LATEST="$(jq -n --argjson l "$LATEST" --argjson r "$day" '
-      ($r.data.result // []) | map(.metric) | reduce .[] as $m ($l; if .[$m.alertname] then . else .[$m.alertname] = $m end)')"
+    printf '%s' "$day" | jq -c --argjson d "$k" '(.data.result // [])[] | {d: $d, m: .metric}' >> "$tmp/series.jsonl" \
+      || echo "note: Prometheus day -$k unreadable — recurrence under-counted for that day" >&2
   done
+  # Days-present per (alertname, subject) KEY over the lookback, with each key's freshest label set.
+  # Only a name that is firing, or present on enough days, can need a key's count; each distinct label
+  # set of those is keyed once.
+  # (names, not the whole alert array: one argument is capped at 128 KiB)
+  local firing_names; firing_names="$(printf '%s' "$AM" | jq -c '[.[].labels.alertname] | unique')"
+  jq -sr --argjson firing "$firing_names" --argjson min "$DIG_RECUR_DAYS" '
+    group_by(.m.alertname)[]
+    | .[0].m.alertname as $n
+    | select($n != "Watchdog" and $n != "InfoInhibitor")
+    | select((map(.d) | unique | length) >= $min or any($firing[]; . == $n))
+    | map(.m) | unique | .[] | tojson' "$tmp/series.jsonl" > "$tmp/labelsets.jsonl" \
+    || { echo "deep-dig-select: counting recurrence FAILED (jq) — no digest written" >&2; rm -rf "$tmp"; exit 1; }
+  while read -r m; do
+      local sh; sh="$(dig_key "$(jq -nc --argjson m "$m" '{status: "quiet", labels: $m}')")"
+      jq -nc --argjson m "$m" --arg subj "${sh%	*}" --arg host "${sh#*	}" '{m: $m, subject: $subj, host: $host}'
+    done < "$tmp/labelsets.jsonl" > "$tmp/keyed.jsonl"
+  jq -n --slurpfile s "$tmp/series.jsonl" --slurpfile x "$tmp/keyed.jsonl" '
+    def id: to_entries | sort_by(.key) | tojson;
+    (reduce $x[] as $e ({}; .[$e.m | id] = $e)) as $ix
+    | reduce $s[] as $r ({}; $ix[$r.m | id] as $e
+        | if $e == null then . else ([$r.m.alertname, $e.subject] | tojson) as $key
+          | .[$key] //= {alertname: $r.m.alertname, subject: $e.subject, host: $e.host, m: $r.m, seen: {}}
+          | .[$key].seen["\($r.d)"] = true end)' > "$tmp/keys.json" \
+    || { echo "deep-dig-select: counting recurrence FAILED (jq) — no digest written" >&2; rm -rf "$tmp"; exit 1; }
 
   # A window EXPLAINS while it is live for triage — its lease (`until`) or a closed window's tail
   # (`tail_until`, FU-230 2026-10-09). The rest of the retained record (agents/seat-window.sh keeps
@@ -310,56 +353,51 @@ cmd_select() {
   [ -n "$WIN_HISTORY" ] || WIN_HISTORY='[]'
   PRIOR="$(dig_prior_findings)"; printf '%s' "$PRIOR" | jq -e 'type == "array"' >/dev/null 2>&1 || PRIOR='[]'
 
-  local tmp; tmp="$(mktemp -d)"; : > "$tmp/cand.jsonl"
-  # (1a) firing + standing
+  # (1a) firing + standing. Every firing alert's key is noted, whatever its triage (1b reads it).
   printf '%s' "$AM" | jq -c '.[] | select(.labels.alertname != "Watchdog" and .labels.alertname != "InfoInhibitor")' \
   | while read -r a; do
-      local name tri started age
+      local name tri started age sh subj days
       name="$(printf '%s' "$a" | jq -r '.labels.alertname')"
       tri="$(printf '%s' "$a" | jq -r '.labels.triage // ""')"
+      sh="$(dig_key "$a")"; subj="${sh%	*}"
+      jq -nc --arg n "$name" --arg s "$subj" '[$n, $s]' >> "$tmp/firing.jsonl"
       [ "$tri" = "dig" ] || continue
       started="$(printf '%s' "$a" | jq -r '.startsAt // ""')"
       age=$(( (DIG_NOW - $(date -u -d "$started" +%s 2>/dev/null || echo "$DIG_NOW")) / 3600 ))
-      [ "$age" -ge "$DIG_STANDING_H" ] || [ "$(printf '%s' "$DAYS" | jq -r --arg n "$name" '.[$n] // 0')" -ge "$DIG_RECUR_DAYS" ] || continue
-      local sh; sh="$(dig_subject "$a")"
-      # A class subject (`alert:<name>`) carries the series' identity labels, so one series' finding
-      # or re-test hold is not another's (an issue's title still explains every series). Routing/ownership
-      # and scrape-target labels are not identity, except `job` on a series with none of
-      # instance/pod/container/service/endpoint: a `sum by (job)` rule tells its series apart by it.
-      local subj; subj="$(printf '%s' "$a" | jq -r --arg s "${sh%	*}" --arg n "$name" '
-        if $s == "alert:" + $n then
-          (.labels // {}) as $all
-          | (["instance","pod","container","service","endpoint"] | any(. as $t | $all | has($t))) as $scraped
-          | ([ $all | to_entries[]
-             | select(.key as $k | (["alertname","alertstate","severity","triage","prometheus","platform_machinery",
-                                    "instance","pod","container","service","namespace","endpoint","uid"]
-                                    + (if $scraped then ["job"] else [] end)) | index($k) | not) ]
-           | sort_by(.key) | map("\(.key)=\(.value)") | join(",")) as $l
-          | if $l == "" then $s else "\($s){\($l)}" end
-        else $s end')"
+      days="$(jq -r --arg n "$name" --arg s "$subj" '.[[$n, $s] | tojson].seen // {} | length' "$tmp/keys.json")"
+      [ "$age" -ge "$DIG_STANDING_H" ] || [ "$days" -ge "$DIG_RECUR_DAYS" ] || continue
       printf '%s' "$a" | jq -c --arg subj "$subj" --arg host "${sh#*	}" --argjson age "$age" --arg started "$started" \
-          --argjson days "$(printf '%s' "$DAYS" | jq -r --arg n "$name" '.[$n] // 0')" \
+          --argjson days "$days" \
           '{alertname: .labels.alertname, subject: $subj, host: $host, triage: "dig", severity: (.labels.severity // ""),
             firing: true, standing_h: $age, days_present: $days, startsAt: $started,
             fingerprint: (.fingerprint // ""), labels: .labels, annotations: (.annotations // {})}' >> "$tmp/cand.jsonl"
     done
-  # (1b) recurring but quiet now — a name present on enough days with no firing entry above
-  local firing_names; firing_names="$(printf '%s' "$AM" | jq -r '[.[].labels.alertname] | unique | .[]')"
-  printf '%s' "$DAYS" | jq -r --argjson min "$DIG_RECUR_DAYS" 'to_entries[] | select(.value >= $min) | .key' \
-  | while read -r name; do
-      case "$name" in Watchdog|InfoInhibitor) continue;; esac
-      grep -qxF "$name" <<< "$firing_names" && continue
-      local m tri sev
-      m="$(printf '%s' "$LATEST" | jq -c --arg n "$name" '.[$n] // {}')"
-      sev="$(printf '%s' "$m" | jq -r '.severity // ""')"
-      tri="$(dig_triage "$name" "$sev" "$(printf '%s' "$m" | jq -r '.triage // ""')")"
+  # (1b) recurring but quiet now — a key present on enough days with no firing alert on it. A key below
+  # the bar is carried only into the spread record: triage is resolved per key, from its freshest labels.
+  : > "$tmp/digkeys.jsonl"
+  jq -c 'to_entries | map(.value) | sort_by([.alertname, .subject])[]' "$tmp/keys.json" \
+  | while read -r e; do
+      local name subj sev tri
+      name="$(printf '%s' "$e" | jq -r '.alertname')"; subj="$(printf '%s' "$e" | jq -r '.subject')"
+      sev="$(printf '%s' "$e" | jq -r '.m.severity // ""')"
+      tri="$(dig_triage "$name" "$sev" "$(printf '%s' "$e" | jq -r '.m.triage // ""')")"
       [ "$tri" = "dig" ] || continue
-      local a sh; a="$(jq -nc --argjson m "$m" '{status: "quiet", labels: $m}')"; sh="$(dig_subject "$a")"
-      jq -nc --arg name "$name" --arg subj "${sh%	*}" --arg host "${sh#*	}" --arg sev "$sev" --argjson m "$m" \
-         --argjson days "$(printf '%s' "$DAYS" | jq -r --arg n "$name" '.[$n] // 0')" \
-         '{alertname: $name, subject: $subj, host: $host, triage: "dig", severity: $sev, firing: false, standing_h: 0,
-           days_present: $days, startsAt: "", fingerprint: "", labels: $m, annotations: {}}' >> "$tmp/cand.jsonl"
+      printf '%s\n' "$e" >> "$tmp/digkeys.jsonl"
+      [ "$(printf '%s' "$e" | jq '.seen | length')" -ge "$DIG_RECUR_DAYS" ] || continue
+      grep -qxF -- "$(jq -nc --arg n "$name" --arg s "$subj" '[$n, $s]')" "$tmp/firing.jsonl" && continue
+      printf '%s' "$e" | jq -c --arg sev "$sev" \
+         '{alertname, subject, host, triage: "dig", severity: $sev, firing: false, standing_h: 0,
+           days_present: (.seen | length), startsAt: "", fingerprint: "", labels: .m, annotations: {}}' >> "$tmp/cand.jsonl"
     done
+  # Recurrence that no single key has: recorded, never dug.
+  jq -s --slurpfile c "$tmp/cand.jsonl" --argjson min "$DIG_RECUR_DAYS" '
+    [ group_by(.alertname)[]
+      | .[0].alertname as $n
+      | (map(.seen | keys) | add | unique | length) as $days
+      | select($days >= $min and all(.[]; (.seen | length) < $min) and (any($c[]; .alertname == $n) | not))
+      | {alertname: $n, days_present: $days, keys: map({subject, days_present: (.seen | length)})} ]' \
+    "$tmp/digkeys.jsonl" > "$tmp/spread.json" \
+    || { echo "deep-dig-select: building the spread record FAILED (jq) — no digest written" >&2; rm -rf "$tmp"; exit 1; }
 
   # (3) explained?
   : > "$tmp/keep.jsonl"; : > "$tmp/expl.jsonl"
@@ -383,7 +421,8 @@ cmd_select() {
   # DIG_PRIOR_SHOW earlier findings from the read-back set, texts cut to DIG_PRIOR_CHARS, so the
   # session confirms or refutes an earlier cause instead of re-deriving it (no session ever read the
   # bucket: the 2026-12-29 audit). SHOWN across the two subject forms of one class alert — a firing
-  # `alert:<name>{k=v,…}` sees a finding written under the quiet bare `alert:<name>` and back — but
+  # `alert:<name>{k=v,…}` sees a finding written under the bare `alert:<name>` (a label-less series or
+  # an older finding) and back — but
   # never a sibling series' labelled one; showing is not holding, explain_prior keeps the exact key.
   printf '%s' "$PRIOR" > "$tmp/prior.json"
   jq -c --slurpfile p "$tmp/prior.json" --argjson show "$DIG_PRIOR_SHOW" --argjson cap "$DIG_PRIOR_CHARS" '
@@ -407,7 +446,7 @@ cmd_select() {
   # (4) group by onset bucket + host, rank, cap
   local bucket=$(( DIG_ONSET_BUCKET_MIN * 60 ))
   jq -sc --argjson b "$bucket" --argjson max "$DIG_MAX_GROUPS" --argjson now "$DIG_NOW" --argjson wh "$WIN_HISTORY" \
-     --arg ts "$(date -u -d "@$DIG_NOW" +%Y-%m-%dT%H:%M:%SZ)" --slurpfile expl "$tmp/expl.jsonl" \
+     --arg ts "$(date -u -d "@$DIG_NOW" +%Y-%m-%dT%H:%M:%SZ)" --slurpfile expl "$tmp/expl.jsonl" --slurpfile spread "$tmp/spread.json" \
      --argjson p "$(jq -n --argjson sh "$DIG_STANDING_H" --argjson rd "$DIG_RECUR_DAYS" --argjson lb "$DIG_LOOKBACK_D" --argjson ob "$DIG_ONSET_BUCKET_MIN" --argjson mg "$DIG_MAX_GROUPS" --argjson rg "$DIG_REDIG_DAYS" \
         --argjson rt "$DIG_RETEST_D" --argjson rq "$DIG_RETEST_QUIET_D" --argjson rh "$DIG_RETEST_HOLD_D" \
         '{standing_h: $sh, recur_days: $rd, lookback_d: $lb, onset_bucket_min: $ob, max_groups: $mg, redig_days: $rg,
@@ -424,7 +463,7 @@ cmd_select() {
     | sort_by((if .retest then 1 else 0 end), -(.alerts | length), -.max_standing_h, .key)
     | {schema: "deep-dig-digest/v1", ts: $ts, params: $p,
        groups: .[:$max], deferred: (.[$max:] | map({key, retest, alerts: (.alerts | map("\(.alertname) (\(.subject))"))})),
-       explained: $expl, windows: $wh,
+       explained: $expl, spread: $spread[0], windows: $wh,
        counts: {candidates: (((map(.alerts | length) | add) // 0) + ($expl | length)),
                 unexplained: ((map(.alerts | length) | add) // 0), explained: ($expl | length),
                 groups: length, selected: (.[:$max] | length),
@@ -441,6 +480,7 @@ cmd_select() {
   jq -r '"deep-dig: \(.counts.candidates) candidate(s) — \(.counts.unexplained) unexplained in \(.counts.groups) group(s) (\(.counts.selected) selected), \(.counts.explained) explained"
          , (.groups[] | "  group \(.key)\(if .retest then " (RE-TEST ← " + ([.alerts[].retest.explained_by] | unique | join(", ")) + ")" else "" end): " + (.alerts | map("\(.alertname) [\(.subject)] standing \(.standing_h)h, \(.days_present)/7d") | join("; ")))
          , (.explained[] | "  explained \(.alertname) [\(.subject)] ← \(.explained_by)")
+         , (.params.lookback_d as $lb | .spread[] | "  spread \(.alertname): \(.days_present)/\($lb)d across \(.keys | length) subject(s), none recurring alone")
          , (.deferred[] | "  deferred \(.key): " + (.alerts | join("; ")))' "$tmp/digest.json" >&2
   rm -rf "$tmp"
 }
