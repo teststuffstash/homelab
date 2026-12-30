@@ -17,8 +17,11 @@
 # templates/ci-runner-cloud-init.yaml.tftpl replaced the VM on apply (the snippet is re-created, and
 # the VM's user_data_file_id went with it — measured 2026-09-08: three merged template commits
 # applied as one destroy+create of VM 9001, 1m39s), which made every `github_runner_version` bump a
-# box-run VM replace. THE TRADE: a cloud-init edit now lands at the next ATTENDED recreate, never by
-# itself. A deliberate recreate is a scoped `plan -replace='proxmox_virtual_environment_vm.<name>[0]'`
+# box-run VM replace. ⚠ BUT a merged template edit still RECREATES BOTH RUNNERS, unattended: the
+# box's `apply_vm_recreate` (policy/mgmt/plan-input.yaml, `mode: "on"` since 2026-11-14) reads a
+# re-created seed snippet as a recreate candidate and runs each runner through runner-maintenance,
+# one VM per tick (docs/management-box.md §Non-Talos VMs). Merge a template edit only when that
+# recreate is wanted. The attended form is a scoped `plan -replace='proxmox_virtual_environment_vm.<name>[0]'`
 # (that flag overrides ignore_changes; never beside `-exclude`), then `scripts/runner-maintenance.sh
 # run <plan-id> <vm>` checks that plan's scope and applies it. The runner is stateless (boot-minted
 # registration, fresh disk), so a replace is a short CI-capacity window: do one runner at a time,

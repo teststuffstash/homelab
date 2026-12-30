@@ -176,11 +176,11 @@ spec:
               limits: { memory: "256Mi" }
     # The platform half: RBAC replacing the chart's ClusterRoleBindings, the ArgoCD Role, the
     # oracle-kargo Project (in-app wave 1), the kargo-write-guard VAP + KargoWriteDenied. The kind
-    # e2e applies exactly this kustomization.
+    # system test applies exactly this kustomization.
     - repoURL: https://github.com/teststuffstash/homelab.git
       targetRevision: master
       path: argocd/resources/kargo
-    # Prod-only objects the kind e2e has no CRDs/backends for: the kargo-api ExternalSecret, the
+    # Prod-only objects the kind system test has no CRDs/backends for: the kargo-api ExternalSecret, the
     # oracle-iac git credential (ESO-minted homelab-deploy token, in kargo-shared-resources), the
     # UI ReferenceGrant.
     - repoURL: https://github.com/teststuffstash/homelab.git
