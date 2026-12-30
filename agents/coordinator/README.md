@@ -316,12 +316,14 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
        minutes with the launcher still at work. Finish your labels and comments and END your
        session; your pod runs the launcher to the ride's end and rings the doorbell then.
 
-     One launch per session.
+     One launch per session. If the call itself is cut off, the launcher is not: never start it
+     a second time (the second call is refused); end your session.
    - **Hold** — only when you will act on this ride's result in this same session (read its
      outcome, then dispatch again or rewrite the item). Run the launcher in the FOREGROUND, as the
-     command itself, with a small `--max-turns`, and wait for it to return. On the claude harness
-     one shell call may run that long here; on another harness, hand over. Your whole session ends
-     at one hour, so hold only a ride that is far shorter.
+     command itself, with a small `--max-turns`, and wait for it to return. Give that shell call
+     a timeout that covers the ride: on the claude harness one call may run up to an hour here
+     (ten minutes when you name none); on another harness, hand over. Your whole session ends at
+     one hour, so hold only a ride that is far shorter.
    - **Never** `timeout`, `nohup`, `&` or a pipe on either call. A killed launcher reports
      nothing, and one left in the background dies with your session.
    - `$COORD_LAUNCH` unset (a run that is not a detached item pod): hold.

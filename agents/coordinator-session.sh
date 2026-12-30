@@ -644,7 +644,7 @@ coord_launch_riding() {   # 0 while a handed-over launch has not ended
 }
 coord_launch_worker_pod() {   # <project> <task> <since, RFC3339> — prints the ride's worker pod once it exists
   kubectl -n "$1" get pods -l "app=agent-session,project=$1" -o json 2>/dev/null \
-    | jq -r --arg p "agent-$1-$2-" --arg s "$3" \
+    | jq -r --arg p "agent-$1-$2-r" --arg s "$3" \
         '[.items[]? | select((.metadata.name // "") | startswith($p)) | select((.metadata.creationTimestamp // "") >= $s)
           | select(.status.phase == "Pending" or .status.phase == "Running") | .metadata.name] | first // empty' 2>/dev/null
 }
@@ -952,11 +952,11 @@ spec:
         # so the raise stays launcher-owned end-to-end — the LLM never assembles the number.
         - name: AGENT_WIP_LIMIT
           value: "${WIP_LIMIT}"
-        # ADR-181: a HELD launcher is one foreground shell call of the session. The harness's own
-        # default (2 min, 10 min at most) would kill it; the session's hour is the bound instead
-        # (coord_session_watch). The worker pod's values (agent-session.sh).
+        # ADR-181: a hand-over is one foreground shell call of up to five minutes, and a HELD
+        # launcher one of up to the session's hour. The harness's own limits (2 min by default,
+        # 10 min at most) would kill both: the default covers the hand-over, the most a held ride.
         - name: BASH_DEFAULT_TIMEOUT_MS
-          value: "3600000"
+          value: "600000"
         - name: BASH_MAX_TIMEOUT_MS
           value: "3600000"
         # FU-270 (c), the loop flip: AGENT_GATEWAY=sessions for the stacks in the /sessions set (empty
