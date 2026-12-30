@@ -1999,6 +1999,7 @@ agents/goal-budget.sh
 agents/agent-session.sh
 agents/retro-session.sh
 agents/argv-guard.sh
+agents/harness-run.sh
 agents/coordinator/reflexes-argo.yaml
 agents/coordinator/review-argo.yaml
 agents/coordinator/reviewer-git.yaml
