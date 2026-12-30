@@ -92,7 +92,7 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 **Today:** `bin/member.sh` and the admission under `src/launch/` answer every bound launch that does not go
 to the island's launcher, from the launcher pod's fresh `master` checkout — a **revert PR**
 (`LAUNCH_ISLAND_FALLBACK_DEFAULT=1`), in force from each pod's next start. That flag does not reach a ride
-the island's launcher takes, and `LaunchIslandMemberErred` does not see its admission. `bin/launcher.sh` gives every
+the island's launcher takes, and `LaunchIslandMemberErred` does not see its admission. `LaunchIslandRideErred` reads the launch run's own report of its end ([specs/launch-run.md](specs/launch-run.md)). `bin/launcher.sh` gives every
 gateway ride the island's launcher can make, a recipe's or a command's, to the launch run: a **revert PR**
 (`LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`), in force from each launcher's next start, gives them back to the
 old launcher, with the plan run and the comparison beside it. A ride under way keeps the launcher it has. Everything
