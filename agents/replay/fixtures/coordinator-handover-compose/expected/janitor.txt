@@ -1,0 +1,4 @@
+OUT DEADLINE 3600
+OUT RUN set +e; coord_gw_claude; RC=$?; upload_transcripts; detach_post; exit $RC
+OUT REACHED: end
+RC 0
