@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prove the HARDENED Kargo OSS + Argo Rollouts install in an ephemeral kind cluster before a change
-# to it touches prod. Run BY HAND: `devbox run e2e` from this directory on a Docker host (the
+# to it touches prod. Run BY HAND: `devbox run system-test` from this directory on a Docker host (the
 # platform-kind-kargo workflow that ran it in CI on homelab#2798 is a governance path — not landed). Follows docs/patterns/kind-ci.md:
 # run-scoped cluster name, stale sweep before create, `docker rm -f -v`, teardown trap with KEEP=1,
 # kind node mirror wiring per the ADR-091 env contract, evidence dir.
@@ -12,16 +12,16 @@
 #
 # Soft assertions: every check records PASS/FAIL and the run continues, so ONE run yields the
 # whole picture (incl. every 403 the kargo SAs hit, from the apiserver audit log). Exit 1 if any
-# FAIL. Evidence: e2e-evidence/<ts>/ at the repo root.
+# FAIL. Evidence: system-test-evidence/<ts>/ at the repo root.
 set -uo pipefail
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$ROOT" || exit 1
 RUN="${GITHUB_RUN_ID:-$$}"
-CLUSTER="homelab-kargo-e2e-${RUN}"
+CLUSTER="homelab-kargo-system-test-${RUN}"
 CTX="kind-${CLUSTER}"
 TS=$(date -u +%Y%m%dT%H%M%SZ)
-EVID="$ROOT/e2e-evidence/$TS"
+EVID="$ROOT/system-test-evidence/$TS"
 mkdir -p "$EVID"
 FX="$ROOT/tests/kind-kargo/fixtures"
 SWEEP_MAX_AGE_MIN=180
@@ -83,7 +83,7 @@ trap cleanup EXIT
 # ── rule 2: sweep stale own-prefix clusters (cancelled jobs never run their trap) ──────────────
 log "pre-create sweep"
 now=$(date -u +%s)
-docker ps -a --filter 'name=^homelab-kargo-e2e-' --format '{{.Names}}' | sort -u | while read -r name; do
+docker ps -a --filter 'name=^homelab-kargo-system-test-' --format '{{.Names}}' | sort -u | while read -r name; do
   [ -n "$name" ] || continue
   created=$(date -u -d "$(docker inspect -f '{{.Created}}' "$name")" +%s 2>/dev/null) || continue
   if [ "$name" = "$CLUSTER-control-plane" ] || [ $(( (now - created) / 60 )) -ge "$SWEEP_MAX_AGE_MIN" ]; then
@@ -98,7 +98,7 @@ log "kind create $CLUSTER ($(kind version))"
 timeout --foreground -k 15 300 kind create cluster --name "$CLUSTER" --wait 120s || { fail cluster-create; exit 1; }
 k version -o json > "$EVID/k8s-version.json" 2>&1
 
-kind_mirror() { # registry mirror-url  (donor: oracle-fleet scripts/lib/e2e-sweep.sh)
+kind_mirror() { # registry mirror-url  (donor: oracle-fleet scripts/lib/system-test-sweep.sh)
   [ -n "$2" ] || return 0
   docker exec "$CLUSTER-control-plane" mkdir -p "/etc/containerd/certs.d/$1"
   printf '[host."%s"]\n  capabilities = ["pull", "resolve"]\n' "$2" \
