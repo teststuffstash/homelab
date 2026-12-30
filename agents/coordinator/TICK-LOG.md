@@ -17150,3 +17150,27 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   launch island still starts pods with one `bash -c` string, though it moved the context to a ConfigMap and finalize to the image.
 - Not done: listed in meta-state's 12-30 ~11:40Z pickup.
 
+## 2026-12-30 (evening) — launch session: Goal #5685 cut, the dispatch step decoupled (ADR-181)
+
+- Operator read the Islands dashboard's "Blocked" table (35 items wait on the operator: agent-loop 11, intake 11, launch 4,
+  dependency-upgrades 3, scan 2, gateway / mgmt-box / retro / router-pair 1 each) and chose a launch session.
+- **The launch Goal sitting owed since 12-26:** one seat-dispatched sitting → Goal #5685 (`goal/5685-launch-rides-watched`,
+  Budget 40), children #5686–#5694; unit lens + two rows lenses (3 blocking findings, all repaired); operator overruled none of
+  the five pins; bound, `goal-lint` 0 FAIL, queued, `ring platform`. #5486 and #5536 absorbed and closed. Hold of 12-25 on
+  `islands/launch/src|bin` lifted by comment on #4024 / #3861 (both stay open as page owners).
+- **#3967 ruled and built:** operator: "decoupling coordination from a launch solves the root of the problem"; two ways, held and
+  fire-and-forget. PR #5695 (ADR-181): the item session writes the launch argv to `$COORD_HANDOVER_FILE` and ends, its pod runs
+  the launcher for the ride; item pods get an 18000 s deadline and the session its own hour. Found on the way: #3895's "ONE way"
+  was the drive's wording under the operator's login, never a ruling.
+- **#5678 (kata chrony drops):** throwaway pods on nx-01: an iptables rule as the sidecar's first act lets one SYN through in 2
+  of 3 runs, so the alert can still fire; `hubble_drop_total` counts each packet twice. Posted on the issue. Second test
+  (`initcall_blacklist=ptp_kvm_init` annotation + 45 min of clock drift) running at wind of this entry.
+- `agents/coordinator/intake-git.yaml`: idp-system added on the operator's word, pushed direct (`1e9de903d`); install and the
+  three-repo mint verified first; generator synced.
+- Later the same session: operator "not overruling any pins", "dashboard yes" → child #5698 (unit lens: 3 blocking, repaired),
+  ten children queued. #5130: operator "did we not decide to decouple … so this is no longer relevant?" → re-ruled
+  `blocked-on: pr=5695`. #5678 second experiment: the `initcall_blacklist=ptp_kvm_init` annotation works, posted.
+- PR #5695 drew four review rounds, each with real defects in the seat's code (a watch that missed the model process; a start
+  limit under the scan's lock; a ring before the worker pod; a cancelled KILL; `set -e` ending a kill loop — the last two found by
+  the new fixture `coordinator-handover`). Round 4 open; the design question behind its first finding went to the operator.
+
