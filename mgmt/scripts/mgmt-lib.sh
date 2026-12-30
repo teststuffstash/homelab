@@ -1807,6 +1807,54 @@ mgmt_apply_window_gate() {
   printf '%s\n' "$held"; return 2
 }
 
+# mgmt_apply_holders_prom <adir> <deferred 0|1> <held lines> → the exposition lines that say WHAT holds the box
+# (mgmt-apply.sh emit_metrics appends them; the dashboard's top panel and MgmtApplyRunnerVerbFailed read them):
+#   mgmt_apply_runner_stopped               1 while the runner verb's STOP marker stands (mgmt-runner.sh writes
+#                                           <adir>/runner-stopped = vm, window, verb log when a recreate FAILED
+#                                           after acting); dropped here once a registry read shows that window
+#                                           gone — closing the window is the clear. An unreadable registry keeps it.
+#   mgmt_apply_runner_stopped_info{vm,window,log}
+#   mgmt_apply_deferred_window_info{id,by,reason,next}  per window the last tick deferred behind (by mgmt-apply =
+#                                           the box's own window), `next` = what a human does about it.
+# Label values drop `"`, `\` and newlines.
+mgmt_apply_holders_prom() {
+  local adir="$1" deferred="$2" held="$3" rstop=0 rvm="" rwin="" rlog="" live lv hl hid hby hre hnx
+  _mgmt_lv() { tr -d '"\\\n' <<<"$1" | cut -c1-200; }
+  if [ -s "$adir/runner-stopped" ]; then
+    IFS=$'\t' read -r rvm rwin rlog <"$adir/runner-stopped"
+    rstop=1
+    if [ -n "$rwin" ] && live="$(mgmt_windows_live 2>/dev/null)" \
+       && lv="$(jq -r --arg w "$rwin" 'any(.[]; .id == $w)' <<<"$live" 2>/dev/null)" && [ "$lv" = false ]; then
+      rm -f "$adir/runner-stopped"; rstop=0
+      log "runner STOP marker cleared: window $rwin ($rvm) is no longer live" >&2
+    fi
+  fi
+  echo "# HELP mgmt_apply_runner_stopped 1 while a ci-runner recreate FAILED after acting and the window it left open is live (cleared by closing that window)."
+  echo "# TYPE mgmt_apply_runner_stopped gauge"
+  echo "mgmt_apply_runner_stopped $rstop"
+  if [ "$rstop" = 1 ]; then
+    echo "# HELP mgmt_apply_runner_stopped_info The stopped runner recreate: the VM, the window it left open, its verb log."
+    echo "# TYPE mgmt_apply_runner_stopped_info gauge"
+    printf 'mgmt_apply_runner_stopped_info{vm="%s",window="%s",log="%s"} 1\n' "$(_mgmt_lv "$rvm")" "$(_mgmt_lv "$rwin")" "$(_mgmt_lv "$rlog")"
+  fi
+  if [ "$deferred" = 1 ] && [ -n "$held" ]; then
+    echo "# HELP mgmt_apply_deferred_window_info Each declared window the last tick deferred behind: id, who opened it (mgmt-apply = the box itself), reason."
+    echo "# TYPE mgmt_apply_deferred_window_info gauge"
+    while IFS= read -r hl; do
+      [ -n "$hl" ] || continue
+      hid="${hl%% (*}"; hby="${hl#* (}"; hby="${hby%%): *}"; hre="${hl#*): }"
+      if [ "$rstop" = 1 ] && [ "$hid" = "$rwin" ]; then
+        hnx="the box's $rvm recreate FAILED after acting and left this window open: read $rlog on 192.168.2.53; if the runner is healthy, bash agents/seat-window.sh close --id $hid and bash scripts/runner-maintenance.sh silence-close $rvm (alert MgmtApplyRunnerVerbFailed)"
+      elif [ "$hby" = mgmt-apply ]; then
+        hnx="the box's own window: an act of the box runs under it, or one died holding it — journalctl -u mgmt-apply on 192.168.2.53 names it"
+      else
+        hnx="a declared window: close it when its work is done (bash agents/seat-window.sh close --id $hid), or reopen it with --admit-apply if the box may apply during it"
+      fi
+      printf 'mgmt_apply_deferred_window_info{id="%s",by="%s",reason="%s",next="%s"} 1\n' "$(_mgmt_lv "$hid")" "$(_mgmt_lv "$hby")" "$(_mgmt_lv "$hre")" "$(tr -d '"\\\n' <<<"$hnx")"
+    done <<<"$held"
+  fi
+}
+
 # ── the post-apply health gate (the unattended /maintenance-window check) ───────────────────────
 # mgmt_health <snapshot|compare <file>> — scripts/maintenance-window.sh's probes (firing alert
 # names, sum(up), cilium's kubernetes-apiserver backend on every node, hard-failed pods, node

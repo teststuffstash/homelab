@@ -98,6 +98,7 @@ mgmt_clone "$REPO" "$REPO_URL" || { log "PROBE-FAIL: clone/fetch failed"; exit 1
 mgmt_tree_path "$REPO" || log "WARN a tree-locked tool is unresolvable from $REPO/devbox.lock (why above) — the steps that need it fail with that reason"
 sha="$(git -C "$REPO" rev-parse origin/master)" || exit 1
 deferred=0; deferred_n=0; deferred_unreadable=0   # FU-300: set by the window gate, read by emit_metrics
+held=""                                            # the gate's `<id> (<by>): <reason>` lines, for mgmt_apply_deferred_window_info
 deferred_verdict=0                                 # FU-302: set by the box-verdict gate
 trap 'emit_metrics $?' EXIT
 last=""; [ -f "$ADIR/applied-rev" ] && last="$(cat "$ADIR/applied-rev")"
@@ -233,6 +234,8 @@ PROM
       grep '^mgmt_apply_ansible_would_change' "$tmp.ans"; } >>"$tmp"
   fi
   rm -f "$tmp.ans"
+  # what holds the box, by name: the stopped runner verb and each window the last tick deferred behind (mgmt-lib.sh)
+  mgmt_apply_holders_prom "$ADIR" "$deferred" "$held" >>"$tmp" 2>/dev/null || true
   [ -s "$ADIR/apply-unexercised" ] && [ -n "$r" ] && awk -F'\t' '{printf "mgmt_apply_errored_unexercised{root=\"%s\",provider=\"%s\",exercised=\"%s\",locked=\"%s\"} 1\n", $1, $2, $3, $4}' "$ADIR/apply-unexercised" >>"$tmp"
   # what is blocked, by name (mgmt-lib.sh) — appended only when the whole block rendered
   if mgmt_apply_blocked_prom "$ADIR" "$a" "${sha:-}" >"$tmp.blk" 2>/dev/null; then cat "$tmp.blk" >>"$tmp"; fi

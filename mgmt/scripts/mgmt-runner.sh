@@ -136,7 +136,14 @@ runner_bracket() {
       log "$root: $name RECREATED (plan $id)"
       mgmt_post_status "$sha" "$CTX" success "$root: $name recreated by the management box (runner-maintenance, plan $id)"
       return 0 ;;
-    1) refuse "$sha" "$root: $name recreate FAILED after acting — its window + silences stay open; read $RUNNER_DIR/$id.verb.log — human" "$(tail -5 "$RUNNER_DIR/$id.verb.log")" ;;
+    1)
+      # The marker the dashboard and MgmtApplyRunnerVerbFailed read (mgmt_apply_runner_stopped_info): which VM,
+      # which window the verb left open, its log. The deferral that follows names only a window, and the
+      # refusal ends at the next master commit, so without it a failed verb reads as an ordinary held window.
+      # mgmt-apply.sh drops it once that window is no longer live (closing the window is the clear).
+      printf '%s\t%s\t%s\n' "$name" "$(grep -oE 'window [^ ]+ open' "$RUNNER_DIR/$id.verb.log" | head -1 | cut -d' ' -f2)" \
+        "$RUNNER_DIR/$id.verb.log" >"$ADIR/runner-stopped"
+      refuse "$sha" "$root: $name recreate FAILED after acting — its window + silences stay open; read $RUNNER_DIR/$id.verb.log — human" "$(tail -5 "$RUNNER_DIR/$id.verb.log")" ;;
     2) refuse "$sha" "$root: $name drain refused, nothing applied (labels restored) — re-tried on the next master commit, or a human" "$(tail -3 "$RUNNER_DIR/$id.verb.log")" ;;
     *) refuse "$sha" "$root: runner-maintenance refused $name before a window (rc $vrc) — human" "$(tail -3 "$RUNNER_DIR/$id.verb.log")" ;;
   esac

@@ -198,6 +198,118 @@
       }
     },
     {
+      "id": 36,
+      "type": "table",
+      "title": "Apply loop — HELD: what holds it and the next step",
+      "description": "mgmt_apply_deferred_window_info — one row per declared window the box's last tick deferred behind (by mgmt-apply = a window the box opened itself), with the next step (mgmt_apply_holders_prom in mgmt/scripts/mgmt-lib.sh). When the box's runner recreate FAILED after acting, its row names the verb log and the two commands that release the box (alert MgmtApplyRunnerVerbFailed). Empty = no window holds the apply loop.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mgmt_apply_deferred_window_info{job=\"mgmt-node\"}",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "instance": true,
+              "job": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "host": true,
+              "Value": true
+            },
+            "indexByName": {
+              "by": 0,
+              "reason": 1,
+              "next": 2,
+              "id": 3
+            },
+            "renameByName": {
+              "by": "opened by",
+              "reason": "window covers",
+              "next": "next step",
+              "id": "window"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "not held — no declared window holds the apply loop"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "by"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "id"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
+      }
+    },
+    {
       "id": 32,
       "type": "table",
       "title": "Merged PRs waiting on the box (touching a surface it applies)",
@@ -210,7 +322,7 @@
         "h": 7,
         "w": 15,
         "x": 0,
-        "y": 8
+        "y": 12
       },
       "targets": [
         {
@@ -369,7 +481,7 @@
         "h": 7,
         "w": 9,
         "x": 15,
-        "y": 8
+        "y": 12
       },
       "targets": [
         {
@@ -448,7 +560,7 @@
         "h": 8,
         "w": 17,
         "x": 0,
-        "y": 15
+        "y": 19
       },
       "targets": [
         {
@@ -600,7 +712,7 @@
         "h": 8,
         "w": 7,
         "x": 17,
-        "y": 15
+        "y": 19
       },
       "targets": [
         {
@@ -708,7 +820,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 23
+        "y": 27
       },
       "panels": []
     },
@@ -725,7 +837,7 @@
         "h": 7,
         "w": 16,
         "x": 0,
-        "y": 24
+        "y": 28
       },
       "targets": [
         {
@@ -949,7 +1061,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 24
+        "y": 28
       },
       "targets": [
         {
@@ -1042,7 +1154,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 24
+        "y": 28
       },
       "targets": [
         {
@@ -1113,7 +1225,7 @@
         "h": 3,
         "w": 4,
         "x": 16,
-        "y": 28
+        "y": 32
       },
       "targets": [
         {
@@ -1225,7 +1337,7 @@
       "id": 7,
       "type": "stat",
       "title": "Deferred / stopped / refused",
-      "description": "mgmt_apply_deferred_window / _deferred_verdict / _helm_stopped / _refused / _post_check_failed — each 1 while the box is stopped on that reason.",
+      "description": "mgmt_apply_deferred_window / _deferred_verdict / _helm_stopped / _refused / _post_check_failed — each 1 while the box is stopped on that reason. mgmt_apply_runner_stopped: the box's ci-runner recreate FAILED after acting and its window holds the box (the HELD table names the next step).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1234,7 +1346,7 @@
         "h": 3,
         "w": 4,
         "x": 20,
-        "y": 28
+        "y": 32
       },
       "targets": [
         {
@@ -1288,6 +1400,17 @@
           },
           "expr": "mgmt_apply_post_check_failed{job=\"mgmt-node\"}",
           "refId": "E",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mgmt_apply_runner_stopped{job=\"mgmt-node\"}",
+          "refId": "F",
           "legendFormat": "__auto",
           "instant": true,
           "range": false
@@ -1389,6 +1512,18 @@
                 "value": "post-check"
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "F"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "runner verb failed"
+              }
+            ]
           }
         ]
       },
@@ -1409,6 +1544,124 @@
       }
     },
     {
+      "id": 37,
+      "type": "table",
+      "title": "In-flight under a window — declared windows live (declared_window_info: the box's runner verb, node-maintenance, seat work)",
+      "description": "One row per LIVE declared window (agents/seat-window.sh registry), as the 2-min cluster-side reader (argocd/resources/upgrade-lease-reader/) publishes it beside the leases. A window is the other way an act is in flight: the box's ci-runner recreate and node-maintenance run under one and take no lease, so the lease table above stays empty for them. opened by mgmt-apply = the management box. admit apply false = it holds the box's apply loop.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 35
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "declared_window_until_timestamp_seconds * on (id) group_left (by, node, admit_apply, reason) declared_window_info",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "container": true,
+              "endpoint": true,
+              "instance": true,
+              "job": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "host": true
+            },
+            "indexByName": {
+              "by": 0,
+              "reason": 1,
+              "node": 2,
+              "admit_apply": 3,
+              "Value": 4,
+              "id": 5
+            },
+            "renameByName": {
+              "by": "opened by",
+              "reason": "covers",
+              "admit_apply": "admits apply",
+              "Value": "until",
+              "id": "window"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          },
+          "noValue": "no declared window is live"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              },
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "by"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        }
+      }
+    },
+    {
       "id": 8,
       "type": "stat",
       "title": "Box loops — last-run age",
@@ -1421,7 +1674,7 @@
         "h": 4,
         "w": 8,
         "x": 0,
-        "y": 31
+        "y": 39
       },
       "targets": [
         {
@@ -1593,7 +1846,7 @@
         "h": 4,
         "w": 5,
         "x": 8,
-        "y": 31
+        "y": 39
       },
       "targets": [
         {
@@ -1703,7 +1956,7 @@
         "h": 4,
         "w": 5,
         "x": 13,
-        "y": 31
+        "y": 39
       },
       "targets": [
         {
@@ -1778,7 +2031,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 31
+        "y": 39
       },
       "targets": [
         {
@@ -1966,7 +2219,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 35
+        "y": 43
       },
       "panels": []
     },
@@ -1983,7 +2236,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 36
+        "y": 44
       },
       "targets": [
         {
@@ -2079,7 +2332,7 @@
         "h": 7,
         "w": 8,
         "x": 4,
-        "y": 36
+        "y": 44
       },
       "description": "argocd_app_info where health_status ≠ Healthy or sync_status ≠ Synced. Empty = the platform converged after the apply.",
       "targets": [
@@ -2166,7 +2419,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 36
+        "y": 44
       },
       "targets": [
         {
@@ -2339,7 +2592,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 36
+        "y": 44
       },
       "targets": [
         {
@@ -2421,7 +2674,7 @@
         "h": 3,
         "w": 12,
         "x": 0,
-        "y": 40
+        "y": 48
       },
       "targets": [
         {
@@ -2563,7 +2816,7 @@
         "h": 3,
         "w": 12,
         "x": 12,
-        "y": 40
+        "y": 48
       },
       "description": "count by (spec_image, current_image) — a Longhorn upgrade's engine-image rollout: progress = volumes moving from the old current_image to the new one. One row = converged.",
       "targets": [
@@ -2632,7 +2885,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 43
+        "y": 51
       },
       "panels": []
     },
@@ -2648,7 +2901,7 @@
         "h": 9,
         "w": 24,
         "x": 0,
-        "y": 44
+        "y": 52
       },
       "description": "max by (alertname) (ALERTS{alertname=~\"UpgradeLease.*|Mgmt.*\"}) — firing weighs 2, pending 1. UpgradeLeaseInFlight is the what-is-in-flight marker (info, never notified); the rest are the belts.",
       "targets": [
@@ -2737,7 +2990,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 53
+        "y": 61
       },
       "targets": [
         {
@@ -2828,7 +3081,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 53
+        "y": 61
       },
       "targets": [
         {
@@ -2920,7 +3173,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 53
+        "y": 61
       },
       "targets": [
         {

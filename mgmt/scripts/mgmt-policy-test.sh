@@ -1125,5 +1125,42 @@ sub master-plan-missing "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.2
 sub master-no-k8s-output "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' 'v1.14.8|v1.14.8|absent|1.20.4|1.20.4' "wk-03 cp-01" "rc1 "
 sub no-shape-needs-no-master "$POL_CP" true "$APPL" none "" "rc0 "
 
+# ── mgmt_apply_holders_prom: WHAT holds the box (the runner STOP marker + the deferral's windows) ────
+hp_ok() { if [ "$2" = 0 ]; then pass=$((pass+1)); echo "PASS holders:$1"; else fail=$((fail+1)); echo "FAIL holders:$1 — $3"; fi; }
+HA="$T/holders"; mkdir -p "$HA"; LIVE_RC=0; LIVE_JSON='[]'
+mgmt_windows_live() { [ "$LIVE_RC" = 0 ] || return 1; printf '%s\n' "$LIVE_JSON"; }
+# no marker, no deferral → the gauge alone, 0
+o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
+grep -qx 'mgmt_apply_runner_stopped 0' <<<"$o" && ! grep -q _info <<<"$o"; hp_ok idle $? "$o"
+# a marker whose window is LIVE → 1 + the info naming VM, window, log; the marker stays
+printf 'ci-runner-01\tseat-1-2\t/var/lib/mgmt/apply/runner/X.verb.log\n' >"$HA/runner-stopped"
+LIVE_JSON='[{"id":"seat-1-2","by":"mgmt-apply"}]'
+o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
+grep -qx 'mgmt_apply_runner_stopped 1' <<<"$o" \
+  && grep -qxF 'mgmt_apply_runner_stopped_info{vm="ci-runner-01",window="seat-1-2",log="/var/lib/mgmt/apply/runner/X.verb.log"} 1' <<<"$o" \
+  && [ -s "$HA/runner-stopped" ]; hp_ok marker-window-live $? "$o"
+# the registry unreadable → the marker stands (fail closed)
+LIVE_RC=1; o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
+grep -qx 'mgmt_apply_runner_stopped 1' <<<"$o" && [ -s "$HA/runner-stopped" ]; hp_ok registry-unreadable-keeps $? "$o"
+LIVE_RC=0
+# the window closed (gone from the live registry) → cleared: 0, no info, marker removed
+LIVE_JSON='[{"id":"other","by":"seat"}]'
+o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
+grep -qx 'mgmt_apply_runner_stopped 0' <<<"$o" && ! grep -q runner_stopped_info <<<"$o" && [ ! -e "$HA/runner-stopped" ]; hp_ok window-closed-clears $? "$o"
+# a deferral → one info per held window: id, by, reason; quotes and backslashes dropped
+H='seat-1798667598-893 (mgmt-apply): ci-runner VM replace: ci-runner-01, plan P — scripts/runner-maintenance.sh
+w2 (seat): a "quoted" \reason'
+o="$(mgmt_apply_holders_prom "$HA" 1 "$H" 2>/dev/null)"
+grep -qE '^mgmt_apply_deferred_window_info\{id="seat-1798667598-893",by="mgmt-apply",reason="ci-runner VM replace: ci-runner-01, plan P — scripts/runner-maintenance.sh",next="the box.s own window: ' <<<"$o" \
+  && grep -qE '^mgmt_apply_deferred_window_info\{id="w2",by="seat",reason="a quoted reason",next="a declared window: close it .*--id w2' <<<"$o"; hp_ok deferral-info $? "$o"
+# the window the stopped runner verb left open → its next step names the log, the close and the silence-close
+printf 'ci-runner-01\tseat-1798667598-893\t/x/Y.verb.log\n' >"$HA/runner-stopped"; LIVE_JSON='[{"id":"seat-1798667598-893"}]'
+o="$(mgmt_apply_holders_prom "$HA" 1 "$H" 2>/dev/null)"
+grep -qE 'id="seat-1798667598-893".*next="the box.s ci-runner-01 recreate FAILED after acting.*read /x/Y\.verb\.log.*close --id seat-1798667598-893.*silence-close ci-runner-01' <<<"$o"; hp_ok stopped-window-next $? "$o"
+rm -f "$HA/runner-stopped"
+# held lines without a deferral (a stale variable) render nothing
+o="$(mgmt_apply_holders_prom "$HA" 0 "$H" 2>/dev/null)"
+! grep -q deferred_window_info <<<"$o"; hp_ok no-deferral-no-info $? "$o"
+
 echo "mgmt-policy-test: PASS $pass/$((pass+fail))"
 [ $fail = 0 ]

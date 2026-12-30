@@ -187,7 +187,8 @@ _runner_plan() {  # <policy> <root> <out> <lock> <flags…> — records the flag
   digest "$3" "$SCOPED" >/dev/null; return 2
 }
 _runner_changes() { jq -r '.resource_changes[]? | select(.change.actions != ["no-op"]) | [.address, (.change.actions | join("+"))] | @tsv' "$3.json"; }
-_runner_verb()   { VERB_CALLS=$((VERB_CALLS+1)); echo "verb $1 $2" >"$T/verbargs"; LOCKLOG="${LOCKLOG}verb "; return "$VERB_RC"; }
+_runner_verb()   { VERB_CALLS=$((VERB_CALLS+1)); echo "verb $1 $2" >"$T/verbargs"; LOCKLOG="${LOCKLOG}verb "
+                   echo "runner-maintenance: window seat-T-1 open"; return "$VERB_RC"; }
 _runner_unlock() { LOCKLOG="${LOCKLOG}unlock "; }
 _runner_relock() { LOCKLOG="${LOCKLOG}relock "; }
 mgmt_post_status() { STATUS="${STATUS}$3:$4"$'\n'; }
@@ -217,6 +218,12 @@ rm -f "$ADIR/runner-done"
 VERB_RC=1; bracket "$POL_ON" "$C_ON"; rc=$?
 eq br-verb-failed-rc 3 "$rc"; has br-verb-failed-why "recreate FAILED after acting" "$REFUSED"
 eq br-verb-failed-recorded "SHA1	$V1" "$(cat "$ADIR/runner-done")"; rm -f "$ADIR/runner-done"
+# … and the STOP marker names the VM, the window its log says it opened, and that log
+eq br-verb-failed-marker-vm "ci-runner-01" "$(cut -f1 "$ADIR/runner-stopped")"
+eq br-verb-failed-marker-window "seat-T-1" "$(cut -f2 "$ADIR/runner-stopped")"
+has br-verb-failed-marker-log 'ci-runner-01\.verb\.log$' "$(cut -f3 "$ADIR/runner-stopped")"; rm -f "$ADIR/runner-stopped"
+# a verb that did not fail after acting writes no marker
+VERB_RC=2; bracket "$POL_ON" "$C_ON"; eq br-drain-no-marker absent "$([ -e "$ADIR/runner-stopped" ] && echo present || echo absent)"
 # verb 2 (drain refused, nothing applied) → refused; NOT recorded (nothing was recreated)
 VERB_RC=2; bracket "$POL_ON" "$C_ON"; rc=$?
 eq br-drain-refused-rc 3 "$rc"; has br-drain-refused-why "drain refused, nothing applied" "$REFUSED"
