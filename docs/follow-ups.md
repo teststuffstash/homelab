@@ -499,8 +499,9 @@ the block needs pruning, not more headings.
       (closed 12-29, the evidence log), oracle #328 (09-01), reviewer #447 (08-14) and PR#1228 (09-01, verdicts lost), #2181 (10-06). Coordinators have
       a by-hand re-fetch in the brief since 12-24 (#5325); the reviewer has nothing.
       **Ruled 2026-12-29:** with no token file, the `gh` wrapper fetches from the git broker for its own role.
-      Wrapper = agent-coordinator#41 (merged) + #42 (its review fixes); launcher half = #5655 (queued).
-      **Next:** both landed → verify on a >60-min coordinator and a late-token review. Relates FU-170, #435.
+      Wrapper = agent-coordinator#41 + #42; launcher half = #5658 (merged 12-30). Both halves live.
+      **Next:** verify on a session whose start token expires mid-run (coordinator pods end at 3600 s, so not
+      "a >60-min coordinator"): a second `role=` broker line from it and a `gh` call that works after the expiry. Relates FU-170, #435.
 - [ ] **FU-172** — **#447 r1 review residues (operator merged wittingly, 2026-08-14).** The
       verdict died in posting (FU-171); the operator merged #447 direct (08:11Z). Findings are
       preserved in S3 (`reviewer-r1-20260814T075318Z`). Remaining: (1) only-free guardrail
