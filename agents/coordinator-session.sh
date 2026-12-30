@@ -218,14 +218,15 @@ POD_SA="agent-coordinator"
 if [ -n "${LOOP_NS_ARG:-}" ]; then
   # FU-080 perStack: the loop home holds NO git Secret — the pod fetches its stack-scoped token
   # per-run from the proxy (TokenReview against its own SA). coordinator-git secretKeyRef/volume
-  # below are optional:true, so their absence in this ns is inert; GH_TOKEN_FILE won't exist and
-  # the gh wrapper falls back to the env this prep exports.
+  # below are optional:true, so their absence in this ns is inert; GH_TOKEN_FILE won't exist, so
+  # the gh wrapper renews the token from the git broker (FU-171; the LOOP_GIT_* this prep exports)
+  # and uses the start token only when the broker does not answer.
   POD_SA="agentstack-loop"
   # >>>REPLAY:loop-fetch-guard>>>
   # homelab#617: split assignment from export so the curl status reaches the || guard. If `export`
   # masks the curl's exit (the old form), a blind coordinator starts. The assignment propagates
   # the failure, triggering the abort.
-  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator\")\" || { echo 'FATAL: loop-git token fetch refused/failed — not running blind'; exit 1; }; export GH_TOKEN; "
+  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=coordinator\")\" || { echo 'FATAL: loop-git token fetch refused/failed — not running blind'; exit 1; }; export GH_TOKEN; export LOOP_GIT_ROLE=coordinator LOOP_GIT_START_TOKEN=\"\$GH_TOKEN\"; "
   # homelab#1095/ADR-119: the issues-only homelab INTAKE token (dedup-and-extend on the platform
   # repo). NON-FATAL by design — absent/refused degrades to the old create-only behavior, never a
   # new hard dependency (the #1136 clone-token precedent).

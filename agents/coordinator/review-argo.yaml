@@ -248,7 +248,7 @@ spec:
     # carried a non-empty loop_ns (a repo of any stack — github-exporter.py stack_loop_ns, from
     # agents/stacks.json). Mirrors coordinate-perstack (coordinate-argo.yaml): the ".+" regex
     # data-filter fails on a missing/empty loop_ns, so plain {repo,number} POSTs take the global
-    # trigger ALONE. A graduated POST satisfies BOTH deps: the global review workflow defers it
+    # trigger ALONE. A POST for a repository of a stack satisfies BOTH deps: the global review workflow defers it
     # (stacks.json guard below) and this trigger reviews it in its own ns.
     - name: review-perstack
       eventSourceName: agent-loop
@@ -265,7 +265,7 @@ spec:
   triggers:
     - template:
         name: submit-review
-        conditions: "review-dep" # scope to the global dep so a graduated POST can't gate it
+        conditions: "review-dep" # scope to the global dep so a POST for a repository of a stack can't gate it
         argoWorkflow:
           operation: submit
           source:
@@ -293,7 +293,7 @@ spec:
               dest: spec.arguments.parameters.1.value
     # FU-100: submit an inline review Workflow INTO <loop_ns> as agentstack-loop — the
     # coordinate-perstack routing applied to reviews, closing the ~15-min cron-only latency for
-    # graduated stacks. Inlined (not a per-stack WorkflowTemplate) so the agentstack Composition
+    # repositories of a stack. Inlined (not a per-stack WorkflowTemplate) so the agentstack Composition
     # stays byte-identical per stack; RBAC = the composed sensor-submit-coordinate Role/Binding
     # in <loop_ns> (generic `workflows create` for the sensor-review SA — already rendered).
     # No rateLimit, matching the global review trigger: the exporter dedups per reviewable head,
@@ -494,12 +494,10 @@ spec:
             # idempotency review-reflex.sh uses. Backstops: reviewer-session.sh's shell guard
             # (agents/reviewer-optout.sh — the stack's reviewer.enabled knob, fail-CLOSED,
             # homelab#204) and then the pod prompt's STEP-0 self-guard on review history.
-            # ⚠ The `graduated` deferral below is NOT the optout. It reads a different field for a
-            # different purpose (which reviewer owns the PR, not whether one should run), and it is
-            # exactly why this site looked safe: platform is graduated, so this workflow never
-            # fired for it — but a NON-graduated stack with reviewer.enabled=false would fall
-            # straight through to the dispatch. The knob is enforced in reviewer-session.sh, once,
-            # for all three sites.
+            # ⚠ The stack deferral below is NOT the optout. It reads which reviewer owns the PR, not
+            # whether one should run. A stack with reviewer.enabled: false is refused further down
+            # whatever else holds: the knob is enforced in reviewer-session.sh, once, for all three
+            # sites.
             if kubectl get pods -n agent-coordinator -l "app=agent-reviewer,project=${REPO},pr=${PR}" \
                  --field-selector=status.phase!=Succeeded,status.phase!=Failed -o name 2>/dev/null | grep -q .; then
               echo "review: ${REPO}#${PR} already under review — skipping (idempotent)"; exit 0
@@ -518,17 +516,19 @@ spec:
             export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
             _clone() { rm -rf /work/homelab; timeout -k 5 120 git clone -c "$_ah" --depth 1 -b master https://github.com/teststuffstash/homelab.git /work/homelab; }
             _clone || { echo "WARN: homelab clone stalled/failed — one retry into a clean directory"; _clone; }
-            # FU-080: a graduated stack is reviewed by its OWN per-stack review-<stack> cron (in
-            # <stack>-agents as agentstack-loop). This global workflow runs as agent-coordinator and
-            # CAN'T create reviewer pods in that ns, so DEFER — the review-perstack trigger above
-            # (FU-100) reviews it near-instantly in <loop_ns>, the */15 cron backstops a routing
-            # miss (e.g. a degraded exporter stacks.json fetch → plain POST lands only here).
-            # Keeps the global + per-stack reviewers from racing the same PR. The global
-            # review-reflex cron skips graduated too.
-            if jq -e --arg r "$REPO" '.stacks[]|select((.graduated//false)==true)|select([.repos[]]|index($r))' /work/homelab/agents/stacks.json >/dev/null 2>&1; then
-              echo "review: $REPO belongs to a graduated stack — deferring to its per-stack review cron"; exit 0
+            # FU-080: a repository of a stack is reviewed by its stack's OWN per-stack review-<stack>
+            # cron (in <stack>-agents as agentstack-loop). This global workflow runs as
+            # agent-coordinator and CAN'T create reviewer pods in that ns, so DEFER — the
+            # review-perstack trigger above (FU-100) reviews it near-instantly in <loop_ns>, the */15
+            # cron backstops a routing miss (e.g. a degraded exporter stacks.json fetch → plain POST
+            # lands only here). Keeps the global + per-stack reviewers from racing the same PR. The
+            # global review-reflex cron leaves every stack to its own reflex too.
+            # >>>REPLAY:review-stack-deferral>>>
+            if jq -e --arg r "$REPO" '.stacks[]|select([.repos[]]|index($r))' /work/homelab/agents/stacks.json >/dev/null 2>&1; then
+              echo "review: $REPO belongs to a stack — deferring to its per-stack review cron"; exit 0
             fi
             exec bash /work/homelab/agents/reviewer-session.sh "$REPO" "$PR"
+            # <<<REPLAY:review-stack-deferral<<<
         env:
           - { name: HOME, value: "/home/node" }
           - { name: ORG, value: "teststuffstash" }

@@ -3,7 +3,7 @@
 The gateway derives the per-(rail, tier) model lists ITSELF, after every good refresh of either catalog
 leg, from the evidence in its own store — the benched rows the OpenRouter leg keeps (`GET /catalog/openrouter`
 `benchmarks`), the Go price (`GET /catalog/opencode` `pricing`), the openrouter models' selected endpoints
-and rides, the manual benchmark rows when a file is mounted, and the policy's `tiers` block. The derivation
+and rides, the codex catalog view's listed, eligible ids (the `codex` rail's candidates), the manual benchmark rows when a file is mounted, and the policy's `tiers` block. The derivation
 is `agent_gateway.tiers`' own (`build_snapshot` assembles the candidate rows, `derive` / `unscored` run the
 rules) — nothing of it is rewritten here; only where its inputs come from and where its output goes.
 
@@ -23,7 +23,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .config import TIERS, Policy
+from .config import RAIL_PREFIX, TIERS, Policy
 from .providers import SNAPSHOT_SOURCE as OR_SOURCE
 from .store import SnapshotCache, Store
 from .tiers import (
@@ -70,7 +70,8 @@ class TierDerivation:
     """Runs `derive` over the store's evidence, keeps the last good result, serves the view."""
 
     def __init__(self, policy: Policy, store: Store, go_view: Callable[[], dict], or_view: Callable[[], dict] | None,
-                 clock, manual_path: str = "", list_prices: Callable[[], dict | None] | None = None):
+                 clock, manual_path: str = "", list_prices: Callable[[], dict | None] | None = None, *,
+                 codex_ids: Callable[[], list[str] | None]):
         self.policy = policy
         self.store = store
         self.go_view = go_view
@@ -78,6 +79,7 @@ class TierDerivation:
         self.clock = clock
         self.manual_path = manual_path
         self.list_prices = list_prices  # the subscription list prices (GW-MODEL-TIERS §The list price); None = none read
+        self.codex_ids = codex_ids  # the codex candidates' ids (`CodexCatalog.candidates`); None = no codex snapshot
         # GW-LEADER §A follower reads the leader's results: the derivation is the store's row, re-read whenever
         # its version moved — the leader derives at its refreshes, every replica's walk reads the result.
         self._cache = SnapshotCache(store, SOURCE, _parse_derivation, "tierview")
@@ -176,6 +178,7 @@ class TierDerivation:
             return False
         gov = self.go_view()
         go_held = (gov.get("sources") or {}).get("config", {}).get("fetched_at") is None
+        codex_ids = self.codex_ids() if "codex" in self.policy.rails else None
         manual, refused = self._manual()
         now = self.clock()
         capability = [[mid, AA_SOURCE, r.get("intelligence"), r.get("coding"), r.get("agentic"), None,
@@ -185,11 +188,11 @@ class TierDerivation:
             go_catalog=gov if not go_held else {"models": {}, "sources": {"config": {"fetched_at": None}}},
             openrouter_catalog=orv,
             anthropic_aliases=self._subscription("anthropic"),
-            codex_candidates=self._subscription("codex"),
+            codex_candidates=[RAIL_PREFIX["codex"] + cid for cid in codex_ids or ()],
             snapshot_at=_iso(now) or "", manual=manual,
             held=active_holds(self.store, now, self.policy.session_ttl_s), axes=(tiers.score, *self.policy.role_axes()),
             list_prices=self.list_prices() if self.list_prices is not None else None)
-        held = {r for r in RAILS if r not in self.policy.rails or (r == "opencode" and go_held)}
+        held = {r for r in RAILS if r not in self.policy.rails or (r == "opencode" and go_held) or (r == "codex" and codex_ids is None)}
         snap["rails"] = {r: rows for r, rows in snap["rails"].items() if r not in held}
         prev = self.body.get("rails") or {}
         rails: dict[str, dict] = {}

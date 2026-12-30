@@ -355,7 +355,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > an **Argo Events** webhook → Sensor → the `review` WorkflowTemplate → `reviewer-session.sh <repo>
 > <pr>`, near-instant instead of the old ≤5-min poll (`agents/coordinator/{review-argo,reflexes-argo}.yaml`);
 > the **review reflex** is now a per-stack `*/15` `review-<stack>` Argo **CronWorkflow BACKSTOP**
-> (AgentStack Composition; the global `review-reflex` CronWorkflow sweeps only ungraduated stacks, today none). GitHub auto-merge completes it.
+> (AgentStack Composition; the global `review-reflex` CronWorkflow sweeps only repositories that no stack lists, today none (it is suspended)). GitHub auto-merge completes it.
 > So in the normal path you do **not** run
 > steps 6–7 by hand — you WATCH the reflexes work and only step in for the exception plays (conflict →
 > close + re-dispatch fresh; changes-requested → next round; round-limit / flip-flop / stale-red →
@@ -1918,8 +1918,8 @@ test Garage)`), and the ledger's reader captures the whole string up to the ` cl
 (homelab#1775 — a no-space capture silently dropped 40% of production markers). `class` is the
 ruling's own diagnosis category; `unknown` is legal and honest.
 `basis`: `observed` = probed/read THIS instance's evidence; `prior` = pattern refs (name them);
-`hypothesis` = untested. **The tag is DATA — it changes no routing, no play behavior.** (#1280's
-rule waits for the distribution; do not implement any basis-keyed branching.)
+`hypothesis` = untested. **The tag is DATA — it changes no routing, no play behavior.** (Do not
+implement any basis-keyed branching: #1280 proposed it and was closed on the evidence.)
 
 The B1 emitter (`agents/ledger.py`) harvests these markers at terminal-label time into the
 `ci_causes: []` row field — closing the recorded "CI cause unclassified" ledger gap (FU-058

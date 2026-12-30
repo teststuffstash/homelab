@@ -199,9 +199,9 @@ docker-container builder's result never reaches the local image store.
 
 ## CI job shape
 
-Gate (fast, ephemeral) **in parallel with** artifact/e2e (long-lived runner); evidence/report
-publishing in a trailing non-required job. The merge-blocking wall is `max(gate, e2e)`, never the
-sum. If the e2e half runs **kind**, its own contract is [`kind-ci.md`](kind-ci.md).
+Gate (fast, ephemeral) **in parallel with** artifact/system-test (long-lived runner); evidence/report
+publishing in a trailing non-required job. The merge-blocking wall is `max(gate, system-test)`, never
+the sum. If the system-test half runs **kind**, its own contract is [`kind-ci.md`](kind-ci.md).
 
 ## What this page does not promise
 

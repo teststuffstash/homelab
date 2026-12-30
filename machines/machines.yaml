@@ -106,6 +106,17 @@
 #                     tofu/talos.tf declines it for exactly this reason). Same boot-from-git
 #                     pattern as `avx2`: the label rides the machine config and survives a
 #                     reinstall, unlike the imperative `kubectl label` on wk-metal-01/-02.
+#   kexec             false ⇒ the node NEVER reboots by kexec: the Talos machine config carries
+#                     machine.sysctls kernel.kexec_load_disabled=1, so Talos's kexec load is
+#                     refused and EVERY reboot (upgrade, `talosctl reboot`, a config-change
+#                     reboot) goes through the firmware instead. Default true (Talos's own
+#                     default: kexec straight into the new kernel, firmware skipped). For a box
+#                     whose boot controller only comes up right after a firmware init — nx-01,
+#                     2026-12-27: the v1.14.8 upgrade's kexec left the SAS3008 unable to reach
+#                     the boot disk, and the node sat in maintenance mode until a BMC power
+#                     cycle. Applies LIVE (a sysctl), no reboot. ⚠ ONE-WAY until the next boot:
+#                     the kernel refuses to set it back to 0, so dropping the flag takes effect
+#                     only after the node's next (firmware) reboot.
 #   reconcile         auto | manual (default manual) — ADR-132 §MB4 layer 3. `auto` hands the node's
 #                     INSTALL (Talos version + schematic, from node_install_targets) to the management
 #                     box's reconciler (mgmt/scripts/mgmt-reconcile.sh, docs/management-box.md §MB4): when the
@@ -708,6 +719,13 @@ machines:
     # laptops fit either one microVM or one runner, which is why tofu/talos.tf declines to label
     # them. This box IS the storage-ledger's "RIDE/ARC box" row, so it carries both (FU-218 (a)).
     arc: true            # join the ARC runner pool (homelab.io/ephemeral LABEL, not the taint)
+    # 2026-12-27: the Talos v1.14.1 → v1.14.8 upgrade rebooted this node by kexec and the new
+    # kernel could not reach the boot disk behind the SAS3008 (`scsi 4:0:0:0: attempting task
+    # abort … CDB: Inquiry`, then `mpt3sas_cm0: removing handle(0x0009)` 23 s after boot) — no
+    # STATE partition, Talos in maintenance mode, the node down 7 h. A BMC `chassis power cycle`
+    # brought it back on v1.14.8 with the disk attached and no abort lines. So this box always
+    # reboots through the firmware, which costs it one firmware POST per reboot.
+    kexec: false         # every reboot is a firmware reboot (kernel.kexec_load_disabled=1)
     # EPHEMERAL (containerd image store + ride scratch) goes on an NVMe, NOT the system disk.
     # Boot stays on the SATA bay drive above: these boards boot LEGACY and a passive M.2 adapter
     # has no option ROM, so an NVMe cannot be a boot device — but it can carry EPHEMERAL, which is
@@ -763,9 +781,13 @@ machines:
     # Installed unattended 2026-09-15 from an answer-file ISO mounted over the BMC's NFS virtual
     # media — no console, no Java iKVM (private register docs/nx-6035-g5.md). Proxmox VE 9.2.2.
     # Storage (read live 2026-12-14): `nvme-thin` (233Gi Micron NVMe thin pool — the VM tier) +
-    # `local-lvm` (700Gi thin pool on the boot disk, a Kingston SA400 960G SATA SSD that replaced the
+    # `local-lvm` (300Gi thin pool since 2026-12-29, was 700Gi; on the boot disk, a Kingston SA400 960G SATA SSD that replaced the
     # WD5000AAKX spinner; holds only the backup Garage CT 220). BIOS boot order was fixed 09-15
     # (Hard Disk #1, Network #2) so a mounted virtual CD can never hijack a boot again.
+    # Mirror since 2026-12-28: `pve/root`, `pve/swap` and (12-29) the `local-lvm` thin pool (300G)
+    # are LVM raid1 across the 960G SA400 and a second SA400 (480G, serial 50026B77822F08DD), GRUB
+    # on both. No TRIM reaches either drive behind the SAS3008. State, limits and the recipes:
+    # docs/runbook.md §nx-02's boot mirror.
     # ⚠ BMC still on the factory credentials — rotation rides the management-segment move (FU-288).
     # ⚠ DR: tofu reaches this box over SSH with the shared pve seed key, and no Proxmox API can
     # inject it — a rebuilt nx-02 needs `ssh-copy-id -i ~/.claude/homelab-pve-ssh/id_ed25519.pub

@@ -80,7 +80,8 @@ render() {   # render <pod> <name> <deadline> → manifest on stdout
   case "$DIND_CONTAINER" in *"- name: dind"*"image: ${AGENT_DIND_IMAGE}"*) ;; *) die "extracted DIND_CONTAINER lacks the pinned dind";; esac
   case "$DIND_CONTAINER" in *__*__*) die "extracted DIND_CONTAINER has an unsubstituted placeholder";; esac
   # every emptyDir gets a sizeLimit (admission policy (n)); the ride's docker-run holds a socket + a toml
-  case "$DOCKER_VOLUMES" in *"emptyDir: {}"*) DOCKER_VOLUMES="${DOCKER_VOLUMES//emptyDir: \{\}/emptyDir: { sizeLimit: 64Mi \}}" ;; esac
+  local mem=$'medium: Memory\n        sizeLimit: 64Mi'
+  case "$DOCKER_VOLUMES" in *"medium: Memory"*) DOCKER_VOLUMES="${DOCKER_VOLUMES//medium: Memory/$mem}" ;; esac
   cat <<EOF
 apiVersion: v1
 kind: Pod

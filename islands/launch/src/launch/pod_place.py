@@ -220,7 +220,7 @@ def _docker(size: str, dind: tuple[str, str, str], knobs: Mapping[str, str]) -> 
         "runtime_class_name": "kata",
         "init_containers": [sidecar],
         "volumes": [
-            {"name": "docker-run", "emptyDir": {}},
+            {"name": "docker-run", "emptyDir": {"medium": "Memory"}},
             {"name": "docker-lib", "ephemeral": {"volumeClaimTemplate": {"spec": {
                 "accessModes": ["ReadWriteOnce"], "volumeMode": "Block", "storageClassName": "longhorn-scratch",
                 "resources": {"requests": {"storage": "20Gi"}}}}}},

@@ -664,7 +664,7 @@ def test_no_block(store, clock, tiers, expected_load, expected_derived):
         derived = None
         if loaded is not None:
             td = TierDerivation(loaded, store, lambda: {"models": {}, "sources": {"config": {"fetched_at": None}}},
-                                lambda: {"benchmarks": BENCHED, "models": {}, "sources": {}}, clock)
+                                lambda: {"benchmarks": BENCHED, "models": {}, "sources": {}}, clock, codex_ids=lambda: None)
             ran = td.run()
             derived = td.view()["derived_at"]
             attach_json("result", {"tiers": loaded.tiers, "ran": ran, "derived_at": derived})

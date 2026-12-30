@@ -37,8 +37,8 @@ bands 0.9 / 0.75 / 0.5, cap 3 — [GW-MODEL-TIERS](../endpoints/catalog.md#gw-mo
 heavy band is 0.87, a stopgap until #2977) so one
 loader shape holds everywhere, but its LISTS stay the fixture ids above and order nothing on the priced
 rails: each policy world's store starts with the derivation the fixture seeds — the fixture ids above, stood in
-for the gateway's derivation on every rail (`opencode`, `openrouter`, and the declared `anthropic` / `codex`
-candidates) — and a row's `derivation` / `store_state` cell overrides it ⚖.
+for the gateway's derivation on every rail (`opencode`, `openrouter`, and the ids the `anthropic` / `codex`
+lists name) — and a row's `derivation` / `store_state` cell overrides it ⚖.
 
 ## Where worlds come from
 
@@ -260,6 +260,12 @@ models beside the three above: `z-ai/glm-5.2` (benched, coding 70, no `intellige
 endpoint). The evidence-age rows ([§The evidence age](../endpoints/catalog.md#the-evidence-age)) set the
 view's `sources.benchmarks.as_of` (or drop it) and its `fetched_at`; their failing refresh is the real
 OpenRouter leg against the fake MCP answering 503.
+
+The codex rows ([GW-MODEL-TIERS §The codex candidates](../endpoints/catalog.md#the-codex-candidates)) run in
+`policy-codex` with `wire-codex` and `codex-canary`. Their hand-written view also holds five `openai/` rows, as
+intelligence · list price out / in per 1M: `m-a` 60 · $40 / $8; `m-b` 54 · $10 / $2; `m-c` 47 · $5 / $1; `m-o`
+none · $12 / $2.4; `fixture-model` 80 · $1 / $0.2. The view's rows are arranged through the `codex-models` record
+and the outcome store.
 
 ## The fake TokenReview (`StaticTokenReviews`)
 

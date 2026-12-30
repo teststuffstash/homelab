@@ -316,6 +316,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       `## Spec changes`. Fix home is likely the island rules (`islands/intake/rules/intake.md` §A queue-ready body,
       spec shape: "new rows live under `## Spec changes`"), not this skill's text.
 
+- [ ] intake-G4 — sighted 2026-12-27 (#5599): a seat-run sitting bound its new issue under a live Goal and held
+      the labels for the lenses; the Goal's checkpoint adopted the undispositioned member and queued it, and the item
+      was dispatched before the repaired body landed. "Write, do not label" does not hold under someone else's
+      Goal. Fix shape (skill step 4 + island-drive §Sittings): bind a filed issue to its Goal only in the repair
+      pass, after the labels; until then name the Goal in prose.
+
 ## maintenance-window
 
 - [x] maintenance-window-G1 — a fix that addressed only the instances in view, reported as the
@@ -371,6 +377,12 @@ bounded build); handoff-G4 waits on claude-jail#11.
       a GitOps-managed Deployment inside a window — a hand `kubectl scale` is reverted by selfHeal, and the root app
       reverts a paused child Application. Improvised: automated off on the root `platform` AND the child, both
       syncPolicies recorded, restored and compared after (the gateway README documents it for that case, #4537).
+- [ ] maintenance-window-G13 — sighted 2026-12-26/27 (Talos v1.14.8 box-run rollout, #5571): the skill has no
+      guidance for a rollout the BOX runs for hours while the seat watches — whether the seat opens a window at all
+      (a seat window HOLDS the box), what the watch is (the improvised `rollout-watch.sh`), and when a
+      workload-health hold may be acked (not when the held node is genuinely down: nx-01 stood ~7 h). Resight
+      12-27 (#5439): an ArgoCD-run operator roll watched with another improvised script (`cnpg-watch.sh`). Fix shape:
+      a "watching a machine-run rollout" section — the window with `--admit-reconciler`/`--admit-apply`, one watch verb.
 
 ## opnsense-as-code
 
@@ -450,6 +462,7 @@ bounded build); handoff-G4 waits on claude-jail#11.
       dispatch CI on the branch, read the PR-only skipped steps against the diff, record both.
       Resight 2026-11-29 (skill-retro, #3869): handed over as red by `pin-only-lint` while the red gate was the
       ADR-103 ratchet replay. "Red by design" names every failed step and means only the guarded check.
+      Resight 2026-12-27 (#5589): dispatched at the start; 50+ min on a busy pool, the hand-off waited. Promote.
 - [ ] seat-review-G2 — dates 2026-11-21, 2026-12-09 (skill-retro): the scope line ("a change the bot cannot review
       … by design") made the seat refuse two legitimate uses until overridden: the reviewer rail latched for hours
       ("seat review, dont stop because of the latch") and a draft PR the bot skips. Fix shape: both join the
@@ -457,6 +470,8 @@ bounded build); handoff-G4 waits on claude-jail#11.
 - [ ] seat-review-G3 — sighted 2026-11-22 (skill-retro, #3627): the review read the diff and verified none of its
       runtime claims ("Did it check any of the facts?"). Fix shape: the prompt lists the PR's runtime claims (runs
       on a runner, needs no credentials, …) and marks each verified/unverified, as the subagent card's report does.
+      Resight 2026-12-27 (#5589): the brief listed nine runtime claims this way; the review verified seven against
+      source and found the one blocking defect in a script the PR did not touch (the Garage backup). Two dates: promote.
 
 ## seat-card
 

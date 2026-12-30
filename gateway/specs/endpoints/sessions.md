@@ -238,6 +238,8 @@ alternative, the outage loop's 5 s, has every waiting caller ask twelve times a 
 switchover measures at 16–17 s). The walk that first finds the store gone defers this way; while the gateway's
 outage flag is set no walk runs at all. The flag clears once the outage loop's flush finds the store answering and its buffer empty; admissions walk again from then. After the caller and body checks, as the drain: a refusal stays a refusal.
 
+Legend, every table of this rule: unless a table or a row says otherwise, the body's stack is `platform`, every credential of that stack resolves, and no rail holds a session.
+
 #### The policy walk
 
 **World: [policy-default](../worlds/README.md#policy-worlds)**, the task `homelab-2588-r1`, round 0. Legend: `tier` / `harness` / `rail` = what the body names, `(policy)` when it does not; `active` = the active
@@ -307,7 +309,7 @@ A boot refresh that does not come back `ok` still derives from the stored snapsh
 
 #### The policy without the priced rails' lists
 
-The subscription rail's list stays required: its derivation candidates are the policy's ids ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)), so the loader refuses a policy without `rails.anthropic.models`, naming it; the priced rails' lists are optional and order nothing.
+The `anthropic` rail's list stays required: its derivation candidates are the policy's ids ([GW-MODEL-TIERS](catalog.md#gw-model-tiers)), so the loader refuses a policy without `rails.anthropic.models`, naming it; the priced rails' lists are optional and order nothing.
 
 | description | policy | load? |
 |---|---|---|

@@ -17,6 +17,17 @@ output "cluster_endpoint" {
   value       = local.cluster_endpoint
 }
 
+# The DECLARED Kubernetes version, as an output so that a version move is VISIBLE in a plan: without it
+# a Kubernetes bump plans as fourteen Talos config applies whose content never leaves the box, and
+# nothing can tell it from any other config change. The management sentinel reads this output's
+# before/after from `.output_changes` to classify a head as a Kubernetes change (ADR-180,
+# docs/management-box.md §MB6 "What counts as a substrate PR"). The same expression the machine
+# configs use (talos.tf, metal.tf) — edit them together.
+output "kubernetes_version" {
+  description = "The Kubernetes version the machine configs declare, without the leading v. Read by the management sentinel's substrate classifier from the plan's output changes."
+  value       = trimprefix(var.kubernetes_version, "v")
+}
+
 # Per-node install target — the DECLARED half of the upgrade verb and of FU-235's
 # declared-vs-live diff. The rule ADR-014's 2026-09-18 amendment makes explicit: an upgrade's
 # `--image` must match on THREE axes (platform, schematic, version), so it is computed here from

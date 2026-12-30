@@ -133,7 +133,6 @@ prometheus:
       - {source_labels: [triage, alertname], regex: ';PrometheusTSDBReloadsFailing', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusTargetLimitHit', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
       - {source_labels: [triage, alertname], regex: ';PrometheusTargetSyncFailure', target_label: triage, replacement: dig}  # generic degraded state; dig if it stands for hours or recurs
-      - {source_labels: [triage, alertname], regex: ';TargetDown', target_label: triage, replacement: dig}  # loki dominates firing minutes; scrape breakage diagnosable
       # ── none ──
       - {source_labels: [triage, alertname], regex: ';AlertmanagerClusterDown', target_label: triage, replacement: none}  # single AM replica: firing means AM down, so it cannot deliver itself; Watchdog dead-man covers
       - {source_labels: [triage, alertname], regex: ';AlertmanagerClusterFailedPeers', target_label: triage, replacement: none}  # cannot fire: single Alertmanager replica, no cluster peers to fail (alertmanager_cluster_failed_peers stays 0)

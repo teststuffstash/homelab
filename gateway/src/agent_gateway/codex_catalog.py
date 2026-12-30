@@ -53,7 +53,7 @@ class CodexCatalog:
 
     def _read(self) -> tuple[tuple | None, str]:
         """GW-CATALOG-CODEX's own read of the record against the snapshot: (snapshot, last_outcome). A newer record
-        that parses replaces the snapshot. The view and a canary admission both make it."""
+        that parses replaces the snapshot. The view, a canary admission and the tier derivation all make it."""
         record = self.store.wire_get(SOURCE)
         snap = self.store.snapshot_load(SOURCE)
         if record is None or record["fetched_at"] is None:
@@ -69,6 +69,15 @@ class CodexCatalog:
 
     def snapshot(self) -> tuple | None:
         return self._read()[0]
+
+    def candidates(self) -> list[str] | None:
+        """GW-MODEL-TIERS §The codex candidates: the view's ids with visibility `list` and state `eligible`, in the view's
+        order, after the same read of the record the view makes. None = no snapshot (the rail is held)."""
+        snap = self.snapshot()
+        if snap is None:
+            return None
+        now = self.clock()
+        return [m["id"] for m in snap[1].get("models", []) if m["visibility"] == "list" and self.state(m["id"], now)[0] == "eligible"]
 
     # -- GW-CATALOG-CODEX-CANARY ------------------------------------------------------------------
     def state(self, cid: str, now: float) -> tuple[str, str | None, float | None]:

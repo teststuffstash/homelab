@@ -90,7 +90,7 @@ variable "matchbox_ca" {
 variable "talos_version" {
   description = "Talos version for the PXE assets. Keep in lockstep with ../ (var.talos_version_worker — PXE installs are workers) and ansible/matchbox-talos-assets.yml."
   type        = string
-  default     = "v1.14.1"
+  default     = "v1.14.8"
 }
 
 # ---- Matchbox container ---------------------------------------------------
@@ -171,7 +171,7 @@ variable "backup_garage_memory_mb" {
 }
 
 variable "backup_garage_disk_gb" {
-  description = "Rootfs size (thin) on nx-02's 700 G SA400 pool — sizing in docs/longhorn-backup.md."
+  description = "Rootfs size (thin) on nx-02's 300 G mirrored SA400 pool (smaller than this since 2026-12-29; the pool's fill is the limit) — sizing in docs/longhorn-backup.md."
   type        = number
   default     = 400
 }

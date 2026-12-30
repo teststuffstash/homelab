@@ -348,3 +348,217 @@ tests:
         exp_samples:
           - labels: '{device="nvme1", job="smartctl-exporter", node="nx-01"}'
             value: 0
+
+  # ── a drive is its serial_number, not its device name (#5614). These groups read ALERTS, which
+  #    carries the alert's exact label set; the annotations are asserted by the groups above.
+  #    First: the 2026-12-27 replay — nx-01's two NVMe drives, a 7 h scrape gap, names exchanged.
+  - interval: 5m
+    input_series:
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-01",device="nvme1",serial_number="CYA5N060310805K39"}'
+        values: '1x2016 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-01",device="nvme1",serial_number="BTHH82940HA4256B"}'
+        values: '_x2100 1x2099 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-01",device="nvme0",serial_number="BTHH82940HA4256B"}'
+        values: '1x2016 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-01",device="nvme0",serial_number="CYA5N060310805K39"}'
+        values: '_x2100 1x2099 stale'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="nx-01",device="nvme1"}'
+        values: '14x1091 15x900 16x23 _x83 4x2099'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="nx-01",device="nvme0"}'
+        values: '4x2016 _x83 16x2099'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="nx-01",device="nvme1"}'
+        values: '138805477261679310000000000x2016 _x83 0x2099'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="nx-01",device="nvme0"}'
+        values: '0x2016 _x83 138805477261679310000000000x2099'
+    promql_expr_test:
+      - expr: 'count(ALERTS{alertname="DiskHealthCounterUnrepresentable"})'
+        eval_time: 24h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: 'count(count_over_time(ALERTS{alertname=~"DiskHealthCounterUnrepresentable|DiskWearRateHigh|DiskMediaErrorsGrowing"}[175h5m]))'
+        eval_time: 343h
+        exp_samples: []
+
+  # ── real signals still fire: renamed inside the window, and a drive with no serial ──────────
+  - interval: 5m
+    input_series:
+      - series: 'smartctl_device{job="smartctl-exporter",node="m70s",device="nvme0",serial_number="ONSET1"}'
+        values: '1x575 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="m70s",device="nvme1",serial_number="ONSET1"}'
+        values: '_x576 1x623 stale'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="m70s",device="nvme0"}'
+        values: '0x287 20000000000000000x287 stale'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="m70s",device="nvme1"}'
+        values: '_x576 20000000000000000x623'
+      - series: 'smartctl_device{job="smartctl-exporter",node="cp-03",device="sdc",serial_number="CRC1"}'
+        values: '1x359 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="cp-03",device="sdd",serial_number="CRC1"}'
+        values: '_x360 1x119 stale'
+      - series: 'smartctl_device_attribute{job="smartctl-exporter",node="cp-03",device="sdc",attribute_name="UDMA_CRC_Error_Count",attribute_value_type="raw"}'
+        values: '5x359 stale'
+      - series: 'smartctl_device_attribute{job="smartctl-exporter",node="cp-03",device="sdd",attribute_name="UDMA_CRC_Error_Count",attribute_value_type="raw"}'
+        values: '_x360 6x119'
+      - series: 'smartctl_device{job="smartctl-exporter",node="wk-04",device="nvme0",serial_number="MED1"}'
+        values: '1x359 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="wk-04",device="nvme1",serial_number="MED1"}'
+        values: '_x360 1x119 stale'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="wk-04",device="nvme0"}'
+        values: '0x359 stale'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="wk-04",device="nvme1"}'
+        values: '_x360 1x119'
+      - series: 'smartctl_device{job="smartctl-exporter",node="wk-02",device="nvme0",serial_number=""}'
+        values: '1x479 stale'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="wk-02",device="nvme0"}'
+        values: '0x359 1x119'
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-02",device="nvme1",serial_number="WEAR1"}'
+        values: '1x899 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-02",device="nvme0",serial_number="WEAR1"}'
+        values: '_x900 1x299 stale'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="nx-02",device="nvme1"}'
+        values: '44x415 45x415 46x67 stale'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="nx-02",device="nvme0"}'
+        values: '_x900 46x299'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="DiskCrcErrorsGrowing",alertstate="firing"}'
+        eval_time: 30h10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="DiskCrcErrorsGrowing", alertstate="firing", job="smartctl-exporter", node="cp-03", device="sdd", severity="warning", triage="none", serial_number="CRC1", attribute_name="UDMA_CRC_Error_Count", attribute_value_type="raw"}'
+            value: 1
+      - expr: 'ALERTS{alertname="DiskMediaErrorsGrowing",alertstate="firing"}'
+        eval_time: 30h10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="DiskMediaErrorsGrowing", alertstate="firing", job="smartctl-exporter", node="wk-04", device="nvme1", severity="warning", triage="dig", serial_number="MED1"}'
+            value: 1
+          - labels: 'ALERTS{alertname="DiskMediaErrorsGrowing", alertstate="firing", job="smartctl-exporter", node="wk-02", device="nvme0", severity="warning", triage="dig"}'
+            value: 1
+      - expr: 'ALERTS{alertname="DiskWearRateHigh",alertstate="firing"}'
+        eval_time: 82h
+        exp_samples:
+          - labels: 'ALERTS{alertname="DiskWearRateHigh", alertstate="firing", job="smartctl-exporter", node="nx-02", device="nvme0", severity="warning", triage="dig", serial_number="WEAR1"}'
+            value: 1
+      - expr: 'ALERTS{alertname="DiskHealthCounterUnrepresentable",alertstate="firing"}'
+        eval_time: 24h
+        exp_samples:
+          - labels: 'ALERTS{alertname="DiskHealthCounterUnrepresentable", alertstate="firing", job="smartctl-exporter", node="m70s", device="nvme0", severity="warning", triage="dig", serial_number="ONSET1", field="media_errors"}'
+            value: 1
+      - expr: 'ALERTS{alertname="DiskHealthCounterUnrepresentable",alertstate="firing"}'
+        eval_time: 49h
+        exp_samples:
+          - labels: 'ALERTS{alertname="DiskHealthCounterUnrepresentable", alertstate="firing", job="smartctl-exporter", node="m70s", device="nvme1", severity="warning", triage="dig", serial_number="ONSET1", field="media_errors"}'
+            value: 1
+      - expr: 'ALERTS{alertname="DiskHealthCounterUnrepresentable",alertstate="firing"}'
+        eval_time: 95h55m
+        exp_samples:
+          - labels: 'ALERTS{alertname="DiskHealthCounterUnrepresentable", alertstate="firing", job="smartctl-exporter", node="m70s", device="nvme1", severity="warning", triage="dig", serial_number="ONSET1", field="media_errors"}'
+            value: 1
+      - expr: 'ALERTS{alertname="DiskHealthCounterUnrepresentable",alertstate="firing"}'
+        eval_time: 96h
+        exp_samples: []
+
+  # ── two drives are never read as one; a drive that stops reporting keeps what it earned ──────
+  - interval: 5m
+    input_series:
+      - series: 'smartctl_device{job="smartctl-exporter",node="hp-01",device="sda",serial_number="EXA"}'
+        values: '1x359 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="hp-01",device="sda",serial_number="EXB"}'
+        values: '_x360 1x839 stale'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="hp-01",device="sda"}'
+        values: '40x359 3x839'
+      - series: 'smartctl_device{job="smartctl-exporter",node="hp-01",device="sdb",serial_number="EXB"}'
+        values: '1x359 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="hp-01",device="sdb",serial_number="EXA"}'
+        values: '_x360 1x839 stale'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="hp-01",device="sdb"}'
+        values: '3x359 40x839'
+      - series: 'smartctl_device{job="smartctl-exporter",node="m70s",device="nvme0",serial_number="GONE1"}'
+        values: '1x575 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="m70s",device="nvme0",serial_number="NEW1"}'
+        values: '_x576 1x623 stale'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="m70s",device="nvme0"}'
+        values: '0x575 20000000000000000x623'
+      - series: 'smartctl_device_percentage_used{job="smartctl-exporter",node="m70s",device="nvme0"}'
+        values: '5x575 60x623'
+      - series: 'smartctl_device{job="smartctl-exporter",node="wk-04",device="nvme0",serial_number="DEAD1"}'
+        values: '1x371 stale'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="wk-04",device="nvme0"}'
+        values: '0x359 1x11 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-01",device="nvme0",serial_number="AWAY1"}'
+        values: '1x287 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="nx-01",device="nvme1",serial_number="AWAY1"}'
+        values: '_x1152 1x47 stale'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="nx-01",device="nvme0"}'
+        values: '138805477261679310000000000x287 stale'
+      - series: 'smartctl_device_media_errors{job="smartctl-exporter",node="nx-01",device="nvme1"}'
+        values: '_x1152 138805477261679310000000000x47'
+    promql_expr_test:
+      - expr: 'count(count_over_time(ALERTS{alertname="DiskWearRateHigh"}[99h]))'
+        eval_time: 99h
+        exp_samples: []
+      - expr: 'ALERTS{alertname="DiskMediaErrorsGrowing",alertstate="firing"}'
+        eval_time: 31h30m
+        exp_samples:
+          - labels: 'ALERTS{alertname="DiskMediaErrorsGrowing", alertstate="firing", job="smartctl-exporter", node="wk-04", device="nvme0", severity="warning", triage="dig", serial_number="DEAD1"}'
+            value: 1
+      - expr: 'ALERTS{alertname="DiskMediaErrorsGrowing",alertstate="firing"}'
+        eval_time: 53h50m
+        exp_samples:
+          - labels: 'ALERTS{alertname="DiskMediaErrorsGrowing", alertstate="firing", job="smartctl-exporter", node="wk-04", device="nvme0", severity="warning", triage="dig", serial_number="DEAD1"}'
+            value: 1
+      - expr: 'ALERTS{alertname="DiskMediaErrorsGrowing",alertstate="firing"}'
+        eval_time: 54h
+        exp_samples: []
+      - expr: 'count(count_over_time(ALERTS{alertname="DiskMediaErrorsGrowing",node="m70s"}[99h]))'
+        eval_time: 99h
+        exp_samples: []
+      - expr: 'ALERTS{alertname="DiskHealthCounterUnrepresentable",alertstate="firing"}'
+        eval_time: 49h
+        exp_samples:
+          - labels: 'ALERTS{alertname="DiskHealthCounterUnrepresentable", alertstate="firing", job="smartctl-exporter", node="m70s", device="nvme0", severity="warning", triage="dig", serial_number="NEW1", field="media_errors"}'
+            value: 1
+      - expr: 'ALERTS{alertname="DiskHealthCounterUnrepresentable",node="nx-01"}'
+        eval_time: 97h
+        exp_samples: []
+
+  # ── DiskDefectsGrowing: renamed with a real +1, then exchanged / replaced with none ────────────
+  - interval: 5m
+    input_series:
+      - series: 'smartctl_device{job="smartctl-exporter",node="hp-01",device="sda",serial_number="DEF1"}'
+        values: '1x71 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="hp-01",device="sdb",serial_number="DEF1"}'
+        values: '_x72 1x35 stale'
+      - series: 'smartctl_device_attribute{job="smartctl-exporter",node="hp-01",device="sda",attribute_name="Reallocated_Sector_Ct",attribute_value_type="raw"}'
+        values: '8x71 stale'
+      - series: 'smartctl_device_attribute{job="smartctl-exporter",node="hp-01",device="sdb",attribute_name="Reallocated_Sector_Ct",attribute_value_type="raw"}'
+        values: '_x72 9x35'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="DiskDefectsGrowing",alertstate="firing"}'
+        eval_time: 8h
+        exp_samples:
+          - labels: 'ALERTS{alertname="DiskDefectsGrowing", alertstate="firing", job="smartctl-exporter", node="hp-01", device="sdb", severity="warning", triage="dig", serial_number="DEF1", attribute_name="Reallocated_Sector_Ct", attribute_value_type="raw"}'
+            value: 1
+
+  - interval: 5m
+    input_series:
+      - series: 'smartctl_device{job="smartctl-exporter",node="hp-01",device="sda",serial_number="EXA"}'
+        values: '1x71 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="hp-01",device="sda",serial_number="EXB"}'
+        values: '_x72 1x35 stale'
+      - series: 'smartctl_device_attribute{job="smartctl-exporter",node="hp-01",device="sda",attribute_name="Reallocated_Sector_Ct",attribute_value_type="raw"}'
+        values: '8x71 0x35'
+      - series: 'smartctl_device{job="smartctl-exporter",node="hp-01",device="sdb",serial_number="EXB"}'
+        values: '1x71 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="hp-01",device="sdb",serial_number="EXA"}'
+        values: '_x72 1x35 stale'
+      - series: 'smartctl_device_attribute{job="smartctl-exporter",node="hp-01",device="sdb",attribute_name="Reallocated_Sector_Ct",attribute_value_type="raw"}'
+        values: '0x71 8x35'
+      - series: 'smartctl_device{job="smartctl-exporter",node="m70s",device="sda",serial_number="GONE2"}'
+        values: '1x71 stale'
+      - series: 'smartctl_device{job="smartctl-exporter",node="m70s",device="sda",serial_number="NEW2"}'
+        values: '_x72 1x35 stale'
+      - series: 'smartctl_device_attribute{job="smartctl-exporter",node="m70s",device="sda",attribute_name="Reallocated_Sector_Ct",attribute_value_type="raw"}'
+        values: '0x71 8x35'
+    promql_expr_test:
+      - expr: 'count(count_over_time(ALERTS{alertname="DiskDefectsGrowing"}[9h]))'
+        eval_time: 9h
+        exp_samples: []

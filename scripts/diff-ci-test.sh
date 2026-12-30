@@ -68,6 +68,10 @@ sel nope devbox.json;                                              all unreadabl
 sel nope .github/workflows/ci.yaml;                                all ci-yaml
 sel nope;                                                          all empty-list
 
+# 5b. what mgmt-kata-probe.sh reads outside mgmt/ selects its fixture
+sel nope islands/launch/src/launch/pod_place.py;     is kata-probe-volume mgmt-policy-test true
+sel nope argocd/components/agent-images/images.env;  is kata-probe-image mgmt-policy-test true
+
 # 6. a docs-only change stays narrow (the selection is not "every row" by accident)
 sel nope docs/ci.md
 is docs-only xr-render false

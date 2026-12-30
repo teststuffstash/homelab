@@ -328,6 +328,7 @@ is stale, so it cannot drift the way the prose register did.
 | `docker-paths/not-reached` | actions | - | `agents/agent-session.sh` | - |
 | `docker-paths/reached` | actions | - | `agents/agent-session.sh` | - |
 | `docker-paths/undeclared` | actions | - | `agents/agent-session.sh` | - |
+| `docker-volumes` | actions | - | `agents/agent-session.sh` | - |
 | `done-phantom-belt-beyond-window` | actions | - | `agents/coordinator-scan.sh` | IL-T28 |
 | `done-phantom-belt` | actions | - | `agents/coordinator-scan.sh` | IL-T28 |
 | `doorbell/collapse` | actions | - | `agents/coordinator-scan.sh` | - |
@@ -359,6 +360,7 @@ is stale, so it cannot drift the way the prose register did.
 | `fleet-fault-unlatch-issue-no-pr` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fleet-fault-unlatch-no-marker` | actions | - | `agents/coordinator-scan.sh` | - |
 | `fleet-fault-unlatch-probe-fail` | actions | - | `agents/coordinator-scan.sh` | - |
+| `fleet-reader-no-address` | actions | - | `agents/coordinator-scan.sh` | IL-T30 |
 | `fleet-reader-rekey` | table | - | `agents/coordinator-scan.sh` | IL-T30 |
 | `fleet-strike-reader` | actions | - | `agents/coordinator-scan.sh` | IL-T30 |
 | `footprint-conflict-predicate/footprint-conflict-predicate` | suite | - | `-` | - |
@@ -428,6 +430,8 @@ is stale, so it cannot drift the way the prose register did.
 | `loop-fetch-guard/broker-fallback` | actions | - | `agents/coordinator-session.sh` | - |
 | `loop-fetch-guard/broker-first-sites` | suite | - | `agents/coordinator-session.sh` | - |
 | `loop-fetch-guard/loop-fetch-guard` | actions | - | `agents/coordinator-session.sh` | - |
+| `loop-fetch-guard/renewal-env-coordinator` | actions | - | `agents/coordinator-session.sh` | - |
+| `loop-fetch-guard/renewal-env-reviewer` | actions | - | `agents/reviewer-session.sh` | - |
 | `loop-fetch-guard/reviewer-fetch-retry` | actions | - | `agents/reviewer-session.sh` | - |
 | `major-arm-guard-armed-major` | actions | - | `agents/agent-session.sh` | - |
 | `major-arm-guard-ordinary` | actions | - | `agents/agent-session.sh` | - |
@@ -570,6 +574,8 @@ is stale, so it cannot drift the way the prose register did.
 | `review-pick/same-lane-oldest` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/superseded-cancel-admitted` | actions | - | `agents/review-reflex.sh` | MP-T03 |
 | `review-pick/two-lanes-two-picks` | actions | - | `agents/review-reflex.sh` | MP-T03 |
+| `review-stack-scope/reflex` | table | stacks | `agents/review-reflex.sh` | - |
+| `review-stack-scope/workflow` | table | stacks | `agents/coordinator/review-argo.yaml` | - |
 | `reviewer-codex-invoke/codex-missing` | actions | - | `agents/harness-run.sh` | - |
 | `reviewer-codex-invoke/flags-mcp-rubric` | actions | - | `agents/harness-run.sh` | - |
 | `reviewer-codex-invoke/no-mcp-warn` | actions | - | `agents/harness-run.sh` | - |

@@ -127,3 +127,79 @@
   when:
     - opnsense_webgui_althostnames | length > 0
     - (sys_identity.stdout | trim).split('|')[1] != opnsense_webgui_althostnames
+
+# --- pfsync: pass rules whose states the pair does not sync (opnsense_nosync_rules) -------------
+# Why and which flows: group_vars/opnsense.yml; the mechanism: docs/router-move.md §pfsync. The same
+# shape as the haproxy role's two rules (automation rules sit after the generated ones and before
+# the LAN default allow). The role OWNS the `nosync:` description prefix: a listed rule is created if
+# absent, an unlisted one with the prefix is deleted. `changed_when: true` on both: raw never POSTs in
+# check mode and reports no change for the skipped POST, so without it a `--check` would read a
+# missing (or a stale) rule as changed=0.
+#
+# THE WAN BOUNDARY (ADR-152 (4), docs/management-box.md §Router config converge): this play is
+# box-converged, so the list may only pass LAN-in or WAN-OUT. A WAN-in pass rule opens the router to
+# the internet and stays a human apply — the assert refuses it before anything is read or written.
+- name: Every no-pfsync rule is lan/in or wan/out and carries the owned prefix
+  ansible.builtin.assert:
+    that:
+      - "(item.interface ~ '/' ~ item.direction) in ['lan/in', 'wan/out']"
+      - "item.description is match('nosync: ')"
+    fail_msg: "opnsense_nosync_rules: '{{ item.description }}' must be lan/in or wan/out with a `nosync: ` description (a WAN-in pass rule is never box-applied, ADR-152 (4))"
+    quiet: true
+  loop: "{{ opnsense_nosync_rules }}"
+  loop_control: { label: "{{ item.interface }}/{{ item.direction }}" }
+
+- name: Read firewall automation rules
+  oxlorg.opnsense.raw: { module: firewall, controller: filter, command: searchRule }
+  register: sys_fw_rules
+
+- name: "pf rule with no pfsync: {{ item.description }}"
+  oxlorg.opnsense.raw:
+    module: firewall
+    controller: filter
+    command: addRule
+    action: post
+    data:
+      rule:
+        enabled: "1"
+        sequence: "{{ item.sequence }}"
+        action: pass
+        quick: "1"
+        interface: "{{ item.interface }}"
+        direction: "{{ item.direction }}"
+        ipprotocol: inet
+        protocol: TCP
+        source_net: "{{ item.source_net }}"
+        destination_net: "{{ item.destination_net }}"
+        destination_not: "{{ item.destination_not }}"
+        destination_port: "{{ item.destination_port }}"
+        disablereplyto: "{{ item.disablereplyto | default('0') }}"
+        nopfsync: "1"
+        description: "{{ item.description }}"
+  when: item.description not in (sys_fw_rules.response.rows | map(attribute='description') | list)
+  loop: "{{ opnsense_nosync_rules }}"
+  loop_control: { label: "{{ item.interface }}/{{ item.direction }}" }
+  register: sys_fw_add
+  changed_when: true
+  failed_when: (sys_fw_add.response.result | default('')) != 'saved' and not ansible_check_mode
+
+- name: "Delete an owned no-pfsync rule that is no longer listed: {{ item.description }}"
+  oxlorg.opnsense.raw:
+    module: firewall
+    controller: filter
+    command: "delRule/{{ item.uuid }}"
+    action: post
+  when: item.description not in (opnsense_nosync_rules | map(attribute='description') | list)
+  loop: "{{ sys_fw_rules.response.rows | selectattr('description', 'match', 'nosync: ') | list }}"
+  loop_control: { label: "{{ item.description }}" }
+  register: sys_fw_del
+  changed_when: true
+  failed_when: (sys_fw_del.response.result | default('')) != 'deleted' and not ansible_check_mode
+
+# Every real run, not only after a write: a run whose apply failed after its adds saved would
+# otherwise skip both on the rerun and end green with the rules not loaded in pf. The apply
+# reloads the ruleset and keeps the states.
+- name: Apply the firewall rules
+  oxlorg.opnsense.raw: { module: firewall, controller: filter, command: apply, action: post }
+  when: not ansible_check_mode
+  changed_when: sys_fw_add is changed or sys_fw_del is changed

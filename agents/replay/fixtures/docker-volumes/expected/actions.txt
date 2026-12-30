@@ -1,0 +1,15 @@
+OUT volumeMounts:
+OUT         - { name: docker-run, mountPath: /docker-run }
+OUT volumes:
+OUT     - name: docker-run
+OUT       emptyDir:
+OUT         medium: Memory
+OUT     - name: docker-lib
+OUT       ephemeral:
+OUT         volumeClaimTemplate:
+OUT           spec:
+OUT             accessModes: ["ReadWriteOnce"]
+OUT             volumeMode: Block
+OUT             storageClassName: longhorn-scratch
+OUT             resources: { requests: { storage: 20Gi } }
+RC 0

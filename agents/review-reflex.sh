@@ -39,33 +39,33 @@ ORG="${ORG:-teststuffstash}"
 # the reflex runs from a fresh homelab clone each tick, so the stack list is always current
 # (found live: PR oracle-fleet#5 sat green+armed+unapproved for 90min because this list was
 # hardcoded to the sleep repos; TICK-LOG 2026-07-09).
+# >>>REPLAY:reflex-stack-scope>>>
 if [ -n "${AGENT_REPOS:-}" ]; then
   REPOS="$AGENT_REPOS"
 else
-  _HERE=$(cd "$(dirname "$0")" && pwd)
-  REPOS=$(jq -r '.stacks[].repos[]' "$_HERE/stacks.json" 2>/dev/null | sort -u | tr '
+  REPOS=$(jq -r '.stacks[].repos[]' "$HERE/stacks.json" 2>/dev/null | sort -u | tr '
 ' ' ')
   REPOS="${REPOS:-sleep-tracking snore-recorder}"
 fi
-# FU-080 per-stack review cutover (mirror of coordinator-scan's graduated skip): a GRADUATED stack
-# is reviewed by its OWN per-stack reflex — SCAN_STACK set → scope to that stack's repos and dispatch
-# the reviewer pod INTO <stack>-agents as agentstack-loop (--loop-ns, broker role=reviewer). The
-# GLOBAL reflex (SCAN_STACK unset) SKIPS graduated stacks so the two never double-review. graduated
-# from stacks.json (the committed mirror — always present here; the reviewer.enabled knob below is
-# orthogonal: "review at all" vs "review here-vs-per-stack").
-_HERE="${_HERE:-$(cd "$(dirname "$0")" && pwd)}"
+# FU-080 per-stack review: every stack of stacks.json is reviewed by its OWN per-stack reflex —
+# SCAN_STACK set → scope to that stack's repos and dispatch the reviewer pod INTO <stack>-agents as
+# agentstack-loop (--loop-ns, broker role=reviewer). The GLOBAL run (SCAN_STACK unset) leaves every
+# stack of the stacks file to the stack's own reflex, so the two never double-review; only a repo no
+# stack lists is left (AGENT_REPOS can name one). An unreadable stacks file drops nothing. The
+# reviewer.enabled knob below is orthogonal: "review at all" vs "review here-vs-per-stack".
 LOOP_NS_ARG=""
 if [ -n "${SCAN_STACK:-}" ]; then
-  REPOS=$(jq -r --arg s "$SCAN_STACK" '.stacks[]|select(.name==$s)|.repos[]' "$_HERE/stacks.json" 2>/dev/null | sort -u | tr '\n' ' ')
+  REPOS=$(jq -r --arg s "$SCAN_STACK" '.stacks[]|select(.name==$s)|.repos[]' "$HERE/stacks.json" 2>/dev/null | sort -u | tr '\n' ' ')
   LOOP_NS_ARG="${SCAN_STACK}-agents"
 else
-  grad_repos=$(jq -r '.stacks[]|select((.graduated // false)==true)|.repos[]' "$_HERE/stacks.json" 2>/dev/null | sort -u | tr '\n' ' ')
-  if [ -n "$grad_repos" ]; then
+  stack_repos=$(jq -r '.stacks[].repos[]' "$HERE/stacks.json" 2>/dev/null | sort -u | tr '\n' ' ') || stack_repos=""
+  if [ -n "$stack_repos" ]; then
     kept=""
-    for r in $REPOS; do case " $grad_repos " in *" $r "*) ;; *) kept="$kept $r";; esac; done
+    for r in $REPOS; do case " $stack_repos " in *" $r "*) ;; *) kept="$kept $r";; esac; done
     REPOS="$kept"
   fi
 fi
+# <<<REPLAY:reflex-stack-scope<<<
 
 # FU-104 TEETH: a stack whose error budget is BURNT gets its auto-merge lane parked — this
 # reflex simply stops dispatching reviews for its repos (no bot approval ⇒ auto-merge never

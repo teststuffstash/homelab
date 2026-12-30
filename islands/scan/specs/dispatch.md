@@ -284,7 +284,7 @@ Legend: every row runs the entry as in the table above. `E` is `spawn queued-dis
 ### SCAN-DISPATCH-ADMISSION
 
 The item session's LLM is admitted by the gateway: on a stack that `GW_SESSIONS_STACKS` (`agents/gateway-admit.sh`)
-lists — all five today — a headless item session calls `gw_admit --stack <stack> --role coordinator --task <pod> --tier <heavy|""> --harness
+lists — `platform`, `oracle`, `circles`, `sleep` and `idp`, all five today — a headless item session calls `gw_admit --stack <stack> --role coordinator --task <pod> --tier <heavy|""> --harness
 claude` in-pod (the `coordinator-gateway-session` block, `coordinator-session.sh:374-440`) and
 runs claude on the env the gateway returned; a `defer` ends the tick with exit 0, no claude run and no doorbell;
 a refusal before any request or a fail-closed answer (an HTTP 503 among them) ends the tick the same way, with one line
@@ -295,10 +295,9 @@ other clause passes `""`. A missing caller token is a refusal before any request
 like after any other refusal. A `--launch` pod ([SCAN-DISPATCH-RERUN](#scan-dispatch-rerun))
 makes no admission: it runs no LLM.
 
-⚑ gaps (the redrawn contract is not reached):
-- a stack that `GW_SESSIONS_STACKS` does not list — none today — makes no admission: its coordinator resolves its model via `resolve-model.sh --role coordinator` →
-  the old proxy's `/route` (`coordinator-session.sh:91-140`; unverified, no row);
-- the old script's scan itself probes `subscription-latch.sh --pick-rail` before each spawn (`coordinator_rail`),
+A coordinator session of a stack that `GW_SESSIONS_STACKS` does not list — none today — is refused by the launcher before a pod exists, unless it is a `--launch` pod: one line on stderr that starts `PREFLIGHT REFUSED:` and exit 2, no admission and no LLM (the old member: `agents/coordinator-session.sh`, homelab#5539; unverified, no row — the replay case is `coordinator-route-skip/scan-item-outside`).
+
+⚑ gap (2026-11-30, PR #3968 → work #3890): the old script's scan itself probes `subscription-latch.sh --pick-rail` before each spawn (`coordinator_rail`),
   ends the pass when both rails are latched, and **defers a `goal-decompose`/`goal-checkpoint` unit
   rather than dispatch it on the Go rail** (`goal_lane_clause`, ⚖ — the class pins a specific
   subscription model). In the redrawn contract this is the gateway's `defer` with

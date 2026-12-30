@@ -1,0 +1,5 @@
+# id | world | patch | env | expect | params
+named-repos | | | NAMED=1 | global | repos=other
+all-stack-repos | | | | global | repos=
+named-repos-unreadable | unreadable | | NAMED=1 | global-unreadable |
+scan-stack-graduated-false | | | SCAN_STACK=alpha | stack |

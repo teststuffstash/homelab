@@ -150,7 +150,7 @@ behind), and the loader refuses unknown keys by design (`_keys`): #2810 shipped 
 beside its parser and the old image crash-looped the single Recreate replica for the whole gap
 (2026-10-22 06:55–07:0xZ). Values of known keys roll freely. Its rails' tier LISTS order nothing: `GW-MODEL-TIERS` derives the lists the admission walks at
 every good catalog refresh from the gateway's own store under the policy's `tiers` block (git keeps
-only those numbers); the `anthropic` and `codex` lists declare those rails' candidates, and the
+only those numbers); the `anthropic` list declares that rail's candidates, the `codex` rail's come from its catalog view, and the
 priced rails' lists are left for the post-launch policy edit (homelab#3305) — no snapshot is
 committed or mounted for the derivation.
 
