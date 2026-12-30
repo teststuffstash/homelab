@@ -35,7 +35,7 @@ place the code still names one is counted under [LAUNCH-ADMIT-NO-MODEL](#launch-
 | [LAUNCH-ADMIT-HELPER](#launch-admit-helper) | the helper | 🚧 WIP → #5021 (the rows of its three tables are cases sourced from this page over the worlds in `worlds/gateway/`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/gateway_admit.py`; nothing published); unverified — the jail-canary caller path (a minted token for `AGENT_GATEWAY_CALLER_SA`) has no row; the island component does not implement the lane (`gw_admit_lane`) yet, and it has no replay row — `agents/deep-dig-test.sh` and `islands/intake/tests/island-intake-test.sh` drive `agents/gateway-admit.sh`, not the island file |
 | [LAUNCH-ADMIT-BOUND](#launch-admit-bound) | the helper | 🚧 WIP → #5021 (all 7 rows are cases sourced from this page: 3 against `islands/launch/src/launch/gateway_admit.py`, 4 through `islands/launch/src/launch/launcher_admission.py`; nothing published) |
 | [LAUNCH-ADMIT-LAUNCHER](#launch-admit-launcher) | the worker launcher | 🚧 WIP → #5021 (22 of the 24 rows of "Admission through the launcher" and every row of "A key the gateway holds", of "What an exit does to the session" and of "What the pod read answers" are cases sourced from this page over the worlds in `worlds/`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/launcher_admission.py`, `islands/launch/src/launch/exit_release.py` and `islands/launch/src/launch/pod_phase.py`; nothing published) · ⚑ gap (2026-11-25, PR #3788 → work #3409): rows `off` and `other-stack` are the old path, which the island does not build; the old launcher admits the stacks of its `/sessions` set (`GW_SESSIONS_STACKS`, `agents/gateway-admit.sh`), a set the island does not hold |
-| [LAUNCH-ADMIT-NO-MODEL](#launch-admit-no-model) | the worker launcher | ⚑ gap (2026-11-14, PR #3401 → work #3409): every ride of a stack outside the `/sessions` set takes the old path — 1 `/route`, 2 `/router-status`, 2 `/opencode-limit`, 1 `--pick-rail`, 2 `/report` + 1 report URL, 3 `model_id.py` parses, 7 model-literal lines in `agent-session.sh` (fixtures pinning the OLD behaviour: `route-request`, `rail-degrade`, `go-rail-latch`, `fu088-ladder`, `model-id-carrier`, `pick-rail`, `strike-retry`, `router-report-*`) |
+| [LAUNCH-ADMIT-NO-MODEL](#launch-admit-no-model) | the worker launcher | ⚑ gap (2026-11-14, PR #3401 → work #3409): every ride of a stack outside the `/sessions` set takes the old path — 1 `/route`, 2 `/router-status`, 1 `/opencode-limit`, 1 `--pick-rail`, 2 `/report` + 1 report URL, 3 `model_id.py` parses, 7 model-literal lines in `agent-session.sh` (fixtures pinning the OLD behaviour: `route-request`, `rail-degrade`, `go-rail-latch`, `fu088-ladder`, `model-id-carrier`, `pick-rail`, `strike-retry`, `router-report-*`) |
 
 ## The helper
 
@@ -90,7 +90,7 @@ every lane would then read as a wait anyway (unverified — no row on this page)
 
 Legend: `args` = the `gw_admit` argv beyond `--stack platform`; `reply` = the seam's answer
 (world; `—` = no request, so none); `rc?` = the return code; `outputs?` = the `GW_*` values that matter for the row (`—` =
-all empty). A `dispatch` reply is a usable dispatch for harness `claude`. On an unbound row `outputs?` also says what is written to the `--env-file` `F`.
+all empty). A `dispatch` reply is a usable dispatch for harness `claude`. A `503 tokenreview-transient` reply is the body `{"error":{"code":"tokenreview-transient","message":"TokenReview unavailable; retry"}}`. On an unbound row `outputs?` also says what is written to the `--env-file` `F`.
 
 | description | world | args | reply | rc? | outputs? |
 |---|---|---|---|---|---|
@@ -207,7 +207,7 @@ command, and an interactive pod has none), a non-integer round, an attempt < 1, 
 `agentstack-worker`, name `agent-<repo>-<task>-r<round>` (the pod-name block reuses it verbatim,
 [LAUNCH-POD-IDENTITY](pod.md#launch-pod-identity)). `--harness` reaches the request only when
 explicit (it narrows the walk to that dialect); `AGENT_GATEWAY_RAIL`, `AGENT_GATEWAY_ROLE`,
-`AGENT_GATEWAY_CANARY` are operator knobs (`AGENT_GATEWAY_CANARY=<model>@<provider>` is split on `@`: the first part becomes the request's `canary.model`, the second its `canary.provider`); `AGENT_GATEWAY_ATTEMPT` is set only by the launcher's
+`AGENT_GATEWAY_CANARY` are operator knobs (`AGENT_GATEWAY_RAIL` is sent as the request's `rail` and `AGENT_GATEWAY_ROLE` as its `role`, in place of `worker`; `AGENT_GATEWAY_ATTEMPT` above 1 is sent as its `attempt`; `AGENT_GATEWAY_CANARY=<model>@<provider>` is split on `@`: the first part becomes the request's `canary.model`, the second its `canary.provider`); `AGENT_GATEWAY_ATTEMPT` is set only by the launcher's
 own re-admission ([LAUNCH-OUTCOME-GATEWAY](outcome.md#launch-outcome-gateway)). A defer or a
 fail-closed is exit 1 — the dispatcher's requeue path; a key the gateway holds is exit 3 (below). From a dispatch on the launcher holds one
 session; an exit releases it unless this launch's pod may still be riding. On dispatch the harness and model are the gateway's: an unbound claude ride runs `GW_WIRE_MODEL`, a bound claude ride's pod runs the `ANTHROPIC_MODEL` it pulled ([LAUNCH-POD-ENV-PULL](pod.md#launch-pod-env-pull); `GW_WIRE_MODEL` is then only a label for lines and manifests), opencode
@@ -327,12 +327,11 @@ is a different method — it counted every routing-shaped statement, these count
 |---|---|---|---|
 | `POST /route` (9-field body: stack, task, role, session, key_ref, chain, deny, labels, urgency) | `agent-session.sh` :368–402 (`REPLAY:route-request`) | 1 call + 1 request assembly (+ 1 `gh issue view` for the labels) | GW-SESSIONS-ADMIT |
 | `GET /router-status` (credit floor, capacity down, serving classes) | `agent-session.sh` :496 (`REPLAY:rail-degrade`), :3903 (`REPLAY:strike-retry`) | 2 | GW-SESSIONS-CAPACITY's defer; GW-SESSIONS-RETRY |
-| `GET /opencode-limit` (Go window latch) | `agent-session.sh` :2822 (`REPLAY:fu088-gates`); `subscription-latch.sh` :62– | 1 + 1 | GW-SESSIONS-CAPACITY |
-| `subscription-latch.sh --pick-rail` → `GET /anthropic-limit` | `agent-session.sh` :2922 | 1 | GW-SESSIONS-CAPACITY |
+| `GET /opencode-limit` (Go window latch) | `agent-session.sh` :2822 (`REPLAY:fu088-gates`) | 1 | GW-SESSIONS-CAPACITY |
+| `subscription-latch.sh --pick-rail` (answers `anthropic`; it sends no request) | `agent-session.sh` :2922 | 1 | GW-SESSIONS-CAPACITY |
 | `POST /report` + the pod's `AGENT_REPORT_URL` | `agent-session.sh` :3735, :3738 (`REPLAY:router-report`), :3159 | 2 + 1 | GW-SESSIONS-OUTCOME ([LAUNCH-OUTCOME-GATEWAY](outcome.md#launch-outcome-gateway)) |
 | `model_id.py --shell` parse of a launcher-held model id | `agent-session.sh` :686, :689, :692 (`REPLAY:model-id-resolution`) | 3 | GW-MODEL-RESOLVE (the gateway strips the rail prefix) |
 | model literals (`openrouter/deepseek/deepseek-v4-flash` default, `claude/haiku` fallback ×2, the Go 1 000 000-token window ×2, the claude-default swap ×2) | `agent-session.sh` :101, :590, :1599, :2208, :2213, :2854, :2956 | 7 lines | the policy's tier lists; `context_tokens` (GW-SESSIONS-ENV) |
-| model literals (the Go fallback rail's model) | `subscription-latch.sh` :79, :80 | 2 lines | GW-SESSIONS-ADMIT |
 | the chainless guard (a stack without `workerModel` must be routed authoritatively) | `agent-session.sh` :631 (`REPLAY:chainless-guard`) | 1 | nothing — no chain exists to guard |
 | claim knobs read for routing (`workerModel`, `workerModelFallbacks`, `routerMode`, `modelDeny`, `subscriptionFallback`) | `agent-session.sh` `_srow` reads | 9 reads | the claim's `modelDeny` projected into the gateway policy (§Interfaces "Claim") |
 | the pricing table (`_MODEL_PRICE`, 10 ids) + the default `--model` | `estimate_budget.py` :89–100, :666 | 11 | [LAUNCH-BUDGET-CR](budget.md#launch-budget-cr)'s ⚑ gap |

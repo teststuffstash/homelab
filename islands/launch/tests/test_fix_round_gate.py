@@ -41,8 +41,8 @@ def test_every_fix_round_row_has_a_case() -> None:
 def test_the_other_reads_table_is_whole() -> None:
     import test_fix_round_reads_cases as fr
     ids = [r.id for r in fr.ROWS]
-    assert len(ids) == 11
-    assert len(set(ids)) == 11
+    assert len(ids) == 13
+    assert len(set(ids)) == 13
     params = fr.test_fix_round_reads.pytestmark[0].args[1]
     assert [p.id for p in params] == ids
     assert ids == fr.CASE_IDS
@@ -180,6 +180,17 @@ def test_inline_comments() -> None:
         assert r.index[1] == "reviews.md  OK"
 
 
+@pytest.mark.parametrize("call", [inline_call, conversation_call])
+def test_a_later_page_that_is_no_list_drops_the_earlier_ones(call) -> None:
+    d = base()
+    d[call(R, N)] = [{**comment(2, "t", "ARBITRATE: page one"), "path": "a", "line": 1}] * 100
+    d[call(R, N, 2)] = {"message": "x"}
+    r = run(d)
+    assert isinstance(r, FixRound)
+    assert "page one" not in r.reviews_md
+    assert r.arbitration_md is None
+
+
 def test_the_ruling_across_both_surfaces() -> None:
     d = base()
     d[conversation_call(R, N)] = [comment(2, "2026-01-01T00:00:00Z", "ARBITRATE: pr")]
@@ -210,15 +221,15 @@ def test_the_inline_comments_table_is_whole() -> None:
     import test_inline_comments_cases as ic
     rows = table_under("Inline comments", page=ic.CONTEXT)
     ids = [r.id for r in rows]
-    assert len(rows) == 10
-    assert len(set(ids)) == 10
+    assert len(rows) == 13
+    assert len(set(ids)) == 13
     assert not set(ids) & {r.id for r in ROWS}
     params = ic.test_inline_comments.pytestmark[0].args[1]
     assert [p.id for p in params] == ids
     assert ids == ic.CASE_IDS
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
     assert all(r["world"] == WORLD and r["rc?"] == "—" for r in rows)
-    assert sum(1 for r in rows if r["inline_md?"] == "—") == 5
+    assert sum(1 for r in rows if r["inline_md?"] == "—") == 6
 
 
 def test_inline_comment_entries_in_the_answers_order() -> None:

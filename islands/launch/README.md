@@ -41,9 +41,9 @@ member list from this table ([ADR-178](../../docs/adr.md)): a row that leaves en
 | replay families (source = a member above; read-only — the comparison) | `agents/replay/fixtures/{argv-max-turns, base-arm-*, major-arm-guard-*, preflight-malformed-block, goal-ancestor, goal-budget-gate, goal-budget-refusal, gateway-admit, gateway-sessions, gateway-sessions-island, gateway-env-pull, gateway-outcome, harness-enforce-default, harness-run-cmd, cred-inject-unconditional, context-prefetch*, agent-session-paginated-reviews, ci-failure-run-select, pf-cm-init, fu042-*, env-card-*, specs-process, image-volumes, context-repos-prelude, opencode-session-config, opencode-hostaliases, nix-registry-env, python-profile-env, ride-size, argv-payload, run-phase-metric, transcript-mirror-probe, post-merge-push, strike-quota-classifier, router-report-*, strike-retry, model-id-carrier, go-rail-latch, fu088-ladder, route-request, pick-rail}` | — |
 
 **Not members, though the spike's cut grouped them here** (consumed, owned elsewhere):
-[`agents/subscription-latch.sh`](../../agents/subscription-latch.sh) — the launcher calls it once (the
-`--pick-rail` ladder); review-reflex, reviewer-session, coordinator-session and four manifests
-call it too. [`agents/machine-comment.sh`](../../agents/machine-comment.sh) and
+[`agents/subscription-latch.sh`](../../agents/subscription-latch.sh) — the launcher calls it once
+(`--pick-rail`, which answers `anthropic` and asks nobody); review-reflex, coordinator-scan,
+coordinator-session and `scripts/coordinate-ring.sh` call it too. [`agents/machine-comment.sh`](../../agents/machine-comment.sh) and
 [`agents/goal-budget.sh`](../../agents/goal-budget.sh) — shared with the scan (the one machine channel;
 the `Budget:` arithmetic). All three are seam libraries in §Interfaces' sense; the routing one
 is old contract that the gateway retires.
@@ -73,7 +73,7 @@ notice the switch-over.
 | claim | the AgentStack read (`repos[].fixer.{docker, rideSize, egress, imageVolumes}`, `repos[].specs`, `repos[].extraSpecs`, `spec.mcp`) and the `stacks.json` mirror row | `argocd/resources/agentstack/xrd.yaml` |
 | GitHub | the issue, its comments, the PR, its reviews and check runs (REST only) | [specs/context.md](specs/context.md) |
 | agent-runtime | the pod's `AGENT_RUN_STATS` line (finalize) | [specs/outcome.md](specs/outcome.md) |
-| old proxy (until it retires) | `/route`, `/router-status`, `/opencode-limit`, `/anthropic-limit`, `/report`, `/git-token` | ⚑ gap rows on [specs/admission.md](specs/admission.md#launch-admit-no-model) |
+| old proxy (until it retires) | `/route`, `/router-status`, `/opencode-limit`, `/report`, `/git-token` | ⚑ gap rows on [specs/admission.md](specs/admission.md#launch-admit-no-model) |
 
 ## Read set
 
