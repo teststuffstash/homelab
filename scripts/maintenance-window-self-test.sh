@@ -53,7 +53,8 @@ JSON
   *"rollout status"*ds/cilium*) printf 'daemon set "cilium" successfully rolled out\n' ;;
   # ---- the window tool's reads ----
   *"get nodes"*) [ "${FAKE_NODES_FAIL:-0}" = 1 ] && exit 0; printf 'n1 Ready <none> 1d v1\n' ;;
-  *"get pods -A"*) [ "${FAKE_PODS_FAIL:-0}" = 1 ] && exit 1; printf 'ns p1 1/1 Running 0 1d\n' ;;
+  *"get pods -A"*custom-columns*) [ "${FAKE_POD_WHERE_FAIL:-0}" = 1 ] && exit 1; printf '%b' "${FAKE_POD_WHERE:-ns p1 n1 10.0.0.1\n}" ;;
+  *"get pods -A"*) [ "${FAKE_PODS_FAIL:-0}" = 1 ] && exit 1; printf '%b' "${FAKE_PODS_TEXT:-ns p1 1/1 Running 0 1d\n}" ;;
   *"get pod -l k8s-app=cilium"*)
     [ "${FAKE_CILIUM_LIST_FAIL:-0}" = 1 ] && exit 1
     # `partial` needs two agents: one answers, one does not.
@@ -407,6 +408,21 @@ out="$(sc "Watchdog TargetDown{instance=10.0.0.1:9100} TargetDown{instance=10.9.
 [ "$rc" -eq 2 ] && ok "…blocks when ANY instance of a name is the VM's" || bad "scope mixed rc=$rc: $out"
 FAKE_PROM=1 FAKE_ALERTS="Watchdog" FAKE_UP=100 bash "$SUT" compare "$TMP/base-sc.json" --scope-vm vm-a >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 64 ] && ok "a scope without --scope-ip is a usage error (rc 64)" || bad "scope without ip rc=$rc"
+# The hard-failed-pod check under SCOPE (the 2026-12-30 ci-runner-01 shape): a pod failing on another node
+# is OUT OF SCOPE and passes; one on the VM (by node name or hostIP) blocks; unscoped stays strict; a failed
+# scoped read is UNREADABLE, never a pass.
+BADP='ns p1 1/1 Running 0 1d\nagent-coordinator respond-x 0/1 Error 0 5m\n'
+out="$(FAKE_PODS_TEXT="$BADP" FAKE_POD_WHERE='ns p1 n1 10.0.0.1\nagent-coordinator respond-x wk-01 192.168.2.61\n' sc "Watchdog")"; rc=$?
+[ "$rc" -eq 0 ] && grep -q "hard-failed pods: 0 -> 1, but OUT OF SCOPE (none on vm-a)" <<<"$out" && grep -q "agent-coordinator/respond-x (Error)" <<<"$out" \
+  && ok "scoped compare passes a pod failing on another node, and lists it" || bad "scoped pod elsewhere rc=$rc: $out"
+out="$(FAKE_PODS_TEXT="$BADP" FAKE_POD_WHERE='ns p1 n1 10.0.0.1\nagent-coordinator respond-x vm-a 10.0.0.9\n' sc "Watchdog")"; rc=$?
+[ "$rc" -eq 2 ] && grep -q "hard-failed pods on vm-a: 1" <<<"$out" && ok "…blocks on a pod failing on the VM (node name)" || bad "scoped pod on vm rc=$rc: $out"
+out="$(FAKE_PODS_TEXT="$BADP" FAKE_POD_WHERE='ns p1 n1 10.0.0.1\nagent-coordinator respond-x other 10.9.9.9\n' sc "Watchdog")"; rc=$?
+[ "$rc" -eq 2 ] && ok "…blocks on a pod whose hostIP is the VM's ip" || bad "scoped pod hostIP rc=$rc: $out"
+out="$(FAKE_PODS_TEXT="$BADP" FAKE_POD_WHERE_FAIL=1 sc "Watchdog")"; rc=$?
+[ "$rc" -eq 2 ] && grep -q "pods UNREADABLE — the scoped pod read failed" <<<"$out" && ok "…a failed scoped read is UNREADABLE, never a pass" || bad "scoped read fail rc=$rc: $out"
+out="$(FAKE_PODS_TEXT="$BADP" FAKE_PROM=1 FAKE_ALERTS="Watchdog" FAKE_UP=100 bash "$SUT" compare "$TMP/base-sc.json" 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && grep -q "⚠ hard-failed pods: 0 -> 1" <<<"$out" && ok "…unscoped, the same pod still blocks (the default stays strict)" || bad "unscoped pod rc=$rc: $out"
 # The stock meta-alerts are never NEW (GAPS maintenance-window-G4): InfoInhibitor flaps with any
 # `info` alert and landed between open and check in window after window; the route drops it, so does the diff.
 jq '.alerts=[]' "$TMP/base.json" > "$TMP/base-nometa.json"

@@ -157,6 +157,10 @@ VENDOR_LABEL_KEY="scope"; VENDOR_LABEL_VALUE="vendor"
 # name counts only if one of its firing instances is in scope — `instance` host == ip, a `vm`, `name`
 # (the pve guest alerts: PveVmIoError, PveGuestSwapped) or `host` label == the vm name, or the alert
 # name starts with the prefix. Out-of-scope names print and pass; the responder still sees them.
+# The hard-failed-pod check is scoped the same way: such a machine runs no pod, so under a scope a
+# failed pod counts only if it runs on it (its node is the vm, or its hostIP is the ip) — any other
+# pod failing elsewhere prints OUT OF SCOPE and passes (2026-12-30: an agent pod's Error failed the
+# ci-runner-01 recreate and held the management box).
 # Empty (the default) = every new name counts, as before. Never set without an ip (fail closed).
 SCOPE='{}'
 
@@ -215,6 +219,16 @@ pods_bad_list() {
   # A cluster with zero pods is not a thing; an empty body here means the read, not the cluster.
   [ -n "$out" ] || return 1
   awk -v re="$POD_BAD_STATES" '$4 ~ re {print $1"/"$2" ("$4")"}' <<<"$out"
+}
+# pods_bad_scoped → the hard-failed pods (pods_bad_list's lines) that run on the SCOPE machine; rc 1 = a read failed.
+pods_bad_scoped() {
+  local bad where vm ip
+  bad="$(pods_bad_list)" || return 1
+  [ -n "$bad" ] || return 0
+  where="$(kubectl get pods -A --no-headers -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,NODE:.spec.nodeName,HOST:.status.hostIP 2>/dev/null)" || return 1
+  vm="$(jq -r '.vm // ""' <<<"$SCOPE")"; ip="$(jq -r '.ip // ""' <<<"$SCOPE")"
+  awk -v vm="$vm" -v ip="$ip" 'NR==FNR { if (($3 != "" && $3 == vm) || ($4 != "" && $4 == ip)) on[$1"/"$2]=1; next }
+       { split($1, k, " "); if (on[k[1]]) print }' <(printf '%s\n' "$where") <(printf '%s\n' "$bad")
 }
 node_count() {
   local out
@@ -642,8 +656,19 @@ compare_snapshots() { # <baseline-json> <now-json>
   if [ "$(jq -r .pods_ok <<<"$now")" != true ]; then
     echo "  ⚠ pods UNREADABLE — 'kubectl get pods -A' failed; the pod check did NOT run"; rc=2
   else
-    local p0 p1; p0="$(jq -r .pods_bad <<<"$b")"; p1="$(jq -r .pods_bad <<<"$now")"
-    if [ "$p1" -gt "$p0" ]; then
+    local p0 p1 ps; p0="$(jq -r .pods_bad <<<"$b")"; p1="$(jq -r .pods_bad <<<"$now")"
+    if [ "$p1" -gt "$p0" ] && [ "$(jq -r '.ip // ""' <<<"$SCOPE")" != "" ]; then
+      # SCOPE: only a failed pod ON the machine counts (header §SCOPE)
+      if ! ps="$(pods_bad_scoped)"; then
+        echo "  ⚠ pods UNREADABLE — the scoped pod read failed; the pod check did NOT run"; rc=2
+      elif [ -n "$ps" ]; then
+        echo "  ⚠ hard-failed pods on $(jq -r 'if (.vm // "") != "" then .vm else .ip end' <<<"$SCOPE"): $(grep -c . <<<"$ps")"
+        sed 's/^/       /' <<<"$ps"; rc=2
+      else
+        echo "  ok  hard-failed pods: $p0 -> $p1, but OUT OF SCOPE (none on $(jq -r 'if (.vm // "") != "" then .vm else .ip end' <<<"$SCOPE"))"
+        pods_bad_list 2>/dev/null | sed 's/^/       /'
+      fi
+    elif [ "$p1" -gt "$p0" ]; then
       echo "  ⚠ hard-failed pods: $p0 -> $p1"
       pods_bad_list 2>/dev/null | sed 's/^/       /'
       rc=2
