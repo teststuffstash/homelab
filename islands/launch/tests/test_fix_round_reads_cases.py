@@ -1,4 +1,4 @@
-"""The 11 labelled LAUNCH-BUNDLE-FIX-ROUND cases of "What the fix round's other reads leave", run over
+"""The 13 labelled LAUNCH-BUNDLE-FIX-ROUND cases of "What the fix round's other reads leave", run over
 the recorded world `homelab-4193-fix-round`.
 
 id = the row's description cell. The `varied` cell is prose, so the case carrying the row's id sets up
@@ -42,6 +42,8 @@ CASE_IDS = [
     "the issue's ruling is the newer one",
     "two rulings of one time",
     "a longer word is no ruling",
+    "a PR-conversation read whose second page fails counts as empty",
+    "a reviews answer that holds no object defers",
 ]
 REPO, ISSUE, PR = "teststuffstash/homelab", 4191, 4193
 # the legend's "as recorded"
@@ -91,6 +93,14 @@ def _vary(case_id: str, cell: str, issue_comments: list, world) -> dict:
     if case_id == "a longer word is no ruling":
         _ruling_comment(conversation)["body"] = cell.split("is replaced by ")[1]
         return {conversation_call(REPO, PR): conversation}
+    if case_id == "a PR-conversation read whose second page fails counts as empty":
+        plain = next(c for c in conversation if c["created_at"] == "2026-12-06T05:54:00Z")
+        return {
+            conversation_call(REPO, PR): [plain] * 99 + [_ruling_comment(conversation)],
+            conversation_call(REPO, PR, 2): FAILS,
+        }
+    if case_id == "a reviews answer that holds no object defers":
+        return {reviews_call(REPO, PR): ["not an object"]}
     assert case_id == "the PR and its own commits" and cell == "nothing"
     return {}
 
