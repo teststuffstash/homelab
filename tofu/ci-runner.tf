@@ -120,11 +120,10 @@ variable "github_runner_labels" {
 #
 # RENOVATE-TRACKED (FU-306 ruling, 2026-10-14) — the default stays a LITERAL string, which is the
 # regex manager's target. A bump re-renders the cloud-init snippet and NOTHING else: both VMs ignore
-# `initialization[0].user_data_file_id`, so the new snippet lands at the next ATTENDED recreate —
-# which the OPERATOR plans with `-replace` (header above); `scripts/runner-maintenance.sh run
-# <plan-id> <vm>` only checks that plan's scope and applies it — never by itself. THE TRADE:
-# a cloud-init edit no longer reaches a RUNNING runner on its own. The pin's only
-# job is to sit above GitHub's registration floor at that recreate; a running runner self-updates in
+# `initialization[0].user_data_file_id`, so tofu plans no VM diff — but the box's `apply_vm_recreate`
+# (mode "on", header above) reads the re-created snippet as a recreate candidate, so a merged bump
+# RECREATES BOTH RUNNERS through `scripts/runner-maintenance.sh`, one VM per tick, drained first.
+# The pin's only job is to sit above GitHub's registration floor at a recreate; a running runner self-updates in
 # place, so a bump that has not landed yet is not a stale runner.
 variable "github_runner_version" {
   description = "actions/runner release (check github.com/actions/runner/releases)."
@@ -254,10 +253,10 @@ resource "proxmox_virtual_environment_vm" "ci_runner" {
   # proxmox_virtual_environment_file.ci_runner_cloud_init — and the re-created file's id is unknown
   # at plan time, so this VM's `user_data_file_id` read as a change and the whole VM was replaced
   # (measured 2026-09-08). Ignore it: the snippet is a BOOT SEED, not a declaration of what the
-  # running VM has — the same shape as nx02.tf's `disk[0].file_id`. The new snippet lands at the next
-  # attended recreate, which the operator plans with `-replace` (header above); the script applies
-  # that plan. ⚠ The cost: a template edit no longer reaches a RUNNING runner by itself (the
-  # header's THE TRADE).
+  # running VM has — the same shape as nx02.tf's `disk[0].file_id`. The new snippet still lands by
+  # itself: the box's `apply_vm_recreate` (mode "on", header above) recreates each runner through
+  # runner-maintenance when its snippet is re-created; attended, it is a `-replace` plan the script
+  # applies.
   lifecycle {
     ignore_changes = [initialization[0].user_data_file_id]
   }
