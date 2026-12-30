@@ -107,7 +107,7 @@ One of the two processes the stack's run starts for each repository after its la
 
 ## pod stage
 
-The process the stack's run starts once, after the [fleet stages](#fleet-stage), to delete finished ride pods and finished coordinator session pods. The rules are [SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)'s.
+The process the stack's run starts once, after the [fleet stages](#fleet-stage), to delete finished ride pods and finished coordinator session pods, and a coordinator session pod that has been `Pending` for more than an hour. The rules are [SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)'s.
 
 ## entry point
 
