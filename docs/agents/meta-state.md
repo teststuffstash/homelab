@@ -17,15 +17,22 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-30 evening — launch session; arc in TICK-LOG).**
-  - **Goal #5685** (launch; children #5686–#5694 queued, rung): watch the rides; #5688/#5689 wait on #5687, #5692 on #5691.
-    #5694 must be on master before #5535 drops `graduated`. Offered, not answered: a tenth child, a launch dashboard (the
-    island's eleven `launch_island_*` series have none; the two `agent_run_phase_seconds` panels of "issue drill-down" are launch's).
-  - **PR #5695 (ADR-181, dispatch handed over or held):** after merge read the first coordinator pod log with `→ handover:` and
-    its ride's `outcome … reported` from the same pod; then close #3967, #4398. Not yet seen live.
-  - **#5130:** operator has not answered scan / launch / park for the late report's caller (rec scan, now only a net).
-  - **#5678:** read the `initcall_blacklist=ptp_kvm_init` result (scratchpad `kata-exp2/`, or re-run); post it; then one
-    master fix. Upstream kata bug (26.04 guest keeps `ubuntu-ntp-pools.sources`) unfiled: an outside post, the operator's word.
+- **⚑ PICKUP (2026-12-30 late evening — launch session; arc in TICK-LOG).**
+  - **Goal #5685** (launch; ten children #5686–#5694 + #5698 the dashboard, queued, rung 18:5xZ): watch the rides. #5688/#5689
+    wait on #5687, #5692 on #5691, #5698 on #5686. #5694 must be on master before #5535 drops `graduated`.
+  - **PR #5695 (ADR-181, dispatch handed over or held) — CHANGES_REQUESTED, round 4, NOT merged.** Clone with the branch:
+    scratchpad `coord-fix` (gone after a restart; the branch `fix/coordinator-launch-handover` is on origin). Open findings:
+    (1) a handed-over `arbitrate` round that defers is never asked again (the `Round deferred (capacity)` re-arm is the
+    session's comment); (2) the one-hour `Pending` delete is only in the island's pod stage, not the old janitor
+    (`coordinator-scan.sh` ~1221); (3) nothing pins 48600 or the composed pod command. Asked the operator: keep "write the
+    argv and end" (then the pod posts the deferral itself) or let the session watch the launcher through its pre-flight and
+    end once the worker pod exists (rec). Non-blocking: a second line in the hand-over file, `BASH_DEFAULT_TIMEOUT_MS` for
+    every command. Reviewer's operator-lane note: `AGENT_LOG_DEADLINE_S` (30 min) in the old launcher gives up on a live ride.
+  - **#5130:** re-ruled `blocked-on: pr=5695`; after the merge count worker sessions reaped with no outcome for 14 d.
+  - **#5678:** both experiments posted (the iptables rule lets one packet through; `initcall_blacklist=ptp_kvm_init` as a pod
+    annotation gives zero drops, clock +44 ms/h). The 05:00Z launch sitting should cut it as one ride to master; check it did.
+    Upstream kata bug unfiled: the operator's, another session.
+  - `intake-git.yaml` lists idp-system (pushed, synced); first token with it after 18:58Z — read the 12-31 05:00Z idp sitting.
 - **⚑ PICKUP (2026-12-30 ~11:40Z — Goal #4659's assembly #5673 is on master and deployed; arc in TICK-LOG 12-30).** Also merged:
   #5658 (FU-171 launcher half), #5667, #5676; #5570 pushed direct (`harness-run.sh` in the replay ratchet lists).
   - **No session has run on the new launchers yet.** Read the first reviewer and coordinator session after 10:45Z (pod log:

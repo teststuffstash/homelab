@@ -17167,4 +17167,10 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   (`initcall_blacklist=ptp_kvm_init` annotation + 45 min of clock drift) running at wind of this entry.
 - `agents/coordinator/intake-git.yaml`: idp-system added on the operator's word, pushed direct (`1e9de903d`); install and the
   three-repo mint verified first; generator synced.
+- Later the same session: operator "not overruling any pins", "dashboard yes" → child #5698 (unit lens: 3 blocking, repaired),
+  ten children queued. #5130: operator "did we not decide to decouple … so this is no longer relevant?" → re-ruled
+  `blocked-on: pr=5695`. #5678 second experiment: the `initcall_blacklist=ptp_kvm_init` annotation works, posted.
+- PR #5695 drew four review rounds, each with real defects in the seat's code (a watch that missed the model process; a start
+  limit under the scan's lock; a ring before the worker pod; a cancelled KILL; `set -e` ending a kill loop — the last two found by
+  the new fixture `coordinator-handover`). Round 4 open; the design question behind its first finding went to the operator.
 
