@@ -5,11 +5,14 @@
 #   devbox run -- promtool test rules argocd/resources/pushgateway/egress-dropped.promtool-test
 #   (and in CI: `devbox run prometheus-rules-lint` runs every *.promtool-test under argocd/)
 #
-# Expectations derive from the CR expr's three legs (prometheusrule.yaml), not from running it:
+# Expectations derive from the CR expr's four legs (prometheusrule.yaml), not from running it:
 #   - a `destination!~` list of EXACT benign names (anchored — PromQL regexes are fully anchored),
 #   - `unless` UDP to 142.251.x.x (Google QUIC) — UDP only,
 #   - `unless` ICMPv4 to 10.96.0.10 (kube-dns ping) — ICMP only,
-# so a series fires iff its destination is off the name list AND it is not one of the two
+#   - `unless` TCP to the eleven exact destinations of chrony in the kata guest of a Docker ride
+#     ([1-4].ntp.ubuntu.com, ntp-bootstrap.ubuntu.com, 91.189.91.111-113, 185.125.190.121-123) —
+#     TCP only, no comma-joined form,
+# so a series fires iff its destination is off the name list AND it is not one of the three
 # protocol-scoped flows. Every input below is a counter rising 6/min ⇒ rate 0.1/s > 0, sustained
 # well past `for: 2m`; eval at 15m.
 rule_files:
@@ -123,3 +126,68 @@ tests:
       - eval_time: 15m
         alertname: AgentWorkerEgressDropped
         exp_alerts: []
+
+  # ══ 6. THE KATA GUEST'S TIME DAEMON ALONE DOES NOT FIRE (homelab#5678) ═══════════════════════
+  - interval: 1m
+    name: "TCP to the eleven Ubuntu time-server destinations does not fire"
+    input_series:
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="homelab",destination="1.ntp.ubuntu.com",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="homelab",destination="2.ntp.ubuntu.com",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="homelab",destination="3.ntp.ubuntu.com",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="homelab",destination="4.ntp.ubuntu.com",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="homelab",destination="ntp-bootstrap.ubuntu.com",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="homelab",destination="91.189.91.111",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="homelab",destination="91.189.91.112",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="homelab",destination="91.189.91.113",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="homelab",destination="185.125.190.121",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="homelab",destination="185.125.190.122",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="homelab",destination="185.125.190.123",protocol="TCP"}'
+        values: "0+6x30"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AgentWorkerEgressDropped
+        exp_alerts: []
+
+  # ══ 7. THE TIME-SERVER EXCLUSION STAYS TIGHT — each near-miss alone in its source ════════════
+  #   ns-a: UDP to an excluded address (the leg is TCP-only)
+  #   ns-b: the address next to the excluded range
+  #   ns-c: another ubuntu.com host (no domain wildcard)
+  #   ns-d: a lookalike that only STARTS with an excluded name (anchoring)
+  #   ns-e: two excluded names comma-joined (not one of the eleven)
+  - interval: 1m
+    name: "time-server exclusion does not swallow near-misses"
+    input_series:
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="ns-a-agents",destination="185.125.190.121",protocol="UDP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="ns-b-agents",destination="91.189.91.114",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="ns-c-agents",destination="archive.ubuntu.com",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="ns-d-agents",destination="1.ntp.ubuntu.com.attacker.example",protocol="TCP"}'
+        values: "0+6x30"
+      - series: 'hubble_drop_total{reason="POLICY_DENIED",source="ns-e-agents",destination="1.ntp.ubuntu.com,2.ntp.ubuntu.com",protocol="TCP"}'
+        values: "0+6x30"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AgentWorkerEgressDropped
+        exp_alerts:
+          - exp_labels: {severity: warning, source: ns-a-agents, triage: dig}
+            exp_annotations: {}
+          - exp_labels: {severity: warning, source: ns-b-agents, triage: dig}
+            exp_annotations: {}
+          - exp_labels: {severity: warning, source: ns-c-agents, triage: dig}
+            exp_annotations: {}
+          - exp_labels: {severity: warning, source: ns-d-agents, triage: dig}
+            exp_annotations: {}
+          - exp_labels: {severity: warning, source: ns-e-agents, triage: dig}
+            exp_annotations: {}
