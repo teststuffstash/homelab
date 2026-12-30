@@ -571,7 +571,7 @@ SNIP
     # re-admission and its doorbell need a launcher that outlives the ride, and a session never did
     # (homelab#3895, #3967). Item sessions only: a --launch pod already is its launcher, and a
     # janitor dispatches nothing. Single-quoted heredoc — everything resolves in the pod.
-    HANDOVER_FN=""; HANDOVER_PRE=""; HANDOVER_POST=""
+    HANDOVER_FN=""; HANDOVER_PRE=""; HANDOVER_MID=""; HANDOVER_POST=""
     if [ -n "$ITEM" ] && [ -z "${LAUNCH:-}" ]; then
       HANDOVER_FN=$(cat <<'SNIP'
 # >>>REPLAY:coordinator-handover>>>
@@ -599,6 +599,17 @@ coord_session_watch() {   # the session's own time limit: the pod's deadline now
     for _p in $_tree; do kill -KILL "$_p" 2>/dev/null; done ) &
   CS_WATCH_PID=$!
 }
+coord_handover_holds_ring() {   # 0 when a launch was handed over: the launcher rings at its ride's end
+  local _f="${COORD_HANDOVER_FILE:-}" _l=""
+  [ -n "$_f" ] && [ -s "$_f" ] || return 1
+  IFS= read -r _l < "$_f" || true
+  [ -n "$_l" ] || return 1
+  case "$_l" in *[!A-Za-z0-9._/=\ -]*) return 1;; esac   # a line coord_handover will refuse launches nothing
+  # The session's own ring would wake a scan before this ride's worker pod exists, and the scan
+  # counts work in progress from worker pods: it could dispatch a second item over the limit.
+  echo "→ coordinator doorbell left to the handed-over launcher — it rings when the ride ends"
+  return 0
+}
 coord_handover() {   # run the launch the session handed over — after the session has ended and released
   local _f="${COORD_HANDOVER_FILE:-}" _argv="" _rc=0 _pod="${CS_GW_TASK:-${HOSTNAME:-}}"
   [ -n "$_f" ] && [ -s "$_f" ] || return 0
@@ -621,14 +632,15 @@ coord_handover() {   # run the launch the session handed over — after the sess
 SNIP
 )
       HANDOVER_PRE="export COORD_HANDOVER_FILE=/work/coord-launch; rm -f /work/coord-launch; coord_session_watch; "
-      HANDOVER_POST="kill \"\${CS_WATCH_PID:-}\" 2>/dev/null; coord_handover; "
+      HANDOVER_MID="kill \"\${CS_WATCH_PID:-}\" 2>/dev/null; if coord_handover_holds_ring; then CS_DOORBELL_JSON=''; fi; "
+      HANDOVER_POST="coord_handover; "
     fi
     WRAPPED="CS_SESSION_START=\$(date -u +%s); ${PREP}
 ${UPLOAD_FN}
 ${DETACH_FN}
 ${COORD_GW_FN}
 ${HANDOVER_FN}
-set +e; ${HANDOVER_PRE}${RUNNER}; detach_post; ${HANDOVER_POST}exit \$RC"
+set +e; ${HANDOVER_PRE}${RUNNER}; ${HANDOVER_MID}detach_post; ${HANDOVER_POST}exit \$RC"
   else
     _claude="${GO_CTX_ENV}claude -p ${COMMON_FLAGS} \"\$(cat /work/coord-run)\""
     [ -z "$GW_COORD" ] || _claude="coord_gw_claude"   # FU-270: the gateway session (block above)
@@ -794,8 +806,10 @@ esac
 # or a --launch pod. The launcher re-admits up to two more rides after a counted strike, so the
 # deadline is the session's hour + three rides at the ride's own bound (agent-session.sh
 # AGENT_POD_DEADLINE_S, 4 h each) + 30 min for prep and gates = 48600 s. It is a last bound only:
-# the session is bound by coord_session_watch in the pod, a pod that never starts by the start
-# limit below (the Ready wait), and each ride by its own pod's deadline. Every other pod keeps the hour.
+# the session is bound by coord_session_watch in the pod, a pod that never starts by the scan's
+# pod stage (a session pod Pending for over an hour is deleted — islands/scan, SCAN-LANE-WALK;
+# the hour this pod's own deadline gave it before), and each ride by its own pod's deadline.
+# Every other pod keeps the hour.
 CS_POD_DEADLINE_DEFAULT=3600
 if [ -n "${ITEM:-}" ] && [ -n "${DETACH:-}" ]; then CS_POD_DEADLINE_DEFAULT=48600; fi
 # >>>REPLAY:coordinator-pod-manifest>>>
@@ -827,9 +841,9 @@ spec:
   # This is a BARE pod — no Job, no controller, no owner. Without a deadline a wedge at any phase
   # hangs forever and only surfaces via KubePodNotReady 15+ min later (homelab#94: the janitor sat
   # 40min in ContainerCreating on a volume that could not attach, while its two sibling namespaces
-  # completed in seconds). activeDeadlineSeconds counts from pod START, so it reaps Pending wedges
-  # too, not just runaway sessions. Matches the Argo coordinate/review ticks (1800) with headroom;
-  # ride pods use their own 4h key-TTL bound (agent-session.sh).
+  # completed in seconds). activeDeadlineSeconds counts from pod START. For a detached item pod it
+  # is the last bound only (ADR-181, set above this manifest): the scan's pod stage ends a Pending
+  # wedge at one hour and the session has its own limit. Every other pod keeps one hour here.
   activeDeadlineSeconds: ${COORDINATOR_POD_DEADLINE_S:-${CS_POD_DEADLINE_DEFAULT:-3600}}
   terminationGracePeriodSeconds: 5
   serviceAccountName: ${POD_SA}
@@ -958,25 +972,6 @@ EOF
 
 echo "→ waiting for ${POD} (clone)…"
 "$KUBECTL" $KUBE -n "$NS" wait --for=condition=Ready pod/"${POD}" --timeout=180s || true
-# >>>REPLAY:coordinator-start-limit>>>
-# ADR-181: activeDeadlineSeconds counts from pod start, and a detached item pod's now covers rides —
-# so a pod wedged before its container starts (homelab#94: 40 min in ContainerCreating) would hold
-# its item's gate for that long. Its start is bounded here instead: still Pending after the wait
-# above plus COORDINATOR_START_LIMIT_S more, the pod is deleted and the launcher exits 3. The
-# dispatch is level-triggered, so a later pass makes the item's pod again.
-if [ -n "${ITEM:-}" ] && [ -n "${DETACH:-}" ]; then
-  _cs_phase="$("$KUBECTL" $KUBE -n "$NS" get pod "${POD}" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
-  if [ "$_cs_phase" = "Pending" ]; then
-    "$KUBECTL" $KUBE -n "$NS" wait --for=condition=Ready pod/"${POD}" --timeout="${COORDINATOR_START_LIMIT_S:-420}s" >/dev/null 2>&1 || true
-    _cs_phase="$("$KUBECTL" $KUBE -n "$NS" get pod "${POD}" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
-    if [ "$_cs_phase" = "Pending" ]; then
-      echo "PREFLIGHT REFUSED: ${NS}/${POD} did not start within its limit (still Pending) — deleted; a later pass dispatches the item again." >&2
-      "$KUBECTL" $KUBE -n "$NS" delete pod "${POD}" --ignore-not-found --wait=false >/dev/null 2>&1 || true
-      exit 3
-    fi
-  fi
-fi
-# <<<REPLAY:coordinator-start-limit<<<
 # FU-160: `|| true` above is load-bearing for this row too — a pod that never went Ready still
 # spent that time, and a timed-out wait must publish the number rather than lose it.
 cs_phase coordinator-spinup

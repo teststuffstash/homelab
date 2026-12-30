@@ -5,6 +5,9 @@
 #      after relabelling the pod as a launch pod — and only when the file holds a line.
 #   2. A line holding any character outside `A-Za-z0-9._/=-` and space is refused WHOLE, before it is
 #      split: `;` and a glob `*` launch nothing.
+#   2b. coord_handover_holds_ring answers 0 only when the file holds a line: the session then leaves
+#      the doorbell to the launcher, which rings at the ride's end (a ring before the worker pod exists
+#      wakes a scan that counts work in progress without this ride).
 #   3. A relabel that fails prints a WARN and the launch still runs.
 #   4. coord_session_watch ends the session's whole process tree at its limit — the model is a
 #      GRANDCHILD of the pod shell (harness_run's arms are subshells), so a signal to the direct

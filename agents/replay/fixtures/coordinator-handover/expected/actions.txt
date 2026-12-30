@@ -6,6 +6,11 @@ OUT → handover: the session has ended; this pod hosts the launcher for the rid
 OUT LAUNCHER argc=7 argv=homelab --task issue-2700 --round 1 --recipe /work/homelab/.agents/fix.yaml
 OUT → handover: the launcher ended rc=7
 OUT rc=0
+OUT CASE the ring is the launcher's when a line was handed over
+OUT → coordinator doorbell left to the handed-over launcher — it rings when the ride ends
+OUT rc=0
+OUT an empty file: rc=1
+OUT a line that will be refused: rc=1
 OUT CASE a semicolon
 OUT → handover REFUSED: the line holds a character outside A-Za-z0-9._/=- and space — nothing launched: homelab --task issue-2700; id
 OUT rc=0

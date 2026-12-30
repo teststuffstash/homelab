@@ -9,9 +9,9 @@ STDIN   restartPolicy: Never
 STDIN   # This is a BARE pod — no Job, no controller, no owner. Without a deadline a wedge at any phase
 STDIN   # hangs forever and only surfaces via KubePodNotReady 15+ min later (homelab#94: the janitor sat
 STDIN   # 40min in ContainerCreating on a volume that could not attach, while its two sibling namespaces
-STDIN   # completed in seconds). activeDeadlineSeconds counts from pod START, so it reaps Pending wedges
-STDIN   # too, not just runaway sessions. Matches the Argo coordinate/review ticks (1800) with headroom;
-STDIN   # ride pods use their own 4h key-TTL bound (agent-session.sh).
+STDIN   # completed in seconds). activeDeadlineSeconds counts from pod START. For a detached item pod it
+STDIN   # is the last bound only (ADR-181, set above this manifest): the scan's pod stage ends a Pending
+STDIN   # wedge at one hour and the session has its own limit. Every other pod keeps one hour here.
 STDIN   activeDeadlineSeconds: 3600
 STDIN   terminationGracePeriodSeconds: 5
 STDIN   serviceAccountName: agentstack-loop

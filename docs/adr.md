@@ -3469,9 +3469,9 @@ a coordinator may still "run a short worker and then look at its outcome", and "
 **Decision:** a dispatch is run in one of two ways. **Hand over:** the item session writes the launcher's arguments
 to `$COORD_HANDOVER_FILE` and ends; its pod then runs the launcher for as long as it rides, with no model session
 alive. **Hold:** the session runs the launcher in the foreground and acts on the result, inside its own hour.
-Three bounds replace the pod's one-hour deadline: the session's whole process tree ends at one hour, a pod that has
-not started within ten minutes is deleted, and the pod's deadline (13.5 h: the hour, three rides of 4 h, 30 min) is
-the last one.
+Three bounds replace the pod's one-hour deadline: the session's whole process tree ends at one hour, the scan's
+pod stage deletes a session pod still `Pending` after an hour, and the pod's deadline (13.5 h: the hour, three
+rides of 4 h, 30 min) is the last one. A handed-over session leaves the doorbell to its launcher.
 **Considered:** the session holds every launcher (homelab#3895's wording, never a ruling: an idle model session per
 ride); a detached launcher (it dies with the pod); a separate launch pod, started by the session (it would take the
 session pod's own name, the item's gate) or by the scan from a directive (latency, a new grammar, scan-island work).
