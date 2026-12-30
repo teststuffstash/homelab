@@ -51,7 +51,7 @@ spec:
       # CronJob triggers it weekly by deleting the pod.
       initContainers:
         - name: store-maintenance
-          image: docker.io/library/registry:3.1.4
+          image: docker.io/library/registry:3.1.5
           command: ["/bin/sh", "/maintenance/maintain.sh"]
           env:
             - { name: MIRROR_NAME, value: "mirror-docker-io" }
@@ -67,8 +67,11 @@ spec:
             limits:   { cpu: "1",   memory: "512Mi" }
       containers:
         - name: registry
-          image: docker.io/library/registry:3.1.4
+          image: docker.io/library/registry:3.1.5
           env:
+            # Limit on one shared upstream download of a missing blob (3.1.5+; default 5m). Keep
+            # it shorter than the warmer's READ_TIMEOUT — docs/runbook.md §Cold blob abandoned.
+            - { name: REGISTRY_PROXY_CACHEWRITETIMEOUT, value: "15m" }
             - { name: REGISTRY_PROXY_REMOTEURL, value: "https://registry-1.docker.io" }
             # cache semantics: blobs unreferenced for a week get evicted by the proxy scheduler
             - { name: REGISTRY_PROXY_TTL, value: "168h" }
@@ -115,12 +118,14 @@ spec:
           resources:
             requests: { cpu: "100m", memory: "128Mi" }
             limits:   { cpu: "2",    memory: "512Mi" }
-        # Finishes every cold-blob fill a consumer abandoned (RegistryMirrorColdBlobAbandoned's
-        # fix, homelab#1985 S9 sweep; extended from mcr by FU-316) — design in blob-warmer.yaml.
+        # Fetches every blob of a recently cached image that is not in the store yet (the fix leg
+        # of RegistryMirrorColdBlobAbandoned, homelab#1985 S9 sweep; extended from mcr by FU-316).
+        # From registry 3.1.5 a fill outlives the client that started it (up to REGISTRY_PROXY_CACHEWRITETIMEOUT); the
+        # warmer covers blobs no client asked for and fills that failed. Design in blob-warmer.yaml.
         # Same image + block as mirror-mcr.yaml: store READ-ONLY, GETs through the registry on
         # localhost, so upstream auth stays the registry container's alone.
         - name: blob-warmer
-          image: docker.io/library/registry:3.1.4
+          image: docker.io/library/registry:3.1.5
           command: ["/bin/sh", "/warmer/warm.sh"]
           securityContext:
             allowPrivilegeEscalation: false
