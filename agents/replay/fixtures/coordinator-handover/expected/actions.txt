@@ -1,28 +1,51 @@
-CALL kubectl label pod coordinator-homelab-issue-2700 --overwrite homelab.teststuff.net/subscription-session- homelab.teststuff.net/rail- homelab.teststuff.net/launch=agent-session
-OUT CASE no file
+OUT CASE outside a detached item pod
+OUT coord-launch: this is not a detached item pod — hold: run the launcher itself, in the foreground
+OUT rc=2
+OUT CASE the launcher refuses while the session watches
+OUT → handed to the pod: agent-session.sh homelab --task issue-2700 --round 1 --recipe /work/a b;c*.yaml
+OUT LAUNCHER argc=7
+OUT   arg=[homelab]
+OUT   arg=[--task]
+OUT   arg=[issue-2700]
+OUT   arg=[--round]
+OUT   arg=[1]
+OUT   arg=[--recipe]
+OUT   arg=[/work/a b;c*.yaml]
+OUT PREFLIGHT REFUSED: gateway held
+OUT → the launcher ended rc=3 while you watched — act on its lines above as on any launcher exit
+OUT rc=3
+OUT riding=no
+OUT coord-launch REFUSED: this session has already handed a launch over — one per session
+OUT a second launch: rc=3
+OUT end rc=0
+OUT CASE the worker pod exists: the session is released, the launcher lives on
+OUT → handed to the pod: agent-session.sh homelab --task issue-2700 --round 1
+OUT LAUNCHER argc=5
+OUT   arg=[homelab]
+OUT   arg=[--task]
+OUT   arg=[issue-2700]
+OUT   arg=[--round]
+OUT   arg=[1]
+OUT pod created
+OUT → handed over: worker pod agent-homelab-issue-2700-r1 exists and its launcher lives on in this pod. Finish your labels and comments and END your session — do not wait for the ride.
 OUT rc=0
-OUT CASE a line
-OUT → handover: the session has ended; this pod hosts the launcher for the ride — agent-session.sh homelab --task issue-2700 --round 1 --recipe /work/homelab/.agents/fix.yaml
-OUT LAUNCHER argc=7 argv=homelab --task issue-2700 --round 1 --recipe /work/homelab/.agents/fix.yaml
-OUT → handover: the launcher ended rc=7
+OUT riding=yes
+OUT → handover: the session has ended; this pod hosts the launcher until the ride ends
+OUT end rc=0 rc-file=0
+OUT CASE no worker pod within the watch: released all the same
+OUT → handed to the pod: agent-session.sh homelab --task issue-2700
+OUT LAUNCHER argc=3
+OUT   arg=[homelab]
+OUT   arg=[--task]
+OUT   arg=[issue-2700]
+OUT → handed over: after 1s the launcher still runs and no worker pod is seen. It lives on in this pod; END your session. What it prints from here on is not yours to read.
 OUT rc=0
-OUT CASE the ring is the launcher's when a line was handed over
-OUT → coordinator doorbell left to the handed-over launcher — it rings when the ride ends
-OUT rc=0
-OUT an empty file: rc=1
-OUT a line that will be refused: rc=1
-OUT CASE a semicolon
-OUT → handover REFUSED: the line holds a character outside A-Za-z0-9._/=- and space — nothing launched: homelab --task issue-2700; id
-OUT rc=0
-OUT CASE a glob
-OUT → handover REFUSED: the line holds a character outside A-Za-z0-9._/=- and space — nothing launched: homelab --task *
-OUT rc=0
-OUT CASE the relabel fails
 OUT WARN handover: could not relabel pod coordinator-homelab-issue-2700 as a launch pod — it keeps its session's semaphore label for the ride
-OUT → handover: the session has ended; this pod hosts the launcher for the ride — agent-session.sh homelab --task issue-2700 --round 1
-OUT LAUNCHER argc=5 argv=homelab --task issue-2700 --round 1
-OUT → handover: the launcher ended rc=7
-OUT rc=0
+OUT → handover: the session has ended; this pod hosts the launcher until the ride ends
+OUT end rc=0
+OUT CASE nothing handed over
+OUT riding=no
+OUT end rc=0
 OUT CASE the limit reaches a grandchild
 OUT arm rc=143
 OUT grandchild gone
@@ -32,10 +55,15 @@ OUT grandchild gone
 OUT CASE the arm dies on TERM over a model that ignores it, and the pod disarms as it does
 OUT arm rc=143
 OUT model gone
+OUT CASE the limit leaves the supervisor's launcher alone
+OUT the session's watcher rc=143
+OUT supervisor alive
+OUT launcher rc-file=0
 OUT CASE a disarmed watch touches nothing
 OUT grandchild alive
 OUT arm rc=0
 OUT REACHED: end
+ERR → session limit 1s reached — ending every process of the session (ADR-181)
 ERR → session limit 1s reached — ending every process of the session (ADR-181)
 ERR → session limit 1s reached — ending every process of the session (ADR-181)
 ERR → session limit 1s reached — ending every process of the session (ADR-181)

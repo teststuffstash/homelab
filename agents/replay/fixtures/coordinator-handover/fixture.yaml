@@ -1,19 +1,23 @@
 # coordinator-handover — the handed-over launch and the session's own time limit (ADR-181).
 #
-# CONTRACT (the two in-pod functions of the coordinator-handover block, agents/coordinator-session.sh):
-#   1. coord_handover runs `agent-session.sh <the line>` with exactly the line's words as arguments,
-#      after relabelling the pod as a launch pod — and only when the file holds a line.
-#   2. A line holding any character outside `A-Za-z0-9._/=-` and space is refused WHOLE, before it is
-#      split: `;` and a glob `*` launch nothing.
-#   2b. coord_handover_holds_ring answers 0 only when the file holds a line: the session then leaves
-#      the doorbell to the launcher, which rings at the ride's end (a ring before the worker pod exists
-#      wakes a scan that counts work in progress without this ride).
-#   3. A relabel that fails prints a WARN and the launch still runs.
-#   4. coord_session_watch ends the session's whole process tree at its limit — the model is a
-#      GRANDCHILD of the pod shell (harness_run's arms are subshells), so a signal to the direct
-#      children alone leaves it alive beside the handed-over launcher. It escalates to KILL for a
-#      process that ignores TERM, and a disarmed watch touches nothing. A watch that has fired is
-#      waited out by coord_session_disarm, so its KILL is not cancelled when the arm dies on TERM first.
+# CONTRACT (the in-pod functions of the coordinator-handover block, agents/coordinator-session.sh):
+#   1. The POD runs the launcher, never the session: coord_supervisor (a child of the pod shell)
+#      runs `agent-session.sh` with exactly the arguments coord_launch left, one per line — no
+#      shell reads them again, so a `;`, a `*` or a space inside one argument stays one argument.
+#   2. coord_launch (the session's side) follows the launcher's output and returns
+#        - the launcher's own exit code when it ends while the session watches (a refusal, a
+#          defer: the session acts on it as on any launcher exit);
+#        - 0 once the ride's worker pod exists, or after COORD_HANDOVER_WATCH_S with the launcher
+#          still running — the session then ends and the launcher lives on.
+#      One launch per session; outside a detached item pod it refuses (2) and names "hold".
+#   3. coord_launch_riding is 0 only between the request and the launcher's end: the session's
+#      doorbell is skipped exactly then (the pod command, coordinator-handover-compose).
+#   4. coord_handover_end waits for a riding launch, relabels the pod as a launch pod first (a
+#      failed relabel is a WARN), and ends at once when nothing was handed over.
+#   5. coord_session_watch ends the session's whole process tree at its limit — the model is a
+#      GRANDCHILD of the pod shell — with KILL for what ignores TERM; a fired watch is waited out
+#      by coord_session_disarm, never cancelled; a disarmed one touches nothing; and the
+#      supervisor's tree (the launcher) is never signalled.
 name: coordinator-handover
 mode: actions
 source: agents/coordinator-session.sh

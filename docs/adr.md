@@ -3466,18 +3466,19 @@ master unreleased. `MgmtSubstrateBehind` turns window-aware; two new alerts; the
 a coordinator may still "run a short worker and then look at its outcome", and "everything is known, go work" is
 "a fire and forget"). Built: `agents/coordinator-session.sh` and the dispatch step of the
 [coordinator brief](../agents/coordinator/README.md). Tracker: homelab#3967.
-**Decision:** a dispatch is run in one of two ways. **Hand over:** the item session writes the launcher's arguments
-to `$COORD_HANDOVER_FILE` and ends; its pod then runs the launcher for as long as it rides, with no model session
-alive. **Hold:** the session runs the launcher in the foreground and acts on the result, inside its own hour.
-Three bounds replace the pod's one-hour deadline: the session's whole process tree ends at one hour, the scan's
-pod stage deletes a session pod still `Pending` after an hour, and the pod's deadline (13.5 h: the hour, three
-rides of 4 h, 30 min) is the last one. A handed-over session leaves the doorbell to its launcher.
+**Decision:** a dispatch is run in one of two ways. **Hand over:** the item session asks its pod to start the
+launcher (`$COORD_LAUNCH`), follows it through pre-flight and admission, and ends once the worker pod exists; the
+pod then runs the launcher for as long as it rides, with no model session alive. **Hold:** the session runs the
+launcher itself and acts on the result, inside its own hour. Three bounds replace the pod's one-hour deadline: the
+session's whole process tree ends at one hour, a session pod still `Pending` after an hour is deleted (the scan's
+pod stage, and the old scan's janitor), and the pod's deadline (13.5 h: the hour, three rides of 4 h, 30 min) is last.
 **Considered:** the session holds every launcher (homelab#3895's wording, never a ruling: an idle model session per
-ride); a detached launcher (it dies with the pod); a separate launch pod, started by the session (it would take the
-session pod's own name, the item's gate) or by the scan from a directive (latency, a new grammar, scan-island work).
+ride); a detached launcher (it dies with the pod); the session writes the arguments and ends at once (a defer or a
+refusal then has no reader, and an `arbitrate` round that defers is never asked again); a separate launch pod (it
+would take the session pod's own name, or needs a directive the scan reads a pass later).
 **Why:** the outcome report, the re-admission after a strike and the doorbell need a launcher that outlives the
 ride ([outcome.md](../islands/launch/specs/outcome.md), LAUNCH-OUTCOME-GATEWAY). ADR-094 never said how long a
-session lives beside its ride; after the dispatch nothing is a coordinator turn.
-**Consequences:** a handed-over session sees no defer or preflight refusal; a later pass asks again and the scan
-restores a claim with no ride. The pod holds the item's gate for the whole ride. The late report (homelab#5130)
-becomes a net for a killed pod. A coordinator island inherits the two ways.
+session lives beside its ride; after the worker pod exists nothing is a coordinator turn.
+**Consequences:** the session still sees every refusal and defer. The pod holds the item's name for the whole ride,
+and its session leaves the doorbell to the launcher. The late report (homelab#5130) becomes a net for a killed pod.
+A coordinator island inherits the two ways.
