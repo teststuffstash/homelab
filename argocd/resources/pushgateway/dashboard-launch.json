@@ -221,7 +221,7 @@
           "legendFormat": "{{repo}} · end"
         }
       ],
-      "description": "The ages of each repo's last launch start and last launch run end. The group holds the last start only, so `impl=\"old\"` on a repo's start means its last launch was the old launcher's (the ride fallback is on, or the island could not make that launch). Starts that move with no end moving mean launchers end without reporting (killed, or broken before the report).",
+      "description": "The ages of each repo's last launch start and last launch run end. The group holds the last start only, and `impl=\"old\"` on a repo's start means the ride fallback is on. Launches the island cannot make are not in this series. For `impl=\"new\"` rides that have already finished, starts that move with no end moving mean the launcher ended without reporting (killed, or broken before the report).",
       "fieldConfig": {
         "defaults": {
           "unit": "s",
