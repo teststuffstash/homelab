@@ -58,7 +58,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
     kind janitor (`tofu/templates/ci-runner-cloud-init.yaml.tftpl`) lists no idp-system or tara-reference prefix (oracle-fleet and
     circles kept their old cluster prefixes on purpose so it still matches); homelab's own `tests/kind-kargo/e2e.sh` and the
     env-card "docker-backed e2e gates" line keep the term; circles `goal/17-p0-mvp` needs master for the renamed job.
-    **Operator word needed for one:** `CONTEXT.md`'s "≤5 E2E tests" — rename or keep as the target-environment sense.
+    `CONTEXT.md`'s "≤5 E2E tests" KEEPS the term (operator 12-30: true end-to-end, matching the glossary row).
   - **Seen, not examined:** gitleaks hits on idp-system branch `reqs/slice-1-mined` (`mined/slice-1/quote-check.md`); the dig
     harness runs on jq ≥ 1.7 while the coordinator image ships 1.6 (one rider case failed under 1.6 + a non-UTC TZ);
     `triage_outcomes.py` ignores a finding's own PR field; `responder-behaviour-test.sh` asserts the admitted-stack set (an
