@@ -1,4 +1,4 @@
-"""The 17 labelled LAUNCH-BUNDLE-CI-RED cases of "An answer that fails, is odd or holds two", run over
+"""The 18 labelled LAUNCH-BUNDLE-CI-RED cases of "An answer that fails, is odd or holds two", run over
 the recorded world `homelab-3147-ci-red`.
 
 id = the row's description cell. Every recorded answer is served by the strict reader; a varied answer is
@@ -88,6 +88,18 @@ def _vary(varied: str, call: str, answer: dict) -> None:
             assert len(failed) == 3
             for r in failed:
                 r["conclusion"] = "success"
+        elif read == f"jobs {RUN}":
+            _only(answer["jobs"], "id", JOB)["conclusion"] = "success"
+    elif varied == ("of the three runs concluded failure, 42514820511 has its conclusion replaced by success and the "
+                    "CI runs of f0d7d45f and f07fd57d have theirs replaced by null, and the conclusion of job "
+                    f"{JOB} is replaced by success"):
+        if read == "run list":
+            failed = [r for r in answer["workflow_runs"] if r["conclusion"] == "failure"]
+            assert [(r["id"], r["head_sha"][:8]) for r in failed[:1]] == [(RUN, SHA[:8])]
+            assert [r["head_sha"][:8] for r in failed[1:]] == ["f0d7d45f", "f07fd57d"]
+            failed[0]["conclusion"] = "success"
+            for r in failed[1:]:
+                r["conclusion"] = None
         elif read == f"jobs {RUN}":
             _only(answer["jobs"], "id", JOB)["conclusion"] = "success"
     elif varied == "every run of the run list has its conclusion replaced by skipped":

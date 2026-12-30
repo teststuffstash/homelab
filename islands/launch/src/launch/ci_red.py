@@ -103,6 +103,8 @@ def read_ci_failure(
         if isinstance(got, Deferral):
             return got
         tails = got
+        if not tails and any(isinstance(r, dict) and r.get("conclusion") is None for r in wf):
+            return _deferral(jobs_call(repo, run["id"]))
 
     out = [f"## CI Failures (head {sha[:8]})", "", "| Check | Conclusion | URL |", "|---|---|---|"]
     out += [f"| {c.get('name')} | {c.get('conclusion')} | {c.get('html_url')} |" for c in failing]

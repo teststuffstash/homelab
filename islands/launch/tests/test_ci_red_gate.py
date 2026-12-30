@@ -31,8 +31,8 @@ def test_every_row_has_a_case() -> None:
 
 
 def test_every_answer_row_has_a_case() -> None:
-    assert len(answer_cases.ROWS) == 17
-    assert len({r.id for r in answer_cases.ROWS}) == 17
+    assert len(answer_cases.ROWS) == 18
+    assert len({r.id for r in answer_cases.ROWS}) == 18
     params = answer_cases.test_ci_red_answer.pytestmark[0].args[1]
     assert [p.id for p in params] == [r.id for r in answer_cases.ROWS]
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
