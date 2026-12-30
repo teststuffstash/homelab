@@ -90,7 +90,7 @@
       ],
       "human_rows": 2,
       "id": 6,
-      "last_proven": "2026-09-22T00:00:00Z",
+      "last_proven": "2026-12-27T00:00:00Z",
       "last_proven_pr": null,
       "name": "Cluster substrate",
       "owner_may_leave": false,
@@ -378,9 +378,9 @@
         "title": "Update Terraform cloudflare to v5.30.0"
       },
       "6": {
-        "merged_at": "2026-09-22T00:00:00Z",
+        "merged_at": "2026-12-27T00:00:00Z",
         "pr": null,
-        "title": "capability ledger — Talos install rollout, workers + CPs (`mgmt-reconcile`): #1879: 13/13 v1.14.1 09:43→13:17Z, canary per type, CPs last"
+        "title": "capability ledger — Talos install rollout, workers + CPs (`mgmt-reconcile`): #5571: 14/14 v1.14.8, 2026-12-26 23:15Z → 12-27 09:35Z, control planes last. nx-01 did not come back by itself (parked): a person power-cycled it through its BMC and uncordoned it. Four halts: three on the workload-health hold, one `unreadable` (Prometheus was Pending while wk-04 drained). Before it, #1879: 13/13 v1.14.1, 2026-09-22"
       },
       "7": {
         "merged_at": "2026-12-21T10:41:30Z",
@@ -1029,7 +1029,7 @@
       "key": "1:kube-prometheus-stack",
       "last_proven": "2026-12-18T17:28:08Z",
       "name": "kube-prometheus-stack",
-      "version": "96.2.2",
+      "version": "96.3.0",
       "where": [
         "argocd/platform/kube-prometheus-stack.yaml"
       ]
@@ -1327,7 +1327,7 @@
       "key": "3:agent-base",
       "last_proven": "2026-12-21T14:49:28Z",
       "name": "agent-base",
-      "version": "`AGENT_BASE_IMAGE`=2026.12.28-g1e7c671fbe4c.161; 7 manifest ref(s)",
+      "version": "`AGENT_BASE_IMAGE`=2026.12.29-g68ab6933f8c1; 7 manifest ref(s)",
       "where": [
         "agents/coordinator/island-intake-argo.yaml",
         "argocd/components/agent-images/images.env",
@@ -1343,7 +1343,7 @@
       "key": "3:agent-coordinator",
       "last_proven": "2026-12-21T19:05:12Z",
       "name": "agent-coordinator",
-      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.28-ge0860651e925.62; 39 manifest ref(s)",
+      "version": "`AGENT_COORDINATOR_IMAGE`=2026.12.29-gc30cdb64c3da; 39 manifest ref(s)",
       "where": [
         "agents/coordinator/automerge-stamp-argo.yaml",
         "agents/coordinator/coordinate-argo.yaml",
@@ -1382,7 +1382,7 @@
       "key": "3:agent-gateway",
       "last_proven": "2026-12-22T17:06:04Z",
       "name": "agent-gateway",
-      "version": "2026.12.27-g337595828bb1 (×2)",
+      "version": "2026.12.29-g7e3727a83d5d (×2)",
       "where": [
         "argocd/resources/agent-gateway/deployment.yaml",
         "argocd/resources/agent-gateway/git-broker.yaml",
@@ -1408,7 +1408,7 @@
       "key": "3:homelab/arc-runner",
       "last_proven": "2026-12-21T11:10:03Z",
       "name": "homelab/arc-runner",
-      "version": "2026.12.28-ga2c4fcea713a (×4)",
+      "version": "2026.12.29-g3ca0b6fe81b5 (×4)",
       "where": [
         "agents/coordinator/sentinel-argo.yaml",
         "argocd/resources/runner-image-prepull/daemonset.yaml"
@@ -1651,7 +1651,7 @@
       "class": 6,
       "gap_columns": [],
       "key": "6:Cilium",
-      "last_proven": "2026-09-22T00:00:00Z",
+      "last_proven": "2026-12-27T00:00:00Z",
       "name": "Cilium",
       "version": "1.20.4",
       "where": [
@@ -1662,7 +1662,7 @@
       "class": 6,
       "gap_columns": [],
       "key": "6:Kubernetes",
-      "last_proven": "2026-09-22T00:00:00Z",
+      "last_proven": "2026-12-27T00:00:00Z",
       "name": "Kubernetes",
       "version": "v1.36.1",
       "where": [
@@ -1673,7 +1673,7 @@
       "class": 6,
       "gap_columns": [],
       "key": "6:Talos (control planes)",
-      "last_proven": "2026-09-22T00:00:00Z",
+      "last_proven": "2026-12-27T00:00:00Z",
       "name": "Talos (control planes)",
       "version": "v1.14.8",
       "where": [
@@ -1684,7 +1684,7 @@
       "class": 6,
       "gap_columns": [],
       "key": "6:Talos (workers)",
-      "last_proven": "2026-09-22T00:00:00Z",
+      "last_proven": "2026-12-27T00:00:00Z",
       "name": "Talos (workers)",
       "version": "v1.14.8",
       "where": [
@@ -2286,7 +2286,7 @@
       "key": "10:jetify-com/devbox",
       "last_proven": "2026-11-20T23:40:29Z",
       "name": "jetify-com/devbox",
-      "version": "0.23.1",
+      "version": "0.23.2",
       "where": [
         "docker/arc-runner/Dockerfile"
       ]
