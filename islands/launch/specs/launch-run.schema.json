@@ -16,7 +16,28 @@
     ],
     "/properties/exit": [
       "LAUNCH-DISPATCH-WHOLE"
+    ],
+    "/properties/report": [
+      "LAUNCH-DISPATCH-WHOLE"
     ]
+  },
+  "$defs": {
+    "gauge": {
+      "type": "object",
+      "required": ["type", "value"],
+      "properties": {
+        "type": {"const": "gauge"},
+        "value": {"type": "string"}
+      }
+    },
+    "group": {
+      "type": "object",
+      "required": ["grouping", "metrics"],
+      "properties": {
+        "grouping": {"type": "string"},
+        "metrics": {"type": "object", "additionalProperties": {"$ref": "#/$defs/gauge"}}
+      }
+    }
   },
   "properties": {
     "arguments": {
@@ -81,6 +102,19 @@
         "130": "the launch run was told to stop with SIGINT",
         "143": "the launch run was told to stop with SIGTERM"
       }
+    },
+    "report": {
+      "$ref": "#/$defs/group",
+      "examples": [
+        {
+          "grouping": "/metrics/job/launch_island_member/member/ride-end/repo/<repo>",
+          "metrics": {
+            "launch_island_ride_last_end_timestamp_seconds": {"type": "gauge", "value": "unix time of the push"},
+            "launch_island_ride_last_exit_code": {"type": "gauge", "value": "the code the launch run ends with"},
+            "launch_island_ride_erred": {"type": "gauge", "value": "1 when one of the two runs ended without an answer and the launch run was not told to stop, else 0"}
+          }
+        }
+      ]
     }
   }
 }
