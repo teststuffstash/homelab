@@ -1,4 +1,4 @@
-"""The 13 rows of LAUNCH-POD-IDENTITY "The create gate" — one case per row, id = the row's description.
+"""The 16 rows of LAUNCH-POD-IDENTITY "The create gate" — one case per row, id = the row's description.
 
 The row's cells are read from the page at collection. `kubectl` is injected: the fake answers each
 call from the row's cells, records it, and refuses a call the row says is not made. A case asserts the
@@ -32,6 +32,15 @@ def _read(cell: str) -> Kubectl:
     return Kubectl(0, "" if cell == "none" else cell)
 
 
+def _create(cell: str) -> Kubectl:
+    if cell == "ok":
+        return Kubectl(0)
+    if cell == "fails with no text":
+        return Kubectl(1)
+    assert cell.startswith("fails: ")
+    return Kubectl(1, "", "".join(f"{line}\n" for line in cell.removeprefix("fails: ").split(" + ")))
+
+
 class Fake:
     """Answers `get`, `delete` and `create` from the row, and records every call."""
 
@@ -39,11 +48,7 @@ class Fake:
         self.reads = [_read(row[c]) for c in ("first read", "second read") if row[c] != "—"]
         self.delete = None if row["delete"] == "—" else Kubectl(0 if row["delete"] == "ok" else 1, "", "")
         create = row["create"]
-        self.create = (
-            None if create == "—"
-            else Kubectl(0) if create == "ok"
-            else Kubectl(1, "", create.removeprefix("fails: ") + "\nsecond line, never shown\n")
-        )
+        self.create = None if create == "—" else _create(create)
         self.calls: list[tuple[list[str], str | None]] = []
 
     def __call__(self, argv, stdin):

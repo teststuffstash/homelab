@@ -73,6 +73,8 @@ elif name == "kubectl" and args[:1] == ["-n"]:
         key = "uv claim"
     elif verb[:2] == ["get", "pod"] and verb[2].startswith(pod) and verb[-1] == "jsonpath={{.status.phase}}":
         key = "phase"
+    elif verb[:2] == ["get", "pod"] and verb[2].startswith(pod) and verb[-1].endswith("/gateway-session}}"):
+        key = "phase and session"
     elif verb[:2] == ["get", "pod"] and verb[2].startswith(pod) and verb[-1] == "jsonpath={{.metadata.uid}}":
         key = "pod uid"
     elif verb[:2] == ["patch", "configmap"]:
@@ -143,6 +145,7 @@ class Case:
         "kubectl claims": claims({}),
         "kubectl uv claim": kube(exit_=1),
         "kubectl phase": kube(),
+        "kubectl phase and session": kube(),
         "kubectl create configmap": kube(),
         "kubectl create pod": kube(),
         "kubectl pod uid": kube("u-1"),
@@ -196,6 +199,13 @@ def _fix_round(case: Case) -> None:
     case.standins[R + f"/commits/{head['sha']}/check-runs?per_page=100"] = gh(200, {"check_runs": []})
 
 
+def _beside(case: Case, session: str) -> None:
+    """A create that fails, and from then on a `Running` pod of the name that carries `session`'s label."""
+    case.standins.update({"kubectl create pod": kube(exit_=1, err="error: quota\n"),
+                          "kubectl phase": [kube(), kube("Running")],
+                          "kubectl phase and session": kube(f"Running\n{session}")})
+
+
 def flow(cell: str):
     """A claim's `{…}` as the page writes it."""
     marks = ("{", "}", "[", "]", ", ", ": ")
@@ -237,13 +247,14 @@ DIFFERS: dict[str, Callable[[Case], object]] = {
         {"kubectl phase": kube("Running")}),
     "the pod's create exits 1 with error: quota, and every read of the phase answers no pod": lambda c: (
         c.standins.update({"kubectl create pod": kube(exit_=1, err="error: quota\n")})),
-    "the pod's create exits 1 with error: quota, and every read of the phase after it answers Running": lambda c: (
-        c.standins.update({"kubectl create pod": kube(exit_=1, err="error: quota\n"),
-                           "kubectl phase": [kube(), kube("Running")]})),
+    "the pod's create exits 1 with error: quota, and every read after it answers Running, with the label of this "
+    "run's own session s-coord-1": lambda c: _beside(c, "s-coord-1"),
+    "the pod's create exits 1 with error: quota, and every read after it answers Running, with the label of another "
+    "session, s-other": lambda c: _beside(c, "s-other"),
     "the run is sent SIGTERM while the read of agent-uv-cache has not answered": lambda c: (
         c.standins.update({"kubectl uv claim": {"hang": True, "exit": 1}}), setattr(c, "stop_at", "uv claim")),
     "AGENT_PREFLIGHT=0": lambda c: c.env.update({"AGENT_PREFLIGHT": "0"}),
-    "the issue has the label task/build, and .agents/build.yaml is there": _label,
+    "the issue has the label task/build, and .agents/build.yaml is there, parses and holds the card's marker": _label,
     "the issue's text is a machine block that declares Base: goal/12-slug": lambda c: c.standins.update(
         {R + "/issues/4300": gh(200, issue(4300, "---\nBase: goal/12-slug\n---\n\nx\n"))}),
     "the claim read exits 1": _claim_read_fails,
