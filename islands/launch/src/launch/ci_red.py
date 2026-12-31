@@ -4,7 +4,7 @@
 JSON of one REST call and an injected `read_text(call)` that answers the text of one (both raise when
 the call fails), and answers a `CiFailure` (`ci-failure.md`, or None, and its `index.txt` line) or a
 `Deferral` (exit 0, one line): the failing check runs of the PR's head commit, every page of them, and
-the last 200 lines of the log of each failed job of the selected run. It prints nothing, reads no environment variable
+the last 200 lines of the log of each failed job of the run of that commit that gives the log. It prints nothing, reads no environment variable
 and ends no process.
 
 This leg does not build: knowing that a ride is a fix round and which PR is its open PR, and the
@@ -93,18 +93,10 @@ def read_ci_failure(
         return _deferral(rcall)
     if not isinstance(runs, dict) or not isinstance(runs.get("workflow_runs"), list) or not runs["workflow_runs"]:
         return _deferral(rcall)
-    wf = runs["workflow_runs"]
-    run = next((r for r in wf if _concluded(r, "failure")), None)
-    if run is None:
-        run = next((r for r in wf if not _concluded(r, "skipped")), None)
-    tails: list[str] = []
-    if run is not None:
-        got = _job_tails(repo, run, rcall, read, read_text)
-        if isinstance(got, Deferral):
-            return got
-        tails = got
-        if not tails and any(isinstance(r, dict) and r.get("conclusion") is None for r in wf):
-            return _deferral(jobs_call(repo, run["id"]))
+    got = _head_tails(repo, sha, runs["workflow_runs"], rcall, read, read_text)
+    if isinstance(got, Deferral):
+        return got
+    tails = got
 
     out = [f"## CI Failures (head {sha[:8]})", "", "| Check | Conclusion | URL |", "|---|---|---|"]
     out += [f"| {c.get('name')} | {c.get('conclusion')} | {c.get('html_url')} |" for c in failing]
@@ -129,27 +121,46 @@ def _check_runs(repo: str, sha: str, read: Callable[[str], Any]) -> list[Any] | 
         page += 1
 
 
-def _job_tails(
-    repo: str, run: Any, rcall: str, read: Callable[[str], Any], read_text: Callable[[str], str]
+def _head_tails(
+    repo: str,
+    sha: str,
+    runs: list[Any],
+    rcall: str,
+    read: Callable[[str], Any],
+    read_text: Callable[[str], str],
 ) -> list[str] | Deferral:
-    """Each failed job's name and fenced tail; empty when the run has ended and can give no log."""
-    run_id = run.get("id") if isinstance(run, dict) else None
-    if not isinstance(run_id, int) or isinstance(run_id, bool):
-        return _deferral(rcall)
+    """The tails of the head commit's run that gives the log; empty when its runs can give none."""
+    head_runs = [r for r in runs if isinstance(r, dict) and r.get("head_sha") == sha]
+    asked = [r for r in head_runs if not _concluded(r, "skipped")]
+    # the run taken first: the newest concluded `failure`, else the newest; the rest stay in order
+    taken = next((i for i, r in enumerate(asked) if _concluded(r, "failure")), 0)
+    if asked:
+        asked.insert(0, asked.pop(taken))
 
-    jcall = jobs_call(repo, run_id)
-    try:
-        jobs = read(jcall)
-    except Exception:
-        return _deferral(jcall)
-    if not isinstance(jobs, dict) or not isinstance(jobs.get("jobs"), list):
-        return _deferral(jcall)
-    failed_jobs = [j for j in jobs["jobs"] if _failing(j)]
-    if not failed_jobs:
-        if run.get("conclusion") not in (None, "failure"):
-            return []
-        return _deferral(jcall)
+    for run in asked:
+        run_id = run.get("id")
+        if not isinstance(run_id, int) or isinstance(run_id, bool):
+            return _deferral(rcall)
+        jcall = jobs_call(repo, run_id)
+        try:
+            jobs = read(jcall)
+        except Exception:
+            return _deferral(jcall)
+        if not isinstance(jobs, dict) or not isinstance(jobs.get("jobs"), list):
+            return _deferral(jcall)
+        failed_jobs = [j for j in jobs["jobs"] if _failing(j)]
+        if failed_jobs:
+            return _job_tails(repo, failed_jobs, read_text)
+        if _concluded(run, "failure"):
+            return _deferral(jcall)
 
+    if any(r.get("conclusion") is None for r in head_runs):
+        return _deferral(jobs_call(repo, asked[0]["id"]))
+    return []
+
+
+def _job_tails(repo: str, failed_jobs: list[Any], read_text: Callable[[str], str]) -> list[str] | Deferral:
+    """Each failed job's name and fenced tail."""
     out: list[str] = []
     for job in failed_jobs:
         lcall = log_call(repo, job.get("id"))

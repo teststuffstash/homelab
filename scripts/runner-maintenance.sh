@@ -97,8 +97,15 @@ MGMT_TF="${MGMT_TF:-$ROOT/mgmt/scripts/mgmt-tf.sh}"
 # cluster, so only an alert about it — its instance, its `vm`/`name`/`host` label (the pve guest alerts
 # carry `name`), a `CiRunner*` name — can be its
 # doing; any other new alert in the fleet prints out of scope and passes. The cluster probes (nodes,
-# targets, cilium, pods) stay as strict as ever.
+# targets, cilium) stay as strict as ever; the hard-failed-pod probe rides the same scope (a failed pod counts only
+# when it runs on this VM, which runs none — maintenance-window.sh header §SCOPE).
 CI_OUTCOME_ALERTS="GithubWorkflowRunFailed"
+# The replace's OWN consequence: the new VM boots, so NodeRebooted (kube-prometheus-stack values, node-health)
+# fires on its instance — an alert ABOUT the VM, in scope, and so NEW to the window's close check unless
+# declared (2026-12-31: ci-runner-02's compare passed and its final check failed on exactly this, holding the
+# box). Declared, like CI_OUTCOME_ALERTS: the window and the compare expect it; the responder still sees it.
+RECREATE_ALERTS="NodeRebooted"
+EXPECT_ALERTS="$CI_OUTCOME_ALERTS,$RECREATE_ALERTS"
 MAINT="${MAINT_WINDOW:-$ROOT/scripts/maintenance-window.sh}"
 SEATWIN="${SEAT_WINDOW:-$ROOT/agents/seat-window.sh}"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -328,7 +335,7 @@ cmd_run() { # <plan-id> <vm>
   mkdir -p "$dir"; log "evidence → $dir"
   local hours=$(( (${DRAIN_TIMEOUT:-3600} + ${VERIFY_TIMEOUT:-1800} + ${COMPARE_SETTLE:-600} + 1800 + 3599) / 3600 ))
   bash "$MAINT" open --reason "ci-runner VM replace: $vm, plan $plan — scripts/runner-maintenance.sh" \
-    --alerts "TargetDown,CiRunnerNodeExporterDown,CiDispatchStalled" --hours "$hours" --expect "$CI_OUTCOME_ALERTS" --no-ci \
+    --alerts "TargetDown,CiRunnerNodeExporterDown,CiDispatchStalled" --hours "$hours" --expect "$EXPECT_ALERTS" --no-ci \
     --scope-ip "$VM_IP" --scope-vm "$vm" --scope-prefix CiRunner \
     > "$dir/window-open.log" 2>&1 || { cat "$dir/window-open.log" >&2; log "run: window did not open — not draining"; exit 3; }
   local wid; wid="$(sed -n 's/^  maintenance-window slot: \([^ ]*\) .*/\1/p' "$dir/window-open.log")"; wid="${wid%%$'\n'*}"
@@ -371,7 +378,7 @@ cmd_run() { # <plan-id> <vm>
   # `up` returns — compare until clean, like the box loop's post-check.
   end=$(( $(date +%s) + ${COMPARE_SETTLE:-600} )); ok=0
   while :; do
-    if bash "$MAINT" compare "$dir/health-before.json" --expect "$CI_OUTCOME_ALERTS" \
+    if bash "$MAINT" compare "$dir/health-before.json" --expect "$EXPECT_ALERTS" \
          --scope-ip "$VM_IP" --scope-vm "$vm" --scope-prefix CiRunner > "$dir/health-compare.txt" 2>&1; then ok=1; break; fi
     [ "$(date +%s)" -lt "$end" ] || break
     sleep 30

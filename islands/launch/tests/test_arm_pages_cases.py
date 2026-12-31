@@ -21,7 +21,7 @@ DISPATCH = Path(__file__).resolve().parent.parent / "specs" / "dispatch.md"
 ROWS = table_under("The pages of a fix round's list", page=DISPATCH)
 CASE_IDS = [r.id for r in ROWS]
 REPO = "teststuffstash/homelab"
-_ITEM = re.compile(r"(\d+) others|#(\d+) \(([^;()]*); ([^;()]*); ([^;()]*)\)|(null)")
+_ITEM = re.compile(r"(\d+) others|#(\d+|\(none\)) \(([^;()]*); ([^;()]*); ([^;()]*)\)|(null)")
 _LABELS = {"no label": [], "major": [{"name": "major"}], "labels null": None}
 
 
@@ -40,12 +40,17 @@ def page_answer(cell: str, next_number: list[int]):
                 items.append({"number": n, "head": {"ref": f"b-{n}"}, "labels": [], "auto_merge": None})
             next_number[0] += int(m[1])
         elif m[2]:
-            items.append({
-                "number": int(m[2]),
+            pr = {
+                "number": None if m[2] == "(none)" else int(m[2]),
                 "head": {"ref": m[3]},
                 "labels": _LABELS[m[4]],
                 "auto_merge": {"merge_method": "squash"} if m[5] == "armed" else None,
-            })
+            }
+            if m[2] == "(none)":
+                del pr["number"]
+            if m[3] == "no head":
+                del pr["head"]
+            items.append(pr)
         else:
             items.append(None)
         pos = m.end()
