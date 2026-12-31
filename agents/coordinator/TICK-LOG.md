@@ -17198,3 +17198,10 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   numbers are carefully sized for the 8G nodes; YES to splitting `rideSize` and to a docker-ride overhead; asked for measurement
   before OOM kills. Topic issue #5739 (seat state) holds the six members. GraphQL kept off on the operator's word (year-end
   statistics in another session): every PR, body and poll over REST.
+- #5739 member 5 (evening): PR #5745 merged 21:33Z (c5cd91b99) — the launcher's raw-log fallback reads a kata pod whose
+  agent ended `Error` with agent and dind both at exit 255 as `oom` (salvage `unknown`, no automatic re-admission into the
+  same envelope — #72 r1 died four times that way). ADR-178: `outcome.md` rule 3 (⚖, Not taken: leave it `unknown`) +
+  four rows, `follow-run.md` row, the island's `outcome_class`/`_read_pod` follow; compare agrees on all 39 rows. Three
+  review rounds: `Error` required (node reboot ends 255/255 `Unknown`), operator texts on the two alerts + dashboard now say
+  `oom`, and my first `Old-launcher:` reason was wrong — an `oom` strike trips the fleet-strike breaker like `unknown` did,
+  so #82's release still waits on members 3–4. Live from the next ride (launchers clone master). Not yet seen live.
