@@ -53,7 +53,7 @@ JSON
   *"rollout status"*ds/cilium*) printf 'daemon set "cilium" successfully rolled out\n' ;;
   # ---- the window tool's reads ----
   *"get nodes"*) [ "${FAKE_NODES_FAIL:-0}" = 1 ] && exit 0; printf 'n1 Ready <none> 1d v1\n' ;;
-  *"get pods -A"*custom-columns*) [ "${FAKE_POD_WHERE_FAIL:-0}" = 1 ] && exit 1; printf '%b' "${FAKE_POD_WHERE:-ns p1 n1 10.0.0.1\n}" ;;
+  *"get pods -A"*custom-columns*) [ "${FAKE_POD_WHERE_FAIL:-0}" = 1 ] && exit 1; printf '%b' "${FAKE_POD_WHERE-ns p1 n1 10.0.0.1\n}" ;;
   *"get pods -A"*) [ "${FAKE_PODS_FAIL:-0}" = 1 ] && exit 1; printf '%b' "${FAKE_PODS_TEXT:-ns p1 1/1 Running 0 1d\n}" ;;
   *"get pod -l k8s-app=cilium"*)
     [ "${FAKE_CILIUM_LIST_FAIL:-0}" = 1 ] && exit 1
@@ -419,6 +419,8 @@ out="$(FAKE_PODS_TEXT="$BADP" FAKE_POD_WHERE='ns p1 n1 10.0.0.1\nagent-coordinat
 [ "$rc" -eq 2 ] && grep -q "hard-failed pods on vm-a: 1" <<<"$out" && ok "…blocks on a pod failing on the VM (node name)" || bad "scoped pod on vm rc=$rc: $out"
 out="$(FAKE_PODS_TEXT="$BADP" FAKE_POD_WHERE='ns p1 n1 10.0.0.1\nagent-coordinator respond-x other 10.9.9.9\n' sc "Watchdog")"; rc=$?
 [ "$rc" -eq 2 ] && ok "…blocks on a pod whose hostIP is the VM's ip" || bad "scoped pod hostIP rc=$rc: $out"
+out="$(FAKE_PODS_TEXT="$BADP" FAKE_POD_WHERE='' sc "Watchdog")"; rc=$?
+[ "$rc" -eq 2 ] && grep -q "pods UNREADABLE — the scoped pod read failed or answered empty" <<<"$out" && ok "…an EMPTY scoped read is UNREADABLE too, never a pass" || bad "scoped read empty rc=$rc: $out"
 out="$(FAKE_PODS_TEXT="$BADP" FAKE_POD_WHERE_FAIL=1 sc "Watchdog")"; rc=$?
 [ "$rc" -eq 2 ] && grep -q "pods UNREADABLE — the scoped pod read failed" <<<"$out" && ok "…a failed scoped read is UNREADABLE, never a pass" || bad "scoped read fail rc=$rc: $out"
 out="$(FAKE_PODS_TEXT="$BADP" FAKE_PROM=1 FAKE_ALERTS="Watchdog" FAKE_UP=100 bash "$SUT" compare "$TMP/base-sc.json" 2>&1)"; rc=$?

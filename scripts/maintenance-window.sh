@@ -220,15 +220,18 @@ pods_bad_list() {
   [ -n "$out" ] || return 1
   awk -v re="$POD_BAD_STATES" '$4 ~ re {print $1"/"$2" ("$4")"}' <<<"$out"
 }
-# pods_bad_scoped → the hard-failed pods (pods_bad_list's lines) that run on the SCOPE machine; rc 1 = a read failed.
+# pods_bad_scoped → every hard-failed pod (pods_bad_list's line), each prefixed `IN ` when it runs on the SCOPE
+# machine (its node is the vm, or its hostIP the ip) and `OUT ` otherwise — one read of each list; rc 1 = a read
+# failed or answered empty (a cluster with failed pods always has pods: an empty answer is the read, not the cluster).
 pods_bad_scoped() {
   local bad where vm ip
   bad="$(pods_bad_list)" || return 1
   [ -n "$bad" ] || return 0
   where="$(kubectl get pods -A --no-headers -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,NODE:.spec.nodeName,HOST:.status.hostIP 2>/dev/null)" || return 1
+  [ -n "$where" ] || return 1
   vm="$(jq -r '.vm // ""' <<<"$SCOPE")"; ip="$(jq -r '.ip // ""' <<<"$SCOPE")"
   awk -v vm="$vm" -v ip="$ip" 'NR==FNR { if (($3 != "" && $3 == vm) || ($4 != "" && $4 == ip)) on[$1"/"$2]=1; next }
-       { split($1, k, " "); if (on[k[1]]) print }' <(printf '%s\n' "$where") <(printf '%s\n' "$bad")
+       NF { print (on[$1] ? "IN " : "OUT ") $0 }' <(printf '%s\n' "$where") <(printf '%s\n' "$bad")
 }
 node_count() {
   local out
@@ -659,14 +662,15 @@ compare_snapshots() { # <baseline-json> <now-json>
     local p0 p1 ps; p0="$(jq -r .pods_bad <<<"$b")"; p1="$(jq -r .pods_bad <<<"$now")"
     if [ "$p1" -gt "$p0" ] && [ "$(jq -r '.ip // ""' <<<"$SCOPE")" != "" ]; then
       # SCOPE: only a failed pod ON the machine counts (header §SCOPE)
+      local who; who="$(jq -r 'if (.vm // "") != "" then .vm else .ip end' <<<"$SCOPE")"
       if ! ps="$(pods_bad_scoped)"; then
-        echo "  ⚠ pods UNREADABLE — the scoped pod read failed; the pod check did NOT run"; rc=2
-      elif [ -n "$ps" ]; then
-        echo "  ⚠ hard-failed pods on $(jq -r 'if (.vm // "") != "" then .vm else .ip end' <<<"$SCOPE"): $(grep -c . <<<"$ps")"
-        sed 's/^/       /' <<<"$ps"; rc=2
+        echo "  ⚠ pods UNREADABLE — the scoped pod read failed or answered empty; the pod check did NOT run"; rc=2
+      elif grep -q '^IN ' <<<"$ps"; then
+        echo "  ⚠ hard-failed pods on $who: $(grep -c '^IN ' <<<"$ps")"
+        sed -n 's/^IN /       /p' <<<"$ps"; rc=2
       else
-        echo "  ok  hard-failed pods: $p0 -> $p1, but OUT OF SCOPE (none on $(jq -r 'if (.vm // "") != "" then .vm else .ip end' <<<"$SCOPE"))"
-        pods_bad_list 2>/dev/null | sed 's/^/       /'
+        echo "  ok  hard-failed pods: $p0 -> $p1, but OUT OF SCOPE (none on $who)"
+        sed -n 's/^OUT /       /p' <<<"$ps"
       fi
     elif [ "$p1" -gt "$p0" ]; then
       echo "  ⚠ hard-failed pods: $p0 -> $p1"

@@ -97,7 +97,8 @@ MGMT_TF="${MGMT_TF:-$ROOT/mgmt/scripts/mgmt-tf.sh}"
 # cluster, so only an alert about it — its instance, its `vm`/`name`/`host` label (the pve guest alerts
 # carry `name`), a `CiRunner*` name — can be its
 # doing; any other new alert in the fleet prints out of scope and passes. The cluster probes (nodes,
-# targets, cilium, pods) stay as strict as ever.
+# targets, cilium) stay as strict as ever; the hard-failed-pod probe rides the same scope (a failed pod counts only
+# when it runs on this VM, which runs none — maintenance-window.sh header §SCOPE).
 CI_OUTCOME_ALERTS="GithubWorkflowRunFailed"
 MAINT="${MAINT_WINDOW:-$ROOT/scripts/maintenance-window.sh}"
 SEATWIN="${SEAT_WINDOW:-$ROOT/agents/seat-window.sh}"
