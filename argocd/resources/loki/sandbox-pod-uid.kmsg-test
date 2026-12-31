@@ -1,0 +1,30 @@
+# Pattern fixture for the sandbox_pod_uid stage.regex in alloy-config.yaml (the kata stage — the counter
+# KataSandboxOomKilled reads). `devbox run prometheus-rules-lint` runs it: the regex whose named group
+# is this file's name (sandbox-pod-uid → sandbox_pod_uid) is EXTRACTED from the ConfigMap and applied
+# per record, as Alloy does. Format: `<0|1|1:<captured value>><TAB><raw kmsg record>`; `1:<v>`
+# also asserts what the group captured (the UID the rule joins kube_pod_info on). Expectations come
+# from the CONTRACT (the stage comment: count the kill of a kata pod's VM process, once per kill,
+# keyed by the killed pod's UID), never from running it.
+#
+# ── A. The REAL 2026-12-31 06:05:05Z nx-01 kill (agent-idp-system-issue-72-r1), verbatim from Loki
+# ({namespace="loki", container="kmsg-reader", node="nx-01"}). Three lines per kill; only the
+# one-line summary counts, so one kill is one increment (the others would double-count it).
+0	4,9519,339584028315,-;iou-wrk-194999 invoked oom-killer: gfp_mask=0x101c00(GFP_NOIO|__GFP_WRITE|__GFP_HARDWALL), order=3, oom_score_adj=-500
+1:66af463e-3cf8-4476-822b-65452d2a9393	6,9622,339584028735,-;oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=pod66af463e-3cf8-4476-822b-65452d2a9393,mems_allowed=0-1,oom_memcg=/kubepods/burstable/pod66af463e-3cf8-4476-822b-65452d2a9393,task_memcg=/kubepods/burstable/pod66af463e-3cf8-4476-822b-65452d2a9393,task=cloud-hyperviso,pid=194916,uid=0
+0	3,9623,339584028769,-;Memory cgroup out of memory: Killed process 194916 (cloud-hyperviso) total-vm:6856268kB, anon-rss:4104kB, file-rss:5308kB, shmem-rss:5259408kB, UID:0 pgtables:10492kB oom_score_adj:-500
+#
+# ── B. The other memcg kills of the same week (2026-12-24 → 12-31), verbatim: a container process
+# inside a NON-kata pod. The kubelet reports these itself (OOMKilled), so none may count — their
+# task_memcg also ends in a container id, which the pattern's `,task=` right after the pod UID excludes.
+0	6,2158,2652535234,-;oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=6182cd43614468f644de07e8d9e4ce59b42dd8817deec60a1fa68b0d971bda25,mems_allowed=0,oom_memcg=/kubepods/burstable/pod5a0efb5a-0388-4973-b5a9-ff0d67e89b1e,task_memcg=/kubepods/burstable/pod5a0efb5a-0388-4973-b5a9-ff0d67e89b1e/6182cd43614468f644de07e8d9e4ce59b42dd8817deec60a1fa68b0d971bda25,task=cp,pid=75838,uid=1001
+0	6,121717,6674583324857,-;oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=3988031a0e5c20b98768ccad9c707ee59115bcb2437201a958e25c17839f60aa,mems_allowed=0-1,oom_memcg=/kubepods/burstable/pod1481eec5-959e-4c09-86c7-0a45de974c4e/3988031a0e5c20b98768ccad9c707ee59115bcb2437201a958e25c17839f60aa,task_memcg=/kubepods/burstable/pod1481eec5-959e-4c09-86c7-0a45de974c4e/3988031a0e5c20b98768ccad9c707ee59115bcb2437201a958e25c17839f60aa,task=promtool,pid=240385,uid=1001
+0	6,6568,87573934417,-;oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=a3c71ef7902bb8a6a517cf5eef920550c9eebc963e74679e370b482ff1521abb,mems_allowed=0,oom_memcg=/kubepods/burstable/pod32d525e0-b0d1-4d53-8c3e-119afe79b137,task_memcg=/kubepods/burstable/pod32d525e0-b0d1-4d53-8c3e-119afe79b137/a3c71ef7902bb8a6a517cf5eef920550c9eebc963e74679e370b482ff1521abb,task=argo-events,pid=167318,uid=0
+#
+# ── D. Constructed from A's kill by the kernel's global form (CONSTRAINT_NONE, `global_oom`, no
+# oom_memcg): a node-wide kill of a VM is a node memory problem, not a full pod envelope — never counted.
+0	6,9622,339584028735,-;oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=pod66af463e-3cf8-4476-822b-65452d2a9393,mems_allowed=0-1,global_oom,task_memcg=/kubepods/burstable/pod66af463e-3cf8-4476-822b-65452d2a9393,task=cloud-hyperviso,pid=194916,uid=0
+#
+# ── C. Constructed from A by the contract, not seen live: a Guaranteed pod (no QoS level in the
+# cgroup path) and the qemu hypervisor (comm cut to 15 characters) both count.
+1:440f166e-07fd-4277-b46c-662b05f0eef0	6,1,1,-;oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=pod440f166e-07fd-4277-b46c-662b05f0eef0,mems_allowed=0-1,oom_memcg=/kubepods/pod440f166e-07fd-4277-b46c-662b05f0eef0,task_memcg=/kubepods/pod440f166e-07fd-4277-b46c-662b05f0eef0,task=cloud-hyperviso,pid=1,uid=0
+1:bf26352c-1c49-4575-9699-363dddda9432	6,2,2,-;oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=podbf26352c-1c49-4575-9699-363dddda9432,mems_allowed=0-1,oom_memcg=/kubepods/burstable/podbf26352c-1c49-4575-9699-363dddda9432,task_memcg=/kubepods/burstable/podbf26352c-1c49-4575-9699-363dddda9432,task=qemu-system-x86,pid=2,uid=0
