@@ -41,11 +41,16 @@ _TIMEOUT = re.compile(r"context deadline exceeded|request timed out|operation ti
 @dataclass(frozen=True)
 class Pod:
     """The pod's answer, read by the caller. `phase` is Running, Succeeded, Failed, `gone` (no such pod) or
-    `unreadable` (the read failed); the reasons are the pod's and the `agent` container's terminated one ('')."""
+    `unreadable` (the read failed); the reasons are the pod's and the `agent` container's terminated one ('');
+    the exit codes are the `agent` container's and the `dind` sidecar's terminated ones (''), and `runtime` is
+    the pod's runtime class ('')."""
 
     phase: str
     reason: str = ""
     agent_reason: str = ""
+    agent_exit: str = ""
+    dind_exit: str = ""
+    runtime: str = ""
 
 
 @dataclass(frozen=True)
@@ -145,6 +150,8 @@ def _pod_class(lines: list[str], harness: str, pod: Pod) -> str:
     if pod.reason == "DeadlineExceeded":
         return "timeout"
     if pod.agent_reason == "OOMKilled":
+        return "oom"
+    if pod.runtime.startswith("kata") and pod.agent_exit == "255" and pod.dind_exit == "255":
         return "oom"
     return _signature(lines, harness, False) or "unknown"
 
