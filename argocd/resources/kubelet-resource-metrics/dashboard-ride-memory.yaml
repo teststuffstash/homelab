@@ -102,11 +102,11 @@ data:
         "type": "prometheus",
         "uid": "prometheus"
        },
-       "description": "One row per repo (namespace), size class and runtime: the rides of the last 7 d, how many reached 80% and 90% of the memory their pod dies at (working set ÷ the pod cgroup's memory.max, the 1-minute peak), and the highest. `RideMemoryNearEnvelope` fires on a row whose share at ≥ 80% is ≥ 25% with ≥ 5 rides: the alert's own expression, evaluated now. A kata (docker) ride's envelope is its containers' limits plus the kata overhead, and the host kills the whole VM there — no OOMKilled, a strike of class `unknown`. Next step: read which rides and which container in the two rows below. What to check is the repo's size class (`fixer.rideSize` in its stack's claim, docs/agents/agentstack.md) and, for kata rides, the kata overhead's share of the envelope; homelab#5739 changes both (a per-dimension ride size and a docker-ride overhead). The window is 7 d of rides, so a row clears up to 7 d after a size change.",
+       "description": "One row per repo (namespace), size class and runtime: the rides of the last 7 d, how many reached 80% and 90% of the memory their pod dies at (working set ÷ the pod cgroup's memory.max, the 1-minute peak), and the highest. `RideMemoryNearEnvelope` fires on a row whose share at ≥ 80% is ≥ 25% with ≥ 5 rides: the alert's own expression, evaluated now. A kata (docker) ride's envelope is its containers' limits plus the kata overhead, and the host kills the whole VM there — no OOMKilled, a strike of class `unknown`. Next step: read which rides and which container in the two rows below. What to check is the repo's size class (`fixer.rideSize` in its stack's claim, docs/agents/agentstack.md) and, for kata rides, the kata overhead's share of the envelope; homelab#5739 changes both (a per-dimension ride size and a docker-ride overhead). The window is 7 d of rides, so a row clears up to 7 d after a size change. The *share* cell turns red at 25 % whatever the count; the alert also needs ≥ 5 rides.",
        "targets": [
         {
          "refId": "A",
-         "expr": "count by (namespace, label_ride_size, runtime) (ride:pod_memory_working_set_ratio:max7d)",
+         "expr": "count by (namespace, label_ride_size, runtime) (last_over_time(ride:pod_memory_working_set_ratio:max7d{namespace=~\"$namespace\"}[20m]))",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -117,7 +117,7 @@ data:
         },
         {
          "refId": "B",
-         "expr": "count by (namespace, label_ride_size, runtime) (ride:pod_memory_working_set_ratio:max7d >= 0.8)",
+         "expr": "sum by (namespace, label_ride_size, runtime) (last_over_time(ride:pod_memory_working_set_ratio:max7d{namespace=~\"$namespace\"}[20m]) >= bool 0.8)",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -128,7 +128,7 @@ data:
         },
         {
          "refId": "C",
-         "expr": "count by (namespace, label_ride_size, runtime) (ride:pod_memory_working_set_ratio:max7d >= 0.9)",
+         "expr": "sum by (namespace, label_ride_size, runtime) (last_over_time(ride:pod_memory_working_set_ratio:max7d{namespace=~\"$namespace\"}[20m]) >= bool 0.9)",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -139,7 +139,7 @@ data:
         },
         {
          "refId": "D",
-         "expr": "max by (namespace, label_ride_size, runtime) (ride:pod_memory_working_set_ratio:max7d)",
+         "expr": "max by (namespace, label_ride_size, runtime) (last_over_time(ride:pod_memory_working_set_ratio:max7d{namespace=~\"$namespace\"}[20m]))",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -150,7 +150,7 @@ data:
         },
         {
          "refId": "E",
-         "expr": "count by (namespace, label_ride_size, runtime) (ride:pod_memory_working_set_ratio:max7d >= 0.8) / count by (namespace, label_ride_size, runtime) (ride:pod_memory_working_set_ratio:max7d)",
+         "expr": "sum by (namespace, label_ride_size, runtime) (last_over_time(ride:pod_memory_working_set_ratio:max7d{namespace=~\"$namespace\"}[20m]) >= bool 0.8) / count by (namespace, label_ride_size, runtime) (last_over_time(ride:pod_memory_working_set_ratio:max7d{namespace=~\"$namespace\"}[20m]))",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -373,18 +373,19 @@ data:
         "type": "prometheus",
         "uid": "prometheus"
        },
-       "description": "Each ride pod's working set (the 1-minute peak of the pod cgroup) over the memory.max the pod dies at. 1.0 is the kill. A short spike between two scrapes is not seen: a line that stops below 1.0 can still be a kill, which the stat above counts from the kernel log. Next step for a line above 0.8: the same pod in *Agent against dind* says which container grew; the remedy is the repo's size class (`fixer.rideSize`), homelab#5739.",
+       "description": "Each ride's working set (the 1-minute peak of the pod cgroup, and the peak within each step of the graph) over the memory.max the pod dies at; one line per pod object, so a re-dispatch under the same pod name is a line of its own. The memory.max is the pod's. 1.0 is the kill. A short spike between two scrapes is not seen: a line that stops below 1.0 can still be a kill, which the stat above counts from the kernel log. Next step for a line above 0.8: the same pod in *Agent against dind* says which container grew; the remedy is the repo's size class (`fixer.rideSize`), homelab#5739.",
        "targets": [
         {
          "refId": "A",
-         "expr": "max by (namespace, pod, label_ride_size, runtime) (ride:pod_memory_working_set_ratio{namespace=~\"$namespace\"})",
+         "expr": "max by (namespace, pod, id, label_ride_size) (max_over_time(ride:pod_memory_working_set_ratio{namespace=~\"$namespace\"}[$__interval]))",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
          },
-         "legendFormat": "{{namespace}}/{{pod}} · {{label_ride_size}} · {{runtime}}"
+         "legendFormat": "{{namespace}}/{{pod}} · {{label_ride_size}}"
         }
        ],
+       "interval": "1m",
        "fieldConfig": {
         "defaults": {
          "unit": "percentunit",
@@ -444,11 +445,11 @@ data:
         "type": "prometheus",
         "uid": "prometheus"
        },
-       "description": "Every ride of the range, highest first: the peak of working set ÷ memory.max, the peak working set, the envelope (memory.max: the containers' limits, plus the 512Mi kata overhead on a kata ride), and whether it ran in a kata VM. Next step: a repo whose rides sit near 1.0 but never above is sized just right for today's work and wrong for tomorrow's; read the container split below before changing the size class (`fixer.rideSize`, homelab#5739).",
+       "description": "Every ride of the range, highest first, one row per pod object (its cgroup — a re-dispatch under the same pod name is a row of its own): the peak of working set ÷ memory.max, the peak working set, the envelope (memory.max: the containers' limits, plus the 512Mi kata overhead on a kata ride), and whether it ran in a kata VM. Next step: a repo whose rides sit near 1.0 but never above is sized just right for today's work and wrong for tomorrow's; read the container split below before changing the size class (`fixer.rideSize`, homelab#5739).",
        "targets": [
         {
          "refId": "A",
-         "expr": "max by (namespace, pod, label_ride_size) (max_over_time(ride:pod_memory_working_set_ratio{namespace=~\"$namespace\"}[$__range]))",
+         "expr": "max by (namespace, pod, id, label_ride_size) (max_over_time(ride:pod_memory_working_set_ratio{namespace=~\"$namespace\"}[$__range]))",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -459,7 +460,7 @@ data:
         },
         {
          "refId": "B",
-         "expr": "max by (namespace, pod, label_ride_size) (max_over_time(container_memory_working_set_bytes{container=\"\", id=~\"/kubepods(/[a-z]+)?/pod[^/]+\"}[$__range]) * on (namespace, pod) group_left (label_ride_size) max by (namespace, pod, label_ride_size) (max_over_time(kube_pod_labels{label_app=\"agent-session\", namespace=~\"$namespace\"}[$__range])))",
+         "expr": "max by (namespace, pod, id, label_ride_size) (max by (namespace, pod, id) (max_over_time(container_memory_working_set_bytes{container=\"\", id=~\"/kubepods(/[a-z]+)?/pod[^/]+\"}[$__range])) * on (namespace, pod, id) group_left (label_ride_size) (max by (namespace, pod, id, label_ride_size) (max_over_time(ride:pod_memory_working_set_ratio{namespace=~\"$namespace\"}[$__range])) * 0 + 1))",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -470,7 +471,7 @@ data:
         },
         {
          "refId": "C",
-         "expr": "max by (namespace, pod, label_ride_size) (max_over_time(kubelet_pod_memory_limit_bytes[$__range]) * on (namespace, pod) group_left (label_ride_size) max by (namespace, pod, label_ride_size) (max_over_time(kube_pod_labels{label_app=\"agent-session\", namespace=~\"$namespace\"}[$__range])))",
+         "expr": "max by (namespace, pod, id, label_ride_size) (max by (namespace, pod, id) (max_over_time(kubelet_pod_memory_limit_bytes[$__range])) * on (namespace, pod, id) group_left (label_ride_size) (max by (namespace, pod, id, label_ride_size) (max_over_time(ride:pod_memory_working_set_ratio{namespace=~\"$namespace\"}[$__range])) * 0 + 1))",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -481,7 +482,7 @@ data:
         },
         {
          "refId": "D",
-         "expr": "max by (namespace, pod, label_ride_size) (max_over_time(ride:pod_memory_working_set_ratio{runtime=\"kata\", namespace=~\"$namespace\"}[$__range]) * 0 + 1)",
+         "expr": "max by (namespace, pod, id, label_ride_size) (max_over_time(ride:pod_memory_working_set_ratio{runtime=\"kata\", namespace=~\"$namespace\"}[$__range]) * 0 + 1)",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -508,7 +509,8 @@ data:
            "Value #A": "peak ÷ memory.max",
            "Value #B": "peak working set",
            "Value #C": "memory.max",
-           "Value #D": "kata"
+           "Value #D": "kata",
+           "id": "pod cgroup"
           },
           "indexByName": {
            "namespace": 0,
@@ -635,11 +637,11 @@ data:
         "type": "prometheus",
         "uid": "prometheus"
        },
-       "description": "Each ride container's working set over its own memory limit — `agent` (the harness, tests, builds) and `dind` (the Docker daemon and everything it runs). This is the kubelet's /metrics/resource view, the only one that sees inside a kata VM. A container at its limit is OOM-killed inside the VM (an ordinary OOMKilled); the pod's whole envelope running out first is the host's VM kill instead. Next step: the container that leads is the dimension to size — agent memory and dind memory are separate knobs in homelab#5739.",
+       "description": "Each ride container's working set over its own memory limit — `agent` (the harness, tests, builds) and `dind` (the Docker daemon and everything it runs). This is the kubelet's /metrics/resource view, the only one that sees inside a kata VM. A container at its limit is OOM-killed inside the VM (an ordinary OOMKilled); the pod's whole envelope running out first is the host's VM kill instead. These series carry no cgroup id: a line is a pod name, and re-dispatches under one name continue it. Next step: the container that leads is the dimension to size — agent memory and dind memory are separate knobs in homelab#5739.",
        "targets": [
         {
          "refId": "A",
-         "expr": "max by (namespace, pod, container) (kubelet_resource_container_memory_working_set_bytes{container=~\"agent|dind\"} * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_labels{label_app=\"agent-session\", namespace=~\"$namespace\"})) / on (namespace, pod, container) max by (namespace, pod, container) ((kube_pod_container_resource_limits{resource=\"memory\", container=\"agent\"} or kube_pod_init_container_resource_limits{resource=\"memory\", container=\"dind\"}))",
+         "expr": "max by (namespace, pod, container) (max_over_time(kubelet_resource_container_memory_working_set_bytes{container=~\"agent|dind\"}[$__interval]) * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_labels{label_app=\"agent-session\", namespace=~\"$namespace\"})) / on (namespace, pod, container) max by (namespace, pod, container) ((kube_pod_container_resource_limits{resource=\"memory\", container=\"agent\"} or kube_pod_init_container_resource_limits{resource=\"memory\", container=\"dind\"}))",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -647,6 +649,7 @@ data:
          "legendFormat": "{{namespace}}/{{pod}} · {{container}}"
         }
        ],
+       "interval": "1m",
        "fieldConfig": {
         "defaults": {
          "unit": "percentunit",
@@ -706,7 +709,7 @@ data:
         "type": "prometheus",
         "uid": "prometheus"
        },
-       "description": "Every ride container of the range: its peak working set, its limit and the ratio. On a docker ride the two rows of one pod show which of agent and dind spent the envelope. Next step: a repo whose dind leads needs dind memory, one whose agent leads needs agent memory — homelab#5739's per-dimension size.",
+       "description": "Every ride container of the range: its peak working set, its limit and the ratio. On a docker ride the two rows of one pod show which of agent and dind spent the envelope. A row is a pod NAME (these series carry no cgroup id): it may cover several re-dispatched rides, and its peak and its limit may come from different ones. Next step: a repo whose dind leads needs dind memory, one whose agent leads needs agent memory — homelab#5739's per-dimension size.",
        "targets": [
         {
          "refId": "A",
