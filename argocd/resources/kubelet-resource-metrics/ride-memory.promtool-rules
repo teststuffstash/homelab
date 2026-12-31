@@ -9,34 +9,48 @@ groups:
       - record: ride:pod_memory_working_set_ratio
         expr: |
           (
-            max by (namespace, pod, id) (
-              max_over_time(container_memory_working_set_bytes{container="", id=~"/kubepods(/[a-z]+)?/pod[^/]+"}[1m])
+            (
+              max by (namespace, pod, id) (
+                max_over_time(container_memory_working_set_bytes{container="", id=~"/kubepods(/[a-z]+)?/pod[^/]+"}[1m])
+              )
+              / on (namespace, pod, id)
+              (max by (namespace, pod, id) (kubelet_pod_memory_limit_bytes) > 0)
             )
-            / on (namespace, pod, id)
-            (max by (namespace, pod, id) (kubelet_pod_memory_limit_bytes) > 0)
+            * on (namespace, pod) group_left (label_project, label_ride_size)
+              max by (namespace, pod, label_project, label_ride_size) (kube_pod_labels{label_app="agent-session"})
           )
-          * on (namespace, pod) group_left (label_project, label_ride_size)
-            max by (namespace, pod, label_project, label_ride_size) (kube_pod_labels{label_app="agent-session"})
+          * on (namespace, pod, id) group_left (runtime)
+          (
+            label_replace(
+              max by (namespace, pod, id) (label_replace(
+                container_memory_usage_bytes{id=~"/kubepods(/[a-z]+)?/pod[^/]+/kata_.+"},
+                "id", "$1", "id", "(/kubepods(?:/[a-z]+)?/pod[^/]+)/kata_.+")) * 0 + 1,
+              "runtime", "kata", "", "")
+            or on (namespace, pod, id)
+            label_replace(
+              max by (namespace, pod, id) (container_memory_working_set_bytes{container="", id=~"/kubepods(/[a-z]+)?/pod[^/]+"}) * 0 + 1,
+              "runtime", "runc", "", "")
+          )
   - name: ride-memory
     interval: 15m
     rules:
       - alert: RideMemoryNearEnvelope
         expr: |
           (
-            count by (namespace, label_ride_size) (
-              max by (namespace, label_ride_size, id) (max_over_time(ride:pod_memory_working_set_ratio[7d])) >= 0.8
+            count by (namespace, label_ride_size, runtime) (
+              max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio[7d])) >= 0.8
             )
-            / count by (namespace, label_ride_size) (
-              max by (namespace, label_ride_size, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
+            / count by (namespace, label_ride_size, runtime) (
+              max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
             )
           ) >= 0.25
-          and on (namespace, label_ride_size)
-          count by (namespace, label_ride_size) (
-            max by (namespace, label_ride_size, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
+          and on (namespace, label_ride_size, runtime)
+          count by (namespace, label_ride_size, runtime) (
+            max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
           ) >= 5
         for: 0m
         labels:
           severity: warning
           triage: dig
         annotations:
-          summary: "{{ $value | humanizePercentage }} of {{ $labels.namespace }}'s {{ $labels.label_ride_size }} rides ran at ≥ 80% of their memory envelope in 7 d"
+          summary: "{{ $value | humanizePercentage }} of {{ $labels.namespace }}'s {{ $labels.label_ride_size }} {{ $labels.runtime }} rides ran at ≥ 80% of their memory envelope in 7 d"
