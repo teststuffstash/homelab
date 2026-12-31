@@ -31,8 +31,8 @@ def test_every_row_has_a_case() -> None:
 
 
 def test_every_answer_row_has_a_case() -> None:
-    assert len(answer_cases.ROWS) == 18
-    assert len({r.id for r in answer_cases.ROWS}) == 18
+    assert len(answer_cases.ROWS) == 26
+    assert len({r.id for r in answer_cases.ROWS}) == 26
     params = answer_cases.test_ci_red_answer.pytestmark[0].args[1]
     assert [p.id for p in params] == [r.id for r in answer_cases.ROWS]
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
@@ -76,10 +76,14 @@ R_, N_ = "o/r", 7
 P, C = pr_call(R_, N_), check_runs_call(R_, "abcdef0123")
 R, J = runs_call(R_, "b"), jobs_call(R_, 5)
 LOG = log_call(R_, 9)
+def head_run(run_id, conclusion):
+    return {"id": run_id, "conclusion": conclusion, "head_sha": "abcdef0123"}
+
+
 BASE = {
     P: {"head": {"sha": "abcdef0123", "ref": "b"}},
     C: {"check_runs": [{"name": "t", "conclusion": "failure", "html_url": "u"}]},
-    R: {"workflow_runs": [{"id": 5, "conclusion": "failure"}]},
+    R: {"workflow_runs": [{"id": 5, "conclusion": "failure", "head_sha": "abcdef0123"}]},
     J: {"jobs": [{"id": 9, "conclusion": "failure"}]},
 }
 
@@ -130,7 +134,7 @@ def test_no_failing_check_run() -> None:
     assert calls == [P, C]
 
 
-@pytest.mark.parametrize("r", [None, [], {}, {"workflow_runs": []}, {"workflow_runs": [{"conclusion": "failure"}]}, {"workflow_runs": ["x"]}])
+@pytest.mark.parametrize("r", [None, [], {}, {"workflow_runs": []}, {"workflow_runs": [{"conclusion": "failure", "head_sha": "abcdef0123"}]}])
 def test_run_list_defers(r) -> None:
     answers = without(R) if r is None else {**BASE, R: r}
     result, calls = run(answers)
@@ -149,8 +153,8 @@ def test_jobs_defer(j) -> None:
 @pytest.mark.parametrize(
     "runs",
     [
-        [{"id": 4, "conclusion": "skipped"}, {"id": 5, "conclusion": "failure"}, {"id": 6, "conclusion": "failure"}],
-        [{"id": 5, "conclusion": None}, {"id": 6, "conclusion": "success"}],
+        [head_run(4, "skipped"), head_run(5, "failure"), head_run(6, "failure")],
+        [head_run(5, None), head_run(6, "success")],
     ],
 )
 def test_run_selection(runs) -> None:
@@ -182,16 +186,44 @@ def test_two_failed_jobs_in_order() -> None:
 
 @pytest.mark.parametrize("conclusion", ["success", "cancelled", "timed_out"])
 def test_ended_run_without_a_failed_job_gives_no_log(conclusion) -> None:
-    answers = {**BASE, R: {"workflow_runs": [{"id": 5, "conclusion": conclusion}]}, J: {"jobs": []}}
+    answers = {**BASE, R: {"workflow_runs": [head_run(5, conclusion)]}, J: {"jobs": []}}
     result, calls = run(answers)
     assert result.ci_failure_md.endswith("## Log tail (last 200 lines)\n_(no log: no run of the branch can give one)_\n")
     assert calls == [P, C, R, J]
 
 
 def test_running_run_without_a_failed_job_defers() -> None:
-    answers = {**BASE, R: {"workflow_runs": [{"id": 5, "conclusion": None}]}, J: {"jobs": []}}
+    answers = {**BASE, R: {"workflow_runs": [head_run(5, None)]}, J: {"jobs": []}}
     result, _ = run(answers)
     assert result == defer(J)
+
+
+@pytest.mark.parametrize("other", ["x", {"id": 5, "conclusion": "failure"}, {"id": 5, "conclusion": None, "head_sha": "old"}])
+def test_a_run_not_of_the_head_commit_is_neither_asked_nor_waited_for(other) -> None:
+    result, calls = run({**BASE, R: {"workflow_runs": [other]}})
+    assert result.ci_failure_md.endswith("_(no log: no run of the branch can give one)_\n")
+    assert calls == [P, C, R]
+
+
+def test_a_third_run_of_the_head_commit_is_asked() -> None:
+    runs = {"workflow_runs": [head_run(3, "success"), head_run(4, "cancelled"), head_run(5, None)]}
+    empty = {jobs_call(R_, 3): {"jobs": []}, jobs_call(R_, 4): {"jobs": []}}
+    result, calls = run({**BASE, R: runs, **empty}, {LOG: "x\n"})
+    assert result.index == "ci-failure.md  OK"
+    assert calls[3:] == [jobs_call(R_, 3), jobs_call(R_, 4), J, LOG]
+
+
+def test_a_further_run_with_no_id_names_the_run_list() -> None:
+    runs = {"workflow_runs": [head_run(3, "success"), {"conclusion": "timed_out", "head_sha": "abcdef0123"}]}
+    result, _ = run({**BASE, R: runs, jobs_call(R_, 3): {"jobs": []}})
+    assert result == defer(R)
+
+
+def test_further_runs_with_no_failed_job_and_none_running_give_no_log() -> None:
+    runs = {"workflow_runs": [head_run(3, "success"), head_run(5, "cancelled")]}
+    result, calls = run({**BASE, R: runs, jobs_call(R_, 3): {"jobs": []}, J: {"jobs": []}})
+    assert result.ci_failure_md.endswith("_(no log: no run of the branch can give one)_\n")
+    assert calls[3:] == [jobs_call(R_, 3), J]
 
 
 def test_third_page_of_check_runs() -> None:

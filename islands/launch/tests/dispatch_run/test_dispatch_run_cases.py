@@ -661,7 +661,7 @@ def test_a_job_log_that_is_not_utf8_still_reaches_the_bundle() -> None:
         R + f"/commits/{sha}/check-runs?per_page=100": gh(200, {"check_runs": [
             {"name": "ci", "conclusion": "failure", "html_url": "https://example.invalid/ci"}]}),
         R + f"/actions/runs?branch={branch}&per_page=100": gh(200, {"workflow_runs": [
-            {"id": 7, "conclusion": "failure"}]}),
+            {"id": 7, "conclusion": "failure", "head_sha": sha}]}),
         R + "/actions/runs/7/jobs?per_page=100": gh(200, {"jobs": [{"id": 8, "conclusion": "failure"}]}),
         R + "/actions/jobs/8/logs": {**gh(200, "before "), "hex": b"\xff after\n".hex()},
     })
