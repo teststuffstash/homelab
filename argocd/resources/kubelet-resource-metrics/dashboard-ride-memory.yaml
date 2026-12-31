@@ -641,7 +641,7 @@ data:
        "targets": [
         {
          "refId": "A",
-         "expr": "max by (namespace, pod, container) (max_over_time(kubelet_resource_container_memory_working_set_bytes{container=~\"agent|dind\"}[$__interval]) * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_labels{label_app=\"agent-session\", namespace=~\"$namespace\"})) / on (namespace, pod, container) max by (namespace, pod, container) ((kube_pod_container_resource_limits{resource=\"memory\", container=\"agent\"} or kube_pod_init_container_resource_limits{resource=\"memory\", container=\"dind\"}))",
+         "expr": "max by (namespace, pod, container) (max_over_time(kubelet_resource_container_memory_working_set_bytes{container=~\"agent|dind\"}[$__interval]) * on (namespace, pod) group_left () max by (namespace, pod) (max_over_time(kube_pod_labels{label_app=\"agent-session\", namespace=~\"$namespace\"}[$__interval]))) / on (namespace, pod, container) max by (namespace, pod, container) ((max_over_time(kube_pod_container_resource_limits{resource=\"memory\", container=\"agent\"}[$__interval]) or max_over_time(kube_pod_init_container_resource_limits{resource=\"memory\", container=\"dind\"}[$__interval])))",
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
