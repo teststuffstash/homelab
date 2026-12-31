@@ -37,7 +37,7 @@ def test_every_row_has_a_case_and_every_case_a_row() -> None:
     import test_pod_place_nodes_cases as nodes
     import test_pod_place_size_cases as size
 
-    assert (len(SIZE_ROWS), len(NODE_ROWS), len(DOCKER_ROWS), len(KMSG_ROWS)) == (8, 9, 4, 2)
+    assert (len(SIZE_ROWS), len(NODE_ROWS), len(DOCKER_ROWS), len(KMSG_ROWS)) == (13, 9, 6, 2)
     assert_row_per_case(SIZE_ROWS, _case_ids(size.test_a_rides_class_and_what_it_asks_for))
     assert_row_per_case(NODE_ROWS, _case_ids(nodes.test_which_nodes_and_which_names_stay_home))
     assert_row_per_case(DOCKER_ROWS, _case_ids(docker.test_what_a_docker_ride_adds))

@@ -8,7 +8,9 @@
 - on a Docker ride, the runtime class, the `dind` sidecar with its volumes, and the agent's six variables
   (`env`), its mount (`volume_mounts`).
 
-The class is `size_flag`, else the claim's `fixer.rideSize`, else `standard` (a claim that could not be read,
+The claim's `fixer.rideMemory` sets a container's memory over the class's, and on a Docker ride that sets either the
+runtime class is `kata-docker` (LAUNCH-PLACE-SIZE). The class is `size_flag`, else the claim's `fixer.rideSize`, else
+`standard` (a claim that could not be read,
 `fixer` None, declares none; an empty value counts as not declared). `knobs` is the mapping of the launcher
 variables that are set (`AGENT_LARGE_RIDE_NODES`, `AGENT_DIND_IMAGE`, `AGENT_NIX_CACHE_URL`,
 `AGENT_MIRROR_DOCKER_IO`, `AGENT_MIRROR_GHCR`, `AGENT_MIRROR_MCR`). Nothing here reads the environment, makes a
@@ -19,6 +21,7 @@ Standard library and the island only; it parses at Python 3.11's grammar.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -145,6 +148,27 @@ def size_class(size_flag: str | None, fixer: Mapping[str, Any] | None) -> tuple[
     return "standard", [f"WARN: unknown ride size class '{declared}' (fixer.rideSize / --size) — using standard"]
 
 
+_MEMORY = re.compile(r"^[1-9][0-9]*(Mi|Gi)$")
+
+
+def ride_memory(fixer: Mapping[str, Any] | None) -> tuple[dict[str, str], list[str]]:
+    """(the claim's `fixer.rideMemory` values that hold `<n>Mi` / `<n>Gi`, by container; the WARN lines for the rest)."""
+    declared = None if fixer is None else fixer.get("rideMemory")
+    if not isinstance(declared, Mapping):
+        return {}, []
+    found: dict[str, str] = {}
+    warnings: list[str] = []
+    for name in ("agent", "dind"):
+        value = declared.get(name)
+        if not isinstance(value, str) or value == "":
+            continue
+        if _MEMORY.match(value):
+            found[name] = value
+        else:
+            warnings.append(f"WARN: fixer.rideMemory.{name} is not <n>Mi or <n>Gi — using the class's")
+    return found, warnings
+
+
 def _egress(fixer: Mapping[str, Any] | None) -> tuple[bool, str]:
     egress = None if fixer is None else fixer.get("egress")
     if not isinstance(egress, Mapping):
@@ -200,7 +224,7 @@ def dind_script(mirror_docker_io: str, mirror_ghcr: str, mirror_mcr: str) -> str
     return text
 
 
-def _docker(size: str, dind: tuple[str, str, str], knobs: Mapping[str, str]) -> dict[str, Any]:
+def _docker(dind: tuple[str, str, str], knobs: Mapping[str, str], runtime: str) -> dict[str, Any]:
     nix = knobs.get("AGENT_NIX_CACHE_URL", DEFAULT_NIX_CACHE)
     hub = knobs.get("AGENT_MIRROR_DOCKER_IO", DEFAULT_MIRROR_DOCKER_IO)
     ghcr = knobs.get("AGENT_MIRROR_GHCR", DEFAULT_MIRROR_GHCR)
@@ -217,7 +241,7 @@ def _docker(size: str, dind: tuple[str, str, str], knobs: Mapping[str, str]) -> 
         "resources": _resources(*dind),
     }
     return {
-        "runtime_class_name": "kata",
+        "runtime_class_name": runtime,
         "init_containers": [sidecar],
         "volumes": [
             {"name": "docker-run", "emptyDir": {"medium": "Memory"}},
@@ -241,18 +265,24 @@ def pod_place(size_flag: str | None, fixer: Mapping[str, Any] | None, harness: s
               knobs: Mapping[str, str] | None = None) -> Place:
     knobs = knobs or {}
     size, warnings = size_class(size_flag, fixer)
+    memory, memory_warnings = ride_memory(fixer)
     agent = _AGENT[(docker, size)]
+    if "agent" in memory:
+        agent = (agent[0], agent[1], memory["agent"])
     dind = _DIND[size] if docker else None
+    if dind is not None and "dind" in memory:
+        dind = (dind[0], dind[1], memory["dind"])
+    runtime = "kata-docker" if docker and ("agent" in memory or "dind" in memory) else "kata"
     resources: dict[str, Any] = {"agent": _resources(*agent)}
     if dind is not None:
         resources["dind"] = _resources(*dind)
     expressions = _term(harness, size, knobs)
     affinity = ({"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {
         "nodeSelectorTerms": [{"matchExpressions": expressions}]}}} if expressions else None)
-    extra = _docker(size, _DIND[size], knobs) if docker else {}
+    extra = _docker(dind, knobs, runtime) if dind is not None else {}
     return Place(
         size=size,
-        lines=(*warnings, _size_line(size, agent, dind)),
+        lines=(*warnings, *memory_warnings, _size_line(size, agent, dind)),
         resources=resources,
         tolerations=[{"key": "homelab.io/ephemeral", "operator": "Equal", "value": "true", "effect": "NoSchedule"}],
         affinity=affinity,

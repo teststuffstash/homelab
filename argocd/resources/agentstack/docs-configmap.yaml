@@ -93,6 +93,14 @@ data:
     at once; it is sized where test speed-ups flatten (~8 xdist workers, ~6 kind cores), not to a
     CI runner's whole node. An unknown value renders `standard` and the launcher log says so.
 
+    ## Per-container memory (`fixer.rideMemory: { agent: <n>Mi|Gi, dind: <n>Mi|Gi }`)
+
+    Sets one container's memory over the class's; CPU stays the class's. A docker ride that sets
+    either runs on RuntimeClass `kata-docker`, whose 2304Mi overhead covers the microVM's own base
+    memory, so the pod needs agent + dind + 2304Mi on one kata node (more than an 8G laptop holds
+    beside a standard dind). Read the ride-memory dashboard (Grafana folder `launch`) before and
+    after a change: it shows each ride's working set against its ceiling, agent against dind.
+
     ## The subscription claude tier (`fixer.claudeTier: true`)
 
     Enables `claude-code` workers on the operator subscription (FU-066): renders the credential

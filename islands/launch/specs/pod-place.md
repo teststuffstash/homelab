@@ -31,22 +31,29 @@ A ride has one of two size classes, `standard` and `large`. The class is `--size
 
 The class and the daemon decide what the agent container and, on a Docker ride, the `dind` container ask for. **A container's memory request is its memory limit**, in every class: a node whose containers together may use more than it has kills processes of rides that did nothing wrong (it happened, 2026-07-27). CPU may go over its request. ⚖ The amounts. They are the old launcher's `ride_size_envelope` (`agents/agent-session.sh`, block `REPLAY:ride-size`) carried over unchanged, not derived anew; its comment above the function is the source. `standard` was sized to fit the 8G laptop nodes (dind 2560Mi + agent 2Gi + 512Mi runtime overhead = 5120Mi against about 6.3Gi allocatable), which is why beside a daemon the standard agent drops from 4Gi to 2Gi; `large` (about 16.5Gi) fits only the ride tier (nx-01), so its agent keeps 10Gi and nothing shrinks. Not taken: one agent size whatever the daemon — it would not fit the laptops beside dind. The launcher prints one line, `→ ride size class: <class> (agent <CPU limit> CPU, <memory>)`, and on a Docker ride `→ ride size class: <class> (agent <CPU limit> CPU, <memory>; dind <CPU limit> CPU, <memory>)`, after a `WARN` line when there is one. ⚖ Not taken: the old launcher's wording, which prints the limits as YAML.
 
+**A container's own memory.** The claim's `fixer.rideMemory` may give the agent container (`agent`) and, on a Docker ride, the `dind` container (`dind`) a memory of its own, `<n>Mi` or `<n>Gi` with `n` from 1 and no leading zero; that memory replaces the class's for that container, request and limit alike, and the CPU stays the class's. A `dind` value on a ride without a daemon is not used. A value of any other shape is not used, with the line `WARN: fixer.rideMemory.<container> is not <n>Mi or <n>Gi — using the class's`, printed after the class's `WARN` line and before the size line; the size line names the memory used. On a Docker ride that uses either value the runtime class is `kata-docker` ([LAUNCH-PLACE-DOCKER](#launch-place-docker)). ⚖ The two amounts are the stack's, and they bring the larger overhead with them. Not taken: a third size class — the class bundles CPU, memory and a node pin, and a repo that runs out of the daemon's memory needs none of the rest (homelab#5739); and the larger overhead for every Docker ride, which would push the standard envelope past the 8G laptops.
+
 **World:** `launcher-vars` — the row's cells are its whole condition.
 
 #### A ride's class and what it asks for
 
-Legend: `--size` = the flag's value (`—` = not passed); `rideSize` = the claim's `fixer.rideSize` (`—` = not declared, `''` = declared and empty); `docker` = whether the ride has a Docker daemon. `class?` = the class. `agent?` and `dind?` = the container's CPU request, CPU limit and memory, as `<request> / <limit> / <memory>` (`—` = the pod has no such container). `lines?` = the lines printed, whole, in order, joined by ` + `.
+Legend: `--size` = the flag's value (`—` = not passed); `rideSize` = the claim's `fixer.rideSize` (`—` = not declared, `''` = declared and empty); `rideMemory` = the claim's `fixer.rideMemory`, as `<container>=<value>` joined by `, ` (`—` = not declared); `docker` = whether the ride has a Docker daemon. `class?` = the class. `agent?` and `dind?` = the container's CPU request, CPU limit and memory, as `<request> / <limit> / <memory>` (`—` = the pod has no such container). `lines?` = the lines printed, whole, in order, joined by ` + `.
 
-| description | world | --size | rideSize | docker | class? | agent? | dind? | lines? |
-|---|---|---|---|---|---|---|---|---|
-| no class named ⚖ | launcher-vars | — | — | no | standard | 500m / 6 / 4Gi | — | `→ ride size class: standard (agent 6 CPU, 4Gi)` |
-| no class named, with a daemon ⚖ | launcher-vars | — | — | yes | standard | 500m / 2 / 2Gi | 500m / 2 / 2560Mi | `→ ride size class: standard (agent 2 CPU, 2Gi; dind 2 CPU, 2560Mi)` |
-| a large ride ⚖ | launcher-vars | — | large | no | large | 2 / 8 / 10Gi | — | `→ ride size class: large (agent 8 CPU, 10Gi)` |
-| a large ride with a daemon ⚖ | launcher-vars | — | large | yes | large | 2 / 8 / 10Gi | 1 / 6 / 6Gi | `→ ride size class: large (agent 8 CPU, 10Gi; dind 6 CPU, 6Gi)` |
-| the flag wins over the claim | launcher-vars | standard | large | no | standard | 500m / 6 / 4Gi | — | `→ ride size class: standard (agent 6 CPU, 4Gi)` |
-| a class nobody knows ⚖ | launcher-vars | — | xl | no | standard | 500m / 6 / 4Gi | — | `WARN: unknown ride size class 'xl' (fixer.rideSize / --size) — using standard` + `→ ride size class: standard (agent 6 CPU, 4Gi)` |
-| an empty class is none | launcher-vars | — | `''` | no | standard | 500m / 6 / 4Gi | — | `→ ride size class: standard (agent 6 CPU, 4Gi)` |
-| a class in another letter case is unknown | launcher-vars | — | Large | no | standard | 500m / 6 / 4Gi | — | `WARN: unknown ride size class 'Large' (fixer.rideSize / --size) — using standard` + `→ ride size class: standard (agent 6 CPU, 4Gi)` |
+| description | world | --size | rideSize | rideMemory | docker | class? | agent? | dind? | lines? |
+|---|---|---|---|---|---|---|---|---|---|
+| no class named ⚖ | launcher-vars | — | — | — | no | standard | 500m / 6 / 4Gi | — | `→ ride size class: standard (agent 6 CPU, 4Gi)` |
+| no class named, with a daemon ⚖ | launcher-vars | — | — | — | yes | standard | 500m / 2 / 2Gi | 500m / 2 / 2560Mi | `→ ride size class: standard (agent 2 CPU, 2Gi; dind 2 CPU, 2560Mi)` |
+| a large ride ⚖ | launcher-vars | — | large | — | no | large | 2 / 8 / 10Gi | — | `→ ride size class: large (agent 8 CPU, 10Gi)` |
+| a large ride with a daemon ⚖ | launcher-vars | — | large | — | yes | large | 2 / 8 / 10Gi | 1 / 6 / 6Gi | `→ ride size class: large (agent 8 CPU, 10Gi; dind 6 CPU, 6Gi)` |
+| the flag wins over the claim | launcher-vars | standard | large | — | no | standard | 500m / 6 / 4Gi | — | `→ ride size class: standard (agent 6 CPU, 4Gi)` |
+| a class nobody knows ⚖ | launcher-vars | — | xl | — | no | standard | 500m / 6 / 4Gi | — | `WARN: unknown ride size class 'xl' (fixer.rideSize / --size) — using standard` + `→ ride size class: standard (agent 6 CPU, 4Gi)` |
+| an empty class is none | launcher-vars | — | `''` | — | no | standard | 500m / 6 / 4Gi | — | `→ ride size class: standard (agent 6 CPU, 4Gi)` |
+| a class in another letter case is unknown | launcher-vars | — | Large | — | no | standard | 500m / 6 / 4Gi | — | `WARN: unknown ride size class 'Large' (fixer.rideSize / --size) — using standard` + `→ ride size class: standard (agent 6 CPU, 4Gi)` |
+| a container's own memory, with a daemon ⚖ | launcher-vars | — | — | agent=1Gi, dind=3Gi | yes | standard | 500m / 2 / 1Gi | 500m / 2 / 3Gi | `→ ride size class: standard (agent 2 CPU, 1Gi; dind 2 CPU, 3Gi)` |
+| only the daemon's memory of its own | launcher-vars | — | — | dind=3584Mi | yes | standard | 500m / 2 / 2Gi | 500m / 2 / 3584Mi | `→ ride size class: standard (agent 2 CPU, 2Gi; dind 2 CPU, 3584Mi)` |
+| the agent's own memory without a daemon | launcher-vars | — | — | agent=3Gi, dind=3Gi | no | standard | 500m / 6 / 3Gi | — | `→ ride size class: standard (agent 6 CPU, 3Gi)` |
+| a memory of another shape is not used | launcher-vars | — | — | agent=3G | yes | standard | 500m / 2 / 2Gi | 500m / 2 / 2560Mi | `WARN: fixer.rideMemory.agent is not <n>Mi or <n>Gi — using the class's` + `→ ride size class: standard (agent 2 CPU, 2Gi; dind 2 CPU, 2560Mi)` |
+| a large ride keeps its CPU under its own memory | launcher-vars | — | large | agent=2Gi | yes | large | 2 / 8 / 2Gi | 1 / 6 / 6Gi | `→ ride size class: large (agent 8 CPU, 2Gi; dind 6 CPU, 6Gi)` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -94,7 +101,7 @@ Legend: `harness` = the dispatch's; `class` = the ride's size class; `large_node
 
 ### LAUNCH-PLACE-DOCKER
 
-A ride with a Docker daemon runs in a small virtual machine (`runtimeClassName: kata`), and its daemon runs beside the agent in the container `dind`. A ride without one has none of what this section describes.
+A ride with a Docker daemon runs in a small virtual machine (`runtimeClassName: kata`, or `kata-docker` when its claim gives a container its own memory — [LAUNCH-PLACE-SIZE](#launch-place-size)), and its daemon runs beside the agent in the container `dind`. ⚖ `kata-docker` reserves 2304Mi beside the containers where `kata` reserves 512Mi: the virtual machine gets kata's base memory (2048Mi) on top of the containers' limits, and a machine that touches all of it outgrows a 512Mi reserve, so the node kills it (homelab#5739). Not taken: changing `kata` — its reserve is what lets a standard Docker ride fit an 8G laptop. The two classes and their reserves are platform objects (`tofu/kata.tf`, `argocd/resources/agentstack/runtimeclass-kata-docker.yaml`); only the name is this page's. A ride without one has none of what this section describes.
 
 **The sidecar.** `dind` is an init container that restarts always, so the kubelet starts it before the agent and keeps it running. It is privileged, which is root in the virtual machine and not on the node. Its image is `AGENT_DIND_IMAGE`, or `ghcr.io/k3d-io/k3d:5-dind` when that is not set or is empty (empty: unverified — no row). Two volumes serve it: `docker-run`, an `emptyDir` in memory (`medium: Memory`) that it mounts at `/run` and the agent at `/docker-run`, and `docker-lib`, an ephemeral claim of 20Gi on `longhorn-scratch`, `ReadWriteOnce` and in `Block` mode, which it gets as the device `/dev/docker-scratch` (the medium, the size, class and modes: unverified — no row). ⚖ The daemon's data is on a block volume. Not taken: a directory of the node — the virtual machine sees that over a shared file system on which the daemon's `overlay2` does not work.
 
@@ -110,14 +117,16 @@ A ride with a Docker daemon runs in a small virtual machine (`runtimeClassName: 
 
 #### What a Docker ride adds
 
-Legend: `docker` = whether the ride has a Docker daemon; `variables` = the launcher variables that are set (`—` = none). `runtime?` = `spec.runtimeClassName`; `image?` = the image of the init container `dind`; `volumes?` = the volumes this section adds; `addresses?` = the agent's four address variables, in the order `NIX_CACHE_URL`, `REGISTRY_MIRROR_DOCKER_IO`, `REGISTRY_MIRROR_GHCR`, `REGISTRY_MIRROR_MCR`, joined by `, ` (`''` = given, and empty). `—` = the pod has none.
+Legend: `docker` = whether the ride has a Docker daemon; `rideMemory` = the claim's `fixer.rideMemory`, as in LAUNCH-PLACE-SIZE (`—` = not declared); `variables` = the launcher variables that are set (`—` = none). `runtime?` = `spec.runtimeClassName`; `image?` = the image of the init container `dind`; `volumes?` = the volumes this section adds; `addresses?` = the agent's four address variables, in the order `NIX_CACHE_URL`, `REGISTRY_MIRROR_DOCKER_IO`, `REGISTRY_MIRROR_GHCR`, `REGISTRY_MIRROR_MCR`, joined by `, ` (`''` = given, and empty). `—` = the pod has none.
 
-| description | world | docker | variables | runtime? | image? | volumes? | addresses? |
-|---|---|---|---|---|---|---|---|
-| no daemon, nothing added | launcher-vars | no | — | — | — | — | — |
-| a daemon with every default | launcher-vars | yes | — | kata | `ghcr.io/k3d-io/k3d:5-dind` | `docker-run`, `docker-lib` | `http://192.168.40.23`, `http://192.168.40.20`, `http://192.168.40.21`, `http://192.168.40.31` |
-| every address is a variable | launcher-vars | yes | `AGENT_NIX_CACHE_URL=http://nix.invalid`, `AGENT_MIRROR_DOCKER_IO=http://hub.invalid`, `AGENT_MIRROR_GHCR=http://ghcr.invalid`, `AGENT_MIRROR_MCR=http://mcr.invalid`, `AGENT_DIND_IMAGE=registry.invalid/dind:1` | kata | `registry.invalid/dind:1` | `docker-run`, `docker-lib` | `http://nix.invalid`, `http://hub.invalid`, `http://ghcr.invalid`, `http://mcr.invalid` |
-| an empty address is given as it is ⚖ | launcher-vars | yes | `AGENT_NIX_CACHE_URL=''` | kata | `ghcr.io/k3d-io/k3d:5-dind` | `docker-run`, `docker-lib` | `''`, `http://192.168.40.20`, `http://192.168.40.21`, `http://192.168.40.31` |
+| description | world | docker | rideMemory | variables | runtime? | image? | volumes? | addresses? |
+|---|---|---|---|---|---|---|---|---|
+| no daemon, nothing added | launcher-vars | no | — | — | — | — | — | — |
+| a daemon with every default | launcher-vars | yes | — | — | kata | `ghcr.io/k3d-io/k3d:5-dind` | `docker-run`, `docker-lib` | `http://192.168.40.23`, `http://192.168.40.20`, `http://192.168.40.21`, `http://192.168.40.31` |
+| every address is a variable | launcher-vars | yes | — | `AGENT_NIX_CACHE_URL=http://nix.invalid`, `AGENT_MIRROR_DOCKER_IO=http://hub.invalid`, `AGENT_MIRROR_GHCR=http://ghcr.invalid`, `AGENT_MIRROR_MCR=http://mcr.invalid`, `AGENT_DIND_IMAGE=registry.invalid/dind:1` | kata | `registry.invalid/dind:1` | `docker-run`, `docker-lib` | `http://nix.invalid`, `http://hub.invalid`, `http://ghcr.invalid`, `http://mcr.invalid` |
+| an empty address is given as it is ⚖ | launcher-vars | yes | — | `AGENT_NIX_CACHE_URL=''` | kata | `ghcr.io/k3d-io/k3d:5-dind` | `docker-run`, `docker-lib` | `''`, `http://192.168.40.20`, `http://192.168.40.21`, `http://192.168.40.31` |
+| a daemon whose container has its own memory ⚖ | launcher-vars | yes | dind=3Gi | — | kata-docker | `ghcr.io/k3d-io/k3d:5-dind` | `docker-run`, `docker-lib` | `http://192.168.40.23`, `http://192.168.40.20`, `http://192.168.40.21`, `http://192.168.40.31` |
+| a memory of another shape keeps kata | launcher-vars | yes | dind=3G | — | kata | `ghcr.io/k3d-io/k3d:5-dind` | `docker-run`, `docker-lib` | `http://192.168.40.23`, `http://192.168.40.20`, `http://192.168.40.21`, `http://192.168.40.31` |
 
 #### What the kernel log reader copies
 

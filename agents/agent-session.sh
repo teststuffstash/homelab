@@ -98,7 +98,7 @@ shift || true
 # STRIKE (re-dispatch on the next chain model), so free/new entries are fair — see
 # docs/agents/model-routing.md. Still avoid CLOAKED models as primary (rotated out → 404s mid-run).
 # >>>REPLAY:argv-parse>>>
-RUN_CMD=""; BASE_REF="master"; REPO_URL=""; HARNESS="opencode"; MODEL="openrouter/deepseek/deepseek-v4-flash"; NO_ATTACH=""; OR_SECRET=""; TASK=""; ROUND="1"; WORK_BRANCH=""; DOCKER=""; RIDE_SIZE=""; RECIPE=""; NO_ARM=""; CONTEXT_REPOS=""
+RUN_CMD=""; BASE_REF="master"; REPO_URL=""; HARNESS="opencode"; MODEL="openrouter/deepseek/deepseek-v4-flash"; NO_ATTACH=""; OR_SECRET=""; TASK=""; ROUND="1"; WORK_BRANCH=""; DOCKER=""; RIDE_SIZE=""; RIDE_MEMORY_AGENT=""; RIDE_MEMORY_DIND=""; RECIPE=""; NO_ARM=""; CONTEXT_REPOS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --run)       RUN_CMD="$2"; shift 2;;
@@ -838,6 +838,10 @@ if command -v "$KUBECTL" >/dev/null 2>&1; then
     # The ride size class from the SAME claim read (fixer.rideSize; oracle handoff 2026-10-02) —
     # mapped to the pod envelope by REPLAY:ride-size below. Explicit --size wins.
     [ -n "$RIDE_SIZE" ] || RIDE_SIZE="$(printf '%s' "$claims_json" | jq -r --arg p "$PROJECT" '[.items[].spec.repos[]|select(.name==$p)|.fixer.rideSize]|map(select(.!=null))|first // empty' 2>/dev/null)"
+    # fixer.rideMemory (homelab#5739, members 3–4 stopgap) from the SAME claim read: per-container
+    # memory over the class's, applied by REPLAY:ride-size below.
+    RIDE_MEMORY_AGENT="$(printf '%s' "$claims_json" | jq -r --arg p "$PROJECT" '[.items[].spec.repos[]|select(.name==$p)|.fixer.rideMemory.agent?|select(type=="string")]|first // empty' 2>/dev/null)" || RIDE_MEMORY_AGENT=""
+    RIDE_MEMORY_DIND="$(printf '%s' "$claims_json" | jq -r --arg p "$PROJECT" '[.items[].spec.repos[]|select(.name==$p)|.fixer.rideMemory.dind?|select(type=="string")]|first // empty' 2>/dev/null)" || RIDE_MEMORY_DIND=""
     # FU-114 L1: capture the egress knobs from the SAME claim read for the environment card (below).
     EGRESS_ENFORCE="$(printf '%s' "$claims_json" | jq -r --arg p "$PROJECT" '[.items[].spec.repos[]|select(.name==$p)|.fixer.egress.enforce]|map(select(.!=null))|first // empty' 2>/dev/null)"
     EGRESS_PROFILE="$(printf '%s' "$claims_json" | jq -r --arg p "$PROJECT" '[.items[].spec.repos[]|select(.name==$p)|.fixer.egress.profile]|map(select(.!=null))|first // empty' 2>/dev/null)"
@@ -2933,6 +2937,28 @@ ride_size_envelope() {   # in: RIDE_SIZE, DOCKER → out: AGENT_/DIND_ REQUESTS+
       *)     AGENT_REQUESTS='{ cpu: "500m", memory: "4Gi" }';  AGENT_LIMITS='{ cpu: "6", memory: "4Gi" }';;
     esac
   fi
+  # fixer.rideMemory (homelab#5739, the members 3–4 stopgap; operator 2026-12-31): per-container
+  # memory over the class's — `agent`, and on a docker ride `dind`; CPU stays the class's, request
+  # == limit as everywhere. A docker ride that sets either runs on RuntimeClass `kata-docker`
+  # (argocd/resources/agentstack/runtimeclass-kata-docker.yaml): its overhead covers the guest's
+  # base memory (kata default_memory 2048Mi), which `kata`'s 512Mi does not — a guest that touches
+  # all its RAM outgrows limits + 512Mi and the host kills the VM (KataSandboxOomKilled). A value
+  # that is not <n>Mi / <n>Gi is ignored, loudly (a typo must not render a size no node fits).
+  KATA_RUNTIME=kata
+  _rm_set=""
+  for _rm in agent dind; do
+    if [ "$_rm" = agent ]; then _rv="${RIDE_MEMORY_AGENT:-}"; else _rv="${RIDE_MEMORY_DIND:-}"; fi
+    [ -n "$_rv" ] || continue
+    if ! [[ "$_rv" =~ ^[1-9][0-9]*(Mi|Gi)$ ]]; then
+      echo "WARN: fixer.rideMemory.${_rm} is not <n>Mi or <n>Gi — using the class's" >&2; continue
+    fi
+    if [ "$_rm" = agent ]; then
+      AGENT_REQUESTS="${AGENT_REQUESTS%memory:*}memory: \"${_rv}\" }"; AGENT_LIMITS="${AGENT_LIMITS%memory:*}memory: \"${_rv}\" }"; _rm_set=1
+    elif [ -n "$DOCKER" ]; then
+      DIND_REQUESTS="${DIND_REQUESTS%memory:*}memory: \"${_rv}\" }"; DIND_LIMITS="${DIND_LIMITS%memory:*}memory: \"${_rv}\" }"; _rm_set=1
+    fi
+  done
+  [ -z "$DOCKER" ] || [ -z "$_rm_set" ] || KATA_RUNTIME=kata-docker
   # `large` is PINNED BY NAME to the ride-tier node(s): AGENT_LARGE_RIDE_NODES (space-separated,
   # default nx-01). No label means "ride tier" today — homelab.io/ephemeral also covers wk-03 and
   # the laptops, and wk-metal-04 (16G, Longhorn bulk tier, no AVX2) fits a non-docker 10Gi ride, so
@@ -2956,7 +2982,7 @@ if [ -n "$DOCKER" ]; then
   # both TCP and UDP for *.svc.cluster.local, and the CNP's kube-dns leg is baseline, not gated on
   # docker. The old `dnsPolicy: None` + LAN resolver (192.168.2.1) could not resolve svc names at
   # all — which is what forced the endpoint-IP rewrite above.
-  KATA_BLOCK=$'  runtimeClassName: kata'
+  KATA_BLOCK="  runtimeClassName: ${KATA_RUNTIME:-kata}"
   # Pull-through mirrors (FU-073, argocd/resources/registry-cache/): docker.io rides the mirror
   # via dockerd registry-mirrors (Hub-only by dockerd design); the ghcr mirror is exported for
   # gate scripts (kind: certs.d/hosts.toml into the node, oracle-fleet#35). BGP VIPs, git-pinned:

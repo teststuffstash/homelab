@@ -937,6 +937,23 @@ spec:
                               the launcher's AGENT_LARGE_RIDE_NODES), so it trades
                               concurrency for gate speed. Memory request == limit in every
                               class. Unknown values degrade to standard, loudly.
+                          rideMemory:
+                            type: object
+                            description: >-
+                              Per-container memory over the size class's (homelab#5739, the
+                              stopgap before the class split): `agent`, and on a docker ride
+                              `dind`, each `<n>Mi` or `<n>Gi`. CPU stays the class's; request ==
+                              limit. A docker ride that sets either runs on RuntimeClass
+                              `kata-docker`, whose overhead (2304Mi) covers the guest's base
+                              memory, so the envelope is agent + dind + 2304Mi and may not fit
+                              an 8G laptop. A malformed value is ignored with a WARN line.
+                            properties:
+                              agent:
+                                type: string
+                                pattern: '^[1-9][0-9]*(Mi|Gi)$'
+                              dind:
+                                type: string
+                                pattern: '^[1-9][0-9]*(Mi|Gi)$'
                           egress:
                             type: object
                             description: >-

@@ -1,4 +1,4 @@
-"""The 8 rows of LAUNCH-PLACE-SIZE "A ride's class and what it asks for" — one case per row, id = the row's description."""
+"""The rows of LAUNCH-PLACE-SIZE "A ride's class and what it asks for" — one case per row, id = the row's description."""
 
 from __future__ import annotations
 
@@ -26,7 +26,8 @@ def test_a_rides_class_and_what_it_asks_for(case_id: str) -> None:
     allure.dynamic.title(case_id)
     allure.dynamic.parameter("world", row["world"])
     with allure.step(f"given --size {row['--size']}, rideSize {row['rideSize']}, docker {row['docker']}"):
-        place = pod_place(text(row["--size"]), claim(row["rideSize"]), "claude", yes(row["docker"]))
+        place = pod_place(text(row["--size"]), claim(row["rideSize"], ride_memory=row["rideMemory"]), "claude",
+                          yes(row["docker"]))
     with allure.step(f"then the class is {row['class?']}"):
         assert place.size == row["class?"]
     with allure.step(f"then the agent asks for {row['agent?']}"):
