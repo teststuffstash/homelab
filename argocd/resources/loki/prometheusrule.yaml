@@ -270,7 +270,7 @@ spec:
               The host kernel OOM-killed the VM process (cloud-hypervisor) of this kata pod in the
               last 6 h: the pod's cgroup — its containers' limits plus the kata RuntimeClass overhead
               (512Mi, tofu/kata.tf) — was full. Every container died at once with exit 255; Kubernetes
-              records no OOMKilled, so an agent ride strikes as error_class=unknown. The kill, with
+              records no OOMKilled; the launcher reads the kata pod's two 255s and strikes error_class=oom. The kill, with
               the cgroup's usage and the VM's shmem-rss (its guest RAM) on the lines around it:
               {namespace="loki", container="kmsg-reader"} |= "oom-kill:constraint=" |= "{{ $labels.sandbox_pod_uid }}"
               in Grafana Explore (tenant loki); the guest's own view of its memory is the dind

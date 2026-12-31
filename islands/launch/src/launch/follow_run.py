@@ -138,6 +138,10 @@ def _text(value: object) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _exit(value: object) -> str:
+    return str(value) if isinstance(value, int) and not isinstance(value, bool) else ""
+
+
 def _read_pod(namespace: str, pod: str) -> Pod:
     answer = _kubectl(["kubectl", "-n", namespace, "get", "pod", pod, "--ignore-not-found", "-o", "json"])
     if answer.rc != 0:
@@ -153,8 +157,13 @@ def _read_pod(namespace: str, pod: str) -> Pod:
     status = _field(found, "status")
     containers = _field(status, "containerStatuses")
     agent = next((c for c in containers if _field(c, "name") == "agent"), None) if isinstance(containers, list) else None
+    inits = _field(status, "initContainerStatuses")
+    dind = next((c for c in inits if _field(c, "name") == "dind"), None) if isinstance(inits, list) else None
     return Pod(_text(_field(status, "phase")), _text(_field(status, "reason")),
-               _text(_field(_field(_field(agent, "state"), "terminated"), "reason")))
+               _text(_field(_field(_field(agent, "state"), "terminated"), "reason")),
+               _exit(_field(_field(_field(agent, "state"), "terminated"), "exitCode")),
+               _exit(_field(_field(_field(dind, "state"), "terminated"), "exitCode")),
+               _text(_field(_field(found, "spec"), "runtimeClassName")))
 
 
 def _decode(log: bytes) -> str:

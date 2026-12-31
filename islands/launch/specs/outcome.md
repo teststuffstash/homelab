@@ -61,18 +61,19 @@ An `unknown` from a stats line is then read against the log, first match: the co
 **With no stats line**, the first rule that matches. A signature is a line of the log; case is ignored unless the rule says otherwise.
 1. The pod's reason is `DeadlineExceeded`: `timeout`.
 2. The `agent` container's terminated reason is `OOMKilled`: `oom`.
-3. The config line, `Configuration is invalid` or `Unrecognized key`: `harness-death`.
-4. The permission pair, on harness `opencode` only, case kept: a line that starts `! permission requested: ` and ends its request with `; auto-rejecting`, and a line that starts `Error: The user rejected permission to use this specific tool call`. Terminal colour codes are ignored wherever they stand in the line; any other character before the text, a space too, is quoted text and no match: `harness-fault`.
-5. On harness `goose` only, the code `-32602` with a space, `:`, `,` or the line's end after it, and no letter, digit, `_`, `-` or backtick before it; on any harness `EOF while parsing`, `response may have been truncated`, `context_length_exceeded` or `panicked at`: `harness-death`.
-6. The server-error line, case kept: `"name": "UnknownError"` or `Unexpected server error`: `harness-death`.
-7. `429` with `quota` or `limit` after it on the line; `monthly`, `limit` and `reached` in that order; or `rate limit exceeded`: `quota`.
-8. `key limit exceeded` or `check your account with your provider to add more credits`: `budget-403-key`.
-9. `insufficient credit`, `insufficient fund`, `402 payment`, `payment required` or `out of credit`: `budget-403-account`.
-10. `insufficient quota`, `quota exceeded` or `budget exceeded`: `budget-403`.
-11. On harness `goose` only, case kept: a line that starts `Warning: Response reached the model's output-token limit` with a next line that starts `You MUST call the final_output tool NOW`, the name with or without a quote character on each side: `turn-cap`.
-12. Three or more lines that hold `authentication failed`, `401 unauthorized`, `403 forbidden`, `invalid api key` or `no auth credentials`: `auth-storm`.
-13. `context deadline exceeded`, `request timed out` or `operation timed out`: `timeout`.
-14. None of these: `unknown`.
+3. The pod's runtime class starts with `kata` (a class other than `kata` itself: unverified, no row), the `agent` container's terminated reason is `Error`, and the `agent` container and the `dind` sidecar both ended with exit code 255: `oom`. On kata the pod's memory limit kills the VM process, not a container, so no `OOMKilled` is recorded and every container ends with 255 at once. A node reboot ends them with 255 too, with the reason `Unknown`: that is no match. ⚖ The signature is an inference: another death of the VM that records the same facts, a node-wide OOM or a hypervisor crash, also reads `oom` and so gets no automatic re-admission. Not taken: leaving the signature `unknown`, which re-admits the round into the same envelope that killed it.
+4. The config line, `Configuration is invalid` or `Unrecognized key`: `harness-death`.
+5. The permission pair, on harness `opencode` only, case kept: a line that starts `! permission requested: ` and ends its request with `; auto-rejecting`, and a line that starts `Error: The user rejected permission to use this specific tool call`. Terminal colour codes are ignored wherever they stand in the line; any other character before the text, a space too, is quoted text and no match: `harness-fault`.
+6. On harness `goose` only, the code `-32602` with a space, `:`, `,` or the line's end after it, and no letter, digit, `_`, `-` or backtick before it; on any harness `EOF while parsing`, `response may have been truncated`, `context_length_exceeded` or `panicked at`: `harness-death`.
+7. The server-error line, case kept: `"name": "UnknownError"` or `Unexpected server error`: `harness-death`.
+8. `429` with `quota` or `limit` after it on the line; `monthly`, `limit` and `reached` in that order; or `rate limit exceeded`: `quota`.
+9. `key limit exceeded` or `check your account with your provider to add more credits`: `budget-403-key`.
+10. `insufficient credit`, `insufficient fund`, `402 payment`, `payment required` or `out of credit`: `budget-403-account`.
+11. `insufficient quota`, `quota exceeded` or `budget exceeded`: `budget-403`.
+12. On harness `goose` only, case kept: a line that starts `Warning: Response reached the model's output-token limit` with a next line that starts `You MUST call the final_output tool NOW`, the name with or without a quote character on each side: `turn-cap`.
+13. Three or more lines that hold `authentication failed`, `401 unauthorized`, `403 forbidden`, `invalid api key` or `no auth credentials`: `auth-storm`.
+14. `context deadline exceeded`, `request timed out` or `operation timed out`: `timeout`.
+15. None of these: `unknown`.
 
 **The kind.** No class is kind `none`. `budget-403-key` is a [key retry](glossary.md#key-retry). `budget-403` is `neither`: a budget ran out, which says nothing of the model or the cell. Every other class is a `strike` when the ride has no PR. When it has one, only `harness-death`, `harness-fault`, `auth-storm`, `timeout`, `quota`, `budget-403-account`, `http-403-other`, `turn-cap` and `oom` are strikes, and any other class is dropped: no class, kind `none`. A ride has a PR when its stats line names one (`pr_url`).
 
@@ -119,34 +120,38 @@ Legend: `pr` = whether the stats line names a PR; `exit_status`, `error_class` =
 
 #### What the pod and the log say
 
-Legend: the log holds no stats line, so the ride has no PR. `pod_reason`, `agent_reason` = the pod's reason and the `agent` container's terminated reason (`—` = none); `class?`, `kind?` as above; `log` = the log's lines joined by ` ⏎ ` (`—` in `log` = an empty log: no line at all, not "none that matters"); `␠␠` at a line's start = two spaces.
+Legend: the log holds no stats line, so the ride has no PR. `pod_reason`, `agent_reason` = the pod's reason and the `agent` container's terminated reason (`—` = none); `agent_exit`, `dind_exit` = the `agent` container's and the `dind` sidecar's exit codes, `runtime` = the pod's runtime class (`—` = none); `class?`, `kind?` as above; `log` = the log's lines joined by ` ⏎ ` (`—` in `log` = an empty log: no line at all, not "none that matters"); `␠␠` at a line's start = two spaces.
 
-| description | world | harness | pod_reason | agent_reason | log | class? | kind? |
-|---|---|---|---|---|---|---|---|
-| rawlog-deadline-first | launcher-vars | opencode | DeadlineExceeded | — | `Configuration is invalid: unknown key "enable_new_pipeline" in config file` | timeout | strike |
-| rawlog-oomkilled-outranks-log | launcher-vars | opencode | — | OOMKilled | `Error code 429: Rate limit exceeded` | oom | strike |
-| rawlog-agent-error-not-oom | launcher-vars | opencode | — | Error | `> build · minimax-m3.1-flash` | unknown | strike |
-| rawlog-config-death | launcher-vars | opencode | — | — | `Unrecognized key "loop_max_retries" in config file` | harness-death | strike |
-| rawlog-harness-fault | launcher-vars | opencode | — | — | `! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `Error: The user rejected permission to use this specific tool call.` | harness-fault | strike |
-| rawlog-harness-fault-content-echo | launcher-vars | opencode | — | — | `␠␠! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `␠␠Error: The user rejected permission to use this specific tool call.` | unknown | strike |
-| rawlog-harness-fault-goose-harness | launcher-vars | goose | — | — | `! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `Error: The user rejected permission to use this specific tool call.` | unknown | strike |
-| rawlog-32602-goose | launcher-vars | goose | — | — | `-32602: Could not interpret tool use parameters` | harness-death | strike |
-| rawlog-32602-claude-harness | launcher-vars | claude | — | — | `-32602: Could not interpret tool use parameters` | unknown | strike |
-| rawlog-32602-content-echo-goose | launcher-vars | goose | — | — | `the class goose-32602-truncation in a test` | unknown | strike |
-| rawlog-truncated-any-harness | launcher-vars | claude | — | — | `response may have been truncated` | harness-death | strike |
-| rawlog-provider-5xx | launcher-vars | opencode | — | — | `"name": "UnknownError",` | harness-death | strike |
-| rawlog-quota | launcher-vars | opencode | — | — | `Error code 429: Rate limit exceeded` | quota | strike |
-| rawlog-budget-403-key | launcher-vars | opencode | — | — | `Error: API key limit exceeded for this session` ⏎ `Request failed: 403 Forbidden` | budget-403-key | key retry |
-| rawlog-add-more-credits | launcher-vars | goose | — | — | `warning: Please check your account with your provider to add more credits, then resend your message to continue.` | budget-403-key | key retry |
-| rawlog-budget-403-account | launcher-vars | opencode | — | — | `Error: insufficient credit to complete the request` | budget-403-account | strike |
-| rawlog-budget-403-residual | launcher-vars | opencode | — | — | `Error: insufficient quota for this request` | budget-403 | neither |
-| rawlog-output-token-cap | launcher-vars | goose | — | — | `Warning: Response reached the model's output-token limit and may be incomplete.` ⏎ `You MUST call the final_output tool NOW with the final output for the user.` | turn-cap | strike |
-| rawlog-output-token-cap-claude-harness | launcher-vars | claude | — | — | `Warning: Response reached the model's output-token limit and may be incomplete.` ⏎ `You MUST call the final_output tool NOW with the final output for the user.` | unknown | strike |
-| rawlog-output-token-content-echo | launcher-vars | goose | — | — | `Warning: Response reached the model's output-token limit` ⏎ `Now implementing the fix.` | unknown | strike |
-| rawlog-auth-storm | launcher-vars | opencode | — | — | `401 Unauthorized` ⏎ `401 Unauthorized` ⏎ `403 Forbidden` | auth-storm | strike |
-| rawlog-two-auth-failures | launcher-vars | opencode | — | — | `401 Unauthorized` ⏎ `401 Unauthorized` | unknown | strike |
-| rawlog-timeout | launcher-vars | opencode | — | — | `context deadline exceeded` | timeout | strike |
-| rawlog-empty | launcher-vars | opencode | — | — | — | unknown | strike |
+| description | world | harness | pod_reason | agent_reason | agent_exit | dind_exit | runtime | log | class? | kind? |
+|---|---|---|---|---|---|---|---|---|---|---|
+| rawlog-deadline-first | launcher-vars | opencode | DeadlineExceeded | — | — | — | — | `Configuration is invalid: unknown key "enable_new_pipeline" in config file` | timeout | strike |
+| rawlog-oomkilled-outranks-log | launcher-vars | opencode | — | OOMKilled | — | — | — | `Error code 429: Rate limit exceeded` | oom | strike |
+| rawlog-agent-error-not-oom | launcher-vars | opencode | — | Error | — | — | — | `> build · minimax-m3.1-flash` | unknown | strike |
+| rawlog-kata-vm-kill ⚖ | launcher-vars | opencode | — | Error | 255 | 255 | kata | `Error code 429: Rate limit exceeded` | oom | strike |
+| rawlog-kata-agent-255-only | launcher-vars | opencode | — | Error | 255 | 0 | kata | `$ cd /work/repo && devbox run diff-ci` | unknown | strike |
+| rawlog-runc-both-255 | launcher-vars | opencode | — | Error | 255 | 255 | — | `$ cd /work/repo && devbox run diff-ci` | unknown | strike |
+| rawlog-kata-node-reboot | launcher-vars | opencode | — | Unknown | 255 | 255 | kata | `$ cd /work/repo && devbox run diff-ci` | unknown | strike |
+| rawlog-config-death | launcher-vars | opencode | — | — | — | — | — | `Unrecognized key "loop_max_retries" in config file` | harness-death | strike |
+| rawlog-harness-fault | launcher-vars | opencode | — | — | — | — | — | `! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `Error: The user rejected permission to use this specific tool call.` | harness-fault | strike |
+| rawlog-harness-fault-content-echo | launcher-vars | opencode | — | — | — | — | — | `␠␠! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `␠␠Error: The user rejected permission to use this specific tool call.` | unknown | strike |
+| rawlog-harness-fault-goose-harness | launcher-vars | goose | — | — | — | — | — | `! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `Error: The user rejected permission to use this specific tool call.` | unknown | strike |
+| rawlog-32602-goose | launcher-vars | goose | — | — | — | — | — | `-32602: Could not interpret tool use parameters` | harness-death | strike |
+| rawlog-32602-claude-harness | launcher-vars | claude | — | — | — | — | — | `-32602: Could not interpret tool use parameters` | unknown | strike |
+| rawlog-32602-content-echo-goose | launcher-vars | goose | — | — | — | — | — | `the class goose-32602-truncation in a test` | unknown | strike |
+| rawlog-truncated-any-harness | launcher-vars | claude | — | — | — | — | — | `response may have been truncated` | harness-death | strike |
+| rawlog-provider-5xx | launcher-vars | opencode | — | — | — | — | — | `"name": "UnknownError",` | harness-death | strike |
+| rawlog-quota | launcher-vars | opencode | — | — | — | — | — | `Error code 429: Rate limit exceeded` | quota | strike |
+| rawlog-budget-403-key | launcher-vars | opencode | — | — | — | — | — | `Error: API key limit exceeded for this session` ⏎ `Request failed: 403 Forbidden` | budget-403-key | key retry |
+| rawlog-add-more-credits | launcher-vars | goose | — | — | — | — | — | `warning: Please check your account with your provider to add more credits, then resend your message to continue.` | budget-403-key | key retry |
+| rawlog-budget-403-account | launcher-vars | opencode | — | — | — | — | — | `Error: insufficient credit to complete the request` | budget-403-account | strike |
+| rawlog-budget-403-residual | launcher-vars | opencode | — | — | — | — | — | `Error: insufficient quota for this request` | budget-403 | neither |
+| rawlog-output-token-cap | launcher-vars | goose | — | — | — | — | — | `Warning: Response reached the model's output-token limit and may be incomplete.` ⏎ `You MUST call the final_output tool NOW with the final output for the user.` | turn-cap | strike |
+| rawlog-output-token-cap-claude-harness | launcher-vars | claude | — | — | — | — | — | `Warning: Response reached the model's output-token limit and may be incomplete.` ⏎ `You MUST call the final_output tool NOW with the final output for the user.` | unknown | strike |
+| rawlog-output-token-content-echo | launcher-vars | goose | — | — | — | — | — | `Warning: Response reached the model's output-token limit` ⏎ `Now implementing the fix.` | unknown | strike |
+| rawlog-auth-storm | launcher-vars | opencode | — | — | — | — | — | `401 Unauthorized` ⏎ `401 Unauthorized` ⏎ `403 Forbidden` | auth-storm | strike |
+| rawlog-two-auth-failures | launcher-vars | opencode | — | — | — | — | — | `401 Unauthorized` ⏎ `401 Unauthorized` | unknown | strike |
+| rawlog-timeout | launcher-vars | opencode | — | — | — | — | — | `context deadline exceeded` | timeout | strike |
+| rawlog-empty | launcher-vars | opencode | — | — | — | — | — | — | unknown | strike |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
