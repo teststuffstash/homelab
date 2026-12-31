@@ -1182,7 +1182,9 @@ o="$(mgmt_apply_holders_prom "$HA" 0 "$H" 2>/dev/null)"
 # an empty window field in the marker is read as empty (the tab-collapse trap), never as the log path
 printf 'ci-runner-01\t\t/x.log\n' >"$HA/runner-stopped"
 o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
-grep -qxF 'mgmt_apply_runner_stopped_info{vm="ci-runner-01",window="",log="/x.log"} 1' <<<"$o"; hp_ok empty-window-field $? "$o"
+grep -qxF 'mgmt_apply_runner_stopped_info{vm="ci-runner-01",window="",log="/x.log"} 1' <<<"$o" \
+  && grep -qE 'next="the box.s ci-runner-01 recreate failed after acting and recorded no window: .*rm /var/lib/mgmt/apply/runner-stopped' <<<"$o" \
+  && [ -s "$HA/runner-stopped" ]; hp_ok empty-window-field $? "$o"
 rm -f "$HA/runner-stopped"
 
 echo "mgmt-policy-test: PASS $pass/$((pass+fail))"

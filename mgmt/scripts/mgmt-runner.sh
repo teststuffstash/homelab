@@ -86,11 +86,21 @@ runner_bracket() {
   local pol="$1" root="$2" sha="$3" rel="$4" cands="$5" line vm name trig mode verb cov excl id out prc rch hits vrc st
   RUNNER_DIR="${MGMT_RUNNER_DIR:-$ADIR/runner}"; mkdir -p "$RUNNER_DIR"
   local pick="" shadow_only=1
-  # The STOP marker of an earlier failed recreate (below) stands until a human CLOSES the window it opened
-  # (mgmt-apply.sh drops it then): a window that merely lapsed fixed nothing, so no next recreate starts.
+  # The STOP marker of an earlier failed recreate (below) stands until a human CLOSES the window it opened: a
+  # window that merely lapsed fixed nothing, so no next recreate starts. The close is read HERE too, not only in
+  # mgmt-apply.sh's exit-time metrics step, so the first tick after the close proceeds instead of refusing.
   if [ -s "$ADIR/runner-stopped" ]; then
-    refuse "$sha" "$root: runner STOP marker stands — the $(cut -f1 "$ADIR/runner-stopped") recreate failed after acting; close window $(cut -f2 "$ADIR/runner-stopped") to clear it — human"
-    return 3
+    local svm swin
+    IFS='|' read -r svm swin _ < <(tr '\t' '|' <"$ADIR/runner-stopped")
+    if [ -n "$swin" ] && mgmt_window_closed "$swin"; then
+      rm -f "$ADIR/runner-stopped"; log "$root: runner STOP marker cleared: window $swin ($svm) is closed"
+    elif [ -n "$swin" ]; then
+      refuse "$sha" "$root: runner STOP marker stands — the $svm recreate failed after acting; close window $swin to clear it — human"
+      return 3
+    else
+      refuse "$sha" "$root: runner STOP marker stands — the $svm recreate failed after acting and recorded no window; read its log, then rm $ADIR/runner-stopped — human"
+      return 3
+    fi
   fi
   while IFS= read -r line; do
     [ -n "$line" ] || continue

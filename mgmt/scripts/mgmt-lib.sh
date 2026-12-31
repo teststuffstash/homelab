@@ -1808,9 +1808,9 @@ mgmt_apply_window_gate() {
   printf '%s\n' "$held"; return 2
 }
 
-# mgmt_window_closed <id> → rc 0 = the record is CLOSED (closed_at set) or gone from the registry; 1 = it still
-# stands (live, or lapsed without a close); 2 = the registry is unreadable. A lapse is not a close: nothing
-# was fixed, so it never clears what waits on a close.
+# mgmt_window_closed <id> → rc 0 = the record is CLOSED (closed_at set) or gone from the registry (seat-window.sh's
+# gc prunes a record 4 days after it ended); 1 = it still stands (live, or lapsed without a close); 2 = the
+# registry is unreadable. A lapse is not a close: nothing was fixed, so it never clears what waits on a close.
 mgmt_window_closed() {
   local cm err rc
   err="$(mktemp)" || return 2
@@ -1828,7 +1828,8 @@ mgmt_window_closed() {
 # mgmt_runner_stop_next <vm> <window> <log> → what a human does about a stopped runner recreate (one home: the
 # dashboard row, the REFUSED row and MgmtApplyRunnerVerbFailed say the same)
 mgmt_runner_stop_next() {
-  echo "the box's $1 recreate failed after it opened window $2 (drain, apply, verify or compare: read $3 on 192.168.2.53). Runner healthy (the verify lines ok): bash agents/seat-window.sh close --id $2 and bash scripts/runner-maintenance.sh silence-close $1. Apply or verify failed: the attended recipe (docs/runbook.md, Replacing a ci-runner VM), or bash scripts/runner-maintenance.sh undrain $1 if the old VM still stands. Closing the window clears the stop; a lapse does not"
+  [ -n "$2" ] || { echo "the box's $1 recreate failed after acting and recorded no window: read $3 on 192.168.2.53, release what it left (bash scripts/runner-maintenance.sh undrain|silence-close $1), then rm /var/lib/mgmt/apply/runner-stopped"; return 0; }
+  echo "the box's $1 recreate failed after it opened window $2 (drain, apply, verify or compare: read $3 on 192.168.2.53). Runner healthy (the verify lines ok): bash agents/seat-window.sh close --id $2 and bash scripts/runner-maintenance.sh silence-close $1. Apply or verify failed: the attended recipe (docs/runbook.md, Replacing a ci-runner VM), or bash scripts/runner-maintenance.sh undrain $1 if the old VM still stands. The window holds every apply until it lapses; the stop on further runner recreates ends only when the window is closed (or its record pruned, 4 days after it ended)"
 }
 # mgmt_apply_holders_prom <adir> <deferred 0|1> <held lines> → the exposition lines that say WHAT holds the box
 # (mgmt-apply.sh emit_metrics appends them; the dashboard's HELD table and MgmtApplyRunnerVerbFailed read them):
