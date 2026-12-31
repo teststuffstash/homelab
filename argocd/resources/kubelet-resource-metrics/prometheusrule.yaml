@@ -25,8 +25,9 @@
 # a sample, a quarter of them is the size; the runtime split keeps a repo's cool runc rides from
 # diluting its docker ones (pooled, homelab reads 24 of 215 = 11%). On the replay it fires for homelab
 # kata/standard (75%) and NOT for idp-system (1 of 11 = 9%): idp's rides died before a sample read them
-# high, which is the case the host-kill alert on the kernel log covers, not this one. It clears when
-# the size changes (#5739 members 3 and 4).
+# high. That case is a host kill, read from the kernel log; no alert on master names it yet (homelab#5738
+# adds one). After a size change (#5739 members 3 and 4) it clears as the old rides age out of the 7 d
+# window — up to 7 d later, not at the change.
 # Behaviour pinned in ride-memory.promtool-test.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -73,19 +74,28 @@ spec:
     - name: ride-memory
       interval: 15m
       rules:
+        # Per ride pod cgroup: its highest ratio in 7 d, with ONE runtime. A cgroup seen as kata at
+        # any point is kata: before its sandbox child cgroup appears (start) the per-sample rule labels
+        # it runc, and those samples must not add the pod to the runc population (`or on` keeps a runc
+        # series only for an id with no kata series in the window).
+        - record: ride:pod_memory_working_set_ratio:max7d
+          expr: |
+            max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio{runtime="kata"}[7d]))
+            or on (namespace, id)
+            max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio{runtime="runc"}[7d]))
         - alert: RideMemoryNearEnvelope
           expr: |
             (
               count by (namespace, label_ride_size, runtime) (
-                max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio[7d])) >= 0.8
+                ride:pod_memory_working_set_ratio:max7d >= 0.8
               )
               / count by (namespace, label_ride_size, runtime) (
-                max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
+                ride:pod_memory_working_set_ratio:max7d
               )
             ) >= 0.25
             and on (namespace, label_ride_size, runtime)
             count by (namespace, label_ride_size, runtime) (
-              max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
+              ride:pod_memory_working_set_ratio:max7d
             ) >= 5
           for: 0m
           labels:
@@ -105,4 +115,6 @@ spec:
               kubelet_resource_container_memory_working_set_bytes{namespace="{{ $labels.namespace }}"}
               for agent against dind. What to check: the repo's size class (fixer.rideSize,
               docs/agents/agentstack.md) and, for kata rides, the overhead's share of the envelope;
-              which of the two to change is homelab#5739's open decision.
+              homelab#5739 changes both (a per-dimension ride size and a docker-ride overhead).
+              The window is 7 d of rides: after a size change the alert clears as the old rides age
+              out of it, up to 7 d later.

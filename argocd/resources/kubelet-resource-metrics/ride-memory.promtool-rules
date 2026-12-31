@@ -34,19 +34,24 @@ groups:
   - name: ride-memory
     interval: 15m
     rules:
+      - record: ride:pod_memory_working_set_ratio:max7d
+        expr: |
+          max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio{runtime="kata"}[7d]))
+          or on (namespace, id)
+          max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio{runtime="runc"}[7d]))
       - alert: RideMemoryNearEnvelope
         expr: |
           (
             count by (namespace, label_ride_size, runtime) (
-              max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio[7d])) >= 0.8
+              ride:pod_memory_working_set_ratio:max7d >= 0.8
             )
             / count by (namespace, label_ride_size, runtime) (
-              max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
+              ride:pod_memory_working_set_ratio:max7d
             )
           ) >= 0.25
           and on (namespace, label_ride_size, runtime)
           count by (namespace, label_ride_size, runtime) (
-            max by (namespace, label_ride_size, runtime, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
+            ride:pod_memory_working_set_ratio:max7d
           ) >= 5
         for: 0m
         labels:

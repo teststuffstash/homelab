@@ -15,6 +15,8 @@
 #   6. A repo's cool runc rides do not dilute its hot kata rides (the 2026-12-31 homelab shape: pooled,
 #      24 of 215; split, 24 of 32): 2 hot kata of 6 beside 12 cool runc rides fires for runtime=kata,
 #      and the runc population, all cool, is silent.
+#   7. A kata ride seen before its sandbox child cgroup appears (pod start) is counted once, as kata:
+#      five rides hot only in their first minutes, before the child, raise no runc alert.
 #
 # The clock: 1 min per sample (promtool evaluates every rule group at evaluation_interval). `_xN` = the
 # pod does not exist (yet / any more).
@@ -427,3 +429,51 @@ tests:
           - exp_labels: { severity: warning, triage: dig, namespace: homelab, label_ride_size: standard, runtime: kata }
             exp_annotations:
               summary: "33.33% of homelab's standard kata rides ran at ≥ 80% of their memory envelope in 7 d"
+  # ── 7. A kata ride seen before its sandbox child cgroup (pod start) is not ALSO a runc ride ──────
+  - interval: 1m
+    name: a kata ride whose sandbox child appears late is counted once, as kata
+    input_series:
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-90-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000090"}'
+        values: '4563402752x2 2684354560x27 _x370'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-90-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000090"}'
+        values: '5368709120x29 _x370'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-90-r1",uid="00000000-0000-4000-8000-000000000090",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '1x29 _x370'
+      - series: 'container_memory_usage_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-90-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000090/kata_000090"}'
+        values: '_x3 0x26 _x370'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-91-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000091"}'
+        values: '_x40 4563402752x2 2684354560x27 _x330'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-91-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000091"}'
+        values: '_x40 5368709120x29 _x330'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-91-r1",uid="00000000-0000-4000-8000-000000000091",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x40 1x29 _x330'
+      - series: 'container_memory_usage_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-91-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000091/kata_000091"}'
+        values: '_x40 _x3 0x26 _x330'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-92-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000092"}'
+        values: '_x80 4563402752x2 2684354560x27 _x290'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-92-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000092"}'
+        values: '_x80 5368709120x29 _x290'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-92-r1",uid="00000000-0000-4000-8000-000000000092",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x80 1x29 _x290'
+      - series: 'container_memory_usage_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-92-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000092/kata_000092"}'
+        values: '_x80 _x3 0x26 _x290'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-93-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000093"}'
+        values: '_x120 4563402752x2 2684354560x27 _x250'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-93-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000093"}'
+        values: '_x120 5368709120x29 _x250'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-93-r1",uid="00000000-0000-4000-8000-000000000093",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x120 1x29 _x250'
+      - series: 'container_memory_usage_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-93-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000093/kata_000093"}'
+        values: '_x120 _x3 0x26 _x250'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-94-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000094"}'
+        values: '_x160 4563402752x2 2684354560x27 _x210'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-94-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000094"}'
+        values: '_x160 5368709120x29 _x210'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-94-r1",uid="00000000-0000-4000-8000-000000000094",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x160 1x29 _x210'
+      - series: 'container_memory_usage_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-94-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000094/kata_000094"}'
+        values: '_x160 _x3 0x26 _x210'
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: RideMemoryNearEnvelope
+        exp_alerts: []
