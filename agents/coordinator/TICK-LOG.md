@@ -17179,3 +17179,22 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   `coordinate-perstack-c9wm6` started that second. #3967 closed by the PR, #4398 closed with the evidence, #5130 `standing`
   to 2027-01-13. The shared account's GraphQL quota ran out twice this evening (`gh pr view` / `pr edit` failed; REST worked).
 
+
+## 2026-12-30 → 12-31 — primary seat: rename leftovers, idp-iac gets a fixer, the box's runner recreates, kata VM OOM kills
+
+- E2E ruling (operator): CONTEXT.md's "≤5 E2E tests" keeps the term; the full-stack ephemeral test is a system test. Rename
+  leftovers PR #5710 merged; the janitor prefixes #5711 merged on the operator's "if the box does it then why not let it".
+- idp-iac#13 (scratch quota) had no ride: idp-iac had no fixer. idp-iac#15 (fixer + recipe) and #5715 (gateway bind + the
+  git-broker grant) merged; the ride's idp-iac#16 raised scratch to 100Gi, #13 closed agent/done. #5716 (idp provision bounds,
+  the specs ReferenceGrant, docs) merged; the sync row followed as #5737 after idp-iac#14 created the Secret, then the
+  operator's host sync.
+- The box held #5711 for an hour: the runner verb's final window check failed on a fleet-wide pod count. Detector first (#5723:
+  the STOP marker, `MgmtApplyRunnerVerbFailed`, the HELD panel, declared windows on the lease dashboard), then the scoped pod
+  probe (#5729). ci-runner-02's recreate then failed only on its own boot's `NodeRebooted`; the detector named it live, the seat
+  closed the window, #5734 made `NodeRebooted` expected. Both runners recreated; the box applied past the refused sha.
+- idp-system#82 (fleet strike `unknown`, #56 + #72): five docker rides on nx-01 died by the HOST's memcg OOM kill of
+  `cloud-hypervisor` (kmsg, 12-30 20:47Z, 12-31 05:50–06:05Z) — exit 255, no OOMKilled, so the classifier read `unknown`.
+  Detector PR #5738 (`KataSandboxOomKilled`, kmsg stage keyed by pod UID; the kmsg fixture lint generalised). Operator: the kata
+  numbers are carefully sized for the 8G nodes; YES to splitting `rideSize` and to a docker-ride overhead; asked for measurement
+  before OOM kills. Topic issue #5739 (seat state) holds the six members. GraphQL kept off on the operator's word (year-end
+  statistics in another session): every PR, body and poll over REST.

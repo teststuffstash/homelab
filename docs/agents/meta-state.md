@@ -17,13 +17,14 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-30 ~22:45Z — rename-leftovers / idp-iac fixer session).** Armed, not merged at stop: homelab #5710
-  (rename leftovers), #5715 (gateway + git-broker grant for `idp-iac`, closes #5714 → unblocks idp-iac#13's ride), #5716
-  (idp provision bounds + `specs.idp` ReferenceGrant; must merge BEFORE idp-iac#14). idp-iac#15 merged (idp-iac is a fixer).
-  #5711 merged 21:48Z → the box recreates both runners: read its ticks. OWED after idp-iac#14 creates
-  `idp-system/idp-specs-s3`: a one-row PR to `scripts/github-secrets-sync.sh`
-  (`teststuffstash/idp-system | idp-system | idp-specs-s3 | writer | SPECS_S3`), then the operator's host sync
-  `--repo teststuffstash/idp-system`. Then trim the rename-leftovers bullet below (lines "Rename leftovers").
+- **⚑ PICKUP (2026-12-31 ~12Z — ride memory, #5739; arc in TICK-LOG).** Seat-driven topic issue #5739 (seat state,
+  `blocked-on: human`) holds the members in order: (1) detector `KataSandboxOomKilled` = PR #5738 (armed); (2) the
+  measure-before-OOM belt — per-ride envelope peak (`container_memory_max_usage_bytes` on the pod cgroup = `memory.peak`)
+  and agent/dind working set vs limit, dashboard per stack + ride, "X% of a stack's rides > 90%" alert; (3) `rideSize`
+  split + (4) a docker-ride RuntimeClass overhead — operator said YES 12-31, the shape goes back as a closed list; (5) the
+  classifier reads a VM kill as `oom`; (6) release idp-system #56/#72 `agent/error`, close idp-system#82. Both runners
+  were recreated by the box 12-30/31 (#5734 made `NodeRebooted` expected); the idp-iac#14 follow-through is done (#5737 +
+  the operator's host sync).
 - **⚑ PICKUP (2026-12-30 late evening — launch session; arc in TICK-LOG).**
   - **Goal #5685** (launch; ten children #5686–#5694 + #5698 the dashboard, queued, rung 18:5xZ): watch the rides. #5688/#5689
     wait on #5687, #5692 on #5691, #5698 on #5686. #5694 must be on master before #5535 drops `graduated`.
@@ -68,11 +69,6 @@ dig for days by being listed). Write the marker only when the cause is known; th
     change since a CHANGES_REQUESTED is a merge of master (`reviewer-session.sh` `content_moved` = `merge-only`) — a stacked PR
     whose earlier parts merged stays blocked until a non-merge commit lands; (b) the specs reviewer blocks on older check-10 gaps in
     unchanged rows of every touched rule, and a comment-only edit to a labelled test file touches all its rules.
-  - **Rename leftovers, none blocking:** `docs/patterns/kind-ci.md` still teaches `<stack>-e2e-` cluster names; the runner VMs'
-    kind janitor (`tofu/templates/ci-runner-cloud-init.yaml.tftpl`) lists no idp-system or tara-reference prefix (oracle-fleet and
-    circles kept their old cluster prefixes on purpose so it still matches); homelab's own `tests/kind-kargo/e2e.sh` and the
-    env-card "docker-backed e2e gates" line keep the term; circles `goal/17-p0-mvp` needs master for the renamed job.
-    `CONTEXT.md`'s "≤5 E2E tests" KEEPS the term (operator 12-30: true end-to-end, matching the glossary row).
   - **Seen, not examined:** gitleaks hits on idp-system branch `reqs/slice-1-mined` (`mined/slice-1/quote-check.md`); the dig
     harness runs on jq ≥ 1.7 while the coordinator image ships 1.6 (one rider case failed under 1.6 + a non-UTC TZ);
     `triage_outcomes.py` ignores a finding's own PR field; `responder-behaviour-test.sh` asserts the admitted-stack set (an
