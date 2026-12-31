@@ -81,9 +81,17 @@ elif key == "pod":
     if answer["phase"] != "gone":
         status = {{"phase": answer["phase"]}}
         if answer["agent_reason"]:
-            state = {{"terminated": {{"reason": answer["agent_reason"]}}}}
-            status["containerStatuses"] = [{{"name": "agent", "state": state}}]
-        print(json.dumps({{"kind": "Pod", "status": status}}))
+            term = {{"reason": answer["agent_reason"]}}
+            if answer.get("agent_exit"):
+                term["exitCode"] = int(answer["agent_exit"])
+            status["containerStatuses"] = [{{"name": "agent", "state": {{"terminated": term}}}}]
+        if answer.get("dind_exit"):
+            dind = {{"terminated": {{"reason": "Error", "exitCode": int(answer["dind_exit"])}}}}
+            status["initContainerStatuses"] = [{{"name": "dind", "state": dind}}]
+        found = {{"kind": "Pod", "status": status}}
+        if answer.get("runtime"):
+            found["spec"] = {{"runtimeClassName": answer["runtime"]}}
+        print(json.dumps(found))
 elif key == "phase":
     phase = (world["last"] or world["pods"][0])["phase"]
     if phase == "unreadable":
@@ -97,8 +105,11 @@ def stats(payload: str) -> str:
     return f"AGENT_RUN_STATS {payload}"
 
 
-def pod_answer(phase: str, agent_reason: str = "") -> dict:
-    return {"phase": phase, "agent_reason": agent_reason}
+def pod_answer(phase: str, agent_reason: str = "", exits: str = "", runtime: str = "") -> dict:
+    """`exits` = `<agent exit>/<dind exit>` ('' = none recorded); `runtime` = the pod's runtime class."""
+    agent_exit, _, dind_exit = exits.partition("/")
+    return {"phase": phase, "agent_reason": agent_reason, "agent_exit": agent_exit, "dind_exit": dind_exit,
+            "runtime": runtime}
 
 
 def stream(lines: list[str], code: int = 0, stays_open: bool = False) -> dict:

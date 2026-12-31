@@ -48,10 +48,10 @@ def test_what_a_follow_does(row, tmp_path: Path) -> None:
     allure.dynamic.parameter("world", row["world"])
     argv, extra = ride_cell(row["ride"])
     pod = "agent-homelab-issue-42-r1" if "--task" in argv else "agent-homelab-120000"
-    phase, _, reason = row["pod"].partition(", ")
+    phase, reason, exits, runtime = (row["pod"].split(", ") + [""] * 4)[:4]
     stays_open = phase == "Running"
     with bench(tmp_path, row["world"], pod, [stream([log_cell(row["log"])], stays_open=stays_open)],
-               [pod_answer(phase, reason)] * 3, log_cell(row["log"]) + "\n") as at:
+               [pod_answer(phase, reason, exits, runtime)] * 3, log_cell(row["log"]) + "\n") as at:
         env = {**at.env(os.environ["PATH"]), **extra}
         with allure.step(f"when the command is started for the ride {row['ride']}"):
             process = subprocess.Popen([sys.executable, "-m", "launch.follow_run", *at.args(pod, argv)], env=env,

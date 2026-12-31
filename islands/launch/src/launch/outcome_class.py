@@ -107,7 +107,7 @@ def _any(pat: re.Pattern[str], lines: list[str]) -> bool:
 
 def _signature(lines: list[str], harness: str, stats_line: bool) -> str:
     """The log's signatures, first match; '' when none. With a stats line only the config line, the permission
-    pair and the server-error line are read (rules 3, 4 and 6); with none, rules 3–13 of "With no stats line"."""
+    pair and the server-error line are read (rules 4, 5 and 7); with none, rules 4–14 of "With no stats line"."""
     if _any(_CONFIG, lines):
         return "harness-death"
     if _permission_pair(lines, harness):
@@ -151,7 +151,7 @@ def _pod_class(lines: list[str], harness: str, pod: Pod) -> str:
         return "timeout"
     if pod.agent_reason == "OOMKilled":
         return "oom"
-    if pod.runtime.startswith("kata") and pod.agent_exit == "255" and pod.dind_exit == "255":
+    if pod.runtime.startswith("kata") and pod.agent_reason == "Error" and pod.agent_exit == "255" and pod.dind_exit == "255":
         return "oom"
     return _signature(lines, harness, False) or "unknown"
 

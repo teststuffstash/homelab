@@ -49,9 +49,10 @@
 #      from the log as before.
 #   7. homelab#5739 member 5: on a kata pod the same envelope kill takes the VM process, so no
 #      container is OOMKilled — the agent AND the dind sidecar both exit 255 at once. The read grows
-#      to `<pod reason>/<agent reason>/<agent exit>/<dind exit>/<runtimeClassName>`; both exits 255
-#      on a `kata*` runtime class → error_class=oom, ranked with OOMKilled. One 255 alone, or both
-#      on a non-kata pod, classifies from the log as before.
+#      to `<pod reason>/<agent reason>/<agent exit>/<dind exit>/<runtimeClassName>`; agent reason
+#      `Error` and both exits 255 on a `kata*` runtime class → error_class=oom, ranked with OOMKilled.
+#      One 255 alone, both on a non-kata pod, or reason `Unknown` (a node reboot ends both 255 too)
+#      classifies from the log as before.
 #
 # CONDITION UNDER REPLAY. The strike classifier sits in two branches of agent-session.sh:
 #   - STATS path (AGENT_RUN_STATS line exists): if exit_status classifies as "unknown", the

@@ -61,7 +61,7 @@ An `unknown` from a stats line is then read against the log, first match: the co
 **With no stats line**, the first rule that matches. A signature is a line of the log; case is ignored unless the rule says otherwise.
 1. The pod's reason is `DeadlineExceeded`: `timeout`.
 2. The `agent` container's terminated reason is `OOMKilled`: `oom`.
-3. The pod's runtime class starts with `kata`, and the `agent` container and the `dind` sidecar both ended with exit code 255: `oom`. On kata the pod's memory limit kills the VM process, not a container, so no `OOMKilled` is recorded and every container ends with 255 at once.
+3. The pod's runtime class starts with `kata`, the `agent` container's terminated reason is `Error`, and the `agent` container and the `dind` sidecar both ended with exit code 255: `oom`. On kata the pod's memory limit kills the VM process, not a container, so no `OOMKilled` is recorded and every container ends with 255 at once. A node reboot ends them with 255 too, with the reason `Unknown`: that is no match.
 4. The config line, `Configuration is invalid` or `Unrecognized key`: `harness-death`.
 5. The permission pair, on harness `opencode` only, case kept: a line that starts `! permission requested: ` and ends its request with `; auto-rejecting`, and a line that starts `Error: The user rejected permission to use this specific tool call`. Terminal colour codes are ignored wherever they stand in the line; any other character before the text, a space too, is quoted text and no match: `harness-fault`.
 6. On harness `goose` only, the code `-32602` with a space, `:`, `,` or the line's end after it, and no letter, digit, `_`, `-` or backtick before it; on any harness `EOF while parsing`, `response may have been truncated`, `context_length_exceeded` or `panicked at`: `harness-death`.
@@ -130,6 +130,7 @@ Legend: the log holds no stats line, so the ride has no PR. `pod_reason`, `agent
 | rawlog-kata-vm-kill | launcher-vars | opencode | — | Error | 255 | 255 | kata | `Error code 429: Rate limit exceeded` | oom | strike |
 | rawlog-kata-agent-255-only | launcher-vars | opencode | — | Error | 255 | 0 | kata | `$ cd /work/repo && devbox run diff-ci` | unknown | strike |
 | rawlog-runc-both-255 | launcher-vars | opencode | — | Error | 255 | 255 | — | `$ cd /work/repo && devbox run diff-ci` | unknown | strike |
+| rawlog-kata-node-reboot | launcher-vars | opencode | — | Unknown | 255 | 255 | kata | `$ cd /work/repo && devbox run diff-ci` | unknown | strike |
 | rawlog-config-death | launcher-vars | opencode | — | — | — | — | — | `Unrecognized key "loop_max_retries" in config file` | harness-death | strike |
 | rawlog-harness-fault | launcher-vars | opencode | — | — | — | — | — | `! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `Error: The user rejected permission to use this specific tool call.` | harness-fault | strike |
 | rawlog-harness-fault-content-echo | launcher-vars | opencode | — | — | — | — | — | `␠␠! permission requested: external_directory (/tmp/*); auto-rejecting` ⏎ `␠␠Error: The user rejected permission to use this specific tool call.` | unknown | strike |

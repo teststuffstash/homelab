@@ -3817,7 +3817,8 @@ if [ -n "$RUN_CMD" ]; then
       # homelab#5739 member 5: the same envelope kill on a kata pod leaves no OOMKilled — the host
       # kills the VM process (cloud-hypervisor) in the pod's cgroup, so the agent AND the dind
       # sidecar both end with exit 255 at once (KataSandboxOomKilled is the kmsg-side detector).
-      # The read carries the two exit codes and the runtime class; the triple is the signature.
+      # The read carries the two exit codes and the runtime class: kata + agent `Error` + 255/255 is
+      # the signature (`Error` keeps a node reboot out — its containers end 255 too, reason `Unknown`).
       _pod_reasons="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.status.reason}/{.status.containerStatuses[?(@.name=="agent")].state.terminated.reason}/{.status.containerStatuses[?(@.name=="agent")].state.terminated.exitCode}/{.status.initContainerStatuses[?(@.name=="dind")].state.terminated.exitCode}/{.spec.runtimeClassName}' 2>/dev/null || true)"
       POD_REASON=""; AGENT_TERM_REASON=""; AGENT_EXIT=""; DIND_EXIT=""; POD_RUNTIME=""
       IFS=/ read -r POD_REASON AGENT_TERM_REASON AGENT_EXIT DIND_EXIT POD_RUNTIME <<EOF || true
@@ -3827,7 +3828,8 @@ EOF
         ERR_CLASS="timeout"
       elif [ "$AGENT_TERM_REASON" = "OOMKilled" ]; then
         ERR_CLASS="oom"
-      elif [ "${POD_RUNTIME#kata}" != "$POD_RUNTIME" ] && [ "$AGENT_EXIT" = "255" ] && [ "$DIND_EXIT" = "255" ]; then
+      elif [ "${POD_RUNTIME#kata}" != "$POD_RUNTIME" ] && [ "$AGENT_TERM_REASON" = "Error" ] \
+           && [ "$AGENT_EXIT" = "255" ] && [ "$DIND_EXIT" = "255" ]; then
         ERR_CLASS="oom"
       # homelab#804: the opencode binary validates its config at startup and exits non-zero on
       # unknown/unsupported keys. A pod that dies before the LLM loop in under 15s at zero cost
