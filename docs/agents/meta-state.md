@@ -27,16 +27,15 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **⚑ PICKUP (2026-12-30 late evening — launch session; arc in TICK-LOG).**
   - **Goal #5685** (launch; ten children #5686–#5694 + #5698 the dashboard, queued, rung 18:5xZ): watch the rides. #5688/#5689
     wait on #5687, #5692 on #5691, #5698 on #5686. #5694 must be on master before #5535 drops `graduated`.
-  - **PR #5695 (ADR-181, dispatch handed over or held) — round 5 pending, NOT merged** (head `cc27509b9` pushed 12-30 ~22:40Z;
-    `ci` slow, the branch falls BEHIND while the Goal's rides merge). Operator chose option B on round 4's first finding:
-    the pod starts the launcher (`coord_supervisor`), the session calls `$COORD_LAUNCH`, sees a refusal or defer with the
-    launcher's exit code, and ends once the worker pod exists. Also in: the `Pending`-over-an-hour delete in the island's pod
-    stage AND the old janitor; fixtures `coordinator-handover`, `coordinator-handover-compose`, `session-pod-janitor`.
-    Next: `bash scripts/pr-wait.sh 5695 --repo teststuffstash/homelab`, fix findings in the PR (clone: scratchpad `coord-fix`,
-    or re-clone the branch). After merge read the first coordinator pod log with `→ handed over:` and its ride's outcome
-    reported from that pod; then close #3967 and #4398. Reviewer's operator-lane note, unfixed: `AGENT_LOG_DEADLINE_S`
-    (30 min) in the old launcher gives up on a live ride.
-  - **#5130:** re-ruled `blocked-on: pr=5695`; after the merge count worker sessions reaped with no outcome for 14 d.
+  - **ADR-181 is live** (PR #5695 merged 12-30 23:31Z; #3967 and #4398 closed with the evidence): the first handed-over
+    dispatch, `idp-agents/coordinator-idp-system-pr-64`, ended its session after ~75 s, and its pod reported the ride's
+    outcome and rang at the ride's end with no session alive. NOT yet seen: a launcher that refuses or defers while the
+    session watches (does the session post `Round deferred (capacity)`?), a counted strike with its re-admission, the
+    one-hour session limit, a `Pending` pod deleted by either scan. Revert = the PR's revert. Reviewer's notes left as
+    limits: a refused launch uses up the session's one launch; an early launcher exit after the hand-over waits for the
+    cron tick. Unfixed, the operator's lane: `AGENT_LOG_DEADLINE_S` (30 min) in the old launcher gives up on a live ride.
+  - **#5130:** `standing` until 2027-01-13T23:31Z: count worker sessions released `pod-gone` with no outcome since the merge;
+    few or none → close it and re-point the two `⚑ gap` flags of `outcome.md`.
   - **#5678:** both experiments posted (the iptables rule lets one packet through; `initcall_blacklist=ptp_kvm_init` as a pod
     annotation gives zero drops, clock +44 ms/h). The 05:00Z launch sitting should cut it as one ride to master; check it did.
     Upstream kata bug unfiled: the operator's, another session.
