@@ -187,7 +187,8 @@ _runner_plan() {  # <policy> <root> <out> <lock> <flags…> — records the flag
   digest "$3" "$SCOPED" >/dev/null; return 2
 }
 _runner_changes() { jq -r '.resource_changes[]? | select(.change.actions != ["no-op"]) | [.address, (.change.actions | join("+"))] | @tsv' "$3.json"; }
-_runner_verb()   { VERB_CALLS=$((VERB_CALLS+1)); echo "verb $1 $2" >"$T/verbargs"; LOCKLOG="${LOCKLOG}verb "; return "$VERB_RC"; }
+_runner_verb()   { VERB_CALLS=$((VERB_CALLS+1)); echo "verb $1 $2" >"$T/verbargs"; LOCKLOG="${LOCKLOG}verb "
+                   echo "runner-maintenance: window seat-T-1 open"; return "$VERB_RC"; }
 _runner_unlock() { LOCKLOG="${LOCKLOG}unlock "; }
 _runner_relock() { LOCKLOG="${LOCKLOG}relock "; }
 mgmt_post_status() { STATUS="${STATUS}$3:$4"$'\n'; }
@@ -217,6 +218,39 @@ rm -f "$ADIR/runner-done"
 VERB_RC=1; bracket "$POL_ON" "$C_ON"; rc=$?
 eq br-verb-failed-rc 3 "$rc"; has br-verb-failed-why "recreate FAILED after acting" "$REFUSED"
 eq br-verb-failed-recorded "SHA1	$V1" "$(cat "$ADIR/runner-done")"; rm -f "$ADIR/runner-done"
+# … and the STOP marker names the VM, the window its log says it opened, and that log
+eq br-verb-failed-marker-vm "ci-runner-01" "$(cut -f1 "$ADIR/runner-stopped")"
+eq br-verb-failed-marker-window "seat-T-1" "$(cut -f2 "$ADIR/runner-stopped")"
+has br-verb-failed-marker-log 'ci-runner-01\.verb\.log$' "$(cut -f3 "$ADIR/runner-stopped")"; rm -f "$ADIR/runner-stopped"
+# a verb that did not fail after acting writes no marker
+VERB_RC=2; bracket "$POL_ON" "$C_ON"; eq br-drain-no-marker absent "$([ -e "$ADIR/runner-stopped" ] && echo present || echo absent)"
+# a STOP marker standing → the next recreate is refused before any plan, naming the VM and the window to close
+WCLOSED=1; mgmt_window_closed() { return "$WCLOSED"; }
+printf 'ci-runner-01\tseat-T-1\t/x.log\n' >"$ADIR/runner-stopped"; VERB_RC=0; rm -f "$T/flags"
+bracket "$POL_ON" "$C_ON"; rc=$?
+eq br-marker-stops-rc 3 "$rc"; eq br-marker-stops-no-verb 0 "$VERB_CALLS"; eq br-marker-stops-no-plan absent "$([ -e "$T/flags" ] && echo present || echo absent)"
+has br-marker-stops-why "runner STOP marker stands — the ci-runner-01 recreate failed after acting; close window seat-T-1" "$REFUSED"
+# the registry unreadable → still refused (fail closed)
+WCLOSED=2; bracket "$POL_ON" "$C_ON"; rc=$?
+eq br-marker-unreadable-rc 3 "$rc"; eq br-marker-unreadable-no-verb 0 "$VERB_CALLS"
+# the window CLOSED → the bracket drops the marker itself and recreates on THIS tick (no stale refusal)
+WCLOSED=0; bracket "$POL_ON" "$C_ON"; rc=$?
+eq br-marker-closed-rc 0 "$rc"; eq br-marker-closed-verb 1 "$VERB_CALLS"; eq br-marker-closed-no-refusal "" "$REFUSED"
+eq br-marker-closed-removed absent "$([ -e "$ADIR/runner-stopped" ] && echo present || echo absent)"
+rm -f "$ADIR/runner-done" "$ADIR/runner-stopped"
+# a marker with NO window (the verb died before naming one) → refused with the rm instruction, never cleared alone
+printf 'ci-runner-01\t\t/x.log\n' >"$ADIR/runner-stopped"; WCLOSED=0
+bracket "$POL_ON" "$C_ON"; rc=$?
+eq br-marker-nowin-rc 3 "$rc"; has br-marker-nowin-why "recorded no window; read its log, then rm .*runner-stopped" "$REFUSED"
+rm -f "$ADIR/runner-stopped"
+# a shadow-only pick never refuses on a standing marker (shadow writes and recreates nothing)
+printf 'ci-runner-01\tseat-T-1\t/x.log\n' >"$ADIR/runner-stopped"; WCLOSED=1
+C_SH="$(mgmt_runner_candidates "$POL_SHADOW" main "$T/p-both" 2>/dev/null)"
+if [ -n "$C_SH" ]; then
+  SCOPED="$GOOD_SCOPED"; bracket "$POL_SHADOW" "$C_SH"; rc=$?
+  eq br-marker-shadow-rc 4 "$rc"; eq br-marker-shadow-no-refusal "" "$REFUSED"
+else eq br-marker-shadow-fixture present absent; fi
+rm -f "$ADIR/runner-stopped"
 # verb 2 (drain refused, nothing applied) → refused; NOT recorded (nothing was recreated)
 VERB_RC=2; bracket "$POL_ON" "$C_ON"; rc=$?
 eq br-drain-refused-rc 3 "$rc"; has br-drain-refused-why "drain refused, nothing applied" "$REFUSED"

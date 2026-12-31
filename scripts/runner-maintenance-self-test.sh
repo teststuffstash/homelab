@@ -221,6 +221,10 @@ done
 [ "$(grep -n 'mgmt-tf summary' "$FAKE/calls" | cut -d: -f1)" -lt "$(grep -n 'maint open' "$FAKE/calls" | cut -d: -f1)" ] \
   && ok "plan scope read before the window opened" || bad "order: $(tr '\n' ';' < "$FAKE/calls")"
 grep -q -- '--force' "$FAKE/calls" && bad "closed with --force on the happy path" || ok "closed without --force"
+# the window and the compare both declare the replace's own boot (NodeRebooted) beside the CI outcomes
+grep -E '^maint open .*--expect GithubWorkflowRunFailed,NodeRebooted( |$)' "$FAKE/calls" >/dev/null \
+  && grep -E '^maint compare .*--expect GithubWorkflowRunFailed,NodeRebooted( |$)' "$FAKE/calls" >/dev/null \
+  && ok "window + compare expect NodeRebooted (the VM's own boot)" || bad "expect list: $(grep -E '^maint (open|compare)' "$FAKE/calls" | tr '\n' ';')"
 
 echo "== silences"
 reset; summary "[$(vmchange ci-runner-02 '["create","delete"]')]"; foreign

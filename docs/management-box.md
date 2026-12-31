@@ -1588,12 +1588,12 @@ the step list), the reads in `mgmt-lib.sh` (`mgmt_runner_candidates`, `_rest`, `
   ssh and cannot run on it).
 - **The verdict.** Verb 0 → `management-apply` success naming the VM, no stamp. 1 (failed after acting:
   its window and silences stay open, and that window holds the loop), 2 (drain refused, labels restored),
-  3 (refused before a window) → a refusal naming it, `refused-rev` like any other. The same VM still a
+  3 (refused before a window) → a refusal naming it, `refused-rev` like any other. Exit 1 also writes the STOP marker `$ADIR/runner-stopped` (VM, the window the verb left open, its log): the box exports it as `mgmt_apply_runner_stopped{,_info}`, refuses every further recreate while it stands (the window itself holds every apply only until it lapses), and drops it once that window is CLOSED or its record is pruned (a lapse fixed nothing and keeps it); `MgmtApplyRunnerVerbFailed` fires 10 min in, and the dashboard's HELD table carries the next step. Without it a failed verb read as an ordinary held window once the refusal ended at the next commit (2026-12-30). The lease reader also publishes every live declared window (`declared_window_info`), so an act under a window — this verb, node-maintenance — shows as in flight beside the leases. The same VM still a
   candidate after its recreate at the same sha is refused as a perpetual diff, never recreated twice.
 - **CI outcomes are not the verb's health signal** (operator ruling, 2026-11-14). The verb's own `verify`
   (every registration online with its labels, the exporter up) plus the cluster compare decide; the
   compare declares `GithubWorkflowRunFailed` expected (`compare --expect`, `scripts/runner-maintenance.sh`
-  `CI_OUTCOME_ALERTS`) and its window opens `--no-ci` (close skips the stranded-CI probe, which needs a
+  `CI_OUTCOME_ALERTS`; the replaced VM's own boot, `NodeRebooted` on its instance, likewise — `RECREATE_ALERTS`, 2026-12-31) and its window opens `--no-ci` (close skips the stranded-CI probe, which needs a
   `gh` the box does not have), because a red run anywhere in the fleet is routine and says nothing about the VM,
   and even a re-run green job would not prove it. A runner change that breaks a build shows up as that
   stack's red CI, and the stack reports it or makes the version bump on its side. Seen on the first
@@ -1602,7 +1602,10 @@ the step list), the reads in `mgmt-lib.sh` (`mgmt_runner_candidates`, `_rest`, `
   **scoped to the VM** (`--scope-ip/-vm/-prefix CiRunner` on the window and the compare — its instance,
   a `vm`/`name`/`host` label, which covers the pve guest alerts, or a `CiRunner*` name): an alert about
   anything else in the fleet prints out of scope and passes — round two failed on the agent platform's
-  `BlockingCodeownerParkWaiting`. The cluster probes stay strict.
+  `BlockingCodeownerParkWaiting`. The hard-failed-pod probe rides the same scope: a failed pod counts only
+  when it runs on the VM (which runs none), so an agent pod in Error elsewhere prints out of scope and passes
+  — 2026-12-30's ci-runner-01 run failed on exactly that (`scripts/maintenance-window.sh` header §SCOPE). The
+  other cluster probes (nodes, targets, cilium) stay strict.
 - **The final full apply stamps.** A scoped apply does not advance `applied-rev`; the tick after
   the last runner plans master unscoped, and that apply stamps as any other.
 - **Shadow** makes the scoped plan and its scope check and writes the would-be `run` to the journal,
