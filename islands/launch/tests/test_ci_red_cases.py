@@ -1,4 +1,4 @@
-"""The 9 labelled LAUNCH-BUNDLE-CI-RED cases: the rows of "Which run's log", run over the recorded
+"""The 11 labelled LAUNCH-BUNDLE-CI-RED cases: the rows of "Which run's log", run over the recorded
 world `homelab-3147-ci-red`.
 
 id = the row's description cell. The world holds no log (a log is text), so each row's `log` cell is the
@@ -65,8 +65,15 @@ def test_ci_red_item(case_id: str) -> None:
             elif runs_cell.startswith("the three runs concluded failure"):
                 failed = [r for r in runs if r["conclusion"] == "failure"]
                 assert len(failed) == 3
-                for r in failed:
-                    r["status"], r["conclusion"] = "in_progress", None
+                if runs_cell.endswith("conclusion replaced by timed_out"):
+                    for r in failed:
+                        r["conclusion"] = "timed_out"
+                else:
+                    assert "status replaced by in_progress and their conclusion by null" in runs_cell
+                    for r in failed:
+                        r["status"], r["conclusion"] = "in_progress", None
+                    if "the first two runs change places" in runs_cell:
+                        runs[0], runs[1] = runs[1], runs[0]
             elif runs_cell == "workflow_runs replaced by an empty list":
                 answer["workflow_runs"] = []
             else:
@@ -126,6 +133,7 @@ def test_ci_red_item(case_id: str) -> None:
                 first, last = re.fullmatch(r"tail: (.+) to (.+)", parts[2]).groups()
                 assert lines[-1] == "```"
                 fence = lines.index("```")
+                assert lines[fence - 1] == "### ci"
                 tail = lines[fence + 1:-1]
                 assert tail[0] == first and tail[-1] == last and len(tail) <= 200
             else:

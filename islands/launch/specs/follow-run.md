@@ -51,7 +51,7 @@ When the pod has not ended and there is no stats line, the run waits 5 s and str
 
 Unverified — no row: how a `kubectl` call that hangs is ended; `SIGINT` (the row has `SIGTERM`); a container log the node has rotated, whose stream begins later than the one before; a pod whose log is asked for once more and cannot be read; a stream that prints bytes that are no UTF-8; an entry canary; a mint that fails (it has a case and no row); a repo that no stack row lists; that the file is put in place whole; the samples and the group of the push (the rows of LAUNCH-OUTCOME-PHASES hold them for the component); what the run writes to its stdout; its lines on stderr (the line of a run that gives up, the line of a session left to its ride); an argv the parse refuses.
 
-**World:** each row names its own. `stack-platform` — the `platform` stack, graduated, with `homelab` among its repos, is the one row of the file at `--stacks`. The gateway world of a row is the gateway's answer to the outcome; a release is answered 200. A row that names no gateway world sends no outcome.
+**World:** each row names its own. `stack-platform` — the `platform` stack, with `homelab` among its repos, is the one row of the file at `--stacks`. The gateway world of a row is the gateway's answer to the outcome; a release is answered 200. A row that names no gateway world sends no outcome.
 
 #### What a follow does
 

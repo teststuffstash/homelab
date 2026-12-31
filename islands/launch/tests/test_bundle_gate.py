@@ -124,6 +124,7 @@ def test_the_ci_failure_file_of_a_red_head() -> None:
         "| ci | failure | https://github.com/teststuffstash/homelab/actions/runs/31271869336/job/93139103491 |",
         "",
         "## Log tail (last 200 lines)",
+        "### ci",
         "```",
         "line 1",
         "line 2",

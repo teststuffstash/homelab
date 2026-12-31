@@ -78,9 +78,8 @@ done
 if [ -n "$LAUNCH" ]; then
   [ -n "$ITEM" ] && [ -n "$DETACH" ] || { echo "--launch requires --item and --detach" >&2; exit 2; }
   [ -z "$RUN_CMD" ] && [ -z "$JANITOR" ] || { echo "--launch and --run/--run-tick/--janitor are mutually exclusive" >&2; exit 2; }
-  for _lt in $LAUNCH; do
-    case "$_lt" in *[!A-Za-z0-9._/=-]*) echo "PREFLIGHT REFUSED: --launch token '${_lt}' is not shell-inert — no pod" >&2; exit 2;; esac
-  done
+  # Tested whole, before any split: a glob character in a word loop would expand first.
+  case "$LAUNCH" in *[!A-Za-z0-9._/=\ -]*) echo "PREFLIGHT REFUSED: --launch '${LAUNCH}' holds a character that is not shell-inert — no pod" >&2; exit 2;; esac
 fi
 # ── admission refusal + the launcher's MODEL ──────────────────────────────────────────────
 # A coordinator session runs on the model the agent-gateway serves (the in-pod coord_gw_claude) or
@@ -566,11 +565,165 @@ SNIP
     [ -z "${GW_COORD:-}" ] || RUNNER="coord_gw_claude; RC=\$?; upload_transcripts"   # FU-270: the gateway session
     if [ -n "${LAUNCH:-}" ]; then RUNNER="bash /work/homelab/agents/agent-session.sh ${LAUNCH}; RC=\$?"; fi
     # <<<REPLAY:coordinator-launch-runner<<<
+    # ADR-181 — the handed-over launch. An item session that dispatches a ride it need not wait for
+    # runs `bash "$COORD_LAUNCH" <the launcher's arguments>`: the pod, not the session, starts the
+    # launcher, the session follows it through its pre-flight and admission (a refusal or a defer
+    # is the session's to act on, as ever) and ends once the worker pod exists. The pod then lives
+    # until the ride ends, with no model session alive. The launcher's outcome report, its
+    # re-admission and its doorbell need a launcher that outlives the ride, and a session never did
+    # (homelab#3895, #3967). Item sessions only: a --launch pod already is its launcher, and a
+    # janitor dispatches nothing. Single-quoted heredoc — everything resolves in the pod.
+    HANDOVER_FN=""
+    if [ -n "$ITEM" ] && [ -z "${LAUNCH:-}" ]; then
+      HANDOVER_FN=$(cat <<'SNIP'
+# >>>REPLAY:coordinator-handover>>>
+coord_descendants() {   # <pid> <skip…> — every live descendant of <pid>, parents first; each <skip> and its own tree are left out
+  local _root="$1" _st _p _pp _s _hit
+  shift
+  for _st in /proc/[0-9]*/status; do
+    _p="${_st#/proc/}"; _p="${_p%/status}"
+    _pp="$(sed -n 's/^PPid:[[:space:]]*//p' "$_st" 2>/dev/null)"
+    [ "$_pp" = "$_root" ] || continue
+    _hit=""; for _s in "$@"; do [ "$_p" != "$_s" ] || _hit=1; done
+    [ -z "$_hit" ] || continue
+    printf '%s\n' "$_p"
+    coord_descendants "$_p" "$@"
+  done
+}
+coord_session_watch() {   # the session's own time limit: the pod's deadline now covers rides (ADR-181)
+  local _me="$$" _lim="${COORD_SESSION_LIMIT_S:-3600}" _grace="${COORD_SESSION_KILL_GRACE_S:-10}" _sup="${CS_SUP_PID:-}"
+  ( _self="$BASHPID"
+    sleep "$_lim"
+    # From here the watch finishes what it started: the session's runner returns as soon as its arm
+    # dies on TERM, and coord_session_disarm then signals this watch inside the grace sleep below.
+    trap '' TERM
+    echo "→ session limit ${_lim}s reached — ending every process of the session (ADR-181)" >&2
+    # The model is a grandchild (harness_run's arms are subshells), so the whole tree is signalled —
+    # all of it but this watch and the launch supervisor, whose launcher outlives the session.
+    _tree="$(coord_descendants "$_me" "$_self" $_sup)"
+    for _p in $_tree; do kill -TERM "$_p" 2>/dev/null || true; done
+    sleep "$_grace"
+    for _p in $_tree; do kill -KILL "$_p" 2>/dev/null || true; done ) &
+  CS_WATCH_PID=$!
+}
+coord_session_disarm() {   # the session's runner has returned: stop a watch that still waits, wait out one that fired
+  [ -n "${CS_WATCH_PID:-}" ] || return 0
+  kill "$CS_WATCH_PID" 2>/dev/null || true
+  wait "$CS_WATCH_PID" 2>/dev/null || true
+  return 0
+}
+# The handed-over launch has two sides. The SESSION's is coord_launch (written to $COORD_LAUNCH as a
+# script): it leaves the launcher's arguments in $COORD_HANDOVER_DIR/request, one per line, and
+# follows the launcher's output until the launcher ends or its worker pod exists. The POD's is
+# coord_supervisor, a child of the pod shell started before the session: it runs the launcher, so
+# the launcher is never the session's process and lives on when the session ends.
+coord_supervisor() {   # at most one launch per pod; ends when that launch ends, or on `stop` with no request
+  local _d="${COORD_HANDOVER_DIR:-}" _rc=0
+  local -a _a=()
+  [ -n "$_d" ] || return 0
+  while :; do
+    if [ -e "$_d/request" ]; then
+      mapfile -t _a < "$_d/request"
+      # tee: the session reads the file, `kubectl logs` the pod's own output.
+      # The code is written inside the pipe: under `set -e -o pipefail` a pipeline that fails would
+      # end this function before it recorded the launcher's exit.
+      { _rc=0; bash "${COORD_HOMELAB:-/work/homelab}/agents/agent-session.sh" "${_a[@]}" 2>&1 || _rc=$?
+        printf '%s\n' "$_rc" > "$_d/rc.tmp"; } | tee "$_d/log" || true
+      _rc="$(cat "$_d/rc.tmp" 2>/dev/null || echo 1)"
+      mv "$_d/rc.tmp" "$_d/rc" 2>/dev/null || printf '%s\n' "$_rc" > "$_d/rc"
+      echo "→ handover: the launcher ended rc=${_rc}"
+      return 0
+    fi
+    [ ! -e "$_d/stop" ] || return 0
+    sleep "${COORD_SUPERVISOR_POLL_S:-1}"
+  done
+}
+coord_launch_riding() {   # 0 while a handed-over launch has not ended
+  local _d="${COORD_HANDOVER_DIR:-}"
+  [ -n "$_d" ] && [ -e "$_d/request" ] && [ ! -e "$_d/rc" ]
+}
+coord_launch_worker_pod() {   # <project> <task> <since, RFC3339> — prints the ride's worker pod once it exists
+  kubectl -n "$1" get pods -l "app=agent-session,project=$1" -o json 2>/dev/null \
+    | jq -r --arg p "agent-$1-$2-r" --arg s "$3" \
+        '[.items[]? | select((.metadata.name // "") | startswith($p)) | select((.metadata.creationTimestamp // "") >= $s)
+          | select(.status.phase == "Pending" or .status.phase == "Running") | .metadata.name] | first // empty' 2>/dev/null
+}
+coord_launch() {   # the session's side: hand the launch over and follow it until it ends or its worker pod exists
+  local _d="${COORD_HANDOVER_DIR:-}" _a _task="" _prev="" _since _seen=0 _n _rc _pod="" _t=0
+  local _lim="${COORD_HANDOVER_WATCH_S:-300}" _step="${COORD_HANDOVER_STEP_S:-2}"
+  if [ -z "$_d" ] || [ ! -d "$_d" ]; then
+    echo "coord-launch: this is not a detached item pod — hold: run the launcher itself, in the foreground" >&2; return 2
+  fi
+  [ $# -gt 0 ] || { echo "usage: coord-launch <the arguments of agents/agent-session.sh>" >&2; return 2; }
+  for _a in "$@"; do
+    case "$_a" in *$'\n'*) echo "coord-launch REFUSED: an argument holds a line break — nothing launched" >&2; return 2;; esac
+    [ "$_prev" != "--task" ] || _task="$_a"
+    _prev="$_a"
+  done
+  if [ -e "$_d/request" ] || [ -e "$_d/request.tmp" ]; then
+    echo "coord-launch REFUSED: this session has already handed a launch over — one per session" >&2; return 3
+  fi
+  _since="$(date -u -d '-120 seconds' +%Y-%m-%dT%H:%M:%SZ)"
+  printf '%s\n' "$@" > "$_d/request.tmp" && mv "$_d/request.tmp" "$_d/request"
+  echo "→ handed to the pod: agent-session.sh $*"
+  while :; do
+    if [ -e "$_d/rc" ]; then _rc="$(cat "$_d/rc")"; else _rc=""; fi   # read before the log, so the last lines are not missed
+    if [ -e "$_d/log" ]; then
+      _n="$(wc -c < "$_d/log")"
+      if [ "$_n" -gt "$_seen" ]; then tail -c "+$(( _seen + 1 ))" "$_d/log" | head -c "$(( _n - _seen ))"; _seen="$_n"; fi
+    fi
+    if [ -n "$_rc" ]; then
+      echo "→ the launcher ended rc=${_rc} while you watched — act on its lines above as on any launcher exit"
+      return "$_rc"
+    fi
+    if [ -n "$_task" ]; then _pod="$(coord_launch_worker_pod "$1" "$_task" "$_since")"; fi
+    if [ -n "$_pod" ]; then
+      echo "→ handed over: worker pod ${_pod} exists and its launcher lives on in this pod. Finish your labels and comments and END your session — do not wait for the ride."
+      return 0
+    fi
+    if [ "$_t" -ge "$_lim" ]; then
+      echo "→ handed over: after ${_lim}s the launcher still runs and no worker pod is seen. It lives on in this pod; END your session. What it prints from here on is not yours to read."
+      return 0
+    fi
+    sleep "$_step"; _t=$(( _t + _step ))
+  done
+}
+coord_handover_end() {   # the session has ended: let a handed-over launch finish, as a launch pod
+  local _d="${COORD_HANDOVER_DIR:-}" _pod="${CS_GW_TASK:-${HOSTNAME:-}}"
+  [ -n "$_d" ] || return 0
+  : > "$_d/stop"
+  if [ -e "$_d/request" ] && [ ! -e "$_d/rc" ]; then
+    # A launch pod's labels (the coordinator-rail-label block): it draws no LLM window from here on.
+    kubectl label pod "$_pod" --overwrite homelab.teststuff.net/subscription-session- \
+      homelab.teststuff.net/rail- homelab.teststuff.net/launch=agent-session >/dev/null 2>&1 \
+      || echo "WARN handover: could not relabel pod ${_pod} as a launch pod — it keeps its session's semaphore label for the ride" >&2
+    echo "→ handover: the session has ended; this pod hosts the launcher until the ride ends"
+  fi
+  [ -z "${CS_SUP_PID:-}" ] || wait "$CS_SUP_PID" 2>/dev/null || true
+  return 0
+}
+# <<<REPLAY:coordinator-handover<<<
+SNIP
+)
+    fi
+    # The pod command around the session. The supervisor starts first, so it is no child of the
+    # session; the session's ring is left to the launcher while a handed-over launch still rides
+    # (the scan counts work in progress from worker pods, and the launcher rings at the ride's end).
+    # >>>REPLAY:coordinator-handover-compose>>>
+    HANDOVER_PRE=""; HANDOVER_MID=""; HANDOVER_POST=""
+    if [ -n "$ITEM" ] && [ -z "${LAUNCH:-}" ]; then
+      HANDOVER_PRE="export COORD_HANDOVER_DIR=/work/coord-handover COORD_LAUNCH=/work/coord-launch.sh; rm -rf \"\$COORD_HANDOVER_DIR\"; mkdir -p \"\$COORD_HANDOVER_DIR\"; { declare -f coord_launch coord_launch_worker_pod; echo 'coord_launch \"\$@\"'; } > \"\$COORD_LAUNCH\"; coord_supervisor & CS_SUP_PID=\$!; coord_session_watch; "
+      HANDOVER_MID="coord_session_disarm; if coord_launch_riding; then CS_DOORBELL_JSON=''; echo '→ coordinator doorbell left to the handed-over launcher — it rings when the ride ends'; fi; "
+      HANDOVER_POST="coord_handover_end; "
+    fi
+    CS_RUN_LINE="set +e; ${HANDOVER_PRE}${RUNNER}; ${HANDOVER_MID}detach_post; ${HANDOVER_POST}exit \$RC"
+    # <<<REPLAY:coordinator-handover-compose<<<
     WRAPPED="CS_SESSION_START=\$(date -u +%s); ${PREP}
 ${UPLOAD_FN}
 ${DETACH_FN}
 ${COORD_GW_FN}
-set +e; ${RUNNER}; detach_post; exit \$RC"
+${HANDOVER_FN}
+${CS_RUN_LINE}"
   else
     _claude="${GO_CTX_ENV}claude -p ${COMMON_FLAGS} \"\$(cat /work/coord-run)\""
     [ -z "$GW_COORD" ] || _claude="coord_gw_claude"   # FU-270: the gateway session (block above)
@@ -732,6 +885,18 @@ case "${LAUNCH:+launch}:${MODEL:-}" in
   *)               COORD_RAIL_LABEL=', "homelab.teststuff.net/subscription-session": claude';;
 esac
 # <<<REPLAY:coordinator-rail-label<<<
+# ADR-181: a detached item pod may host a launcher for as long as it rides — a handed-over launch,
+# or a --launch pod. The launcher re-admits up to two more rides after a counted strike, so the
+# deadline is the session's hour + three rides at the ride's own bound (agent-session.sh
+# AGENT_POD_DEADLINE_S, 4 h each) + 30 min for prep and gates = 48600 s. It is a last bound only:
+# the session is bound by coord_session_watch in the pod, a pod that never starts by the scan's
+# pod stage (a session pod Pending for over an hour is deleted — islands/scan, SCAN-LANE-WALK;
+# the hour this pod's own deadline gave it before), and each ride by its own pod's deadline.
+# Every other pod keeps the hour.
+# >>>REPLAY:coordinator-pod-deadline>>>
+CS_POD_DEADLINE_DEFAULT=3600
+if [ -n "${ITEM:-}" ] && [ -n "${DETACH:-}" ]; then CS_POD_DEADLINE_DEFAULT=48600; fi
+# <<<REPLAY:coordinator-pod-deadline<<<
 # >>>REPLAY:coordinator-pod-manifest>>>
 # The rendered Pod IS the dispatch (agents/replay/fixtures/coordinator-pod-manifest pins it whole,
 # the kubectl stub's STDIN capture): the SA the gateway's TokenReview sees, the mounts the in-pod
@@ -761,10 +926,10 @@ spec:
   # This is a BARE pod — no Job, no controller, no owner. Without a deadline a wedge at any phase
   # hangs forever and only surfaces via KubePodNotReady 15+ min later (homelab#94: the janitor sat
   # 40min in ContainerCreating on a volume that could not attach, while its two sibling namespaces
-  # completed in seconds). activeDeadlineSeconds counts from pod START, so it reaps Pending wedges
-  # too, not just runaway sessions. Matches the Argo coordinate/review ticks (1800) with headroom;
-  # ride pods use their own 4h key-TTL bound (agent-session.sh).
-  activeDeadlineSeconds: ${COORDINATOR_POD_DEADLINE_S:-3600}
+  # completed in seconds). activeDeadlineSeconds counts from pod START. For a detached item pod it
+  # is the last bound only (ADR-181, set above this manifest): the scan's pod stage ends a Pending
+  # wedge at one hour and the session has its own limit. Every other pod keeps one hour here.
+  activeDeadlineSeconds: ${COORDINATOR_POD_DEADLINE_S:-${CS_POD_DEADLINE_DEFAULT:-3600}}
   terminationGracePeriodSeconds: 5
   serviceAccountName: ${POD_SA}
   containers:
@@ -787,6 +952,13 @@ spec:
         # so the raise stays launcher-owned end-to-end — the LLM never assembles the number.
         - name: AGENT_WIP_LIMIT
           value: "${WIP_LIMIT}"
+        # ADR-181: a hand-over is one foreground shell call of up to five minutes, and a HELD
+        # launcher one of up to the session's hour. The harness's own limits (2 min by default,
+        # 10 min at most) would kill both: the default covers the hand-over, the most a held ride.
+        - name: BASH_DEFAULT_TIMEOUT_MS
+          value: "600000"
+        - name: BASH_MAX_TIMEOUT_MS
+          value: "3600000"
         # FU-270 (c), the loop flip: AGENT_GATEWAY=sessions for the stacks in the /sessions set (empty
         # elsewhere — the GW_KNOB_ENV gate above; the launcher guards on the same set).
 ${GW_KNOB_ENV}

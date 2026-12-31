@@ -1,0 +1,22 @@
+# coordinator-handover-compose — which pod gets the hand-over, and with what deadline (ADR-181).
+#
+# CONTRACT (the coordinator-pod-deadline and coordinator-handover-compose blocks of
+# agents/coordinator-session.sh):
+#   1. A detached ITEM pod's deadline default is 48600 s (the session's hour, three rides of 4 h,
+#      30 min) — a handed-over launch and a --launch pod both host a launcher for its rides. Any
+#      other pod (a janitor here) keeps 3600. The compose block is reached on the detached path only.
+#   2. Only an item SESSION's pod command carries the hand-over: the supervisor started before the
+#      session's runner, the watch armed, the watch disarmed after it, the session's doorbell
+#      emptied while a handed-over launch rides, and coord_handover_end before the exit. A --launch
+#      pod and a janitor run the plain line.
+# A row that loses the supervisor, the disarm or coord_handover_end from the item line, or gains
+# them on another, is the regression this pins.
+name: coordinator-handover-compose
+mode: table
+source: agents/coordinator-session.sh
+parts:
+  - file:bridge.sh
+  - block:coordinator-pod-deadline
+  - block:coordinator-handover-compose
+  - file:post.sh
+rows: rows.psv

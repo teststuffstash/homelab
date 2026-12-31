@@ -303,6 +303,30 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    failure; the gateway's `retry_after_s` says when a later pass may retry. A counted strike
    re-admits automatically INSIDE the launcher (the same round, up to 2 attempts, the struck cell
    excluded) — you decide only after that, exactly as today.
+   **How to run the launcher — one of two ways, and no other (ADR-181).** The launcher lives as
+   long as its ride: only a live launcher reports the ride's outcome to the gateway, re-admits
+   after a counted strike and rings the doorbell.
+   - **Hand over** — the usual dispatch: the ride needs nothing more from you once it runs. When
+     `$COORD_LAUNCH` is set, run `bash "$COORD_LAUNCH" <the launcher's arguments>` (everything
+     after `bash agents/agent-session.sh`) as ONE foreground shell call. Your pod starts the
+     launcher, not you; the call shows you its output and returns in one of two ways:
+     - **with the launcher's own exit code**, when the launcher ended while you watched (a
+       preflight refusal, a defer). Act on its lines exactly as on a launcher you ran yourself.
+     - **with 0 and a `→ handed over:` line**, once the ride's worker pod exists, or after five
+       minutes with the launcher still at work. Finish your labels and comments and END your
+       session; your pod runs the launcher to the ride's end and rings the doorbell then.
+
+     One launch per session. If the call itself is cut off, the launcher is not: never start it
+     a second time (the second call is refused); end your session.
+   - **Hold** — only when you will act on this ride's result in this same session (read its
+     outcome, then dispatch again or rewrite the item). Run the launcher in the FOREGROUND, as the
+     command itself, with a small `--max-turns`, and wait for it to return. Give that shell call
+     a timeout that covers the ride: on the claude harness one call may run up to an hour here
+     (ten minutes when you name none); on another harness, hand over. Your whole session ends at
+     one hour, so hold only a ride that is far shorter.
+   - **Never** `timeout`, `nohup`, `&` or a pipe on either call. A killed launcher reports
+     nothing, and one left in the background dies with your session.
+   - `$COORD_LAUNCH` unset (a run that is not a detached item pod): hold.
    **Do NOT pass a base branch.** An issue carrying a `Base: <branch>` body line is handled by the
    LAUNCHER: it reads the line, clones/forks from that branch, tells the agent to open the PR
    against it, and refuses to arm auto-merge (issue-authoring.md §Base). Absent ⇒ master, i.e. every

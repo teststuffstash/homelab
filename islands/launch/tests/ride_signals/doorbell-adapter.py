@@ -24,7 +24,7 @@ def stack_row(path: str, repo: str) -> StackRow | None:
         return None
     for row in rows:
         if repo in row.get("repos", []):
-            return StackRow(row["name"], bool(row.get("graduated", False)))
+            return StackRow(row["name"])
     return None
 
 
