@@ -1,4 +1,4 @@
-"""The 6 labelled LAUNCH-BUNDLE-FIX-ROUND cases: the rows of "The fix-round items", run over the
+"""The 8 labelled LAUNCH-BUNDLE-FIX-ROUND cases: the rows of "The fix-round items", run over the
 recorded world `homelab-4193-fix-round`.
 
 id = the row's description cell. The `reviews_read` / `arbitrate_on` cells are prose, so the case
@@ -31,6 +31,8 @@ CASE_IDS = [
     "context-prefetch/fix-round-unreadable",
     "the reviews read fails",
     "the newest review is on the second page",
+    "a review with no time stands last",
+    "no review has a time: they stand in the answer's order, reversed",
 ]
 REPO, ISSUE, PR = "teststuffstash/homelab", 4191, 4193
 RULING_ON_PR = "## Coordinator Ruling (homelab-agents-1234[bot], 2026-12-06T06:06:32Z)"
@@ -48,6 +50,15 @@ def _two_pages(reviews):
         reviews_call(REPO, PR): [at["05:59:23Z"]] * 100,
         reviews_call(REPO, PR, 2): [at["06:15:18Z"], at["05:56:04Z"]],
     }
+
+
+def _without_times(case_id: str, reviews):
+    """A copy of the recorded reviews with `submitted_at` removed where the row's `reviews_read` says."""
+    varied = copy.deepcopy(reviews)
+    for r in varied:
+        if case_id == "no review has a time: they stand in the answer's order, reversed" or r["state"] == "CHANGES_REQUESTED":
+            del r["submitted_at"]
+    return varied
 
 
 @pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-BUNDLE-FIX-ROUND"), id=i) for i in CASE_IDS])
@@ -71,6 +82,8 @@ def test_fix_round_items(case_id: str) -> None:
             if call in paged:
                 return paged[call]
         answer = world.answer(call)
+        if row["reviews_read"].startswith("the recorded answer, with ") and call == reviews_call(REPO, PR):
+            return _without_times(case_id, answer)
         if case_id == "context-prefetch/fix-round-unreadable" and call == reviews_call(REPO, PR):
             return []
         if drop_pr and call == conversation_call(REPO, PR):
@@ -107,13 +120,14 @@ def test_fix_round_items(case_id: str) -> None:
             assert isinstance(result, FixRound)
             pairs = [
             (state, time)
-            for count, state, time in re.findall(r"(?:(\d+) × )?(\w+) \((\d\d:\d\d:\d\dZ)\)", md_cell)
+            for count, state, time in re.findall(r"(?:(\d+) × )?(\w+) \((\d\d:\d\d:\d\dZ|unknown)\)", md_cell)
             for _ in range(int(count or 1))
         ]
             headings = [ln for ln in result.reviews_md.splitlines() if ln.startswith("### ")]
             assert len(headings) == len(pairs)
             for heading, (state, time) in zip(headings, pairs, strict=True):
-                assert f" — {state} (2026-12-06T{time})" in heading
+                stamp = time if time == "unknown" else f"2026-12-06T{time}"
+                assert heading.endswith(f" — {state} ({stamp})")
 
     arb_cell = row["arbitration_md?"]
     with allure.step(f"then arbitration.md carries {arb_cell}"):

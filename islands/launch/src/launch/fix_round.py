@@ -77,19 +77,40 @@ def _read_list(fn: Callable[..., str], repo: str, pr: int, read: Read) -> tuple[
         page += 1
 
 
+def _text(item: Any, key: str) -> str:
+    """The text a line names; `unknown` where the answer lacks it."""
+    value = item.get(key) if isinstance(item, dict) else None
+    return value if isinstance(value, str) else "unknown"
+
+
 def _where(c: dict[str, Any]) -> str:
+    path = _text(c, "path")
     if c.get("line") is not None:
-        return f"{c.get('path')}:{c.get('line')}"
+        return f"{path}:{c.get('line')}"
     if c.get("original_line") is not None:
-        return f"{c.get('path')}:{c.get('original_line')}, outdated"
-    return f"{c.get('path')}"
+        return f"{path}:{c.get('original_line')}, outdated"
+    return path
 
 
 def _time(r: Any, key: str) -> str:
+    """The sort key of an item's time: one with no time is the oldest."""
     if not isinstance(r, dict):
         return ""
     t = r.get(key)
     return t if isinstance(t, str) else ""
+
+
+def _newest_reviews_first(reviews: list[Any]) -> list[Any]:
+    """Reviews of one time keep the answer's order; those with no time stand last, the later read first."""
+    timed = [r for r in reviews if _time(r, "submitted_at")]
+    untimed = [r for r in reviews if not _time(r, "submitted_at")]
+    return sorted(timed, key=lambda r: _time(r, "submitted_at"), reverse=True) + untimed[::-1]
+
+
+def _commit_line(c: Any) -> str:
+    sha = _text(c, "sha")[:8]
+    commit = c.get("commit") if isinstance(c, dict) else None
+    return f"{sha} {_text(commit, 'message').split(chr(10))[0]}"
 
 
 def _pr_md(repo: str, pr: int, read: Read) -> str | None:
@@ -103,13 +124,13 @@ def _pr_md(repo: str, pr: int, read: Read) -> str | None:
     if failed is not None or not commits:
         log = ["_(no commits, or the commits read failed)_"]
     else:
-        log = [c["sha"][:8] + " " + c["commit"]["message"].split("\n")[0] for c in commits]
+        log = [_commit_line(c) for c in commits]
     lines = [
-        f"# PR #{pr}: {p.get('title')}",
+        f"# PR #{pr}: {_text(p, 'title')}",
         "",
         p.get("body") or "",
         "",
-        f"## Commits ({p['base']['ref']}...{p['head']['ref']})",
+        f"## Commits ({_text(p.get('base'), 'ref')}...{_text(p.get('head'), 'ref')})",
         *log,
     ]
     return "\n".join(lines) + "\n"
@@ -132,15 +153,14 @@ def read_fix_round(repo: str, pr: int, issue_comments: Sequence[Any], read: Read
         return _deferral(f"newest review verdict unparseable for PR #{pr}")
 
     lines = ["## Reviews (newest first)"]
-    shown_reviews = sorted((r for r in reviews if trusted(r)), key=lambda r: _time(r, "submitted_at"), reverse=True)
-    for r in shown_reviews:
-        lines += ["", f"### {login_of(r)} — {r.get('state')} ({r.get('submitted_at')})", "", r.get("body") or ""]
+    for r in _newest_reviews_first([r for r in reviews if trusted(r)]):
+        lines += ["", f"### {login_of(r)} — {_text(r, 'state')} ({_text(r, 'submitted_at')})", "", r.get("body") or ""]
     inline, _ = _read_list(inline_call, repo, pr, read)
     shown = [c for c in inline if trusted(c)]
     if shown:
         lines += ["", "## Inline comments (file:line)"]
         for c in shown:
-            lines += ["", f"- **{login_of(c)}** at {_where(c)} ({c.get('created_at')})"]
+            lines += ["", f"- **{login_of(c)}** at {_where(c)} ({_text(c, 'created_at')})"]
             lines += ["  " + ln for ln in str(c.get("body") or "").splitlines()]
     reviews_md = "\n".join(lines) + "\n"
 
@@ -153,7 +173,7 @@ def read_fix_round(repo: str, pr: int, issue_comments: Sequence[Any], read: Read
     arbitration_md: str | None = None
     if candidates:
         a = sorted(candidates, key=lambda c: _time(c, "created_at"))[-1]
-        arbitration_md = f"## Coordinator Ruling ({login_of(a)}, {a.get('created_at')})\n\n{a['body']}\n"
+        arbitration_md = f"## Coordinator Ruling ({login_of(a)}, {_text(a, 'created_at')})\n\n{a['body']}\n"
 
     index = (
         "pr.md  OK" if pr_md is not None else f"pr.md  MISSING  HTTP error or empty response from pulls/{pr}",
