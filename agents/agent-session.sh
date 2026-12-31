@@ -4348,13 +4348,13 @@ if [ -n "$RUN_CMD" ]; then
   # Fail-open: unreachable off-cluster (jail runs — the cron backstop covers those).
   # >>>REPLAY:doorbell-ring>>>
   if [ -n "$STRIKE_APPLIES" ]; then
-    # FU-080 doorbell routing: if PROJECT belongs to a GRADUATED stack, carry {stack,loop_ns} so the
-    # global `coordinator` Sensor's per-stack trigger inlines a Workflow INTO <loop_ns> (data-driven).
-    # Non-graduated / unresolvable → plain {repo} (the global scan handles it). Best-effort: a miss
-    # only costs edge latency — the stack's */10 cron still ticks. loop_ns is <stack>-agents by convention.
-    _grad="$(jq -r --arg r "$PROJECT" '.stacks[]|select((.graduated // false)==true)|select([.repos[]]|index($r))|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
-    if [ -n "$_grad" ] && [ "$_grad" != "null" ]; then
-      _door="{\"repo\":\"${PROJECT}\",\"stack\":\"${_grad}\",\"loop_ns\":\"${_grad}-agents\",\"unit\":\"-\"}"
+    # FU-080 doorbell routing: a repo of any stack in stacks.json carries {stack,loop_ns} so the
+    # `coordinator` Sensor's per-stack trigger inlines a Workflow INTO <loop_ns> (data-driven). A repo of
+    # no stack sends {repo}, which the switchboard routes. Best-effort ring: a miss only costs edge
+    # latency — the stack's */10 cron still ticks. loop_ns is <stack>-agents by convention.
+    _ring_stack="$(jq -r --arg r "$PROJECT" '.stacks[]|select([.repos[]]|index($r))|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
+    if [ -n "$_ring_stack" ] && [ "$_ring_stack" != "null" ]; then
+      _door="{\"repo\":\"${PROJECT}\",\"stack\":\"${_ring_stack}\",\"loop_ns\":\"${_ring_stack}-agents\",\"unit\":\"-\"}"
     else
       _door="{\"repo\":\"${PROJECT}\",\"unit\":\"-\"}"
     fi

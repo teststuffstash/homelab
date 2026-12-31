@@ -1,0 +1,3 @@
+CALL curl -m 5 -s -X POST -H Content-Type: application/json -d {"repo":"other","unit":"-"} http://doorbell.test/coordinate
+OUT → coordinator doorbell rung (/coordinate {"repo":"other","unit":"-"})
+RC 0

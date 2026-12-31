@@ -638,6 +638,7 @@ is stale, so it cannot drift the way the prose register did.
 | `ring-stack/coordinator` | table | stacks | `agents/coordinator-session.sh` | - |
 | `ring-stack/debouncer` | table | claims | `agents/coordinator/fix-debounce-argo.yaml` | - |
 | `ring-stack/reviewer` | table | stacks | `agents/reviewer-session.sh` | - |
+| `ring-stack/worker` | table | stacks | `agents/agent-session.sh` | - |
 | `route-request/labels` | actions | - | `agents/agent-session.sh` | - |
 | `route-request/workbranch-tight` | actions | - | `agents/agent-session.sh` | - |
 | `router-report-adhoc` | actions | - | `agents/agent-session.sh` | - |
