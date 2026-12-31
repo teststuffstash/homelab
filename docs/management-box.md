@@ -1593,7 +1593,7 @@ the step list), the reads in `mgmt-lib.sh` (`mgmt_runner_candidates`, `_rest`, `
 - **CI outcomes are not the verb's health signal** (operator ruling, 2026-11-14). The verb's own `verify`
   (every registration online with its labels, the exporter up) plus the cluster compare decide; the
   compare declares `GithubWorkflowRunFailed` expected (`compare --expect`, `scripts/runner-maintenance.sh`
-  `CI_OUTCOME_ALERTS`) and its window opens `--no-ci` (close skips the stranded-CI probe, which needs a
+  `CI_OUTCOME_ALERTS`; the replaced VM's own boot, `NodeRebooted` on its instance, likewise — `RECREATE_ALERTS`, 2026-12-31) and its window opens `--no-ci` (close skips the stranded-CI probe, which needs a
   `gh` the box does not have), because a red run anywhere in the fleet is routine and says nothing about the VM,
   and even a re-run green job would not prove it. A runner change that breaks a build shows up as that
   stack's red CI, and the stack reports it or makes the version bump on its side. Seen on the first
