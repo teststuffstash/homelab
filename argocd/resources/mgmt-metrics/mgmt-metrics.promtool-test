@@ -223,6 +223,33 @@ tests:
         alertname: MgmtApplyLoopStale
         exp_alerts: []
 
+  # ── the box's own runner verb failed after acting (mgmt_apply_runner_stopped_info) ─────────────────
+  # The 2026-12-30 shape: the marker from 22:06, the deferral behind the verb's window from the next tick.
+  # It fires 10 min in, long before the 6 h window belt; once the window closes (the marker gone) it resolves.
+  - interval: 1m
+    name: "a failed runner verb fires after 10m and names VM, window and log; the window belt stays quiet"
+    input_series:
+      - series: 'mgmt_apply_runner_stopped_info{job="mgmt-node",instance="192.168.2.53:9100",vm="ci-runner-01",window="seat-1798667598-893",log="/var/lib/mgmt/apply/runner/X.verb.log"}'
+        values: "1x40 _x20"
+      - series: 'mgmt_apply_deferred_window{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "1x40 0x20"
+      - series: 'mgmt_apply_last_ok_tick_timestamp_seconds{job="mgmt-node",instance="192.168.2.53:9100"}'
+        values: "0+60x60"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: MgmtApplyRunnerVerbFailed
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: MgmtApplyRunnerVerbFailed
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, job: mgmt-node, instance: "192.168.2.53:9100", vm: ci-runner-01, window: seat-1798667598-893, log: /var/lib/mgmt/apply/runner/X.verb.log }
+      - eval_time: 11m
+        alertname: MgmtApplyDeferredByWindow
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: MgmtApplyRunnerVerbFailed
+        exp_alerts: []
+
   # ── FU-302: the box verdict holds the apply loop ───────────────────────────────────────────────
   # A 1 h DOWN (a real outage, its own alerts carry it) never fires; a 3 h deferral (from 3h15) fires 2 h in;
   # the deferring loop is LIVE, so the stale belt stays quiet.
