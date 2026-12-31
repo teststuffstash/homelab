@@ -135,6 +135,9 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - dig-explained: RegistryMirrorColdBlobAbandoned — short bursts of upstream blob fetches (docker.io CloudFront / mcr /
   ghcr) reset or slow while pods reschedule onto empty image stores; the rule working as designed, the blob-warmer is
   the fix leg (dig 12-05/12-13/12-21, all explained)
+- dig-explained: KataSandboxOomKilled, RideMemoryNearEnvelope — homelab#5739: the five 2026-12-30/31 idp-system kills
+  re-fired unnamed for 6 h on 12-31 12:21Z (the new Alloy stage re-read nx-01's kmsg-reader log); docker rides at their
+  5 GiB envelope are the known finding, the fix is #5739 members 3 and 4. Drop this line when #5739 closes.
 - **⚑ OPERATOR RULINGS OWED (2026-12-22 cleanup; evidence TICK-LOG 12-22 — recommendation first):**
   1. Goal verdicts — RULED 2026-12-23 (evidence: the sitting's live reads, TICK-LOG 12-23): 19 of 26 validated (10
      nothing-deploys at assembly; #3874 #4140 #3574 #3118 #3300 #4571 #1302 #4409 #3803 on production reads). Seven stay
