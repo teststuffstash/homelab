@@ -1,4 +1,4 @@
-"""The 18 labelled LAUNCH-BUNDLE-CI-RED cases of "An answer that fails, is odd or holds two", run over
+"""The 26 labelled LAUNCH-BUNDLE-CI-RED cases of "An answer that fails, is odd or holds two", run over
 the recorded world `homelab-3147-ci-red`.
 
 id = the row's description cell. Every recorded answer is served by the strict reader; a varied answer is
@@ -30,6 +30,10 @@ REPO, PR = "teststuffstash/homelab", 3147
 SHA = "dd452d85dc02f12d0fbfd5c794eeec51bbe96770"
 BRANCH = "spike/agent-loop-subcut"
 RUN, JOB = 42514820511, 128835415197
+OTHER = 42514817988
+SUCCESS_ABOVE = (f"run {RUN} has its conclusion replaced by success and its job {JOB} has its conclusion replaced by "
+                 "success; ")
+EARLIER = (42509882186, 42418628791)  # the CI runs of f0d7d45f and f07fd57d, both concluded failure
 
 
 def _named_read(call: str) -> str:
@@ -51,6 +55,32 @@ def _only(items: list, key: str, value: object) -> dict:
     named = [x for x in items if x[key] == value]
     assert len(named) == 1
     return named[0]
+
+
+def _run(answer: dict, run_id: int) -> dict:
+    return _only(answer["workflow_runs"], "id", run_id)
+
+
+def _earlier_failed(answer: dict) -> list[dict]:
+    """The two runs of earlier commits the world records as concluded failure."""
+    runs = [_run(answer, i) for i in EARLIER]
+    assert [(r["head_sha"][:8], r["conclusion"]) for r in runs] == [("f0d7d45f", "failure"), ("f07fd57d", "failure")]
+    return runs
+
+
+def _stated_jobs(varied: str) -> dict | None:
+    """The jobs answer of the further run, which the world does not hold: the `varied` cell states it whole."""
+    m = re.search(rf"the jobs read of run {OTHER} answers (one job|two jobs): (.+)$", varied)
+    if not m:
+        return None
+    job = r"id (\d+), name (\w+), status (\w+), conclusion (\w+)"
+    jobs = [
+        {"id": int(i), "name": n, "status": s, "conclusion": None if c == "null" else c}
+        for i, n, s, c in re.findall(job, m[2])
+    ]
+    assert len(jobs) == {"one job": 1, "two jobs": 2}[m[1]]
+    assert re.fullmatch(rf"{job}(, and {job})?", m[2]), m[2]
+    return {"total_count": len(jobs), "jobs": jobs}
 
 
 def _vary(varied: str, call: str, answer: dict) -> None:
@@ -91,17 +121,51 @@ def _vary(varied: str, call: str, answer: dict) -> None:
         elif read == f"jobs {RUN}":
             _only(answer["jobs"], "id", JOB)["conclusion"] = "success"
     elif varied == ("of the three runs concluded failure, 42514820511 has its conclusion replaced by success and the "
-                    "CI runs of f0d7d45f and f07fd57d have theirs replaced by null, and the conclusion of job "
-                    f"{JOB} is replaced by success"):
+                    "CI runs of f0d7d45f and f07fd57d have their status replaced by in_progress and their conclusion "
+                    f"by null, and the conclusion of job {JOB} is replaced by success"):
         if read == "run list":
-            failed = [r for r in answer["workflow_runs"] if r["conclusion"] == "failure"]
-            assert [(r["id"], r["head_sha"][:8]) for r in failed[:1]] == [(RUN, SHA[:8])]
-            assert [r["head_sha"][:8] for r in failed[1:]] == ["f0d7d45f", "f07fd57d"]
-            failed[0]["conclusion"] = "success"
-            for r in failed[1:]:
-                r["conclusion"] = None
+            _run(answer, RUN)["conclusion"] = "success"
+            for run in _earlier_failed(answer):
+                run["status"], run["conclusion"] = "in_progress", None
         elif read == f"jobs {RUN}":
             _only(answer["jobs"], "id", JOB)["conclusion"] = "success"
+    elif varied.startswith(SUCCESS_ABOVE):
+        rest = varied.removeprefix(SUCCESS_ABOVE)
+        if read == "run list":
+            _run(answer, RUN)["conclusion"] = "success"
+            other = _run(answer, OTHER)
+            if rest.startswith(f"run {OTHER} has its conclusion replaced by timed_out, "):
+                other["conclusion"] = "timed_out"
+            else:
+                assert rest.startswith(f"run {OTHER} has its status replaced by in_progress and its conclusion by null, ")
+                other["status"], other["conclusion"] = "in_progress", None
+        elif read == f"jobs {RUN}":
+            _only(answer["jobs"], "id", JOB)["conclusion"] = "success"
+        elif read == f"jobs {OTHER}" and rest.endswith(f"the jobs read of run {OTHER} fails"):
+            raise RuntimeError("boom")
+    elif varied == (f"run {RUN} has its status replaced by in_progress and its conclusion by null, and its job {JOB} "
+                    "has its status replaced by in_progress and its conclusion by null; the CI runs of f0d7d45f and "
+                    "f07fd57d stay concluded failure"):
+        if read == "run list":
+            _earlier_failed(answer)
+            run = _run(answer, RUN)
+            run["status"], run["conclusion"] = "in_progress", None
+        elif read == f"jobs {RUN}":
+            job = _only(answer["jobs"], "id", JOB)
+            job["status"], job["conclusion"] = "in_progress", None
+    elif varied == (f"run {RUN} has its conclusion replaced by timed_out; the CI runs of f0d7d45f and f07fd57d "
+                    "stay concluded failure"):
+        if read == "run list":
+            _earlier_failed(answer)
+            _run(answer, RUN)["conclusion"] = "timed_out"
+    elif varied == f"the run-list answer holds its last eight runs only: runs {RUN} and {OTHER} are removed":
+        if read == "run list":
+            assert [r["id"] for r in answer["workflow_runs"][:2]] == [RUN, OTHER]
+            del answer["workflow_runs"][:2]
+            assert len(answer["workflow_runs"]) == 8
+    elif varied == f"the id of run {RUN} is removed":
+        if read == "run list":
+            del _run(answer, RUN)["id"]
     elif varied == "every run of the run list has its conclusion replaced by skipped":
         if read == "run list":
             for r in answer["workflow_runs"]:
@@ -155,7 +219,12 @@ def test_ci_red_answer(case_id: str) -> None:
         asked.append(call)
         # the world holds one page: a further page is a copy of the first, which `_vary` replaces or fails
         recorded = check_runs_call(REPO, SHA) if call == check_runs_call(REPO, SHA, 2) else call
-        answer = copy.deepcopy(world.answer(recorded))
+        stated = _stated_jobs(varied) if call == jobs_call(REPO, OTHER) else None
+        if call == jobs_call(REPO, OTHER) and stated is None:
+            answer = {}  # the row says the read fails; `_vary` raises
+            _vary(varied, call, answer)
+            pytest.fail(f"a jobs read the row states no answer for: {call}")
+        answer = stated if stated is not None else copy.deepcopy(world.answer(recorded))
         _vary(varied, call, answer)
         return answer
 

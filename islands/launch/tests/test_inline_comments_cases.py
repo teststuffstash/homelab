@@ -1,8 +1,8 @@
-"""The 13 labelled LAUNCH-BUNDLE-FIX-ROUND cases of "Inline comments": the recorded world
+"""The 17 labelled LAUNCH-BUNDLE-FIX-ROUND cases of "Inline comments": the recorded world
 `homelab-4193-fix-round`, with the inline-comments answer each row states.
 
 id = the row's description cell. A letter followed by `(no author_association)` or `(no user)` is that
-comment with the key removed, on a copy; `(no user, MEMBER)` also sets its `author_association`. Empty lines are left out of the compared lines; the gate test holds them.
+comment with the key removed, on a copy; `(empty body)` sets its body to the empty text; `(no user, MEMBER)` also sets its `author_association`. Empty lines are left out of the compared lines; the gate test holds them.
 """
 
 from __future__ import annotations
@@ -58,6 +58,8 @@ STATED = {
 
 def stated(entry: str) -> dict:
     """The comment an `inline_read` entry names: a letter, and the key removed from it, if any."""
+    if entry.endswith(" (empty body)"):
+        return {**STATED[entry.removesuffix(" (empty body)")], "body": ""}
     letter, _, removed = entry.partition(" (no ")
     comment = dict(STATED[letter])
     if removed:

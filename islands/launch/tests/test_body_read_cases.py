@@ -122,6 +122,8 @@ ANSWER_BODIES = {k.replace('`', ''): v for k, v in {
     "two spaces after a legacy `Budget:` line's colon are no part of the value": legacy("Budget:  30"),
     "two spaces after a legacy `Base:` line's colon are removed with the rest": legacy("Base:  goal/12-slug"),
     "a block line with a tab after its colon declares the key": block("Base:\tgoal/12-slug"),
+    "a block's `Touches:` line with a tab after its colon declares the key": block("Touches:\ta/b"),
+    "a block's `Budget:` line with a tab after its colon declares the key": block("Budget:\t30"),
     "a legacy `Touches:` line with a tab after its colon declares the key": legacy("Touches:\ta/b"),
     "a legacy `Budget:` line with a tab after its colon declares the key": legacy("Budget:\t30"),
     "a legacy `Base:` line with a tab after its colon declares the key": legacy("Base:\tgoal/12-slug"),
