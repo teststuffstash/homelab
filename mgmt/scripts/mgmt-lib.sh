@@ -392,6 +392,7 @@ _mgmt_lbl() {  # <text> [max] → a safe label value
 mgmt_refusal_next() {
   case "$1" in
     *"helm applies STOPPED"*) echo "read the helm record on the box, then rm /var/lib/mgmt/apply/helm-stopped" ;;
+    *"recorded no window"*) echo "read the verb log, release what it left (runner-maintenance.sh undrain|silence-close <vm>), then rm /var/lib/mgmt/apply/runner-stopped" ;;
     *"runner STOP marker stands"*|*"recreate FAILED after acting"*) echo "the HELD table's row for the window names the verb log and the release steps (alert MgmtApplyRunnerVerbFailed); closing that window clears the stop" ;;
     ansible\ *) echo "a human reads live against master for that group, then converges or lands a PR (docs/management-box.md)" ;;
     # The helm gate's refusals (mgmt_helm_gate's rules, as mgmt-apply.sh words them) — BEFORE the
@@ -1803,7 +1804,7 @@ mgmt_apply_window_gate() {
   local live held
   live="$(mgmt_windows_live)" || return 1
   held="$(jq -r '.[] | select((.admit_apply // false) != true)
-                 | "\(.id // "?") (\(.by // "?")): \(.reason // "")"' <<<"$live")" || return 1
+                 | "\(.id // "?") (\(.by // "?")): \((.reason // "") | gsub("[\r\n\t]+"; " "))"' <<<"$live")" || return 1
   [ -z "$held" ] && return 0
   printf '%s\n' "$held"; return 2
 }
@@ -1828,8 +1829,8 @@ mgmt_window_closed() {
 # mgmt_runner_stop_next <vm> <window> <log> → what a human does about a stopped runner recreate (one home: the
 # dashboard row, the REFUSED row and MgmtApplyRunnerVerbFailed say the same)
 mgmt_runner_stop_next() {
-  [ -n "$2" ] || { echo "the box's $1 recreate failed after acting and recorded no window: read $3 on 192.168.2.53, release what it left (bash scripts/runner-maintenance.sh undrain|silence-close $1), then rm /var/lib/mgmt/apply/runner-stopped"; return 0; }
-  echo "the box's $1 recreate failed after it opened window $2 (drain, apply, verify or compare: read $3 on 192.168.2.53). Runner healthy (the verify lines ok): bash agents/seat-window.sh close --id $2 and bash scripts/runner-maintenance.sh silence-close $1. Apply or verify failed: the attended recipe (docs/runbook.md, Replacing a ci-runner VM), or bash scripts/runner-maintenance.sh undrain $1 if the old VM still stands. The window holds every apply until it lapses; the stop on further runner recreates ends only when the window is closed (or its record pruned, 4 days after it ended)"
+  [ -n "$2" ] || { echo "$1 recreate failed after acting, no window recorded; read $3 on the box, release what it left (runner-maintenance.sh undrain|silence-close $1), then rm /var/lib/mgmt/apply/runner-stopped"; return 0; }
+  echo "$1 recreate failed after opening window $2; read $3 on the box. Runner healthy: seat-window.sh close --id $2 + runner-maintenance.sh silence-close $1. Apply/verify failed: the runbook recipe, or runner-maintenance.sh undrain $1 if the old VM stands. Only a close (or the record's prune, 4 d on) ends the stop on recreates"
 }
 # mgmt_apply_holders_prom <adir> <deferred 0|1> <held lines> → the exposition lines that say WHAT holds the box
 # (mgmt-apply.sh emit_metrics appends them; the dashboard's HELD table and MgmtApplyRunnerVerbFailed read them):
@@ -1871,16 +1872,16 @@ mgmt_apply_holders_prom() {
       else
         hnx="a declared window: close it when its work is done (bash agents/seat-window.sh close --id $hid), or reopen it with --admit-apply if the box may apply during it"
       fi
-      rows+="$(printf 'mgmt_apply_deferred_window_info{id="%s",by="%s",reason="%s",next="%s"} 1' "$(_mgmt_lbl "$hid")" "$(_mgmt_lbl "$hby")" "$(_mgmt_lbl "$hre")" "$(_mgmt_lbl "$hnx" 600)")"$'\n'
+      rows+="$(printf 'mgmt_apply_deferred_window_info{id="%s",by="%s",reason="%s",next="%s"} 1' "$(_mgmt_lbl "$hid")" "$(_mgmt_lbl "$hby")" "$(_mgmt_lbl "$hre")" "$(_mgmt_lbl "$hnx" 1000)")"$'\n'
     done <<<"$held"
   fi
   if [ "$rstop" = 1 ] && [ "$seen" = 0 ]; then
-    rows+="$(printf 'mgmt_apply_deferred_window_info{id="%s",by="mgmt-apply",reason="%s",next="%s"} 1' "$(_mgmt_lbl "$rwin")" "$(_mgmt_lbl "the window the failed $rvm recreate opened")" "$(_mgmt_lbl "$(mgmt_runner_stop_next "$rvm" "$rwin" "$rlog")" 600)")"$'\n'
+    rows+="$(printf 'mgmt_apply_deferred_window_info{id="%s",by="mgmt-apply",reason="%s",next="%s"} 1' "$(_mgmt_lbl "$rwin")" "$(_mgmt_lbl "the window the failed $rvm recreate opened")" "$(_mgmt_lbl "$(mgmt_runner_stop_next "$rvm" "$rwin" "$rlog")" 1000)")"$'\n'
   fi
   if [ -n "$rows" ]; then
     echo "# HELP mgmt_apply_deferred_window_info Each declared window holding the box: id, who opened it (mgmt-apply = the box itself), reason, the next step."
     echo "# TYPE mgmt_apply_deferred_window_info gauge"
-    printf '%s' "$rows"
+    printf '%s' "$rows" | awk '!seen[$0]++'   # never a duplicate series in the textfile
   fi
 }
 

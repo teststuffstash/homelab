@@ -23,8 +23,8 @@
 #   declared_window_opened_timestamp_seconds{id} / declared_window_until_timestamp_seconds{id}
 #   declared_window_live                                               live windows (0 = none)
 # A window's reason is the only text that says WHAT it covers, so it is a label here (cut to 160 characters;
-# a few windows stand at once). A missing registry ConfigMap is zero windows; any other failed read
-# exits before the push, like a failed lease read.
+# a few windows stand at once). A missing registry ConfigMap is zero windows; any other failed read pushes
+# declared_window_read_ok 0 and no window series, and the leases still push.
 # `reason` is free text and stays in the record (never a label). Cardinality: a handful of leases
 # ever stand at once; a lease's identity (sha/from/to) is a label on purpose — the whole point is to
 # name WHICH upgrade is in flight when several PRs merged close together.
@@ -45,9 +45,11 @@ epoch() { date -u -d "$1" +%s 2>/dev/null; }                              # rfc3
 
 raw="$(kubectl -n "$NS" get configmap -l "$LABEL=true" -o json)"
 WIN_CM="${WINDOW_CM:-responder-window}"
+wok=1
 if ! wraw="$(kubectl -n "$NS" get configmap "$WIN_CM" -o json 2>/tmp/win.err)"; then
-  grep -q NotFound /tmp/win.err || { cat /tmp/win.err >&2; exit 1; }
-  wraw='{}'
+  # NotFound = no window was ever declared (zero windows); any other failure is said, never read as zero,
+  # and does not cost the lease series their push
+  if grep -q NotFound /tmp/win.err; then wraw='{}'; else cat /tmp/win.err >&2; wraw='{}'; wok=0; fi
 fi
 count="$(printf '%s' "$raw" | jq '.items | length')"
 now="$(date -u +%s)"
@@ -104,9 +106,14 @@ malformed=0
     wlive=$((wlive + 1))
   done < <(printf '%s' "$wraw" | jq -c --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
              '(.data // {}) | to_entries[] | (.value | fromjson?) // empty | select((.until // "") > $now)')
-  echo "# HELP declared_window_live Declared windows live at the last read (0 = none)."
-  echo "# TYPE declared_window_live gauge"
-  echo "declared_window_live $wlive"
+  echo "# HELP declared_window_read_ok 1 when the window registry was read (0 = the read failed: no declared_window_* series this run)."
+  echo "# TYPE declared_window_read_ok gauge"
+  echo "declared_window_read_ok $wok"
+  if [ "$wok" = 1 ]; then
+    echo "# HELP declared_window_live Declared windows live at the last read (0 = none)."
+    echo "# TYPE declared_window_live gauge"
+    echo "declared_window_live $wlive"
+  fi
   echo "# HELP upgrade_lease_standing Upgrade leases standing at the last read (0 = nothing in flight)."
   echo "# TYPE upgrade_lease_standing gauge"
   echo "upgrade_lease_standing $count"

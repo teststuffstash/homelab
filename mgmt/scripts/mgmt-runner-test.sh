@@ -243,6 +243,14 @@ printf 'ci-runner-01\t\t/x.log\n' >"$ADIR/runner-stopped"; WCLOSED=0
 bracket "$POL_ON" "$C_ON"; rc=$?
 eq br-marker-nowin-rc 3 "$rc"; has br-marker-nowin-why "recorded no window; read its log, then rm .*runner-stopped" "$REFUSED"
 rm -f "$ADIR/runner-stopped"
+# a shadow-only pick never refuses on a standing marker (shadow writes and recreates nothing)
+printf 'ci-runner-01\tseat-T-1\t/x.log\n' >"$ADIR/runner-stopped"; WCLOSED=1
+C_SH="$(mgmt_runner_candidates "$POL_SHADOW" main "$T/p-both" 2>/dev/null)"
+if [ -n "$C_SH" ]; then
+  SCOPED="$GOOD_SCOPED"; bracket "$POL_SHADOW" "$C_SH"; rc=$?
+  eq br-marker-shadow-rc 4 "$rc"; eq br-marker-shadow-no-refusal "" "$REFUSED"
+else eq br-marker-shadow-fixture present absent; fi
+rm -f "$ADIR/runner-stopped"
 # verb 2 (drain refused, nothing applied) → refused; NOT recorded (nothing was recreated)
 VERB_RC=2; bracket "$POL_ON" "$C_ON"; rc=$?
 eq br-drain-refused-rc 3 "$rc"; has br-drain-refused-why "drain refused, nothing applied" "$REFUSED"

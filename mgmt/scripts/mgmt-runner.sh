@@ -86,10 +86,17 @@ runner_bracket() {
   local pol="$1" root="$2" sha="$3" rel="$4" cands="$5" line vm name trig mode verb cov excl id out prc rch hits vrc st
   RUNNER_DIR="${MGMT_RUNNER_DIR:-$ADIR/runner}"; mkdir -p "$RUNNER_DIR"
   local pick="" shadow_only=1
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    IFS=$'\t' read -r vm name trig mode verb cov <<<"$line"
+    if [ "$mode" = on ] && [ "${MGMT_SHADOW:-0}" != 1 ]; then pick="$line"; shadow_only=0; break; fi
+    [ -z "$pick" ] && pick="$line"   # the first shadow candidate is still evaluated, for the journal
+  done <<<"$cands"
   # The STOP marker of an earlier failed recreate (below) stands until a human CLOSES the window it opened: a
   # window that merely lapsed fixed nothing, so no next recreate starts. The close is read HERE too, not only in
   # mgmt-apply.sh's exit-time metrics step, so the first tick after the close proceeds instead of refusing.
-  if [ -s "$ADIR/runner-stopped" ]; then
+  # A shadow-only pick never refuses on it: shadow writes nothing and recreates nothing.
+  if [ "$shadow_only" = 0 ] && [ -s "$ADIR/runner-stopped" ]; then
     local svm swin
     IFS='|' read -r svm swin _ < <(tr '\t' '|' <"$ADIR/runner-stopped")
     if [ -n "$swin" ] && mgmt_window_closed "$swin"; then
@@ -102,12 +109,6 @@ runner_bracket() {
       return 3
     fi
   fi
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    IFS=$'\t' read -r vm name trig mode verb cov <<<"$line"
-    if [ "$mode" = on ] && [ "${MGMT_SHADOW:-0}" != 1 ]; then pick="$line"; shadow_only=0; break; fi
-    [ -z "$pick" ] && pick="$line"   # the first shadow candidate is still evaluated, for the journal
-  done <<<"$cands"
   [ -n "$pick" ] || return 4
   IFS=$'\t' read -r vm name trig mode verb cov <<<"$pick"
   log "$root: VM recreate candidate $vm ($name, trigger $trig, mode $mode$([ "${MGMT_SHADOW:-0}" = 1 ] && echo ", loop SHADOW")) — covers: $cov"

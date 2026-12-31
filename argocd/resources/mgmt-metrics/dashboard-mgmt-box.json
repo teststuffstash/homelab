@@ -267,7 +267,7 @@
               "wrapText": true
             }
           },
-          "noValue": "not held — no declared window holds the apply loop"
+          "noValue": "not held by a window — unless mgmt_apply_deferred_window_unreadable is 1 (the box could not read the registry: the stat \"Deferred / stopped / refused\" shows window YES)"
         },
         "overrides": [
           {

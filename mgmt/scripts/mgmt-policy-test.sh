@@ -1140,7 +1140,7 @@ WIN_CM="$(wcm '{"id":"seat-1-2","by":"mgmt-apply","until":"2999-01-01T00:00:00Z"
 o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
 grep -qx 'mgmt_apply_runner_stopped 1' <<<"$o" \
   && grep -qxF 'mgmt_apply_runner_stopped_info{vm="ci-runner-01",window="seat-1-2",log="/var/lib/mgmt/apply/runner/X.verb.log"} 1' <<<"$o" \
-  && grep -qE '^mgmt_apply_deferred_window_info\{id="seat-1-2",by="mgmt-apply",reason="the window the failed ci-runner-01 recreate opened",next=".*X\.verb\.log.*close --id seat-1-2.*silence-close ci-runner-01.*undrain ci-runner-01' <<<"$o" \
+  && grep -qE '^mgmt_apply_deferred_window_info\{id="seat-1-2",by="mgmt-apply",reason="the window the failed ci-runner-01 recreate opened",next=".*X\.verb\.log.*close --id seat-1-2.*silence-close ci-runner-01.*undrain ci-runner-01.*ends the stop on recreates"' <<<"$o" \
   && [ -s "$HA/runner-stopped" ]; hp_ok marker-standing-row-without-deferral $? "$o"
 # a LAPSED window (until past, no closed_at) keeps the marker: nothing was fixed
 WIN_CM="$(wcm '{"id":"seat-1-2","by":"mgmt-apply","until":"2000-01-01T00:00:00Z"}')"
@@ -1174,7 +1174,14 @@ printf 'ci-runner-01\tseat-1798667598-893\t/x/Y.verb.log\n' >"$HA/runner-stopped
 WIN_CM="$(wcm '{"id":"seat-1798667598-893","by":"mgmt-apply","until":"2999-01-01T00:00:00Z"}')"
 o="$(mgmt_apply_holders_prom "$HA" 1 "$H" 2>/dev/null)"
 [ "$(grep -c 'id="seat-1798667598-893"' <<<"$o")" = 1 ] \
-  && grep -qE 'id="seat-1798667598-893".*next="the box.s ci-runner-01 recreate failed after it opened window seat-1798667598-893.*Y\.verb\.log' <<<"$o"; hp_ok stopped-window-next $? "$o"
+  && grep -qE 'id="seat-1798667598-893".*next="ci-runner-01 recreate failed after opening window seat-1798667598-893.*Y\.verb\.log.*Only a close \(or the record.s prune, 4 d on\) ends the stop on recreates"' <<<"$o"; hp_ok stopped-window-next $? "$o"
+# the next step fits its cap whole with the 2026-12-30 values (its last clause survives)
+nx="$(mgmt_runner_stop_next ci-runner-01 seat-1798667598-893 /var/lib/mgmt/apply/runner/20261230T215306Z-box-5e982c49-ci-runner-01.verb.log)"
+[ "${#nx}" -le 1000 ] && [ "$(_mgmt_lbl "$nx" 1000)" = "$nx" ]; hp_ok next-fits-cap $? "len ${#nx}"
+# a repeated held line renders ONE series (never a duplicate in the textfile)
+o="$(mgmt_apply_holders_prom "$HA" 1 "w2 (seat): r
+w2 (seat): r" 2>/dev/null)"
+[ "$(grep -c '^mgmt_apply_deferred_window_info{id="w2"' <<<"$o")" = 1 ]; hp_ok no-duplicate-series $? "$o"
 rm -f "$HA/runner-stopped"
 # held lines without a deferral (a stale variable) render nothing
 o="$(mgmt_apply_holders_prom "$HA" 0 "$H" 2>/dev/null)"
@@ -1183,7 +1190,7 @@ o="$(mgmt_apply_holders_prom "$HA" 0 "$H" 2>/dev/null)"
 printf 'ci-runner-01\t\t/x.log\n' >"$HA/runner-stopped"
 o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
 grep -qxF 'mgmt_apply_runner_stopped_info{vm="ci-runner-01",window="",log="/x.log"} 1' <<<"$o" \
-  && grep -qE 'next="the box.s ci-runner-01 recreate failed after acting and recorded no window: .*rm /var/lib/mgmt/apply/runner-stopped' <<<"$o" \
+  && grep -qE 'next="ci-runner-01 recreate failed after acting, no window recorded; .*rm /var/lib/mgmt/apply/runner-stopped' <<<"$o" \
   && [ -s "$HA/runner-stopped" ]; hp_ok empty-window-field $? "$o"
 rm -f "$HA/runner-stopped"
 

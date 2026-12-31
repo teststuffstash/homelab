@@ -161,9 +161,11 @@ spec:
             description: >-
               The box's runner verb (runner-maintenance) failed after it opened window {{ $labels.window }}
               for {{ $labels.vm }}: in the drain, the apply, the verify or the compare. Its window and
-              silences stay open: the box applies nothing until the window lapses, and recreates no runner
-              (the other one included) until a human CLOSES it — a lapse does not end that stop (a record
-              pruned 4 days after it ended counts as closed). Read {{ $labels.log }}
+              silences stay open: the box applies nothing while the window is live, and while a runner
+              recreate is still pending (the other runner) it refuses every tick until a human CLOSES the
+              window — a lapse does not end that stop (a record pruned 4 days after it ended counts as
+              closed). An empty window label = the verb recorded none: release what the log says, then
+              `rm /var/lib/mgmt/apply/runner-stopped` on the box. Read {{ $labels.log }}
               on 192.168.2.53: the step it stopped at, the verify lines, the `compare vs baseline` section.
               Runner healthy (verify ok) and the regression not about it: `bash agents/seat-window.sh close
               --id {{ $labels.window }}` and `bash scripts/runner-maintenance.sh silence-close {{ $labels.vm }}`.
