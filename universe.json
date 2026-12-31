@@ -73,8 +73,7 @@
    "3.15-slim"
   ],
   "docker.io/library/registry": [
-   "3.1.5",
-   "3.1.4"
+   "3.1.5"
   ],
   "docker.io/nginxinc/nginx-unprivileged": [
    "1.31-alpine"
