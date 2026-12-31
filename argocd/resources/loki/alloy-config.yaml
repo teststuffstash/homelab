@@ -201,6 +201,47 @@ data:
         }
       }
 
+      // KATA SANDBOX OOM KILLS: count the host kernel's memcg OOM kill of a kata pod's VM process
+      // (cloud-hypervisor; qemu kept for a future hypervisor switch), so KataSandboxOomKilled
+      // (prometheusrule.yaml) can name a death nothing in Kubernetes reports. The kill is charged to
+      // the POD cgroup (guest RAM + the VM process's own host-side IO) and takes the whole VM: every
+      // container ends at once with exit 255, the kubelet never says OOMKilled, and the agent
+      // launcher's strike classifier read it as `unknown` (idp-system#82, 2026-12-30/31: five ride
+      // pods on nx-01).
+      //
+      // The line is the kernel's one-line kill summary, `oom-kill:constraint=CONSTRAINT_MEMCG,…,
+      // task_memcg=/kubepods[/<qos>]/pod<uid>,task=<comm>,…`. comm is cut at 15 characters by the
+      // kernel, hence `cloud-hyperviso`. The pod UID is a label only between stage.labels and
+      // stage.label_drop: the counter carries it (one series per killed pod, so the rule can join
+      // kube_pod_info{uid} for the pod's name) and the shipped entry does not (the cache stage's
+      // precedent below). Pattern fixture: sandbox-pod-uid.kmsg-test (the file name is the group).
+      // max_idle_duration 24h: the kernel stage's reason (a born-at-1 series outlives the window).
+      stage.match {
+        selector = "{namespace=\"loki\", container=\"kmsg-reader\"} |= \"oom-kill:constraint=\""
+
+        stage.regex {
+          expression = "task_memcg=/kubepods(?:/[a-z]+)?/pod(?P<sandbox_pod_uid>[0-9a-f_-]+),task=(?:cloud-hyperviso|qemu-system-x86),"
+        }
+
+        stage.labels {
+          values = { sandbox_pod_uid = "" }
+        }
+
+        stage.metrics {
+          metric.counter {
+            name              = "kata_sandbox_oom_kills_total"
+            description       = "host memcg OOM kills of a kata pod's VM process (cloud-hypervisor/qemu), by the killed pod's UID"
+            source            = "sandbox_pod_uid"
+            action            = "inc"
+            max_idle_duration = "24h"
+          }
+        }
+
+        stage.label_drop {
+          values = ["sandbox_pod_uid"]
+        }
+      }
+
       // CACHE-PROXIES: the four nginx pull-through caches (pypi-cache, npm-cache, nix-cache,
       // devbox-search) log ONE JSON LINE PER REQUEST to stdout (their configmap.yaml, `cachejson`
       // log_format). This stage turns each line into the `loki_process_custom_cache_*` metrics and

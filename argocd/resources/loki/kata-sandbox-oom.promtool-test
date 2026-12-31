@@ -1,0 +1,86 @@
+# Behaviour fixture for kata-sandbox-oom.promtool-rules (FU-158 shape): `devbox run prometheus-rules-lint`
+# runs it. The counter is the kata stage's in alloy-config.yaml as Prometheus sees it after
+# podmonitor-alloy.yaml: namespace/pod/node are the TARGET labels (the Alloy pod), the stream's own
+# arrive renamed exported_*, and `sandbox_pod_uid` is the killed pod's UID — ONE SERIES PER KILLED POD,
+# born at 1 and flat: the shape of every 2026-12-30/31 kill (five pods, one kill line each).
+#
+# WHAT IS PINNED:
+#   1. A kill FIRES at once and names the pod from kube_pod_info, even after the pod object is gone
+#      (the 6 h max_over_time hold) — the real 12-31 05:50Z kill of agent-idp-system-issue-72-r1.
+#      It self-clears 6 h later.
+#   2. A kill whose UID has no kube_pod_info at all still fires, unnamed (the `or on` arm).
+#   3. A second kill of the same UID stays ONE alert (the alert is per pod UID, not per kill line).
+#   4. An old flat series is silent: a pod killed yesterday does not fire today.
+#
+# The clock: 5 min per sample; `_xN` = the series does not exist (yet / any more).
+rule_files:
+  - kata-sandbox-oom.promtool-rules
+
+evaluation_interval: 5m
+
+tests:
+  # ── 1. The 12-31 kill: counter born at t=1h; the pod record vanishes 10 min later ───────────────
+  - interval: 5m
+    name: a kill fires at once, named from the held pod record, and self-clears after six hours
+    input_series:
+      - series: 'loki_process_custom_kata_sandbox_oom_kills_total{job="loki/alloy",namespace="loki",pod="alloy-x7k2p",node="nx-01",exported_namespace="loki",exported_pod="kmsg-reader-4hq8d",exported_container="kmsg-reader",sandbox_pod_uid="bf26352c-1c49-4575-9699-363dddda9432"}'
+        values: '_x12 1x96'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-72-r1",node="nx-01",uid="bf26352c-1c49-4575-9699-363dddda9432",host_ip="192.168.2.58",created_by_kind="<none>"}'
+        values: '_x10 1x4 _x94'
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: KataSandboxOomKilled
+        exp_alerts: []
+      # t=1h: born → fires, named (the pod record is still live).
+      - eval_time: 1h
+        alertname: KataSandboxOomKilled
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, sandbox_pod_uid: bf26352c-1c49-4575-9699-363dddda9432, namespace: idp-system, pod: agent-idp-system-issue-72-r1, node: nx-01 }
+            exp_annotations:
+              summary: "kata VM of idp-system/agent-idp-system-issue-72-r1 OOM-killed by the host on nx-01"
+      # t=5h: the pod object is long gone; the 6 h hold still names it.
+      - eval_time: 5h
+        alertname: KataSandboxOomKilled
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, sandbox_pod_uid: bf26352c-1c49-4575-9699-363dddda9432, namespace: idp-system, pod: agent-idp-system-issue-72-r1, node: nx-01 }
+            exp_annotations:
+              summary: "kata VM of idp-system/agent-idp-system-issue-72-r1 OOM-killed by the host on nx-01"
+      # t=7h05m: 6 h ago the series already read 1 → not born in the window, increase 0 → quiet.
+      - eval_time: 7h5m
+        alertname: KataSandboxOomKilled
+        exp_alerts: []
+  # ── 2+3. An unnamed kill, and two kills of one pod's VM counted on its own alert ────────────────
+  - interval: 5m
+    name: a UID with no pod record fires unnamed; a second kill of the same UID stays one alert
+    input_series:
+      - series: 'loki_process_custom_kata_sandbox_oom_kills_total{job="loki/alloy",namespace="loki",pod="alloy-x7k2p",node="nx-01",exported_namespace="loki",exported_pod="kmsg-reader-4hq8d",exported_container="kmsg-reader",sandbox_pod_uid="00000000-0000-4000-8000-000000000001"}'
+        values: '_x12 1x6 2x30'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: KataSandboxOomKilled
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, sandbox_pod_uid: 00000000-0000-4000-8000-000000000001 }
+            exp_annotations:
+              summary: "kata VM of pod uid 00000000-0000-4000-8000-000000000001 OOM-killed by the host"
+      # t=1h30m: a second kill line on the same UID → still exactly one alert for it.
+      - eval_time: 1h30m
+        alertname: KataSandboxOomKilled
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, sandbox_pod_uid: 00000000-0000-4000-8000-000000000001 }
+            exp_annotations:
+              summary: "kata VM of pod uid 00000000-0000-4000-8000-000000000001 OOM-killed by the host"
+  # ── 4. Yesterday's kill stays silent while today's fires beside it ──────────────────────────────
+  - interval: 5m
+    name: an old flat series is silent and only the new kill fires
+    input_series:
+      - series: 'loki_process_custom_kata_sandbox_oom_kills_total{job="loki/alloy",namespace="loki",pod="alloy-x7k2p",node="nx-01",exported_namespace="loki",exported_pod="kmsg-reader-4hq8d",exported_container="kmsg-reader",sandbox_pod_uid="440f166e-07fd-4277-b46c-662b05f0eef0"}'
+        values: '1x180'
+      - series: 'loki_process_custom_kata_sandbox_oom_kills_total{job="loki/alloy",namespace="loki",pod="alloy-x7k2p",node="nx-01",exported_namespace="loki",exported_pod="kmsg-reader-4hq8d",exported_container="kmsg-reader",sandbox_pod_uid="66af463e-3cf8-4476-822b-65452d2a9393"}'
+        values: '_x120 1x60'
+    alert_rule_test:
+      - eval_time: 10h5m
+        alertname: KataSandboxOomKilled
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, sandbox_pod_uid: 66af463e-3cf8-4476-822b-65452d2a9393 }
+            exp_annotations:
+              summary: "kata VM of pod uid 66af463e-3cf8-4476-822b-65452d2a9393 OOM-killed by the host"

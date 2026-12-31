@@ -1,0 +1,34 @@
+# HAND COPY of the kata-sandbox-oom group in prometheusrule.yaml (this dir) — the drift pin in
+# scripts/prometheus-rules-lint.sh asserts expr+for equality per alert name against the CR. The
+# rationale and the description annotation live only with the CR. Re-render with:
+#   devbox run -- yq '{"groups": [.spec.groups[] | select(.name == "kata-sandbox-oom") | del(.rules[].annotations.description)]} | ... comments=""' argocd/resources/loki/prometheusrule.yaml
+# Loaded by kata-sandbox-oom.promtool-test.
+groups:
+  - name: kata-sandbox-oom
+    rules:
+      - alert: KataSandboxOomKilled
+        expr: |
+          (
+            max by (sandbox_pod_uid) (
+              (loki_process_custom_kata_sandbox_oom_kills_total
+                 unless loki_process_custom_kata_sandbox_oom_kills_total offset 6h)
+              or increase(loki_process_custom_kata_sandbox_oom_kills_total[6h])
+            ) > 0
+          )
+          * on (sandbox_pod_uid) group_left (namespace, pod, node)
+            label_replace(max by (uid, namespace, pod, node) (max_over_time(kube_pod_info[6h])),
+                          "sandbox_pod_uid", "$1", "uid", "(.+)")
+          or on (sandbox_pod_uid)
+          (
+            max by (sandbox_pod_uid) (
+              (loki_process_custom_kata_sandbox_oom_kills_total
+                 unless loki_process_custom_kata_sandbox_oom_kills_total offset 6h)
+              or increase(loki_process_custom_kata_sandbox_oom_kills_total[6h])
+            ) > 0
+          )
+        for: 0m
+        labels:
+          severity: warning
+          triage: dig
+        annotations:
+          summary: "kata VM of {{ with $labels.pod }}{{ $labels.namespace }}/{{ . }}{{ else }}pod uid {{ $labels.sandbox_pod_uid }}{{ end }} OOM-killed by the host{{ with $labels.node }} on {{ . }}{{ end }}"
