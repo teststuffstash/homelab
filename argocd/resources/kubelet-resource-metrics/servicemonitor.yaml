@@ -77,3 +77,40 @@ spec:
           regex: (.*)
           targetLabel: __name__
           replacement: kubelet_resource_$1
+    # THE POD CGROUP'S memory.max — the envelope a kata pod dies at (homelab#5739). For a kata pod it
+    # is the containers' limits PLUS the RuntimeClass overhead, which no kube-state-metrics series
+    # carries; the host OOM-kills the VM at exactly this number (idp-system#82: memory.peak = 5120 MiB
+    # on every killed ride). cAdvisor exports it as container_spec_memory_limit_bytes on the pod-level
+    # cgroup (container="", id=/kubepods/<qos>/pod<uid>), but the chart's default cAdvisor
+    # relabelings drop every container_spec_* series. A second, additive scrape keeps just that one
+    # series per pod under its own name, so the chart's list stays the chart's (same reason as the
+    # endpoint above). 60s: a limit changes only when the pod does.
+    - port: https-metrics
+      path: /metrics/cadvisor
+      scheme: https
+      interval: 60s
+      honorLabels: true
+      bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tlsConfig:
+        caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        insecureSkipVerify: true
+      relabelings:
+        - action: replace
+          sourceLabels: [__metrics_path__]
+          targetLabel: metrics_path
+      metricRelabelings:
+        - action: keep
+          sourceLabels: [__name__]
+          regex: container_spec_memory_limit_bytes
+        # pod-level cgroups only: container-level limits are kube-state-metrics' (the chart's reason).
+        - action: keep
+          sourceLabels: [container, id]
+          regex: ;/kubepods(/[a-z]+)?/pod[^/]+
+        - action: labelkeep
+          regex: __name__|namespace|pod|id|node|instance|job|metrics_path
+        # Must stay LAST — it rewrites the name the keep above matches on.
+        - action: replace
+          sourceLabels: [__name__]
+          regex: .*
+          targetLabel: __name__
+          replacement: kubelet_pod_memory_limit_bytes

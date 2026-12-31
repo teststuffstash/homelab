@@ -1,0 +1,42 @@
+# HAND COPY of the ride-memory-record and ride-memory groups in prometheusrule.yaml (this dir) — the
+# drift pin in scripts/prometheus-rules-lint.sh asserts expr+for equality per alert name and per record
+# against the CR. The rationale and the description annotation live only with the CR. Re-render with:
+#   devbox run -- yq '{"groups": [.spec.groups[] | del(.rules[].annotations.description)]} | ... comments=""' argocd/resources/kubelet-resource-metrics/prometheusrule.yaml
+# Loaded by ride-memory.promtool-test.
+groups:
+  - name: ride-memory-record
+    rules:
+      - record: ride:pod_memory_working_set_ratio
+        expr: |
+          (
+            max by (namespace, pod, id) (
+              max_over_time(container_memory_working_set_bytes{container="", id=~"/kubepods(/[a-z]+)?/pod[^/]+"}[1m])
+            )
+            / on (namespace, pod, id)
+            (max by (namespace, pod, id) (kubelet_pod_memory_limit_bytes) > 0)
+          )
+          * on (namespace, pod) group_left (label_project, label_ride_size)
+            max by (namespace, pod, label_project, label_ride_size) (kube_pod_labels{label_app="agent-session"})
+  - name: ride-memory
+    interval: 15m
+    rules:
+      - alert: RideMemoryNearEnvelope
+        expr: |
+          (
+            count by (namespace, label_ride_size) (
+              max by (namespace, label_ride_size, id) (max_over_time(ride:pod_memory_working_set_ratio[7d])) >= 0.8
+            )
+            / count by (namespace, label_ride_size) (
+              max by (namespace, label_ride_size, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
+            )
+          ) >= 0.25
+          and on (namespace, label_ride_size)
+          count by (namespace, label_ride_size) (
+            max by (namespace, label_ride_size, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
+          ) >= 5
+        for: 0m
+        labels:
+          severity: warning
+          triage: dig
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of {{ $labels.namespace }}'s {{ $labels.label_ride_size }} rides ran at ≥ 80% of their memory envelope in 7 d"

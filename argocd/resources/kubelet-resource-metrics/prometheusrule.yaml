@@ -1,0 +1,86 @@
+# The ride-memory belt (homelab#5739, member 2): measure how close agent rides run to the memory
+# envelope they die at, so ride sizes are tuned from data before an OOM kill, not after one.
+#
+# WHY THIS EXISTS: a kata ride whose guest fills its pod cgroup dies when the host OOM-kills the VM
+# process (KataSandboxOomKilled, argocd/resources/loki/prometheusrule.yaml). The kill is a spike
+# faster than any scrape: the five idp-system rides killed 2026-12-30/31 read 3.0–4.6 GiB at their
+# last 10 s sample while their memory.peak reads exactly the 5120 MiB ceiling. So no per-ride ratio
+# predicts the kill; the share of a repo's rides that run close to the ceiling does. And memory.peak
+# itself cannot be the measure: it counts the VM's reclaimable host page cache and saturates on about
+# half of all standard docker rides, survivors included.
+#
+# THE MEASURE: the pod cgroup's working set (cAdvisor, container="" — for a kata pod that is the VM:
+# guest RAM plus its host-side cost) over the pod cgroup's own memory.max (kubelet_pod_memory_limit_bytes,
+# servicemonitor.yaml in this dir — the containers' limits plus the kata RuntimeClass overhead). Keyed
+# by the cgroup id, not the pod name: a re-dispatched ride reuses its name (agent-idp-system-issue-72-r1
+# ran as five pods in 20 minutes). Ride pods are kube_pod_labels{label_app="agent-session"}; project and
+# ride-size come from the same labels (the KSM allowlist in argocd/platform/values/kube-prometheus-stack.yaml).
+#
+# THE ALERT, and its numbers, from the replay of the same measure (PR body; 7 d to 2026-12-31 11:00Z,
+# envelope rebuilt from KSM limits + the dind sidecar + 512Mi for kata, since memory.max was not
+# scraped before this PR): homelab docker rides (kata, 5 GiB) — 24 of 32 reached ≥ 80%, none ≥ 90%;
+# idp-system's — killed at 60–90% by the last sample; oracle-fleet `large` — 4 of 8 ≥ 70%, none ≥ 80%;
+# runc rides (183 homelab at 4 GiB) — none ≥ 70%. At 90% the rule could never fire (the kill comes
+# first); at 80% it names exactly the docker rides that live at the edge. 25% of a repo's rides and
+# at least 5 of them: one hot ride is a sample, a quarter of them is the size. It fires on 2026-12-31's
+# data for homelab and idp-system docker rides, which is true, and clears when their size changes
+# (#5739 members 3 and 4).
+# Behaviour pinned in ride-memory.promtool-test.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ride-memory
+  namespace: monitoring
+  labels: { app: kubelet-resource-metrics }
+spec:
+  groups:
+    - name: ride-memory-record
+      rules:
+        # Per ride pod cgroup, every 30 s: the highest working set of the last minute (cAdvisor scrapes
+        # every 10 s) over memory.max. A pod with no limit (memory.max 0) has no ratio.
+        - record: ride:pod_memory_working_set_ratio
+          expr: |
+            (
+              max by (namespace, pod, id) (
+                max_over_time(container_memory_working_set_bytes{container="", id=~"/kubepods(/[a-z]+)?/pod[^/]+"}[1m])
+              )
+              / on (namespace, pod, id)
+              (max by (namespace, pod, id) (kubelet_pod_memory_limit_bytes) > 0)
+            )
+            * on (namespace, pod) group_left (label_project, label_ride_size)
+              max by (namespace, pod, label_project, label_ride_size) (kube_pod_labels{label_app="agent-session"})
+    - name: ride-memory
+      interval: 15m
+      rules:
+        - alert: RideMemoryNearEnvelope
+          expr: |
+            (
+              count by (namespace, label_ride_size) (
+                max by (namespace, label_ride_size, id) (max_over_time(ride:pod_memory_working_set_ratio[7d])) >= 0.8
+              )
+              / count by (namespace, label_ride_size) (
+                max by (namespace, label_ride_size, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
+              )
+            ) >= 0.25
+            and on (namespace, label_ride_size)
+            count by (namespace, label_ride_size) (
+              max by (namespace, label_ride_size, id) (max_over_time(ride:pod_memory_working_set_ratio[7d]))
+            ) >= 5
+          for: 0m
+          labels:
+            severity: warning
+            # triage: the per-ride ratios are recorded; the size change lands by PR in the stack's claim
+            triage: dig
+          annotations:
+            summary: "{{ $value | humanizePercentage }} of {{ $labels.namespace }}'s {{ $labels.label_ride_size }} rides ran at ≥ 80% of their memory envelope in 7 d"
+            description: >-
+              At least a quarter of this repo's agent rides of this size class (and at least 5 of
+              them) reached 80% of the memory their pod dies at in the last 7 days. For a docker
+              (kata) ride that envelope is its containers' limits plus the kata overhead, and the
+              host kills the whole VM at it, with no OOMKilled and a strike of class unknown
+              (KataSandboxOomKilled names each kill). Read which rides and which container:
+              ride:pod_memory_working_set_ratio{namespace="{{ $labels.namespace }}"} for the rides, and
+              kubelet_resource_container_memory_working_set_bytes{namespace="{{ $labels.namespace }}"}
+              for agent against dind. The fix is the repo's ride size in its AgentStack claim
+              (fixer.rideSize, docs/agents/agentstack.md), not the platform's kata numbers, which are
+              sized for the 8G nodes.

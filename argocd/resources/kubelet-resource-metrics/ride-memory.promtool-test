@@ -1,0 +1,238 @@
+# Behaviour fixture for ride-memory.promtool-rules (FU-158 shape): `devbox run prometheus-rules-lint` runs
+# it. Inputs are the three raw series the recording rule joins, as Prometheus stores them: cAdvisor's
+# pod-cgroup working set (container=""), this dir's kubelet_pod_memory_limit_bytes (memory.max), and
+# kube_pod_labels with the ride labels the KSM allowlist exports. Each ride is a 30-minute pod; the
+# envelope is a standard docker ride's 5 GiB.
+#
+# WHAT IS PINNED:
+#   1. FIRES at the replay's shape — a repo whose rides reach >= 80% of the envelope in >= 25% of rides
+#      (2 of 6 here = 33%), and the value is that share.
+#   2. SILENT at 1 hot ride of 6 (17%) — one hot ride is a sample, not the size.
+#   3. SILENT under 5 rides, even when every one is hot.
+#   4. A pod without app=agent-session (a non-ride pod in the same namespace) is not a ride, however hot.
+#   5. A re-dispatched ride that reuses its pod name is counted once PER POD (by cgroup id): one name,
+#      three pods, two of them hot, plus three cool rides = 2 of 6 hot -> fires.
+#
+# The clock: 1 min per sample (the recording group's 30 s is coarser than nothing here; promtool evaluates
+# every rule group at evaluation_interval). `_xN` = the pod does not exist (yet / any more).
+rule_files:
+  - ride-memory.promtool-rules
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: two hot rides of six fire with their share
+    input_series:
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-0-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000000"}'
+        values: '4563402752x30 _x370'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-0-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000000"}'
+        values: '5368709120x30 _x370'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-0-r1",uid="00000000-0000-4000-8000-000000000000",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '1x30 _x370'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-1-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000001"}'
+        values: '_x40 4563402752x30 _x330'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-1-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000001"}'
+        values: '_x40 5368709120x30 _x330'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-1-r1",uid="00000000-0000-4000-8000-000000000001",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x40 1x30 _x330'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-2-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000002"}'
+        values: '_x80 2684354560x30 _x290'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-2-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000002"}'
+        values: '_x80 5368709120x30 _x290'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-2-r1",uid="00000000-0000-4000-8000-000000000002",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x80 1x30 _x290'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-3-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000003"}'
+        values: '_x120 2684354560x30 _x250'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-3-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000003"}'
+        values: '_x120 5368709120x30 _x250'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-3-r1",uid="00000000-0000-4000-8000-000000000003",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x120 1x30 _x250'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-4-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000004"}'
+        values: '_x160 2684354560x30 _x210'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-4-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000004"}'
+        values: '_x160 5368709120x30 _x210'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-4-r1",uid="00000000-0000-4000-8000-000000000004",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x160 1x30 _x210'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-5-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000005"}'
+        values: '_x200 2684354560x30 _x170'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-5-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000005"}'
+        values: '_x200 5368709120x30 _x170'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-5-r1",uid="00000000-0000-4000-8000-000000000005",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x200 1x30 _x170'
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: RideMemoryNearEnvelope
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, namespace: homelab, label_ride_size: standard }
+            exp_annotations:
+              summary: "33.33% of homelab's standard rides ran at ≥ 80% of their memory envelope in 7 d"
+  - interval: 1m
+    name: one hot ride of six is silent
+    input_series:
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-0-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000010"}'
+        values: '4563402752x30 _x370'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-0-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000010"}'
+        values: '5368709120x30 _x370'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-0-r1",uid="00000000-0000-4000-8000-000000000010",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '1x30 _x370'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-1-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000011"}'
+        values: '_x40 2684354560x30 _x330'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-1-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000011"}'
+        values: '_x40 5368709120x30 _x330'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-1-r1",uid="00000000-0000-4000-8000-000000000011",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x40 1x30 _x330'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-2-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000012"}'
+        values: '_x80 2684354560x30 _x290'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-2-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000012"}'
+        values: '_x80 5368709120x30 _x290'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-2-r1",uid="00000000-0000-4000-8000-000000000012",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x80 1x30 _x290'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-3-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000013"}'
+        values: '_x120 2684354560x30 _x250'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-3-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000013"}'
+        values: '_x120 5368709120x30 _x250'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-3-r1",uid="00000000-0000-4000-8000-000000000013",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x120 1x30 _x250'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-4-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000014"}'
+        values: '_x160 2684354560x30 _x210'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-4-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000014"}'
+        values: '_x160 5368709120x30 _x210'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-4-r1",uid="00000000-0000-4000-8000-000000000014",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x160 1x30 _x210'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-5-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000015"}'
+        values: '_x200 2684354560x30 _x170'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-5-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000015"}'
+        values: '_x200 5368709120x30 _x170'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-5-r1",uid="00000000-0000-4000-8000-000000000015",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x200 1x30 _x170'
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: RideMemoryNearEnvelope
+        exp_alerts: []
+  - interval: 1m
+    name: four rides all hot are silent, under five rides
+    input_series:
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-0-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000020"}'
+        values: '4563402752x30 _x370'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-0-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000020"}'
+        values: '5368709120x30 _x370'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-0-r1",uid="00000000-0000-4000-8000-000000000020",label_app="agent-session",label_project="idp-system",label_ride_size="standard"}'
+        values: '1x30 _x370'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-1-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000021"}'
+        values: '_x40 4563402752x30 _x330'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-1-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000021"}'
+        values: '_x40 5368709120x30 _x330'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-1-r1",uid="00000000-0000-4000-8000-000000000021",label_app="agent-session",label_project="idp-system",label_ride_size="standard"}'
+        values: '_x40 1x30 _x330'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-2-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000022"}'
+        values: '_x80 4563402752x30 _x290'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-2-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000022"}'
+        values: '_x80 5368709120x30 _x290'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-2-r1",uid="00000000-0000-4000-8000-000000000022",label_app="agent-session",label_project="idp-system",label_ride_size="standard"}'
+        values: '_x80 1x30 _x290'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-3-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000023"}'
+        values: '_x120 4563402752x30 _x250'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-3-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000023"}'
+        values: '_x120 5368709120x30 _x250'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-3-r1",uid="00000000-0000-4000-8000-000000000023",label_app="agent-session",label_project="idp-system",label_ride_size="standard"}'
+        values: '_x120 1x30 _x250'
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: RideMemoryNearEnvelope
+        exp_alerts: []
+  - interval: 1m
+    name: a hot pod without the ride label is not a ride
+    input_series:
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-0-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000030"}'
+        values: '4563402752x30 _x370'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-0-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000030"}'
+        values: '5368709120x30 _x370'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-0-r1",uid="00000000-0000-4000-8000-000000000030",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '1x30 _x370'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-1-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000031"}'
+        values: '_x40 2684354560x30 _x330'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-1-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000031"}'
+        values: '_x40 5368709120x30 _x330'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-1-r1",uid="00000000-0000-4000-8000-000000000031",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x40 1x30 _x330'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-2-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000032"}'
+        values: '_x80 2684354560x30 _x290'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-2-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000032"}'
+        values: '_x80 5368709120x30 _x290'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-2-r1",uid="00000000-0000-4000-8000-000000000032",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x80 1x30 _x290'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-3-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000033"}'
+        values: '_x120 2684354560x30 _x250'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-3-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000033"}'
+        values: '_x120 5368709120x30 _x250'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-3-r1",uid="00000000-0000-4000-8000-000000000033",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x120 1x30 _x250'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-4-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000034"}'
+        values: '_x160 2684354560x30 _x210'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-4-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000034"}'
+        values: '_x160 5368709120x30 _x210'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-4-r1",uid="00000000-0000-4000-8000-000000000034",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x160 1x30 _x210'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-5-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000035"}'
+        values: '_x200 2684354560x30 _x170'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-homelab-issue-5-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000035"}'
+        values: '_x200 5368709120x30 _x170'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-homelab-issue-5-r1",uid="00000000-0000-4000-8000-000000000035",label_app="agent-session",label_project="homelab",label_ride_size="standard"}'
+        values: '_x200 1x30 _x170'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="homelab",pod="agent-gateway-7d9f",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000039"}'
+        values: '5100273664x30 _x370'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="homelab",pod="agent-gateway-7d9f",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000039"}'
+        values: '5368709120x30 _x370'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="homelab",pod="agent-gateway-7d9f",uid="00000000-0000-4000-8000-000000000039",label_app="agent-gateway",label_project="homelab",label_ride_size="standard"}'
+        values: '1x30 _x370'
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: RideMemoryNearEnvelope
+        exp_alerts: []
+  - interval: 1m
+    name: a reused pod name counts each pod by its cgroup
+    input_series:
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-72-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000040"}'
+        values: '4563402752x30 _x370'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-72-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000040"}'
+        values: '5368709120x30 _x370'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-72-r1",uid="00000000-0000-4000-8000-000000000040",label_app="agent-session",label_project="idp-system",label_ride_size="standard"}'
+        values: '1x30 _x370'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-72-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000041"}'
+        values: '_x40 4563402752x30 _x330'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-72-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000041"}'
+        values: '_x40 5368709120x30 _x330'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-72-r1",uid="00000000-0000-4000-8000-000000000041",label_app="agent-session",label_project="idp-system",label_ride_size="standard"}'
+        values: '_x40 1x30 _x330'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-72-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000042"}'
+        values: '_x80 2684354560x30 _x290'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-72-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000042"}'
+        values: '_x80 5368709120x30 _x290'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-72-r1",uid="00000000-0000-4000-8000-000000000042",label_app="agent-session",label_project="idp-system",label_ride_size="standard"}'
+        values: '_x80 1x30 _x290'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-60-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000050"}'
+        values: '_x120 2684354560x30 _x250'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-60-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000050"}'
+        values: '_x120 5368709120x30 _x250'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-60-r1",uid="00000000-0000-4000-8000-000000000050",label_app="agent-session",label_project="idp-system",label_ride_size="standard"}'
+        values: '_x120 1x30 _x250'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-61-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000051"}'
+        values: '_x160 2684354560x30 _x210'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-61-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000051"}'
+        values: '_x160 5368709120x30 _x210'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-61-r1",uid="00000000-0000-4000-8000-000000000051",label_app="agent-session",label_project="idp-system",label_ride_size="standard"}'
+        values: '_x160 1x30 _x210'
+      - series: 'container_memory_working_set_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-62-r1",container="",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000052"}'
+        values: '_x200 2684354560x30 _x170'
+      - series: 'kubelet_pod_memory_limit_bytes{job="kubelet",namespace="idp-system",pod="agent-idp-system-issue-62-r1",id="/kubepods/burstable/pod00000000-0000-4000-8000-000000000052"}'
+        values: '_x200 5368709120x30 _x170'
+      - series: 'kube_pod_labels{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-62-r1",uid="00000000-0000-4000-8000-000000000052",label_app="agent-session",label_project="idp-system",label_ride_size="standard"}'
+        values: '_x200 1x30 _x170'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: RideMemoryNearEnvelope
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, namespace: idp-system, label_ride_size: standard }
+            exp_annotations:
+              summary: "33.33% of idp-system's standard rides ran at ≥ 80% of their memory envelope in 7 d"
