@@ -518,7 +518,8 @@ NFWI="$(jq -r '.false_waits.items // 0' /tmp/wait-ledger.json 2>/dev/null)" || N
 # on its own (_admit) and CONFINED (env -i, no token; Read scoped to its case directory, Write to its
 # one output file, `git show` / `git grep` for the base — the lens briefs' frozen-case form). The rows
 # lens is the specs reviewer's staged read (agents/specs-reviewer-session.sh review_run): pass 1 sees
-# ONLY masked/ (the pinned wheel's mask_page over the body's spec section) + process/ and freezes its
+# ONLY masked/ (_mask: the pinned wheel's mask_page over every decision table of the body's spec
+# section; a mask that is not complete asks for no session and is recorded) + process/ and freezes its
 # `## Pass 1 (frozen)`; pass 2 completes the same file. A failed run (no file, or an empty Pass 1) is
 # re-run once, then skipped. Then ONE repair session (an author session: steps 3–4 — post, label,
 # rule). The launcher is the belt: an INTAKE-HOLD issue still unlabelled after the repair is labelled
@@ -628,7 +629,10 @@ _snippets_process() { # → SNIP = an extracted wheel of the release the island'
      && python3 -m zipfile -e "${SNIPPETS_WHEEL_LOCAL#file://}" /tmp/review/snippets; then SNIP=/tmp/review/snippets; return 0; fi
   PIN_NOTE="the pinned snippets wheel v$pin could not be fetched/verified"; return 1
 }
-_mask() { # <body file> → stdout: its `## Spec changes` section, every description cell keyed (the pinned mask_page); rc 3 = nothing to mask (an `edit` body)
+_mask() { # <body file> → stdout: its `## Spec changes` section, every decision table keyed (the pinned mask_page); rc 3 = no
+  # description header line (nothing to mask: an `edit` body); rc 4 = stdout is `<u> <h>`: u of the h header lines head no keyed
+  # table, so the mask failed (specs/sitting.md INTAKE-SITTING-MASK). A table counts wherever it stands: a `## ` line inside a
+  # fence ends no section, and indentation and quote marks are set aside before mask_page reads a table line
   python3 -c '
 import re, sys
 sys.path.insert(0, sys.argv[1])
@@ -637,11 +641,31 @@ body = open(sys.argv[2], encoding="utf-8").read().split("\n")
 start = next((i for i, l in enumerate(body) if re.match(r"##\s+Spec changes\b", l)), None)
 if start is None:
     sys.exit(3)
-end = next((i for i in range(start + 1, len(body)) if re.match(r"##\s+\S", body[i])), len(body))
-masked, keys = mask_page("\n".join(body[start:end]))
-if not keys:
+end, fence = len(body), 0  # fence: the backticks that opened the block the line is in, 0 = in none
+for i in range(start + 1, len(body)):
+    if fence:
+        if re.match(r"\s*`{%d,}\s*$" % fence, body[i]):
+            fence = 0
+        continue
+    opened = re.match(r"\s*(`{3,})[^`]*$", body[i])
+    if opened:
+        fence = len(opened[1])
+    elif re.match(r"##\s+\S", body[i]):
+        end = i
+        break
+raw = body[start:end]
+bare = [re.sub(r"^[ \t]*(?:>[ \t]*)*", "", l) for l in raw]
+flat = [b if b.startswith("|") else l for l, b in zip(raw, bare)]
+heads = [i for i, l in enumerate(flat) if re.match(r"\|\s*description\s*(\||$)", l)]
+if not heads:
     sys.exit(3)
-print(masked)' "$SNIP" "$1"
+masked = mask_page("\n".join(flat))[0].split("\n")  # line for line; a keyed line is a changed one
+unkeyed = sum(masked[i] == flat[i] for i in heads)
+if unkeyed:
+    print(unkeyed, len(heads))
+    sys.exit(4)
+keyed = {i for i, (m, f) in enumerate(zip(masked, flat)) if m != f} | {i + 1 for i in heads}
+print("\n".join(masked[i] if i in keyed else l for i, l in enumerate(raw)))' "$SNIP" "$1"
 }
 _base_ready() { # <sha> → the island's clone ($WORK) holds it (a depth-1 clone has only the tip; fetch the author's base when it differs)
   git -C "$WORK" cat-file -e "$1^{commit}" 2>/dev/null && return 0
@@ -683,9 +707,15 @@ if [ "$REVIEW" = review-repair ] && [ "$NH" -gt 0 ]; then
       # a Goal child's rows read the Goal's body too: the unit line that names this issue carries its head
       gk="$(jq -r --arg k "$head" '[.[] | select(.kind == "unit" and (.issues | index($k)) and .issues[0] != $k) | .issues[0]] | first // empty' /tmp/units.json)"
       [ -n "$gk" ] && _case_issue "$gk" "$case"
-      if ! _mask "$case/issues/$head.md" > "$case/masked/$head.md" 2>/dev/null; then
-        _lens_record rows "$ui" "skipped: #$head carries no description-keyed spec table (nothing to mask)" "" 0; continue
+      mrc=0; _mask "$case/issues/$head.md" > "$case/mask.out" || mrc=$?
+      if [ "$mrc" = 3 ]; then _lens_record rows "$ui" "skipped: #$head carries no description-keyed spec table (nothing to mask)" "" 0; continue; fi
+      if [ "$mrc" != 0 ]; then
+        if [ "$mrc" = 4 ]; then read -r mu mh < "$case/mask.out"; why="the mask left $mu of $mh description tables of #$head unkeyed"
+        else why="the mask of #$head did not run (rc $mrc)"; fi
+        echo "⚠ island-intake: rows lens $ui — $why"
+        _lens_record rows "$ui" "failed: $why" "" 0; continue
       fi
+      mv "$case/mask.out" "$case/masked/$head.md"
       p1="/tmp/review/rows-pass1-$ui"; rm -rf "$p1"; mkdir -p "$p1"; cp -r "$case/masked" "$case/process" "$p1/"
       LENS_N=$((LENS_N + 1))
       if ! _admit "-lens-rows-$ui"; then _lens_record rows "$ui" "deferred: $ADMIT_WHY" "" 0; continue; fi

@@ -118,8 +118,11 @@ if NAME == "curl":
 elif NAME == "claude":
     # the session this run belongs to = the number of admissions asked for so far
     nth = sum(1 for e in events() if e.get("method") == "POST" and e.get("url", "").endswith("/sessions"))
+    # a lens: its prompt, and the masked page in the directory it is started in, if one is there
+    page = "masked/7.md"
     record(model=after("--model"), ANTHROPIC_BASE_URL=os.environ.get("ANTHROPIC_BASE_URL"),
-           ANTHROPIC_AUTH_TOKEN=os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+           ANTHROPIC_AUTH_TOKEN=os.environ.get("ANTHROPIC_AUTH_TOKEN"), prompt=after("-p"),
+           masked=open(page, encoding="utf-8").read() if os.path.exists(page) else None)
     out, rc = PLAN["claude"].get(str(nth), ["", 0])
     sys.stdout.write(out)
     sys.exit(rc)
@@ -135,6 +138,8 @@ elif NAME == "gh":
     record(args=ARGS)
     if ARGS[:2] == ["issue", "view"] and ARGS[-1] in ("labels", "labels,comments"):
         print(json.dumps({"labels": [{"name": "agent-fix"}, {"name": "agent/queued"}], "comments": []}))
+    elif ARGS[:2] == ["issue", "view"] and "title,body" in ARGS:  # the lens's case copy of the body
+        print(PLAN.get("issue_body", ""))
 elif NAME == "kubectl":
     record(args=ARGS)
     sys.exit(1)
@@ -159,7 +164,7 @@ def _tree(root: Path) -> None:
     (root / "gateway" / "specs" / "README.md").write_text("# specs\n", encoding="utf-8")  # no gap row
 
 
-def _sitting(scratch: Path, plan: dict, review: str | None = None):
+def _sitting(scratch: Path, plan: dict, review: str | None = None, extra_env: dict[str, str] | None = None):
     """Arrange a scratch sitting that offers one input, run it, return what was observed."""
     work = scratch / "work" / "homelab"
     _tree(work)
@@ -193,6 +198,7 @@ def _sitting(scratch: Path, plan: dict, review: str | None = None):
            "AGENT_TS_ACCESS_KEY_ID": "stub", "AGENT_TS_SECRET_ACCESS_KEY": "stub"}
     if review:
         env["REVIEW"] = review
+    env.update(extra_env or {})
     days = {datetime.now(UTC).strftime("%Y-%m-%d")}
     r = subprocess.run(["bash", str(scratch / "sitting.sh")], cwd=scratch, env=env, capture_output=True,
                        text=True, check=False, timeout=300)

@@ -65,5 +65,6 @@ What this island adds, by rule:
 | [INTAKE-PIPELINE-WAIT](pipeline.md#intake-pipeline-wait) | pipeline | what a blocked item waits on, whether that wait has ended, and who moves next | 🚧 WIP |
 | [INTAKE-PUBLISH-GROUP](publish.md#intake-publish-group) | publish | the one Pushgateway group that carries every listed island's pipeline read | 🚧 WIP |
 | [INTAKE-SITTING-ADMIT](sitting.md#intake-sitting-admit) | sitting | which session a sitting asks the gateway for, and what it does when it is not given one | 🚧 WIP |
+| [INTAKE-SITTING-MASK](sitting.md#intake-sitting-mask) | sitting | what the first pass of the rows lens is given of a body, and what the launcher does when a description would stay readable | 🚧 WIP |
 | [INTAKE-WAIT-LEDGER-KEY](wait-ledger.md#intake-wait-ledger-key) | wait-ledger | the key two records share when they name the same rule line | 🚧 WIP |
 | [INTAKE-WAIT-LEDGER-BAR](wait-ledger.md#intake-wait-ledger-bar) | wait-ledger | which records count, and when a key is at the bar | 🚧 WIP |
