@@ -150,6 +150,7 @@ reviewer-touches-undeclared	reviewer-touches
 ring-stack/coordinator	ring-stack
 ring-stack/debouncer	ring-stack
 ring-stack/reviewer	ring-stack
+ring-stack/worker	ring-stack
 route-request-labels	route-request
 route-request-workbranch-tight	route-request
 run-phase-metric	run-phase-metric
