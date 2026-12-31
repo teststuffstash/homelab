@@ -9,12 +9,14 @@ use-cases: []
 | requirement | declared record | proven by |
 |---|---|---|
 | [INTAKE-SITTING-ADMIT](#intake-sitting-admit) | `scripts/sitting.sh` | `rule()`-labelled cases that run the script |
+| [INTAKE-SITTING-MASK](#intake-sitting-mask) | `scripts/sitting.sh` | `rule()`-labelled cases that run the script |
 
 ## Requirement index
 
 | Requirement | section | Status |
 |---|---|---|
 | [INTAKE-SITTING-ADMIT](#intake-sitting-admit) | admission | 🚧 WIP — no evidence publisher for this root (`admitted-on-anthropic`, `admitted-on-codex-at-a-limit`, `deferred-at-a-limit`, `go-rail-released-unused`, `gateway-answers-503`, `author-fails-ruling-nothing`, `lens-deferred-at-a-limit`, `repair-deferred-at-a-limit`, `repair-admitted-on-codex` pass locally against `scripts/sitting.sh`) |
+| [INTAKE-SITTING-MASK](#intake-sitting-mask) | the mask | 🚧 WIP — no evidence publisher for this root (`at-the-margin`, `indented-under-a-list-item`, `fenced-page-with-its-own-headings`, `in-a-quote`, `one-table-indented-among-two`, `header-without-separator`, `one-of-two-unkeyed`, `no-decision-table` pass locally against `scripts/sitting.sh`) |
 
 ## Admission
 
@@ -34,12 +36,12 @@ Every LLM session of a sitting — the author, each review lens, the repair — 
 
 **When a lens or the repair is asked for.** Both need `REVIEW=review-repair` (unverified by a row — any other value) and at least one `INTAKE-HOLD` line of the author's output that the launcher keeps. It keeps a line that names an issue of the island's repo, that a `queue` or `goal` ruling of this run names, and that asks for at least one label the launcher may add (unverified by a row — a line that is dropped, and a sitting that keeps none).
 
-A `unit:` line of the author's output gets the unit lens and a `rows:` line the rows lens (unverified by a row — the rows lens). The launcher keeps a line whose first issue is in the island's repo and whose issues all were ruled `queue` or `goal` by this run, and drops a duplicate; `i` numbers the kept lines from 0 in the order the author printed them, both kinds counted together (unverified by a row — a dropped line, a duplicate, a second line). A kept line's lens is not asked for when (unverified by a row):
+A `unit:` line of the author's output gets the unit lens and a `rows:` line the rows lens ([INTAKE-SITTING-MASK](#intake-sitting-mask)). The launcher keeps a line whose first issue is in the island's repo and whose issues all were ruled `queue` or `goal` by this run, and drops a duplicate; `i` numbers the kept lines from 0 in the order the author printed them, both kinds counted together (unverified by a row — a dropped line, a duplicate). A kept line's lens is not asked for when (unverified by a row — every case but a mask that is not complete):
 
 - the run's lens cap, `INTAKE_REVIEW_LENS_MAX` (default 3), is used up;
 - the run's deadline leaves no room;
 - its base commit is not readable in the clone;
-- for a rows lens, also: the pinned snippets release is unavailable, or the issue has nothing to mask.
+- for a rows lens, also: the pinned snippets release is unavailable, or the mask of its issue is not complete ([INTAKE-SITTING-MASK](#intake-sitting-mask)).
 
 The repair is asked for after the last lens, as one session, whatever the lenses returned (unverified by a row — a lens that ran and failed), unless `islands/intake/rules/intake.md` is missing or empty, or the run's deadline leaves no room (unverified by a row).
 
@@ -99,7 +101,7 @@ Legend: every row runs the launcher with `ISLAND=gateway`, `MODE=apply`, `AGENT_
 | repair-deferred-at-a-limit ⚖ | as the first row, and the unit lens's request was answered 200, Answer D1, and its `claude` exited 0 | 200, Answer F1 | 200, Answer F2 | `intake-gateway-<day>-repair`, in two requests: body Request Q, then body Request QC | none run | `review.repair` is `{"status": "deferred: the gateway deferred [rail-capacity]", "rail": "", "model": ""}` | no later `POST` to `<gateway>/sessions`; exit 0 |
 | repair-admitted-on-codex ⚖ | as the second row | 200, Answer F1 | 200, Answer D3; the repair's `agent-codex` exits 0 | as the second row | `agent-codex` run once: `CODEX_MODEL=gw-codex-model` and `OPENAI_BASE_URL=http://gw.test/openai/v1` in its environment; `claude` not run | `review.repair` is `{"status": "ran", "rail": "gateway:codex", "model": "gw-codex-model"}` | `DELETE http://gw.test/sessions/s-cx`, and no later `POST` to `<gateway>/sessions`; exit 0 |
 
-Legend: the first table's Legend holds, with `REVIEW=review-repair`. `before this request` = what the sitting did up to the request the row is about; every request the cell does not name was answered 200, Answer D1. `gateway answers this request` = the status and body `curl` gives the request the row is about: the first one after those `before this request` names. `gateway answers the second ask` = the status and body `curl` gives the request after the one the row is about, when that request is the same session's second ask, and what the stand-in of the harness it admits does; `—` = the row names no such answer, and a request there is answered as every request the row does not name. `task?` = the `task` of the row's request, or of both its requests, as `curl` recorded them, with the body of each where the cell names one. `harness for it?` = which of `claude` and `agent-codex` was run for that session, read as the first table's `harness?`. `receipt?` = the named part of the receipt the launcher wrote. `then?` = what the launcher did next, read from `curl`'s record and the exit status.
+Legend: the first table's Legend holds, with `REVIEW=review-repair`; `INTAKE_REVIEW_LENS_MAX` and `RUN_DEADLINE_S` are unset, so the lens cap is 3 and the run's deadline leaves room for every session a row names, and `islands/intake/rules/intake.md` is in the clone and not empty. `before this request` = what the sitting did up to the request the row is about; every request the cell does not name was answered 200, Answer D1. `gateway answers this request` = the status and body `curl` gives the request the row is about: the first one after those `before this request` names. `gateway answers the second ask` = the status and body `curl` gives the request after the one the row is about, when that request is the same session's second ask, and what the stand-in of the harness it admits does; `—` = the row names no such answer, and a request there is answered as every request the row does not name. `task?` = the `task` of the row's request, or of both its requests, as `curl` recorded them, with the body of each where the cell names one. `harness for it?` = which of `claude` and `agent-codex` was run for that session, read as the first table's `harness?`. `receipt?` = the named part of the receipt the launcher wrote. `then?` = what the launcher did next, read from `curl`'s record and the exit status.
 
 Request Q:
 
@@ -146,5 +148,59 @@ Answer F2:
 <details markdown="1"><summary>Evidence — latest run</summary>
 
 --8<-- "INTAKE-SITTING-ADMIT.md"
+
+</details>
+
+## The mask
+
+### INTAKE-SITTING-MASK
+
+The first pass of a rows lens reads a body's spec tables without their descriptions. Before the launcher asks for a rows lens it writes the **masked page** of the line's first issue, `masked/<n>.md` in the directory pass 1 is started in: that body's spec section, with the description cell of every row of every decision table replaced by a key. `<n>` is the issue's number.
+
+**The spec section** runs from the first line of the body that starts with `## Spec changes` to the next line that starts a `## ` heading, or to the end of the body (unverified by a row — a section that ends with the body). A line inside a fenced code block is not a heading and ends nothing. A fenced code block opens at a line of three or more backticks, with or without an info word after them, and closes at the next line that holds at least as many backticks and nothing else (unverified by a row — a fence of three backticks; a fence of tildes; a fence the section never closes).
+
+**A decision table** is a table whose header's first cell is `description`. Its header line is the line that holds that header, its separator line (`|---|…`) is the line under it, and its rows are the lines under that which start with `|`. A table counts wherever it stands in the section: at the margin, indented, inside a fenced code block, or in a Markdown quote, where each of its lines follows `> `. The indentation and the quote mark are set aside before a line is read as a table line (unverified by a row — a table that is quoted and indented at once; a quote mark with no space after it).
+
+**The keys.** In the masked page the description cell of row `r` of the section's `t`-th decision table reads `r<t>.<r>`, both counted from 1 in the order of the section, and the header's first cell reads `row` (unverified by a row — the header's cell; that every other cell reads as authored). Every line of the section outside a decision table stands in the masked page as authored — the list line, the fence lines, a quoted heading (unverified by a row). A keyed table's own lines are expected at the margin, without the indentation or the quote mark that was set aside (unverified by a row).
+
+**Complete, or no lens.** The mask is complete when the section has at least one header line and every header line heads a keyed table: its separator line follows it, and each of its rows carries a key (unverified by a row — a table with its header and separator lines whose rows are not all keyed). The rows lens is then asked for ([INTAKE-SITTING-ADMIT](#intake-sitting-admit)). In every other case no session is asked for that line, no pass runs, and the receipt's `review.lenses` gains the entry `{"lens": "rows", "unit": <i>, "status": <status>, "runs": 0, "rail": "", "model": ""}`, `<i>` being the line's number among the kept lines:
+
+- the body has no spec section (unverified by a row), or the section has no header line — nothing to mask: `<status>` is `skipped: #<n> carries no description-keyed spec table (nothing to mask)`.
+- `u` of the section's `h` header lines head no keyed table, `u` at least 1 — the mask failed: `<status>` is `failed: the mask left <u> of <h> description tables of #<n> unkeyed`, and the launcher prints `⚠ island-intake: rows lens <i> — the mask left <u> of <h> description tables of #<n> unkeyed` on stdout.
+
+A mask that does not run to an answer (the release's code fails) is a failed mask too: `<status>` is `failed: the mask of #<n> did not run (rc <c>)`, printed the same way (unverified by a row).
+
+In every one of these cases no masked page of that line reaches a session (unverified by a row — what the launcher's own working directory then holds at `masked/<n>.md`), the sitting goes on to its next lens (unverified by a row) and then to the repair, and its exit status is what it would have been (unverified by a row).
+
+⚖ The mask is checked header line by header line. The alternative not taken is the count the launcher had, where one key anywhere makes the mask usable: a body with one table at the margin and one indented then gave pass 1 the second table's descriptions, and nothing recorded it.
+
+⚖ A header line with no separator line under it is a failed mask, not a table to key. The alternative not taken keys its rows all the same: the pinned process reads a table only with its separator line, so the page that table is copied to would not join its rows to evidence either, and the record should show the author's slip before a ride copies it.
+
+⚖ A failed mask is recorded and printed, and the sitting goes on. The alternative not taken ends the sitting with exit 1: by then the author's rulings are written, and the review never holds the queue ([`rules/intake.md`](../rules/intake.md) §Review and repair). A gauge with an alert on it is not taken either: the alert rules lie outside this island, and the receipt is the ledger of what a sitting did.
+
+⚖ A table inside a fenced code block is masked. The alternative not taken leaves fenced text as written: a body gives a whole new page inside a fence, and that page's descriptions are the ones the lens must not read first.
+
+⚖ A section with no header line is a skip, not a failed mask, and prints no line. The alternative not taken fails the mask of every section that holds a table and yields no key: a table whose header's first cell is not `description` has no description a first pass could read and no row for a rows lens — a body gives an index row or an interface row as such a table — so a `⚠` line there would report a leak that did not happen. A table that has the `description` header and is not keyed is always a failed mask.
+
+No `**World:**` line: each row's cells, read through the Legend, are the whole input.
+
+#### What pass 1 is given
+
+| description | the spec section holds | masked page? | rows lens asked for? | lens record? | stdout line? |
+|---|---|---|---|---|---|
+| at-the-margin | Table T, its four lines at the margin | holds `r1.1` and `r1.2`; holds neither `alpha case` nor `beta case` | yes: one `POST http://gw.test/sessions` with `<task>` = `intake-gateway-<day>-lens-rows-1` | — | — |
+| indented-under-a-list-item | the line `1. Add the table:`, an empty line, then Table T, each of its lines indented three spaces | as the first row | as the first row | — | — |
+| fenced-page-with-its-own-headings ⚖ | a line of four backticks and the word `markdown`; the lines `# Page`, `## Requirement index` and `### X-Y`, an empty line between them; Table T at the margin; a line of four backticks | as the first row | as the first row | — | — |
+| in-a-quote | the line `> #### Sub`, then Table T, each of its lines after `> ` | as the first row | as the first row | — | — |
+| one-table-indented-among-two | Table T at the margin, an empty line, the line `2. Then:`, an empty line, then Table U, each of its lines indented three spaces | holds `r1.1`, `r1.2`, `r2.1` and `r2.2`; holds none of `alpha case`, `beta case`, `gamma case`, `delta case` | as the first row | — | — |
+| header-without-separator ⚖ | Table T at the margin without its separator line: its header line, then its two rows | none: no pass 1 runs | no: the request after the unit lens's is the repair's first, `<task>` = `intake-gateway-<day>-repair` | `{"lens": "rows", "unit": 1, "status": "failed: the mask left 1 of 1 description tables of #7 unkeyed", "runs": 0, "rail": "", "model": ""}` | `⚠ island-intake: rows lens 1 — the mask left 1 of 1 description tables of #7 unkeyed` |
+| one-of-two-unkeyed ⚖ | Table T at the margin, whole; an empty line; then Table U at the margin without its separator line | as the sixth row | as the sixth row | `{"lens": "rows", "unit": 1, "status": "failed: the mask left 1 of 2 description tables of #7 unkeyed", "runs": 0, "rail": "", "model": ""}` | `⚠ island-intake: rows lens 1 — the mask left 1 of 2 description tables of #7 unkeyed` |
+| no-decision-table ⚖ | one line of prose, an empty line, then a table at the margin whose header's first cell is `Requirement`, with its separator line and one row | as the sixth row | as the sixth row | `{"lens": "rows", "unit": 1, "status": "skipped: #7 carries no description-keyed spec table (nothing to mask)", "runs": 0, "rail": "", "model": ""}` | none |
+
+Legend: the Legend of INTAKE-SITTING-ADMIT's second table holds, and the pinned snippets release is available to the launcher. In every row the author, admitted on Answer D1, ruled its one input `queue`, held issue `#7` for labels and named it in one `unit:` line and then in one `rows:` line, both with a base commit the clone holds; so the `unit:` line is kept line 0 and the `rows:` line kept line 1. Every request to `<gateway>/sessions` is answered 200, Answer D1, and every other `claude` — the unit lens's, the rows lens's and the repair's — exits 0 and prints nothing. The body of `#7` is a `## Deliverable` heading and one line of prose, then the line `## Spec changes`, then the lines the cell `the spec section holds` names, in its order, then a `## Out of scope` heading and one line of prose. Table T is the four lines `| description | n | out? |`, `|---|---|---|`, `| alpha case | 1 | a |`, `| beta case | 2 | b |`; its separator line is the second. Table U is Table T with `gamma case` for `alpha case` and `delta case` for `beta case`. `masked page?` = what the file `masked/7.md` holds in the directory the first `claude` of the rows lens is started in; `none: no pass 1 runs` = no `claude` is run for the rows lens. `rows lens asked for?` = whether `curl` recorded a `POST` to `<gateway>/sessions` whose `<task>` is the rows lens's, and, where it did not, which request follows the unit lens's. `lens record?` = the entry of the receipt's `review.lenses` whose `lens` is `rows`; `—` = no entry is asked of this row. `stdout line?` = a line the launcher's stdout holds, whole; `none` = the stdout holds no line that starts `⚠ island-intake: rows lens`; `—` = no line is asked of this row.
+
+<details markdown="1"><summary>Evidence — latest run</summary>
+
+--8<-- "INTAKE-SITTING-MASK.md"
 
 </details>
