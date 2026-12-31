@@ -8,7 +8,7 @@ metadata:
   name: idp-system
   labels:
     # The claim's fixer.docker=true rides run a privileged dind inside a kata microVM; the apiserver
-    # exempts the kata runtimeClass (FU-077, tofu/talos.tf), so baseline stays right here.
+    # exempts the kata and kata-docker runtimeClasses (FU-077, tofu/talos.tf), so baseline stays right here.
     pod-security.kubernetes.io/enforce: baseline
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/audit: restricted
@@ -23,7 +23,7 @@ metadata:
   name: tara-reference
   labels:
     # The claim's fixer.docker=true rides run a privileged dind inside a kata microVM; the apiserver
-    # exempts the kata runtimeClass (FU-077, tofu/talos.tf), so baseline stays right here.
+    # exempts the kata and kata-docker runtimeClasses (FU-077, tofu/talos.tf), so baseline stays right here.
     pod-security.kubernetes.io/enforce: baseline
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/audit: restricted

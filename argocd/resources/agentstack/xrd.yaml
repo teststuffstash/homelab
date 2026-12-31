@@ -946,7 +946,8 @@ spec:
                               limit. A docker ride that sets either runs on RuntimeClass
                               `kata-docker`, whose overhead (2304Mi) covers the guest's base
                               memory, so the envelope is agent + dind + 2304Mi and may not fit
-                              an 8G laptop. A malformed value is ignored with a WARN line.
+                              an 8G laptop. The pattern below refuses a malformed value at
+                              the API; the launcher's WARN line is only a second check.
                             properties:
                               agent:
                                 type: string
