@@ -1,0 +1,9 @@
+CALL kubectl -n platform-agents get pods -o json
+CALL kubectl -n platform-agents delete pod coordinator-homelab-issue-1 --ignore-not-found
+CALL kubectl -n platform-agents delete pod coordinator-homelab-issue-2 --ignore-not-found --wait=false
+CALL kubectl -n platform-agents delete pod coordinator-homelab-issue-3 --ignore-not-found --wait=false
+OUT janitor: deleting terminal session pod platform-agents/coordinator-homelab-issue-1 (>24h; transcripts are in S3)
+OUT janitor: deleting session pod platform-agents/coordinator-homelab-issue-2 (Pending for over an hour — it never started)
+OUT janitor: deleting session pod platform-agents/coordinator-homelab-issue-3 (Pending for over an hour — it never started)
+OUT REACHED: end
+RC 0

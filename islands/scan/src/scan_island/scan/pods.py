@@ -3,7 +3,8 @@
     python -m scan_island.scan.pods <LOOP_NS> <name> [<name> …]
 
 Reads the ride pods of each repository in order, then the coordinator's session pods in `<LOOP_NS>`, and deletes each finished one
-whose main container ended longer ago than its grace, without waiting for it to be gone. Prints one
+whose main container ended longer ago than its grace, and each session pod that has been `Pending` for more than an hour, without
+waiting for it to be gone. Prints one
 `report pod-deleted <namespace>/<pod>` line per delete that exited 0. A list that cannot be read or a delete that is refused is one
 warning on standard error; the others go on and the stage exits 4, otherwise 0. `kubectl` is `$KUBECTL` with `$KUBE`.
 """
@@ -18,7 +19,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 RIDE_GRACE = {"Succeeded": timedelta(minutes=30), "Failed": timedelta(hours=1)}
-SESSION_GRACE = {"Succeeded": timedelta(hours=24), "Failed": timedelta(hours=24)}
+SESSION_GRACE = {"Succeeded": timedelta(hours=24), "Failed": timedelta(hours=24), "Pending": timedelta(hours=1)}
 
 
 def warn(msg: str) -> None:

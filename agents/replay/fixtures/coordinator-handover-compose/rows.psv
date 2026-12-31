@@ -1,0 +1,5 @@
+# coordinator-handover-compose — the decision table (family contract in fixture.yaml).
+# id          | world | patch | env               | expect        | params
+item          |       |       | ROW=item          | item          |
+launch        |       |       | ROW=launch        | launch        |
+janitor       |       |       | ROW=janitor       | janitor       |

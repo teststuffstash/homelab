@@ -31,7 +31,7 @@ def test_every_pod_read_row_has_a_case_and_every_case_a_row() -> None:
     from test_pod_phase_cases import CASE_IDS, CASES
     from test_pod_phase_cases import ROWS as POD_ROWS
 
-    assert len(POD_ROWS) == 4 and len(CASE_IDS) == 4
+    assert len(POD_ROWS) == 6 and len(CASE_IDS) == 6
     assert set(CASE_IDS) == set(POD_ROWS) and set(CASES) == set(POD_ROWS)
 
 
@@ -39,7 +39,7 @@ def test_every_exit_row_has_a_case_and_every_case_a_row() -> None:
     from test_exit_cases import CASE_IDS, CASES
     from test_exit_cases import ROWS as EXIT_ROWS
 
-    assert len(EXIT_ROWS) == 7 and len(CASE_IDS) == 7
+    assert len(EXIT_ROWS) == 10 and len(CASE_IDS) == 10
     assert set(CASE_IDS) == set(EXIT_ROWS) and set(CASES) == set(EXIT_ROWS)
 
 

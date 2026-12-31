@@ -12,7 +12,9 @@ import pytest
 
 from conftest import rule
 from launch.doorbell import DEFAULT_BASE, Ring, StackRow, ring
+from launch.follow_run import _stack_of
 from page import Row, table_under
+from worlds import load_stack_world
 
 OUTCOME = Path(__file__).resolve().parents[2] / "specs" / "outcome.md"
 ROWS = table_under("Who is rung, and with what", page=OUTCOME)
@@ -20,16 +22,25 @@ CASES = {r.id: r for r in ROWS}
 WEBHOOK = "http://doorbell.test"
 
 
-def stack_of(row: Row) -> StackRow | None:
-    """The row's `stack` cell: `the world` = the world's own row (`stack-platform`: platform, graduated)."""
+def stack_rows(row: Row) -> list[dict]:
+    """The stacks file of the case. It always holds the recorded `platform` row (`stack-platform`); a `stack` cell
+    `<name>, …` adds a row that lists the repo, with `graduated` false or without the key, as the cell says."""
+    rows = [load_stack_world("stack-platform").get("row")]
     cell = row["stack"]
-    if cell == "none":
-        return None
     if cell == "the world":
         assert row["world"] == "stack-platform", row.id
-        return StackRow("platform", True)
-    name, _, state = cell.partition(", ")
-    return StackRow(name, state != "not graduated")
+    elif cell != "none":
+        name, _, state = cell.partition(", ")
+        key = {"graduated false": {"graduated": False}, "no graduated key": {}}[state]
+        rows.append({"name": name, "repos": [row["repo"]], **key})
+    return rows
+
+
+def stack_of(row: Row, root: Path) -> StackRow | None:
+    """The stack row as the launcher reads it from its `--stacks` file."""
+    path = root / "stacks.json"
+    path.write_text(json.dumps({"stacks": stack_rows(row)}), encoding="utf-8")
+    return _stack_of(str(path), row["repo"])
 
 
 def task_of(row: Row) -> str:
@@ -44,7 +55,7 @@ def runs_again(row: Row) -> bool:
     return "runs itself again" in row["ride"] and "at attempt 2" in row["ride"]
 
 
-def sent_by(row: Row, post=None) -> tuple[Ring | None, list[Ring]]:
+def sent_by(row: Row, root: Path, post=None) -> tuple[Ring | None, list[Ring]]:
     posts: list[Ring] = []
 
     def record(r: Ring) -> None:
@@ -52,17 +63,17 @@ def sent_by(row: Row, post=None) -> tuple[Ring | None, list[Ring]]:
         if post:
             post(r)
 
-    got = ring(record, task_of(row), row["repo"], stack_of(row), webhook_of(row), runs_again(row))
+    got = ring(record, task_of(row), row["repo"], stack_of(row, root), webhook_of(row), runs_again(row))
     return got, posts
 
 
 @pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-OUTCOME-DOORBELL"), id=i) for i in CASES])
-def test_doorbell(case_id: str) -> None:
+def test_doorbell(case_id: str, tmp_path: Path) -> None:
     row = CASES[case_id]
     allure.dynamic.title(case_id)
     allure.dynamic.parameter("world", row["world"])
     with allure.step(f"when the ride {row['ride']} of {row['repo']} has ended"):
-        got, posts = sent_by(row)
+        got, posts = sent_by(row, tmp_path)
     with allure.step("then it is rung as the row says, or not at all"):
         if row["rung?"] == "no":
             assert got is None and posts == []

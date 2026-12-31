@@ -17173,4 +17173,9 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - PR #5695 drew four review rounds, each with real defects in the seat's code (a watch that missed the model process; a start
   limit under the scan's lock; a ring before the worker pod; a cancelled KILL; `set -e` ending a kill loop — the last two found by
   the new fixture `coordinator-handover`). Round 4 open; the design question behind its first finding went to the operator.
+- PR #5695 merged 12-30 23:31Z after five rounds; round 4's first finding went to the operator, who chose "forget once the
+  ride is running" (the pod's supervisor runs the launcher, the session watches it to the worker pod). Live 17 min later on
+  idp (`coordinator-idp-system-pr-64`): session ~75 s, the pod reported `outcome clean` for the worker session at 00:05:09Z and
+  `coordinate-perstack-c9wm6` started that second. #3967 closed by the PR, #4398 closed with the evidence, #5130 `standing`
+  to 2027-01-13. The shared account's GraphQL quota ran out twice this evening (`gh pr view` / `pr edit` failed; REST worked).
 
