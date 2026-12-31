@@ -1125,5 +1125,74 @@ sub master-plan-missing "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.2
 sub master-no-k8s-output "$POL_CP" true 'v1.14.8|v1.14.9|1.36.1 1.36.1|1.20.4|1.20.4' 'v1.14.8|v1.14.8|absent|1.20.4|1.20.4' "wk-03 cp-01" "rc1 "
 sub no-shape-needs-no-master "$POL_CP" true "$APPL" none "" "rc0 "
 
+# ── mgmt_apply_holders_prom: WHAT holds the box (the runner STOP marker + the deferral's windows) ────
+hp_ok() { if [ "$2" = 0 ]; then pass=$((pass+1)); echo "PASS holders:$1"; else fail=$((fail+1)); echo "FAIL holders:$1 — $3"; fi; }
+HA="$T/holders"; mkdir -p "$HA"; WIN_RC=0; WIN_CM='{"data":{}}'
+_mgmt_windows_get() { [ "$WIN_RC" = 0 ] || { echo "${WIN_ERR:-boom}" >&2; return 1; }; printf '%s\n' "$WIN_CM"; }
+wcm() { jq -cn --arg rec "$1" '{data:{w1:$rec}}'; }   # one registry record
+# no marker, no deferral → the gauge alone, 0
+o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
+grep -qx 'mgmt_apply_runner_stopped 0' <<<"$o" && ! grep -q _info <<<"$o"; hp_ok idle $? "$o"
+# a marker whose window stands → 1, the info, and a HELD row for that window even with NO deferral (the
+# refused tick exits before the gate) whose next step names the log, the close, silence-close and undrain
+printf 'ci-runner-01\tseat-1-2\t/var/lib/mgmt/apply/runner/X.verb.log\n' >"$HA/runner-stopped"
+WIN_CM="$(wcm '{"id":"seat-1-2","by":"mgmt-apply","until":"2999-01-01T00:00:00Z"}')"
+o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
+grep -qx 'mgmt_apply_runner_stopped 1' <<<"$o" \
+  && grep -qxF 'mgmt_apply_runner_stopped_info{vm="ci-runner-01",window="seat-1-2",log="/var/lib/mgmt/apply/runner/X.verb.log"} 1' <<<"$o" \
+  && grep -qE '^mgmt_apply_deferred_window_info\{id="seat-1-2",by="mgmt-apply",reason="the window the failed ci-runner-01 recreate opened",next=".*X\.verb\.log.*close --id seat-1-2.*silence-close ci-runner-01.*undrain ci-runner-01.*ends the stop on recreates"' <<<"$o" \
+  && [ -s "$HA/runner-stopped" ]; hp_ok marker-standing-row-without-deferral $? "$o"
+# a LAPSED window (until past, no closed_at) keeps the marker: nothing was fixed
+WIN_CM="$(wcm '{"id":"seat-1-2","by":"mgmt-apply","until":"2000-01-01T00:00:00Z"}')"
+o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
+grep -qx 'mgmt_apply_runner_stopped 1' <<<"$o" && [ -s "$HA/runner-stopped" ]; hp_ok lapse-keeps $? "$o"
+# the registry unreadable → the marker stands (fail closed)
+WIN_RC=1; o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
+grep -qx 'mgmt_apply_runner_stopped 1' <<<"$o" && [ -s "$HA/runner-stopped" ]; hp_ok registry-unreadable-keeps $? "$o"
+WIN_RC=0
+# the window CLOSED → cleared: 0, no info, marker removed, and the clear is said on stderr (the journal)
+WIN_CM="$(wcm '{"id":"seat-1-2","by":"mgmt-apply","until":"2026-12-31T01:00:00Z","closed_at":"2026-12-31T01:00:00Z"}')"
+o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>"$T/hp.err")"
+grep -qx 'mgmt_apply_runner_stopped 0' <<<"$o" && ! grep -q _info <<<"$o" && [ ! -e "$HA/runner-stopped" ] \
+  && grep -q "runner STOP marker cleared: window seat-1-2 (ci-runner-01) is closed" "$T/hp.err"; hp_ok window-closed-clears $? "$o $(cat "$T/hp.err")"
+# a record gone from the registry (or no registry at all) clears too
+printf 'ci-runner-01\tseat-1-2\t/x.log\n' >"$HA/runner-stopped"; WIN_RC=1; WIN_ERR='Error from server (NotFound): configmaps "responder-window" not found'
+o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"; WIN_RC=0; WIN_ERR=""
+grep -qx 'mgmt_apply_runner_stopped 0' <<<"$o" && [ ! -e "$HA/runner-stopped" ]; hp_ok registry-gone-clears $? "$o"
+# a deferral → one info per held window; quotes/backslashes dropped and a multibyte reason never split
+# (a 200-char reason of em dashes stays valid ASCII)
+LONG="$(printf '—%.0s' $(seq 1 200))"
+H="seat-1798667598-893 (mgmt-apply): ci-runner VM replace: ci-runner-01, plan P — scripts/runner-maintenance.sh
+w2 (seat): a \"quoted\" \\reason
+w3 (seat): $LONG"
+o="$(mgmt_apply_holders_prom "$HA" 1 "$H" 2>/dev/null)"
+grep -qE '^mgmt_apply_deferred_window_info\{id="seat-1798667598-893",by="mgmt-apply",reason="ci-runner VM replace: ci-runner-01, plan P - scripts/runner-maintenance.sh",next="the box.s own window: ' <<<"$o" \
+  && grep -qE '^mgmt_apply_deferred_window_info\{id="w2",by="seat",reason="a quoted reason",next="a declared window: close it .*--id w2' <<<"$o" \
+  && grep -E '^mgmt_apply_deferred_window_info\{id="w3"' <<<"$o" | LC_ALL=C grep -qv '[^ -~]'; hp_ok deferral-info $? "$o"
+# the stopped verb's window inside a deferral → ONE row for it, carrying the stop's next step
+printf 'ci-runner-01\tseat-1798667598-893\t/x/Y.verb.log\n' >"$HA/runner-stopped"
+WIN_CM="$(wcm '{"id":"seat-1798667598-893","by":"mgmt-apply","until":"2999-01-01T00:00:00Z"}')"
+o="$(mgmt_apply_holders_prom "$HA" 1 "$H" 2>/dev/null)"
+[ "$(grep -c 'id="seat-1798667598-893"' <<<"$o")" = 1 ] \
+  && grep -qE 'id="seat-1798667598-893".*next="ci-runner-01 recreate failed after opening window seat-1798667598-893.*Y\.verb\.log.*Only a close \(or the record.s prune, 4 d on\) ends the stop on recreates"' <<<"$o"; hp_ok stopped-window-next $? "$o"
+# the next step fits its cap whole with the 2026-12-30 values (its last clause survives)
+nx="$(mgmt_runner_stop_next ci-runner-01 seat-1798667598-893 /var/lib/mgmt/apply/runner/20261230T215306Z-box-5e982c49-ci-runner-01.verb.log)"
+[ "${#nx}" -le 1000 ] && [ "$(_mgmt_lbl "$nx" 1000)" = "$nx" ]; hp_ok next-fits-cap $? "len ${#nx}"
+# a repeated held line renders ONE series (never a duplicate in the textfile)
+o="$(mgmt_apply_holders_prom "$HA" 1 "w2 (seat): r
+w2 (seat): r" 2>/dev/null)"
+[ "$(grep -c '^mgmt_apply_deferred_window_info{id="w2"' <<<"$o")" = 1 ]; hp_ok no-duplicate-series $? "$o"
+rm -f "$HA/runner-stopped"
+# held lines without a deferral (a stale variable) render nothing
+o="$(mgmt_apply_holders_prom "$HA" 0 "$H" 2>/dev/null)"
+! grep -q deferred_window_info <<<"$o"; hp_ok no-deferral-no-info $? "$o"
+# an empty window field in the marker is read as empty (the tab-collapse trap), never as the log path
+printf 'ci-runner-01\t\t/x.log\n' >"$HA/runner-stopped"
+o="$(mgmt_apply_holders_prom "$HA" 0 "" 2>/dev/null)"
+grep -qxF 'mgmt_apply_runner_stopped_info{vm="ci-runner-01",window="",log="/x.log"} 1' <<<"$o" \
+  && grep -qE 'next="ci-runner-01 recreate failed after acting, no window recorded; .*rm /var/lib/mgmt/apply/runner-stopped' <<<"$o" \
+  && [ -s "$HA/runner-stopped" ]; hp_ok empty-window-field $? "$o"
+rm -f "$HA/runner-stopped"
+
 echo "mgmt-policy-test: PASS $pass/$((pass+fail))"
 [ $fail = 0 ]

@@ -1,4 +1,4 @@
-"""LAUNCH-DISPATCH-WHOLE: the rows of the page's three tables — one case per row, each starting the command as a
+"""LAUNCH-DISPATCH-WHOLE: the rows of the page's four tables — one case per row, each starting the command as a
 process, its cells read from the page. The stand-ins are `launch_run_support.py`'s. Below the rows: cases of what
 the page states without a row.
 """
@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import signal
+import sys
 from pathlib import Path
 
 import allure
@@ -19,6 +20,7 @@ from launch_run.launch_run_support import (
     BASE_ARGV,
     PAGE,
     PINS,
+    Pushgateway,
     created,
     ended_dispatch,
     followed,
@@ -31,6 +33,9 @@ from page import table_under
 ENDS = table_under("How a launch ends", page=PAGE)
 GIVEN = table_under("What the two runs are given", page=PAGE)
 BOTH = table_under("With both runs", page=PAGE)
+REPORTS = table_under("What a launch reports", page=PAGE)
+END_PATH = "/metrics/job/launch_island_member/member/ride-end/repo/homelab"
+PUSH_FAILED = "launch-island: signal push failed"
 
 
 def cases(table):
@@ -155,6 +160,48 @@ def test_with_both_runs(row, tmp_path: Path) -> None:
         assert (len(result.of("release")), len(result.of("ring"))) == (int(row["released?"]), int(row["rings?"]))
 
 
+def _gauges(body: str) -> dict[str, int]:
+    lines = [line.split(" ") for line in body.splitlines() if not line.startswith("#")]
+    return {name: int(value) for name, value in lines}
+
+
+def _in_a_pod(root: Path, url: str) -> dict[str, str]:
+    """The two variables under which an unset address is the stand-in's (LAUNCH-SWITCH-REPORT)."""
+    (root / "namespace").write_text("homelab", encoding="utf-8")
+    return {"LAUNCH_ISLAND_POD_NAMESPACE_FILE": str(root / "namespace"), "LAUNCH_ISLAND_PUSHGATEWAY_DEFAULT": url}
+
+
+@pytest.mark.parametrize("row", cases(REPORTS))
+def test_what_a_launch_reports(row, tmp_path: Path) -> None:
+    allure.dynamic.title(row.id)
+    allure.dynamic.parameter("world", row["world"])
+    dispatched, follows = _steps(row["dispatch"]), _steps(row["follow"])
+    stops = "(stopped" in row["dispatch"] + row["follow"]
+    with Pushgateway(500 if row["pushgateway"] == "refuses" else 200) as push:
+        # `off` stands in a pod whose default is the stand-in, so reading empty as unset would send there
+        env = {**_in_a_pod(tmp_path, push.url), "AGENT_PUSHGATEWAY_URL": "" if row["pushgateway"] == "off" else push.url}
+        with allure.step(f"given a Pushgateway that {row['pushgateway']}"):
+            pass
+        with allure.step(f"when the runs leave: dispatch {row['dispatch']}, follow {row['follow']}"):
+            result = run_standins(tmp_path, dispatched, follows, env=env,
+                                  during=stop_when_ready() if stops else None)
+        with allure.step(f"then it exits {row['rc?']}"):
+            assert result.rc == int(row["rc?"]), result.stderr
+        with allure.step(f"then the report is {row['report?']}"):
+            if row["report?"] == "none":
+                assert push.requests == []
+            else:
+                ((method, path, body),) = push.requests
+                assert (method, path) == ("PUT", END_PATH)
+                gauges = _gauges(body)
+                assert gauges.pop("launch_island_ride_last_end_timestamp_seconds") > 0
+                code, erred = re.fullmatch(r"exit (\d+), erred ([01])", row["report?"]).groups()
+                assert gauges == {"launch_island_ride_last_exit_code": int(code),
+                                  "launch_island_ride_erred": int(erred)}
+        with allure.step(f"then stderr holds the push-failed line: {row['line?']}"):
+            assert (PUSH_FAILED in result.stderr.splitlines()) == (row["line?"] == "yes"), result.stderr
+
+
 # Below: cases of no row of the page — what it states and marks as unverified there.
 
 
@@ -215,3 +262,18 @@ def test_a_command_line_that_is_not_the_commands_starts_nothing(command: list[st
     result = run_standins(tmp_path, [], [], argv=BASE_ARGV, command=command)
     assert (result.rc, result.entries) == (2, [])
     assert result.stderr == "usage: launch_run --checkout D -- ARGV\n"
+
+
+@pytest.mark.parametrize("in_a_pod", [True, False], ids=["in a pod", "outside one"])
+def test_an_unset_address_is_the_pushgateways_of_a_pod_only(in_a_pod: bool, tmp_path: Path) -> None:
+    """LAUNCH-SWITCH-REPORT's address. The support sets the variable empty, so it is taken out on the way."""
+    with Pushgateway() as push:
+        env = _in_a_pod(tmp_path, push.url)
+        if not in_a_pod:
+            env["LAUNCH_ISLAND_POD_NAMESPACE_FILE"] = str(tmp_path / "no-such-file")
+        unset = [sys.executable, "-c", "import os, sys; del os.environ['AGENT_PUSHGATEWAY_URL']; "
+                 "os.execv(sys.executable, [sys.executable, '-m', 'launch.launch_run', *sys.argv[1:]])",
+                 "--checkout", str(tmp_path), "--"]
+        result = run_standins(tmp_path, [created()], [followed()], env=env, launcher=unset)
+        assert result.rc == 0, result.stderr
+        assert [path for _, path, _ in push.requests] == ([END_PATH] if in_a_pod else [])

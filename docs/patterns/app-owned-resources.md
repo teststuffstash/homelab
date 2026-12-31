@@ -62,7 +62,7 @@ repos:
 ```
 
 The bounds, held per stack in the Composition's `$provisionTenancy` (a platform PR changes them):
-bucket aliases inside the stack's prefixes (`oracle-`, `circles-`, `sleep-`) or its named legacy
+bucket aliases inside the stack's prefixes (`oracle-`, `circles-`, `sleep-`, `idp-`) or its named legacy
 aliases; Secrets only into the stack's namespaces; Infisical writes only to listed key names;
 `adopt` only of the stack's own legacy Workspaces. An entry outside them fails the AgentStack render
 with the reason (nothing existing changes; the XR parks until the claim is fixed). Removing a WHOLE

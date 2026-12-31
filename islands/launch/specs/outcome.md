@@ -277,18 +277,19 @@ Legend: every row is a late report on harness `opencode`, for a ride whose pod i
 
 ### LAUNCH-OUTCOME-DOORBELL
 
-When a tasked ride — one whose task key starts `issue-` or `pr-` — has ended, its launcher rings its stack's doorbell once: `POST <base>/coordinate` with a JSON body and `Content-Type: application/json`, where `<base>` is `AGENT_LOOP_WEBHOOK`, by default `http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000`. The scan's next pass then runs now instead of on its schedule. The body is `{"repo": <repo>, "unit": "-"}`; for a repo of a graduated stack it also holds `"stack": <stack>` and `"loop_ns": "<stack>-agents"`. `unit` is always sent, because the Sensor reads the key. The [switchboard](../../../docs/glossary.md) routes a ring that names only a repo. The ring has 5 s; a failed one prints nothing and changes nothing (unverified, no row). A launch that runs itself again does not ring: the run it started does, at its own end.
+When a tasked ride — one whose task key starts `issue-` or `pr-` — has ended, its launcher rings its stack's doorbell once: `POST <base>/coordinate` with a JSON body and `Content-Type: application/json`, where `<base>` is `AGENT_LOOP_WEBHOOK`, by default `http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000`. The scan's next pass then runs now instead of on its schedule. The body is `{"repo": <repo>, "unit": "-"}`; for a repo that a stack row lists it also holds `"stack": <stack>` and `"loop_ns": "<stack>-agents"`. ⚖ It does so whatever that row says of `graduated`, and whether or not the row has the key: the operator ruled on 2026-12-26 that the split goes (#3448). Not taken: reading a missing key as not graduated, under which every ring would name only its repo once the key has left `agents/stacks.json`. `unit` is always sent, because the Sensor reads the key. The [switchboard](../../../docs/glossary.md) routes a ring that names only a repo. The ring has 5 s; a failed one prints nothing and changes nothing (unverified, no row). A launch that runs itself again does not ring: the run it started does, at its own end.
 
-**World:** `stack-platform` — the `platform` stack, graduated, with `homelab` among its repos — for its own repos; `launcher-vars` for a row that states its stack. `AGENT_LOOP_WEBHOOK` is `http://doorbell.test` unless the row says it is unset.
+**World:** `stack-platform` — the `platform` stack, with `homelab` among its repos — for its own repos; `launcher-vars` for a row that states its stack. `AGENT_LOOP_WEBHOOK` is `http://doorbell.test` unless the row says it is unset.
 
 #### Who is rung, and with what
 
-Legend: `ride` = the task key, and what the row adds; `stack` = the stack row of the repo (`the world` = the world's row); `rung?` = the address, or `no`; `body?` = the JSON body as a value, key order aside (`—` = nobody is rung, so there is no body).
+Legend: `ride` = the task key, and what the row adds; `stack` = the stack row that lists the repo: its name, and what the row says of its `graduated` key (`the world` = the world's row; `none` = no stack row lists the repo); `rung?` = the address, or `no`; `body?` = the JSON body as a value, key order aside (`—` = nobody is rung, so there is no body).
 
 | description | world | ride | repo | stack | rung? | body? |
 |---|---|---|---|---|---|---|
-| a graduated stack | stack-platform | issue-42 | homelab | the world | `http://doorbell.test/coordinate` | `{"repo":"homelab","stack":"platform","loop_ns":"platform-agents","unit":"-"}` |
-| a stack that is not graduated | launcher-vars | issue-42 | idp-system | `idp`, not graduated | `http://doorbell.test/coordinate` | `{"repo":"idp-system","unit":"-"}` |
+| a repo of a stack | stack-platform | issue-42 | homelab | the world | `http://doorbell.test/coordinate` | `{"repo":"homelab","stack":"platform","loop_ns":"platform-agents","unit":"-"}` |
+| a stack whose row says graduated is false ⚖ | launcher-vars | issue-42 | idp-system | `idp`, `graduated` false | `http://doorbell.test/coordinate` | `{"repo":"idp-system","stack":"idp","loop_ns":"idp-agents","unit":"-"}` |
+| a stack whose row has no graduated key ⚖ | launcher-vars | issue-42 | idp-system | `idp`, no `graduated` key | `http://doorbell.test/coordinate` | `{"repo":"idp-system","stack":"idp","loop_ns":"idp-agents","unit":"-"}` |
 | a repo of no stack | launcher-vars | pr-7 | test-project | none | `http://doorbell.test/coordinate` | `{"repo":"test-project","unit":"-"}` |
 | the default address | stack-platform | issue-42, `AGENT_LOOP_WEBHOOK` unset | homelab | the world | `http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000/coordinate` | `{"repo":"homelab","stack":"platform","loop_ns":"platform-agents","unit":"-"}` |
 | an untasked ride rings nobody | stack-platform | adhoc-1 | homelab | the world | no | — |

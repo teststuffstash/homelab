@@ -1,0 +1,25 @@
+# ReferenceGrant: lets the idp stack's Gateway (ns idp-system) route the spec site to the
+# Garage web endpoint (Service garage-s3 in ns garage) across namespaces (ADR-092). Gateway API
+# forbids cross-namespace backend refs unless the TARGET namespace grants them — so this lives
+# in ns `garage` and is PLATFORM-owned: the idp AppProject can't write to the garage ns, and
+# garage is platform (tofu) territory. Applied by the platform app-of-apps.
+#
+# Scope is deliberately tight: only HTTPRoutes from ns idp-system, only the garage-s3 Service.
+# The idp stack's own surfaces (tara.idp, hydra.idp, …) route in-namespace and need no grant; this one
+# exists solely for the Garage-served specs.idp site (idp-iac#14, idp-iac `idp-system/infra/httproute-specs.yaml`).
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: idp-system-httproute-to-garage-s3
+  namespace: garage
+  annotations:
+    argocd.argoproj.io/sync-wave: "2" # after the gateway-api-crds app (ReferenceGrant CRD)
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: idp-system
+  to:
+    - group: ""
+      kind: Service
+      name: garage-s3

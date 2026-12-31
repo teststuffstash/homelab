@@ -16,6 +16,15 @@
 #   upgrade_lease_standing                                                leases standing (0 = nothing in flight)
 #   upgrade_lease_malformed                                            leases whose timestamps did not parse
 #   upgrade_lease_probe_generated_timestamp_seconds                    freshness
+# … and every LIVE declared window (agents/seat-window.sh's registry, ConfigMap responder-window here; live =
+# `until` in the future), because a window is the other way an act is in flight — the box's runner verb
+# (mgmt-runner.sh → runner-maintenance) and node-maintenance work under one, with no lease:
+#   declared_window_info{id,by,node,admit_apply,reason} 1              by mgmt-apply = the box itself
+#   declared_window_opened_timestamp_seconds{id} / declared_window_until_timestamp_seconds{id}
+#   declared_window_live                                               live windows (0 = none)
+# A window's reason is the only text that says WHAT it covers, so it is a label here (cut to 160 characters;
+# a few windows stand at once). A missing registry ConfigMap is zero windows; any other failed read pushes
+# declared_window_read_ok 0 and no window series, and the leases still push.
 # `reason` is free text and stays in the record (never a label). Cardinality: a handful of leases
 # ever stand at once; a lease's identity (sha/from/to) is a label on purpose — the whole point is to
 # name WHICH upgrade is in flight when several PRs merged close together.
@@ -35,6 +44,13 @@ esc() { printf '%s' "$1" | tr '\n' ' ' | sed 's/\\/\\\\/g; s/"/\\"/g'; }   # lab
 epoch() { date -u -d "$1" +%s 2>/dev/null; }                              # rfc3339 → seconds, or fails
 
 raw="$(kubectl -n "$NS" get configmap -l "$LABEL=true" -o json)"
+WIN_CM="${WINDOW_CM:-responder-window}"
+wok=1
+if ! wraw="$(kubectl -n "$NS" get configmap "$WIN_CM" -o json 2>/tmp/win.err)"; then
+  # NotFound = no window was ever declared (zero windows); any other failure is said, never read as zero,
+  # and does not cost the lease series their push
+  if grep -q NotFound /tmp/win.err; then wraw='{}'; else cat /tmp/win.err >&2; wraw='{}'; wok=0; fi
+fi
 count="$(printf '%s' "$raw" | jq '.items | length')"
 now="$(date -u +%s)"
 malformed=0
@@ -70,6 +86,34 @@ malformed=0
       echo "upgrade-lease-reader: $lease has an unparsable timestamp (started='$started' expected-end='$ee' max-end='$me') — info only" >&2
     fi
   done < <(printf '%s' "$raw" | jq -c '.items[]')
+  echo "# HELP declared_window_info One series per LIVE declared window (agents/seat-window.sh registry): who opened it (mgmt-apply = the management box), its node, whether it admits the box's apply, its reason."
+  echo "# TYPE declared_window_info gauge"
+  echo "# HELP declared_window_opened_timestamp_seconds The window's opened_at."
+  echo "# TYPE declared_window_opened_timestamp_seconds gauge"
+  echo "# HELP declared_window_until_timestamp_seconds The window's until (it lapses then unless renewed)."
+  echo "# TYPE declared_window_until_timestamp_seconds gauge"
+  wlive=0
+  while IFS= read -r w; do
+    [ -n "$w" ] || continue
+    wid="$(esc "$(printf '%s' "$w" | jq -r '.id // "?"')")"
+    wby="$(esc "$(printf '%s' "$w" | jq -r '.by // ""')")"
+    wnode="$(esc "$(printf '%s' "$w" | jq -r '.node // ""')")"
+    wadm="$(printf '%s' "$w" | jq -r 'if .admit_apply == true then "true" else "false" end')"
+    wre="$(esc "$(printf '%s' "$w" | jq -r '(.reason // "") | .[0:160]')")"   # jq slices codepoints, never a byte inside one
+    echo "declared_window_info{id=\"$wid\",by=\"$wby\",node=\"$wnode\",admit_apply=\"$wadm\",reason=\"$wre\"} 1"
+    wo="$(epoch "$(printf '%s' "$w" | jq -r '.opened_at // ""')")" && echo "declared_window_opened_timestamp_seconds{id=\"$wid\"} $wo"
+    wu="$(epoch "$(printf '%s' "$w" | jq -r '.until // ""')")" && echo "declared_window_until_timestamp_seconds{id=\"$wid\"} $wu"
+    wlive=$((wlive + 1))
+  done < <(printf '%s' "$wraw" | jq -c --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+             '(.data // {}) | to_entries[] | (.value | fromjson?) // empty | select((.until // "") > $now)')
+  echo "# HELP declared_window_read_ok 1 when the window registry was read (0 = the read failed: no declared_window_* series this run)."
+  echo "# TYPE declared_window_read_ok gauge"
+  echo "declared_window_read_ok $wok"
+  if [ "$wok" = 1 ]; then
+    echo "# HELP declared_window_live Declared windows live at the last read (0 = none)."
+    echo "# TYPE declared_window_live gauge"
+    echo "declared_window_live $wlive"
+  fi
   echo "# HELP upgrade_lease_standing Upgrade leases standing at the last read (0 = nothing in flight)."
   echo "# TYPE upgrade_lease_standing gauge"
   echo "upgrade_lease_standing $count"

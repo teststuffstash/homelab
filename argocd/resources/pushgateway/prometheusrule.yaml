@@ -251,7 +251,8 @@ spec:
         # islands/launch/bin/member.sh pushes launch_island_member_erred{impl,member,role,stack} and the
         # last exit code / run timestamp after every admission; impl="new" is the island, impl="old" the
         # fallback. A worker ride the island's launcher takes (bin/launcher.sh) never calls member.sh: its
-        # admission is in none of these series, and no alert reads it. An admission runs on demand and the Pushgateway keeps a group's last run until the
+        # admission is in none of these series; how its launch run ended is LaunchIslandRideErred's, below.
+        # An admission runs on demand and the Pushgateway keeps a group's last run until the
         # next one, so a held gauge alone proves nothing: every sample of two hours must have erred and
         # the run timestamp must have changed twice or more (three sampled runs). No `for`: it fires two
         # hours after the last good run. Fixture: launch-island-member.promtool-test (#5024).
@@ -263,7 +264,21 @@ spec:
             triage: dig
           annotations:
             summary: "Every sampled launch admission of {{ $labels.stack }} {{ $labels.role }} in the last two hours failed in the launch island"
-            description: "SYMPTOM ONLY — over the last two hours the launch island's admission for stack {{ $labels.stack }}, role {{ $labels.role }} was sampled on three runs or more and every one failed, in the island's code or at the gateway. This alert covers the launches the old launcher still makes, a reviewer's first of all: a worker ride the launch island's launcher takes reports no admission here, and goes back to the old launcher by LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1 in islands/launch/bin/launcher.sh. A launch this alert covers starts nothing while its admission fails. The exit code is launch_island_member_last_exit_code with the same labels. On 3 the launcher's log has the line `→ gateway(sessions): defer — [...]`, whose bracket is the cause: a gateway that is down, an answer the island cannot use, or `island-member-failed`, which means the admission process ended without a verdict (it may never have started). On 2 the call was refused before any request, and the reason is the refusal line the admission printed on stderr, or a missing caller token. The fix and the revert are in homelab (islands/launch), whatever the stack label says. To run the old admission instead, for the launches covered here: set LAUNCH_ISLAND_FALLBACK_DEFAULT=1 in islands/launch/bin/member.sh by pull request; the alert can stay up to two hours after that, because the old samples stay in the range. Contract: islands/launch/specs/switch-over.md."
+            description: "SYMPTOM ONLY — over the last two hours the launch island's admission for stack {{ $labels.stack }}, role {{ $labels.role }} was sampled on three runs or more and every one failed, in the island's code or at the gateway. This alert covers the launches the old launcher still makes, a reviewer's first of all: a worker ride the launch island's launcher takes reports no admission here (LaunchIslandRideErred reads how its launch run ended), and goes back to the old launcher by LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1 in islands/launch/bin/launcher.sh. A launch this alert covers starts nothing while its admission fails. The exit code is launch_island_member_last_exit_code with the same labels. On 3 the launcher's log has the line `→ gateway(sessions): defer — [...]`, whose bracket is the cause: a gateway that is down, an answer the island cannot use, or `island-member-failed`, which means the admission process ended without a verdict (it may never have started). On 2 the call was refused before any request, and the reason is the refusal line the admission printed on stderr, or a missing caller token. The fix and the revert are in homelab (islands/launch), whatever the stack label says. To run the old admission instead, for the launches covered here: set LAUNCH_ISLAND_FALLBACK_DEFAULT=1 in islands/launch/bin/member.sh by pull request; the alert can stay up to two hours after that, because the old samples stay in the range. Contract: islands/launch/specs/switch-over.md."
+        # islands/launch/src/launch/launch_run.py pushes launch_island_ride_erred{repo}, its exit code and
+        # end timestamp when it ends (LAUNCH-DISPATCH-WHOLE). erred is 1 only when one of its two runs ended
+        # without an answer: a refusal, a deferral, a stop and a task that failed in its pod are 0. The group
+        # keeps a repo's last end, so the same shape as above: every sample of two hours erred, three or
+        # more ends sampled. No `for`. Fixture: launch-island-member.promtool-test (#5686).
+        - alert: LaunchIslandRideErred
+          expr: min_over_time(launch_island_ride_erred[2h]) == 1 and changes(launch_island_ride_last_end_timestamp_seconds[2h]) >= 2
+          labels:
+            severity: warning
+            platform_machinery: "true"
+            triage: dig
+          annotations:
+            summary: "Every sampled launch of {{ $labels.repo }} in the last two hours ended with one of its launch run's two runs broken"
+            description: "SYMPTOM ONLY — over the last two hours the launch island's launch run for repo {{ $labels.repo }} was sampled ending three times or more, and each sampled end had launch_island_ride_erred 1: its dispatch run or its follow run ended without an answer. In the launcher's log, look for `launch: the dispatch run ended without an answer — no ride is followed` (no ride is followed for that launch) or `launch: the follow run ended without an answer — the ride goes on without its launcher` (a pod was made and nothing follows it). The exit code of the last end is launch_island_ride_last_exit_code with the same labels. To give the rides back to the old launcher: set LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1 in islands/launch/bin/launcher.sh by pull request; the alert can stay up to two hours after that, because the old samples stay in the range. Contract: islands/launch/specs/launch-run.md."
         # ── the retro island's member report (islands/retro/specs/switch-over.md, RETRO-SWITCH-REPORT) ──
         # islands/retro/bin/member.sh pushes retro_island_member_erred{impl,member,series} and the last exit
         # code / run timestamp after every run of islands/retro/bin/pipeline.sh. Both alerts name the series

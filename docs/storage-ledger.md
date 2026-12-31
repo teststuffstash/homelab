@@ -90,6 +90,7 @@ three-zone layout replaced the bulk volume). Read from `garage bucket info` (or
 | allure-reports | 20Gi | 2.5 GiB | oracle-iac |
 | loki | 16Gi | 4.9 GiB | homelab |
 | argo-artifacts (+ `-oracle-fleet`) | 10Gi + 2Gi | ~3 MB | homelab |
+| idp-specs | 1Gi *(idp-iac#14)* | — (new) | idp-iac (`idp-system/agent/agentstack.yaml` provision `specs`) |
 | the rest (specs ×4, sleep-*, tofu-state, probe, opnsense backup, renovate-cache 1Gi) | ≈23Gi | ~0.8 GiB | mixed |
 | **sum promised** | **≈290 GiB logical** | **112.6 GiB logical** (20 buckets) | |
 | **the layout** | **130.4 GiB per zone, rf=3 → usable = one zone** | **≈70 GiB physical per zone** (150Gi data volumes, 80 GiB free on each) | homelab |
