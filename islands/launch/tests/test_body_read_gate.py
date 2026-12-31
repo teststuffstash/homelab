@@ -26,7 +26,7 @@ from test_body_read_cases import (
 
 def test_every_row_has_a_case_and_every_case_a_row() -> None:
     assert set(MALFORMED) == set(MALFORMED_BODIES) and len(MALFORMED) == 10
-    assert set(ANSWERS) == set(ANSWER_BODIES) and len(ANSWERS) == 62
+    assert set(ANSWERS) == set(ANSWER_BODIES) and len(ANSWERS) == 64
     assert set(UNUSABLE) == set(UNUSABLE_BODIES) and len(UNUSABLE) == 12
 
 
