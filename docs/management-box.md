@@ -1602,7 +1602,10 @@ the step list), the reads in `mgmt-lib.sh` (`mgmt_runner_candidates`, `_rest`, `
   **scoped to the VM** (`--scope-ip/-vm/-prefix CiRunner` on the window and the compare — its instance,
   a `vm`/`name`/`host` label, which covers the pve guest alerts, or a `CiRunner*` name): an alert about
   anything else in the fleet prints out of scope and passes — round two failed on the agent platform's
-  `BlockingCodeownerParkWaiting`. The cluster probes stay strict.
+  `BlockingCodeownerParkWaiting`. The hard-failed-pod probe rides the same scope: a failed pod counts only
+  when it runs on the VM (which runs none), so an agent pod in Error elsewhere prints out of scope and passes
+  — 2026-12-30's ci-runner-01 run failed on exactly that (`scripts/maintenance-window.sh` header §SCOPE). The
+  other cluster probes (nodes, targets, cilium) stay strict.
 - **The final full apply stamps.** A scoped apply does not advance `applied-rev`; the tick after
   the last runner plans master unscoped, and that apply stamps as any other.
 - **Shadow** makes the scoped plan and its scope check and writes the would-be `run` to the journal,
