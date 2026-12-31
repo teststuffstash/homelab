@@ -445,7 +445,7 @@ data:
         "type": "prometheus",
         "uid": "prometheus"
        },
-       "description": "Every ride of the range, highest first, one row per pod object (its cgroup — a re-dispatch under the same pod name is a row of its own): the peak of working set ÷ memory.max, the peak working set, the envelope (memory.max: the containers' limits, plus the 512Mi kata overhead on a kata ride), and whether it ran in a kata VM. Next step: a repo whose rides sit near 1.0 but never above is sized just right for today's work and wrong for tomorrow's; read the container split below before changing the size class (`fixer.rideSize`, homelab#5739).",
+       "description": "Every ride of the range, highest first, one row per pod object (its cgroup — a re-dispatch under the same pod name is a row of its own): the peak of working set ÷ memory.max, the peak working set, the envelope (memory.max: the containers' limits, plus the RuntimeClass overhead on a kata ride: 512Mi on `kata`, 2304Mi on `kata-docker`), and whether it ran in a kata VM. Next step: a repo whose rides sit near 1.0 but never above is sized just right for today's work and wrong for tomorrow's; read the container split below before changing the size class (`fixer.rideSize`, homelab#5739).",
        "targets": [
         {
          "refId": "A",

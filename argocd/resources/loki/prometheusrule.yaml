@@ -213,7 +213,8 @@ spec:
               waits for its next tick or ring.
     # ── Kata sandbox OOM kills ───────────────────────────────────────────────────────────────────
     # WHY THIS EXISTS: a kata pod's memory envelope is ONE host cgroup — the sum of its containers'
-    # limits plus the RuntimeClass overhead (tofu/kata.tf). When the guest's RAM fills it, the host
+    # limits plus the RuntimeClass overhead (`kata` 512Mi, tofu/kata.tf; `kata-docker` 2304Mi,
+    # argocd/resources/agentstack/runtimeclass-kata-docker.yaml). When the guest's RAM fills it, the host
     # kernel OOM-kills the VM process (cloud-hypervisor) and the VM dies:
     # every container ends at once with exit 255, the kubelet never says OOMKilled, PodSigkilled
     # (exit 137 on a restart) cannot see it, and a one-shot ride pod leaves no Kubernetes trace.
@@ -268,8 +269,9 @@ spec:
             summary: "kata VM of {{ with $labels.pod }}{{ $labels.namespace }}/{{ . }}{{ else }}pod uid {{ $labels.sandbox_pod_uid }}{{ end }} OOM-killed by the host{{ with $labels.node }} on {{ . }}{{ end }}"
             description: >-
               The host kernel OOM-killed the VM process (cloud-hypervisor) of this kata pod in the
-              last 6 h: the pod's cgroup — its containers' limits plus the kata RuntimeClass overhead
-              (512Mi, tofu/kata.tf) — was full. Every container died at once with exit 255; Kubernetes
+              last 6 h: the pod's cgroup — its containers' limits plus the RuntimeClass overhead
+              (`kata` 512Mi, tofu/kata.tf; `kata-docker` 2304Mi for a claim with fixer.rideMemory,
+              argocd/resources/agentstack/runtimeclass-kata-docker.yaml; the pod's spec.overhead) — was full. Every container died at once with exit 255; Kubernetes
               records no OOMKilled; the launcher reads the kata pod's two 255s and strikes error_class=oom. The kill, with
               the cgroup's usage and the VM's shmem-rss (its guest RAM) on the lines around it:
               {namespace="loki", container="kmsg-reader"} |= "oom-kill:constraint=" |= "{{ $labels.sandbox_pod_uid }}"

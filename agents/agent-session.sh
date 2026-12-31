@@ -107,7 +107,7 @@ while [ $# -gt 0 ]; do
     --harness)   HARNESS="$2"; HARNESS_SET=1; shift 2;;
     --model)     MODEL="$2"; MODEL_SET=1; shift 2;;
     --docker)    DOCKER=1; shift;;    # repo needs a real docker daemon (kind/k3d CI gate): kata microVM pod + dind sidecar — stack POLICY, from the AgentStack claim's fixer.docker (counterpart of CI choosing the VM runner)
-    --size)      RIDE_SIZE="$2"; shift 2;;   # ride size class (standard|large) — stack POLICY, from the AgentStack claim's fixer.rideSize; explicit wins (drills)
+    --size)      RIDE_SIZE="$2"; shift 2;;   # ride size class (standard|large) — stack POLICY, from the AgentStack claim's fixer.rideSize; explicit wins (drills) — over the CLASS only: a claim's fixer.rideMemory still sets its container's memory
     --openrouter-secret) OR_SECRET="$2"; shift 2;;  # use a per-SESSION budget key Secret (the coordinator's ephemeral OpenRouterKey) instead of the shared <project>-openrouter
     --task)      TASK="$2"; shift 2;;   # transcript-capture task key: issue-<n> | pr-<n> (§A1 bucket prefix)
     --round)     ROUND="$2"; shift 2;;  # worker round on that task (prefix worker-r<N>)
