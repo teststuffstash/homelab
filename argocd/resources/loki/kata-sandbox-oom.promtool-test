@@ -13,6 +13,8 @@
 #   4. An old flat series is silent: a pod killed yesterday does not fire today.
 #   5. A pod that was Pending (a node="" kube_pod_info series) before it ran still fires, named: the
 #      join reads only scheduled records, so the 6 h hold never holds two series for one UID.
+#   6. A kmsg-reader restart that replays an old kill under a new exported_pod is NOT a new kill: the
+#      born test runs per UID, and the UID already had a series 6 h before.
 #
 # The clock: 5 min per sample; `_xN` = the series does not exist (yet / any more).
 rule_files:
@@ -106,3 +108,21 @@ tests:
           - exp_labels: { severity: warning, triage: dig, sandbox_pod_uid: 604ed423-0297-4998-9ffc-c9348610a851, namespace: idp-system, pod: agent-idp-system-issue-72-r1, node: nx-01 }
             exp_annotations:
               summary: "kata VM of idp-system/agent-idp-system-issue-72-r1 OOM-killed by the host on nx-01"
+  # ── 6. The reader restarts at t=8h and replays the 1h kill under a new pod label ─────────────────
+  - interval: 5m
+    name: a replayed kill line under a new reader pod does not fire again
+    input_series:
+      - series: 'loki_process_custom_kata_sandbox_oom_kills_total{job="loki/alloy",namespace="loki",pod="alloy-x7k2p",node="nx-01",exported_namespace="loki",exported_pod="kmsg-reader-4hq8d",exported_container="kmsg-reader",sandbox_pod_uid="89c8ad84-d377-4742-8ab1-99bf2bc0f6e9"}'
+        values: '_x12 1x84'
+      - series: 'loki_process_custom_kata_sandbox_oom_kills_total{job="loki/alloy",namespace="loki",pod="alloy-x7k2p",node="nx-01",exported_namespace="loki",exported_pod="kmsg-reader-9zt2m",exported_container="kmsg-reader",sandbox_pod_uid="89c8ad84-d377-4742-8ab1-99bf2bc0f6e9"}'
+        values: '_x96 1x24'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: KataSandboxOomKilled
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, sandbox_pod_uid: 89c8ad84-d377-4742-8ab1-99bf2bc0f6e9 }
+            exp_annotations:
+              summary: "kata VM of pod uid 89c8ad84-d377-4742-8ab1-99bf2bc0f6e9 OOM-killed by the host"
+      - eval_time: 8h5m
+        alertname: KataSandboxOomKilled
+        exp_alerts: []

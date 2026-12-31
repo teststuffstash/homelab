@@ -10,9 +10,9 @@ groups:
         expr: |
           (
             max by (sandbox_pod_uid) (
-              (loki_process_custom_kata_sandbox_oom_kills_total
-                 unless loki_process_custom_kata_sandbox_oom_kills_total offset 6h)
-              or increase(loki_process_custom_kata_sandbox_oom_kills_total[6h])
+              (max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total)
+                 unless max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total offset 6h))
+              or max by (sandbox_pod_uid) (increase(loki_process_custom_kata_sandbox_oom_kills_total[6h]))
             ) > 0
           )
           * on (sandbox_pod_uid) group_left (namespace, pod, node)
@@ -21,9 +21,9 @@ groups:
           or on (sandbox_pod_uid)
           (
             max by (sandbox_pod_uid) (
-              (loki_process_custom_kata_sandbox_oom_kills_total
-                 unless loki_process_custom_kata_sandbox_oom_kills_total offset 6h)
-              or increase(loki_process_custom_kata_sandbox_oom_kills_total[6h])
+              (max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total)
+                 unless max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total offset 6h))
+              or max by (sandbox_pod_uid) (increase(loki_process_custom_kata_sandbox_oom_kills_total[6h]))
             ) > 0
           )
         for: 0m

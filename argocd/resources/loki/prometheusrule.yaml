@@ -227,6 +227,11 @@ spec:
     # the series born in the window, keep increase() for a reset or a second kill. The pod's name
     # comes from kube_pod_info joined on the UID, held over the same window because a ride pod is
     # deleted soon after it dies; a UID with no pod record still fires (the `or on` arm), unnamed.
+    # Both arms aggregate by sandbox_pod_uid BEFORE the born test: a kmsg-reader restart (or an Alloy
+    # rollout) replays the node's ring buffer under a new exported_pod, so the same kill arrives as a new
+    # raw series; per UID it existed 6 h ago and stays quiet (test case 6). Residual: a replay after the
+    # original series was idle-pruned (24 h, the stage's max_idle_duration) fires again for 6 h — read
+    # the kill's timestamp in the kmsg line before acting on a firing right after a reader restart.
     # REPLAY (LogQL over the same filter, 2026-12-24 11:00Z → 12-31 11:00Z, PR body): exactly the
     # five idp-system kills; the 17 other memcg kills in the week (cp, promtool, argo-events) do not
     # match. Fires per pod, no threshold: every kill is one dead workload. 6 h window, the kernel
@@ -238,9 +243,9 @@ spec:
           expr: |
             (
               max by (sandbox_pod_uid) (
-                (loki_process_custom_kata_sandbox_oom_kills_total
-                   unless loki_process_custom_kata_sandbox_oom_kills_total offset 6h)
-                or increase(loki_process_custom_kata_sandbox_oom_kills_total[6h])
+                (max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total)
+                   unless max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total offset 6h))
+                or max by (sandbox_pod_uid) (increase(loki_process_custom_kata_sandbox_oom_kills_total[6h]))
               ) > 0
             )
             * on (sandbox_pod_uid) group_left (namespace, pod, node)
@@ -249,9 +254,9 @@ spec:
             or on (sandbox_pod_uid)
             (
               max by (sandbox_pod_uid) (
-                (loki_process_custom_kata_sandbox_oom_kills_total
-                   unless loki_process_custom_kata_sandbox_oom_kills_total offset 6h)
-                or increase(loki_process_custom_kata_sandbox_oom_kills_total[6h])
+                (max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total)
+                   unless max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total offset 6h))
+                or max by (sandbox_pod_uid) (increase(loki_process_custom_kata_sandbox_oom_kills_total[6h]))
               ) > 0
             )
           for: 0m
