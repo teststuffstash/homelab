@@ -190,6 +190,11 @@ fi
 # verdict also asserts what the group captured (KataSandboxOomKilled joins on it). Python `re` stands in
 # for RE2: the sets are literals, classes and named/non-capturing groups, which both engines read alike.
 kc=argocd/resources/loki/alloy-config.yaml
+# The fixtures of the stages that feed an alert are REQUIRED by name: a deleted one fails here, it
+# does not pass because another fixture still exists. Any other *.kmsg-test found is run as well.
+for kreq in kernel-oops sandbox-pod-uid; do
+  [ -f "argocd/resources/loki/$kreq.kmsg-test" ] || { echo "  FAIL argocd/resources/loki/$kreq.kmsg-test missing (the pattern fixture of the $(tr '-' '_' <<<"$kreq") stage)" >&2; rc=1; }
+done
 mapfile -t kfs < <(find argocd/resources/loki -name '*.kmsg-test' 2>/dev/null | sort)
 if [ "${#kfs[@]}" -gt 0 ] && [ -f "$kc" ]; then
   yq '.data["config.alloy"]' "$kc" > "$tmp/config.alloy"

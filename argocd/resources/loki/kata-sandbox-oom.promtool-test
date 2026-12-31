@@ -11,6 +11,8 @@
 #   2. A kill whose UID has no kube_pod_info at all still fires, unnamed (the `or on` arm).
 #   3. A second kill of the same UID stays ONE alert (the alert is per pod UID, not per kill line).
 #   4. An old flat series is silent: a pod killed yesterday does not fire today.
+#   5. A pod that was Pending (a node="" kube_pod_info series) before it ran still fires, named: the
+#      join reads only scheduled records, so the 6 h hold never holds two series for one UID.
 #
 # The clock: 5 min per sample; `_xN` = the series does not exist (yet / any more).
 rule_files:
@@ -84,3 +86,23 @@ tests:
           - exp_labels: { severity: warning, triage: dig, sandbox_pod_uid: 66af463e-3cf8-4476-822b-65452d2a9393 }
             exp_annotations:
               summary: "kata VM of pod uid 66af463e-3cf8-4476-822b-65452d2a9393 OOM-killed by the host"
+  # ── 5. A pod seen while Pending has a node="" kube_pod_info series beside its scheduled one ─────
+  # (kube-state-metrics writes node="" until the pod is bound). Unfiltered, both would sit in the 6 h
+  # hold under one UID — a duplicate on the join's "one" side, and the WHOLE rule fails to evaluate,
+  # unnamed arm included. The kill must still fire, named from the scheduled series.
+  - interval: 5m
+    name: a pod that was Pending before it ran still fires, named from its scheduled record
+    input_series:
+      - series: 'loki_process_custom_kata_sandbox_oom_kills_total{job="loki/alloy",namespace="loki",pod="alloy-x7k2p",node="nx-01",exported_namespace="loki",exported_pod="kmsg-reader-4hq8d",exported_container="kmsg-reader",sandbox_pod_uid="604ed423-0297-4998-9ffc-c9348610a851"}'
+        values: '_x12 1x24'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-72-r1",node="",uid="604ed423-0297-4998-9ffc-c9348610a851",host_ip="",created_by_kind="<none>"}'
+        values: '_x6 1x2 _x28'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="idp-system",pod="agent-idp-system-issue-72-r1",node="nx-01",uid="604ed423-0297-4998-9ffc-c9348610a851",host_ip="192.168.2.58",created_by_kind="<none>"}'
+        values: '_x8 1x4 _x24'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: KataSandboxOomKilled
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, sandbox_pod_uid: 604ed423-0297-4998-9ffc-c9348610a851, namespace: idp-system, pod: agent-idp-system-issue-72-r1, node: nx-01 }
+            exp_annotations:
+              summary: "kata VM of idp-system/agent-idp-system-issue-72-r1 OOM-killed by the host on nx-01"

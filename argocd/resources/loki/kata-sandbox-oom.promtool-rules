@@ -16,7 +16,7 @@ groups:
             ) > 0
           )
           * on (sandbox_pod_uid) group_left (namespace, pod, node)
-            label_replace(max by (uid, namespace, pod, node) (max_over_time(kube_pod_info[6h])),
+            label_replace(max by (uid, namespace, pod, node) (max_over_time(kube_pod_info{node!=""}[6h])),
                           "sandbox_pod_uid", "$1", "uid", "(.+)")
           or on (sandbox_pod_uid)
           (

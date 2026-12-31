@@ -244,7 +244,7 @@ spec:
               ) > 0
             )
             * on (sandbox_pod_uid) group_left (namespace, pod, node)
-              label_replace(max by (uid, namespace, pod, node) (max_over_time(kube_pod_info[6h])),
+              label_replace(max by (uid, namespace, pod, node) (max_over_time(kube_pod_info{node!=""}[6h])),
                             "sandbox_pod_uid", "$1", "uid", "(.+)")
             or on (sandbox_pod_uid)
             (
@@ -269,10 +269,11 @@ spec:
               the cgroup's usage and the VM's shmem-rss (its guest RAM) on the lines around it:
               {namespace="loki", container="kmsg-reader"} |= "oom-kill:constraint=" |= "{{ $labels.sandbox_pod_uid }}"
               in Grafana Explore (tenant loki); the guest's own view of its memory is the dind
-              sidecar's guest-kmsg copy ({container="dind"} |= "guest-kmsg:"). The workload outgrew
-              its envelope: an agent ride's is the repo's size class (fixer.rideSize — `large` is
-              the documented class for a kind system test), not the platform's kata numbers, which
-              are sized for the 8G nodes (tofu/kata.tf, docs/agents/agentstack.md).
+              sidecar's guest-kmsg copy ({container="dind"} |= "guest-kmsg:"). What to check: how
+              close this repo's other rides run to the same envelope (RideMemoryNearEnvelope, when
+              present), the pod's size class (an agent ride's fixer.rideSize, docs/agents/agentstack.md),
+              and the overhead's share of the envelope. Which of the two to change is homelab#5739's
+              open decision.
     # ── The pull-through caches (pypi-cache, npm-cache, nix-cache, devbox-search) ─────────────────
     # WHY: until now a cache's only detector was a red CI job in a stack repo (a PyPI timeout,
     # homelab#4147). Operator direction 2026-09-09, detection before fix: the platform's own
