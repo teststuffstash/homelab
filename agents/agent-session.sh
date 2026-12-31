@@ -3810,8 +3810,9 @@ if [ -n "$RUN_CMD" ]; then
       # no log signature at all — the pod's status.reason is the only evidence, and it maps to the
       # `timeout` strike class.
       # >>>REPLAY:strike-quota-classifier>>>
-      # homelab#3094: ONE read carries both kubelet facts — the pod's status.reason and the agent
-      # container's terminated reason, `/`-separated. An OOMKilled container kills agent-finalize
+      # homelab#3094: ONE read carries the kubelet facts, `/`-separated — the pod's status.reason, the
+      # agent container's terminated reason and exit code, the dind sidecar's exit code and the pod's
+      # runtime class (the last three for the kata arm below). An OOMKilled container kills agent-finalize
       # with it, so it lands here; the kill is the cgroup's verdict on the pod ENVELOPE, so it
       # outranks every log signature (as DeadlineExceeded does) and is its own class, `oom`.
       # homelab#5739 member 5: the same envelope kill on a kata pod leaves no OOMKilled — the host
