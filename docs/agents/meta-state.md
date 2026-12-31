@@ -17,14 +17,14 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-31 ~12Z — ride memory, #5739; arc in TICK-LOG).** Seat-driven topic issue #5739 (seat state,
-  `blocked-on: human`) holds the members in order: (1) detector `KataSandboxOomKilled` = PR #5738 (armed); (2) the
-  measure-before-OOM belt — per-ride envelope peak (`container_memory_max_usage_bytes` on the pod cgroup = `memory.peak`)
-  and agent/dind working set vs limit, dashboard per stack + ride, "X% of a stack's rides > 90%" alert; (3) `rideSize`
-  split + (4) a docker-ride RuntimeClass overhead — operator said YES 12-31, the shape goes back as a closed list; (5) the
-  classifier reads a VM kill as `oom`; (6) release idp-system #56/#72 `agent/error`, close idp-system#82. Both runners
-  were recreated by the box 12-30/31 (#5734 made `NodeRebooted` expected); the idp-iac#14 follow-through is done (#5737 +
-  the operator's host sync).
+- **⚑ PICKUP (2026-12-31 ~17Z — ride memory, #5739; arc in TICK-LOG).** Seat-driven topic issue #5739 (seat state,
+  `blocked-on: human`). Members 1–2 LIVE: detector `KataSandboxOomKilled` (#5738), belt `RideMemoryNearEnvelope` +
+  `ride:pod_memory_working_set_ratio` (#5741), dashboard uid `ride-memory`, folder launch (#5744). No ride had started
+  since `label_app` reached `kube_pod_labels` (12:02Z) — first check: the belt/ride panels fill on the next rides.
+  Past-ride control: idp #56's **dind** hit 0.89–0.91 of 2560Mi before the VM kill. Next: (3) `rideSize` split +
+  (4) a docker-ride RuntimeClass overhead — operator said YES 12-31, shapes go back as a closed list after a few days
+  of `memory.max` data; (5) the classifier reads a VM kill as `oom`; (6) release idp-system #56/#72 `agent/error`,
+  close idp-system#82.
 - **⚑ PICKUP (2026-12-30 late evening — launch session; arc in TICK-LOG).**
   - **Goal #5685** (launch; ten children #5686–#5694 + #5698 the dashboard, queued, rung 18:5xZ): watch the rides. #5688/#5689
     wait on #5687, #5692 on #5691, #5698 on #5686. #5694 must be on master before #5535 drops `graduated`.
