@@ -214,13 +214,16 @@ data:
       // kernel, hence `cloud-hyperviso`. The pod UID is a label only between stage.labels and
       // stage.label_drop: the counter carries it (one series per killed pod, so the rule can join
       // kube_pod_info{uid} for the pod's name) and the shipped entry does not (the cache stage's
-      // precedent below). Pattern fixture: sandbox-pod-uid.kmsg-test (the file name is the group).
+      // precedent below). Only the POD's own memcg kill counts (`constraint=CONSTRAINT_MEMCG` with
+      // `oom_memcg=` the pod cgroup): a node-wide `CONSTRAINT_NONE … global_oom` kill of a VM is a node
+      // memory problem, not a full envelope, and is not this counter's to name.
+      // Pattern fixture: sandbox-pod-uid.kmsg-test (the file name is the group).
       // max_idle_duration 24h: the kernel stage's reason (a born-at-1 series outlives the window).
       stage.match {
         selector = "{namespace=\"loki\", container=\"kmsg-reader\"} |= \"oom-kill:constraint=\""
 
         stage.regex {
-          expression = "task_memcg=/kubepods(?:/[a-z]+)?/pod(?P<sandbox_pod_uid>[0-9a-f_-]+),task=(?:cloud-hyperviso|qemu-system-x86),"
+          expression = "oom-kill:constraint=CONSTRAINT_MEMCG,.*,oom_memcg=/kubepods(?:/[a-z]+)?/pod(?P<sandbox_pod_uid>[0-9a-f_-]+),task_memcg=/kubepods(?:/[a-z]+)?/pod[0-9a-f_-]+,task=(?:cloud-hyperviso|qemu-system-x86),"
         }
 
         stage.labels {

@@ -20,6 +20,10 @@
 0	6,121717,6674583324857,-;oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=3988031a0e5c20b98768ccad9c707ee59115bcb2437201a958e25c17839f60aa,mems_allowed=0-1,oom_memcg=/kubepods/burstable/pod1481eec5-959e-4c09-86c7-0a45de974c4e/3988031a0e5c20b98768ccad9c707ee59115bcb2437201a958e25c17839f60aa,task_memcg=/kubepods/burstable/pod1481eec5-959e-4c09-86c7-0a45de974c4e/3988031a0e5c20b98768ccad9c707ee59115bcb2437201a958e25c17839f60aa,task=promtool,pid=240385,uid=1001
 0	6,6568,87573934417,-;oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=a3c71ef7902bb8a6a517cf5eef920550c9eebc963e74679e370b482ff1521abb,mems_allowed=0,oom_memcg=/kubepods/burstable/pod32d525e0-b0d1-4d53-8c3e-119afe79b137,task_memcg=/kubepods/burstable/pod32d525e0-b0d1-4d53-8c3e-119afe79b137/a3c71ef7902bb8a6a517cf5eef920550c9eebc963e74679e370b482ff1521abb,task=argo-events,pid=167318,uid=0
 #
+# ── D. Constructed from A's kill by the kernel's global form (CONSTRAINT_NONE, `global_oom`, no
+# oom_memcg): a node-wide kill of a VM is a node memory problem, not a full pod envelope — never counted.
+0	6,9622,339584028735,-;oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=pod66af463e-3cf8-4476-822b-65452d2a9393,mems_allowed=0-1,global_oom,task_memcg=/kubepods/burstable/pod66af463e-3cf8-4476-822b-65452d2a9393,task=cloud-hyperviso,pid=194916,uid=0
+#
 # ── C. Constructed from A by the contract, not seen live: a Guaranteed pod (no QoS level in the
 # cgroup path) and the qemu hypervisor (comm cut to 15 characters) both count.
 1:440f166e-07fd-4277-b46c-662b05f0eef0	6,1,1,-;oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=pod440f166e-07fd-4277-b46c-662b05f0eef0,mems_allowed=0-1,oom_memcg=/kubepods/pod440f166e-07fd-4277-b46c-662b05f0eef0,task_memcg=/kubepods/pod440f166e-07fd-4277-b46c-662b05f0eef0,task=cloud-hyperviso,pid=1,uid=0

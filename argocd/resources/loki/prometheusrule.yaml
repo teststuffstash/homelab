@@ -270,10 +270,9 @@ spec:
               {namespace="loki", container="kmsg-reader"} |= "oom-kill:constraint=" |= "{{ $labels.sandbox_pod_uid }}"
               in Grafana Explore (tenant loki); the guest's own view of its memory is the dind
               sidecar's guest-kmsg copy ({container="dind"} |= "guest-kmsg:"). What to check: how
-              close this repo's other rides run to the same envelope (RideMemoryNearEnvelope, when
-              present), the pod's size class (an agent ride's fixer.rideSize, docs/agents/agentstack.md),
-              and the overhead's share of the envelope. Which of the two to change is homelab#5739's
-              open decision.
+              close this repo's other rides run to the same envelope, the pod's size class (an agent
+              ride's fixer.rideSize, docs/agents/agentstack.md) and the kata overhead's share of it;
+              homelab#5739 changes both (a per-dimension ride size and a docker-ride overhead).
     # ── The pull-through caches (pypi-cache, npm-cache, nix-cache, devbox-search) ─────────────────
     # WHY: until now a cache's only detector was a red CI job in a stack repo (a PyPI timeout,
     # homelab#4147). Operator direction 2026-09-09, detection before fix: the platform's own
