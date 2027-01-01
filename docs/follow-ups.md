@@ -543,9 +543,6 @@ the block needs pruning, not more headings.
       ended 2027-01-01, only `POST /report` seen (`router_decisions_total` FALLS as 30-day rows expire, which `increase()` reads as
       growth) — tell the operator, then open it. #5482 (blocked) moves its budget view. The weekly AA pull misses release-day models (terra, 10-26).
       **Operator-only:** the baseline forwarder's 4 forks.
-- [ ] **FU-271** — **Gateway HA: BUILT, verdict pending — POINTER.** Goal #4465 / ADR-175: 2 replicas on CNPG
-      `agent-gateway-pg` since 2026-12-14. Four nodes hosting a gateway or database pod were drained 2026-12-27: no replica
-      loss, no store outage, no 5xx. **Next (operator):** the verdict on #4465, then archive.
 - [ ] **FU-272** — **Vendor status pages out of `github-exporter`.** 11 of its 13 collectors read
       GitHub; `collect_vendor_status` + `collect_anthropic_status` poll vendor status pages — scope
       creep under a source-named exporter (exporters are named by the system they read, ADR-139).
