@@ -664,3 +664,18 @@ def test_the_pull_reviews_read_is_one_page_of_the_reviews_with_its_own_file_name
     assert rw.pull_reviews_read("3147") == ["api", f"repos/{rw.REPO}/pulls/3147/reviews?per_page=100"]
     assert rw.file_for(rw.pull_reviews_read("3147")) == "api.pulls.3147.reviews@per_page=100.json"
     assert [w.op for w in rw.ADDED_WRITES["pr-board"]][-1] == "dismiss-review"
+
+
+def test_add_marker_targets_reads_the_visibility_of_each_named_repository_before_its_read(tmp_path):
+    rw = _recorder_module()
+    other = "teststuffstash/agent-runtime"
+    argvs = [["api", f"repos/{other}/issues/181"], ["api", f"repos/{other}/pulls/215"]]
+    public = {"private": False, "visibility": "public"}
+    recorded, head, _src = _add_src(tmp_path, rw, [(["api", f"repos/{other}"], public), (argvs[0], {"state": "closed"}), (argvs[1], {"state": "open"})], [7])
+    markers = [f"issue={other}#181", f"pr={other}#215"]
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "pr-board", "--add", "marker-targets", *markers, "--out", str(tmp_path / "out")])
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [["api", f"repos/{other}"], ["api", f"repos/{REPO}"], *argvs]
+    text = (recorded / "provenance.yaml").read_text()
+    assert text.startswith(head.split("writes:")[0])
+    assert [r["file"] for r in parse_provenance(text)["reads"][1:]] == ["agent-runtime.api.issues.181.json", "agent-runtime.api.pulls.215.json"]
