@@ -18,7 +18,7 @@
 #               chassis class in it — VM or metal alike. Workers keep ad-hoc names (wk-01,
 #               hp-01, m70s, nx-01, wk-metal-03); nothing may infer a worker's role from its
 #               name — `role`, the flags below and the node labels own that. The name is pinned
-#               at INSTALL, so a rename rides a reinstall (`wk-metal-02` → `cp-03`, FU-262).
+#               at INSTALL, so a rename rides a reinstall.
 #   kind        metal | vm | lxc | device   — only `metal` boxes appear in the power/benchmark
 #               table (a VM/LXC draws no wall power of its own)
 #   label       host-table display name, markdown (README.md + CLAUDE.md "Host" column)
@@ -124,9 +124,9 @@
 #                     control plane: `controlplane-upgrade.sh`) — WIP 1, the verb's floors, ONE attempt
 #                     per declared target, then PARKED + an alert. A `manual` node's diff is drift on
 #                     the belt and nothing more. Only Talos NODES may be auto (generate.py refuses
-#                     anything else): hypervisors and the router stay manual until a CARP pair exists.
-#                     Every Talos node is auto since FU-273 — but the reconciler only acts on them all
-#                     once `reconcile_rollout.enabled` (below) is true; until then, only its `pilot`.
+#                     anything else): hypervisors and the router stay manual.
+#                     Every Talos node is auto since FU-273; `reconcile_rollout` (below) is the
+#                     switch between all of them and only its `pilot`.
 #   zone              failure-domain for topology.kubernetes.io/zone (ADR-114): physical box =
 #                     zone; every VM on the pve thin pool = "proxmox" (the 2026-08-24 incident
 #                     took several VMs with ONE pool). Consumed by tofu/longhorn.tf via
@@ -681,7 +681,7 @@ machines:
     bmc: { ip: 192.168.15.58, mac: "ac:1f:6b:60:e5:5c", wallet: nx-01-bmc-password }
     # 2026-09-16: the day-one reboot storm was the Talos v1.13.2 kernel's page_table_check bug under
     # ARC jobs (docs/incidents/2026-09-16-page-table-check-reboots.md, FU-246), NOT this hardware —
-    # cordoned until it runs Talos ≥ v1.13.10. SEL notes: CMOS cell dead (VBAT 1.16 V), PS2 uncabled.
+    # cordoned until it ran Talos v1.13.10 (same day). SEL notes: CMOS cell dead (VBAT 1.16 V), PS2 uncabled.
     # Bought 2026-09-14 (€399) against the hardware register's own "no" — the objections were noise
     # and idle draw, never function. Onboarded 2026-09-15 as a BURN-IN; the **noise verdict landed
     # 2026-09-16: the chassis STAYS** (operator; private register docs/nx-6035-g5.md §FIRST VERDICT
