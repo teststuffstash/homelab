@@ -3,7 +3,7 @@
 **Status:** closed 2027-01-01 (FU-155, archived; research homelab#157): **accepted as rare** on v1.14.x, by the item's own
 rule (§7, last entry). **Nothing was applied**; this document is findings only. **2026-09-24: Option A is overtaken.** The fleet has run v1.14.1 since 2026-09-22
 (FU-033's rollout), and FU-246 (archived 2026-10-03) subsumed the pin. 
-**Environment (at research time):** Talos **v1.13.2** (now v1.14.1, `tofu/variables.tf`) / Kubernetes v1.36.1; the
+**Environment (at research time):** Talos **v1.13.2** (today's version: `tofu/variables.tf`) / Kubernetes v1.36.1; the
 ephemeral/kata tier (`wk-metal-01/02/03` 8GB, `wk-metal-04` 16GB), hardened 2026-07-28 by the
 FU-112(b) kubelet reservations (`tofu/metal.tf` — the `systemReserved`/`kubeReserved` block, ~L105-141).
 **Symptom being explained:** one PSI fire SIGKILLs 4–5 unrelated pods within a second, repeating

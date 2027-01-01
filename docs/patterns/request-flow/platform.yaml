@@ -75,8 +75,8 @@ profiles:
       - {seq: 60, id: PRF-CACHE, owner: platform, stage: "cache — respect origin cache-control, Cloudflare default TTL when absent",
          guard: "http_request_cache_settings ruleset per claim (one per zone!)", value: "composition; the origin's Cache-Control",
          rejection: "—", verify: "curl -I → cf-cache-status HIT/MISS/REVALIDATED (homelab#1334 check 2)"}
-      - {seq: 65, id: PRF-RUM, owner: platform, stage: "RUM / Web Analytics beacon", guard: "rendered by the composition; ☐ UNDELIVERABLE through the ingress-write token (no RUM write permission group exists)",
-         value: "composition (`cloudflare_web_analytics_site/_rule`)", rejection: "—", verify: "docs/cloudflare.md §Observability"}
+      - {seq: 65, id: PRF-RUM, owner: platform, stage: "RUM / Web Analytics beacon", guard: "set by hand in the dashboard (no RUM write permission group exists for a token); the claim declares the zone's mode and drift-checks it",
+         value: "PublicRoute `.spec.rum`", rejection: "—", verify: "docs/cloudflare.md §Web Analytics"}
       - {seq: 70, id: PRF-TUNNEL, owner: platform, stage: "edge → origin: the claim's tunnel + cloudflared", guard: "100 s read timeout, 100 MB upload cap (Free constants); tunnel routes only the claim hostname",
          value: "PublicRoute `.spec.backend`, `.spec.replicas`", rejection: "524 / 413 / 1033 / 404", verify: "GET accounts/{a}/cfd_tunnel → healthy"}
       - {seq: 75, id: PRF-OPSPATH, owner: platform, stage: "connector: operational paths refused before the backend",

@@ -94,7 +94,7 @@ an ephemeral in-cluster runner** — same policy question, same per-project answ
   configs route ghcr through the mirror per-tool). The pull-through mirrors themselves are
   **baseline** tier — open to every ride (§The egress dial). ⚠ The LAN-resolver DNS leg
   (`192.168.2.1`) went **dead** when `dnsPolicy: None` was removed 2026-09-04 (FU-072): kata pods
-  now use kube-dns, which is a baseline leg. Deleting it is FU-072's next action, once the kind leg soaks.
+  now use kube-dns, which is a baseline leg. The kind leg soaked too (2026-11-29); deleting it is FU-072's next action.
 - **In-cluster services** (openrouter-proxy, garage, pushgateway) are reached by **service DNS**,
   like every other ride (homelab#138). The FU-072 workaround that rewrote them to resolved endpoint
   IPs at dispatch was deleted 2026-09-04: kata guests reach service VIPs again (re-probed on all
@@ -344,7 +344,7 @@ catalog problem.
   **Re-revisited 2026-07-18 — "one global reflex" flips to "one per stack jail", graduated by a
   third knob:** `spec.loop.perStack` (bool, default **false**) renders the stack's OWN
   `coordinate-<stack>` CronWorkflow into `<stack>-agents`, running as the `agentstack-loop` SA
-  with **zero Secrets in the namespace** — git creds are fetched per-run from the egress proxy's
+  with **zero Secrets in the namespace** — git creds are fetched per-run from the git broker's
   TokenReview-gated `/loop-git-token` (the caller must *be* `<ns>:agentstack-loop`; tokens are
   minted centrally in `agent-coordinator`, scoped to the stack's repos; the one documented Secret
   exception in the loop home is the write-only transcripts S3 key). The scan runs `SCAN_STACK`-

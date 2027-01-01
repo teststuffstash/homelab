@@ -108,7 +108,7 @@ the rule is CONTEXT.md principle #1 applied to credentials: **a credential's *va
 (`tofu/cloudflare-token/`, `tofu/github/`, …) so the credential inventory is recreatable and
 `plan`-reviewable like everything else. Dashboards and web UIs are **read-only surfaces**
 (ADR-001: "web UIs are for viewing") — an existing dashboard-born token is legacy to retire at
-its next review (see the 2026-06 "Read all resources" token below), not a precedent.
+its next review, not a precedent.
 
 Hand-creation is a **closed two-item list**, and nothing else:
 
@@ -237,8 +237,8 @@ credentials get the same shape:
   `GHCR_MIRROR_PULL_EXPIRY` beside the token, ready for this belt.
 - **Renewal ≠ rotation bookkeeping**: the alert names the credential; the runbook is the minting
   root's own apply (`devbox run cloudflare-token-tofu apply`, `github-tofu`, …) + the printed
-  re-store checklist. Retirement counts as resolution — a superseded credential (e.g. the broad
-  2026-06 "Read all resources" token once `homelab-observability-read` exists) is DELETED at its
+  re-store checklist. Retirement counts as resolution — a superseded credential (as the broad
+  2026-06 "Read all resources" token was, 2026-08-12) is DELETED at its
   review, not renewed on autopilot.
 
 **Where the gauge lives:** the Cloudflare live-poll leg is `cloudflare-credential-expiry-probe` beside the

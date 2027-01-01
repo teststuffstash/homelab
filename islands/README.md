@@ -1,13 +1,12 @@
-# Islands — agent-loop components to be built fresh
+# Islands — agent-loop components built fresh
 
-**Each directory here is the starting contract of a component to be built new, beside the old
-code it replaces** — the way [`gateway/`](../gateway/README.md) replaced the old router. A README
+**Each directory here is a component built new to replace old loop code; most members now
+run in production, with the old one as the fallback** — the way [`gateway/`](../gateway/README.md) replaced the old router. A README
 (what it replaces, consumer contracts, read set, revert class) and a `specs/` root in the
 [allure-behavior-snippets v0.6.9](https://github.com/teststuffstash/allure-behavior-snippets/blob/v0.6.9/allure_behavior_snippets/process/RULES.md)
 shape. **The `islands/` location is provisional** — the final home is the operator's
 call. It sits outside `agents/` on purpose: the rules that bind that tree stay on the old code while
-old and new run side by side. **Nothing in the running loop reads or calls anything under
-`islands/`** — except [`intake/`](intake/README.md), which is running code moved here, not a fresh
+old and new run side by side. **What runs in production from here:** [`intake/`](intake/README.md), which is running code moved here, not a fresh
 build, and the scan members [scan/specs/switch-over.md](scan/specs/switch-over.md) names (each with its
 old member behind `SCAN_ISLAND_FALLBACK`), and the retro's daily `reconcile` run and weekly `publish`
 ([retro/specs/switch-over.md](retro/specs/switch-over.md), behind `RETRO_ISLAND_FALLBACK`), and the launch
@@ -26,12 +25,12 @@ section — not on master) measured as separable pieces of the agent loop. They 
 `islands/intake/scripts/intake-select.sh`. A stack that wants island intake on its own repo reads
 [`intake/CONTRACT.md`](intake/CONTRACT.md).
 
-| Island | Prefix | Specs | Intake facts | What it will own |
+| Island | Prefix | Specs | Intake facts | What it owns |
 |---|---|---|---|---|
 | [scan](scan/README.md) | `SCAN-` | [specs/](scan/specs/README.md) | [scan.md](../docs/intake/scan.md) | the coordinator scan's decision + dispatch, the GitHub grammar, the updater, the review reflex, the major handoff, liveness signals |
 | [launch](launch/README.md) | `LAUNCH-` | [specs/](launch/specs/README.md) | [launch.md](../docs/intake/launch.md) | the ride: dispatch params × recipe × claim → gateway admission → context bundle → pod env → outcome |
 | [retro](retro/README.md) | `RETRO-` | [specs/](retro/specs/README.md) | [retro.md](../docs/intake/retro.md) | the weekly retro series: guard, pipeline, activity, cells, harvest, findings |
-| [intake](intake/README.md) | `INTAKE-` | [specs/](intake/specs/README.md) — four pages: `access`, `facts`, `islands`, `wait-ledger` | [intake.md](../docs/intake/intake.md) | island intake as it runs today, moved into one directory (#3575): the rules, the selector, the launcher script, the tests; its spec root holds the sitting's access, its facts check, its island list and its wait ledger |
+| [intake](intake/README.md) | `INTAKE-` | [specs/](intake/specs/README.md) | [intake.md](../docs/intake/intake.md) | island intake as it runs today, moved into one directory (#3575): the rules, the selector, the launcher script, the tests |
 
 Not started: `review` (the code and specs reviewers, the IAC-G04 sentinel) and a fresh build of
 `intake` (island intake, the deep dig, the responder) — the spike drafted both; they wait. The

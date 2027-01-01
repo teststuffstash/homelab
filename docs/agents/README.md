@@ -28,8 +28,9 @@ Two places where agents run, with one boundary between them:
 - **The cluster — the autonomous loop.** Each graduated stack runs its own `coordinate-<stack>` and
   `review-<stack>` CronWorkflows in a `<stack>-agents` namespace as the `agentstack-loop` SA, which
   dispatches ephemeral worker pods into the per-repo fixer namespaces. **Zero cross-boundary
-  Secrets live there** — git tokens are broker-fetched per run from the egress proxy under
-  TokenReview, and LLM creds are opaque `ref:` strings resolved at the proxy (ADR-087). All FIVE
+  Secrets live there** — git tokens are fetched per run from the git broker
+  ([spec](../../gateway/specs/endpoints/git-broker.md)) under TokenReview, and the agent-gateway admits each session and
+  holds the LLM credentials ([gateway](../../gateway/README.md)). All FIVE
   stacks are graduated: oracle (2026-07-18), sleep + platform (2026-07-26), circles (2026-08-03), idp (2026-12-24).
 
 The boundary between them is the interesting part: **the jail has the context and the authority;
@@ -81,7 +82,7 @@ growing without bound.
 | [`iac-lane.md`](iac-lane.md) + [`iac-lane-fsm.md`](iac-lane-fsm.md) | The `-iac` deploy lane — no humans in the path, the IAC-G gap register |
 | [`agentstack.md`](agentstack.md) | The `AgentStack` claim — what a stack declares, what the Composition renders |
 | [`platform-and-stacks.md`](platform-and-stacks.md) | Platform ⟷ stack separation; the composition axes; the credential airlock |
-| [`model-routing.md`](model-routing.md) | **Rules only** — the ladder (rail → class → tier → cell), the strike ladder, the carriers; every rule with its enforcement anchor + evidence query, or an explicit `unenforced` mark |
+| [`model-routing.md`](model-routing.md) | **Rules only, for the old router** — the ladder (rail → class → tier → cell), the strike ladder, the carriers; every rule with its enforcement anchor + evidence query, or an explicit `unenforced` mark |
 | [`../spikes/model-routing-history.md`](../spikes/model-routing-history.md) | The archaeology behind those rules — the fourteen `§M1–§M14` investigations, moved verbatim 2026-09-17 (the `§M*` codes resolve here) |
 | [`../spikes/codex-subscription-rail.md`](../spikes/codex-subscription-rail.md) | Investigation: native Codex harness, ChatGPT OAuth/proxy boundary, subscription headroom, and staged build order |
 | [`../spikes/goal-end-conditions.md`](../spikes/goal-end-conditions.md) | Parked question (2026-12-10): a Goal's end has five different mechanics stated in several places — the cases, a sketch, what would settle it |
@@ -138,7 +139,7 @@ graph TB
     plat["Talos · ArgoCD · Garage S3 · Grafana · Prometheus"]
   end
 
-  proxy["Egress proxy (ADR-087/096)<br/>resolves ref: creds · brokers git tokens · budgets + routes models"]
+  proxy["agent-egress: agent-gateway + git broker<br/>admits sessions · picks models · holds LLM creds · brokers git tokens"]
 
   meta -->|"issue: agent/queued"| scan
   scan -->|one unit| coord
@@ -160,7 +161,7 @@ The design is four zones and the artifacts that cross between them:
 | Zone | Can read | Can write | Holds creds? |
 |---|---|---|---|
 | **meta-coordinator** (jail) | everything the operator can | anything — but a human is in the session | yes, the operator's |
-| **coordinator / reviewer** (`<stack>-agents`) | the stack's repos, cluster state for its own scheduling | labels, comments, merge-state, approvals (+ W1 ⚑ spec gap-flags on open PR branches, ADR-086) | **no** — broker-fetched per run, `ref:` resolved at the proxy |
+| **coordinator / reviewer** (`<stack>-agents`) | the stack's repos, cluster state for its own scheduling | labels, comments, merge-state, approvals (+ W1 ⚑ spec gap-flags on open PR branches, ADR-086) | **no** — git token broker-fetched per run, LLM credentials held by the gateway |
 | **fixer** (fixer ns) | the app repo + the Issue | a **branch + PR** (non-protected only) | **no data creds**; git token brokered, never standing |
 | **CI / verify** | the repo + the ephemeral test stack | status checks | minted per-run |
 
@@ -189,20 +190,18 @@ and the role × context map in [`roles.md`](roles.md)).
 Everything reuses primitives already in the cluster (Infisical + ESO, Cilium, a GitHub App).
 
 - **LLM keys (OpenRouter / Anthropic).** Master/provisioning key lives in **Infisical**
-  (bootstrapped from KeePass Tier-0), **never enters a pod**. Each job mints a **budget-capped,
-  short-lived runtime key** (OpenRouter provisioning API / LiteLLM virtual key) — the cap *is* the
-  "$X spend" guardrail. Local dev keeps `.openrouter.env` (gitignored) via `claude-or`.
+  (bootstrapped from KeePass Tier-0), **never enters a pod**. The agent-gateway admits each
+  session and holds the provider credentials ([sessions spec](../../gateway/specs/endpoints/sessions.md)). Local dev keeps `.openrouter.env` (gitignored) via `claude-or`.
 - **GitHub.** A dedicated **"agents" GitHub App**; its private key is the only long-lived secret
   (→ Infisical). Every job mints a **~1-hour installation token** narrowed to specific repos +
   permissions (fixer = `contents:write`+`pull_requests:write` on one repo; triage = `issues:write`).
   No hand-made per-repo PATs. (ghcr **push** stays a classic PAT — that's CI's credential, not the
   agent's.)
-- **Egress proxy = Cilium + a small injection proxy, NOT a service mesh.** Two jobs, split:
-  - *Network boundary:* `CiliumNetworkPolicy` `toFQDNs` + L7 HTTP rules — the sandbox can reach
-    **only the proxy**, deny-all else. Native; no Istio.
-  - *Credential injection:* a small auth-injecting forward proxy holds the minted LLM key + GitHub
-    token and adds the headers; the agent gets `HTTPS_PROXY=<proxy>` and never sees the secrets.
-    (This single box is where *all* secrets are injected — the reason it's worth building once.)
+- **Egress = Cilium + the agent-gateway, NOT a service mesh.** Two jobs, split:
+  - *Network boundary:* `CiliumNetworkPolicy` `toFQDNs` + L7 HTTP rules, deny-all else; the legs a
+    ride gets are [`agentstack.md`](agentstack.md) §The egress dial. Native; no Istio.
+  - *LLM credentials:* the [agent-gateway](../../gateway/README.md) holds them and adds them upstream;
+    the pod never sees a provider key.
 
 ## Worked example — the sleep-tracker "25-minute night"
 
@@ -326,9 +325,9 @@ enumeration of ADRs outside `../adr.md` is a copy that will rot; go read the fil
   (ArgoCD re-syncs the previous tag) — never `kubectl rollout undo` (drifts from git). Revisit
   Argo Rollouts only if reality proves testing insufficient.
 - **Does Omnigent earn its place?** The bare pod + egress-proxy pattern is what runs; add
-  Omnigent's meta-harness only if governing *multiple* harnesses becomes real. FU-095(b) —
-  the same task classes across `--harness goose|opencode|claude` — is the evidence this awaits
-  (the trigger recorded in ADR-077).
+  Omnigent's meta-harness only if governing *multiple* harnesses becomes real. The evidence it
+  awaits (the ADR-077 trigger) is the same task classes across `--harness goose|opencode|claude`;
+  nothing tracks that since FU-095 was archived unbuilt (2026-11-23).
 - **Shared memory-as-MCP** — a platform-service candidate (durable git-markdown + a disposable
   vector cache, à la Memory-OS Layer 1). Untouched; nothing has been blocked on it yet.
 - **A homelab MCP capability surface** — an in-cluster read-only MCP server ("observe + propose on

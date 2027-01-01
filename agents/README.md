@@ -6,8 +6,9 @@ scripts sitting next to it. It spawns and attaches per-project agent sessions on
 needs `../tofu/kubeconfig` and knows the per-project namespaces/secrets, so it lives here in homelab
 rather than with the image.
 
-The same launcher serves the autonomous loop: `coordinator-session.sh`, `reviewer-session.sh` and `retro-session.sh`
-delegate to `agent-session.sh`, so an in-cluster dispatch and a hand-run session take the same path.
+The same launcher serves the autonomous loop: `retro-session.sh` and the coordinator's
+`--launch` path run `agent-session.sh`, which hands a loop ride to the launch island
+([switch-over](../islands/launch/specs/launcher-switch.md)). `reviewer-session.sh` makes its own pod.
 The coordinator's own brief is [`coordinator/README.md`](coordinator/README.md).
 
 The two other pieces live elsewhere, by design:
@@ -40,6 +41,9 @@ attaches; the blast radius collapses to a single project.
 
 ## Usage
 
+These examples take the old `/route` path. Under `AGENT_GATEWAY=sessions` (every loop ride) the launcher
+refuses `--model` and an interactive session: the gateway picks the model.
+
 ```sh
 # interactive: prep the repo, drop into a shell, run goose/opencode by hand
 bash agents/agent-session.sh sleep-tracking
@@ -58,7 +62,7 @@ Flags: `--run "<cmd>"` · `--ref <base>` · `--repo <url>` · `--harness goose|o
 `--task issue-N|pr-N` + `--round N` (idempotency key + transcript prefix) · `--work-branch <br>`
 (resume a PR branch) · `--docker` (kata+dind; auto-derived from the claim's `fixer.docker`) ·
 `--openrouter-secret <name>` · `--no-arm` (human-gated PR, FU-105 researcher; auto-derived from a
-`research*` recipe) · `--no-attach`. The image must exist in ghcr first — build/push it from
+`research*` recipe) · `--no-attach`. The image must exist in `registry.teststuff.net` first — build/push it from
 the `agent-runtime` repo.
 
 Every ride also mounts the stack's CI-published **devbox-cache** (eval seed + `file://` store)
@@ -66,6 +70,9 @@ via ImageVolume when its ghcr package is anonymously pullable — FU-096 / platf
 §Composition axes; `AGENT_STACK_CACHE=0` opts out, absence degrades to a loud cold ride.
 
 ## Per-session budget (the breaker)
+
+> Old `/route` path only. A loop ride mints no key: the agent-gateway admits it
+> ([sessions spec](../gateway/specs/endpoints/sessions.md)).
 
 The shared `<project>-openrouter` key has a *soft per-week* cap, so one runaway session can eat the
 whole window — which is exactly what happened (a qwen3-coder run spent $5.79 before the 403). The fix
@@ -118,10 +125,9 @@ in them had shipped and been archived while the text still called them open).
 - **⚠ Don't hand-reconstruct a session Secret name.** It is `<project>-session-<id>-openrouter`;
   deriving it from the CR's `metadata.name` (`<project>-<session>`) omits `-session-` and the worker
   crash-loops on `secret … not found`.
-- **Model choice is not a launcher concern.** `--model` is an override, not the policy: chains,
-  strikes, provider pinning and the live registry are
-  [`../docs/agents/model-routing.md`](../docs/agents/model-routing.md), and the router/budgeter is
-  ADR-096. In particular the old "don't chase free/cloaked, hardcode one cheap paid model" doctrine
+- **Model choice is not a launcher concern.** The agent-gateway picks the model
+  ([`../gateway/README.md`](../gateway/README.md)); the old router's rules are
+  [`../docs/agents/model-routing.md`](../docs/agents/model-routing.md). In particular the old "don't chase free/cloaked, hardcode one cheap paid model" doctrine
   that used to live in this file is **superseded** — model-routing.md §"The problem, from evidence"
   records why (reliability is a measurement, not a constant).
 - **Still a plain `Pod`, not [agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox)** —

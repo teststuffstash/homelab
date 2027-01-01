@@ -30,7 +30,7 @@ either (a) gives the router a structural filter (an interface carrying only home
 | Leg | What it sees | Live number |
 |---|---|---|
 | **OCI mirrors** (`registry-ghcr`, `-docker-io`, `-mcr` jobs; ADR-091) | upstream bytes, hits, misses per mirror | 7 d: ghcr **12.3 GB** pulled upstream, 395 misses / 7,724 hits; docker.io 5.3 GB, 582 / 5,302; mcr 1.9 GB, 10 / 1,210 |
-| **nginx caches** (`pypi-cache`, `npm-cache`, `nix-cache`) | nothing — `access_log off`, no exporter | **blind** |
+| **nginx caches** (`pypi-cache`, `npm-cache`, `nix-cache`) | nothing — `access_log off`, no exporter (since 2026-12-16: `loki_process_custom_cache_*` metrics, #4628) | **blind** on 12-12 |
 | **Hubble DNS** (`dns:query;sourceContext=namespace`) | lookups per name per namespace, only where the namespace's CNP turns on L7 DNS visibility | 1 d: `api.github.com` 93,772 · `github.com` 4,516 · `codeload.github.com` 3,308 · `files.pythonhosted.org` 516 · `ghcr.io`/`pypi.org`/`registry-1.docker.io` **0** (the mirrors' namespaces have no visibility). **12 of 61** namespaces report |
 | **`github_rate_limit_remaining`** (github-exporter, FU-084) | the API pools per App installation / PAT | 15 resources × 8 pools = 120 series. Says nothing about the per-IP git throttle |
 | **Host node-exporters** | NIC totals only (`ci-runner-node` ×2, `mgmt-node`, `jail-host-node` since #4405, `pve-node` ×2) | not per provider — `pve-node` reads ~600 GB/d tx, almost all of it LAN (Longhorn) |

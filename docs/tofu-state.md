@@ -16,7 +16,7 @@ loudly — it plans to **create** everything it already owns. Everything below i
 |---|---|---|
 | Garage bucket `homelab-tofu-state` + rw key | `argocd/resources/tofu-state/garage-workspace.yaml` (Crossplane Workspace, ADR-076 CREATE-pattern, 1Gi cap) | **LIVE** — reconciled, key in the `tofu-state-s3` connection Secret |
 | Credential + endpoint + encryption env | `scripts/tofu-state-env.sh` (source-me) | built |
-| Per-root migration | `scripts/tofu-state-migrate.sh` → `devbox run tofu-state-migrate` | used for real on 4 roots |
+| Per-root migration | `scripts/tofu-state-migrate.sh` → `devbox run tofu-state-migrate` | used for real on 4 roots (`forgejo` was born remote) |
 | Generated backend block | written by the script into `<root>/backend.tf` | **4 roots LIVE** (`github` joined 2026-09-13) |
 | Wallet entries | `tofu-state-{key-id,secret,passphrase}`, seeded by `scripts/keepass-init.sh` | **seeded 2026-08-04** |
 
@@ -210,5 +210,5 @@ to re-run the migration.
 
 `devbox run tf-plan` used to run a bare `tofu -chdir=tofu init` before calling the wrapper. With an
 S3 backend that bare init has no credentials and fails *before* `tf.sh` can supply them, so init now
-happens inside `tf.sh`, after the wallet and state env are sourced. Verified: `devbox run tf-plan`
-still reaches a clean "No changes" with the local backend.
+happens inside `tf.sh`, after the wallet and state env are sourced. (The main root itself is planned with
+`devbox run mgmt-tf -- plan` on the management box since 2026-09-13.)

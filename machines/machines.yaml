@@ -18,7 +18,7 @@
 #               chassis class in it — VM or metal alike. Workers keep ad-hoc names (wk-01,
 #               hp-01, m70s, nx-01, wk-metal-03); nothing may infer a worker's role from its
 #               name — `role`, the flags below and the node labels own that. The name is pinned
-#               at INSTALL, so a rename rides a reinstall (`wk-metal-02` → `cp-03`, FU-262).
+#               at INSTALL, so a rename rides a reinstall.
 #   kind        metal | vm | lxc | device   — only `metal` boxes appear in the power/benchmark
 #               table (a VM/LXC draws no wall power of its own)
 #   label       host-table display name, markdown (README.md + CLAUDE.md "Host" column)
@@ -124,9 +124,9 @@
 #                     control plane: `controlplane-upgrade.sh`) — WIP 1, the verb's floors, ONE attempt
 #                     per declared target, then PARKED + an alert. A `manual` node's diff is drift on
 #                     the belt and nothing more. Only Talos NODES may be auto (generate.py refuses
-#                     anything else): hypervisors and the router stay manual until a CARP pair exists.
-#                     Every Talos node is auto since FU-273 — but the reconciler only acts on them all
-#                     once `reconcile_rollout.enabled` (below) is true; until then, only its `pilot`.
+#                     anything else): hypervisors and the router stay manual.
+#                     Every Talos node is auto since FU-273; `reconcile_rollout` (below) is the
+#                     switch between all of them and only its `pilot`.
 #   zone              failure-domain for topology.kubernetes.io/zone (ADR-114): physical box =
 #                     zone; every VM on the pve thin pool = "proxmox" (the 2026-08-24 incident
 #                     took several VMs with ONE pool). Consumed by tofu/longhorn.tf via
@@ -596,7 +596,7 @@ machines:
     kind: metal
     zone: wk-metal-04
     label: "`wk-metal-04` (HP desktop \"Big Data\" i5-2500 24GB, PXE)"
-    role: k8s worker, ephemeral/compute tier (tainted; kata node, no AVX2) + Longhorn bulk tier
+    role: k8s worker, ephemeral/compute tier (tainted; kata node, no AVX2) + Garage zone disk
     hardware: HP desktop "Big Data" (the retired router), i5-2500 (Sandy Bridge, VT-x/VT-d, no AVX2)
     cpu_cores: 4
     memory_gb: 24
@@ -645,8 +645,8 @@ machines:
     ephemeral: true
     notes: >-
       The roomy kata node (24GB — Playwright/Chrome gate home); 250GB MX500 system disk; no AVX2 so
-      opencode/Bun rides are excluded; onboarded 2026-07-28, moved onto Big Data 2026-10-20. Carries the THIRD bulk-tier
-      Longhorn disk since 2026-08-07 (ADR-089 addendum): 150Gi reserved, because Longhorn shares
+      opencode/Bun rides are excluded; onboarded 2026-07-28, moved onto Big Data 2026-10-20. The MX500 is a
+      `slow-bulk` Longhorn disk, scheduling off (bulk-tier 2026-08-07 → 2026-12; ADR-089 addendum): 150Gi reserved, because Longhorn shares
       the ephemeral partition with the containerd+kata image store and the kubelet's nodefs
       floor evicts pods when they collide.
 
@@ -681,7 +681,7 @@ machines:
     bmc: { ip: 192.168.15.58, mac: "ac:1f:6b:60:e5:5c", wallet: nx-01-bmc-password }
     # 2026-09-16: the day-one reboot storm was the Talos v1.13.2 kernel's page_table_check bug under
     # ARC jobs (docs/incidents/2026-09-16-page-table-check-reboots.md, FU-246), NOT this hardware —
-    # cordoned until it runs Talos ≥ v1.13.10. SEL notes: CMOS cell dead (VBAT 1.16 V), PS2 uncabled.
+    # cordoned until it ran Talos v1.13.10 (same day). SEL notes: CMOS cell dead (VBAT 1.16 V), PS2 uncabled.
     # Bought 2026-09-14 (€399) against the hardware register's own "no" — the objections were noise
     # and idle draw, never function. Onboarded 2026-09-15 as a BURN-IN; the **noise verdict landed
     # 2026-09-16: the chassis STAYS** (operator; private register docs/nx-6035-g5.md §FIRST VERDICT
@@ -838,7 +838,7 @@ machines:
     role: CARP-pair router NODE (ADR-144) — serves `.1` since window 1 (2026-10-02; the MASTER by skew); LAN = this IP on vmbr0, WAN = vmbr3 over eno2
     hardware: OPNsense 26.7 VM on nx-02 (vmid 9170)
     ip: 192.168.2.70
-    notes: Hardware tofu/opnsense-router.tf; built + checked by scripts/opnsense-router-node.sh (docs/router-move.md §The standing nodes); inventory ansible/router-nodes/inventory.yml. Never holds .1 until the window.
+    notes: Hardware tofu/opnsense-router.tf; built + checked by scripts/opnsense-router-node.sh (docs/router-move.md §The standing nodes); inventory ansible/router-nodes/inventory.yml. In the CARP pair that serves .1 since October 2026.
 
   - name: opnsense-pve
     kind: vm
@@ -847,7 +847,7 @@ machines:
     role: CARP-pair router NODE (ADR-144) — the BACKUP since window 2 (2026-10-08), WAN leg proven 2026-10-09; LAN = this IP on vmbr0, WAN = vmbr3 over enp6s0 (TG-3468)
     hardware: OPNsense 26.7 VM on pve (vmid 9171)
     ip: 192.168.2.71
-    notes: Hardware tofu/opnsense-router.tf; built + checked by scripts/opnsense-router-node.sh (docs/router-move.md §The standing nodes); inventory ansible/router-nodes/inventory.yml. Never holds .1 until the window.
+    notes: Hardware tofu/opnsense-router.tf; built + checked by scripts/opnsense-router-node.sh (docs/router-move.md §The standing nodes); inventory ansible/router-nodes/inventory.yml. In the CARP pair that serves .1 since October 2026.
 
   - name: droplet
     kind: device

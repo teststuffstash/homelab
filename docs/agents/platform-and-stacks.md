@@ -51,7 +51,7 @@ Known constraint couplings (encode them, don't fight them):
   cell; only the Claude *subscription* is reachable solely through the claude CLI + OAuth
   token (a future opencode subscription likewise, with its own hard limits). Harness↔model
   *affinity* ("some harnesses work better with some models") is empirical, not structural —
-  FU-095(b) is the evidence instrument, the ledger axes the metric.
+  the ledger axes are the metric; the evidence run (FU-095(b)) was archived unbuilt 2026-11-23.
 - **Roles carry boundaries AND activation machinery, not images**: retro rides must not hold
   the fixer WIP slot (FU-058 P3), the coordinator's toolchain is fixed (§below), the reviewer
   needs full-repo read. Role = recipe + RBAC/ns + **the machinery that decides when and how it
@@ -84,7 +84,7 @@ Known constraint couplings (encode them, don't fight them):
   construction). See FU-106 (infra-fixer role, `roles.md`).
 
 The launcher (dispatch params are launcher-owned — ADR-094) is where an axis combination is
-assembled into a pod. FU-095(b) supplies the multi-harness evidence; ADR-077's meta-harness
+assembled into a pod. ADR-077's meta-harness
 trigger fires only if governing multiple harnesses becomes real.
 
 ## Ownership, target state
@@ -114,7 +114,8 @@ Pragmatic stand-ins that already run, structured to become the above:
   below, done 2026-07-12) — this file survives as their **committed mirror** (the CI/registration
   lint's universe + the probe-failed belt; [`agentstack.md`](agentstack.md) §Consumption).
   `mainRepo` (see below) is stack policy: the coordinator's cwd.
-- **`agents/coordinator-scan.sh`** (`devbox run coordinator-scan`) — the **deterministic gate** in front of
+- **`agents/coordinator-scan.sh`** (`devbox run coordinator-scan`; the loop runs its successor, the
+  [scan island](../../islands/scan/specs/switch-over.md), with this script as the fallback) — the **deterministic gate** in front of
   the LLM coordinator: per stack, list open issues/PRs and answer "is there anything a coordinator tick
   would act on?" (predicate in the script header, mirrors `coordinator/README.md` §State machine). Reports
   the actionable items + the scoped launch command; `--spawn` launches a headless tick. **No subscription
@@ -202,7 +203,7 @@ that and multiplies LLM sessions; global couples unrelated stacks and bloats con
   **Superseded 2026-07-18 (FU-080 per-stack build):** the Composition now renders a
   `coordinate-<stack>` CronWorkflow into `<stack>-agents` (claim `loop.perStack`), running as the
   namespaced `agentstack-loop` SA with broker-fetched, stack-scoped git tokens (TokenReview'd
-  `/loop-git-token`); oracle graduated 2026-07-18 and runs per-stack since. **COMPLETE 2026-07-27 (circles joined 2026-08-03 — four):
+  `/loop-git-token`); oracle graduated 2026-07-18 and runs per-stack since. **COMPLETE 2026-07-27 (circles joined 2026-08-03, idp 2026-12-24 — five):
   all stacks graduated (coordinate + review loops in-ns, 2026-07-26); the global surface is the
   ADR-120 **[switchboard](workflow.md)** since 2026-08-31 (Sensor-edge resolver — repo-dumb rings + capacity
   fan-out; the coordinator-reflex cron retired, per-stack crons are the failure detector); the per-stack review EDGE shipped as FU-100 (2026-07-27).** The ledger
@@ -329,7 +330,7 @@ review edge (FU-100) closed the last latency gap 2026-07-27.
 **The workbench's reach into the loop home** is the Composition's `agentstack-workbench` Role in
 `<stack>-agents`, bound to `<mainRepo>:<stack>-workbench`: submit/watch/delete Workflows, read
 CronWorkflows, read pods, their logs and events — no Secrets, no exec, no direct pod create. A
-workbench Workflow never runs as `agentstack-loop`, the identity the proxy's `/loop-git-token`
+workbench Workflow never runs as `agentstack-loop`, the identity the git broker's `/loop-git-token`
 serves the reviewer and coordinator App tokens to (a stack would approve its own PRs):
 `argocd/resources/agentstack/workbench-workflow-guard.yaml` admits a workbench Workflow only when
 named `wb-*` and every pod of a `wb-*` Workflow only as `agentstack-workbench-run`. That SA holds
