@@ -1246,6 +1246,9 @@ runs it nightly — unit + timer `mgmt-cert-carry` (03:15 UTC, hours after the r
 Europe/Tallinn acme.sh cron), wrapper [`mgmt/scripts/mgmt-cert-carry.sh`](../mgmt/scripts/mgmt-cert-carry.sh)
 from a detached worktree (the drill's reason):
 
+- **A certificate the BACKUP never held arrives UNBOUND**: the carry does not touch frontends, and the HAProxy play's `--check` counts a
+  missing binding as unchanged, so no box run attaches it. Run the HAProxy play on the BACKUP once (`idp-gw-frontend` served no
+  certificate there from its creation until 2027-01-01).
 - **Who is MASTER is read live**, with the converge's own resolver (`ans_carp_map` +
   `ans_carp_backup` in `mgmt-ansible.sh`, §Router config converge): exactly one MASTER + one BACKUP
   and hasync config sync off, or the run fails. After a failover the arguments swap by themselves;
