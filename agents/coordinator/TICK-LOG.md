@@ -17217,3 +17217,44 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
 - 02:01Z — idp#63 r1 (the verification ride): kata-docker/2304Mi, nx-01, 01:04→02:00Z Succeeded, opened idp#85; no
   VM kill. Peaks: pod 0.64 of 6400Mi, agent 633/1024Mi, dind 2658/3072Mi (87% — the tune candidate, 3584Mi after a
   few more rides). #5749 merged 01:05Z, controller rolled 256Mi, window seat-1798765124-384 closed clean.
+
+## 2027-01-01 (~16:30Z →) — primary seat: board sweep, fu-sweep, docs cleanup
+
+Window 2026-12-22 08:00Z → 2027-01-01 17:00Z. **Watermark for the next board sweep: 2027-01-01 17:00Z.** `intake` was not asked for, so it was not run.
+
+- **Board.** Read by subagents: homelab's issues, the alert and lane records, 22 open PRs, the other 14 repos' issues; the seat re-checked each act. Closed on
+  evidence: 18 empty `post-launch:` buckets of closed validated Goals (#3431 #3562 #3733 #3780 #3781 #3898 #3906 #3928 #3965 #3970 #4001 #4003 #4084
+  #4085 #4153 #4154 #4162 #4186); #4984 #5402 #4622 #5090 #4920 (done or recovered); #5613 (router state drops: `state-mismatch` +628 over the
+  24 h capture against +59,515 in 10 h before the `no-sync` rules; `/var/tmp/pfdiag` removed on both routers); #5751 (one stray Pushgateway
+  group deleted, HTTP 202, the other series untouched).
+- **PR #5757** (island rules digest, taken on the operator's word): the coordinator's four edits applied + the ADR-181 link, merged. The worker could not push
+  that branch, the second time after #4673.
+- **idp-system#97 un-wedged:** a launch refused at the WIP limit had left its `state-fp` marker behind, so every pass debounced it. Marker comment deleted →
+  a session started on the next pass (17:04Z). The class is #5764. Also filed: #5765 (an `agent/review` issue merged with `Refs` leaves every report
+  after 21 days).
+- **Retro report lost:** `retro-session-1798434000` (12-28): one cell done 05:11Z, the other rode to the 7200 s workflow deadline, harvest never ran → PR #5767.
+- **Galaxy answers 200 again** → PR #5770 (the two temporary Renovate settings) and PR #5769 (FU-298 (a), not armed: its merge converges the routers). #5578: master
+  merged in, two doc conflicts settled, not armed.
+- **Shadow remediations:** three rows on the scoreboard (right / wrong / wrong; one counts).
+- **fu-sweep:** 116 → 100 open items, 16 archived (FU-013 127 130 155 167 171 172 178 188 200 230 258 262 269 329 334), 33 rewritten against live state, 19 old
+  archive entries expired. Failed soaks: FU-328 (nx-02's VM disk 64 %, 461 GB/day) and FU-322 (Prometheus 25–29 days; the size cap binds).
+- **docs-cleanup:** four subagents, one partition each in its own clone, one PR. `CLAUDE.md` is ~900 bytes shorter.
+- **Gotchas.** `increase()` over `router_decisions_total` reported the quiet old proxy as busy: the series is a row count over a 30-day table, so expiring rows read as
+  counter resets. Subagents killed each other's port-forwards by name; give each its own port.
+
+### Seat handoffs filed (7 files of 12-22 → 12-23, then deleted)
+
+- **alert-dashboard-coverage** (#4836, merged 12-22): four dashboards + `scripts/alert-dashboard-coverage.py`, 229 → 297 of 492 rules covered. FU-332 updated;
+  second-jail-G11.
+- **responder-dashboard** (#4873, #4904, #4914, agent-runtime#210): the hourly `triage-outcomes` job and Grafana `responder-budget`; transcript deep links; the
+  viewer on v2.2.6. All records 10-05 → 12-22: 82 `now` sessions, 0 landed; 146 dig findings, 14 landed. FU-249 and FU-102 updated. Dropped: "the viewer hides
+  goose sessions" (no goose session falls in its 7-day window) and "`ArgoLockPlaneWedged` misses small leaks" (#4911 removed the Pending floor).
+- **nx02-boot-ssd** (read-only look, 12-23): the "disk, not bus" argument corrected in the incident doc. Its FU-328 figures are out of date (161 GB/day then, 461 now).
+  The journald finding stands and is in meta-state.
+- **anthropic-limit-99** (#5003 merged, #5005): dropped, superseded by #5498, which keeps 0.99.
+- **ci-throughput** (#5087, #5098, #5102, #5137): updater reruns run only what the base's change reaches; the deep-dig gate 287 s → 146 s. Re-measured today:
+  first updater merge → merged, median 6.1 min, p90 19.6 (was 7.4 and 46), so the serialization question is dropped. Not built: `deep-dig-test`'s row in
+  `scripts/diff-ci.sh` misses `kube-prometheus-stack-triage.yaml`; the master push run still catches it. Memory `ci-speed-means-pr-throughput` saved.
+- **codeowner-read-skill** (#5106, #5109, #5111; reads of #5093 #5099 #5105): ADR-110 amended, the reader walks the seams. codeowner-read-G1.
+- **idp-stack-bootstrap** (#5069, #5072, c998de0a5, b83af5ef2): the `idp` stack end to end. Dropped: the kind-sweep prefix (`idp-system-system-test-` is in the janitor's list).
+  FU-126 updated; second-jail-G6/G12/G13, maintenance-window-G11/G14.

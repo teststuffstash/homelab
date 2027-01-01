@@ -1,10 +1,8 @@
 # Spike — Talos 1.13 OOMController/PSI: what is tunable, and why the kills come in bursts
 
-**Tracked by:** FU-155 (research half dispatched as homelab#157). **Status:** researched, **no
-decision** — the tune-vs-accept call is the operator's (⚖ below). **Nothing was applied**; this
-document is findings only. **2026-09-24: Option A is overtaken.** The fleet has run v1.14.1 since 2026-09-22
-(FU-033's rollout), and FU-246 (archived 2026-10-03) subsumed the pin. What stays open is the tune-vs-accept ruling on
-v1.14 (FU-155).
+**Status:** closed 2027-01-01 (FU-155, archived; research homelab#157): **accepted as rare** on v1.14.x, by the item's own
+rule (§7, last entry). **Nothing was applied**; this document is findings only. **2026-09-24: Option A is overtaken.** The fleet has run v1.14.1 since 2026-09-22
+(FU-033's rollout), and FU-246 (archived 2026-10-03) subsumed the pin. 
 **Environment (at research time):** Talos **v1.13.2** (now v1.14.1, `tofu/variables.tf`) / Kubernetes v1.36.1; the
 ephemeral/kata tier (`wk-metal-01/02/03` 8GB, `wk-metal-04` 16GB), hardened 2026-07-28 by the
 FU-112(b) kubelet reservations (`tofu/metal.tf` — the `systemReserved`/`kubeReserved` block, ~L105-141).
@@ -306,6 +304,9 @@ Check 2 in particular converts this whole document from "mechanism that fits the
 - **2026-09-28:** a page-cache thrash on wk-03 (v1.14.1, FU-112 reservations in place) produced NO kill
   at all. The kubelet starved and the OOMController stayed silent
   ([incident](../incidents/2026-09-28-wk-03-runner-memory-thrash.md)).
+
+- **2027-01-01 — the 7-day count on v1.14.x:** 2026-12-25 → 2027-01-01, kmsg of all 14 nodes: **one** `OOMController` trigger
+  (wk-metal-03, 12-27 00:05:40Z, a besteffort pod, during the Talos rollout). Rare, so accepted.
 
 ## Related
 
