@@ -142,17 +142,20 @@ def read_fix_round(repo: str, pr: int, issue_comments: Sequence[Any], read: Read
     reviews, failed = _read_list(reviews_call, repo, pr, read)
     if failed is not None:
         return _deferral(failed)
-    # an entry that is no object is no review; an answer with none of them names no review
-    objects = [r for r in reviews if isinstance(r, dict)]
-    if not objects:
-        return _deferral(reviews_call(repo, pr))
-
-    by_time = sorted(objects, key=lambda r: _time(r, "submitted_at"))
-    state = by_time[-1].get("state")
-    if not isinstance(state, str) or not state:
-        return _deferral(f"newest review verdict unparseable for PR #{pr}")
-
     lines = ["## Reviews (newest first)"]
+    # an empty list is an answer: the PR has no review, and there is no verdict to require
+    if not reviews:
+        lines += ["", "_(no review on this PR)_"]
+    else:
+        # an entry that is no object is no review; an answer with none of them names no review
+        objects = [r for r in reviews if isinstance(r, dict)]
+        if not objects:
+            return _deferral(reviews_call(repo, pr))
+        by_time = sorted(objects, key=lambda r: _time(r, "submitted_at"))
+        state = by_time[-1].get("state")
+        if not isinstance(state, str) or not state:
+            return _deferral(f"newest review verdict unparseable for PR #{pr}")
+
     for r in _newest_reviews_first([r for r in reviews if trusted(r)]):
         lines += ["", f"### {login_of(r)} — {_text(r, 'state')} ({_text(r, 'submitted_at')})", "", r.get("body") or ""]
     inline, _ = _read_list(inline_call, repo, pr, read)
