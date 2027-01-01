@@ -24,6 +24,8 @@ Two needs, one substrate:
    coordinator's "learned live on #18" notes) becomes a scheduled, evidence-based loop that
    *proposes* process changes through the existing human gates.
 
+**Tracked by:** FU-228 (bucket retention: what a 30-day sweep must keep).
+
 ## Persistence per role (the 2026-07-08 gap table, current since §A1 shipped)
 
 | Role | Transcript today | Survives pod? |
