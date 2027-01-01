@@ -1,7 +1,6 @@
 # launch — the ride launcher island
 
-**This directory is the starting CONTRACT of a component to be built fresh, not a description of
-running code.** The launch island will be written new under `islands/launch/`, beside the old
+The launch island is built new under `islands/launch/`, beside the old
 launcher it replaces — the way [`gateway/`](../../gateway/README.md) replaced the old router —
 against the pages in [specs/](specs/README.md). The location is **provisional** (the final home is
 the operator's call). The files under [What this replaces](#what-this-replaces--still-live) are
@@ -30,8 +29,8 @@ member list from this table ([ADR-178](../../docs/adr.md)): a row that leaves en
 
 | member | what it is | runtime-read? |
 |---|---|---|
-| [`agents/agent-session.sh`](../../agents/agent-session.sh) | the launcher (4 067 lines and 56 distinct `REPLAY:` clause markers on master, 2026-11-14) | — |
-| [`agents/gateway-admit.sh`](../../agents/gateway-admit.sh) | the shared admission helper (`gw_admit`, `gw_admit_lane`, `gw_release`) — sourced by 4 other launchers and 5 Argo manifests | sourced |
+| [`agents/agent-session.sh`](../../agents/agent-session.sh) | the launcher | — |
+| [`agents/gateway-admit.sh`](../../agents/gateway-admit.sh) | the shared admission helper (`gw_admit`, `gw_admit_lane`, `gw_release`) — sourced by the other launchers, the intake sitting and several Argo manifests | sourced |
 | [`agents/pr-open.sh`](../../agents/pr-open.sh) | written into every recipe ride as `/work/bin/pr-open` (ADR-157) | copied into the pod |
 | [`agents/recipe-lint.sh`](../../agents/recipe-lint.sh) | the recipe YAML gate the launcher runs before a pod exists | executed |
 | [`agents/estimate_budget.py`](../../agents/estimate_budget.py) | the per-session cap estimator + `--emit-cr` | executed |

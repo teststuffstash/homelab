@@ -16,31 +16,11 @@ go to a separate single-node backup Garage outside Longhorn ([`longhorn-backup.m
 > `longhorn-local-xfs`) since 2026-09-07 (ADR-114; §Target architecture below). The bytes are data;
 > the layout/config is code. (It began as a single-node rf=1 trial.)
 
-## One-time layout bootstrap (after the first `tofu apply`)
+## Layout
 
-Garage isn't usable straight from Helm — the single node has no layout (capacity role) yet. This is
-a one-time **platform** step (cluster topology, not app data); run the `garage` CLI inside the pod
-(binary is `/garage`; it reads `/etc/garage.toml`). Buckets/keys come later and are app-owned.
-
-```sh
-KC="--kubeconfig tofu/kubeconfig"
-G="devbox run -- kubectl $KC -n garage exec -i garage-0 -- /garage"
-
-# 1. Find the node id (the long hex before the zone column)
-$G status
-
-# 2. Give this single node a layout role, then commit it (v2 capacity is a size; live value
-#    2026-10-31: 130.4 GiB per zone × 3 zones on longhorn-local-xfs, layout v5; v7 since 2026-12-09 — §Target architecture).
-#    Use the node id from step 1. Verify flag names with `$G layout assign --help` (v2 syntax).
-$G layout assign -z dc1 -c 140G <NODE_ID>
-$G layout apply --version 1
-$G status                      # should now show the node with capacity, no pending layout
-```
-
-That's all homelab does to Garage. **Buckets and keys are owned by the consuming application, not
-by homelab** (ADR-074; pattern in `docs/patterns/app-owned-resources.md`) — the platform provides the *store*; each app provisions
-the *buckets* it needs from its own repo. So `sleep-band` / `sleep-snore` are declared by the
-**sleep-tracking app**, not here. See "Who provisions buckets" below.
+A Garage node stores nothing until it has a layout role (zone + capacity). The live layout is 130.4 GiB per
+zone × 3 zones, v7 since 2026-12-09. How a layout is changed: §Target architecture, "Layout ops discipline",
+and step 6 of the build-out; the CLI is `/garage` inside the pod (`kubectl -n garage exec garage-0 -- /garage status`).
 
 ### Who provisions buckets (app-owned — Crossplane, LIVE)
 
@@ -49,10 +29,9 @@ maps cleanly onto the per-app-repo model (ADR-004): an app declares its own buck
 permission grants, and consumes the generated key as a Secret **in its own namespace**. The platform
 only provides the seam (the Garage admin API + a token).
 
-The mechanism is **Crossplane `provider-terraform`** (ADR-076, live since 2026-06-17): the app
-declares a `Workspace` CR (wrapping the `jkossis/garage` tofu provider) in its own repo, ArgoCD
-syncs it, the provider reconciles in-cluster (admin token injected via ESO), and the generated key
-is published to **Infisical** as the source of truth (ADR-062). Full recipe + conventions:
+The mechanism: a stack declares a `repos[].provision` entry on its AgentStack (ADR-169) and the
+platform's Composition renders the Crossplane `provider-terraform` `Workspace` (ADR-076) that creates the
+bucket, key and grant; the stack-authored `Workspace` manifests are legacy. Full recipe + conventions:
 [`patterns/app-owned-resources.md`](patterns/app-owned-resources.md). Homelab does **not** create
 app buckets or hold app keys.
 
@@ -113,26 +92,17 @@ was Longhorn's (2 replicas per volume); since the rf=3 build-out it is Garage's 
 [`storage-ledger.md`](storage-ledger.md) §tier fence (the 2026-08-04 placement recorded here was
 invalidated by the 2026-08-07 `diskSelector` stamping — read the ledger, not a dated copy).
 
-**What does not protect it:** nothing backs Garage *out*. FU-013 backs other things *into* it. The
-sharp edge is the **meta volume** — LMDB on `longhorn`, tiny next to the data, and losing it makes
-the ~60 GB of blocks unreadable. *(Single-node era — since 2026-09-07 each zone carries its own 30Gi
-meta volume on `longhorn-local-xfs`, §Target architecture.)* **30Gi with `numberOfReplicas: 1` (wk-02) since 2026-08-25**: it
-was 10Gi/2 replicas until the Tier-3 restore filled it, and the `std` tier had no disk that could
-take a second grown replica (hp-01 sits below Longhorn's 25% floor), so redundancy was traded for
-the headroom to finish. Both halves come back with the ADR-114 build-out — **FU-137**. The
-2026-08-25 env rebuild below took the DB from 18.1 GiB to 1.6 GiB (6% of the volume), which
-briefly widened FU-137's options — a second replica would not have needed a disk able to hold
-30Gi of mostly leaked pages. ⚠ **That window has closed: the volume was back at 80% by
-2026-09-06** (25.36 GB live against a 3.95 GB compacted snapshot — 84% leaked pages again), so
-size the second replica against the live figure, not the post-rebuild one. Why it recurs and
-what actually ends it: §Metadata reclamation below.
+**What does not protect it:** nothing backs Garage *out*. Other things are backed up *into* it. The
+sharp edge is the **meta volume** — LMDB, tiny next to the data, and losing it makes a node's blocks
+unreadable. Since 2026-09-07 each zone carries its own 30Gi meta volume, so one lost copy resyncs from
+the peers; why the LMDB env bloats and what reclaims it: §Metadata reclamation below.
 
 Two consequences worth holding:
 
 - `scripts/garage-backup.sh` (`devbox run garage-backup`) pulls every non-excluded bucket to
   `backups/garage/` (gitignored) and **verifies object counts against Garage**, refusing to call a
   short copy a backup. It copies **objects, not volumes**, on purpose: an object copy survives a
-  metadata loss, a block-level snapshot does not. Offsite (AWS/Civo) is the real answer — **FU-137**.
+  metadata loss, a block-level snapshot does not. Offsite is the real answer, parked by the operator (FU-299).
 - Garage durability is now load-bearing for **tofu state** too (FU-012 put three roots there). Those
   additionally have timestamped copies in `~/.claude/homelab-tofu-state-backups/`.
 
@@ -208,7 +178,7 @@ not; the run-id age and the object age diverged by the restore). Expect it after
 
 **What a metadata restore does NOT bring back: grants.** Bucket↔key permissions live in the same
 metadata as everything else, and the recovery path only replays what something *declares*. App
-buckets and keys are declared in Crossplane `Workspace` CRs (ADR-076,
+buckets and keys are Crossplane `Workspace` CRs (ADR-076/169,
 [`patterns/app-owned-resources.md`](patterns/app-owned-resources.md)), which recreate bucket + key
 + grant together — those self-heal. The **hand-made operational keys do not**: `garage key import`
 restores an id/secret so cached credentials keep working, and restores no permissions with it.
@@ -310,10 +280,10 @@ field → `topology.kubernetes.io/zone`: physical box = zone, every pve-pool VM 
 - **Engine:** LMDB stays — upstream recommends it for rf ≥ 2; metadata corruption on one node
   becomes `delete + garage repair tables` (resync from peers), not an incident. fsync +
   snapshots stay as belts.
-- **Backup contracts to the logical-deletion class** (Garage has no S3 object versioning — a
+- **Backup contracts to the logical-deletion class — NOT BUILT (FU-137's next action)** (Garage has no S3 object versioning — a
   write key can delete irreversibly and replication propagates it): in-cluster CronJob syncing
   objects to a std-tier Longhorn PVC (not the Garage zones), pushgateway-alerted. No manual
-  step, no external creds. Offsite stays parked (FU-137).
+  step, no external creds. Offsite stays parked (FU-299).
 
 ### The build-out — rf 1 → 3 on a live single node (executed 2026-09-07)
 
@@ -472,13 +442,9 @@ original pod only.
 
 ### SLO — service level objectives (FU-093, 2026-09-09)
 
-**Objectives** (measured 2026-09-09 post-rotation, **recorded in the dashboard** — ⚠ those were
-5-minute and 1-hour reads; **the 30-day reads on 2026-09-10 say otherwise**: availability per pod
-garage-1 99.90 %, garage-0 98.0 %, garage-2 98.1 % against ≥ 99.95 %; error ratio 0.039 %
-(inside); 24 h-wide p99 read 4.1 s and list 10.3 s, both outside, because they fold in the 08:25Z
-release event that the 5-minute panel forgets. `garage:cluster_health:availability_ratio_30d` and
-`garage:s3_server_error_ratio:30d` are recorded since #1588; no error-budget alert yet — the
-breach is the laptop zone, FU-137's pointer):
+**Objectives** (the "measured" values are 5-minute and 1-hour reads of 2026-09-09). Read over the 20 days to
+2027-01-01, since garage-2 left the laptop: availability garage-0/1/2 99.96/99.98/99.95 %, read p99 0.26 s,
+list p99 0.70 s. No alert reads the objectives yet (FU-229):
 
 - **Availability:** ≥99.95% uptime (measured: 99.95% request-level, 99.87% scrape-level since 2026-08-28 when rf=3 opened)
 - **Error ratio:** <0.1% over 30 days (500/503 servers errors only; 4xx are client errors)

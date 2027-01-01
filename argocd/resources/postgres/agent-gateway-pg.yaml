@@ -1,6 +1,6 @@
 # CNPG Postgres for the agent-gateway (ADR-175, Goal #4465 pin 8). The gateway's store moves here from
-# SQLite on a ReadWriteOnce volume, so it can run two replicas with a rolling update. Additive until the
-# switch-over child (#4475): nothing reads this cluster before then. Copied from grafana-pg.yaml — the
+# SQLite on a ReadWriteOnce volume, so it can run two replicas with a rolling update; the gateway reads it
+# since 2026-12-14 (#4532). Copied from grafana-pg.yaml — the
 # platform pattern; the comments there explain each block.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster

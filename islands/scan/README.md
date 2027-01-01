@@ -1,7 +1,6 @@
 # scan — the agent loop's deterministic scheduler (island)
 
-**This directory is the starting CONTRACT of a component to be built fresh, not a description of
-running code.** The scan island will be written new under `islands/scan/`, beside the old scripts
+The scan island is built new under `islands/scan/`, beside the old scripts
 it replaces — the way [`gateway/`](../../gateway/README.md) replaced the old router — against the
 pages in [specs/](specs/README.md). The location is **provisional** (the final home is the
 operator's call). The scripts listed under [What this replaces](#what-this-replaces--still-live)

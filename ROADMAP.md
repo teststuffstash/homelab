@@ -81,15 +81,15 @@ graph TB
 | 2 — Home Assistant on the cluster | ✅ done — recorder = SQLite-on-Longhorn; network Zigbee coordinator still to buy (FU-034) |
 | 3 — MAC-table provisioning pipeline (Matchbox, no IPMI) | ✅ done (`docs/provisioning.md`) |
 | 4 — Promote to a real bare-metal cluster | ✅ done — 8 metal nodes today (hp-01, m70s, nx-01, cp-03, wk-metal-01..04); thinkcentre left 2026-09-12 to become the management box |
-| 5 — Day-2 operations | 🟡 monitoring ✅ (ADR-042) · GitOps ✅ (ADR-005) · logs ✅ (ADR-083) · CI ✅ (`docs/ci.md`) · **backups 🟡 (Longhorn + CNPG to the backup Garage LIVE — FU-299; Home Assistant config + off-site — FU-013)** |
+| 5 — Day-2 operations | 🟡 monitoring ✅ (ADR-042) · GitOps ✅ (ADR-005) · logs ✅ (ADR-083) · CI ✅ (`docs/ci.md`) · **backups 🟡 (Longhorn incl. Home Assistant + CNPG to the backup Garage, the router config to the in-cluster Garage: LIVE; the off-site copy is open — FU-299)** |
 | 6 — Agent platform | 🟡 see *Agent platform* below — the loop runs unattended per-stack; the open work is programs, not phases |
 
 ## Service tiers (standing design)
 
 **Public (internet-facing) — fronted by Cloudflare.** Live for Home Assistant (Tunnel + mTLS,
-ADR-050/051). The planned **cloud-redundancy half** — a Civo k8s failover origin, normally scaled
+ADR-050/051) and minutark.ee (ADR-101, PublicRoute claims). The planned **cloud-redundancy half** — a Civo k8s failover origin, normally scaled
 to zero, behind Cloudflare Load Balancing origin pools, same workloads deployed to both via GitOps —
-is **not built**; revisit when a public service beyond Home Assistant exists. _Principle note:_
+is **not built**; its revisit condition (a public service beyond Home Assistant) is met since minutark.ee. _Principle note:_
 Cloudflare + Civo are SaaS dependencies — the conscious exception to "self-host everything",
 acceptable at the public edge and replaceable.
 
@@ -112,7 +112,7 @@ work survivable.
    (a battery is a UPS for etcd — `wk-metal-02` until 2026-12-09, `cp-03` since, FU-315), and `cp-02`, a VM on `nx-02` — all three LIVE since 2026-09-22. VIP first on cp-01, then
    the **ServiceAccount-issuer pin** (ADR-136 — the endpoint cutover is an outage without it), then both joins
    back to back, and the endpoint flip last; single OPNsense stays. Mechanism:
-   [`docs/controlplane-ha.md`](docs/controlplane-ha.md). The Nutanix twin pays the ride-pool bill counted below.
+   [`docs/controlplane-ha.md`](docs/controlplane-ha.md).
 2. **Router HA — OPNsense CARP pair: two VMs built from git, `nx-02` (master) + `pve` (backup)**
    (operator, 2026-09-29; roles swapped by ADR-145, 2026-10-01; one per chassis — never both NX nodes, one backplane). `pfsync` = stateful
    failover; **no XMLRPC config sync** — ansible configures each node from git
@@ -162,23 +162,6 @@ hardware register.
 | SFFs (`m70s`, + one more) | `std` + Garage zones, spread equally | ⚠ partly: `thinkcentre` left 2026-09-12 and `hp-01` retires when the next SFF carries `std` — but **two of the three Garage zones are not SFFs** (`wk-02` a pve VM with a passed-through NVMe since 2026-12-09, `wk-metal-04` a desktop), which under these same classes means both zones eventually move. Unsequenced |
 | [The management box](docs/management-box.md) (`thinkcentre`) | R12 out-of-band applier — no workloads, no storage (ADR-129) | ✅ live since 2026-09-13 — main's state + applies, the fleet Talos rollout, helm applies (`docs/management-box.md` §MB1); its test surface is the main root's raw-k8s residue, kept in tofu for it (operator, 2026-09-13). Renovate rides through it for provider pins and the argo-cd / argocd-apps and longhorn patch/minor chart bumps (`docs/dependency-upgrades.md` classes 4–5); class 6 stays human-proposed (G-D); the third control plane (ADR-133) and the CARP router pair (ADR-144) it was to operate on are live. |
 
-⚠ **The three-CP promotion is not free, and its bill is the ride pool, not a hypervisor.** Counted
-from live labels, 2026-09-12 (`kubectl get nodes -L homelab.io/ephemeral,homelab.io/kata`) — not
-from either doc, which disagreed:
-
-| | today (live) | after promoting `wk-metal-02`/`-03` | if the zone-node rule is honoured |
-|---|---|---|---|
-| ARC hosts (`homelab.io/ephemeral`) | 5 — `wk-03` + all four metal | **3** — `wk-03`, `wk-metal-01`, `wk-metal-04` | **1** — `wk-03` alone, a VM on the thin pool that has filled four times |
-| kata-capable (`homelab.io/kata`) | **2** — `wk-metal-01`/`-02` ⚠ though FOUR declare `kata: true` (FU-235) | **1** — `wk-metal-01` | **0** |
-
-The third column is the rule's number, not a forecast: the ledger's zone-node row says a Garage
-zone node must carry no rides, and `wk-metal-01`/`-04` are two of the three zones — so that
-requirement is *already* violated today. Either way the ride box comes before the promotion, or it
-trades every ride for a control plane. (What R12 *does* decouple: the private register's §Strategy 1
-says the third control plane falls back to "a VM on the second hypervisor, and R11 is load-bearing
-again" only **if a laptop is spent on R12** — `thinkcentre` took that job, so both laptops stay
-free and R11 is not load-bearing for the CP goal.)
-
 - **X99 Xeon E5-2680 v4 → Proxmox host.** Great core count; no iGPU (but POSTs headless at BIOS defaults — verified 2026-09-21) and a
   2016 120W chip — keep it a dedicated hypervisor, not part of the zero-touch fleet.
 - **Zero-touch fleet = business mini/SFF PCs with Intel vPro/AMT** (OptiPlex Micro, EliteDesk Mini,
@@ -215,8 +198,8 @@ then moved past itself):
 its `coordinate-<stack>` / `review-<stack>` CronWorkflows in its own namespace with zero
 cross-boundary secrets (AgentStack claim, ADR-085); dispatch is **item-scoped** — a deterministic
 scan emits work units and the LLM judges one item (ADR-094); Argo Workflows + Events is the
-orchestration engine (ADR-093); model and budget decisions moved into the egress path — the ADR-096
-router in the old proxy, now being replaced by the agent-gateway island (ADR-139, `gateway/`). Roles beyond fixer now exist or are specified: coordinator, reviewer, retro,
+orchestration engine (ADR-093); model and budget decisions moved into the egress path — the
+agent-gateway (ADR-139, `gateway/`), which every stack rides since 2026-12-25; the old proxy only awaits removal (FU-270). Roles beyond fixer now exist or are specified: coordinator, reviewer, retro,
 responder, researcher, infra-fixer, prober
 ([`docs/agents/roles.md`](docs/agents/roles.md)).
 
@@ -233,14 +216,10 @@ program.
 
 ### The management box first, then three control planes (ADR-132/-133; FU-235 open)
 
-The box becomes the reconciler for what ArgoCD cannot reach — the tofu roots and the metal fleet's install —
-and only then are control planes multiplied under it. Phases and their next deliverable: **(a)** the
-declared-vs-live diff on the box's belt — FU-235; **(b)** the controller-substrate spike on a throwaway VM
-— FU-242 ([`docs/spikes/tofu-controller-on-the-box.md`](docs/spikes/tofu-controller-on-the-box.md));
-**(c)** the impact line in the sentinel verdict + box-run maintenance verbs, first human-ordered; **(d)**
-`reconcile: auto` on the compute tier, WIP 1; **(e)** the control-plane endpoint VIP — FU-243 — then the two
-joins. **(b)–(e) done by 2026-09-22** (the spike said NO to a controller — hand-rolled loops stay; three CPs since ADR-133; `docs/management-box.md` §MB4); (a) is FU-235. The management-box rolling control-plane upgrade verb is now built and rehearsal-proven
-(PR#1778); after the three members are Ready it converges them one at a time. Design:
+The box is the reconciler for what ArgoCD cannot reach — the tofu roots and the metal fleet's install.
+Done by 2026-09-22: the sentinel's impact line, `reconcile: auto` on every Talos node one at a time, the
+control-plane VIP and the third control plane (the controller-substrate spike said NO — hand-rolled loops
+stay). Open: the `install_disk` axis of the declared-vs-live diff — FU-235. Design:
 [`docs/management-box.md`](docs/management-box.md) §MB4; §HA model above carries the order.
 
 ### Platform self-service via Crossplane — "homelab as AWS/Civo" (FU-039)
@@ -276,14 +255,12 @@ shapes use the same readable **`2026.<m>.<d>-g<sha>`** version and a first-party
 | snore-recorder | ArgoCD **PostSync hook Job** in sleep-iac (in-cluster `ansible-playbook`; failed playbook = failed sync = red app; `syncPolicy.retry` = backoff; nightly CronJob for the offline-Pi gap) | ✅ built 2026-08-02 (sleep-iac#13–16 + snore-recorder#15; proven 2026-09-27: sleep-iac#93 → Pi converge in 3 min; FU-051 archived 2026-10-24) |
 | homelab | a deploy TARGET whose gate is now PATH-based, not CI-only: `require_approval = true` + `require_code_owner_review = true` with a repo-root `CODEOWNERS` (FU-068, 2026-08-04), and `ci` grew past `argocd-validate-pins` to `manifest-lint` (kubeconform) + `tofu fmt` + the model/router/FSM lints. `docs/agents/iac-lane.md` §The platform lane | ✅ |
 
-**The other half (ADR-152): the surfaces ArgoCD and tofu do NOT reconcile.** A merged change to
-these deploys *nothing* today. Each needs either an automated apply or an explicit human-applied
-ruling plus a drift belt:
+**The other half (ADR-152): the surfaces ArgoCD and tofu do NOT reconcile.** Each needs
+either an automated apply or an explicit human-applied ruling plus a drift belt:
 
-- **OPNsense** — `ansible/opnsense-*.yml`, applied by hand via `scripts/opnsense-playbook.sh`;
-  merged `group_vars` changes just sit (since 2026-10-27 the box converges the CARP BACKUP — step 3
-  below; the MASTER step is `on` since 2026-12-29, so the box converges the MASTER too). Candidate shape = the snore precedent (in-cluster ansible
-  Job, PostSync or CronJob) with creds via ESO; a nightly `--check` diff → alert is the minimum belt.
+- **OPNsense** — `ansible/opnsense-*.yml`: the box converges the CARP BACKUP (since 2026-10-27), then the
+  MASTER (since 2026-12-29) — step 3 below. The security-boundary plays stay a hand run of
+  `scripts/opnsense-playbook.sh`.
 - **Proxmox host (pve)** — host config beyond what `tofu/provisioning/` owns; pure hands-on SSH.
 - **Home Assistant** — `homeassistant/` applied imperatively.
 - **Matchbox** — `ansible/matchbox*.yml` — box-applied since 2026-10-26 (step 2 below).
@@ -323,7 +300,7 @@ Order, lowest blast first; each step is a lease-wrapped box run and a capability
    confirmed; CARP maintenance, the canary `check` on the converged peer, the node-local restore armed in
    maintenance), policy `master:` landed `shadow`. `ans_master_step` STOPs when a
    CARP toggle cannot be confirmed (`ans_carp_maint` rc 2, as the firmware leg's `fwm_maint` does; #5550 review). The shadow read was clean
-   on 12-27 and the operator flipped `master: on` 2026-12-29. The first box-run MASTER converge CONFIRMED the same day (#5646, attended). Next: a few more attended passes read, then unattended.
+   on 12-27 and the operator flipped `master: on` 2026-12-29. Two box-run MASTER converges CONFIRMED the same day (the first, #5646, attended).
 4. **Firmware along the same rolling path** — test VM (roll back to baseline, update, harness, move
    the baseline) → BACKUP (snapshot, update, `check`) → MASTER (maintenance, update, `check`, leave),
    one lease renewed per node. Majors: box-run after ONE attended drill along this path (the ADR-149
@@ -333,8 +310,8 @@ Order, lowest blast first; each step is a lease-wrapped box run and a capability
    `shadow`, **`on` since 2026-12-04** (#4086) — docs/management-box.md §MB3 "Router firmware — the test-VM leg"). The
    BACKUP leg is built (`router_firmware.backup`, `on` since 2026-12-13 after two clean shadow passes —
    docs/management-box.md §MB3 "Router firmware — the BACKUP leg"); attended 12-13, unattended 12-19. The MASTER leg is built
-   (`router_firmware.master`, `on` since 2026-12-26, the first update held for an attended grant: maintenance → canary on the peer → snapshot → update → confirm → leave —
-   docs/management-box.md §MB3 "Router firmware — the MASTER leg"); first run attended. Every router fetches from the LAN mirror on the box,
+   (`router_firmware.master`, `on` since 2026-12-26: maintenance → canary on the peer → snapshot → update → confirm → leave —
+   docs/management-box.md §MB3 "Router firmware — the MASTER leg"); first run attended; next is the first unattended update (FU-297). Every router fetches from the LAN mirror on the box,
    set by the leg (FU-297 (1), docs/management-box.md §The router package mirror).
 
 Not in the program: Proxmox hosts (attended until FU-306 + compute HA), substrate through Renovate
@@ -423,14 +400,14 @@ Bucket A/B enumeration in `docs/agents/meta-state.md`.
 
 | # | stint | pointers |
 |---|---|---|
-| S1 | platform retro split — **DONE 2026-08-19 (stint #587)**; the 08-24 fire failed (529 storm + #861, fixed PR#864), the re-fire DELIVERED r1 2026-08-25; residual acceptance = the Mon 08-31 clean unattended fire | FU-058 |
-| S2 | replay cleanup completion — **DONE 2026-08-19 (stint #661: batches 2–4 + fold-in landed, the #354 adversarial acceptance PASSED first try)**; residual moves ride FU-167 by fix-density | FU-167, homelab#661 |
+| S1 | platform retro split — **DONE 2026-08-19 (stint #587)**; the 08-24 fire failed (529 storm + #861, fixed PR#864), the re-fire DELIVERED r1 2026-08-25; the series' later state is the retro island's ([`islands/retro/`](islands/retro/README.md)) | FU-058 |
+| S2 | replay cleanup completion — **DONE 2026-08-19 (stint #661: batches 2–4 + fold-in landed, the #354 adversarial acceptance PASSED first try)**; old-form families convert when touched ([`agents/replay/README.md`](agents/replay/README.md) §The cleanup contract) | homelab#661 |
 | S3 | belts & lint upkeep — sentinel pushgateway blind: DONE 2026-08-19 (FU-176 archived); transport-lint signatures: DONE (homelab#564 closed 2026-08-19); remaining: ratchet `unreplayed` backfill, by fix-density | the FSM `unreplayed` rows |
 | S4 | context & vocabulary — **DONE 2026-08-23 (stint #762)**: role×context×source dedup, jail cards, glossary + mission rename (FU-117 + FU-163 both archived) | — |
 | S5 | corpus diet — **CLOSED 2026-09-14 (stint #979**, originals #981–#984: ADR-116 sweep, ADR-117 §-anchors, heat-cited trims, the deep comb**)**. The 2026-08-23 sequencing ruling (last, after the FU drain + G-A) held: trimming before closure preserves the status scaffolding; doc-heat reads better on goal-era transcripts | FU-164, homelab#979 |
 | S6 | epic post-deploy mechanic — **originals 7/7 DONE 2026-08-20 (stint #716, one session; closeout 1 on the parent)**: contract rule 8 + rule-7 lane split, reviewer depth guard (PR#727 — incl. the seat-caught heredoc generation-time corruption class, → #734), responder `Cause:` bind, brief play doors, unbound-sprout belt, seat pastes, retro filing rule. **TREE EMPTY same day** (4 sprouts drained, all harvest-bound at honest depth; + the HEREDOC-FN-DOLLAR lint signature); parent CLOSED after its quiet window; per-repo fix.yaml pastes trail at fix-density | FU-090, homelab#716 |
 | S7 | merge-path updater in-cluster — **DONE 2026-08-26 (stint #741, cutover #745)**: exporter edge + */15 Argo cron running `agents/update-pr-branch.sh`, ten callers + the hosted reusable deleted, `MERGE_GH_APP_*` org secrets destroyed, the FU-183 pro-rated burn alert live (PR#756). Acceptance watch: no BEHIND PR >30m; hosted updater runs structurally 0 | ADR-111, homelab#741 |
-| S8 | **LAUNCHED 2026-09-05 → homelab#1418** (originals #1419–#1424 + the parser/JOIN pair filed off the inventory; the ADR pair = **ADR-125** (repo, base) + **ADR-126** themes, drafted at the head sitting). **subtract readers — ADR-122 goal-tree dispositions, then (repo, base) serialization + v1.3 themes (re-headed 2026-09-03; was "merge lanes", operator 2026-08-26).** New head = the ADR-122 build, in order: (a) bare-tree-member walk RETIRED — **LANDED 2026-09-05, PR#1400** (one scan block deleted to a tombstone + the goal family's four walk rows converted to three ADR-122 pins; #1249's three misfire shapes collapse into one inert row, and `bare-member-counted-not-queued` pins the positive half — the container COUNTS an undispositioned member in its burn-down while nothing queues it); (b) the machine block + ONE parser (Python, ADR-113) replacing the 13 line-anchored body grammars, `Origin:` included; (c) tree-member disposition `undispositioned | adopted | deferred` written by checkpoint/closeout, read by trigger (b), the completion predicate and goal-lint — an undispositioned member wakes, never blocks; the `post-launch:` title exclusion dissolves into it; (d) `agent-fix` off the dispatch precondition JOIN. Acceptance adds: no reader other than dispatch/finalize/the belts mutates author labels; #1315's shape replayed (undispositioned member → checkpoint wake, not a hold); the consumer card shrinks to three author acts (body block, parent, `agent/queued`). Then the original heads = the ADR pair in one sitting: (repo, base) as the serialization unit (the reflex/updater/scan lanes split per base — the merge→behind→dismiss chain is base-local, TICK-LOG 2026-08-26 + #829's reframe comment) + theme-branch adoption (the banked v1.3 block promotes; version-table row "design accepted, build = S8"). Originals ≈ reflex per-base pick, updater per-base pick, scan per-lane walk + caps (ABSORBS #829), theme mechanics (decompose play ≥2-shared-surface, rule-7 depth-guard re-key, master-refresh hop), FSM/doc currency, per-lane famine gauges. **Dogfood deliberately OUTSIDE the stint**: the first new platform Goal after S8 runs a theme; acceptance = per-lane famine numbers + codeowner-tax-per-theme vs G-A's per-child baseline. After S5. **v1.3.1 (2026-09-01): the #1162 manual pilot ran and the banked block now carries the refined candidate** — S8 gains the membership test (Touches-vs-fix-surface + pin allowance), the `Origin:` line + typed defer/release, and checkpoint theme-FORMATION (nominate→judge→mint→branch→queue) as originals; the park-economics delta (updater skip + cap split) rides #887 + FU-199 independently; adoption gate = wave 2 (dispatch-belts theme at #1162's close sweep) reading ≤5 interventions / 0 summonses / 1 owned read. **DONE 2026-09-14** — originals #1419–#1423 CLOSED (dispositions PR#1400/#1461 lineage, the ADR pair, per-lane reflex/updater/scan + famine gauges, theme mechanics PR#1530/#1531/#1535) and #1424 (FSM + doc currency) closes with its currency PR: both FSM yamls read current (ADR-125 per-lane guards on the merge-path model, the ADR-126 theme rows on IL-T12/IL-T15, `replay:` on the new fixtures). **Dogfood LIVE**: the first themed platform Goal is **#1640 → theme #1641 `router`** (branch `goal/1640-router`, cut 2026-09-13) — the acceptance read (per-lane famine numbers + codeowner-tax-per-theme vs G-A's per-child baseline) lands at its close sweep | issue-authoring.md §Theme-branch decomposition for deploy-to-test stacks (v1.3) + §v1.3.1 — the #1162 wave-1 pilot's refinements (ADR-126), #829 (absorbed at authoring), #828 (independent, stays queued), FU-168, FU-199, homelab#887 |
+| S8 | **subtract readers** — ADR-122 goal-tree dispositions, then (repo, base) serialization (ADR-125) and themes (ADR-126) — **DONE 2026-09-14** (homelab#1418). Dogfooded outside the stint by the first themed Goal, #1640 → #1641 `router`, closed 2026-11-01 | [issue-authoring.md](docs/agents/issue-authoring.md) §Theme-branch decomposition, homelab#1418 |
 
 **Goal candidates** (authored AT LAUNCH, in rough order — the Goal dogfood begins here once the
 stints clear; the goal lane's pause conditions read met as of 2026-08-19). The NEXT platform
@@ -443,7 +420,7 @@ deliberately finished the old way):
 | G-A | **every role routes** — the chainless completion. **LAUNCHED 2026-08-23 → homelab#775, CLOSED 2026-09-02** (status lives there) | charter build items 3–6 + flip acceptance 2–4; #516 family decorrelation; FU-127; FU-095 (a)/(c); ex-FU-179 strike policy (ruled); FU-180 relates (accounting half) |
 | G-B | **assurance** — SLO error-budget teeth (ex-FU-104), the lens tail (ASVS/e-ITS + the blocking knob, ex-FU-101), the responder remediation dial (ex-FU-103), prober briefs/edges | [roles.md](docs/agents/roles.md) §SLO machinery, §Lenses, §responder, FU-102 |
 | G-C | **self-service & catalog** — the FU-039 program + XRDs superseding SERVICES.md | FU-039, FU-049 (§Programs above) |
-| G-D | **Renovate live for the platform stack** — charter drafted and preserved in closed #502; re-mint at launch. First class-6 (cluster-substrate, human-applied) ride = the Talos 1.13.2→1.13.8 patch, the #857 consumer (operator, 2026-09-01: parked on this launch, not a separate sitting). **Applies ride the management box** (operator, 2026-09-13): the stint after the box proves phase B on its test surface — `docs/management-box.md` §The test surface. **Ordering ruled 2026-09-18 (operator): the ROLLOUT is automated FIRST.** An automatic version-bump PR buys nothing while landing it still costs a manual sitting — so the node-upgrade verb and the box-run rollout (ADR-132's `reconcile: auto`, WIP 1) are the PREREQUISITE for Renovate on class 6, not the other way round. The three converging enablers are now all in hand: the verb, the management box, and enough hardware for ADR-133's three control planes (FU-243). Detection of "we are behind / out of support" SHIPPED 2026-09-23 — the box belt's substrate check (`docs/management-box.md` §MB2; FU-254, archived). **Before the Goal (operator, 2026-09-21): a few manual, ATTENDED version bumps through the box path, one with a deliberate rollback** — "letting renovate create 20 PR-s is too much for untested flows". **RE-HEADED 2026-09-25 as stint S9 → homelab#1985** (the #502 charter is the parent body; status lives there). **S9 landed 2026-09-27:** ADR-141 + its amendment (blast class picks the lane), the migration lens (`agents/lenses/migration.md`) + the launcher-owned handoff, the `.github/workflows` pin carve-out on all four platform repos with the FU-1990 rollback chain drill-proven, the terraform + npm lanes, and the first proven merges per class (`docs/dependency-upgrades.md` §"Last proven end to end"; FU-125 archived). **What remains rides the two open originals:** #1988 (the runtime-in-prod + substrate rows — the base-image-major post-merge revert half was built 2026-10-31 but no armed merge has run yet; class 6 Talos/Kubernetes/Cilium through Renovate is this row) and #1991 (one proven merge per class — what it still waits on: [`docs/dependency-upgrades.md`](docs/dependency-upgrades.md) §Stint S9 status). Closed since: #1992 (the generated 7-column coverage table + the liveness gauges, 2026-09-27) and #2014 (version sets, 2026-10-31). FU-046 (the `deps-review` → worker loop) PROVEN 2026-10-12 (sleep-tracking#191, archived) | homelab#1985 (stint S9) → #1988, #1991; homelab#502 (closed, body = the draft), #857 |
+| G-D | **Renovate live for the platform stack** — re-headed 2026-09-25 as stint S9 → homelab#1985 (the charter of closed #502 is its body; status lives there). Landed: blast class picks the lane (ADR-141), the migration lens, the workflow-pin carve-out with its rollback chain, the terraform + npm lanes, the coverage table, the version sets. **Ordering ruled 2026-09-18 (operator): the ROLLOUT is automated first, the bump PRs after** — class 6 (Talos, Kubernetes, Cilium) is FU-319 under ADR-180: patches automatic, minors as `major` PRs in an attended window. Open originals: #1988 and #1991 — [`docs/dependency-upgrades.md`](docs/dependency-upgrades.md) §Stint S9 status | homelab#1985 → #1988, #1991; FU-319 |
 | G-F | **stack MCP attachment + probe classes** — **LAUNCHED 2026-08-30 → homelab#1039, CLOSED 2026-09-02** (status lives there). Claim MCP knob + egress leg, launcher `--mcp-config` + env-card nudge/version-skew lines, probe strike isolation, the ⚖ class-2 sanction. Jumped the G-C/G-D queue on operator accept: the only candidate with an external consumer blocked on it (oracle class-2 + the #270 dogfood window's feedback rows; proposal routed via the mono seat 2026-08-30). Oracle-side halves stay stack-owned (homelab#289 un-parked, unqueued) | homelab#1039, homelab#289, FU-102, roles.md §prober |
 | G-G | **minutark.ee public edge** — first Cloudflare-live product service (oracle §4a proposal as amended 2026-08-30). **Both unblockers VERIFIED DONE 2026-09-02** (seat ground-truth pass): the two-zone ingress token is applied (token-root state carries the minutark zone id; the cf-api-proxy's live token lists both zones via `/zones`) and the DNSSEC DS is published at the .ee parent (dig DS + `ad` flag validate; the 2026-08-09 "active"-panel illusion resolved by the operator's zone.ee hand-back). Then **two PublicRoute profiles as composition DEFAULTS** — `consumer` (minutark.ee: edge caching + RUM) and `api` (mcp.minutark.ee: rate limits + origin policy + affordable hardening) — secure-by-default per ADR-119 (a capability whose honest consumer answer is always yes ships in the profile, never as a request; plan-tier affordability is a PLATFORM fact; the `api` profile never carries analytics — the zero-client-context pitch stays structurally clean), plus the observability-EXPORT claim field (edge metrics → the stack's Grafana/KPIs/status page) and the LB/failover posture call. **Demand FILED per ADR-119 + consumer contract anchored on it (2026-09-02): oracle-iac#485 (api profile — incl. the ⚖ threshold-as-claim-field ruling) + oracle-iac#486 (observability export)** — the board's DEMAND slice carries them. **LAUNCHED 2026-09-02 → homelab#1302** (operator-ordered, Budget: 30; seat-decomposed same session: #1303 field+fan-out+proxy-table → #1304 api / #1305 consumer / #1306 observability-export → #1307 docs+live-proof, all queued on `goal/1302-public-edge`) | oracle-iac#485/#486 (contract comments), ADR-119, ADR-101, `tofu/cloudflare/minutark.tf` |
 | G-H | **the router routes, the launcher retries** — provider-axis strikes, per-session pins, no coordinator tax on an empty ride. **LAUNCHED 2026-09-13 → homelab#1640** (themed, the FIRST live ADR-126 theme: #1641 `router` on `goal/1640-router`; UNQUEUED until the #1231 verdict + S8 read, operator order; #1231 closed 2026-09-14, the theme assembled + CLOSED 2026-09-16 via PR#1734 — the Goal #1640 closed 2026-11-01) | charter ⚖ router-first corollary (b) rung-0 un-banked for the salvage-none case; FU-186/200/201/202/213; #1231 out-of-scope list; 2026-09-13 five-strike world |
@@ -472,7 +449,7 @@ when apt pain is real.
 - ⚠️ **Reinstall-loop danger:** if PXE serves an installer unconditionally, a box reinstalls every
   boot. Disk-by-default Matchbox + transient install flags prevent this (`docs/provisioning.md`).
 - **No-iGPU POST:** many desktops won't boot headless without a GPU. Fleet boxes need iGPU or BMC video.
-- **Proxmox hosts are not clustered** (`pve`, `nx-02`) — each is a SPOF for its own VMs until compute HA (§HA model layer 3). Keep backups off-box (FU-013).
+- **Proxmox hosts are not clustered** (`pve`, `nx-02`) — each is a SPOF for its own VMs until compute HA (§HA model layer 3). The backups sit on `nx-02`, so they cover the loss of `pve`, not of `nx-02` itself ([`docs/longhorn-backup.md`](docs/longhorn-backup.md)); the off-site copy is open (FU-299).
 - **HA radio = single point of failure** even networked; the coordinator going down takes Zigbee with it.
 - **Talos has no SSH/shell** — all via `talosctl`. Mindset shift from Rocky/Ubuntu.
 - **AMT security:** a neglected AMT is a backdoor — strong password, LAN-only, patched.

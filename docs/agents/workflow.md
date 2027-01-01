@@ -117,7 +117,7 @@ the coordinator cron fires while the subscription window is hot:
    admit the review — a parked review loses nothing, the `*/15` backstop re-lists the PR later.
 5. In-flight sessions are never killed by admission; it holds back the next dispatch.
 
-For OpenRouter workers there is also the **account-credit floor** in
+A ride on the old `/route` path (no stack's loop takes it) also has the **account-credit floor** in
 `agent-session.sh` (FU-088b, `OPENROUTER_MIN_CREDIT`, default $0.25). That floor reads the balance
 from the proxy's `GET /router-status` → `.openrouter_capacity.credit_usd` (unauthenticated,
 in-cluster; sourced operator-gauge → proxy → launcher), **not** from OpenRouter's `/api/v1/credits`,
@@ -133,7 +133,7 @@ balance is available (unreachable proxy, dead credit leg, or a value held past t
 **The Argo-native layer (2026-07-17):** the three subscription-holding workflows (review-reflex
 tick, coordinator tick, the Sensor-submitted `review` Workflow — each holds its container for
 the session's whole duration) also declare a native Argo `synchronization` semaphore
-(`subscription-capacity` ConfigMap, key `claude` — mirrors the proxy's `SUBSCRIPTION_MAX_RUNNING`, `"5"` live 2026-10-14). An over-cap submission **queues**
+(`subscription-capacity` ConfigMap, key `claude` — in step with the gateway's `rails.anthropic.max_sessions`). An over-cap submission **queues**
 ("waiting for lock" in the Argo UI, priority-ordered) instead of being deferred-and-rediscovered
 — work waits in line rather than relying on the next level-triggered pass. Deliberate layering,
 not redundancy: Argo counts only Argo-run *workflows* (interactive rides and jail launches are
@@ -143,7 +143,7 @@ semantics, admission decides capacity. ConfigMap semaphores are namespace-scoped
 workflows carry no Argo semaphore (decided with FU-080: per-stack capacity = the gateway's
 admission, no cross-ns semaphore — the Composition's rendered crons rely on it).
 Never suspend a schedule for capacity — `suspend: true` is state that rots.
-**The [Go rail](chainless-redesign.md) runs the same pattern (ADR-107/FU-170, 2026-08-17).** Go-rail rides
+**On the old `/route` path the [Go rail](chainless-redesign.md) runs the same pattern (ADR-107/FU-170, 2026-08-17).** Go-rail rides
 (`rail=opencode-go` pods) gate on `GET /opencode-limit`: self-metered usage-value windows
 ($12/5h · $30/wk · $60/mo, epoch-anchored grids — gometer, PR#481; drawn at LIST price on raw
 tokens, badge-halved) plus the FU-088-pattern **concurrency semaphore** — the proxy counts
@@ -203,7 +203,7 @@ transitions out, never a board scan. The design, as built:
   "the merge path must not depend on the self-hosted tier being awake") is **RETIRED — ADR-111,
   cutover executed 2026-08-26 (homelab#745)**: the independence was per-leg while CI and review
   are cluster-resident, and the GitHub cron backstop was 91–96% of the hosted-minutes burn — the
-  updater runs in-cluster (stint S7, homelab#741; `agents/update-pr-branch.sh` +
+  updater runs in-cluster (stint S7, homelab#741; `islands/scan/bin/update-pr-branch.sh` +
   `agents/coordinator/update-pr-argo.yaml`):
 
   | scan clause (transition) | who causes it | edge emitter | latency (today: ≤10 min) |
@@ -211,7 +211,7 @@ transitions out, never a board scan. The design, as built:
   | C4/C5: worker terminal, no PR (incl. `AGENT_STRIKE`) | `agent-session.sh` launcher — it *posts* the strike comment | launcher curls `/coordinate` right after | instant — the #29 case |
   | PR → `CHANGES_REQUESTED` (round N+1) | reviewer pod (`reviewer-session.sh` verdict) | reviewer curls after posting the verdict | instant |
   | PR → `CHANGES_REQUESTED` by the specs reviewer (round N+1; on a goal-assembly PR the scan's `assembly-cr` checkpoint) | the `specs-review` tick ([`agents/specs-reviewer-session.sh`](../../agents/specs-reviewer-session.sh)) | the tick curls `/coordinate` with a repo-dumb `{repo}` right after the verdict is submitted (`ring_coordinate`); its approvals ring nothing | instant (one resolver hop) |
-  | `merge-conflict` label appears | the in-cluster updater (`agents/update-pr-branch.sh` armed∧DIRTY labeler, leg 3 — ADR-111, cutover 2026-08-26; the 422 leg stopped labeling at homelab#986/PR#1005, so a conflict surfaces one pass later as DIRTY rather than immediately) | exporter piggyback, BUILT 2026-08-11 (#285): `maybe_dispatch_conflict` rings `/coordinate` with `{stack, loop_ns}` — the label was already in the 120 s poll, nothing read it (PR#275 waited out the cron) | ≤2 min |
+  | `merge-conflict` label appears | the in-cluster updater (its armed∧DIRTY labeler, leg 3 — ADR-111, cutover 2026-08-26; the 422 leg stopped labeling at homelab#986/PR#1005, so a conflict surfaces one pass later as DIRTY rather than immediately) | exporter piggyback, BUILT 2026-08-11 (#285): `maybe_dispatch_conflict` rings `/coordinate` with `{stack, loop_ns}` — the label was already in the 120 s poll, nothing read it (PR#275 waited out the cron) | ≤2 min |
   | un-armed `major` PR appears | Renovate + `devbox-update.yaml` — **both self-hosted on ARC**, centralized in homelab `.github/workflows/` (not N repos) | one curl at the end of the `devbox-update.yaml` run (Renovate's ring REMOVED 2026-09-25 — FU-290: under PR churn its org-wide ring drained the shared GraphQL pool; the per-stack crons pick Renovate's PRs up on schedule) — `{repo}`-only, which is now ENOUGH: the switchboard (ADR-120; was the global scan) resolves repo → {stack, loop_ns} and re-rings the stack's own loop (FU-144 receiver-side fan-out, built with A2) | instant (one resolver hop) |
   | issue gains `agent/queued` | whoever applies the label — a **jail LLM session** authoring issues from specs, or a hand-labelling human | **two emitters.** The authoring session rings the doorbell itself: mono jail → `bash scripts/reflex-now.sh coordinate-<stack> <stack>-agents`; stack jails → curl `/coordinate` once it exists — the webhook needs **no RBAC into `agent-coordinator`**, exactly the FU-080 airlock shape. **Plus** exporter piggyback, BUILT 2026-08-18 (#505): `maybe_dispatch_queued` rings `/coordinate` with a repo-dumb `{repo, number}` on the appearance edge of `agent/queued` ∧ ¬`direction-change` ∧ ¬`agent/error` (ADR-122 (2), S8 #1432 — `agent-fix` dropped off the JOIN; `queued_dispatchable` mirrors the scan clause label for label) — a hand-applied label rings too (the #459 gap: sleep-tracking#121; homelab#478/479/491) | instant, author-fired; exporter piggyback ≤2 min |
   | a PR MERGES (merged-closeout / the goal chain / sibling platform repos) | GitHub auto-merge — off-cluster by nature, minutes after the last in-cluster actor exited | exporter piggyback, BUILT 2026-08-12 (ADR-106 (6)): `maybe_dispatch_merged` — a number leaving the poll's open set is REST-checked once (`merged` authoritative) and rings with {stack, loop_ns}; before this NOTHING rang on merge anywhere (the v1.1 spike's finding 6 named the sibling repos; the gap was fleet-wide) | ≤2 min |

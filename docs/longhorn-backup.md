@@ -39,7 +39,8 @@ node0 had 625 MB free. A container costs only what Garage uses. The pool is alre
 replica inside the same LXC.
 
 **Same failure domain, accepted for now.** nx-02 is one chassis with nx-01 (storage-ledger's
-"ONE failure domain" row), and it carries no Longhorn replica. So a disk or Longhorn failure on the
+"ONE failure domain" row). Its one Longhorn disk (wk-04's SN530, `bulk`) is a separate drive from the
+target's pool and held no replica on 2027-01-01. So a disk or Longhorn failure on the
 std/bulk tiers cannot reach the target. Losing the nx-02 box loses only the backups, never the
 originals — but a dead target stalls CNPG's WAL archiving, and unarchived WAL filled Postgres volumes
 on 2026-11-20 ([incident](incidents/2026-11-20-nx-02-boot-disk.md); `CNPGWALArchivingFailing` since #3625,
@@ -57,9 +58,9 @@ volume carries no recurring-job label and is backed up by nothing.
 |---|---|---|---|
 | **daily** | `home-assistant-config`, `unifi-config` (with the UniFi `.unf`, §UniFi), `forgejo/gitea-shared-storage`, `cad/cad-data` (labels on the PVC in `argocd/resources/cad/cad.yaml`) | irreplaceable state | ≈ 2 G |
 | **none — the .unf covers it** | `unifi-mongo` | the settings-only `.unf` on `unifi-config` restores the controller; what Mongo adds is statistics (§UniFi) | — |
-| **none — the record is Garage** | `coordinator-transcripts` (×5) | a working mirror: the session exit trap uploads every file to `s3://agent-transcripts` (`agents/coordinator/transcripts-pvc.yaml`) | — |
-| **none — CNPG backs itself up** | the CNPG instance volumes (`infisical-pg-*`, `forgejo-pg-*`, `grafana-pg-*`, `oracle-pg-*`) | the Barman Cloud plugin into `cnpg-<ns>` buckets on this same Garage: WAL + daily base backups, consistent, one copy per database instead of two (ADR-147, [`postgres.md`](postgres.md) §Backups). A block backup of these is ~full every day (2 MiB amplification) | — |
-| **none — rebuildable** | the registry/pypi/npm/nix/uv caches, `mirror-*`, `arc-uv-cache`, `registry-data` (CI rebuilds it), `devbox-search-data`, eventbus JetStream, `redis` | a cache re-warms. A day of slow builds is the cost, not data loss | — |
+| **none — the record is Garage** | `coordinator-transcripts` (one per stack + `agent-coordinator`) | a working mirror: the session exit trap uploads every file to `s3://agent-transcripts` (`agents/coordinator/transcripts-pvc.yaml`) | — |
+| **none — CNPG backs itself up** | the CNPG instance volumes (`infisical-pg-*`, `forgejo-pg-*`, `grafana-pg-*`, `agent-gateway-pg-*`, `oracle-pg-*`) | the Barman Cloud plugin into `cnpg-<ns>` buckets on this same Garage: WAL + daily base backups, consistent, one copy per database instead of two (ADR-147, [`postgres.md`](postgres.md) §Backups). A block backup of these is ~full every day (2 MiB amplification) | — |
+| **none — rebuildable** | the registry/pypi/npm/nix/uv caches, `mirror-*`, `github-mirror-cache`, `arc-uv-cache`, `registry-data` (CI rebuilds it), `devbox-search-data`, eventbus JetStream, `redis` | a cache re-warms. A day of slow builds is the cost, not data loss | — |
 | **none — accepted loss** | `prometheus-*`, `data-loki-0`, `alertmanager`, `pushgateway` | telemetry history. Losing it is acceptable | — |
 | **none — own replication** | `data-garage-*`, `meta-garage-*` | Garage rf=3 across three zones. 340 G does not fit here, and backing up Garage means bucket-level copies off-site, not block backups | — |
 
