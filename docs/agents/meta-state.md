@@ -18,20 +18,19 @@ dig for days by being listed). Write the marker only when the cause is known; th
 ## Live state (pruned 2027-01-01: every bullet re-verified live; evidence in TICK-LOG; the forward plan is the ROADMAP work map)
 
 - **⚑ DO FIRST:**
-  1. **Router: PR #5769 (FU-298 (a)) is open and deliberately NOT armed**: its merge makes the box converge both router nodes. Read the
-     test-VM verdict on it, then arm it in an attended window; the first converge must change no BGP neighbour.
+  1. **Router: PR #5769 (FU-298 (a)) is open and deliberately NOT armed**: its merge makes the box converge both router nodes. The test VM
+     PASSED it 01-01 (acme bgp unbound haproxy); arm it in an attended window, on the operator's word; the first converge must change no BGP neighbour.
   2. **Old proxy (#4822):** seven quiet days ended 01-01 01:00Z, only `POST /report` seen. The operator is told (01-01 report); on their word open the
-     last removal PR (also `agent-session.sh`'s remaining uses, `router-self-test` + `proxy-self-test` in `ci.yaml` and `devbox.json`; keep the
+     last removal PR. It must first move or retire the OpenCode usage ingest (`192.168.40.30:8081`, the same pod) and the git-token fallback (also `agent-session.sh`'s remaining uses, `router-self-test` + `proxy-self-test` in `ci.yaml` and `devbox.json`; keep the
      data volume).
   3. **Gateway:** drop `pvc.yaml` from `argocd/resources/agent-gateway/kustomization.yaml`; ArgoCD then deletes the old SQLite volume, so on the
      operator's word.
   4. **#5021:** the launcher's 7-day watch ends 01-01 22:34Z, clean so far → close, after moving its 12-30 comment (a loop session exports its
      broker role for the `gh` wrapper; no `LAUNCH-` rule holds it) into the launch island's next spec leg. Revert = `LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`.
-  5. **Retro:** the platform report of 12-28 was lost to a hung cell; the fix is PR #5767 (a deadline per cell). Read the Monday 01-04 05:00Z run: the
+  5. **Retro:** the platform report of 12-28 was lost to a hung cell; the fix is merged (#5767, a deadline per cell). Read the Monday 01-04 05:00Z run: the
      cell deadline, and the first platform `publish` on the new code. `RetroReportOverdue` is hidden from the dig behind #3166, another series.
   6. **gaas thermostat is unavailable in Home Assistant since 12-25 ~15:30Z** (all its tuya_local entities), so burner hours do not count. The bill also
      needs the operator's `gaas_burner_kw` + `gaas_price_eur_per_kwh`.
-  7. **FU-306:** the Renovate annotation for the runner version, branch `fix/runner-version-renovate`; the value Renovate proposes must carry no `v`.
 - **⚑ Ride memory (#5739):** nine idp rides on the new envelope, no kill; agent ≤ 668/1024Mi, dind 2658/3072Mi once (#63), else ≤ 734. Read more
   docker rides on dashboard `ride-memory` before raising dind (3584Mi, a PR to idp-iac); then the operator's list of final shapes.
 - **ADR-181 (hand-over), not yet seen:** a counted strike with its re-admission, the one-hour session limit, a `Pending` pod deleted by either scan.
