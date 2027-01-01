@@ -35,7 +35,7 @@ first) · **skill shortcoming** → `.claude/skills/GAPS.md` (ADR-105).
 | [ci.md](ci.md) | CI / forges two-tier model (GitHub ARC vs Forgejo act_runner), the `devbox run` seam, nix-in-CI |
 | [dependency-upgrades.md](dependency-upgrades.md) | **homelab's own dependency lifecycle** — propose → review → test/lint → rollout → monitor, per dependency class; the **generated dependency coverage table** (one row per pin × proposer/gate/edge/detector/revert/canary/last proven — rulings in [`dependency-classes.yaml`](dependency-classes.yaml), `devbox run dependency-coverage`; homelab#1992) and what Renovate has *measurably* done here (FU-097/FU-051) |
 | [renovate.md](renovate.md) | The **org-wide Renovate policy** — threat model (Trivy-style compromise), cooldown/SHA-pinning/OSV, the automerge-vs-review split, coordinator × Renovate verbs |
-| [garage.md](garage.md) | Garage S3 platform reference — deploy, layout bootstrap, LAN-only access model |
+| [garage.md](garage.md) | Garage S3 platform reference — deploy, layout, LAN-only access model |
 | [garage-bulk-migration.md](garage-bulk-migration.md) | Garage data → longhorn-bulk migration recipe — repeats for any STS volumeClaimTemplate change |
 | [patterns/public-request-flow.md](patterns/public-request-flow.md) | **The public request map** (ADR-124) — one picture per app, rendered from the platform's stage map + the app's; contract rows, the seams register, the renderer |
 | [patterns/app-owned-resources.md](patterns/app-owned-resources.md) | How an app provisions its own buckets/keys/DBs from its own repo (ADR-074/076; buckets/keys/passwords via AgentStack `repos[].provision`, ADR-169) |

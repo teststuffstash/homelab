@@ -85,31 +85,6 @@ Not unique to us in *class*, but no upstream issue was found matching this sympt
 - [v1.19.4](https://github.com/cilium/cilium/releases/tag/v1.19.4) carries EndpointSlice
   watch-related fixes, none of which plainly names this symptom.
 
-## Why this is parked
-
-Characterising a bug on **1.19.1** describes a version we should not be running, and upstream's
-first question on any report is whether it reproduces on current. Cilium **1.20.2** lists
-Kubernetes 1.33–1.36 as e2e tested, so our 1.36.1 is in range and the upgrade is the honest
-prerequisite, not 1.19.4 (operator ruling, 2026-09-20).
-
-Reproducing it also means deliberately restarting the apiserver on the live cluster — the same
-outage twice over — which is not worth paying to characterise a version we intend to leave.
-
-This sits behind the upgrade debt generally: the fleet drifted because nothing pushed it
-(`ROADMAP.md` §G-D ruled 2026-09-18 that the **rollout is automated first**, Renovate on class-6
-after). Revisit once Renovate is live and the fleet is current.
-
-## What would settle it
-
-1. On **1.20.x** (1.20.4 is what landed, 2026-10-31 — #3054), restart the apiserver deliberately (in a maintenance window) and capture, on at
-   least three nodes including the apiserver's own: `cilium-dbg service list`, `cilium-dbg bpf lb
-   list`, and the agent log around the restart (k8s watch errors, reflector resync).
-2. If it reproduces: file upstream with that pair of outputs — the divergence question above is
-   the first thing a maintainer will ask.
-3. If it does not: record the version that fixed it and close, keeping the mitigation as a belt.
-4. Either way, re-run at **three** control planes (in place since 2026-09-22, ADR-133 — the precondition is met) to settle whether the single-CP endpoint-set
-   emptying is load-bearing.
-
 ## Mitigation — the control-plane verb guards itself (2026-09-20)
 
 `scripts/controlplane-upgrade.sh` restarts an apiserver by construction, so it now carries the

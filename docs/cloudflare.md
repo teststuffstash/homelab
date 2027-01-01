@@ -124,7 +124,7 @@ The quick-start wizard's zone-wide knobs (Bot Fight Mode, client-side security, 
 | Consumer profile: edge caching + RUM/client telemetry | ✅ (#1305, merged; RUM since 2026-11-30 = declared + drift-checked, set by hand — FU-250) |
 | Edge observability export: DIY GraphQL poller (per-route series) | ✅ (#1306, merged) |
 | cf-api-proxy allowlist extended for RUM account-scoped paths | ✅ (#1322/#1324, merged) |
-| First consumers — the apex `consumer` claim (oracle-iac, 2026-08-12 → v1alpha2 #531; static site behind it 2026-09-03) and the `mcp.minutark.ee` `api` claim (oracle-iac#532, public 21:28Z 2026-09-03). The live checks (homelab#1334): 1 api 429 ✅ observed 21:30Z (97×429, JSON body, `Retry-After: 10`, no interstitial in 300 responses), 2 consumer cache ✅ observed 12:35Z, 3 RUM ✗ 403 — the ingress token lacked Account Settings Write, the group `rum/site_info` accepts (re-read 2026-11-30; v3 of `tofu/cloudflare-token/ingress-write.tf` adds it) — and it holds the consumer claim's Workspace `Synced=False` forever, which masked a week-old state lock: FU-250 | ✅ 1+2 / ✗ 3 |
+| First consumers — the apex `consumer` claim (oracle-iac, 2026-08-12 → v1alpha2 #531; static site behind it 2026-09-03) and the `mcp.minutark.ee` `api` claim (oracle-iac#532, public 21:28Z 2026-09-03). The live checks (homelab#1334): 1 api 429 ✅ observed 21:30Z (97×429, JSON body, `Retry-After: 10`, no interstitial in 300 responses), 2 consumer cache ✅ observed 12:35Z, 3 RUM: no longer created by the claim (§Web Analytics) | ✅ |
 | `ha.teststuff.net` retrofit = consumer #2 | ✅ **2026-10-26** — claim `home-assistant/ha` (`argocd/resources/ha-publicroute/`): tunnel, config, connector, CNAME and the mTLS rule reconciled; CNAME + mTLS ruleset ADOPTED (`.spec.imports`), zero gap. Triggered by a security notice the hand-applied pin missed for 11 days (§Remote access). `tofu/cloudflare/` and the write-key do NOT retire: the root keeps the credential half (client cert, hostname association) + `wg`/`*.local` + the minutark bootstrap, with no pin |
 | Product zones (a claim owning a whole zone, e.g. the IdP/oracle-sales domains) | ☐ future — §Zone classes |
 | Operational paths non-public by default (ADR-123; `/metrics`, `/healthz`; per-path opt-in) | ✅ **BUILT 2026-09-17 (FU-206)** — connector leg on every claim, edge leg on the claim owning the zone's custom phase. §PublicRoute above. |
@@ -132,7 +132,7 @@ The quick-start wizard's zone-wide knobs (Bot Fight Mode, client-side security, 
 | The request map (ADR-124): platform stage map + renderer + self-test | ✅ phase 1 (2026-09-03) — [`patterns/public-request-flow.md`](patterns/public-request-flow.md). ☐ phase 2: publish the claim's platform rows on the PublicRoute XR **status** so an app renders against what is live. |
 | Never-challenge Skip is over-broad (seam S5) — listing `http_request_firewall_managed` drops the Free managed WAF for the api host, not only challenges | ☐ decide: keep the products (bic/securityLevel/uaBlock) + `http_request_sbfm`, drop the managed phase from the Skip? Dry-run through the proxy first. |
 | DDoS L7 (`ddos_l7`) is outside the Skip (seam S4) — its mitigations can be challenge-shaped on an api route | ☐ verify whether the Free plan lets the HTTP DDoS ruleset action be overridden to block; if not, record it as a plan ceiling on the never-challenge promise. |
-| Zone-phase ruleset aggregation | ☐ **still the open leg (FU-039) — and now a live LIMIT.** The profiles' rulesets are rendered PER CLAIM, but Cloudflare keeps ONE entry-point ruleset per phase per zone (a second is added as a *rule* on the existing entry point, never as another ruleset — Ruleset Engine docs). So today: **at most one claim per profile per zone** (minutark.ee: the apex `consumer` + `mcp` `api` fit, disjoint phases); and on the platform zone `http_request_firewall_custom` is already the ha claim's mTLS entry point (`.spec.mtls`, 2026-10-26), so **any `api` claim on teststuff.net is unsupported** until aggregation lands (the never-challenge Skip lives in that phase since 2026-09-03 — before, only claims with `.spec.origins` collided). A collision is expected to fail the claim's Workspace loudly (create of a second phase ruleset), not to replace the existing entry point — expected from the API model, not yet observed live. Tracked as the post-launch child filed at assembly (2026-09-03). |
+| Zone-phase ruleset aggregation | ☐ **still the open leg (FU-039) — and now a live LIMIT.** The profiles' rulesets are rendered PER CLAIM, but Cloudflare keeps ONE entry-point ruleset per phase per zone (a second is added as a *rule* on the existing entry point, never as another ruleset — Ruleset Engine docs). So today: **at most one claim per profile per zone** (minutark.ee: the apex `consumer` + `mcp` `api` fit, disjoint phases); and on the platform zone `http_request_firewall_custom` is already the ha claim's mTLS entry point (`.spec.mtls`, 2026-10-26), so **any `api` claim on teststuff.net is unsupported** until aggregation lands (the never-challenge Skip lives in that phase since 2026-09-03 — before, only claims with `.spec.origins` collided). A collision is expected to fail the claim's Workspace loudly (create of a second phase ruleset), not to replace the existing entry point — observed live 2026-09-17 (gotcha 8). Tracked as the post-launch child filed at assembly (2026-09-03). |
 
 Three claims serve real traffic through it (the completion rows above): rendering, credential
 flow, Workspace reconciliation, the api rate limit and the consumer cache rule are live-verified
@@ -146,7 +146,7 @@ doctrine, ADR-092's LAN precedent). Claim = safe knobs only: hostnames/routes un
 delegated subtree → in-cluster backend; `.spec.profile` selects the class defaults (consumer
 or api); `.spec.rateLimit.threshold` and `.spec.origins` are the api profile's claim-field
 knobs. Composition = sane defaults, tunnel+DNS+zone wiring, the scoped token, profile-specific
-rulesets (rate-limit, cache, skip-challenge, CORS, RUM), and the deprecation lifecycle (when
+rulesets (rate-limit, cache, skip-challenge, CORS), and the deprecation lifecycle (when
 Cloudflare retires a primitive, the composition absorbs it once; no stack migrates a Cloudflare
 feature). Requirements came from four live artifacts, not design sessions: (1) diff-the-existing
 `tofu/cloudflare/` — the claim schema must express everything the ha one-off does; (2) the first
@@ -227,8 +227,8 @@ NOT route through it: jail applies are operator-plan-gated, and the bootstrap ne
 - **The nginx location table IS the permission model** — method+path in git, reviewed like any
   manifest: `dns_records` CRUD on the two product zones, `cfd_tunnel` under the account,
   `rulesets` CRUD on the two product zones (rate-limit rules, cache rules, skip rules),
-  `rum/site_info` + `rum/v2/{ruleset_id}/rule` READS under the account (GET only — the RUM drift
-  Workspace; Web Analytics is set by hand, FU-250 ruling 2026-11-30),
+  `rum/site_info` + `rum/v2/{ruleset_id}/rule` READS under the account (GET only, for the RUM
+  drift Workspace, §Web Analytics),
   read-only zone lookups + token verify. Everything else
   403s in Cloudflare's own error shape, naming the configmap.
 - **Two independent layers**: a request must pass the allowlist AND the token's permission
@@ -239,13 +239,6 @@ NOT route through it: jail applies are operator-plan-gated, and the bootstrap ne
   token the pod doesn't have. A Cilium egress lockdown on provider-terraform is the deliberate
   residual (needs the full egress inventory: garage, infisical, k8s API — do it with care, it
   can brick Garage bucket reconciles fleet-wide).
-- **Extended for consumer-profile RUM** (#1322/#1324/#1335): the consumer profile renders
-  `cloudflare_web_analytics_site` and `cloudflare_web_analytics_rule`, which use account-scoped
-  API paths (`/client/v4/accounts/{account_id}/rum/site_info` and
-  `/client/v4/accounts/{account_id}/rum/v2/{ruleset_id}/rule`). These account-scoped paths are
-  the whole of what RUM needs — the zone-scoped `web_analytics/rules` entry was removed as dead
-  (#1322 established the rendered resources use account-scoped paths only, #1324 added the
-  account-scoped pair, #1335 removed the unused zone-scoped entry).
 - Re-resolution: `resolver <kube-dns> valid=30s` + variable `proxy_pass` (the ert-egress-proxy
   pin-forever lesson).
 
@@ -559,28 +552,6 @@ credential-free `tofu validate` before any apply.
    owning -iac repo — the apex claim sat Synced=False (Ready=True, still serving) until
    oracle-iac#530.
 
-7. **A backend flip on a live claim has TWO windows, and only the first is the platform's (2026-09-03,
-   the minutark apex placeholder → static site).** (a) **The 502 window**: ArgoCD prunes the old
-   Service the moment the -iac commit syncs, but the tunnel keeps the old origin until the Workspace
-   reconciles the claim's new `backend` (provider-terraform's poll, or a nudge) and cloudflared logs
-   `Updated to new configuration … version=N+1` — ~2 min here; every uncached path 502s meanwhile.
-   Choreograph it: change the claim first, watch `GET accounts/{a}/cfd_tunnel/{id}/configurations`
-   for the version bump, THEN remove the old Service. (b) **The cache window is longer and is the
-   consumer's**: the edge kept serving the placeholder's `/` as a HIT (age 50 min at the flip) and
-   will until its TTL runs out — a silent origin (no `Cache-Control`; nginx here) gets Cloudflare's
-   default 120 min on 200s, 3 min on 404s; the `max-age=14400` clients see is the zone's **Browser
-   Cache TTL** (4 h), not the origin. **No token we hold carries `Cache Purge`** (a zone-scope
-   permission group; nobody mints it) — so a flip cannot be hurried short of the dashboard. Either
-   the origin sets `Cache-Control` (request-map row `CTR-CACHE`, oracle-fleet#414) or the tofu-apply
-   token gains `Cache Purge` for launch-day hygiene (operator mint). The RUM `Synced=False` on the
-   same Workspace did NOT block the tunnel update — terraform applied the other resources.
-
-Client-side gotchas from the phone rollout: a cached NXDOMAIN needs **airplane-mode toggle**
-(force-stop doesn't flush system DNS; Chrome masks it via DoH, the HA app's WebView doesn't);
-the companion app's Internal URL stays `homeassistant.teststuff.net` (LAN HAProxy, NXDOMAIN
-off-LAN) and External must be `https://ha.teststuff.net` — pointing External at the LAN name
-works on WiFi and dies on mobile.
-
 5. **A storage-version flip with a new REQUIRED field strands the stored XR on TWO things, not
    one (2026-09-03, the G-G rollout, oracle-iac#530).** Gotcha 4 covers the claim manifest;
    after the claim moved to `v1alpha2 + profile`, the composite STILL refused: its
@@ -614,6 +585,22 @@ works on WiFi and dies on mobile.
    10 s, ⌈threshold/6⌉ per window, `cf.colo.id`, Skip + preflight in ONE custom-phase ruleset).
    Doctrine: a NEW Cloudflare resource shape is dry-run through the proxy before its first claim
    merges — `tofu validate` proves syntax, only the API proves entitlement.
+
+7. **A backend flip on a live claim has TWO windows, and only the first is the platform's (2026-09-03,
+   the minutark apex placeholder → static site).** (a) **The 502 window**: ArgoCD prunes the old
+   Service the moment the -iac commit syncs, but the tunnel keeps the old origin until the Workspace
+   reconciles the claim's new `backend` (provider-terraform's poll, or a nudge) and cloudflared logs
+   `Updated to new configuration … version=N+1` — ~2 min here; every uncached path 502s meanwhile.
+   Choreograph it: change the claim first, watch `GET accounts/{a}/cfd_tunnel/{id}/configurations`
+   for the version bump, THEN remove the old Service. (b) **The cache window is longer and is the
+   consumer's**: the edge kept serving the placeholder's `/` as a HIT (age 50 min at the flip) and
+   will until its TTL runs out — a silent origin (no `Cache-Control`; nginx here) gets Cloudflare's
+   default 120 min on 200s, 3 min on 404s; the `max-age=14400` clients see is the zone's **Browser
+   Cache TTL** (4 h), not the origin. **No token we hold carries `Cache Purge`** (a zone-scope
+   permission group; nobody mints it) — so a flip cannot be hurried short of the dashboard. Either
+   the origin sets `Cache-Control` (request-map row `CTR-CACHE`, oracle-fleet#414) or the tofu-apply
+   token gains `Cache Purge` for launch-day hygiene (operator mint). The RUM `Synced=False` on the
+   same Workspace did NOT block the tunnel update — terraform applied the other resources.
 
 8. **Two more Free-plan/API-model limits, probed the same way for FU-206 (2026-09-17, through
    cf-api-proxy against `minutark.ee`; every probe deleted, zero residue).**
@@ -662,6 +649,12 @@ works on WiFi and dies on mobile.
     today's headers, but a cluster/WAN outage only for the remainder of its edge TTL; outlasting a
     long one needs a long edge TTL + a purge on rollout (no token holds Cache Purge) or serving the
     static site off the home origin. Custom error pages, the other escape, are paid-plan only.
+
+Client-side gotchas from the phone rollout: a cached NXDOMAIN needs **airplane-mode toggle**
+(force-stop doesn't flush system DNS; Chrome masks it via DoH, the HA app's WebView doesn't);
+the companion app's Internal URL stays `homeassistant.teststuff.net` (LAN HAProxy, NXDOMAIN
+off-LAN) and External must be `https://ha.teststuff.net` — pointing External at the LAN name
+works on WiFi and dies on mobile.
 
 ## Cloudflare MCP
 

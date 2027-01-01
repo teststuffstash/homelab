@@ -621,7 +621,7 @@ separates models: deepseek-v4-pro/hy3 graded opus-adjacent on grounded work at $
 fabricator-prone models invented APIs precisely where grounding was needed. So: **the -iac lane
 gets its own chain**, not the app-coding chain. Mechanism: interim = per-repo override in the
 claim (`repos[].fixer.workerModel/[Fallbacks]`, the `dockerRepos` pattern); proper home =
-FU-095(a), where **repo-type (app vs -iac) is the first task-class axis** (cheaper and sharper
+a task-class lookup (FU-095(a), archived unbuilt 2026-11-23), where **repo-type (app vs -iac) is the first task-class axis** (cheaper and sharper
 than budget×track, and the FU-057 ledger already keys per-repo). Rotation entrants earn devops
 evidence via a devops-shaped canary (render + patch a manifest against a schema) — coding
 canaries prove nothing here.

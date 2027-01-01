@@ -26,7 +26,7 @@ and evidence: [docs/spikes/island-intake.md](../../docs/spikes/island-intake.md)
 | [`scripts/experiment-read.sh`](scripts/experiment-read.sh) | the scheduled read of the platform repo's open experiments (`experiment/open` issues): decides each, writes the verdict comment, reopens a failed one, uploads the report, pushes `island_intake_experiments_*` — the workflow's first step; `--dry-run` writes nothing |
 | `devbox.json`, `devbox.lock` | the two tools the pod image lacks — promtool, yq — which the manifest's bootstrap installs and runs the launcher with (`devbox run`); the pod image (the worker base image, agent-base) pre-bakes claude, git, curl, jq, gh, kubectl, s5cmd, python3, uv and devbox itself |
 | [`tests/island-intake-test.sh`](tests/island-intake-test.sh), `tests/fixtures/` | the hermetic harness and its recorded inputs (real dig and responder findings, the wait cases) |
-| [`specs/`](specs/README.md) | the spec root (`INTAKE-` ids): [`access.md`](specs/access.md) — every act the rules write, the sitting's identity can perform, and nothing beyond; [`facts.md`](specs/facts.md) — which facts file can carry a sitting; [`islands.md`](specs/islands.md) — which islands get a sitting and what a name resolves to; [`wait-ledger.md`](specs/wait-ledger.md) — how the wait ledger keys a rule line and which keys reach the bar; [`sitting.md`](specs/sitting.md) — which session a sitting asks the gateway for, and what it does when it is not given one; the rule files are not specified there |
+| [`specs/`](specs/README.md) | the spec root (`INTAKE-` ids): [`access.md`](specs/access.md) — every act the rules write, the sitting's identity can perform, and nothing beyond; [`facts.md`](specs/facts.md) — which facts file can carry a sitting; [`islands.md`](specs/islands.md) — which islands get a sitting and what a name resolves to; [`wait-ledger.md`](specs/wait-ledger.md) — how the wait ledger keys a rule line and which keys reach the bar; [`sitting.md`](specs/sitting.md) — which session a sitting asks the gateway for, and what it does when it is not given one; [`pipeline.md`](specs/pipeline.md) and [`publish.md`](specs/publish.md) — the pipeline publisher's states and its one Pushgateway group; the rule files are not specified there |
 | `specs-tests/`, [`scripts/ci.sh`](scripts/ci.sh) | the spec root's tests: rule-labelled pytest cases over the declared records, in their own devbox and uv project (this directory's `devbox.json` stays the sitting's); `scripts/ci.sh` is their gate, reached by `diff-ci` — the bash harness above is not part of it |
 
 The per-island facts stay in [`docs/intake/`](../../docs/intake/) (ADR-160): one rules home here,
@@ -42,7 +42,7 @@ prints: each island that has a membership row in the selector's table and a fact
 a selector row and a facts file, and no manifest edit; `commons` has no facts file and gets no
 sitting.
 
-- **Hourly ticks for the islands on `INTAKE_HOURLY_ISLANDS`** (the list step's env; `scan` today).
+- **Hourly ticks for the islands on `INTAKE_HOURLY_ISLANDS`** (the list step's env in the manifest).
   The same CronWorkflow also fires on the hour at 00–04Z and 08–23Z, and those runs walk only
   that list. They exist so a build island's next cut lands within the hour: on the daily edge its
   lane waited about 23 hours after each merge; the selector offers a wait whose `blocked-on:`
@@ -70,7 +70,7 @@ sitting.
   `island-intake: <island> — no inputs`, pushes its metrics and exits 0.
 - **Each island keeps its own records and caps**: receipts under
   `s3://agent-transcripts/homelab/intake-<island>-<day>/`, `island_intake_*` metrics with its own
-  `island` label, `INTAKE_DAILY_MAX` (6) apply sittings a day and ≤ 3 `queue` outcomes a sitting.
+  `island` label, `INTAKE_DAILY_MAX` (the manifest) apply sittings a day and ≤ 3 `queue` outcomes a sitting.
 - **One island's failure does not stop the others**; the workflow ends Failed if any island did.
   `IslandIntakeStale` is per island: it fires for an island that ran before and has not for 2 days.
 - **Deadlines**: one sitting has 4 h (the `intake` template, = the script's `RUN_DEADLINE_S`); the

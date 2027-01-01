@@ -44,10 +44,10 @@ spec:
 one VM (2026-08-24), and a hostname rule can never see that every pve VM shares one hypervisor and
 one thin pool. `topology.kubernetes.io/zone` is the physical box (`machines.yaml` `zone`: every
 pve VM reads `proxmox`, nx-02's read `nx-02`), and `required` makes co-location impossible rather
-than unlikely. Decided in [ADR-114](adr.md) (delivery tracked by FU-137); the platform's own three clusters carry it since 2026-09-21
+than unlikely. Decided in [ADR-114](adr.md) (delivery tracked by FU-137); the platform's own clusters carry it since 2026-09-21
 (#1840).
 
-**The platform's own three go one step further** (ADR-114's other CNPG half, 2026-09-21): their
+**The platform's own four go one step further** (ADR-114's other CNPG half, 2026-09-21): their
 volumes are **replica-1 node-local** (`storageClass: longhorn-local-std`) — Postgres already
 replicates itself, so a second Longhorn copy of each instance is pure write tax — which ties each
 instance to its box, hence a node-affinity pin to the zones that have a std disk and

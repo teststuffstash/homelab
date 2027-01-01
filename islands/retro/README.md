@@ -1,12 +1,11 @@
 # retro — the platform's weekly self-improvement island
 
-**This directory is the starting CONTRACT of a component to be built fresh, not a description of
-running code.** The retro island will be written new under `islands/retro/`, beside the old
+The retro island is built new under `islands/retro/`, beside the old
 scripts it replaces — the way [`gateway/`](../../gateway/README.md) replaced the old router —
 against the pages in [specs/](specs/README.md). The location is **provisional** (the final home is
 the operator's call). The files under [What this replaces](#what-this-replaces--still-live) are
 the running retro and stay authoritative, member by member, until the change that switches each over.
-**Live from here:** the daily `reconcile` run and the weekly harvest's `publish`, through [`bin/pipeline.sh`](bin/pipeline.sh) with the old
+**Live from here:** the daily `reconcile` run, the weekly harvest's `publish` and the seat's `accept`, through [`bin/pipeline.sh`](bin/pipeline.sh) with the old
 script behind `RETRO_ISLAND_FALLBACK` ([specs/switch-over.md](specs/switch-over.md), #5020). Carved from the spike PR #3147 (`agents/islands/retro/`,
 2026-11-07/08); index: [islands/README.md](../README.md).
 

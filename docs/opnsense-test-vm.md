@@ -20,7 +20,7 @@ A throwaway OPNsense router at prod's version, so a router-config PR (`ansible/o
 | WAN = `vtnet1` = net1 | `vmbr0`, **`192.168.2.67/24`**, gateway `192.168.2.1` — the management path (API `:443` + SSH `:22` from `192.168.2.0/24` only) and the egress for firmware/plugins. "Block private networks" is off (WAN *is* private here) |
 | LAN = `vtnet0` = net0 | **`vmbr1`**, a bridge with **no port and no host address** — `192.168.1.1/24` ([`ip-plan.md`](ip-plan.md) carve). DHCP, HAProxy VIPs and Unbound on this side serve nobody |
 | BGP | a floating rule blocks **outbound TCP 179 on WAN**, so the box's FRR can never peer with the real Cilium nodes, whatever a playbook configures |
-| Version | the **26.7 series head** the mirror serves at build time (`SERIES=26.7` in the bootstrap — a series, never a point; 26.7.6_3 on 2026-10-11 with prod on 26.7.5) + `os-frr`, `os-haproxy`, `os-acme-client`, `os-ddclient` (the plugins the plays drive — they ASSERT them, installing is root's, FU-013) — prod's series since 2026-09-29. Rebaselined 2026-10-26 to add `os-ddclient`: 26.7.7, `os-frr` 2.0_2; promoted 2026-12-02 after a harness PASS: **26.7.10p1, `os-frr` 2.1_1** (prod: 26.7.5, `os-frr` 1.55) |
+| Version | the **26.7 series head** the mirror serves at build time (`SERIES=26.7` in the bootstrap — a series, never a point) + `os-frr`, `os-haproxy`, `os-acme-client`, `os-ddclient` (the plugins the plays drive — they ASSERT them, installing is root's, FU-013) — prod's series since 2026-09-29. The box promotes `baseline` after a harness PASS; read 2027-01-01 (`mgmt_router_firmware_info`): **26.7.11p3**, promoted 2026-12-19, the same as both prod nodes (`os-frr` 2.1_1) |
 | Baseline | snapshot **`baseline`** (the harness's default `OPN_TEST_SNAPSHOT`) — after firmware + plugins + API/SSH, before any homelab playbook |
 | Secrets | wallet only: `opnsense-test-root-password`, `opnsense-test-api-key`, `opnsense-test-api-secret`. Root SSH = key login with the pve seed key (`~/.claude/homelab-pve-ssh/id_ed25519`); no password auth |
 
@@ -31,16 +31,16 @@ so `baseline` took the official check → update (12 packages, no reboot), and p
 path the same morning in window seat-1790760478-4482 (14 packages, 16 s, no reboot). On 2026-10-11 the
 head moved again (`26.7.6_3`) and the hand-started drill failed its build the same way — the bootstrap
 now declares the SERIES and runs `update` passes until the version stops moving, so a head move is
-never a build failure again; prod (26.7.5) follows on its own attended window. (Only `latest` is
+never a build failure again. (Only `latest` is
 head-only: each release also keeps a frozen `MINT/<release>` repo, which the rebuild drill builds
 from — §What the drill builds.) Prod's other
 plugins (`os-isc-dhcp`, `os-tftp`) are not installed: no play touches them.
 
 **`os-frr` 2.0 (26.7.7, met on the 2026-10-26 rebaseline):** the neighbour model dropped
-`multiprotocol`, and the pinned `oxlorg.opnsense` 26.1.11 (the newest release) fails translating
+`multiprotocol`, and the pinned `oxlorg.opnsense` 26.1.11 fails translating
 every existing neighbour row — the bgp play created the first neighbour and died on the second. The
 bgp role writes neighbours through `raw` since (the fields it sets exist in 1.55 and 2.0 alike); the
-collection pin is FU-298's. Prod meets 2.0 at its next firmware update — this VM met it first.
+collection pin is FU-298's (26.7.11 has the fix). Prod runs 2.1_1 since its 26.7.11 update.
 
 ## Why this bootstrap mechanism
 
@@ -231,7 +231,7 @@ below is the one drill run that builds the series head.
 - **How the build gets there**: the mirror's `<ABI>/<SERIES>/latest` serves only the head, but
   `pkg.opnsense.org` keeps a frozen repo per release, **`<ABI>/<SERIES>/MINT/<release>/latest`**.
   It holds that release's last hotfix (MINT/26.7.6 = `26.7.6_3`, MINT/26.7.10 = `26.7.10p2`), its
-  plugins (MINT/26.7.5: `os-frr` 1.55, prod's), and the kernel/base sets of every point under
+  plugins (MINT/26.7.5: `os-frr` 1.55), and the kernel/base sets of every point under
   `<SERIES>/sets/`. The drill passes `OPN_TEST_POINT=<release>` to the bootstrap (ephemeral VMs
   only, never `9110`), which sets `firmware.flavour` = `<SERIES>/MINT/<release>/latest` before the
   first update (opnsense-update writes it into the repo URL). The `update` passes and the plugin
@@ -336,10 +336,6 @@ prod's config.xml (the MASTER, `.70`) and the test VM's code-built one:
   disabled forwards, snmpd, `language`, `nextgid`, `widgets`). Prod is now a node from the drill's
   own bootstrap, so that thing is gone, not moved. Against the test VM's config, the new map
   moved only the 8 pair rows (clickops → env) and exposed nothing.
-
-Expected next Sunday: **1** (the hwaddr row), 0 once that MAC is applied. (The score rose again
-afterwards — prod's 26.7.5 trailing the drill's newer builds — until the drill moved to prod's
-release, §What the drill builds.)
 
 2026-12-20: score 1 (`system/firmware/mirror`, which the box sets on prod), all probes pass. 2026-12-27: preflight refused,
 nx-02's `nvme-thin` at 73.23 % against the 70 % limit; 56 % on 2027-01-01.
