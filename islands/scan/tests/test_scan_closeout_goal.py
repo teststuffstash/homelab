@@ -13,7 +13,7 @@ import pytest
 
 from .page import params, tables, ticks
 from .rules import SPECS, rule
-from .test_scan_closeout import FACTS, REPO, WORLD, neutral, run_entry
+from .test_scan_closeout import FACTS, REPO, WORLD, ago, neutral, run_entry
 from .world import World
 
 TABLES = tables(SPECS / "scan-decision.md")
@@ -41,6 +41,7 @@ def stand_child_in(w: World, labels: list[str]) -> None:
         w.add(LISTS[first], (), copy_of=0, source=REVIEW, changes={("labels", 1, "name"): first})
         w.set(REVIEW, (0, "number"), 999001)
         w.set(REVIEW, (0, "body"), "An issue of the default branch: no `Base:` line.")
+        w.set(REVIEW, (0, "updatedAt"), ago(1))
     file = REVIEW if first == "agent/review" else LISTS[first]
     at = len(w.get(file, ())) - 1 if first != "agent/review" else 0
     for extra in labels[1:]:

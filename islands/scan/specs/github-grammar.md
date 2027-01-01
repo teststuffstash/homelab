@@ -36,8 +36,8 @@ session's, the worker launcher's or a human's):
 | label | written by (this island) | how |
 |---|---|---|
 | `agent/queued` | the old scan script only (`agents/coordinator-scan.sh`) | restored on a phantom `agent/review` or `agent/in-progress` issue whenever that script runs; for a stack whose scan the island runs, that is its daily run and any scan under `SCAN_ISLAND_FALLBACK` ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)). ⚖ The row stays, with the old script as its writer, and the island's pass never writes the label ([SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom)); the alternative, no row, leaves a writer that still runs off this list |
-| `agent/in-progress`, `agent/review` | the scan; `major-handoff.sh` (`agent/in-progress`) | removed on reconcile / on handoff / on an `AGENT_INFEASIBLE:` park; `agent/review` added when an open pull request links an `agent/in-progress` issue |
-| `agent/blocked` | the scan | added on an `AGENT_INFEASIBLE:` park (IL-T26) |
+| `agent/in-progress`, `agent/review` | the scan; `major-handoff.sh` (`agent/in-progress`) | removed on reconcile / on handoff / on an `AGENT_INFEASIBLE:` park; `agent/review` added when an open pull request links an `agent/in-progress` issue; `agent/review` removed when an issue left in review is parked ([SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom)) |
+| `agent/blocked` | the scan | added on an `AGENT_INFEASIBLE:` park (IL-T26), and on the park of an issue left in review for 21 days ([SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom)) |
 | `agent/done` | the scan | added to a closed issue that a merged pull request links |
 | `agent/error` | the scan (fleet latch), the review reflex (impossible verdict state) | added; the scan removes it in two cases only: releasing its own fleet latch, and parking an issue on an `AGENT_INFEASIBLE:` verdict |
 | `agent/arbitrate` | the review reflex; the scan | added at the round cap; the scan adds it when an `unarmed-major` PR's rides are exhausted, and removes it when a ruling answers the arbitration ([SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr)) |
