@@ -501,7 +501,7 @@ in-RAM soil state inside `do_water_cycle`).
    Prometheus *Targets* shows `home-assistant` UP.
 
 > **Storage:** Prometheus's TSDB is on **Longhorn** (replicated, default StorageClass; retention
-> `31d` or `45GB`, the size cap binds — [`patterns/observability.md`](../patterns/observability.md)) — dynamically provisioned via a `volumeClaimTemplate`, no node pinning, so the old
+> and sizing: [`patterns/observability.md`](../patterns/observability.md)) — dynamically provisioned via a `volumeClaimTemplate`, no node pinning, so the old
 > single-node-disk SPOF is gone (the earlier hostPath PV + its `kubelet.extraMounts` bind and the
 > placeholder `manual` StorageClass have been removed). Grafana keeps no state. One Talos quirk
 > remains in code: the `monitoring` namespace is labelled

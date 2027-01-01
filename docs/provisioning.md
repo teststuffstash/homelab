@@ -43,8 +43,9 @@ exactly one place. After **any** edit to the YAML, regenerate the doc tables:
    `tofu/provisioning/flags.local.tf` (gitignored — the shape is in `matchbox.tf`'s header), then
    `devbox run -- tofu -chdir=tofu/provisioning apply -target=matchbox_group.<x>`
    (`source scripts/keepass-env.sh` exports `TF_VAR_proxmox_api_token`).
-2. **Reserve its IP** in `opnsense/dnsmasq-dhcp.py` (`hwaddr → ip`, maintenance IP == node IP) and
-   apply (`python3 opnsense/dnsmasq-dhcp.py` with the OPN creds). Run `dig`/the matchbox curl above
+2. **Reserve its IP** in `opnsense/dnsmasq-dhcp.py` (`hwaddr → ip`, maintenance IP == node IP) (the data file; the
+   serving Kea reads it, ADR-145) and converge both router nodes
+   (`bash scripts/opnsense-router-node.sh converge <node>`, the onboarding skill's step). Run `dig`/the matchbox curl above
    to confirm 200.
 3. **PXE-boot it into maintenance** (or USB ISO if PXE firmware is flaky — see below). It comes up
    at the reserved IP.
@@ -205,8 +206,8 @@ checks that etcd has an odd membership of at least three, takes an etcd snapshot
 `/var/lib/mgmt/etcd-snapshots/`, and then enters the same WIP-1 maintenance path workers use. It
 verifies the declared version and schematic plus unchanged etcd membership after the node rejoins.
 It also gates on Cilium's backend for the in-cluster apiserver Service either side of the reboot —
-restarting an apiserver drops it fleet-wide with no re-sync
-([FU-258](spikes/cilium-apiserver-restart-backend-loss.md)) — refusing to start on an already
+restarting an apiserver dropped it fleet-wide with no re-sync on Cilium 1.19.1
+([closed spike](spikes/cilium-apiserver-restart-backend-loss.md)) — refusing to start on an already
 broken fleet and rolling `ds/cilium` after the rejoin only when an agent is genuinely missing it.
 The full path was rehearsed on 2026-09-19 with a separate one-node cluster on a disposable nx-02
 VM: Talos v1.13.2 → v1.13.10 preserved the nocloud IP, hostname, schematic and etcd identity. The
