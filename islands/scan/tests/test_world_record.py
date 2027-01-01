@@ -86,7 +86,7 @@ def test_provenance_names_every_answer_file(world):
     for read in prov["reads"]:  # a read added after the whole recording carries its own time and recorder commit
         if "recorded_at" in read:
             assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", read["recorded_at"]) and re.fullmatch(r"[0-9a-f]{40}", read["recorder_commit"])
-    declared = {f"{w['op']}.{s}.json" for w in prov["writes"] for s in w.get("statuses", [])}
+    declared = {f"{w['op']}.{s}.json" for w in prov["writes"] for s in w.get("statuses", []) if s != "204"}  # 204: no content, no file
     if prov["writes"]:
         assert re.fullmatch(r"[0-9a-f]{40}", prov["rest_description"]["commit"])
         assert {p.name for p in (d / "schemas").iterdir()} == declared
