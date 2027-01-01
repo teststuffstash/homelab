@@ -28,7 +28,7 @@ harness composes a clause only from marker-delimited blocks (`run.sh` §the sent
 so no fixture can reach it, and none could before the change either.
 
 Marking it would not help. What is left at the first site is a comment; the second is a single
-static string assignment (`KATA_BLOCK=$'  runtimeClassName: kata'`). Neither makes a call, so the
+string assignment (`KATA_BLOCK="  runtimeClassName: ${KATA_RUNTIME:-kata}"`, the runtime from REPLAY:ride-size). Neither makes a call, so the
 action-stream model — the harness's only assertion mode — has nothing to record. Asserting "the
 rendered pod spec carries no `dnsPolicy`" needs an assertion over the ASSEMBLED manifest, which is
 the same `mode: exec` / template-snapshot extension homelab#1113 asks for below.
