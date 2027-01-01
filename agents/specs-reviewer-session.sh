@@ -96,7 +96,8 @@
 # the pinned wheel are TODAY's (stated in each record).
 #
 # A ref `<repo>:<path>[@<sha>]` instead of a PR is a PAGE READ: every rule on the page(s) under
-# <path> at the default branch's newest commit with an evidence pack, no PR needed
+# <path> on the default branch, no PR needed: at its newest commit with an evidence pack, or at its
+# tip for a page under an extra root, which has no evidence
 # (docs/agents/specs-reviewer.md §The page read).
 #
 #   bash agents/specs-reviewer-session.sh              # one tick (the CronWorkflow's call)
@@ -706,6 +707,20 @@ self_test() {
   check "page head: no pack at all → the tip" cccc3333 "$(EVIDENCE_WEB="file://$d/none" page_head o/homelab master gateway/specs)"
   rs=0; EVIDENCE_WEB="http://127.0.0.1:9" page_head o/homelab master gateway/specs >/dev/null 2>&1 || rs=$?
   check "page head: an unreadable store → rc 1" 1 "$rs"
+  # 404 alone is absence: every other answer is an unreadable store, in both readers
+  local hc
+  for hc in 404:1 500:2 503:2 403:2 200:0; do
+    rs=0; ( curl() { printf '%s' "${hc%:*}"; }; evidence_exists homelab master aaaa1111 ) || rs=$?
+    check "evidence store: HTTP ${hc%:*} → rc ${hc#*:}" "${hc#*:}" "$rs"
+  done
+  rs=0; ( curl() { printf 503; }; page_head o/homelab master gateway/specs ) >/dev/null 2>&1 || rs=$?
+  check "page head: HTTP 503 → rc 1, never the tip" 1 "$rs"
+  rs=0; ( curl() { printf 503; }; page_evidence homelab master aaaa1111 "$d/ev" ) >/dev/null 2>&1 || rs=$?
+  check "page evidence: a pinned commit, HTTP 503 → rc 1" 1 "$rs"
+  rs=0; EVIDENCE_WEB="file://$d/web" page_evidence homelab master cccc3333 "$d/ev" >/dev/null || rs=$?
+  check "page evidence: an absent pack is stated, rc 0" 0 "$rs"
+  rs=0; EVIDENCE_WEB="file://$d/web" page_evidence homelab master aaaa1111 "$d/ev" >/dev/null || rs=$?
+  check "page evidence: present → unpacked" "0 1" "$rs $(find "$d/ev" -name evidence.json | wc -l)"
   unset -f gh
   check "page tag: a-b.md and a/b.md differ" 2 "$(printf '%s\n' "$(page_tag specs/a-b.md)" "$(page_tag specs/a/b.md)" | sort -u | grep -c .)"
   # the page read's base: the head's tree minus the pages, the head's only parent; the sha stays
@@ -774,7 +789,7 @@ ROWS
   gh_real() { command gh "$@"; }
   # Static: nothing on the shadow path bypasses the wrapper (`command gh` / an absolute gh path
   # skips the `gh` function) — gh_real is the one sanctioned call site.
-  check "shadow: no gh bypass outside gh_real" 0 "$(declare -f build_pack shadow_main shadow_one page_head page_tag pack_page_base evidence_exists shadow_release pr_body_as_of issue_intent evidence_fetch evidence_download evidence_baseline_download prior_review_pick llm_env_args harness_claude harness_opencode harness_goose | grep -cE 'command gh|/bin/gh|\\gh ')"
+  check "shadow: no gh bypass outside gh_real" 0 "$(declare -f build_pack shadow_main shadow_one page_head page_tag page_evidence pack_page_base evidence_exists shadow_release pr_body_as_of issue_intent evidence_fetch evidence_download evidence_baseline_download prior_review_pick llm_env_args harness_claude harness_opencode harness_goose | grep -cE 'command gh|/bin/gh|\\gh ')"
   # As-of reads (replay fidelity): the PR body is the edit current at the live review's time —
   # GitHub's userContentEdits `diff` is the full body at that edit, the oldest is the original;
   # #2635's shape (opened 16:59:02 without `Spec changes:`, edited 17:06:24, first review 17:06:02).
@@ -1063,10 +1078,27 @@ evidence_fetch() {
   curl -fsS --max-time 60 -H "Host: ${b}.teststuff.net" "${EVIDENCE_WEB}/evidence/$2/$3.tar.gz" 2>/dev/null | tar -xz -C "$4" 2>/dev/null \
     && [ -s "$4/evidence.json" ] || return 1
 }
-# evidence_exists <repo> <prefix> <sha> → rc 0 when the bucket holds that pack (a HEAD request)
+# evidence_exists <repo> <prefix> <sha> → rc 0 the bucket holds that pack · 1 it does not (404, or the
+# repo has no bucket) · 2 the store could not be read (5xx, timeout, refused) — never the same as absent
 evidence_exists() {
-  local b; b="$(evidence_bucket "$1")"
-  [ -n "$b" ] && curl -fsS --max-time 15 -I -H "Host: ${b}.teststuff.net" "${EVIDENCE_WEB}/evidence/$2/$3.tar.gz" >/dev/null 2>&1
+  local b code rc=0; b="$(evidence_bucket "$1")"
+  [ -n "$b" ] || return 1
+  code="$(curl -s --max-time 15 -I -o /dev/null -w '%{http_code}' -H "Host: ${b}.teststuff.net" "${EVIDENCE_WEB}/evidence/$2/$3.tar.gz" 2>/dev/null)" || rc=$?
+  case "$rc:$code" in
+    0:200|0:000) return 0;;   # 000 with rc 0 / 37 = a file:// stand-in, present / absent (the self-test)
+    0:404|37:*) return 1;;
+    *) return 2;;
+  esac
+}
+# page_evidence <repo> <branch> <sha> <dir> → a page read's evidence unpacked into <dir>; rc 0 = there,
+# or said to be absent · 1 = the store or the pack could not be read, so there is no review
+page_evidence() {
+  local rc=0; evidence_exists "$1" "$2" "$3" || rc=$?
+  case "$rc" in
+    0) evidence_fetch "$1" "$2" "$3" "$4" || { log "evidence: the pack at evidence/$2/${3:0:8} could not be fetched or unpacked"; return 1; };;
+    1) log "evidence: no pack at evidence/$2/${3:0:8}";;
+    *) log "evidence: the store is unreadable (evidence/$2/${3:0:8})"; return 1;;
+  esac
 }
 # pack_after_checks <repo> → rc 0 when its pack is published by a workflow_run AFTER its checks
 # (idp-system: three workflows, one pack): the PR is green before the pack exists, and that run is not
@@ -1286,7 +1318,7 @@ build_pack() {
   mkdir -p "$WORK/head-ev"
   if [ "$specs_root" = "$primary_root" ]; then
     if [ -n "${SHADOW_PAGE:-}" ]; then
-      evidence_fetch "$repo" "$base" "$head" "$WORK/head-ev" || log "[$repo#$num] evidence: no pack at evidence/${base}/${head:0:8}"
+      page_evidence "$repo" "$base" "$head" "$WORK/head-ev" || { log "[$repo#$num] page read without its evidence store — no review"; return 1; }
     else
       evidence_download "$slug" "$head" "$WORK/head-ev" "$num" || true
     fi
@@ -1640,8 +1672,8 @@ page_head() {
       rc=0; evidence_exists "${1#*/}" "$2" "$sha" || rc=$?
       case "$rc" in
         0) printf '%s' "$sha"; return 0;;
-        22|37) ;;   # curl: an HTTP error (404 = no such pack), and its file:// twin in the self-test
-        *) log "page read: the evidence store is unreadable (curl rc=${rc})" >&2; return 1;;
+        1) ;;
+        *) log "page read: the evidence store is unreadable (evidence/$2/${sha:0:8})" >&2; return 1;;
       esac
     done <<< "$shas"
   fi
