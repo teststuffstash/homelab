@@ -6,8 +6,8 @@ Guidance for Claude Code (claude.ai/code) working in this repo.
 
 Infrastructure-as-code for a home network, built **boot-from-git**: every box is meant to be
 recreatable from this repo, the only non-code thing is data (→ S3, bucket-id in git). No click-ops.
-There's no build step or test suite — changes are applied directly to live machines via OpenTofu,
-Ansible, and Talos. See `CONTEXT.md` for the guiding principles, `ARCHITECTURE.md` for the shape,
+A merge deploys: ArgoCD syncs `argocd/`, the management box applies most of the rest; the gates are
+`devbox run` tasks (`docs/ci.md`; `devbox run diff-ci` runs the ones your diff needs). See `CONTEXT.md` for the guiding principles, `ARCHITECTURE.md` for the shape,
 `ROADMAP.md` for what/when, and **`docs/runbook.md` for the operational recipes** (the most useful
 day-to-day reference).
 
@@ -31,7 +31,7 @@ kyverno, **dig/host (bind), nmap, curl, nc/ncat, cloudflared, kubeconform, hubbl
 repo root and runs scripts under **dash** — keep them simple, use absolute paths / `tofu -chdir=`,
 avoid `bash -c '<multiline>'` (it mangles).
 
-## Current state (2026-08)
+## Current state
 
 A Talos Linux Kubernetes cluster, hybrid Proxmox VMs + bare-metal, with OPNsense managed as code.
 
@@ -79,7 +79,7 @@ defaults, rendered by `machines/generate.py`. Edit the source, re-run the genera
 
 > **The canonical catalog of platform services (status + endpoints + how to consume) is
 > [`SERVICES.md`](SERVICES.md).** Apps in other repos discover services by grepping it — keep it
-> current when you deploy/remove a service. The table below is the BGP/HAProxy mechanics.
+> current when you deploy/remove a service.
 
 In-cluster Services get **LoadBalancer VIPs from `192.168.40.0/24`** via Cilium BGP peering
 OPNsense FRR (cluster ASN 64513 ↔ OPNsense 64512). How the peering works: `docs/bgp.md`. Only Services labelled `bgp=advertise` are
@@ -97,7 +97,7 @@ replicated) + `longhorn-scratch`, replica-1 ride scratch on ride nodes' `scratch
 via a **Cloudflare Tunnel** gated by **client-certificate mTLS** — a PublicRoute claim since 2026-10-26
 (`argocd/resources/ha-publicroute/`; `tofu/cloudflare/` keeps the mTLS credential half) — see `docs/cloudflare.md`. The `teststuff.net` zone now lives on **Cloudflare**
 (moved off Route53), so OPNsense **ACME is DNS-01 via Cloudflare** (`ansible/opnsense-acme.yml`), not
-Route53. LAN HTTPS names above stay on the local HAProxy path; only `ha.teststuff.net` is public.
+Route53. LAN HTTPS names above stay on the local HAProxy path; of this zone only `ha.teststuff.net` is public.
 **Full-LAN remote access** is WireGuard on OPNsense (`wg.teststuff.net:51820/udp`, ADR-090,
 `ansible/opnsense-wireguard.yml`) — VPN clients (`192.168.64.0/24`) see LAN + VIPs + Unbound DNS
 as if at home; recipe in `docs/runbook.md`.
@@ -117,10 +117,12 @@ as if at home; recipe in `docs/runbook.md`.
   interpreter + creds + `ANSIBLE_CONFIG` — see `ansible/readme.md`, `docs/runbook.md`).
 - `opnsense/` — LAN DHCP config-as-code via the OPNsense API: `kea-dhcp.py` (the serving Kea, ADR-145) reads
   the reservations from `dnsmasq-dhcp.py`; plus the drill / router-node / test-VM helpers.
-- `agents/` — the agent platform: session launchers (`agent-session.sh`, `coordinator-session.sh`,
-  `reviewer-session.sh`), the deterministic scan (`coordinator-scan.sh` + `footprint.sh`),
-  `stacks.json` (claims mirror), reflex/cron manifests (`coordinator/*-argo.yaml`), fixer claims
-  (`fixer/`). Design docs in `docs/agents/`.
+- `agents/` — the agent platform: session launchers, `stacks.json` (claims mirror), reflex/cron
+  manifests (`coordinator/*-argo.yaml`), fixer claims (`fixer/`). Design docs in `docs/agents/`.
+- `islands/` — the rebuilt parts of that loop (scan, launch, retro, intake), each with its own specs
+  and tests; which members are live and which old script is the fallback: `islands/README.md`.
+- `gateway/` — the agent-gateway, every stack's LLM egress. `mgmt/` — the management box: its NixOS
+  closure + the sentinel/apply/reconcile loops (`docs/management-box.md`).
 - `argocd/` — the app-of-apps: `platform/` (ArgoCD Applications) + `resources/` (manifests per
   service — the AgentStack XRD/Composition, exporters, proxies, registry mirrors, loki, …).
 - `policy/iac/` — the IAC-G04 sentinel's Kyverno policies (`scripts/iac-sentinel.sh` runs them).
@@ -128,18 +130,13 @@ as if at home; recipe in `docs/runbook.md`.
 - `esphome/` — ESPHome device configs (`config/office-plants-irrigation.yaml`); flash with
   `devbox run flash-irrigation` (logs: `devbox run irrigation-logs`).
 - `homeassistant/` — Home Assistant config kept in git (applied imperatively; see runbook).
-- `scripts/` — wrappers + one-shots: `tf.sh` / `keepass-{env,init}.sh` (secret vars for tofu),
-  `opnsense-playbook.sh`, `infisical-{secret,harden}.sh`,
-  `github-runner-bootstrap.sh` + `github-app-bootstrap.sh` + `gh-app-runner-token.sh` (GitHub Apps),
-  `github-exporter-pat-bootstrap.sh` (PAT for the GitHub→Prometheus poller),
-  `ghcr-mirror-pat-bootstrap.sh` (upstream PAT for the ghcr mirror's private images, FU-196),
-  `new-agent-repo.sh` (scaffold a repo into tofu/github), `garage-s3.sh`, `talos-usb.sh`,
-  `longhorn-register-optane.sh`, `node-maintenance.sh` (single-worker cordon→drain→shutdown→wake window, runbook §Storage; `recreate <vm> <plan-id>`: one worker VM through a tofu replace — attended), `helm-release-evidence.sh` (`devbox run helm-evidence -- run <plan-id>`: a `helm_release` apply recorded before/during/after — report-only data gathering), `runner-maintenance.sh` (`devbox run runner-maint -- run <plan-id> <vm>`: a ci-runner VM replace, drained first — attended), `host-maintenance.sh` (`devbox run host-maint -- preflight|down|up <nx-02|pve>`: a whole Proxmox host, composing the per-guest verbs — attended), `pg-backup.sh` (`devbox run pg-backup-now` — every CNPG cluster's restore point, before a Longhorn upgrade; `pg-backup-wire` — ADR-147), `make-client-p12.sh` (phone mTLS cert, pinned openssl),
-  `coordinator-logs.sh`/`render-transcript.py` (+ `--dialogue`), `follow-ups-lint.sh`,
-  `claude-model-shim.py` + `claude-go.sh` (jail sessions with OpenCode Go models on the
-  subagent slots — the claude-or pattern through a local model-splitting proxy),
-  `prometheus-rules-lint.sh`, `skill-retro-scan.sh`, `doc-heat.py`, `aws-*.sh` (one-shot audit/cleanup),
-  `session-ctx.sh` (a running session's real context/spend numbers; `--startup` = the static per-session budget).
+- `scripts/` — wrappers + one-shots, each documented in its own header. The ones to know:
+  `opnsense-playbook.sh`, `keepass-env.sh` / `wallet-files.sh` (secrets), `infisical-secret.sh`,
+  `github-app-bootstrap.sh`, `new-agent-repo.sh`, and the attended maintenance verbs (recipes in the
+  runbook): `node-maintenance.sh` (one Talos node), `runner-maintenance.sh` (a ci-runner VM),
+  `host-maintenance.sh` (a Proxmox host), `helm-release-evidence.sh` (a `helm_release` apply),
+  `pg-backup.sh` (restore points before a Longhorn upgrade). Jail sessions: `claude-go.sh` (OpenCode Go
+  models on the subagent slots), `session-ctx.sh` (a session's real context/spend), `doc-heat.py`.
 - `.claude/skills/` — the jail skills, the GAPS ledger + improvement contract (ADR-105):
   [`.claude/skills/README.md`](.claude/skills/README.md).
 - `machines/` — **the one machine inventory** (`machines.yaml`): consumed by `tofu/locals.tf`
@@ -197,7 +194,7 @@ thought *is*, not by which file you happen to have open:
 | A **service** that exists and can be consumed | `SERVICES.md` | The catalog other repos grep |
 | A **skill shortcoming** (operator correction, improvised step) | `.claude/skills/GAPS.md` | FU-shaped sighting; extend-on-resight; ≥2 dates → promote (ADR-105) |
 
-Two rules make the table hold:
+Three rules make the table hold:
 
 - **One home per fact.** If detail belongs in a doc, the tracker/ADR links to it and does not
   restate it. A duplicated paragraph is a drift bug waiting to happen — the copy nobody edits is
