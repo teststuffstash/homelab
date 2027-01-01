@@ -1,6 +1,6 @@
 # Nudge ArgoCD after a homelab master push — same in-cluster native-webhook pattern as sleep-iac's
 # sync.yaml (ADR-084: POST a GitHub-style push event to /api/webhook FROM the in-cluster runner, so
-# argocd-server stays LAN-only). Without this, homelab-sourced apps (openrouter-proxy, agent-
+# argocd-server stays LAN-only). Without this, homelab-sourced apps (agent-gateway, agent-
 # coordinator, agent-fixer, platform resources…) wait on the ~3-min reconciliation poll — measured
 # live 2026-07-09: a proxy hotfix sat unsynced >4 min mid-incident until a manual refresh annotation.
 #

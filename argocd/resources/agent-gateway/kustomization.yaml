@@ -11,9 +11,6 @@ resources:
   - codex-seed.yaml
   - serviceaccount.yaml
   - rbac.yaml
-  # pvc.yaml: the SQLite store's volume, mounted by nothing since the switch to Postgres (#4475, 2026-12-14);
-  # kept as the rollback (deployment.yaml GATEWAY_DB) until 2026-12-28 — this app prunes, so delete it here then.
-  - pvc.yaml
   - deployment.yaml
   - pdb.yaml
   - service.yaml
@@ -188,7 +185,7 @@ configMapGenerator:
 # consumes :latest (none is pushed).
 images:
   - name: ghcr.io/teststuffstash/agent-gateway
-    newTag: 2027.1.1-ga7c91232df87
+    newTag: 2027.1.1-g8c37ea5c9a19
 
 # GW-HEALTH / GW-METRICS: the running release is the pinned tag, derived at render so `newTag` stays the
 # only line a pin PR edits. Source = the gateway container's image (after the `images:` transformer, so

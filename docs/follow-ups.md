@@ -127,14 +127,13 @@ _Last updated: 2027-01-01 (fu-sweep). One date, the last sweep's; what a sweep d
       UniFi schedule as code (init container) + `UnifiAutobackupStale` belt = PR#2197, live 2026-10-03.
       **Next:** off-site copy — PARKED by the operator (2026-10-03: AWS-class target needs IAM + billing
       limits first; no cluster write access to an unbounded store yet) → a periodic restore drill.
-- [ ] **FU-298** — **`oxlorg.opnsense` 26.1.11 vs a fresh router + os-frr 2.x (two defects).**
-      (1) `acme_account` `register()` POSTs `acmeclient/accounts/register` without the uuid → 404 (the controller wants
-      `register/<uuid>`; unchanged in 26.7.11); prod hides it, the test-VM harness pre-registers (#2105). (2) os-frr 2.0 dropped
-      the neighbour `multiprotocol` field, so the bgp role writes neighbours via `raw`; fixed in 26.7.11 (26.7-only, needs
-      `httpx[http2]`). **Next:** (a) UNBLOCKED 2027-01-01 (Galaxy answers again; both nodes on os-frr 2.1_1): rebase
-      `fix/oxlorg-opnsense-26-7-11` (pin, `httpx[http2]`, `raw` tasks dropped; untested), open the PR, read the box's test-VM
-      verdict, converge attended; (b) the operator files (1) upstream — draft issue in TICK-LOG 2026-12-21, jail tokens cannot
-      reach O-X-L.
+- [ ] **FU-298** — **`oxlorg.opnsense`: `acme_account` cannot register on a fresh router.** `register()` POSTs
+      `acmeclient/accounts/register` without the uuid → 404 (the controller wants `register/<uuid>`; unchanged in 26.7.11); prod
+      hides it, the test-VM harness pre-registers (#2105). The second defect, os-frr 2.x against the old module, went with the
+      26.7.11 pin (#5769; both nodes read `changed=0` on it 2027-01-01). **Next:** (a) the operator files it upstream — draft issue in
+      TICK-LOG 2026-12-21, jail tokens cannot reach O-X-L; (b) `--check` hides two kinds of router drift, a `raw` POST and a frontend
+      without its certificate (found on the BACKUP 2027-01-01, management-box.md §Router certificate carry): a belt that compares
+      each frontend's bound certificates on both nodes.
 - [ ] **FU-297** — **OPNsense test VM + rebuild drill + the CARP pair: POINTER.** Test VM, weekly drill, major trial:
       [`opnsense-test-vm.md`](opnsense-test-vm.md); pair history and the pf fix: [`router-move.md`](router-move.md); the box's
       firmware and converge legs, all `on`: [`management-box.md`](management-box.md). Read 2027-01-01: daily MASTER pass `current`

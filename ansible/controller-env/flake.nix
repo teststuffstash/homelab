@@ -2,8 +2,8 @@
   # Ansible controller Python environment.
   #
   # The O-X-L OPNsense collection (oxlorg.opnsense) talks to the OPNsense API
-  # via the `httpx` python module (a hard requirement — see the collection's
-  # requirements.txt). The nix-store python that ships with the devbox `ansible`
+  # via the `httpx` python module with its HTTP/2 extra (`httpx[http2]`, a hard
+  # requirement since 26.7 — see the collection's requirements.txt). The nix-store python that ships with the devbox `ansible`
   # package is read-only and has no httpx, so the frr_* modules fail to import.
   #
   # This flake builds a python that bundles httpx, pinned to the SAME nixpkgs
@@ -23,6 +23,6 @@
       pkgs = import nixpkgs { inherit system; };
     in {
       packages.${system}.default =
-        pkgs.python313.withPackages (ps: [ ps.httpx ]);
+        pkgs.python313.withPackages (ps: [ ps.httpx ] ++ ps.httpx.optional-dependencies.http2);
     };
 }

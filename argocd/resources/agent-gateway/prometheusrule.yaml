@@ -138,8 +138,8 @@ spec:
             summary: 'The gateway tier evidence (the benched set behind the runtime derivation) is older than 7 days, or the gateway holds no derivation'
             description: 'gateway_tier_evidence_age_seconds is past 7 d ({{ $value }}), or absent while the gateway serves: the derived tier lists and the rail choice compare on stale benchmark rows. Nothing re-cuts it by hand: the gateway derives at each good catalog refresh and the gauge is seconds since the benched set as_of. Past 7 d = the OpenRouter leg stopped refreshing (GET /catalog/openrouter: last_outcome, fetched_at) or the benchmark feed stopped moving (GET /catalog/openrouter: sources.benchmarks.as_of; GET /catalog/tiers: benchmarks_as_of). Absent = the gateway holds no derivation (GET /catalog/tiers: derived_at null — no benched rows, no tiers block in the policy, or no OpenRouter leg). The contract is gateway/specs/endpoints/catalog.md#the-evidence-age. Panel: Agent gateway → Tier evidence age.'
     # ── The store mode (GW-METRICS §The store mode is a gauge, gateway/specs/endpoints/metrics.md) ──
-    # The gateway falls open to its in-memory store when the PVC is missing, read-only or corrupt at
-    # start: it keeps admitting rides, and forgets every session, capacity mark and rotated codex
+    # The gateway falls open to its in-memory store when a SQLite GATEWAY_DB path is missing, read-only or corrupt at
+    # start (production is on Postgres, which never does): it keeps admitting rides, and forgets every session, capacity mark and rotated codex
     # credential at its next restart. gateway_db_mode is 1 for the mode it opened in. Behaviour
     # fixture: db-mode.promtool-{rules,test} beside this file.
     #   GatewayStoreMemoryMode — the memory store has been the mode for 5 m. No absent() leg: an image
@@ -163,7 +163,7 @@ spec:
             triage: now
           annotations:
             summary: 'The gateway runs on its fail-open memory store — sessions, caps and rotated credentials do not survive its next restart'
-            description: 'gateway_db_mode{mode="memory"} is 1: the gateway did not open its PVC store at start, so it admits rides from memory and forgets them at the next restart. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "db: memory" names the path and the error (missing, read-only or corrupt); (2) GET /healthz on the gateway answers db: memory; (3) the agent-gateway Deployment mounts its /data PVC. The contract is gateway/specs/endpoints/health.md (GW-HEALTH) and gateway/specs/endpoints/metrics.md (GW-METRICS). Panel: Agent gateway → Store mode.'
+            description: 'gateway_db_mode{mode="memory"} is 1: the gateway did not open its SQLite file store at start, so it admits rides from memory and forgets them at the next restart. Check: (1) kubectl -n agent-egress logs deploy/agent-gateway | grep "db: memory" names the path and the error (missing, read-only or corrupt); (2) GET /healthz on the gateway answers db: memory; (3) GATEWAY_DB on the agent-gateway Deployment comes from key uri of Secret agent-gateway-pg-app: production is on Postgres, which never falls open to memory, so this alert means the address is no longer a postgresql:// one. The contract is gateway/specs/endpoints/health.md (GW-HEALTH) and gateway/specs/endpoints/metrics.md (GW-METRICS). Panel: Agent gateway → Store mode.'
         - alert: GatewayStoreUnreachable
           expr: |
             max by (pod) (gateway_store_outage{job="agent-gateway"}) == 1

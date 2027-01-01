@@ -37,10 +37,9 @@ from — §What the drill builds.) Prod's other
 plugins (`os-isc-dhcp`, `os-tftp`) are not installed: no play touches them.
 
 **`os-frr` 2.0 (26.7.7, met on the 2026-10-26 rebaseline):** the neighbour model dropped
-`multiprotocol`, and the pinned `oxlorg.opnsense` 26.1.11 fails translating
+`multiprotocol`, and `oxlorg.opnsense` 26.1.11 failed translating
 every existing neighbour row — the bgp play created the first neighbour and died on the second. The
-bgp role writes neighbours through `raw` since (the fields it sets exist in 1.55 and 2.0 alike); the
-collection pin is FU-298's (26.7.11 has the fix). Prod runs 2.1_1 since its 26.7.11 update.
+bgp role wrote neighbours through `raw` until the pin moved to 26.7.11 (2027-01, FU-298). Prod runs 2.1_1 since its 26.7.11 update.
 
 ## Why this bootstrap mechanism
 
