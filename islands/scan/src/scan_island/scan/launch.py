@@ -8,10 +8,10 @@ another launch of the run that writes files, or when the ceiling leaves no room)
 gives every launcher call the same `--wip`: the live workers plus the launches decided, at most the ceiling. One launcher call per
 launched `spawn <unit> <lane>` line (the last
 token `bump-class=<c>` becomes `--bump-class`, `work-branch=<b>` becomes `--work-branch`; the two `assembly` tokens are dropped), the dispatch signal after each launch
-that exited 0, and, after the last launcher call, the delete of the `state-fp` marker comment of each `report
-<clause>-marked <owner/repo>#<n> <hash>` line whose `spawn` line no launcher call exited 0 for, one launcher-direct re-run per `report <clause>-noop-rerun <owner/repo>#<n> round=<k>` line (before the
+that exited 0, one launcher-direct re-run per `report <clause>-noop-rerun <owner/repo>#<n> round=<k>` line (before the
 `spawn` lines, no lane), and one doorbell ring for a `ring <owner/repo>` line when no launch exited other than 0. Every other
-line is printed through. The three processes it starts are named by `SCAN_ISLAND_LAUNCHER` (default `bash
+line is printed through. After the last launcher call, a `report <clause>-marked <owner/repo>#<n> <hash>` line whose `spawn`
+line no launcher call exited 0 for gets its `state-fp` marker comment deleted. The three processes it starts are named by `SCAN_ISLAND_LAUNCHER` (default `bash
 <checkout>/agents/coordinator-session.sh`), `SCAN_ISLAND_HARVEST` (default `python -m scan_island.harvest`) and
 `SCAN_ISLAND_SIGNALS` (default `python -m scan_island.signals`), each split as a shell word list.
 Exit 0, or the exit of the first launch that failed (neither 0 nor 3).
