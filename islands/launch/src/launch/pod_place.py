@@ -12,7 +12,7 @@ The claim's `fixer.rideMemory` sets a container's memory over the class's, and o
 runtime class is `kata-docker` (LAUNCH-PLACE-SIZE). The class is `size_flag`, else the claim's `fixer.rideSize`, else
 `standard` (a claim that could not be read,
 `fixer` None, declares none; an empty value counts as not declared). `knobs` is the mapping of the launcher
-variables that are set (`AGENT_LARGE_RIDE_NODES`, `AGENT_DIND_IMAGE`, `AGENT_NIX_CACHE_URL`,
+variables that are set (`AGENT_LARGE_RIDE_NODES`, `AGENT_RIDE_AVOID_NODES`, `AGENT_DIND_IMAGE`, `AGENT_NIX_CACHE_URL`,
 `AGENT_MIRROR_DOCKER_IO`, `AGENT_MIRROR_GHCR`, `AGENT_MIRROR_MCR`). Nothing here reads the environment, makes a
 call, prints or ends a process.
 
@@ -28,6 +28,7 @@ from typing import Any
 
 CLASSES = ("standard", "large")
 DEFAULT_LARGE_NODES = "nx-01"
+DEFAULT_AVOID_NODES = "wk-04"
 DEFAULT_DIND_IMAGE = "ghcr.io/k3d-io/k3d:5-dind"
 DEFAULT_NIX_CACHE = "http://192.168.40.23"
 DEFAULT_MIRROR_DOCKER_IO = "http://192.168.40.20"
@@ -184,6 +185,9 @@ def _term(harness: str, size: str, knobs: Mapping[str, str]) -> list[dict[str, A
     if size == "large":
         nodes = knobs.get("AGENT_LARGE_RIDE_NODES", "").split() or [DEFAULT_LARGE_NODES]
         expressions.append({"key": HOSTNAME_LABEL, "operator": "In", "values": nodes})
+    avoided = knobs.get("AGENT_RIDE_AVOID_NODES", DEFAULT_AVOID_NODES).split()  # a set, empty list lifts the rule
+    if avoided:
+        expressions.append({"key": HOSTNAME_LABEL, "operator": "NotIn", "values": avoided})
     return expressions
 
 

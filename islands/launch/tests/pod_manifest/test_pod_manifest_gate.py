@@ -28,6 +28,7 @@ from conftest import ISLAND, SPECS
 from launch.pod_command import Dispatch, pod_command
 from launch.pod_gate import Kubectl, PodGate
 from launch.pod_manifest import command_length
+from launch.pod_place import pod_place
 
 COMPONENT = ISLAND / "src" / "launch" / "pod_manifest.py"
 BROKER = json.loads((SPECS / "pod.schema.json").read_text(encoding="utf-8"))["properties"]["env"]["properties"]["GIT_CRED_BROKER_URL"]
@@ -84,7 +85,8 @@ def test_every_part_reaches_the_manifest_unchanged() -> None:
 
 
 def test_a_ride_without_node_rules_has_none_of_their_keys() -> None:
-    spec = parts().join().manifest["spec"]
+    lifted = pod_place(None, None, "claude", False, {"AGENT_RIDE_AVOID_NODES": ""})
+    spec = parts().join(place=lifted).manifest["spec"]
     assert not {"affinity", "hostAliases", "runtimeClassName", "initContainers"} & set(spec)
 
 

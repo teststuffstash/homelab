@@ -94,9 +94,23 @@ def _named(name: str) -> dict:
     return _set(pod(), "metadata.name", name)
 
 
+AVX2 = {"key": "homelab.io/cpu-avx2", "operator": "In", "values": ["true"]}
+AVOIDED = {"key": "kubernetes.io/hostname", "operator": "NotIn", "values": ["wk-04"]}
+NEEDS_AVX2 = "homelab.io/cpu-avx2 in true"
+KEEPS_OFF = "kubernetes.io/hostname not in wk-04"
+
+
+def _requires(*expressions: dict) -> dict:
+    term = {"matchExpressions": list(expressions)}
+    return _set(pod(), "spec.affinity", {"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {
+        "nodeSelectorTerms": [term]}}})
+
+
 # an `old` cell → (the old answer, the old manifest)
 OLD = {
     "pod P": lambda: pod(),
+    f"pod P whose affinity requires {NEEDS_AVX2}": lambda: _requires(AVX2),
+    f"pod P whose affinity requires {KEEPS_OFF}": lambda: _requires(AVOIDED),
     "3": None,
     "0": None,
     "1": None,
@@ -140,6 +154,8 @@ OLD = {
 # a `plan` cell → what the plan run leaves (None = no answer file)
 PLAN = {
     "P": lambda: planned(pod()),
+    f"P whose affinity requires {KEEPS_OFF}": lambda: planned(_requires(AVOIDED)),
+    f"P whose affinity requires {NEEDS_AVX2} and {KEEPS_OFF}": lambda: planned(_requires(AVX2, AVOIDED)),
     "S": lambda: planned(pod_s()),
     "refused 3": lambda: ended("refused", 3),
     "deferred 0": lambda: ended("deferred", 0),
