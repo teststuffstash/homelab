@@ -388,7 +388,7 @@ spec:
             if [ -n "{{workflow.parameters.retroKeySecret}}" ]; then
               export RETRO_OPENROUTER_SECRET="{{workflow.parameters.retroKeySecret}}"
             fi
-            export AGENT_POD_DEADLINE_S=2700 # the ride pod ends before this cell's 3000 s, so its log is captured
+            export AGENT_POD_DEADLINE_S=2400 # the ride pod ends well before this cell's 3000 s (600 s for clone, prep, admission, scheduling), so its log is captured
             RIDE_LOG=/work/ride.log   # also this template's output artifact path (above)
             CELL="{{inputs.parameters.cell}}"
             # A SINGLE-cell series (homelab#3140) leaves harnessB empty: this leg is a no-op that
