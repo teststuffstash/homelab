@@ -17,14 +17,12 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2026-12-22 — every bullet re-verified against GitHub/the cluster/the box by 6 read-only subagents that day, evidence in TICK-LOG 12-22; history is TICK-LOG's; the forward plan is the ROADMAP work map)
 
-- **⚑ PICKUP (2026-12-31 ~17Z — ride memory, #5739; arc in TICK-LOG).** Seat-driven topic issue #5739 (seat state,
-  `blocked-on: human`). Members 1–2 LIVE: detector `KataSandboxOomKilled` (#5738), belt `RideMemoryNearEnvelope` +
-  `ride:pod_memory_working_set_ratio` (#5741), dashboard uid `ride-memory`, folder launch (#5744). No ride had started
-  since `label_app` reached `kube_pod_labels` (12:02Z) — first check: the belt/ride panels fill on the next rides.
-  Past-ride control: idp #56's **dind** hit 0.89–0.91 of 2560Mi before the VM kill. Next: (3) `rideSize` split +
-  (4) a docker-ride RuntimeClass overhead — operator said YES 12-31, shapes go back as a closed list after a few days
-  of `memory.max` data; (5) DONE #5745 (21:33Z): a kata VM kill strikes `oom` — first check: the next VM kill's
-  `AGENT_STRIKE` reads `oom`, not `unknown`; (6) release idp-system #56/#72 `agent/error`, close idp-system#82 (after 3–4).
+- **⚑ PICKUP (2027-01-01 ~01Z — ride memory, #5739; arc in TICK-LOG).** Members 1–6 landed (3–4 as the operator's
+  stopgap: #5746 `fixer.rideMemory` + `kata-docker` 2304Mi; idp-iac#17 agent 1Gi / dind 3Gi). **First check: idp-system#63**
+  (queued 01:00Z, the verification ride) — pod `runtimeClassName: kata-docker`, `spec.overhead.memory` 2304Mi, its working
+  set on dashboard `ride-memory`; a VM kill now strikes `oom` (#5745). Then tune idp's two numbers from the data (a PR
+  to idp-iac), and bring the operator the closed list of final shapes. #5749 (argo-events 256Mi) — check it merged and
+  rolled. #5739 closes per its Done-when (7 d no kill on a resized repo).
 - **⚑ PICKUP (2026-12-30 late evening — launch session; arc in TICK-LOG).**
   - **Goal #5685** (launch; ten children #5686–#5694 + #5698 the dashboard, queued, rung 18:5xZ): watch the rides. #5688/#5689
     wait on #5687, #5692 on #5691, #5698 on #5686. #5694 must be on master before #5535 drops `graduated`.

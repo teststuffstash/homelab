@@ -17205,3 +17205,12 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   review rounds: `Error` required (node reboot ends 255/255 `Unknown`), operator texts on the two alerts + dashboard now say
   `oom`, and my first `Old-launcher:` reason was wrong — an `oom` strike trips the fleet-strike breaker like `unknown` did,
   so #82's release still waits on members 3–4. Live from the next ride (launchers clone master). Not yet seen live.
+- 2027-01-01 ~01:00Z — #5739 members 3–4 stopgap (operator 12-31: best guesses for idp, tune on its data, no
+  `rideSize: large`): #5746 (`fixer.rideMemory` + RuntimeClass `kata-docker`, 2304Mi = default_memory 2048 + VMM — the
+  structural finding: a guest gets default_memory + limits as RAM, `kata`'s 512Mi reserve can't hold it). Five review
+  rounds; round 3 found PodSecurity exempts classes by NAME (talos.tf), round 4 that the box applies CP config in ONE
+  parallel apply. Window seat-1798761756-9821 `--admit-apply`: box applied 00:54Z, all 3 apiservers restarted together,
+  cilium 14/14, fallout claimed (ControlPlaneComponentRestarted ×2; argo-events controller OOMKilled on the re-list —
+  128Mi limit at a 125Mi 7-d peak → #5749). Per-CP PSA dry run admits privileged kata-docker in idp-system; control
+  (no class) refused. idp-iac#17 (agent 1Gi, dind 3Gi, 6400Mi). Member 6: agent/error off idp #56/#72, idp#82 closed.
+  idp#63 queued as the first ride on the envelope (operator: the verification run).
