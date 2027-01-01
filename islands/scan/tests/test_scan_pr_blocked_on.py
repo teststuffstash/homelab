@@ -25,8 +25,25 @@ VIEW = "pr-view-3147.commits,reviews.json"
 COMMENTS = "api.issues.3147.comments@per_page=100.json"
 BODY = "api.pulls.3147.json"
 COMMENTS_READ = f"api repos/{REPO}/issues/3147/comments?per_page=100"
-TARGETS = {"issue": SOURCE, "pr": PULL}
-FAULTS = {"the comments read fails": COMMENTS, "the issue read of #3491 fails": SOURCE, "the pull read of #3557 fails": PULL}
+OTHER = "teststuffstash/agent-runtime"
+OTHER_ISSUE, OTHER_PULL = "agent-runtime.api.issues.181.json", "agent-runtime.api.pulls.215.json"
+# The read a marker's `(kind, target)` names, as the table's legend pairs them.
+TARGETS = {
+    ("issue", "3491"): SOURCE,
+    ("issue", f"{REPO}#3491"): SOURCE,
+    ("pr", "3557"): PULL,
+    ("issue", f"{OTHER}#181"): OTHER_ISSUE,
+    ("pr", f"{OTHER}#215"): OTHER_PULL,
+}
+FAULTS = {
+    "the comments read fails": COMMENTS,
+    "the issue read of #3491 fails": SOURCE,
+    "the pull read of #3557 fails": PULL,
+    "the other repository's issue read fails": OTHER_ISSUE,
+}
+# A repository the world holds no read of: the read is served for the row only so that it can fail.
+NOT_HELD = "the issue read of octo-org/agent-runtime#181 fails"
+NOT_HELD_ARGV = ["api", "repos/octo-org/agent-runtime/issues/181"]
 
 
 def _index(number: int) -> int:
@@ -56,9 +73,12 @@ def build(entry, review_decision, newest_content_commit, body, marker_comment, l
         changes = {("created_at",): "2026-11-08T11:00:00Z", ("user", "type"): "Bot" if later_comment.startswith("by a Bot") else "User"}
         w.add(COMMENTS, (), copy_of=0, changes={**changes, ("body",): said[0] if said else "An answer."})
     if target not in ("—", "as recorded"):
-        kind = re.findall(r"blocked-on: (issue|pr)=", marker_comment + later_comment)[-1]
-        w.set(TARGETS[kind], ("state",), target)
-    if fault != "none":
+        named = re.findall(r"blocked-on: (issue|pr)=([^`]+)", marker_comment + " " + later_comment)[-1]
+        w.set(TARGETS[named], ("state",), target)
+    if fault == NOT_HELD:
+        w.copy_read(OTHER_ISSUE, NOT_HELD_ARGV, "octo-org.agent-runtime.api.issues.181.json")
+        w.fault("octo-org.agent-runtime.api.issues.181.json", "fail")
+    elif fault != "none":
         w.fault(FAULTS[fault], "fail")
     return w
 
@@ -121,6 +141,21 @@ def test_a_pr_marker_makes_the_pull_read_of_its_target_after_the_comments_read(d
 @pytest.mark.parametrize("description", ["⚖ worker-before-marker", "⚖ cr-rereview-not-held"])
 def test_a_pull_request_held_before_the_marker_makes_no_comments_read(description):
     assert COMMENTS_READ not in _heads(_row(description))
+
+
+@pytest.mark.parametrize(
+    "description, read",
+    [
+        ("⚖ other-repository-issue-open", f"api repos/{OTHER}/issues/181"),
+        ("other-repository-issue-closed", f"api repos/{OTHER}/issues/181"),
+        ("⚖ other-repository-pr-open", f"api repos/{OTHER}/pulls/215"),
+        ("other-repository-pr-closed", f"api repos/{OTHER}/pulls/215"),
+        ("⚖ another-owners-repository-holds", " ".join(NOT_HELD_ARGV)),
+        ("⚖ own-repository-spelled-out", f"api repos/{REPO}/issues/3491"),
+    ],
+)
+def test_a_marker_that_names_a_repository_makes_its_read_there(description, read):
+    assert _heads(_row(description))[-2:] == [COMMENTS_READ, read]
 
 
 def test_the_comments_read_failure_names_the_pull_request():

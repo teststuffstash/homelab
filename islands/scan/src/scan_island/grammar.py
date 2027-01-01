@@ -18,7 +18,9 @@ from .item_facts import Refusal, read_and_parse
 
 # The old scan's loose probe (agents/coordinator-scan.sh:2853): a Touches-like line, bolded, bulleted, quoted or a heading.
 LOOSE_TOUCHES = re.compile(r"^[ \t]*[*_#>\- ]*touches[*_]*:", re.IGNORECASE)
-BLOCKED_ON = re.compile(r"blocked-on: (human|issue=[0-9]+|pr=[0-9]+)")
+# A marker's target: a number of the item's own repository, or `<owner>/<repo>#<number>` of the repository it names.
+_TARGET = r"(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#)?[0-9]+"
+BLOCKED_ON = re.compile(rf"blocked-on: (human|issue={_TARGET}|pr={_TARGET})")
 STATE_FP = re.compile(r"🤖 `state-fp:([a-z-]+):([0-9a-f]{6,64})`")
 SUMMARY = "<!-- agent-summary -->"
 EVENT = re.compile(r"<!-- agent-event kind=([a-z-]+) ts=([^ ]+) -->")
