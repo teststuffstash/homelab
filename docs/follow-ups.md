@@ -557,7 +557,7 @@ the block needs pruning, not more headings.
       BUILT 2026-08-02: `agents/research-fanout.sh` + model-slug branch rules in both research
       recipes + oracle research.yaml. Process home: [`research-and-specs.md`](agents/research-and-specs.md).
       **Remaining:** first consumer run (idp-system specs: the `idp` stack is being bootstrapped
-      since 2026-12-23, #5069; needs its claim live; the mission must package the private
+      since 2026-12-23, #5069; its claim is live since 12-23, #5072; the mission must package the private
       teststuff spec doctrine into specs/conventions.md; per-goal FQDNs via extraFQDNs). The nemotron
       run (`/workspace/idp-bootstrap`, commit 83904b9) is comparison material only. **The idp run =
       research run 2**: settles the doc's Unsettled register, is FU-162's acceptance. Relates FU-095, FU-090(c), ADR-104.
@@ -567,7 +567,7 @@ the block needs pruning, not more headings.
 - [ ] **FU-332** — **Nothing says what watches each LIVE service in `SERVICES.md`.** A 2026-12-16 pass could not map
       rows to detectors (many rows link no manifests; chart-values monitors are invisible). The per-ALERT half is a
       script since 12-22 (#4836): `devbox run -- python3 scripts/alert-dashboard-coverage.py` (2027-01-01: 206 of 513
-      rules read no metric a dashboard shows), method + proposed owners in
+      rules read no metric a dashboard shows), method + owners for the operator to rule in
       [`spikes/alert-dashboard-coverage.md`](spikes/alert-dashboard-coverage.md). **Next:** a `Watched by` cell per LIVE
       row (alert group / probe / dashboard uid, or `unwatched: <why>`) + a docs-lint check that every LIVE row has one.
 - [ ] **FU-303** — **etcd `:2381` metrics listen in plain HTTP on every interface of the three CPs.** Scraped since
@@ -789,7 +789,7 @@ the block needs pruning, not more headings.
       on every Talos node + a textfile twin on pve/nx-02, nine growth-based belts (BUILT 2026-09-23).
       Mechanism + evidence: [`storage-ledger.md`](storage-ledger.md) §Build (Disk HEALTH metering). Leg (a) DONE
       2026-12-12 (#4426): counters ≥ 2^53 are excluded from the growth belts and surfaced as
-      `disk:health_counter_unrepresentable` (`live/disks.md` DISK-HEALTH-SIGHTED; only nx-01 nvme1 today).
+      `disk:health_counter_unrepresentable` (`live/disks.md` DISK-HEALTH-SIGHTED; only nx-01 nvme0, the BC711, on 2027-01-01).
       **Next:** (b) decide whether NVMe lane width wants a standing metric beyond the fit-time `LnkSta`
       check in [`runbook.md`](runbook.md) §Reading a fleet disk's identity and health. Relates FU-222, FU-093.
 - [ ] **FU-288** — **The nx-01/nx-02 BMC passwords are still the vendor default, and the worker verb has no BMC path.** `devbox run bmc`
@@ -808,7 +808,8 @@ the block needs pruning, not more headings.
 - [ ] **FU-249** — **The ADR-148 lanes (`now` responder + grouped deep dig) are LIVE since 2026-10-04 (PR#2212): POINTER.** Evidence:
       [`spikes/responder-week-audit.md`](spikes/responder-week-audit.md) §2026-10-09. Done: the skip of already-dug subjects (#2415; seen in
       the 2027-01-01 run, 8 of 10 explained rows are earlier findings), the `/board-sweep` reader, `now` grouping (#2761), the re-test
-      (#3546), recurrence per subject (#5667). dig→worker is FU-320's. **Next:** #3825's third recommendation (the reads the dig lacks),
+      (#3546), recurrence per subject (#5667). dig→worker is FU-320's. `now` lane 10-05 → 01-01: 79 of 111 sessions left no output, 3 landed (Responder dashboard); the
+      routing of KubePodNotReady and AgentReviewLoop is the open question. **Next:** #3825's third recommendation (the reads the dig lacks),
       then the lane's own dependency cone. oracle-fleet's 5 rules lack `triage` (not re-read; stack lane). Relates FU-230, FU-231.
 - [ ] **FU-247** — **Alert on a captured kernel oops.** The `page_table_check` oops sat unread in Loki
       for six days (2026-09-10). **Detector LANDED + PROVEN LIVE 2026-09-23** (#1948): an Alloy

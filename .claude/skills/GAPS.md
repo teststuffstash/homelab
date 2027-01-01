@@ -46,6 +46,18 @@ bounded build); handoff-G4 waits on claude-jail#11.
       (`label:"agent/blocked"`) returns 0 while 44 are open (2026-12-22, a sweep subagent's positive
       control caught it). Read agent/* labels per repo (`gh issue list --label`) or GraphQL `labels:`
       filters, never the search qualifier.
+- [ ] board-sweep-G5 — sighted 2027-01-01: parallel sweep subagents stopped each other's port-forwards (`pkill -x kubectl`, a
+      match on a shared port), so sibling Loki reads in that half hour may have read empty. Fix shape: the brief gives each
+      subagent its own local port and forbids killing by name. Same run: one subagent read a falling gauge with
+      `increase()` and reported a quiet service as busy; a brief names the metric's type when it asks for a trend.
+
+## codeowner-read
+
+- [ ] codeowner-read-G1 — sighted 2026-12-23 (its first night): 3 of 5 parked `agents/**` PRs had family `none` (#5105, #5147,
+      #5148: the scan scripts, the Argo manifests under `agents/coordinator/`, the responder test), and the skill has no step
+      for a one-off widening to non-family files; #5105 was read that way on the operator's word. The skill also gives no size
+      for a read (two reader runs: 293k and 363k tokens). Fix shape: a widening step that needs the operator's yes, and a
+      read map for the scan scripts and manifests if they keep parking.
 
 ## handoff
 
@@ -372,7 +384,7 @@ bounded build); handoff-G4 waits on claude-jail#11.
       HAND OFF still blocks `close`, so both windows closed with `--force` (reserved for a dead session's slot);
       #4285 added `scope: vendor` for vendor alerts only. Fix shape: a `maint handoff --id --alert --match` verb that
       records it, so `check`/`close` print HANDED OFF and stop blocking (a build); until then the skill says plainly
-      that `--force` after a spoken hand-off is the path.
+      that `--force` after a spoken hand-off is the path. Resight 2026-12-23: three unrelated alerts, closed with `--force`.
 - [ ] maintenance-window-G12 — sighted 2026-12-14 (second jail, gateway switch-over #4532): nothing says how to stop
       a GitOps-managed Deployment inside a window — a hand `kubectl scale` is reverted by selfHeal, and the root app
       reverts a paused child Application. Improvised: automated off on the root `platform` AND the child, both
@@ -383,6 +395,8 @@ bounded build); handoff-G4 waits on claude-jail#11.
       workload-health hold may be acked (not when the held node is genuinely down: nx-01 stood ~7 h). Resight
       12-27 (#5439): an ArgoCD-run operator roll watched with another improvised script (`cnpg-watch.sh`). Fix shape:
       a "watching a machine-run rollout" section — the window with `--admit-reconciler`/`--admit-apply`, one watch verb.
+- [ ] maintenance-window-G14 — sighted 2026-12-23: the "alerts:" line `maint open` prints is the responder's skip list, and was
+      read as the firing set. Fix shape: label the line as what it is.
 
 ## opnsense-as-code
 
@@ -402,6 +416,8 @@ bounded build); handoff-G4 waits on claude-jail#11.
       corrections came back to the seat). Found what the comb never did: committed conflict
       markers on master (#2946 → gate #3082), a register failing its own `--check`. One sighting —
       a second run like it promotes "fan out edits by island, tracker stays with the seat".
+      Resight 2027-01-01: four subagents, each editing its partition in its own clone, integrated by the seat as ONE
+      PR: about 60 files, no conflict between partitions. Two dates: promote into §Scale.
 
 ## second-jail
 
@@ -433,7 +449,9 @@ bounded build); handoff-G4 waits on claude-jail#11.
       `policy/iac/exceptions/homelab.yaml` from its own master clone; #4249). Fix shape: a "PR-lane preflight"
       pointer beside the PR-lane recipe, not in this skill. Resight 2026-12-12 (#4406): a body said "needs a hand
       mgmt-tf apply" where the [management sentinel](../../docs/management-box.md) already says "inside the apply allowlist" — the preflight
-      should name the sentinel's line as the source for "is this live on merge".
+      should name the sentinel's line as the source for "is this live on merge". Resight 2026-12-23: a clause-file change
+      (`reviewer-git.yaml`) needs a replay change or a README note (ADR-103); a non-pin `.github/workflows/**` edit is
+      refused in a PR, so it needs the operator's yes for a direct push up front.
 - [ ] second-jail-G7 — sighted 2026-12-11: nothing says whether a hand `argo submit --from
       cronworkflow/island-intake` or `devbox run ring platform` is a rule-4 live act; treated as not
       (documented doorbells, no window). Resight 2026-12-11 (night feed, same reading). Same night: a Goal
@@ -450,6 +468,13 @@ bounded build); handoff-G4 waits on claude-jail#11.
       `task/build` WITHOUT `agent/queued` were still queued by an island-intake sitting, and the loop built two in
       parallel with the seat (#4498 duplicate closed, #4505 merged). Improvised: removed `agent-fix` from the rest.
       Fix shape: the skill says leave `agent-fix` off seat-built children (or a seat-owned marker intake respects).
+- [ ] second-jail-G11 — sighted 2026-12-22: rule 3 does not say whether a merge that only ADDS sidecar-read dashboard ConfigMaps
+      (nothing rolls) is a live act. Improvised: no window, the reason in the PR. Fix shape: one line naming it as not one.
+- [ ] second-jail-G12 — sighted 2026-12-23: `stack-lint` from a clone prints "green" with the cluster unreachable (no
+      `tofu/kubeconfig` in a clone, every live row PROBE-FAILED). Improvised: `KUBECONFIG=/workspace/homelab/tofu/kubeconfig`.
+      Fix shape: the lint exits non-zero when every live row failed; the clone recipe names the variable.
+- [ ] second-jail-G13 — sighted 2026-12-23: a direct push runs its gates for up to 10 minutes and then loses the race when
+      master moves (c998de0a5 needed two pushes). Same class as seat-card-G1: rebase right before pushing, expect the retry.
 
 ## seat-review
 
