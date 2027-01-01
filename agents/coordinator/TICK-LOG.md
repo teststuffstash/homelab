@@ -17214,3 +17214,6 @@ Filed 2026-12-10 from `/workspace/.handoff/seat/20261209-2015-cp-03-swap-etcd-me
   128Mi limit at a 125Mi 7-d peak → #5749). Per-CP PSA dry run admits privileged kata-docker in idp-system; control
   (no class) refused. idp-iac#17 (agent 1Gi, dind 3Gi, 6400Mi). Member 6: agent/error off idp #56/#72, idp#82 closed.
   idp#63 queued as the first ride on the envelope (operator: the verification run).
+- 02:01Z — idp#63 r1 (the verification ride): kata-docker/2304Mi, nx-01, 01:04→02:00Z Succeeded, opened idp#85; no
+  VM kill. Peaks: pod 0.64 of 6400Mi, agent 633/1024Mi, dind 2658/3072Mi (87% — the tune candidate, 3584Mi after a
+  few more rides). #5749 merged 01:05Z, controller rolled 256Mi, window seat-1798765124-384 closed clean.

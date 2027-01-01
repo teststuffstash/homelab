@@ -19,10 +19,10 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 - **⚑ PICKUP (2027-01-01 ~01Z — ride memory, #5739; arc in TICK-LOG).** Members 1–6 landed (3–4 as the operator's
   stopgap: #5746 `fixer.rideMemory` + `kata-docker` 2304Mi; idp-iac#17 agent 1Gi / dind 3Gi). **First check: idp-system#63**
-  (queued 01:00Z, the verification ride) — pod `runtimeClassName: kata-docker`, `spec.overhead.memory` 2304Mi, its working
-  set on dashboard `ride-memory`; a VM kill now strikes `oom` (#5745). Then tune idp's two numbers from the data (a PR
-  to idp-iac), and bring the operator the closed list of final shapes. #5749 (argo-events 256Mi) — check it merged and
-  rolled. #5739 closes per its Done-when (7 d no kill on a resized repo).
+  PASSED 02:00Z (kata-docker, Succeeded, opened idp#85; pod 0.64 of 6400Mi, agent 633/1024Mi, **dind 2658/3072Mi = 87%**).
+  Next: read a few more idp rides on dashboard `ride-memory`; dind is the tune candidate (3584Mi → a PR to idp-iac);
+  then the operator's closed list of final shapes. #5749 (argo-events 256Mi) merged + rolled. #5739 closes per its
+  Done-when (7 d no kill on a resized repo).
 - **⚑ PICKUP (2026-12-30 late evening — launch session; arc in TICK-LOG).**
   - **Goal #5685** (launch; ten children #5686–#5694 + #5698 the dashboard, queued, rung 18:5xZ): watch the rides. #5688/#5689
     wait on #5687, #5692 on #5691, #5698 on #5686. #5694 must be on master before #5535 drops `graduated`.
