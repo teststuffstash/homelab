@@ -249,3 +249,8 @@ writes:
     method: "gh"
     path: "run rerun {run_id} --repo teststuffstash/homelab --failed"
     exit: 0
+  - op: "delete-comment"
+    method: "DELETE"
+    path: "repos/teststuffstash/homelab/issues/comments/{comment_id}"
+    operation_id: "issues/delete-comment"
+    statuses: ["204"]

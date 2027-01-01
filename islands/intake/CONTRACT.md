@@ -17,7 +17,8 @@ Three terms, used throughout:
   [`rules/intake.md`](rules/intake.md).
 
 Everything here is built and tested by the harness
-([`tests/island-intake-test.sh`](tests/island-intake-test.sh)). One stack has turned it on: the
+([`tests/island-intake-test.sh`](tests/island-intake-test.sh)). Two stacks have turned it on. The
+`idp` claim declares `idp-system`'s facts file, and the
 `oracle` claim declares `oracle-fleet`'s facts file (`repos[].intake.facts: docs/intake.md`), and
 its `oracle/oracle-fleet` sitting first ran on 2026-11-22 ([`docs/spikes/island-ladder/README.md`](../../docs/spikes/island-ladder/README.md) §Not verified).
 
@@ -188,8 +189,8 @@ for such an experiment in your repo belongs in your facts file's `## Sources`.
 **Who pays.** The platform. Every session of a sitting is admitted as stack `platform`, role
 `coordinator` ([`scripts/sitting.sh`](scripts/sitting.sh), `_admit`;
 [`argocd/resources/agent-gateway/policy.json`](../../argocd/resources/agent-gateway/policy.json),
-caller `island-intake`). Each island gets at most 2 real sittings a day (`INTAKE_DAILY_MAX`, the
-manifest) and at most 3 `queue` outcomes a sitting.
+caller `island-intake`). Each island gets at most `INTAKE_DAILY_MAX` real sittings a day (the
+manifest sets it) and at most 3 `queue` outcomes a sitting.
 
 **The rules' own upkeep.** A weekly digest reads the week's changes to the rule files and opens
 one report PR for the operator
@@ -314,7 +315,7 @@ gate; nothing waits for it and nothing is rolled back by it.
   verdict as a fact ([`rules/intake.md`](rules/intake.md) §Experiment). Under a Goal the child is
   not reopened: the comment is also posted on the Goal's open `post-launch:` sub-issue, else on the
   Goal. Nothing is rolled back.
-- **Retention is a limit.** Prometheus holds about 17 days, so a baseline is recorded as a number
+- **Retention is a limit.** Prometheus holds less than 30 days (`storage:prometheus_days_held` is the live figure), so a baseline is recorded as a number
   when the ruling is written and never re-read ([`rules/intake.md`](rules/intake.md) §Experiment,
   "Baseline"), and a decided verdict is not derived again.
 

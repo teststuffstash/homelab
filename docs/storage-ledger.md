@@ -72,7 +72,7 @@ Two accountings against the same ~150Gi bulk tier:
 
 Live caps to reconcile: `kubectl get workspaces.tf.upbound.io` (8 garage workspaces).
 
-### Garage bucket quotas vs the layout (re-read 2026-10-29) — the sum is homelab's to keep
+### Garage bucket quotas vs the layout — the sum is homelab's to keep
 
 The stacks state what they need (ADR-089: every bucket claim carries `max_size`); **whether the
 cluster can honour the sum is answered here, not in any one claim** (operator, 2026-09-14 — the
@@ -80,22 +80,13 @@ oracle-iac `ert-snapshots` note used to carry its own pool math and it went stal
 three-zone layout replaced the bulk volume). Read from `garage bucket info` (or
 `garage_bucket_quota_bytes` / `garage_bucket_bytes`), `garage stats` and `garage layout show`:
 
-| bucket | quota | used | owner |
-|---|---|---|---|
-| ert-snapshots | **120Gi** *(oracle-iac#800)* | 84.7 GiB | oracle-iac |
-| ert-whatif-control / ert-whatif-candidate | **18Gi + 18Gi** | 1.1 / 7.9 GiB | oracle-iac (`oracle-fleet/infra/whatif-garage-workspace.yaml`, #1075/#1081) |
-| ert-whatif | 4Gi | 2 MB | oracle-iac (same Workspace; `runs/` only, 7-day prune) |
-| agent-transcripts | **40Gi** *(2026-12-25)* | 18.2 GiB (2026-12-25) | homelab (FU-228) |
-| jail-transcripts | 20Gi | 1.4 GiB | homelab |
-| allure-reports | 20Gi | 2.5 GiB | oracle-iac |
-| loki | 16Gi | 4.9 GiB | homelab |
-| argo-artifacts (+ `-oracle-fleet`) | 10Gi + 2Gi | ~3 MB | homelab |
-| idp-specs | 1Gi *(idp-iac#14)* | — (new) | idp-iac (`idp-system/agent/agentstack.yaml` provision `specs`) |
-| the rest (specs ×4, sleep-*, tofu-state, probe, opnsense backup, renovate-cache 1Gi) | ≈23Gi | ~0.8 GiB | mixed |
-| **sum promised** | **≈290 GiB logical** | **112.6 GiB logical** (20 buckets) | |
-| **the layout** | **130.4 GiB per zone, rf=3 → usable = one zone** | **≈70 GiB physical per zone** (150Gi data volumes, 80 GiB free on each) | homelab |
+The per-bucket quotas and use are not typed here: `garage_bucket_quota_bytes` and
+`garage_bucket_bytes` in Prometheus; `devbox run storage-ledger` sums the claims, and STOR-GARAGE-* in
+`live/storage.md` has the room per zone. Read 2027-01-01: 29
+buckets, ≈300 GiB promised, ≈129 GiB used (logical), against a layout of 130.4 GiB per zone at rf=3
+(usable = one zone).
 
-Two numbers make the table honest. **Logical vs physical:** the store holds 112.6 GiB of objects in
+Two numbers make the sum honest. **Logical vs physical** (read 2026-10-29): the store held 112.6 GiB of objects in
 ≈70 GiB per zone — Garage's block compression on this mix, ~1.6× (1.65× on 2026-09-14; the ERT
 dumps compress, a `corpus.sqlite` may not — measure before leaning on it). **Promised vs possible:**
 quotas are over-committed 2× against the layout on purpose (the same posture as the bulk tier's
@@ -122,34 +113,21 @@ days from refused uploads. Each data volume had 82 GB (76 GiB) free that day. Th
 that; the steady state does. So the raise buys about two weeks for the 30-day retention of FU-228, and is
 not a new standing size.
 
-**Ceilings — the data volume, not the disk** (Longhorn node + volume CRs, 2026-10-29; volumes are
-thin, so `actual` includes freed but untrimmed blocks) — **superseded 2026-12-09**: each Garage data
-volume now sits on a `garage`-tagged dedicated disk (§2026-12-08/09); the rows below are the 10-29 reading:
-
-| zone | disk under `data-garage-N` | disk max / available | volume actual / size | can the disk hold the full volume? |
-|---|---|---|---|---|
-| wk-metal-04 (garage-0) | `intel1` | 255 / 104 GB (354 GB scheduled) | 81 / 161 GB | yes — +80 GB needed, 104 GB available |
-| m70s (garage-1) | `nvme` (moved off `pm961`, which is now empty) | 509 / 146 GB | 143 / 161 GB | yes — +18 GB needed |
-| wk-metal-01 (garage-2) | `mx500` | 497 / 106 GB (461 GB scheduled) | 114 / 161 GB | yes — +47 GB needed |
-
-Every zone can hold its full 150Gi data volume today, so **usable is bounded by the volume size and
-the 130.4 GiB layout**, not by a disk. That reverses the 2026-09-14 reading, when `wk-metal-04`'s
-`intel1` was over-committed and had zero room. Raising usable above ≈130 GiB per zone means a data
-volume grow plus a layout bump. On `intel1` and `mx500` that is a scheduling question, because
-both disks are heavily scheduled with thin volumes. Dedicated zone disks landed 2026-12-08/09 (§2026-12-08/09); a larger usable still means a volume
-grow plus a layout bump.
+**Ceilings — the data volume, not the disk.** Each Garage data volume sits alone on a `garage`-tagged
+disk (§2026-12-08/09), so usable is bounded by the 150Gi volume size and the 130.4 GiB layout. Raising
+it means a data volume grow plus a layout bump.
 **Splitting a bucket
 buys no placement** — rf=3 over three zones puts every block on every zone regardless of bucket;
 split only for quota isolation (e.g. the ert-delta step artifacts out of `ert-snapshots`) or
 retention.
 
-## The other half: nothing meters it
+## The other half: nothing metered it (2026-07; the meters are §Build)
 
 A ledger that isn't measured is a spreadsheet. Four sightings in six days, all the same class —
-**a cap breach is invisible until a workload fails**:
+**a cap breach was invisible until a workload failed**:
 
-1. **2026-07-22** — Garage exports **no** metrics to Prometheus at all (checked: zero `garage_*`
-   series). Breaches surface only as faulted writes.
+1. **2026-07-22** — Garage exported **no** metrics to Prometheus at all (checked: zero `garage_*`
+   series). Breaches surfaced only as faulted writes.
 2. **2026-07-25** — Garage LMDB-full at 03:42 surfaced only as a failed sleep-ingester Job (the meta
    volume was 10Gi from then until the 2026-08-25 rebuild grew it to 30Gi, rf=1 on wk-02 —
    FU-137).
@@ -226,8 +204,8 @@ nothing on its own — Talos guests never fstrim, so freed blocks only came back
 and 08-24 manual trims. **The trim is automated since 2026-08-25** — a privileged CronJob (daily; twice daily since 2026-09-04)
 per pool VM, `argocd/resources/node-fstrim/`, with the reclaim pushed to the pushgateway and two
 alerts on the belt itself (below). It went in at 78.72% and took the pool to **62.99%** on its
-first run: wk-02 returned 236 GiB, wk-01 76 GiB, cp-01 and wk-03 36 GiB each. Metering the *pool*
-is still open — nothing outside pve can see it.
+first run: wk-02 returned 236 GiB, wk-01 76 GiB, cp-01 and wk-03 36 GiB each. The pool itself is
+metered since 2026-09-04 (§Build).
 
 **Metal (FU-093).** Metal nodes were left out of the CronJob by design. nx-01 joined on 2026-11-23
 (`fstrim-nx-01`, twice daily, #3708; **hourly since 2026-12-06**, kept by the 2026-12-13 verdict of
@@ -237,7 +215,8 @@ took busy write latency from 614 ms to 103 ms and busy throughput from 79 to 376
 metal SSDs also showed zero discards since boot on 2026-11-22 (wk-metal-02 sda, wk-metal-03 sda,
 m70s nvme0n1/nvme1n1, hp-01 nvme1n1 and sda/sdb, wk-metal-04 sdb–e). The rule: a node joins when
 its own disk shows the signature (high `aqu` with zero discards), one CronJob each, not blanket.
-Pool extended by 15G from VG free, `thin_pool_autoextend_threshold` set
+
+**The 2026-08-07 fix itself:** pool extended by 15G from VG free, `thin_pool_autoextend_threshold` set
 to 80 (LVM warned it was disabled; it is a belt that can only consume free VG extents, not
 capacity), then `discard=on` + `ssd=1` on wk-02's scsi0 and a trim:
 
@@ -358,7 +337,7 @@ Three things made it cheap, and all three are preconditions, not luck:
    (FU-159's scratch-only ruling is why it was empty). The tier was re-homed on nx-01's 7600p
    instead (2026-09-24), and the Optanes stay shelved: 16 GB each fits no 20Gi ride claim (FU-234).
 
-### The PyPI cache is in the mirror family but not on the mirror tier (2026-09-06)
+### The PyPI cache: in the mirror family, with a different valve (2026-09-06)
 
 `pypi-cache` (homelab#1300 → #1404, consumers wired by #1457) is the fourth pull-through cache,
 and its **valve is different**: nginx `proxy_cache_path max_size` (16g packages + 1g index) LRU-
@@ -368,25 +347,13 @@ combined cap; `proxy_max_temp_file_size 8192m` with `use_temp_path=off` means a 
 wheels can transiently exceed `max_size` before the cache manager trims, and ENOSPC there is a
 failed download, not data loss). Empty at wiring time (56 K used).
 
-**Tier:** the seat pinned it to the default `longhorn` (std) class on 2026-09-05, following the
-nix-cache shape — but ADR-091 put the registry mirrors' cache PVCs on **`longhorn-bulk`**
-("re-warmable"), and the ledger's own reading is that `std` is the tight tier. What a warm cache
-costs on `std`: up to ~17 G physical on each of its two replica disks. ⚠ **The 2026-09-05 reading
-of this paragraph is superseded** — it turned on `thinkcentre/default-disk` having only 20 G of
-growth headroom, and thinkcentre left the tier on 2026-09-12. Today the schedulable std disks have
-308 G (m70s `nvme`), 202 G (hp-01 `intel7600p`) and 74 G (hp-01 `hg5d`) of provisioning headroom,
-so a warm PyPI cache is no longer the disk-filling risk it was. The tier question stands on the
-ADR-091 argument alone (re-warmable caches belong on `bulk`), not on capacity.
-On `bulk` the same cache is noise (190 G / 288 G free on the two disks; wk-metal-04's 161 G
-reservation already protects its image store). The cheapest moment to move it is while it is empty
-— a `storageClassName: longhorn-bulk` PVC recreate (the field is immutable) costs nothing today
-and a day of re-warm later. Not done in the PR that wired the consumers (#1457 does not touch the
-PVC); operator call, since the 09-05 pin was operator-approved. Requirement-register shape:
-*want* — "caches on the re-warmable tier", pointer this section.
+**Tier:** `longhorn-bulk`, like the registry mirrors (ADR-091: re-warmable caches belong on `bulk`).
+It was pinned to the default std class on 2026-09-05 and moved since.
 
-## The scratch class rides `bulk`, and that is now the wrong shape (2026-09-24)
+## The scratch class rode `bulk`, and that was the wrong shape (2026-09-24)
 
-**Settled 2026-12-25** (FU-234): scratch has its own tag, §Amendment, 2026-12-25.
+**Settled 2026-12-25** (FU-234): scratch has its own tag, §Amendment, 2026-12-25. Everything from here to
+that amendment is the reasoning as it stood on 2026-09-24; no step below is open.
 
 `longhorn-scratch` is replica-1 with **`diskSelector: bulk`** and `dataLocality: best-effort`
 ([ADR-089](adr.md) addendum, FU-081). That was right when `bulk` was the only tier with room. Two
@@ -469,6 +436,7 @@ disk, and 200 % over-provisioning lets that happen past the disk's physical room
 is a disk tag, which contradicts the "a tag only EXCLUDES" ruling that sent nx-01 to `fast`, so it
 is the operator's call (FU-280). ⚠ After any `bulk` eviction, re-read
 `kubectl -n longhorn-system get replicas.longhorn.io -l longhornvolume=<registry-data's pv>`.
+(Read 2027-01-01: hp-01 `sn530` + wk-metal-01 `mx500`, beside `mirror-ghcr-data`'s two; FU-093's next action moves one ghcr replica to wk-04.)
 
 ### The selector-less audit, run 2026-09-24 — done, and it is NOT a gate
 
@@ -917,7 +885,7 @@ for this document: keep stating the need and its evidence here, and let the supp
 
 | requirement | size | why (evidence) | class | pointer |
 |---|---|---|---|---|
-| **pve thin pool honest** — promised ≤ pool, or the pool grows | today **488 GB promised on a 353.84 GB pool** (`lvs`: <353.84g after the 09-03 +1 GB extend) (wk-02 240, ci-runner-01 80, wk-01 80, cp-01 40, wk-03 40, LXC 8 — 408 only while ci-runner-01 was destroyed, 09-03/04); a second NVMe extends the pool (cheapest — see §hypervisor), a 1 TB NVMe replaces the 500 GB, or wk-02's 240 GB disk leaves the pool | four 100 % fills in a month, the fourth took the control plane down 8 min; twice-daily fstrim + the meter are belts, not capacity | need | FU-093, ADR-114 (new box, not more disks in pve) |
+| **pve thin pool honest** — promised ≤ pool, or the pool grows | read 2027-01-01: **448 GiB promised on a 354 GiB pool, 50 % used** (live: `pve_lvm_thin_lv_size_bytes`, `pve_lvm_thin_pool_data_percent`; 488 GiB on 2026-09-04, before wk-02's disk went 240 → 80 GiB); a second NVMe extends the pool (cheapest — see §hypervisor), or a 1 TB NVMe replaces the 500 GB | four 100 % fills in a month, the fourth took the control plane down 8 min; twice-daily fstrim + the meter are belts, not capacity | need | FU-093, ADR-114 (new box, not more disks in pve) |
 | **scratch for 5 concurrent docker rides per stack** | 100Gi × 3 stacks + 240Gi platform = 540Gi of grants, replica-1 on the two `scratch` disks: 848 GB can be scheduled (38 × 20Gi), ~270 GiB sits above Longhorn's 25 % floor if volumes fill (read 2026-12-25; §Amendment, 2026-12-25 — accepted, 30-day peak 3 claims) | 60Gi wedged the fourth dispatch inside an hour (homelab#1321) | need | #1321 (done 2026-09-04) |
 | **a third PHYSICAL zone for Garage rf=3** — **MET 2026-09-07** (`m70s`; all six Garage volumes on `longhorn-local-xfs` across wk-metal-01 / wk-metal-04 / m70s at the time; since 2026-12-09 wk-metal-04 / m70s / wk-02 on pve — §2026-12-08/09) | residual **want** (met 2026-12-08 — garage-1 on the dedicated `pm961`): a *dedicated* data disk in m70s — garage-1 shares the OEM Micron 2300 with Talos + the image store (kubelet imageGC 60/50 is the belt); supply side = the same NVMe lot as the SA400 demote | ADR-114's redundancy story used to end on a VM that pauses when the pool fills; meta rode rf=1 on wk-02 from 08-25 to 09-07 | need → met | FU-137, ADR-114 |
 | **Longhorn in-volume reclaim** | ~41 GiB one-off on wk-02 (Prometheus 12, loki 10, garage-meta 8), then the volumes' own churn | node fstrim cannot reach blocks inside replica sparse files; measured 2026-09-04 | want → built 2026-10-30 | §Second layer above |
@@ -927,7 +895,7 @@ for this document: keep stating the need and its evidence here, and let the supp
 | **a RIDE/ARC box** — the "gaming PC" of the fleet-role assignment | desktop-class, tainted, own SSD carrying **no Longhorn replica**, **VT-x** (kata) and **AVX2** (Bun/opencode rides exclude `wk-metal-04` and `m70s` today). Sizing is **extrapolated, not measured**: an ARC runner requests ~2.5 Gi (FU-218) and a kata ride ~5 Gi ([`spikes/ride-latency-breakdown.md`](spikes/ride-latency-breakdown.md)), so ~32 GB would hold ~6 concurrent with headroom, and ≥ 6 fast cores follows the register's "per-core speed sets finish time" (pytest is serial; the IDP Maven/Spring suites are per-core-bound) — **the first IDP CI job's CPU-seconds and peak RSS are what would size this properly** | live labels 2026-09-12: ARC hosts **5**, kata-capable **2**; promoting `wk-metal-02`/`-03` to control planes takes those to **3** and **1**, and to **1** and **0** if this register's own zone-node row (no rides on a Garage zone node) is honoured — `wk-metal-01`/`-04` are two of the three zones, so that row is *already* violated today. ⚠ Cheaper lever first, from the same 2026-09-09 sitting: cilium-agent Burstable (~1.3 cores/node of request tax) before any purchase | **want** — becomes a **need** the day the promotion lands (this register's classes: need = a failure has already happened) | ROADMAP §Hardware strategy; FU-218, FU-235, FU-093 |
 | **`nx-01` and `nx-02` are ONE failure domain, not two** | they are the two nodes of a single NX-6035-G5 2U twin: shared backplane, shared 1+1 PSUs. Both carry `topology.kubernetes.io/zone` labels of their own (`nx-01`, `nx-02`) because they are separate machines for scheduling, and both are declared storage-free, so nothing is misplaced today. ~~**The rule: before any Longhorn replica or Garage zone is placed on either, collapse the two to ONE zone name**~~ — **DEFERRED by operator ruling 2026-09-23.** The two nodes ARE two physically separate machines (separate boards, CPUs, RAM) and the operator wants the scheduler to keep seeing them that way: **for some services two replicas inside the chassis may be an acceptable trade, and that is a per-service call to make when it comes up, not a blanket rule to pre-empt.** Until then the fence is **ROLE, not zone name**: `nx-01` is pure metal ephemeral ARC/kata and nothing important lands on it — ride-local scratch only, never `std` or a service. ⚠ What the deferral does NOT cover, and must be checked before the first Longhorn disk lands on either node: **a selector-less StorageClass can place a replica on any disk regardless of intent** (`longhorn-local-xfs` is selector-less by design; nothing has ever been misplaced, but the hazard was fenced by hand twice — §the selector-less audit, 2026-09-24). Role separation is an intent; a diskSelector is a mechanism. The rename cost still scales with what is on the disk: throwaway scratch costs nothing, a registry replica costs a rebuild from its peer | found in review of the wk-04 onboarding, 2026-09-15; deferred 2026-09-23; the chassis facts are the private hardware register's `docs/nx-6035-g5.md` | **deferred** — decide per service at placement time | `machines/machines.yaml` (both rows carry the note) |
 | **storage spread equally — no box holds more than one zone's share** | a placement rule, not a purchase: Garage places by capacity and Longhorn by free space, so the fattest box becomes the centre of gravity unless the tier is spread | operator direction 2026-09-09 (the fleet-role sitting); the 2026-09-01 collision and the garage-1-on-the-shared-Micron rotation are both this shape | **need** | ROADMAP §Hardware strategy |
-| **`fast` big enough to be the scratch tier** (replica-1) | **MET 2026-09-24**: nx-01's 7600p (238 G) took the tag. The Optane pair (16 GB each, ~13 G usable) is shelved, since no 20Gi ride claim fits one (FU-234) | FU-159 ruling: `fast` = scratch for disk-write-heavy pods, never load-bearing data; it was unused at 1.4 G because nothing fits, which is what made retiring its host node safe | want | FU-234, FU-159 |
+| **a disk big enough for ride scratch** (replica-1) | **MET 2026-09-24**: nx-01's 7600p (238 G), tagged `scratch` since 2026-12-25. The Optane pair (16 GB each, ~13 G usable) is shelved, since no 20Gi ride claim fits one (FU-234) | FU-159 ruling: scratch is for disk-write-heavy pods, never load-bearing data | want → met | §Amendment, 2026-12-25 |
 | **Prometheus holds 30 days** — the volume sized for 30 days at today's ingest, never a retention cut | live: the 30-day need, the volume, and the grow's cost on each replica disk ([storage page](../argocd/resources/live-pages/pages/storage.md) STOR-PROM-30D-*, `live/storage.md`) | operator rule (keep ~30 days of metrics/logs; a full disk is resized); the size cap binds before `31d` | need | live page; homelab#4034 |
 | **Garage room for oracle's planned addition** — two 42 GB zips + every oracle bucket at its declared quota, on every zone (rf=3) | live: per-zone free before/after and the disk under each data volume ([storage page](../argocd/resources/live-pages/pages/storage.md) STOR-GARAGE-*); the addition is a parameter in `storage-ledger.yaml` | operator, 2026-12-06 | need — planned | live page; FU-137 (dedicated zone disks) |
 
@@ -1113,9 +1081,8 @@ device, and a Talos **user volume mounts at `/var/mnt/<name>`, which longhorn-ma
 (it host-mounts only `/var/lib/longhorn`). So Longhorn's disk there is the default one, on the Talos
 EPHEMERAL partition — **shared with the containerd image store**, which is precisely the collision
 that wedged every `docker:true` worker on 2026-09-01 (§the ADR-089 addendum). The existing mitigation
-— kubelet `imageGCHighThresholdPercent: 60` / `Low: 50` in `tofu/metal.tf` — is currently gated on
-`kata`, so a non-kata storage node does not get it. Any single-disk node that becomes a Longhorn
-storage node needs that gate widened.
+— kubelet `imageGCHighThresholdPercent: 60` / `Low: 50` — covers every node since 2026-12-10
+(`tofu/metal.tf`, `tofu/talos.tf`).
 
 ### The rf=3 build-out as run (2026-09-07 evening) — what a resync costs, and from where
 
@@ -1196,7 +1163,8 @@ keep both fences true.
 **What it costs.** An instance can only run where its disk is: two eligible zones for two
 instances, so a zone outage leaves the cluster on one instance until the box returns (the card's
 Pending signature), and `node-maintenance` treats these volumes as zone volumes (WARN, never
-MOVE). The zone list is hand-kept in three places (the two manifests + `tofu/forgejo-pg.tf`) —
+MOVE). A fourth platform cluster, `agent-gateway-pg`, has the same shape since 2026-12-14.
+The zone list is hand-kept in four places (the three manifests in `argocd/resources/postgres/` + `tofu/forgejo-pg.tf`) —
 grow it when a std disk joins another untainted zone. hp-01's retirement (fleet-roles direction)
 must move its instances onto the replacement std box first. Stack clusters (oracle-pg) keep the
 default class until the zone list becomes a node label a stack can name (FU-137).

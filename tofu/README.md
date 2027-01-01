@@ -67,8 +67,8 @@ Provider hashes are pinned in `.terraform.lock.hcl` (committed, on purpose).
   `../argocd/platform/kube-prometheus-stack.yaml`) — BGP VIPs `.13`/`.11`/`.14` unchanged.
 - *(`metrics-server.tf` is gone — release 1 of the same lever, now
   `../argocd/platform/metrics-server.yaml`.)*
-- `argocd.tf` — ArgoCD install + bootstrap secret seeds + the four app-of-apps roots
-  (platform, sleep, oracle, circles)
+- `argocd.tf` — ArgoCD install + bootstrap secret seeds + the five app-of-apps roots
+  (platform, sleep, oracle, circles, idp)
   (`../argocd/README.md`); `infisical/` (sub-root) declares the Infisical project + ESO identity.
 - `garage.tf` — Garage's namespace, its two secrets and the S3 VIP Service. **The release moved to
   ArgoCD 2026-08-04** (FU-136), vendored chart at `../argocd/charts/garage/` — outside `tofu/` so
@@ -244,5 +244,3 @@ goes in git.
 
 - FU-012 — box-scoped credentials. THIS root's state has lived on the management box since 2026-09-13
   (`devbox run mgmt-tf`); the other roots are on encrypted Garage state — `docs/tofu-state.md`.
-- FU-013 — Home Assistant `/config` → object-storage (S3) backup (Longhorn covers in-cluster
-  replication, not off-cluster DR).

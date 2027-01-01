@@ -120,7 +120,7 @@ before they are posted. A `Depends-on:` line gates nothing (retired 2026-08-07 �
 The machine comments the island writes or reads; each is anchored at the first characters of a
 line, never matched as a substring, so a quote of one is inert — but for the read of an `agent-event`, which is anchored at the first characters of its comment's body (the paragraph on the `agent-event` reader, below):
 
-- writes: `🤖 \`state-fp:<clause>:<hash>\`` on the PR at dispatch ([SCAN-CLAUSE-DEBOUNCE](scan-decision.md#scan-clause-debounce));
+- writes: `🤖 \`state-fp:<clause>:<hash>\`` on the PR at dispatch ([SCAN-CLAUSE-DEBOUNCE](scan-decision.md#scan-clause-debounce)), deleted again by the launch entry when the unit's launch did not start ([SCAN-DISPATCH-ATOMIC](dispatch.md#scan-dispatch-atomic));
   `<!-- agent-event kind=<k> ts=<iso> -->` lines appended to the item's single
   `<!-- agent-summary -->` comment (`mc_event`, `machine-comment.sh:86` — `arbitrate`,
   `noop-rerun`, `repair`, the phantom audits); `AGENT_ERROR:` on a reflex breaker trip;

@@ -22,8 +22,8 @@ Terms on this page:
 
 - **physical disk** — a device smartctl reads, minus the two virtual models it also sees: VM disks
   (`QEMU QEMU HARDDISK`) and Longhorn's iSCSI frontends (`IET VIRTUAL-DISK`). A VM's disk is
-  counted once, as the hypervisor's drive it lives on; a drive passed through to a VM (wk-04's
-  NVMe) is listed under the VM, where smartctl reads it.
+  counted once, as the hypervisor's drive it lives on; a drive passed through to a VM (the
+  NVMe of wk-02 and of wk-04) is listed under the VM, where smartctl reads it.
 - **capacity** — GiB (2^30 bytes): a drive sold as "256 GB" reads 238.5 GiB.
 - **% used** — the drive's own NVMe wear indicator (percentage of rated endurance used; it may pass
   100). SATA drives export no standard field and show —; a vendor `SSD_Life_Left` attribute is not

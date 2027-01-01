@@ -10,7 +10,8 @@ launched `spawn <unit> <lane>` line (the last
 token `bump-class=<c>` becomes `--bump-class`, `work-branch=<b>` becomes `--work-branch`; the two `assembly` tokens are dropped), the dispatch signal after each launch
 that exited 0, one launcher-direct re-run per `report <clause>-noop-rerun <owner/repo>#<n> round=<k>` line (before the
 `spawn` lines, no lane), and one doorbell ring for a `ring <owner/repo>` line when no launch exited other than 0. Every other
-line is printed through. The three processes it starts are named by `SCAN_ISLAND_LAUNCHER` (default `bash
+line is printed through. After the last launcher call, a `report <clause>-marked <owner/repo>#<n> <hash>` line whose `spawn`
+line no launcher call exited 0 for gets its `state-fp` marker comment deleted. The three processes it starts are named by `SCAN_ISLAND_LAUNCHER` (default `bash
 <checkout>/agents/coordinator-session.sh`), `SCAN_ISLAND_HARVEST` (default `python -m scan_island.harvest`) and
 `SCAN_ISLAND_SIGNALS` (default `python -m scan_island.signals`), each split as a shell word list.
 Exit 0, or the exit of the first launch that failed (neither 0 nor 3).
@@ -36,6 +37,7 @@ from ..grammar import SUMMARY
 from ..strict import Nullable
 from . import snapshot
 from .holds.footprint import footprint_of, footprint_script, overlaps
+from .prs.assembly import goal_of
 from .prs.source import source_issue
 from .wake.switchboard import DEFAULT_WEBHOOK
 
@@ -47,6 +49,10 @@ RERUN = re.compile(r"report [a-z-]+-noop-rerun ([^\s#]+)#([0-9]+) round=([0-9]+)
 PULL = {"body": Nullable(str), "head": {"ref": str}}
 ISSUE = {"labels": [{"name": str}]}
 COMMENTS = [{"id": int, "body": Nullable(str)}]
+MARKED = re.compile(r"report (merge-conflict|unarmed-major|ci-red|arbitrate|assembly-cr|assembly-ci-red|goal-checkpoint-c|goal-checkpoint-b)"
+                    r"-marked ([^\s#]+)#([0-9]+) (\S+)$")
+MARKER_PAGES = [[{"id": int, "body": Nullable(str), "user": Nullable({"type": str})}]]  # `--paginate --slurp`: a list of pages
+ASSEMBLY_PULL = {"body": Nullable(str)}
 
 
 def words(var: str, default: list[str]) -> list[str]:
@@ -81,6 +87,7 @@ class Launch:
         self.signals = words("SCAN_ISLAND_SIGNALS", py("scan_island.signals"))
         self.mark: int | None = None
         self.wip: str | None = None
+        self.started: list[list[str]] = []  # the `spawn` lines a launcher call exited 0 for
 
     def argv(self, unit: str, extra: list[str]) -> list[str] | None:
         if self.wip is not None:
@@ -234,7 +241,8 @@ class Launch:
         signals = lambda phase: subprocess.run([*self.signals, "phase", phase], check=False, stdout=sys.stderr)  # noqa: E731
         signals("dispatch")
         try:
-            for unit, lane, last in lines:
+            for spawn in lines:
+                unit, lane, last = spawn
                 if lane in refused:
                     continue
                 argv = self.argv(unit, self.flags(unit, lane, last))
@@ -243,6 +251,7 @@ class Launch:
                     return 2, False
                 rc = self.call(argv)
                 if rc == 0:
+                    self.started.append(spawn)
                     self.stamp(unit, lane)
                 elif rc == 3:
                     print(f"report launch-refused {unit}")
@@ -254,6 +263,53 @@ class Launch:
         finally:
             signals("deterministic")
         return 0, clean
+
+    # --- the markers of the rides that did not start -------------------------------------------------------------------
+
+    def take_back(self, marked: list[re.Match[str]], spawns: list[list[str]]) -> None:
+        """Deletes the marker of each `-marked` line whose `spawn` line did not start, in the order of the `-marked` lines."""
+        unstarted_checkpoint = any(s[0].startswith("goal-checkpoint|") and s not in self.started for s in spawns)
+        for m in marked:
+            clause, slug, n, digest = m[1], m[2], int(m[3]), m[4]
+            name = slug.split("/")[-1]
+            if clause in ("assembly-cr", "assembly-ci-red"):
+                token = f"{'assembly' if clause == 'assembly-cr' else clause}=pr-{n}"
+                mine = [s for s in spawns if s[0].split("|")[:2] == ["goal-checkpoint", name] and s[2] == token]
+            elif clause == "goal-checkpoint-b":
+                if not unstarted_checkpoint:
+                    continue
+                pull = renovate.read("api", f"repos/{slug}/pulls/{n}", shape=ASSEMBLY_PULL)
+                if pull is None:
+                    self.kept(clause, slug, n, digest, "the pull request read failed")
+                    continue
+                goal = goal_of({"body": pull["body"] or ""})
+                mine = [s for s in spawns if s[0].split("|")[:3] == ["goal-checkpoint", name, f"issue-{goal}"]]
+            else:
+                unit = ["goal-checkpoint", name, f"issue-{n}"] if clause == "goal-checkpoint-c" else [clause, name, f"pr-{n}"]
+                mine = [s for s in spawns if s[0].split("|")[:3] == unit]
+            if mine and not any(s in self.started for s in mine):
+                self.withdraw(clause, slug, n, digest)
+
+    def withdraw(self, clause: str, slug: str, n: int, digest: str) -> None:
+        pages = renovate.read("api", "--paginate", "--slurp", f"repos/{slug}/issues/{n}/comments?per_page=100", shape=MARKER_PAGES)
+        if pages is None:
+            self.kept(clause, slug, n, digest, "the comments read failed")
+            return
+        marker = f"🤖 `state-fp:{clause}:{digest}`"
+        found = [c for page in pages for c in page
+                 if (c["body"] or "").startswith(marker) and c["user"] is not None and c["user"]["type"] == "Bot"]
+        if not found:
+            self.kept(clause, slug, n, digest, "no comment of the App starts with the marker")
+            return
+        w = gh.run("api", "-X", "DELETE", f"repos/{slug}/issues/comments/{found[-1]['id']}")  # oldest first: the last is the newest
+        if w.returncode:
+            self.kept(clause, slug, n, digest, f"the delete was refused: {' '.join(w.stderr.split()) or 'gh gave no output'}")
+            return
+        print(f"report {clause}-marker-withdrawn {slug}#{n} {digest}")
+
+    def kept(self, clause: str, slug: str, n: int, digest: str, why: str) -> None:
+        print(f"report {clause}-marker-kept {slug}#{n} {digest}")
+        warn(f"the {clause} marker of {slug}#{n} was kept: {why}")
 
     # --- the no-op re-runs -------------------------------------------------------------------------------------------
 
@@ -327,6 +383,7 @@ def main(argv: list[str]) -> int:
     spawns: list[list[str]] = []
     reruns: list[tuple[str, int, int]] = []
     rings: list[str] = []
+    marked: list[re.Match[str]] = []
     order: dict = {"reruns": []}  # the place of each line among the launches of work in flight
     for at, raw in enumerate(sys.stdin.read().splitlines()):
         line = raw.rstrip()
@@ -342,6 +399,8 @@ def main(argv: list[str]) -> int:
         if m:
             reruns.append((m[1], int(m[2]), int(m[3])))
             order["reruns"].append(at)
+        if mark := MARKED.fullmatch(line):
+            marked.append(mark)
         print(line)
     launched, held = run.decide(spawns, reruns, order)
     for slug, n, round_ in reruns:
@@ -349,6 +408,7 @@ def main(argv: list[str]) -> int:
     for line in held:
         print(line)
     rc, clean = run.spawns(launched)
+    run.take_back(marked, spawns)
     if rc == 0 and clean:
         for slug in rings:
             run.ring(slug)

@@ -403,9 +403,8 @@ the block needs pruning, not more headings.
       [2026-10-06-ci-runner-disk-full-key-in-plans](incidents/2026-10-06-ci-runner-disk-full-key-in-plans.md)).
       **RULED 2026-10-14 (runner pin):** Renovate-track `github_runner_version`, and a pin bump must NOT replace a VM
       (it lands at the next attended recreate; the runner self-updates in place). Tofu half DONE (#2579, 10-14).
-      Box wiring DONE (`apply_vm_recreate` mode `on` 2026-11-14, #3372). **Next:** Renovate-track the pin — a
-      `# renovate: datasource=github-releases depName=actions/runner` line over the default in `tofu/ci-runner.tf`
-      (no `.github/` touch); check its lane first (a merged bump now recreates unattended). Then archive.
+      Box wiring DONE (`apply_vm_recreate` mode `on` 2026-11-14, #3372). Renovate tracks the pin since #5773 (2027-01-01; lane automerge).
+      **Next:** read the first Renovate bump: the box recreates both runners and both come back online; then archive.
 - [ ] **FU-305** — **A devbox toolchain bump wedged the management box's loops; the sentinel failed SILENT.**
       10-07 #2362 → every box `devbox run` exit 1, no sentinel verdict. Class fix #2457 (no gate loop runs devbox; iac-sentinel
       runs the BAKED lock) — management-box.md §Two pins. Caveat: devbox logs the mgmt PAT (`--option access-tokens`) into the
