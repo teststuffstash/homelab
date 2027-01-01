@@ -283,7 +283,7 @@ Legend: `drain` as above; `status?` = the HTTP status of `GET /livez`; `body?` =
 
 | description | input | v0 answer | the gap |
 |---|---|---|---|
-| ⚑ gap: a second replica | 2 replicas | on SQLite both count sessions alone — every cap doubles; on Postgres the session cap is one count ([GW-STORE](#one-cap-across-processes)), the capacity state is shared ([GW-SESSIONS-CAPACITY](sessions.md#shared-across-replicas)) and one leader runs the background loops ([GW-LEADER](#gw-leader)), but the Deployment still runs one replica on SQLite | HA, FU-271 — Goal homelab#4465's switch-over child (#4475) |
+| ⚑ gap: a second replica | 2 replicas | on SQLite both count sessions alone — every cap doubles; on Postgres the session cap is one count ([GW-STORE](#one-cap-across-processes)), the capacity state is shared ([GW-SESSIONS-CAPACITY](sessions.md#shared-across-replicas)) and one leader runs the background loops ([GW-LEADER](#gw-leader)) — production runs two replicas on Postgres since 2026-12-14 | HA, FU-271 — Goal homelab#4465's switch-over child (#4475) |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
