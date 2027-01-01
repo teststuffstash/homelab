@@ -1,8 +1,9 @@
 # Spike — Cilium drops the `kubernetes` Service backend when the apiserver restarts
 
-**Tracked by:** FU-258. **Status:** reproduced twice, not root-caused; was PARKED behind the upgrade
-debt (§Why this is parked) — that prerequisite is MET: Cilium 1.20.4 live since 2026-10-31 (#3054,
-FU-319). Not reproduced at agent level on 1.20.4 with 3 CPs (2026-11-19, 11-21 restarts), but that probe cannot see one of three backends dropped — step 1's per-node read at the next deliberate apiserver restart is owed (FU-258 holds the next action). **Environment:** Cilium 1.19.1, `kubeProxyReplacement=true`,
+**Status:** closed 2027-01-01 (FU-258, archived): reproduced twice on Cilium 1.19.1 with one control plane, not on 1.20.4 with three;
+root cause unknown, guards kept (`maint cilium-check`, the `cp-upgrade` and box-helm gates). The last read: all three apiservers restarted
+together 2027-01-01 00:54Z, and ~17 h later each of the 14 agents (none restarted since) held 3 of 3 backends in both `service list` and
+`bpf lb list`. The maps were not captured during the restart itself. **Environment:** Cilium 1.19.1, `kubeProxyReplacement=true`,
 `bpf-lb-sock=false`, `k8sServiceHost=localhost` / `k8sServicePort=7445` (Talos KubePrism),
 Kubernetes v1.36.1, **one** control plane. First seen 2026-09-20.
 

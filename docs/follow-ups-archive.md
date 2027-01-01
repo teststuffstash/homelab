@@ -10,6 +10,61 @@ scrub only the **TODO-shaped** references (`FU: FU-NNN` gap-register cells, `Tra
 the lint reds them as TODO-RETIRED); every other reference is a **provenance name** — a stable
 coordinate in a never-reused namespace — and stays untouched, forever.
 
+- **FU-334** *(archived 2027-01-01)* — The specs reviewer held large pull requests on `PARTIAL READ`. #5359 (2026-12-24, #5329) lists
+  unchanged rules and changed worlds instead of printing them. No pull request closed after that day carries a `PARTIAL READ` comment;
+  assemblies of 114 files (#5673) and 54 files (#5713) got full verdicts. Not re-tried at #4987's size (a 2 MB pack). If it returns: the
+  split that worked by hand, [`spikes/specs-review-split.md`](spikes/specs-review-split.md).
+- **FU-329** *(archived 2027-01-01)* — longhorn-csi-plugin on wk-04 throttled on `coordinator-transcripts` mounts. No longer daily: the alert
+  last fired 2026-12-20 (5 min), 0.27 % of CPU periods throttled over 7 d, 88 NodeStageVolume a day against 159 in 3 h. No fix was made:
+  the 300m limit and the shared RWX volume per pod stand. If it returns: the CPU limit in the Longhorn values, or upload transcripts to
+  the bucket directly.
+- **FU-269** *(archived 2027-01-01)* — **The git credential broker left `openrouter-proxy` (ADR-139 step 1).** Own Deployment
+  `git-broker`, 2 replicas (#5078, spec GW-GIT-BROKER); ~20k tokens served in 8 d, no transient or absent answer.
+- **FU-262** *(archived 2027-01-01)* — `wk-metal-02` was a control plane with a worker's name. Solved without a rename: FU-315 put a new box in
+  as `cp-03` on 2026-12-09 and `wk-metal-02` rejoined as a worker. Read live 2027-01-01: control planes are cp-01, cp-02, cp-03. Convention: ADR-137.
+- **FU-258** *(archived 2027-01-01)* — **Cilium dropped the `kubernetes` Service backend on an apiserver restart.** Seen
+  twice on 2026-09-20 (Cilium 1.19.1, one CP). Not reproduced on 1.20.4 with 3 CPs: all three apiservers restarted
+  together 2027-01-01 00:54Z, and all 14 agents, none restarted since, hold 3 of 3 backends in both `service list` and
+  `bpf lb list` ~17 h later. Root cause never found. The guards stay (`maint cilium-check`, the `cp-upgrade` and box-helm
+  gates). Evidence: [`spikes/cilium-apiserver-restart-backend-loss.md`](spikes/cilium-apiserver-restart-backend-loss.md).
+- **FU-230** *(archived 2027-01-01)* — **The responder sees seat-driven change.** Silences PR#1601, declared windows
+  PR#1750, ownership by silence #2418. Claimed path proven 10-13; the named-but-UNCLAIMED path proven 2026-12-27, twice,
+  with the window in the brief: 00:18Z (m70s window) found a separate cause and filed #5581; 01:15Z (nx-01 window) read
+  expected fallout and filed nothing. Gotcha: the grace's exit 1 reads as a hard-failed pod in `maint check`.
+  Mechanism: [`agents/roles.md`](agents/roles.md) §responder.
+- **FU-200** *(archived 2027-01-01)* — **Fleet-strike reader, re-keyed.** The scan island's strike stage attributes a class to
+  provider, model or neither from the gateway's cooled cells (SCAN-CLAUSE-FLEET); the old reader left production in #5597.
+  First live latch: idp-system#82, 2026-12-31.
+- **FU-188** *(archived 2027-01-01)* — **Reviewer 404-loop / the combination table.** The table is the gateway's role
+  policy (`roles.<role>.rails`); every stack's reviewer is admitted by the gateway (#5391 removed the old path and the
+  pin; platform, oracle, idp, circles and sleep reviews all dispatched in the 8 d to 2027-01-01). Failure half:
+  `ArgoWorkflowsFailing`. Throughput half: `WorkerPrNoActorStalled` (#3849, fired on real PRs) + `ArgoLockPlaneWedged`
+  (#4911). Limits: a non-worker PR nobody reviews has no such alert; the gateway has no author-family exclusion. Old
+  proxy's retirement: FU-270, #4746. Postmortem: [`incidents/2026-08-26-reviewer-404-loop.md`](incidents/2026-08-26-reviewer-404-loop.md).
+- **FU-178** *(archived 2027-01-01)* — **Doorbells read `agents/stacks.json`, the scan reads the claim.** Superseded: all five
+  stacks ride the gateway, which picks the model, so a stale chain in the file reaches no ride. The launchers take only
+  repo → stack from it. The claim's `modelDeny` is enforced by nobody on the gateway: `⚑ gap` in
+  `gateway/specs/endpoints/anthropic-messages.md` and `islands/launch/specs/admission.md`.
+- **FU-172** *(archived 2027-01-01)* — **#447 r1 review residues.** All four sit in the old `openrouter-proxy`, left unfixed: no claim
+  sets `only-free`, and the proxy retires under #4746.
+- **FU-171** *(archived 2027-01-01)* — **A session longer than its ~1h git token got 401 from `gh`.** The `gh` wrapper asks the git
+  broker for a token on every call (agent-coordinator#41/#42, launchers #5658). No 401 in any coordinator or reviewer pod
+  2026-12-30 12Z → 01-01 17Z. Not observed: a call made after its start token expired. `git` itself is not covered.
+- **FU-167** *(archived 2027-01-01)* — **Replay-harness cleanup.** The moves landed; remaining small families convert when touched
+  (`agents/replay/README.md` §The cleanup contract).
+- **FU-155** *(archived 2027-01-01)* — Talos PSI-stall shared-fate kills, accepted as rare on 1.14.x, which carries both upstream fixes. 7-day
+  Loki kmsg count, 2026-12-25 → 2027-01-01, all 14 nodes: one `OOMController` trigger (wk-metal-03, 12-27 00:05:40Z, a besteffort pod, during
+  the Talos rollout). If bursts return: options D/E in [`spikes/talos-psi-thresholds.md`](spikes/talos-psi-thresholds.md) §5.
+- **FU-130** *(archived 2027-01-01)* — **CI-gate WAN fetches.** The three fixes stand. The `cache.nixos.org` lookups the soak found are
+  most likely devbox's own narinfo check (URL compiled into the binary), not nix: the entrypoint replaces `substituters`.
+  Callers of `release-assets.githubusercontent.com` were not traced. `tofu validate` stays out of `ci` (`dependency-upgrades.md`).
+- **FU-127** *(archived 2027-01-01)* — **One model-id parser; the structured claim field is moot.** No claim names a worker model and
+  the gateway refuses a caller that does. `agents/model_id.py` stays while the old proxy does.
+- **FU-013** *(archived 2027-01-01)* — **Stateful data backed up off-cluster: both legs live.** Home Assistant `/config`
+  is in the daily Longhorn backup (label in `tofu/homeassistant.tf`, target `s3://longhorn-backup@garage/`, the backup
+  LXC): 18 backups, newest Completed 2027-01-01T02:00Z, 753 MB. Router leg: daily config backup under scoped API users,
+  accepted 2026-11-23. Scope and restore recipe: [`longhorn-backup.md`](longhorn-backup.md); the 2026-10-03 drill restored
+  a test volume, never the Home Assistant one.
 - **FU-234** *(archived 2026-12-25)* — **Ride scratch has its own disk tag; the `fast` tier is retired.** #5475:
   `longhorn-scratch` selects `scratch` (nx-01 `intel7600p` alone, wk-metal-01 `mx500` beside `bulk`); `longhorn-fast`
   deleted. Applied 2026-12-25 19:56Z in window seat-1798228419-5699; a ride-shaped 20Gi block volume on nx-01 got its
@@ -41,56 +96,6 @@ coordinate in a never-reused namespace — and stays untouched, forever.
       operator ruling** — 0 calls in 7 d (Loki, positive control), never ported to the gateway; claude rides keep
       native WebSearch, other harnesses' env card says "Web research: NO". Handler, `AGENT_SEARCH_URL` and the
       card line removed (PR #4022).
-- **FU-168** *(archived 2026-11-25)* — **Dispatch revisit (cron-woken dispatches): handed to the scan island's intake.** Not resolved: the open points
-      moved verbatim into homelab#3771 (operator ruling 2026-11-25), where the island's sitting re-tests each one.
-- **FU-201** *(archived 2026-11-25)* — **Arbitrate 're-dispatch stronger' carrier: handed to the scan island's intake.** Not resolved: the open points
-      moved verbatim into homelab#3772 (operator ruling 2026-11-25), where the island's sitting re-tests each one.
-- **FU-147** *(archived 2026-11-25)* — **No-op changes-requested round detector: handed to the scan island's intake.** Not resolved: the open points
-      moved verbatim into homelab#3773 (operator ruling 2026-11-25), where the island's sitting re-tests each one.
-- **FU-199** *(archived 2026-11-25)* — **Silent holds freeze lanes: handed to the scan island's intake.** Not resolved: the open points
-      moved verbatim into homelab#3774 (operator ruling 2026-11-25), where the island's sitting re-tests each one.
-- **FU-221** *(archived 2026-11-25)* — **Updater burns CI on a relational red: handed to the scan island's intake.** Not resolved: the open points
-      moved verbatim into homelab#3775 (operator ruling 2026-11-25), where the island's sitting re-tests each one.
-- **FU-314** *(archived 2026-11-23)* — **Specs-reviewer legacy artifact fallback removed.** Packs come only from the
-      `gateway-specs` bucket since #2796; #3718 (`bbf65572`) dropped `EVIDENCE_ARTIFACT`, the `gh run download|list`
-      paths and `run download` from the shadow allow-list (now a refused write in the self-test, 187 ok).
-- **FU-251** *(archived 2026-11-23)* — **opencode.ai session headers.** Proved on the wire (PR#1760); the gateway's
-      GW-RAIL-OPENCODE covers all three seams (fixed UA, both headers passed through, own session id when absent).
-      No more old-proxy work; it retires with the old proxy.
-- **FU-095** *(archived 2026-11-23)* — **Task-class routing on the old router.** The flip child was never built (#778
-      released 09-02); ladder promotion is the gateway's ADR-096-ladder ⚑ gap (GW-MODEL-RESOLVE), tiers from
-      GW-MODEL-TIERS. History: model-routing.md.
-- **FU-058** *(archived 2026-11-23)* — **Retro P3.** Weekly platform series r1–r13 live; the goose cell's findings
-      block compliant since r10. The ADR-146 per-stack series moved to the retro island: homelab#3715. Design:
-      observability-and-retro.md §B2.
-- **FU-290** *(archived 2026-11-23)* — **homelab-agents pool drains.** Detectors live (#1979 graphql, #2442 core);
-      label writes → REST (#2483/#2484), loop storms fixed (#2204/#2366). No drain in the 18 d Prometheus held on
-      11-23 (coordinator-git min graphql 1215 / core 2157). Build the per-consumer meter on the next
-      `GithubRateLimitLow{token=~".*-git"}`.
-- **FU-324** *(archived 2026-11-23)* — **Coordinator double launch under `timeout 590`.** Not built — moved to the
-      launch island (LAUNCH-POD-IDENTITY beyond pod create): homelab#3713.
-- **FU-174** *(archived 2026-11-23)* — **Reasoning effort unmodeled.** Not built — moved to the gateway (policy, not
-      the old `model-classes.json`): homelab#3714.
-- **FU-170** *(archived 2026-11-23)* — **Go-rail spend/limit residual belts.** Window-draw admission (0.80, gateway
-      `policy.json`) covers the near-limit leg; the account-headroom read that makes the jail-ingest gauge moot is
-      the gateway's: Goal #3118 (post-launch) + #3538 (console read 403s — `GoCatalogStale`).
-- **FU-181** *(archived 2026-11-23)* — **Go-rail meter-vs-console parity.** Moot once the gateway reads the account's
-      own headroom — same home as FU-170: Goal #3118 + #3538.
-- **FU-307** *(archived 2026-11-23)* — **No belt for "the pair's MASTER has no WAN".** Not built — moved to
-      its island: homelab#3711 (router-pair intake; `RouterMasterWanDark` from the gate's carrier export).
-- **FU-310** *(archived 2026-11-23)* — **dind tries HTTPS first against the HTTP-only mirrors.** Not built — moved
-      to the launch island (rebuilding the launcher): homelab#3712, means decided by its intake.
-- **FU-286** *(archived 2026-11-23)* — **Box talosctl flake-ref pin reverted to `latest`.** PR#1963's nixpkgs-rev
-      pin (devbox index stuck at 1.13.8) switched back by #2899 (10-24, `latest` = 1.14.2; lock resolves nixpkgs
-      e126e9e7, 11-13). `mgmt_probe_check{check="talos"}` = 1, 30-day minimum 1.
-- **FU-186** *(archived 2026-11-23)* — **Provider selection priced per successful job (ADR-115).** Step 1
-      (Exacto suffix on paid OpenRouter picks, PR#1639) stood on the old router; #1238 closed superseded
-      2026-11-01 and per-job provider pricing is now the gateway's tier evidence (GW-MODEL-TIERS). Design
-      record: [`spikes/model-routing-history.md`](spikes/model-routing-history.md) §M14.
-- **FU-313** *(archived 2026-11-16)* — **OpenCode Go key: 30-day key → service-account key.** The operator minted a 1-year
-      service-account key (permission `models: request` only) and rolled it 2026-11-16 (ExternalSecret synced 18:43:59Z,
-      `agent-gateway` + `openrouter-proxy` restarted 18:44Z). Probed with the deployed key: `GET /console/api/v2/config` 200,
-      `/zen/go/v1/chat/completions` 200. Expiry ≈ 2027-11; the pre-expiry warning stays FU-156's declared half.
 - **FU-007** *(archived 2026-12-11)* — **Forgejo = major-outage FALLBACK ONLY (operator ruling 2026-09-13), never the
   live read path.** Closed by ADR-173: Forgejo repos are code (`tofu/forgejo/`), every GitHub repo is push-copied
   into org `teststuffstash-mirror` every 6 h (`argocd/resources/github-mirror/`, first sync 2026-12-11), and the two

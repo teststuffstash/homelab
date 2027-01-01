@@ -341,6 +341,9 @@ Expected next Sunday: **1** (the hwaddr row), 0 once that MAC is applied. (The s
 afterwards — prod's 26.7.5 trailing the drill's newer builds — until the drill moved to prod's
 release, §What the drill builds.)
 
+2026-12-20: score 1 (`system/firmware/mirror`, which the box sets on prod), all probes pass. 2026-12-27: preflight refused,
+nx-02's `nvme-thin` at 73.23 % against the 70 % limit; 56 % on 2027-01-01.
+
 ### The router rehearsal — the drill in the future router's shape
 
 `bash scripts/opnsense-drill.sh --router` (jail only: it reads the FU-013 backup) builds the same

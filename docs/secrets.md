@@ -152,7 +152,7 @@ rule and its test: [`registry.yaml`](../argocd/resources/registry/registry.yaml)
 secret holds that repo's own user: its `publish.sh` logs in as the user its token belongs to,
 and its row in [`github-secrets-sync.sh`](../scripts/github-secrets-sync.sh) copies
 `registry/registry-push-token-<repo>`. The registry-wide `releaser` stays with the platform image
-builds, and with oracle-fleet until its copies move (Tracked by: FU-330). A bot cannot fork a
+builds (its remaining fallbacks and the rotation: FU-330). A bot cannot fork a
 repo it reads: the instance sets `ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false`
 ([`argocd/platform/forgejo.yaml`](../argocd/platform/forgejo.yaml)), so a fork counts against the
 bot's repo limit of zero. The proof is a jail token's `POST /repos/<repo>/forks` answering 409, "reached maximum limit of repositories" (seen 2026-12-12). The private list's own repo is never grantable (a precondition in `jails.tf`).
