@@ -9,7 +9,7 @@ JSON line per call to `$FAKE_GH_LOG`.
 - A read the world does not hold exits 2 and names the read; the helper fails the case.
 - A write is never performed: it is answered by the world's hand-written answer for its operation
   (`writes/<op>.<status>.json`, printed as gh prints a response body), or by an exit status for a
-  gh command that prints no JSON. A write the world declares no operation for exits 2, as a read.
+  gh command that prints no JSON and for a write that answers 204 with no content. A write the world declares no operation for exits 2, as a read.
 - A fault the case injected on one call replaces that call's answer: a failing call (with gh's stderr
   text, or the text the fault names), a non-JSON body, the answer with one named field absent, or a
   write answering a hand-written error. A fault with no occurrence replaces every call of its target.
@@ -195,6 +195,8 @@ def main(argv: list[str]) -> int:
             return finish(UNRECORDED)
         if w["method"] == "gh":
             return finish(int(w["exit"]))
+        if w["statuses"][0] == "204":  # no content: the answer is the exit status, and no file holds it
+            return finish(0)
         return finish(emit((world / "writes" / f"{w['op']}.{w['statuses'][0]}.json").read_bytes(), jq))
 
     body = (world / served).read_bytes()
