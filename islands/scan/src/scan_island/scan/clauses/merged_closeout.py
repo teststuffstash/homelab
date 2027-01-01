@@ -1,6 +1,6 @@
 """The merged-closeout entry (specs/scan-decision.md §SCAN-CLAUSE-GOAL): the issues whose work merged.
 
-    python -m scan_island.scan.clauses.merged_closeout <owner/repo> --facts <file>
+    python -m scan_island.scan.clauses.merged_closeout <owner/repo> [--default-branch <name>] --facts <file>
 
 Leg 3 (IL-G06): an open `agent/review` issue, neither `agent/error` nor `agent/blocked`, not based on a `goal/**` branch, with a pull request merged
 into `master` in the last 21 days that links it strongly (`Implements #<n>`, a closing keyword, or the line-anchored `Issue: #<n>`) and no open pull
@@ -10,7 +10,7 @@ updated in the last 21 days, prints the unit. `<Base>` is the issue's `Base:`, `
 a shape the entry does not read prints nothing on standard output, one `UNREADABLE: <owner/repo> …` line on standard error, and exits 4.
 Writes nothing to GitHub. After its other lines it prints, for a closed issue of leg 1 that does not carry `agent/blocked`, that no live worker or item session
 runs on and that a pull request of `master`'s merged list strongly links, `report merged-closeout-done <owner/repo>#<n> pr=<m>` (`<m>` the one merged
-last), the line the relabel stage acts on (SCAN-CLAUSE-PHANTOM). Last come, for an open candidate of leg 3 that got no line, that no open pull request mentions, that no
+last), the line the relabel stage acts on (SCAN-CLAUSE-PHANTOM). Last come, only when `--default-branch` is `master`, for an open candidate of leg 3 based on `master` that got no line, that no open pull request mentions, that no
 live worker or item session runs on and that was updated 21 days ago or more, `report merged-closeout-review-stale <owner/repo>#<n> pr=<m>` (`<m>` the
 pull request of the merged list that mentions it, merged last; `-` when none does), which the relabel stage parks on. The goal-child leg (SCAN-CLAUSE-GOAL, world `closeout`): an open issue labelled `agent/review`,
 `agent/in-progress` or `agent/blocked` whose `Base:` is `goal/<x>` and that no live worker (the facts file) runs on gets the unit when a pull request
@@ -185,7 +185,7 @@ def goal_leg(slug: str, facts: dict, children: list[tuple[dict, str]], open_prs:
     return lines
 
 
-def run(slug: str, facts: dict) -> list[str]:
+def run(slug: str, facts: dict, default_branch: str | None) -> list[str]:
     repo = slug.split("/")[-1]
     cutoff = dt.datetime.now(dt.UTC) - dt.timedelta(days=WINDOW_DAYS)
     closed: dict[int, dict] = {}
@@ -225,7 +225,7 @@ def run(slug: str, facts: dict) -> list[str]:
             lines.append(f"unit {NAME}|{repo}|issue-{n} {base}")
         elif not hits and (held := [p for p in recent if mentions(p["body"] or "", n)]):
             lines.append(f"report merged-closeout-mention-held {slug}#{n} pr={held[0]['number']}")
-        elif not open_mention and n not in facts["live_workers"] and n not in facts["session_pods"] and _stamp(issue["updatedAt"]) <= cutoff:
+        elif default_branch == BASE == base and not open_mention and n not in facts["live_workers"] and n not in facts["session_pods"] and _stamp(issue["updatedAt"]) <= cutoff:
             cited = [p for p in merged if p["baseRefName"] == BASE and mentions(p["body"] or "", n)]
             stale.append(f"report merged-closeout-review-stale {slug}#{n} pr={newest(cited)['number'] if cited else '-'}")
     lines += goal_leg(slug, facts, list(children.values()), open_prs)  # the goal-child leg
@@ -245,6 +245,7 @@ def run(slug: str, facts: dict) -> list[str]:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m scan_island.scan.clauses.merged_closeout")
     ap.add_argument("repo")
+    ap.add_argument("--default-branch")  # without it no review-stale line: the park needs to know the merged list it read is the right one
     ap.add_argument("--facts", required=True)
     args = ap.parse_args(argv)
     slug = args.repo
@@ -252,7 +253,7 @@ def main(argv: list[str]) -> int:
 
     facts = read_facts(args.facts)
     try:
-        lines = run(slug, facts)
+        lines = run(slug, facts, args.default_branch)
     except Unreadable as e:
         print(f"UNREADABLE: {slug} {e}", file=sys.stderr)
         return 4

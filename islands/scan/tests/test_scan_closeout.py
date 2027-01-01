@@ -53,10 +53,10 @@ def neutral(w: World, keep: int | None = None) -> None:
                 w.set(file, (i, "body"), "An issue of the default branch: no `Base:` line.")
 
 
-def run_entry(w: World, tmp_path, facts: dict = FACTS):
+def run_entry(w: World, tmp_path, facts: dict = FACTS, *extra: str):
     f = tmp_path / "facts.json"
     f.write_text(json.dumps(facts))
-    return w.run([*ENTRY, "--facts", str(f)])
+    return w.run([*ENTRY, *extra, "--facts", str(f)])
 
 
 def build(issue: str, merged: str) -> tuple[World, int]:
@@ -150,7 +150,7 @@ REVIEW_ARGS, REVIEW_ROWS = params(TABLES, "Which open review issue is parked as 
 @rule("SCAN-CLAUSE-PHANTOM")
 @pytest.mark.parametrize(REVIEW_ARGS, REVIEW_ROWS)
 def test_which_open_review_issue_is_parked_as_stale(
-    tmp_path, world, issue, open_pull_requests, merged_pull_request, live_workers, session_pods, expected_line, expected_exit
+    tmp_path, world, default_branch, base, issue, open_pull_requests, merged_pull_request, live_workers, session_pods, expected_line, expected_exit
 ):
     assert world == WORLD
     w = World(WORLD)
@@ -161,7 +161,7 @@ def test_which_open_review_issue_is_parked_as_stale(
     w.set(OPEN, (0, "labels", at, "name"), names[0])
     for extra in names[1:]:
         label(w, OPEN, extra)
-    w.set(OPEN, (0, "body"), "Base: master")
+    w.set(OPEN, (0, "body"), "No base line." if base == "none" else f"Base: {ticks(base)[0]}")
     w.set(OPEN, (0, "updatedAt"), ago(int(issue.split("updated ")[1].split()[0])))
     if open_pull_requests == "none mentions it":
         for i, p in enumerate(w.get(OPEN_PRS, ())):
@@ -171,10 +171,10 @@ def test_which_open_review_issue_is_parked_as_stale(
         w.set(MERGED, (0, "mergedAt"), ago(int(merged_pull_request.split()[1])))
         w.set(MERGED, (0, "body"), ticks(merged_pull_request)[0])
     facts = {**FACTS, "live_workers": [] if live_workers == "empty" else [int(live_workers)], "session_pods": [] if session_pods == "empty" else [int(session_pods)]}
-    with allure.step(f"Given #{OPEN_N} {issue}, open pull requests: {open_pull_requests}, merged pull request: {merged_pull_request}"):
+    with allure.step(f"Given a {default_branch} default branch and #{OPEN_N} {issue}, Base: {base}, open pull requests: {open_pull_requests}, merged pull request: {merged_pull_request}"):
         pass
     with allure.step("When the merged-closeout entry runs"):
-        r = run_entry(w, tmp_path, facts)
+        r = run_entry(w, tmp_path, facts, "--default-branch", ticks(default_branch)[0])
     with allure.step(f"Then the line is {expected_line} and the exit {expected_exit}"):
         assert r.rc == int(expected_exit), r.stdout + r.stderr
         assert r.stderr == ""

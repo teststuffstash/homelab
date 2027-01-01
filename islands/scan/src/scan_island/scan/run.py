@@ -4,7 +4,7 @@
 
 Runs, each as its own process: the ownership entry, then the clause entries in the walk's clause order (`c4c5-redispatch`, `arbitrate`,
 `changes-requested`, `merge-conflict`, `unarmed-major`, `ci-red`, `merged-closeout`, the assembly entry, the goal entry, the queued clause;
-the facts file goes to the ones that read it, `<owner/repo>` alone to the others), the structural hold (fed every entry's lines), the footprint
+the facts file goes to the ones that read it, `<owner/repo>` alone to the others, and `--default-branch` to `merged-closeout` too), the structural hold (fed every entry's lines), the footprint
 hold, the WIP ceiling, the item-session hold and the per-base PR cap (each fed the one before), the walk, then the escalation (fed the
 `changes-requested`, `unarmed-major`, `ci-red` and `arbitrate` entries' lines), the midpoint stage (fed the goal entry's
 `report goal-assembly-complete` and `report goal-validated` lines, in their order), the relabel stage (fed the `c4c5-redispatch` entry's `report c4c5-infeasible` and `report c4c5-in-review` lines,
@@ -134,7 +134,8 @@ def one_pass(args: argparse.Namespace, kept: str) -> int:
     stderrs.append(p.stderr)
     skipped += items or []
     for module, takes_facts in ENTRY_LIST:
-        p = stage(module, [repo, *facts] if takes_facts else [repo], "", kept)
+        argv = [repo, *facts] if takes_facts else [repo]
+        p = stage(module, [*argv, *branch] if module == CLOSEOUT else argv, "", kept)
         items = unreadable_items(p) if module != CLOSEOUT else None
         if p.returncode != 0 and items is None:
             sys.stderr.write(p.stderr)
