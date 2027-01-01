@@ -577,11 +577,13 @@ the block needs pruning, not more headings.
       fragmentation alert is replaced by `EtcdDatabaseFragmentedNearQuota` (#5408).
 
 - [ ] **FU-228** — **`agent-transcripts` has no retention.** A refused put is a lost transcript (the writer does not
-      retry). Ruled 11-21: keep ~30 days, grow the storage; 40Gi since 12-25 (#5422). 2027-01-01: 21.5 of 42.9 GB,
-      +1.8 GB in 7 d (~80 d of room); 14.2 GB is older than 30 d. **Next:** a daily sweep that deletes transcripts,
-      `sessions.db` and `run.log` older than 30 d. It must keep the records other jobs read: `_ledger.jsonl`, `_retro/`,
-      intake receipts (read 30 d back), dig, probe and `finding.json` files. A blanket bucket rule would delete those.
-      Design home: [`observability-and-retro.md`](agents/observability-and-retro.md) §A1.
+      retry). Ruled 11-21: ~30 days live; 40Gi since 12-25 (#5422). 2027-01-01: 21.6 of 42.9 GB, +1.8 GB in 7 d (~80 d of
+      room); 14.2 GB is older than 30 d. **Operator 2027-01-01: archive, not delete, on the backup Garage (nx-02).** Measured:
+      a sample of 8 files compressed 14:1 (zstd -10), so ~1 GB now, ~7 GB a year; the pool there is 4 % full of 300 G. **Next:** a daily job: one
+      `tar.zst` per day of transcripts, `sessions.db*` (the three files together) and `run.log` older than 30 d into a new
+      bucket + key there; read the archive back against the listing, only then delete. It keeps live what other jobs read:
+      `_ledger.jsonl`, `_retro/`, intake receipts, dig, probe and `finding.json` files. Design home:
+      [`observability-and-retro.md`](agents/observability-and-retro.md) §A1.
 - [ ] **FU-187** — **Quiet-stall detection: a Running agent pod with a silent rail is invisible to every alert**
       (issue-272-r1, 2026-08-26: ~3 h asleep on a black-holed proxy IP, empty run.log, until the 4 h deadline; resight
       10-28, two rides, [incident](incidents/2026-10-28-opencode-2-stdin-hang.md)). The storm watchdog matches run.log
