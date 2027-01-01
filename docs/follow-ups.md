@@ -535,12 +535,11 @@ the block needs pruning, not more headings.
       half is a design sitting before any Goal whose `Budget:` must be real. Relates FU-088.
 
 
-- [ ] **FU-270** — **The gateway serves every stack; the old `openrouter-proxy` is not retired yet: POINTER.** Contract + status:
+- [ ] **FU-270** — **The gateway serves every stack; the old `openrouter-proxy` is deleted: POINTER.** Contract + status:
       `gateway/` README + specs; codex legs: [the spike §Lighting the
       rail](spikes/codex-subscription-rail.md#lighting-the-rail--2026-10-19-fu-270). All five stacks ride `/sessions` (#4746); codex
-      carries workers, reviewers, coordinators and oracle's prober. **Next:** the old proxy's last removal PR (#4822): its 7 quiet days
-      ended 2027-01-01, only `POST /report` seen (`router_decisions_total` FALLS as 30-day rows expire, which `increase()` reads as
-      growth) — tell the operator, then open it. #5482 (blocked) moves its budget view. The weekly AA pull misses release-day models (terra, 10-26).
+      carries workers, reviewers, coordinators and oracle's prober. The old proxy went with #4822; its data claim `openrouter-proxy-data` is kept.
+      **Next:** the seat deletes that claim and the credentials without a reader when nobody wants them (list on #4822). #5482 (blocked) moves its budget view. The weekly AA pull misses release-day models (terra, 10-26).
       **Operator-only:** the baseline forwarder's 4 forks.
 - [ ] **FU-271** — **Gateway HA: BUILT, verdict pending — POINTER.** Goal #4465 / ADR-175: 2 replicas on CNPG
       `agent-gateway-pg` since 2026-12-14. Four nodes hosting a gateway or database pod were drained 2026-12-27: no replica
