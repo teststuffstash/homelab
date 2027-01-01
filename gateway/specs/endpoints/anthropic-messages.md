@@ -717,8 +717,9 @@ unchanged) stays ready while the store does not answer: `GET /healthz` answers `
 store: "unavailable"}` ⚖ — readiness means "this pod can serve the rides it admitted", and two pods
 failing it together (each probe failing past the readiness window, 3 × 15 s) would leave the Service no
 endpoint, ending exactly the rides this requirement keeps; the alternative, 503 `db-unavailable` as at
-start, does that for any outage longer than the window. The `store` key is absent while the store answers
-⚖ (the alternative, always present, changes the exact body every other [GW-HEALTH](health.md#gw-health) row
+start, does that for any outage longer than the window. The `store` key is absent while the pod's outage flag
+is clear: it follows the flag, not the store's answer at that moment — once set, it stays until the flush clears
+it, even if the database already answers ⚖ (the alternative, always present, changes the exact body every other [GW-HEALTH](health.md#gw-health) row
 pins). The probe sets the outage flag when its ping finds the store gone, and pings nothing while the flag is
 set. A SQLite store that stops answering keeps GW-HEALTH's 503. A gateway that has not started answers `GET /metrics` 503 as it answers `/healthz` (the start gate), so it has no gauge to read. Because readiness stays green, the outage is
 a gauge: `gateway_store_outage` is `1` while the pod's flag is set, else `0`

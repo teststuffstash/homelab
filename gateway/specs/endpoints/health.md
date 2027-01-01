@@ -108,7 +108,9 @@ the gateway serves on its store and the store answers, the answer is exactly `20
 release}`, nothing more and nothing less. While a started `postgres` store does not answer, the answer
 stays 200 and carries one more field, `store: "unavailable"`
 ([GW-STORE-OUTAGE §Readiness through an outage](anthropic-messages.md#readiness-through-an-outage) owns
-that field and its rows). An open SQLite store that stops answering mid-life answers 503
+that field and its rows). The `store` field follows
+the pod's outage flag, not the store's answer at that moment: once set, it stays until the flush clears
+it, even if the database already answers, and the three-field answer returns only then. An open SQLite store that stops answering mid-life answers 503
 `db-unavailable` (unverified — no row drives the open SQLite store into refusing `SELECT 1`; expected
 to hold). The probe reads no credential. A `pvc` store keeps its sessions across a
 restart and adds the columns a newer schema needs on open (additive only — the 2026-10-16 schema
