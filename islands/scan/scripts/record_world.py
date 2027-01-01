@@ -12,7 +12,7 @@ the items, every read (its `gh` argv and its file), the recording time and the r
 
 `goal-checkpoint` records the reads the trigger (b) hold makes: the Goal issue and its comments, the
 open pull request list, and the assembly pull request's REST read, `gh pr view` (commits, reviews,
-status check rollup) and comments. Its one write, `create-comment`, is declared like any other.
+status check rollup) and comments. Its two writes, `create-comment` and `delete-comment`, are declared like any other.
 
     uv run --frozen python scripts/record_world.py <world> --add pull-commits
 
@@ -357,6 +357,7 @@ def plan_pr_board(prs: list[str]) -> Plan:
             Write("add-labels", "POST", f"repos/{REPO}/issues/{{issue_number}}/labels", "issues/add-labels", ("200",)),
             Write("remove-label", "DELETE", f"repos/{REPO}/issues/{{issue_number}}/labels/{{name}}", "issues/remove-label", ("200", "404")),
             Write("update-pull", "PATCH", f"repos/{REPO}/pulls/{{pull_number}}", "pulls/update", ("200",)),
+            DELETE_COMMENT,
         ],
     )
 
@@ -408,6 +409,15 @@ def issue_comments_read(n: str) -> list[str]:
     return ["api", f"repos/{REPO}/issues/{n}/comments?per_page=100"]
 
 
+# The delete of a `state-fp` marker comment the launch entry takes back (specs/dispatch.md §SCAN-DISPATCH-ATOMIC).
+DELETE_COMMENT = Write("delete-comment", "DELETE", f"repos/{REPO}/issues/comments/{{comment_id}}", "issues/delete-comment", ("204",))
+
+
+def schema_statuses(w: Write) -> list[str]:
+    """The statuses whose answer has a schema: a 204 has no content, so no file under `schemas/` or `writes/`."""
+    return [s for s in w.statuses if s != "204"]
+
+
 # The write declarations `--add writes` appends to an already recorded world (same declarations as goal-checkpoint / pr-handoff).
 ADDED_WRITES = {
     "goal-tree": [
@@ -418,6 +428,7 @@ ADDED_WRITES = {
     "goal-checkpoint": [
         Write("create-issue", "POST", f"repos/{REPO}/issues", "issues/create", ("201",)),
         Write("add-sub-issue", "POST", f"repos/{REPO}/issues/{{issue_number}}/sub_issues", "issues/add-sub-issue", ("201", "403")),
+        DELETE_COMMENT,
     ],
     "closeout": [  # the relabel stage (SCAN-CLAUSE-PHANTOM): add the new label, remove the old ones, comment once the labels read proves the end state
         Write("add-labels", "POST", f"repos/{REPO}/issues/{{issue_number}}/labels", "issues/add-labels", ("200",)),
@@ -428,6 +439,7 @@ ADDED_WRITES = {
         Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")),
         Write("pr-merge-auto", "gh", f"pr merge {{pull_number}} --repo {REPO} --auto --squash", exit=0),
         Write("update-comment", "PATCH", f"repos/{REPO}/issues/comments/{{comment_id}}", "issues/update-comment", ("200",)),
+        DELETE_COMMENT,
         Write("dismiss-review", "PUT", f"repos/{REPO}/pulls/{{pull_number}}/reviews/{{review_id}}/dismissals", "pulls/dismiss-review", ("200", "422")),
     ],
 }
@@ -458,7 +470,7 @@ def plan_goal_checkpoint(prs: list[str]) -> Plan:
         ["pr", "view", pr, "--repo", REPO, "--json", "commits,reviews,statusCheckRollup"],
         ["api", f"repos/{REPO}/issues/{pr}/comments?per_page=100"],
     ]
-    writes = [Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403"))]
+    writes = [Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")), DELETE_COMMENT]
     return Plan([Read(r, file_for(r)) for r in reads], writes)
 
 
@@ -860,7 +872,7 @@ def add_writes(args: argparse.Namespace) -> int:
         desc = description(desc_commit)
     schemas = {}
     for w in new:
-        for status in w.statuses:
+        for status in schema_statuses(w):
             schema = schema_for(desc, w.operation_id, status)
             schema["$comment"] = schema["$comment"].replace("{commit}", desc_commit)
             schemas[f"{w.op}.{status}.json"] = json.dumps(schema, indent=2, ensure_ascii=False) + "\n"
@@ -1220,7 +1232,7 @@ def main(argv: list[str]) -> int:
             desc = description(desc_commit)
         (staging / "schemas").mkdir()
         for w in plan.writes:
-            for status in w.statuses:
+            for status in schema_statuses(w):
                 schema = schema_for(desc, w.operation_id, status)
                 schema["$comment"] = schema["$comment"].replace("{commit}", desc_commit)
                 (staging / "schemas" / f"{w.op}.{status}.json").write_text(json.dumps(schema, indent=2, ensure_ascii=False) + "\n")
@@ -1241,7 +1253,7 @@ def main(argv: list[str]) -> int:
         shutil.copytree(world / "writes", staging / "writes")
     shutil.rmtree(world, ignore_errors=True)
     staging.rename(world)
-    print(f"record_world: {args.world} — {len(plan.reads)} reads, {sum(len(w.statuses) for w in plan.writes)} schemas → {world}")
+    print(f"record_world: {args.world} — {len(plan.reads)} reads, {sum(len(schema_statuses(w)) for w in plan.writes)} schemas → {world}")
     return 0
 
 

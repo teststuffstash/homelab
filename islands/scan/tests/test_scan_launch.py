@@ -2,7 +2,9 @@
 
 One case per row of `What does the launch of a pass do?` and of `Which units of a pass are launched, and with what limit?`
 (stand-in processes for the launcher, the harvest stage and the signals, the worker pods of the recorded world
-`kube-workers` and the open lists of `issue-board`, a double of `POST /coordinate`) and of
+`kube-workers` and the open lists of `issue-board`, a double of `POST /coordinate`), of
+`Does the launch take back the marker of a unit that did not start?` (the comments read and the delete over `pr-board` or
+`goal-checkpoint`, the launcher a stand-in) and of
 `What does a no-op re-run launch?` (the recorded world `pr-board`, the launcher a stand-in). The description cell is the
 case id verbatim, every other header cell a parameter (tests/page.py). Each runs `python -m scan_island.scan.launch`.
 """
@@ -28,7 +30,9 @@ TABLES = tables(PAGE)
 PASS_Q = "What does the launch of a pass do?"
 RERUN_Q = "What does a no-op re-run launch?"
 LIMIT_Q = "Which units of a pass are launched, and with what limit?"
+BACK_Q = "Does the launch take back the marker of a unit that did not start?"
 PASS_ARGS, PASS_ROWS = params(TABLES, PASS_Q)
+BACK_ARGS, BACK_ROWS = params(TABLES, BACK_Q)
 RERUN_ARGS, RERUN_ROWS = params(TABLES, RERUN_Q)
 LIMIT_ARGS, LIMIT_ROWS = params(TABLES, LIMIT_Q)
 PASS_CELLS = {r[0]: r for r in table(TABLES, PASS_Q)[1]}
@@ -50,6 +54,17 @@ LIMIT_LETTERS = {
     "P": "spawn merge-conflict|homelab|pr-3901 goal/h",
     "N": "report changes-requested-noop-rerun teststuffstash/homelab#3147 round=2",
     "R": "ring teststuffstash/homelab",
+}
+BACK_LETTERS = {
+    "M": "report unarmed-major-marked teststuffstash/homelab#3147 1d20cae7a2ff",
+    "U": "spawn unarmed-major|homelab|pr-3147 master",
+    "Mc": "report merge-conflict-marked teststuffstash/homelab#3147 6fe254f288fc",
+    "P": "spawn merge-conflict|homelab|pr-3147 master",
+    "C": "spawn merged-closeout|homelab|issue-3448 master",
+    "Ma": "report assembly-cr-marked teststuffstash/homelab#3270 aaaaaaaaaaaa",
+    "G": "spawn goal-checkpoint|homelab|issue-3118 goal/3118-go-headroom assembly=pr-3270",
+    "Mb": "report goal-checkpoint-b-marked teststuffstash/homelab#3270 bbbbbbbbbbbb",
+    "Gb": "spawn goal-checkpoint|homelab|issue-3118 goal/3118-go-headroom",
 }
 PODS = "get.pods.homelab.agent-session.json"
 STANDIN = Path(__file__).resolve().parent / "launch_standin.py"
@@ -275,3 +290,69 @@ def test_units_of_a_pass_and_their_limit(world, pass_output, repo_max_wip, fault
         assert len([c for c in run.calls if c["argv"][:3] == ["-n", "homelab", "get"]]) == 1
         issue_lists = [c for c in run.gh_run.calls if c["argv"][:2] == ["issue", "list"]]
         assert len(issue_lists) <= 1
+
+
+def marker_comments(gh: World, file: str, cell: str) -> list[int]:
+    """Puts the row's `comments` cell on the recorded comments read; the ids of the comments it adds or changes, in order."""
+    ids: list[int] = []
+    for i, part in enumerate(cell.split(", then ")):
+        who = part.split()[1]
+        assert who in ("Bot", "User"), cell
+        body = f"🤖 `state-fp:{ticks(part)[0]}` — dispatching"
+        count = len(gh.get(file, ()))
+        if "3147" in file and i == 0:  # the one recorded comment, changed in place
+            gh.set(file, (0, "body"), body)
+            if who == "Bot":
+                gh.set(file, (0, "user", "type"), "Bot")
+            ids.append(gh.get(file, (0, "id")))
+        else:  # a copy of the newest, added after it
+            new_id = gh.get(file, (count - 1, "id")) + 1
+            gh.add(file, (), copy_of=count - 1, changes={("id",): new_id, ("created_at",): f"2027-01-01T00:00:0{i}Z",
+                                                         ("body",): body, ("user", "type"): who})
+            ids.append(new_id)
+    return ids
+
+
+@rule("SCAN-DISPATCH-ATOMIC")
+@pytest.mark.parametrize(BACK_ARGS, BACK_ROWS)
+def test_the_marker_of_a_unit_that_did_not_start(world, pass_output, launcher_exits, comments, fault, expected_comments_read,
+                                                expected_writes, expected_lines, expected_warnings, expected_exit, tmp_path):
+    lines = letters(pass_output, BACK_LETTERS)
+    recorded_world = world.removeprefix("stand-in + ")
+    assert recorded_world in ("pr-board", "goal-checkpoint"), world
+    gh = World(recorded_world)
+    item = 3147 if recorded_world == "pr-board" else 3270
+    read = f"api.issues.{item}.comments@per_page=100.json"
+    bell = Doorbell()
+    try:
+        with allure.step(f"Given the pass output {lines}, comments {comments}, fault {fault}, the launcher exiting {launcher_exits}"):
+            ids = marker_comments(gh, read, comments)
+            if fault == "the comments read fails":
+                gh.fault(read, "fail")
+            elif fault == "the delete fails":
+                gh.fault("delete-comment", "fail")
+            else:
+                assert fault == "none", fault
+            env = standin_env(tmp_path, launcher_exits.replace(" ", ""), "", bell)
+        with allure.step("When the launch entry runs"):
+            run = run_launch(env, "\n".join(lines) + "\n", tmp_path, gh=gh)
+    finally:
+        bell.close()
+    with allure.step(f"Then it reads the comments {expected_comments_read} time(s)"):
+        reads = [c for c in run.gh_run.calls if c["kind"] == "read" and c["file"] == read]
+        assert len(reads) == int(expected_comments_read), run.stderr
+        assert all("--paginate" in c["argv"] for c in reads)
+    with allure.step(f"And it writes {expected_writes}"):
+        writes = [c for c in run.gh_run.calls if c["kind"] == "write"]
+        if expected_writes == "none":
+            assert writes == []
+        else:
+            wanted = {"`delete-comment`": ids[0], "`delete-comment (the second)`": ids[-1]}[expected_writes]
+            [write] = writes
+            assert write["op"] == "delete-comment"
+            assert write["argv"][-1] == f"repos/teststuffstash/homelab/issues/comments/{wanted}"
+    with allure.step("And standard output, the warnings and the exit are as the row says"):
+        want = [BACK_LETTERS[x] if x in BACK_LETTERS else ticks(x)[0] for x in (y.strip() for y in expected_lines.split("; "))]
+        assert run.stdout.splitlines() == want, run.stderr
+        assert len(run.stderr.splitlines()) == int(expected_warnings), run.stderr
+        assert run.rc == int(expected_exit)
