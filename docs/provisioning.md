@@ -43,8 +43,8 @@ exactly one place. After **any** edit to the YAML, regenerate the doc tables:
    `tofu/provisioning/flags.local.tf` (gitignored — the shape is in `matchbox.tf`'s header), then
    `devbox run -- tofu -chdir=tofu/provisioning apply -target=matchbox_group.<x>`
    (`source scripts/keepass-env.sh` exports `TF_VAR_proxmox_api_token`).
-2. **Reserve its IP** in `opnsense/dnsmasq-dhcp.py` (`hwaddr → ip`, maintenance IP == node IP) (the data file; the
-   serving Kea reads it, ADR-145) and converge both router nodes
+2. **Reserve its IP** in `opnsense/dnsmasq-dhcp.py` (`hwaddr → ip`, maintenance IP == node IP; the
+   serving Kea reads this file, ADR-145) and converge both router nodes
    (`bash scripts/opnsense-router-node.sh converge <node>`, the onboarding skill's step). Run `dig`/the matchbox curl above
    to confirm 200.
 3. **PXE-boot it into maintenance** (or USB ISO if PXE firmware is flaky — see below). It comes up

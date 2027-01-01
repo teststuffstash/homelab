@@ -368,8 +368,9 @@ bootstrap mechanism). `/tmp/config.xml` holds every router secret in clear: shre
 
 ### LAN DHCP / DNS
 
-LAN DHCP is **Kea** on both router nodes, hot-standby (ADR-145). Apply a change with
-`bash scripts/opnsense-router-node.sh converge <node>`, for EACH node. ⚠ Never run `opnsense/kea-dhcp.py` bare: its defaults
+LAN DHCP is **Kea** on both router nodes, hot-standby (ADR-145). The box converges a merged
+reservation change itself; by hand it is `bash scripts/opnsense-router-node.sh converge <node>` for EACH node, which runs every router play
+there, so in a maintenance window. ⚠ Never run `opnsense/kea-dhcp.py` bare: its defaults
 (`OPN_HOST` = `.1`, `OPN_KEA_HA` unset) turn HA off on the live MASTER. The range, options and static reservations (metal nodes included) are still edited in
 `opnsense/dnsmasq-dhcp.py`, which it reads. Unbound serves `:53`.
 PXE is NOT served here — it's a separate dnsmasq proxy-DHCP on the Matchbox LXC (see provisioning).
@@ -749,8 +750,7 @@ unexplained key is a STOP before the window.
 7. **Regenerate the vendored Cilium CRD schemas** after a MINOR bump — `manifest-lint` validates against
    them offline ([`scripts/schemas/README.md`](../scripts/schemas/README.md) §Re-generation trigger).
 8. **Soak — 24 h before the next class-6 step:** `cilium-check` clean at +1 h and +24 h, BGP at baseline, no
-   `Cilium*` alert, and the FU-258 settling experiment ([spike](spikes/cilium-apiserver-restart-backend-loss.md)
-   §What would settle it — it restarts an apiserver, so its own window) run inside it.
+   `Cilium*` alert.
 
 ### Class-6 bump: Kubernetes — `talosctl upgrade-k8s` inside a window that holds the box (FU-319)
 

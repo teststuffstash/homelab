@@ -30,7 +30,7 @@ then apply the matching playbook with the wrapper. Never click-ops it.
 | BGP/FRR peering with Cilium | `bgp_node_ips` / ASNs | `ansible/opnsense-bgp.yml` |
 | WireGuard VPN (peers, tunnel) | `wireguard_*` vars | `ansible/opnsense-wireguard.yml` |
 | Dynamic DNS | `ddclient_*` | `ansible/opnsense-ddclient.yml` |
-| LAN DHCP (reservations, range) | — | `opnsense/dnsmasq-dhcp.py` (run `python3 opnsense/dnsmasq-dhcp.py` with OPN creds) |
+| LAN DHCP (reservations, range) | — | edit `opnsense/dnsmasq-dhcp.py` (data only: Kea serves DHCP), then converge per [`runbook.md`](../../../docs/runbook.md) §LAN DHCP / DNS; never run either `*-dhcp.py` bare |
 
 To change *behaviour* (not just values), edit the role's `roles/opnsense-<x>/tasks/main.yml`.
 
