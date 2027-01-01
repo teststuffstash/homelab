@@ -30,7 +30,7 @@ refusing `SELECT 1`; expected to hold). A started Postgres store that stops answ
 
 | Requirement | Governs (schema) | Error codes | Status |
 |---|---|---|---|
-| [GW-HEALTH](#gw-health) | `output`, `livez` | `db-unavailable` (503) | v0 — HA (FU-271) is `⚑ gap` (row below) |
+| [GW-HEALTH](#gw-health) | `output`, `livez` | `db-unavailable` (503) | v0 |
 | [GW-STORE](#gw-store) | `output.db` | — | v0 |
 | [GW-LEADER](#gw-leader) | `output.db` (the store mode decides how the leader is chosen); `gateway_leader` in [metrics.schema.json](metrics.schema.json) | — | v0 |
 
@@ -79,37 +79,43 @@ runs the background loops ([GW-LEADER](#gw-leader)).
 
 | Requirement | Section | Status |
 |---|---|---|
-| [GW-HEALTH](#gw-health) | readiness and the store mode, liveness, the drain | v0 — HA (FU-271) is `⚑ gap` (row below) |
+| [GW-HEALTH](#gw-health) | readiness and the store mode, liveness, the drain | v0 |
 | [GW-STORE](#gw-store) | one store interface, two backends; one cap across processes | v0 |
 | [GW-LEADER](#gw-leader) | one leader runs the background loops; followers read their results from the store | v0 |
 
 ## GW-HEALTH
 
 The gateway opens its store once, at start, from `GATEWAY_DB`: a path that opens is the `pvc`
-[store mode](../glossary.md#store-mode); a path whose directory is missing, that cannot be opened
+[store mode](../glossary.md#store-mode), logged in one line starting `db: pvc`; a path whose directory is missing, that cannot be opened
 for writing, or whose file fails SQLite's integrity check falls open to an in-memory store, the
-`memory` mode ⚖ — one `ERROR` log line names the path and the cause, and `GET /healthz` reports
+`memory` mode ⚖ — one `ERROR` log line, starting
+`db: memory — FAIL-OPEN, sessions do not survive a restart`, names the path and the cause, and `GET /healthz` reports
 the mode in `db` for the process's whole life. A `postgresql://` URI is the `postgres` mode
 ([GW-STORE](#gw-store)) and is never failed open ⚖ (the alternative, falling open to memory as
 SQLite does, would let two replicas each count sessions alone — every cap doubled; Goal
 homelab#4465 pin 6): while the database does not answer, every path but `/livez` (which answers as
 [always](#liveness) — liveness never waits for the store) answers 503 `db-unavailable`
 — the readiness probe keeps the pod out of the Service — one `ERROR` line per distinct cause (unverified
-— no row changes the cause mid-wait) names
-the database (user, host, port, name; never the URI's password) and the cause, and the store is
+— no row changes the cause mid-wait), starting
+`db: postgres — UNAVAILABLE, the gateway stays unready until the store answers`, names the database (user, host, port, name; never the URI's password) and the cause, and the store is
 retried every 5 s (the production interval; unverified — the rows below retry every 50 ms); on its first answer the gateway starts on it, logs `db: postgres` and serves. A
 start that fails after the store answered (the connection dropping between the answer and the
 start's own reads) is logged — one `ERROR` line from the gate — and retried the same way, never left
 behind a gate that answers 503 for good. The gateway reads its release once, at start, from
 `GATEWAY_RELEASE`: a value matching `^[A-Za-z0-9._-]{1,64}$` is answered as `release` for the
-process's whole life, anything else — unset, empty, another shape — is answered as `unknown`. The
-answer is always `200 {ok: true, db, release}`, nothing more and nothing less, and the probe reads
-no credential. A `pvc` store keeps its sessions across a
+process's whole life, anything else — unset, empty, another shape — is answered as `unknown`. Once
+the gateway serves on its store and the store answers, the answer is exactly `200 {ok: true, db,
+release}`, nothing more and nothing less. While a started `postgres` store does not answer, the answer
+stays 200 and carries one more field, `store: "unavailable"`
+([GW-STORE-OUTAGE §Readiness through an outage](anthropic-messages.md#readiness-through-an-outage) owns
+that field and its rows). An open SQLite store that stops answering mid-life answers 503
+`db-unavailable` (unverified — no row drives the open SQLite store into refusing `SELECT 1`; expected
+to hold). The probe reads no credential. A `pvc` store keeps its sessions across a
 restart and adds the columns a newer schema needs on open (additive only — the 2026-10-16 schema
 without the cache columns opens and its sessions ride). The schema and its migration apply in one
 transaction: a crash or error midway leaves the file at the schema it had, never a partial one
 (the error falls open like any other; unverified — no row drives a mid-migration error). A `memory` store forgets everything at
-restart, so a pod's session token is `session-unknown` to its successor. A `postgres` store keeps
+restart, so a pod's session token is 401 `session-unknown` to its successor. A `postgres` store keeps
 its sessions across a restart and migrates an older schema on open exactly as a `pvc` store does.
 
 **Liveness.** `GET /livez` answers `200 {ok: true}`, nothing more, for the process's whole life: it is
@@ -211,7 +217,8 @@ error code when there is one.
 
 #### An older schema is migrated on open
 
-Legend: `schema_at_restart` = the schema of the store (file or database) the second gateway opens (`2026-10-16` =
+Legend: `store` as above (two gateways started on the same `GATEWAY_DB` in turn, the first having
+dispatched one worker session); `schema_at_restart` = the schema of the store (file or database) the second gateway opens (`2026-10-16` =
 `tokens_cache_read` and `tokens_cache_write` dropped from `sessions` and `requests` after the first
 gateway closed); `active_after?` as above; `requests?`, `tokens_cache_read?`,
 `tokens_cache_write?` = the `GET /sessions/{id}` fields after the old token rode once.
@@ -278,12 +285,6 @@ Legend: `drain` as above; `status?` = the HTTP status of `GET /livez`; `body?` =
 |---|---|---|---|
 | the event loop answers | `serving` | `200` | `{"ok": true}` |
 | a drain changes nothing | `draining` | `200` | `{"ok": true}` |
-
-#### Gaps
-
-| description | input | v0 answer | the gap |
-|---|---|---|---|
-| ⚑ gap: a second replica | 2 replicas | on SQLite both count sessions alone — every cap doubles; on Postgres the session cap is one count ([GW-STORE](#one-cap-across-processes)), the capacity state is shared ([GW-SESSIONS-CAPACITY](sessions.md#shared-across-replicas)) and one leader runs the background loops ([GW-LEADER](#gw-leader)) — production runs two replicas on Postgres since 2026-12-14 | HA, FU-271 — Goal homelab#4465's switch-over child (#4475) |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -497,10 +498,10 @@ Each row takes one table and one contract operation from the sections above, and
 
 | description | store | table | operation | added | reads? |
 |---|---|---|---|---|---|
-| a rolled-back release reads its sessions from a file store | `sqlite` | `sessions` | a session's life | before the open | as its table |
-| a rolled-back release reads its sessions from a shared database | `postgres` | `sessions` | a session's life | before the open | as its table |
-| a rolled-back release reads a session's ledger from a file store | `sqlite` | `sessions` | the request ledger | before the open | as its table |
-| a rolled-back release reads a session's ledger from a shared database | `postgres` | `sessions` | the request ledger | before the open | as its table |
+| a rolled-back release reads its sessions from a file store ⚖ | `sqlite` | `sessions` | a session's life | before the open | as its table |
+| a rolled-back release reads its sessions from a shared database ⚖ | `postgres` | `sessions` | a session's life | before the open | as its table |
+| a rolled-back release reads a session's ledger from a file store ⚖ | `sqlite` | `sessions` | the request ledger | before the open | as its table |
+| a rolled-back release reads a session's ledger from a shared database ⚖ | `postgres` | `sessions` | the request ledger | before the open | as its table |
 | a session column added under an open file store changes no read of a session's life | `sqlite` | `sessions` | a session's life | under the open store | as its table |
 | a session column added during a roll changes no read of a session's life ⚖ | `postgres` | `sessions` | a session's life | under the open store | as its table |
 | a session column added under an open file store changes no read of a session's ledger | `sqlite` | `sessions` | the request ledger | under the open store | as its table |
@@ -520,7 +521,8 @@ Each row takes one table and one contract operation from the sections above, and
 
 #### One cap across processes
 
-Legend: `store` = the backend; `cap` = the rail's `max_sessions`; `contenders` = separate `Store`
+Legend: `store` = the backend; `cap` = the rail's `max_sessions` as the row gives it to its stores (the
+row's own value, not `policy-default`'s opencode cap of 3); `contenders` = separate `Store`
 instances on the same file or database — one connection each, as two gateway processes hold — each
 asking for one opencode session at the same instant (a barrier releases them), repeated for 20
 rounds on an emptied table; `admitted?` = the sessions created per round.
@@ -535,7 +537,7 @@ rounds on an emptied table; `admitted?` = the sessions created per round.
 Legend: `event` = what happens between two store calls — `the server ends the connection` = the
 server terminates the backend serving the store (`pg_terminate_backend`, the shape of a CNPG
 failover); `first_call?` = the next store call (`ping()`): `false` = it failed; `next_call?` = the call
-after it.
+after it (`true` = it answered, on a new connection).
 
 | description | store | event | first_call? | next_call? |
 |---|---|---|---|---|
@@ -659,7 +661,7 @@ a vanished node or a failover; its store connection is untouched); `A stops` = A
 | description | store | events | leaders? | loops_on_a? | loops_on_b? |
 |---|---|---|---|---|---|
 | under SQLite the one process leads and runs every loop | `sqlite` | `A starts` | `A` | all four | — |
-| two processes on one Postgres: the first to ask leads, the other runs no loop | `postgres` | `A starts; B starts` | `A` | all four | `none` |
+| two processes on one Postgres: the first to ask leads, the other runs no loop ⚖ | `postgres` | `A starts; B starts` | `A` | all four | `none` |
 | a follower's further attempts leave the leader in place | `postgres` | `A starts; B starts; B attempts ×3` | `A` | all four | `none` |
 | the leader's connection ended by the server: B leads at its next attempt, A stops its loops at its own | `postgres` | `A starts; B starts; the server ends A's lock connection; B attempts; A attempts` | `B` | `none` | all four |
 | until the old leader's next attempt both run the loops ⚖ | `postgres` | `A starts; B starts; the server ends A's lock connection; B attempts` | `A, B` | all four | all four |

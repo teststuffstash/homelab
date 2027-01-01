@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://teststuff.net/agent-gateway/specs/endpoints/health.schema.json",
-  "$comment": "MACHINE half of the /healthz and /livez contract; the HUMAN half is health.md. The service imports this file for the response shape. One error code: a process that is not serving answers nothing; a Postgres store that has not answered since start, or an opened store that stops answering mid-life, answers 503 db-unavailable on /healthz (health.md §Interface) — /livez reads no store and answers 200 throughout. A draining process answers both probes unchanged (health.md §The drain on SIGTERM).",
+  "$comment": "MACHINE half of the /healthz and /livez contract; the HUMAN half is health.md. The service imports this file for the response shape. One error code: a process that is not serving answers nothing; a Postgres store that has not answered since start, or an open SQLite store that stops answering mid-life (unverified — no row), answers 503 db-unavailable on /healthz; a started Postgres store that stops answering keeps /healthz at 200 with store: \"unavailable\" (health.md §Interface) — /livez reads no store and answers 200 throughout. A draining process answers both probes unchanged (health.md §The drain on SIGTERM).",
   "x-endpoint": "health",
   "x-use-cases": ["UC-1"],
   "output": {
@@ -26,6 +26,6 @@
     "x-requirements": ["GW-HEALTH"]
   },
   "errors": {
-    "db-unavailable": { "status": 503, "description": "the store does not answer SELECT 1: a Postgres store that has not answered since start (every path but /livez, /healthz included — GW-HEALTH §A Postgres store is waited for), or an opened store that stops answering mid-life (unverified for SQLite — no row)", "x-requirements": ["GW-HEALTH"] }
+    "db-unavailable": { "status": 503, "description": "the store does not answer SELECT 1: a Postgres store that has not answered since start (every path but /livez, /healthz included — GW-HEALTH §A Postgres store is waited for), or an open SQLite store that stops answering mid-life (unverified — no row); a started Postgres store's outage is not this code — /healthz stays 200 with store: \"unavailable\" (GW-STORE-OUTAGE)", "x-requirements": ["GW-HEALTH"] }
   }
 }

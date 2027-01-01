@@ -334,13 +334,13 @@ def _empty_every_table(store: str, db: str) -> None:
 
 UNKNOWN_COLUMN_ROWS = [
     pytest.param("sqlite", "sessions", "a session's life", "before the open", "as its table",
-                 id="a rolled-back release reads its sessions from a file store"),
+                 id="a rolled-back release reads its sessions from a file store ⚖"),
     pytest.param("postgres", "sessions", "a session's life", "before the open", "as its table",
-                 id="a rolled-back release reads its sessions from a shared database"),
+                 id="a rolled-back release reads its sessions from a shared database ⚖"),
     pytest.param("sqlite", "sessions", "the request ledger", "before the open", "as its table",
-                 id="a rolled-back release reads a session's ledger from a file store"),
+                 id="a rolled-back release reads a session's ledger from a file store ⚖"),
     pytest.param("postgres", "sessions", "the request ledger", "before the open", "as its table",
-                 id="a rolled-back release reads a session's ledger from a shared database"),
+                 id="a rolled-back release reads a session's ledger from a shared database ⚖"),
     pytest.param("sqlite", "sessions", "a session's life", "under the open store", "as its table",
                  id="a session column added under an open file store changes no read of a session's life"),
     pytest.param("postgres", "sessions", "a session's life", "under the open store", "as its table",
