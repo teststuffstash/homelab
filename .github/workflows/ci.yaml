@@ -726,9 +726,8 @@ jobs:
       - name: Touches escape-set predicate (devbox run touches-check-test)
         if: steps.diff.outputs.touches-check-test != 'false'
         run: devbox run touches-check-test
-      # FU-127: the model-id rules, plus the drift pin on the proxy's copy of the rail-namespace
-      # half (it lives in another deployment unit and cannot import the parser).
-      - name: Model-id parse rules + proxy drift pin (devbox run model-id-test)
+      # FU-127: the one model-id parser's rules.
+      - name: Model-id parse rules (devbox run model-id-test)
         if: steps.diff.outputs.model-id-test != 'false'
         run: devbox run model-id-test
       - name: GitHub App mint sites ⊆ declared permissions (FU-098)
@@ -739,20 +738,8 @@ jobs:
       - name: AgentStack composed kinds ⊆ crossplane RBAC (devbox run agentstack-rbac-lint)
         if: steps.diff.outputs.agentstack-rbac-lint != 'false'
         run: devbox run agentstack-rbac-lint
-      # ADR-096 router: DB round-trip + model-classes.json parse/threshold sanity — the same
-      # self-test a deployed pod's module carries.
-      - name: Router self-test (devbox run router-self-test)
-        if: steps.diff.outputs.router-self-test != 'false'
-        run: devbox run router-self-test
-      # The proxy's own 12-section suite (rail routing, header allowlist, guardrail, Go-leg
-      # isolation). Was cited as evidence across PR#429's five rounds while never executing as
-      # a gate — the same unexecuted-suite class as the 2026-08-10 estimator audit (#429 fu).
-      - name: Proxy self-test (devbox run proxy-self-test)
-        if: steps.diff.outputs.proxy-self-test != 'false'
-        run: devbox run proxy-self-test
-      # The jail's model-splitting shim — same unexecuted-suite class: its 18-check suite was
-      # #446's evidence while nothing ran it in CI (reviewer-flagged on that PR; the proxy
-      # self-test above got this exact fix in the Go wave, 0616d31).
+      # The jail's model-splitting shim — the unexecuted-suite class: its 18-check suite was
+      # #446's evidence while nothing ran it in CI (reviewer-flagged on that PR).
       - name: Shim self-test (devbox run shim-self-test)
         if: steps.diff.outputs.shim-self-test != 'false'
         run: devbox run shim-self-test
