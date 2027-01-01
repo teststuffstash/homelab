@@ -100,7 +100,7 @@ def test_the_reads_table_has_its_cases() -> None:
     assert {r["varied"] for r in rows} == {
         "as recorded",
         "the issue's comments read fails",
-        "the reviews read answers an empty list",
+        "the reviews read fails",
         "the conclusion of the check run ci is replaced by success",
     }
 

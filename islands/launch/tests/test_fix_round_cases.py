@@ -28,7 +28,7 @@ CASE_IDS = [
     "context-prefetch/fix-round",
     "context-prefetch/fix-round-with-arbitration",
     "the ruling is on the issue only",
-    "context-prefetch/fix-round-unreadable",
+    "a PR with no review",
     "the reviews read fails",
     "the newest review is on the second page",
     "a review with no time stands last",
@@ -84,7 +84,7 @@ def test_fix_round_items(case_id: str) -> None:
         answer = world.answer(call)
         if row["reviews_read"].startswith("the recorded answer, with ") and call == reviews_call(REPO, PR):
             return _without_times(case_id, answer)
-        if case_id == "context-prefetch/fix-round-unreadable" and call == reviews_call(REPO, PR):
+        if row["reviews_read"] == "empty" and call == reviews_call(REPO, PR):
             return []
         if drop_pr and call == conversation_call(REPO, PR):
             return _without_ruling(answer)
@@ -116,7 +116,10 @@ def test_fix_round_items(case_id: str) -> None:
 
     md_cell = row["reviews_md?"]
     with allure.step(f"then reviews.md is ordered {md_cell}"):
-        if md_cell != "—":
+        if md_cell == "no review":
+            assert isinstance(result, FixRound)
+            assert result.reviews_md == "## Reviews (newest first)\n\n_(no review on this PR)_\n"
+        elif md_cell != "—":
             assert isinstance(result, FixRound)
             pairs = [
             (state, time)

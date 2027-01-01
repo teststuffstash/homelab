@@ -48,7 +48,7 @@ def test_reads_one_after_the_other(case_id: str) -> None:
     work_branch = "" if row["work_branch"] == "—" else row["work_branch"]
     pr = None if row["open_pr"] == "—" else int(row["open_pr"].split("#")[1])
     varied = row["varied"]
-    assert varied in ("as recorded", "the issue's comments read fails", "the reviews read answers an empty list", CI_SUCCEEDS)
+    assert varied in ("as recorded", "the issue's comments read fails", "the reviews read fails", CI_SUCCEEDS)
     log = row["log"]
     sha = None if pr is None else world.answer(pr_call(REPO, pr))["head"]["sha"]
 
@@ -58,8 +58,8 @@ def test_reads_one_after_the_other(case_id: str) -> None:
         calls.append(call)
         if varied == "the issue's comments read fails" and call == comments_call(REPO, issue):
             raise RuntimeError(call)
-        if varied == "the reviews read answers an empty list" and pr is not None and call == reviews_call(REPO, pr):
-            return []
+        if varied == "the reviews read fails" and pr is not None and call == reviews_call(REPO, pr):
+            raise RuntimeError(call)
         if varied == CI_SUCCEEDS and sha is not None and call == check_runs_call(REPO, sha):
             answer = copy.deepcopy(world.answer(call))
             (ci,) = [c for c in answer["check_runs"] if c["name"] == "ci"]
