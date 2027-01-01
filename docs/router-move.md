@@ -279,6 +279,9 @@ queues on `vtnet0`). **Remove the workaround when the fix reaches both nodes** (
 running series' `if_pfsync.c` history): empty `opnsense_nosync_rules`; the haproxy role's two `nopfsync` rules (create-if-absent only: delete them by hand on both nodes, then drop the tasks) are
 the same bug (FU-297).
 
+**Read 2027-01-01, with the rules in since 12-29 18:36Z:** MASTER `state-mismatch` +628 over the 24 h capture (largest 5-s step 22),
+against +59,515 in 10 h on 12-28, at comparable CI-ride load (peak 22.6 MB/s, then 13.9); no stalled clone since (#5613, closed).
+
 **The two rules are code (`opnsense_nosync_rules`, the `opnsense-system` role):** `pass in quick
 on lan proto tcp from (lan:network) to ! 192.168.0.0/16 port 443 no-sync` and `pass out quick on wan proto tcp to any
 port 443 no-sync`, both after the generated pass-out rules and before the LAN default allow. Every outbound HTTPS

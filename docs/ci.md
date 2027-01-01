@@ -88,6 +88,9 @@ selection, though the earlier green run had already tested the PR's content. Mea
 2026-12-21 → 12-23 (44 h, 468 PR runs): 279 were such reruns, and a scan-island PR needed up to 14
 of them because each took 9 minutes and the next merge cancelled it before it finished.
 
+Re-measured 2027-01-01 (218 PRs merged since 12-25, 129 with an updater merge): first updater merge → merged is 6.1 min median and
+19.6 min p90 (7.4 and 46 before the rule), 65.7 max.
+
 The rule lives in `scripts/diff-ci.sh --ci-outputs` (`rerun_delta`), so ci.yaml is unchanged. It
 applies when all of these hold:
 
