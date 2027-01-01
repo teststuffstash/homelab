@@ -56,7 +56,7 @@ def test_the_old_launcher_holds_each_fixture_against_its_recorded_stream() -> No
 
 
 def test_the_old_launchers_streams_are_the_recorded_ones(old) -> None:
-    assert sum(ln.startswith("OUT → ride size class: ") for ln in old["ride-size"][1]) == 8
+    assert sum(ln.startswith("OUT → ride size class: ") for ln in old["ride-size"][1]) == 13
     assert "OUT HOST_ALIASES: (empty)" in old["opencode-hostaliases/monitor-mode"][1]
     assert "OUT guest-kmsg: 4,12,300,-;I/O error, dev vdb" in old["guest-kmsg"][1]
 

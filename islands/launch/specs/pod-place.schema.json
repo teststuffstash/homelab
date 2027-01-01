@@ -10,7 +10,7 @@
       "type": "object",
       "properties": {
         "size": { "type": ["string", "null"], "description": "the dispatch's --size; null or empty = not passed" },
-        "fixer": { "type": ["object", "null"], "description": "the claim's fixer (rideSize, egress.enforce, egress.profile); null = the claim could not be read" },
+        "fixer": { "type": ["object", "null"], "description": "the claim's fixer (rideSize, rideMemory, egress.enforce, egress.profile); null = the claim could not be read" },
         "harness": { "type": "string" },
         "docker": { "type": "boolean", "description": "whether the ride has a Docker daemon (context.md decides)" },
         "knobs": {
@@ -35,7 +35,7 @@
     "lines": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "the WARN line when there is one, then the `→ ride size class` line",
+      "description": "the class's WARN line when there is one, then one WARN line per fixer.rideMemory value not used, then the `→ ride size class` line",
       "x-requirements": ["LAUNCH-PLACE-SIZE"]
     },
     "spec": {
@@ -60,7 +60,7 @@
         },
         "securityContext": { "type": "object", "properties": { "fsGroup": { "const": 1000 } }, "x-requirements": ["LAUNCH-PLACE-NODES"] },
         "terminationGracePeriodSeconds": { "const": 5, "x-requirements": ["LAUNCH-PLACE-NODES"] },
-        "runtimeClassName": { "const": "kata", "description": "present on a Docker ride only", "x-requirements": ["LAUNCH-PLACE-DOCKER"] },
+        "runtimeClassName": { "enum": ["kata", "kata-docker"], "description": "present on a Docker ride only; kata-docker when the ride uses a fixer.rideMemory value", "x-requirements": ["LAUNCH-PLACE-DOCKER"] },
         "initContainers": {
           "type": "array",
           "items": {

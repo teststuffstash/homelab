@@ -287,7 +287,7 @@ and the full plan afterwards is `No changes`.
 ## CP9. A control plane that misses the cluster patch is not inert (homelab#1845)
 
 The **cluster-scoped** CP patch (CNI `none`, kube-proxy off, the PodSecurity `runtimeClasses:
-[kata]` exemption, the scheduler/controller-manager metric binds) lived inline in the VM config
+[kata, kata-docker]` exemption — matched by class name, so a new kata class joins the list before any pod uses it, the scheduler/controller-manager metric binds) lived inline in the VM config
 only. `metal.tf` gave a metal CP the VIP and issuer patches, never this one, so wk-metal-02 ran
 Talos's defaults from its 2026-09-21 05:50Z reinstall. Two effects, both fleet-wide:
 

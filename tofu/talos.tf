@@ -89,8 +89,10 @@ locals {
           configuration = {
             apiVersion = "pod-security.admission.config.k8s.io/v1alpha1"
             kind       = "PodSecurityConfiguration"
+            # Matched by RuntimeClass NAME, not handler: every class that runs kata's privileged
+            # dind sidecar is listed (kata-docker: argocd/resources/agentstack/, homelab#5739).
             exemptions = {
-              runtimeClasses = ["kata"]
+              runtimeClasses = ["kata", "kata-docker"]
             }
           }
         }]

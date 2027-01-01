@@ -54,3 +54,4 @@ rawlog-kata-vm-kill-with-pr           |       |       |     | rawlog-kata-vm-kil
 rawlog-kata-agent-255-only            |       |       |     | rawlog-kata-agent-255-only            |
 rawlog-runc-both-255                  |       |       |     | rawlog-runc-both-255                  |
 rawlog-kata-node-reboot               |       |       |     | rawlog-kata-node-reboot               |
+rawlog-kata-docker-vm-kill            |       |       |     | rawlog-kata-docker-vm-kill            |

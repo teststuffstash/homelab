@@ -71,8 +71,8 @@ def new() -> dict[str, list[str]]:
     return {r: island_side(s) for r, s in streams(COMPARE / "strike-class-adapter.sh").items()}
 
 
-def test_the_family_has_its_39_rows() -> None:
-    assert len(ROWS) == 39
+def test_the_family_has_its_40_rows() -> None:
+    assert len(ROWS) == 40
 
 
 def test_the_old_launcher_side_holds_before_it_is_compared() -> None:
@@ -81,7 +81,7 @@ def test_the_old_launcher_side_holds_before_it_is_compared() -> None:
 
 
 def test_an_old_side_that_degrades_fails_the_suite() -> None:
-    assert old_side_problems("39 passed, 1 failed") != []
+    assert old_side_problems("40 passed, 1 failed") != []
 
 
 @pytest.mark.parametrize("row", ROWS)
