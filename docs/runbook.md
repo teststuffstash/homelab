@@ -173,14 +173,13 @@ Why the wrapper exists (the non-obvious bits):
   `scripts/opnsense-api-users.sh` in a window. Root's pair (`OPN_AS_ROOT=1`) is accepted for
   `opnsense-users.yml` only — the user mint. Installing a plugin is root's too: the plays assert
   their plugins (the bootstrap's `PLUGINS` builds them in).
-- `oxlorg.opnsense` needs **`httpx`**, provided by the pinned nix flake `ansible/controller-env/`.
+- `oxlorg.opnsense` needs **`httpx[http2]`** (since 26.7), provided by the pinned nix flake `ansible/controller-env/`.
 - **`devbox run` strips `ANSIBLE_PYTHON_INTERPRETER`**, and that env var is ignored for the implicit
   localhost anyway → the interpreter must be passed as **`-e ansible_python_interpreter=...`**.
 - The collection isn't preinstalled in a fresh jail (`ansible-galaxy collection install -r
   ansible/collections/requirements.yml`).
-- Collection pin must track os-frr / OPNsense version (currently `oxlorg.opnsense==26.1.11`, chosen
-  for OPNsense 26.1.x — the nodes now run 26.7.x and the pin has not moved with them;
-  `ansible/collections/requirements.yml`). ⚠ **26.x flipped the collection's global `reload` module-argument default
+- Collection pin must track os-frr / OPNsense version (`oxlorg.opnsense==26.7.11` since 2027-01, for
+  OPNsense 26.7 with os-frr 2.x; not backward-compatible with a 26.1 router; `ansible/collections/requirements.yml`). ⚠ **26.x flipped the collection's global `reload` module-argument default
   `true` → `false`**: a reload-capable module call without `reload: true` writes *saved* config
   only — it still reports `changed` while the running service never learns the change. Every
   reload-capable call site in `ansible/roles/opnsense-*/` sets it explicitly via a role-scoped
