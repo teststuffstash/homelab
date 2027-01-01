@@ -383,7 +383,7 @@ Levers that shrink L before it ever hurts (see [`../renovate.md`](../renovate.md
   `.github/renovate-global.json` (`groupName` `github-actions` / `github-actions (major)`) ride
   `behind-base-branch` instead: Renovate rebases those itself and re-extracts master on every
   rebase (a call site added on master after the PR opened gets bumped — the agent-coordinator#14
-  defect), and `agents/update-pr-branch.sh` (the only mover of a BEHIND PR since the scan's nudge was retired, #5100)
+  defect), and the updater (the only mover of a BEHIND PR since the scan's nudge was retired, #5100)
   skips them while untouched — an updater push would mark the PR edited and Renovate would stop
   maintaining it (ADR-141, minted in homelab PR#2003 — GitHub Actions majors merge on their own;
   this carve-out is one of its consequences).
@@ -404,7 +404,7 @@ floor only policy and scheduling help, which is why the O(N²) options above are
   escalate.
 - **Conflicted PR** — update-branch API returns 422; the action skips it. It can never become
   current → never reviewed → never merged. Needs a worker re-run or human rebase. The updater
-  labels it `merge-conflict` (armed ∧ DIRTY, `agents/update-pr-branch.sh` leg 3) and the scan's
+  labels it `merge-conflict` (armed ∧ DIRTY, leg 3) and the scan's
   merge-conflict clause routes it to the coordinator (MP-T06).
 - **Renovate PR — `close` is NOT terminal.** The escalation table's "close the PR" plays assume an
   *agent* PR; for a `renovate[bot]` PR, Renovate owns whether the update exists — a bare close is at best

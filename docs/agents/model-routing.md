@@ -1,6 +1,10 @@
 # Model routing — the ladder, the strikes, and the carriers (rules only)
 
-**This doc owns model choice.** Every rule below carries either an **anchor** — the `file:function`
+> **Status (2026-12-25): these are the OLD router's rules.** `openrouter-proxy` carries no model traffic; only
+> `POST /report` is still called. Every stack's sessions are admitted by the agent-gateway's `POST /sessions`, whose rules are
+> its specs ([`gateway/specs/`](../../gateway/specs/README.md)). The proxy's removal is homelab#4822.
+
+Every rule below carries either an **anchor** — the `file:function`
 that enforces it — together with the **evidence query** that shows it firing (a Prometheus
 expression, a `/router-status` field, or a replay fixture name), or an explicit **`unenforced`**
 mark naming the child that owns landing it. The investigations these rules grew out of
@@ -397,17 +401,16 @@ and `subscription-fallback` (the §M12 degrade). The folded accounting view is i
     `agents/replay/fixtures/coordinator-gateway-session`,
     `agents/replay/fixtures/retro-gateway-cell`,
     `agents/replay/fixtures/reviewer-gateway-admit`.
-- **Every role routes.** The dispatch units call `/route`; a coordinator session of any clause,
-  and the responder, retro and reviewer launchers, are admitted by the agent-gateway's `/sessions`
-  instead. On
-  `/route`, a class that must stay on one rail says so in
+- **Every role routes.** Every stack's worker rides and its coordinator, responder, retro and
+  reviewer sessions are admitted by the agent-gateway's `/sessions`. On
+  the old `/route`, a class that must stay on one rail says so in
   `classes.<cls>.chain_head`/`rails` (`audit`/`research` pin `rails: ["openrouter"]` with a fusion
   head; `review` carries `chain_head: ["claude/sonnet"]`; `coding` carries
   `chain_head: ["deepseek/deepseek-v4-flash", "deepseek/deepseek-v4.1-flash"]` — the platform
   claim's per-stack ordering surviving as class policy, before the claim goes chainless).
   - anchor: `model-classes.json` → `classes`; `router.py:route`.
   - evidence: decision rows per role; `/router-status` → `decisions_24h`.
-  - **Except the platform stack's worker rides, flipped to the gateway (FU-270 (c), 2026-10-21):**
+  - **Worker rides** (platform 2026-10-21, every stack since #4746):
     the coordinator session pod carries `AGENT_GATEWAY=sessions`, so
     [`agents/agent-session.sh`](../../agents/agent-session.sh) admits them through the gateway's
     `POST /sessions` ([UC-1](../../gateway/specs/use-cases/uc-1-worker-ride.md)) and never calls
@@ -521,8 +524,8 @@ Direction 2026-07-25. The downstream consumer is the IdP project's **reasoning**
 requirements, monitoring — *not* coding), so the pilots have to produce evidence about a class of
 work the coding lane's rules were never written for.
 
-> **`unenforced`** — the whole section is a pilot programme, not rules: it is owned by FU-095 and
-> gated on FU-080 (sleep graduation) + FU-044 (unattended deploys). The two rules it DID land are
+> **`unenforced`** — the whole section is a pilot programme, not rules. FU-095 owned it and was archived
+> 2026-11-23 with the legs below unbuilt; nothing tracks them now. The two rules it DID land are
 > anchored where they live: the reasoning-tier classes in `model-classes.json`
 > (`audit`/`research` → `rails: ["openrouter"]` + a fusion head; `dispatch`/`goal-decompose` as
 > their own classes) and the rotation feed (`router.py:record_rotation`).

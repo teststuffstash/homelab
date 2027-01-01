@@ -217,8 +217,8 @@ shadow, no verdicts" and exits 0 — it never reviews under another identity). T
 install the App (`scripts/github-app-bootstrap.sh homelab-specs-reviewer manifest|catch`), its key
 into Infisical as `SPECS_REVIEWER_GH_APP_PRIVATE_KEY` (`… secrets`); (2) `… register` fills `appID` /
 `installID` in `specs-reviewer-git.yaml` AND `app_id` / `install_id` in `docs/github-apps.yaml`,
-`git mv`s the file from `agents/coordinator/scaffold/` into `agents/coordinator/` and lists it in
-`kustomization.yaml` — one PR. It is parked, not listed with placeholders, on purpose: a placeholder
+`git mv`s the file from its parking directory (then `agents/coordinator/scaffold/`, gone since) into `agents/coordinator/` and lists it in
+`kustomization.yaml` — one PR. It was parked, not listed with placeholders, on purpose: a placeholder
 generator would sit `SecretSyncedError` → `ArgoCDAppDegraded`, and manifest-lint requires every
 `agents/coordinator/*.yaml` to be listed; (3) the Secret
 appearing IS the cutover — the next tick posts verdicts. Until then every homelab PR parks on its
