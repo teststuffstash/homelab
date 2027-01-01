@@ -95,7 +95,7 @@ in a window with the gateway stopped:
    the gateway runs on the store as it stood at step 3 (rides written to Postgres since are lost). Delete it
    after the 14 days by removing `pvc.yaml` from the kustomization (the app prunes).
 
-Production ran this on 2026-12-14 (#4475, PR #4532): 59 s of downtime, 15 tables and the codex record verified.
+Production ran this on 2026-12-14 (#4475, PR #4532): 59 s of downtime, 15 tables and the codex record verified. The old volume was deleted 2027-01-01 (step 6).
 
 ## Test
 

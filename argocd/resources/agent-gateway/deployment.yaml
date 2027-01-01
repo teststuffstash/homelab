@@ -78,8 +78,6 @@ spec:
             # GW-STORE: the CNPG cluster agent-gateway-pg (argocd/resources/postgres/agent-gateway-pg.yaml), its
             # operator-made app Secret's `uri`. Under a postgresql:// URI the gateway never fails open to :memory:
             # (GW-HEALTH): a pod stays unready until the store answers, and the other replica serves.
-            # Rollback (until 2026-12-28): GATEWAY_DB back to /data/gateway.db with the data volume re-mounted and
-            # replicas 1 / Recreate — the PVC agent-gateway-data is kept for that (writes since the switch are lost).
             - name: GATEWAY_DB
               valueFrom:
                 secretKeyRef:
