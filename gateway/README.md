@@ -2,8 +2,9 @@
 
 The agent fleet's LLM egress gateway, rebuilt spec-first as an **island** inside the homelab
 monorepo (ADR-139, P2 of `docs/spikes/context-and-autonomy.md`): its own build, specs, tests and
-context, nothing shared with the old `argocd/resources/openrouter-proxy/`, which runs on
-untouched in parallel until consumers move.
+context, nothing shared with the old `argocd/resources/openrouter-proxy/`, which
+carries no model traffic any more: every stack rides this gateway, and the old proxy only answers
+`POST /report` until it is removed (FU-270).
 
 It owns three things: the **credential boundary** (a pod holds a `gws_…` session token, never a
 real key), **per-session model resolution** (one model per session, from `policy.json`), and the
@@ -179,11 +180,10 @@ The requests share reads slightly high after pod rolls: a `gateway_requests_tota
   harnesses reach if a launcher keeps today's wiring. One handler set, two prefixes.
 - The store's Postgres leg in the suite (`tests/_pg.py`) starts one throwaway server per pytest process
   from this devbox's `postgresql` package; outside the devbox the run fails (never skips) for want of
-  `initdb`. Until homelab#4470 the codex OAuth store is SQLite-only: under a `postgresql://`
-  `GATEWAY_DB`, `__main__` wires no codex credential backend (one `ERROR` line says so).
-- The codex rail uses gateway-local SQLite in `GATEWAY_DB`; `CODEX_UPSTREAM` and
+  `initdb`.
+- The codex rail keeps its OAuth record in the store `GATEWAY_DB` selects (Postgres in production); `CODEX_UPSTREAM` and
   `CODEX_SEED_FILE` enable the executable's native backend. The mounted seed is imported only
-  when its content hash changes; rotations and recovery markers remain local and durable.
+  when its content hash changes; rotations and recovery markers stay in that store.
   The seed is minted by the repo root's `scripts/codex-seed-bootstrap.sh` (`devbox run codex-seed` there — the
   gateway's OWN device login, never the jail's; runbook §Enrol the gateway's own Codex login).
   The deployed policy declares the rail since 2026-10-22 (the explicit canary cell, `prober` only);
