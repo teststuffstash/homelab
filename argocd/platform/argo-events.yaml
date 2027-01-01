@@ -23,9 +23,11 @@ spec:
           install: true
           keep: true
         controller:
+          # 128Mi limit OOM-killed it on 2027-01-01 00:54Z when the apiservers restarted (the informers
+          # re-list every watched CR at once); its steady working set is 86–112Mi, 7-day peak 125Mi.
           resources:
-            requests: { cpu: "50m", memory: "64Mi" }
-            limits: { memory: "128Mi" }
+            requests: { cpu: "50m", memory: "128Mi" }
+            limits: { memory: "256Mi" }
           # PSS restricted (component-check). No runAsNonRoot: the quay.io/argoproj/argo-events
           # image config sets no User (it runs as root), so kubelet would refuse the pod.
           containerSecurityContext:
