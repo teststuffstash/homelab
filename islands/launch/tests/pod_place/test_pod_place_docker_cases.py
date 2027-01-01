@@ -11,7 +11,7 @@ import subprocess
 import allure
 import jsonschema
 import pytest
-from pod_place_rows import DOCKER_ROWS, KMSG_ROWS, pairs, parts, yes
+from pod_place_rows import DOCKER_ROWS, KMSG_ROWS, claim, pairs, parts, yes
 
 from conftest import SPECS, rule
 from launch.pod_place import dind_script, pod_place
@@ -26,7 +26,8 @@ def test_what_a_docker_ride_adds(case_id: str) -> None:
     allure.dynamic.title(case_id)
     allure.dynamic.parameter("world", row["world"])
     with allure.step(f"given docker {row['docker']}, variables {row['variables']}"):
-        place = pod_place(None, {}, "claude", yes(row["docker"]), pairs(row["variables"]))
+        place = pod_place(None, claim("—", ride_memory=row["rideMemory"]), "claude", yes(row["docker"]),
+                          pairs(row["variables"]))
     answer = place.schema()
     with allure.step(f"then the runtime class is {row['runtime?']}"):
         assert answer["spec"].get("runtimeClassName", "—") == row["runtime?"]

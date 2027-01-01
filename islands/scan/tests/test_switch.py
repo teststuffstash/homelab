@@ -295,6 +295,34 @@ def test_failed_push(case, world, entry_point, arguments, the_member_exits, agen
         assert run.returncode == int(expected_exit)
 
 
+UNREPORTED_ARGS, UNREPORTED_ROWS = params(TABLES, "Which first argument is not reported?")
+
+
+@rule("SCAN-SWITCH-REPORT")
+@pytest.mark.parametrize(UNREPORTED_ARGS, UNREPORTED_ROWS)
+def test_not_reported(case, world, entry_point, arguments, the_member_exits, expected_starts,
+                      expected_requests_the_gateway_records, expected_last_stderr_line, expected_exit):
+    with allure.step(f"Given {world} member exiting {the_member_exits}; {entry_point} {arguments}; gateway answers 200"):
+        assert world == "stand-in"
+        case.flag("unset")
+        case.env.pop("SCAN_STACK", None)
+        case.env["AGENT_PUSHGATEWAY_URL"] = case.gateway.url
+        log = case.standin_member(the_member_exits)
+    with allure.step("When the entry point runs"):
+        run = case.run(entry_point, arguments)
+        allure.attach(run.stdout + run.stderr, "output", allure.attachment_type.TEXT)
+    [starts] = ticks(expected_starts)
+    [line] = ticks(expected_last_stderr_line)
+    with allure.step(f"Then it starts `{starts}`"):
+        assert read_member(log)[0] == starts
+    with allure.step(f"Then the gateway records {expected_requests_the_gateway_records}"):
+        assert expected_requests_the_gateway_records == "none"
+        assert case.gateway.requests == []
+    with allure.step(f"Then the last stderr line is `{line}` and it exits {expected_exit}"):
+        assert run.stderr.splitlines()[-1] == line, run.stderr
+        assert run.returncode == int(expected_exit)
+
+
 # ── the acceptance's two guards ───────────────────────────────────────────────────────────────────
 
 

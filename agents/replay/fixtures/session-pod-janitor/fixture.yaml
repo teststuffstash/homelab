@@ -1,0 +1,18 @@
+# session-pod-janitor — which session pods the OLD scan's janitor deletes (agents/coordinator-scan.sh).
+#
+# CONTRACT (the session-pod-janitor block; the fallback path's and an unlisted stack's twin of the
+# island's pod stage, SCAN-LANE-WALK):
+#   1. A terminal `coordinator-` / `reviewer-` pod created more than 24 h ago is deleted.
+#   2. ADR-181: a `coordinator-` pod that has been Pending for more than an hour is deleted — a
+#      detached item pod's own deadline is 13.5 h and counts from the pod's start, so a pod that
+#      never gets its container would otherwise hold its item's name for that long. Its age counts
+#      from `status.startTime`, else from its creation.
+#   3. Left alone: a young Pending coordinator pod, a Pending reviewer pod (its own tick deletes
+#      it), a Running pod of any age.
+name: session-pod-janitor
+mode: actions
+source: agents/coordinator-scan.sh
+parts:
+  - file:bridge.sh
+  - block:session-pod-janitor
+  - file:post.sh

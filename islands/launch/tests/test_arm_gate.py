@@ -300,12 +300,12 @@ def test_the_ride_arming() -> None:
         assert calls == []
 
 
-def test_the_pages_table_has_9_rows_and_their_cases() -> None:
+def test_the_pages_table_has_14_rows_and_their_cases() -> None:
     import test_arm_pages_cases
 
     rows = table_under("The pages of a fix round's list", page=DISPATCH)
     ids = [r.id for r in rows]
-    assert len(rows) == 9 and len(set(ids)) == 9
+    assert len(rows) == 14 and len(set(ids)) == 14
     marks = test_arm_pages_cases.test_the_pages_of_a_fix_rounds_list.pytestmark[0]
     params = marks.args[1]
     assert [p.id for p in params] == ids == test_arm_pages_cases.CASE_IDS

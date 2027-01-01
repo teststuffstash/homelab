@@ -43,10 +43,16 @@
 # homelab#3094: an OOMKilled agent container takes agent-finalize with it (no stats line), so only
 # the raw-log fallback sees the ride:
 #   6. The kubelet's terminated reason for the `agent` container is the evidence — read in the SAME
-#      call as the pod's status.reason (`<pod reason>/<agent terminated reason>`; a world file with no
-#      `/` is a pod reason alone). OOMKilled → error_class=oom, after DeadlineExceeded and before
-#      every log signature; it strikes with and without a PR. Any other terminated reason classifies
-#      from the log as before.
+#      call as the pod's status.reason (the read's fields are point 7's; a world file with no `/` is a
+#      pod reason alone, and fields left off the end are empty). OOMKilled → error_class=oom, after
+#      DeadlineExceeded and before every log signature; it strikes with and without a PR. Any other
+#      terminated reason classifies from the log as before, except as in point 7.
+#   7. homelab#5739 member 5: on a kata pod the same envelope kill takes the VM process, so no
+#      container is OOMKilled — the agent AND the dind sidecar both exit 255 at once. The read grows
+#      to `<pod reason>/<agent reason>/<agent exit>/<dind exit>/<runtimeClassName>`; agent reason
+#      `Error` and both exits 255 on a `kata*` runtime class → error_class=oom, ranked with OOMKilled.
+#      One 255 alone, both on a non-kata pod, or reason `Unknown` (a node reboot ends both 255 too)
+#      classifies from the log as before.
 #
 # CONDITION UNDER REPLAY. The strike classifier sits in two branches of agent-session.sh:
 #   - STATS path (AGENT_RUN_STATS line exists): if exit_status classifies as "unknown", the

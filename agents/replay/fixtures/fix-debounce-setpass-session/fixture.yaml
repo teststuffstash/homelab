@@ -1,0 +1,21 @@
+# fix-debounce-setpass-session — the set-pass SESSION (homelab#5558): fix-debounce-argo.yaml's
+# `decide` step, the block from the runner's definition to the outcome. The admission in front of it
+# is fix-debounce-setpass-admit's.
+#
+# THE CONTRACT:
+#   · the session runs through agents/harness-run.sh on the harness the admission named, any of
+#     claude, codex, opencode and goose; the answer the shell parses is the normalized result's.
+#   · its end is reported before the release (GW-SESSIONS-OUTCOME, the coordinator's rule): clean,
+#     harness-death, or timeout for a session the wall clock ended.
+#   · a failed session ends the step with exit 0 and the set stays pending: nothing after the block
+#     runs.
+#
+# Seams: the four harness binaries are PATH stubs (../harness-stubs.sh); `curl` is the gateway.
+name: fix-debounce-setpass-session
+mode: table
+source: agents/coordinator/fix-debounce-argo.yaml
+parts:
+  - file:bridge.sh
+  - block:fix-debounce-setpass-session
+  - file:post.sh
+rows: rows.psv

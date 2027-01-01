@@ -1,0 +1,15 @@
+# loop-fetch-guard/renewal-env-reviewer — the variables `gh` needs to renew its token (#5655, FU-171).
+#
+# CONDITION UNDER REPLAY. reviewer-session.sh's LOOP_FETCH: what a process the session starts inherits.
+# The image's gh wrapper renews an expired token only when LOOP_GIT_ROLE and
+# LOOP_GIT_START_TOKEN are exported and GH_TOKEN equals the latter.
+name: loop-fetch-guard-renewal-env-reviewer
+mode: actions
+source: agents/reviewer-session.sh
+parts:
+  - file:bridge.sh
+  - block:loop-fetch-guard
+  - file:post.sh
+  - file:bridge-no-loop-ns.sh
+  - block:loop-fetch-guard
+  - file:post-no-loop-ns.sh

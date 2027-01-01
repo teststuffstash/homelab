@@ -26,7 +26,7 @@ and evidence: [docs/spikes/island-intake.md](../../docs/spikes/island-intake.md)
 | [`scripts/experiment-read.sh`](scripts/experiment-read.sh) | the scheduled read of the platform repo's open experiments (`experiment/open` issues): decides each, writes the verdict comment, reopens a failed one, uploads the report, pushes `island_intake_experiments_*` — the workflow's first step; `--dry-run` writes nothing |
 | `devbox.json`, `devbox.lock` | the two tools the pod image lacks — promtool, yq — which the manifest's bootstrap installs and runs the launcher with (`devbox run`); the pod image (the worker base image, agent-base) pre-bakes claude, git, curl, jq, gh, kubectl, s5cmd, python3, uv and devbox itself |
 | [`tests/island-intake-test.sh`](tests/island-intake-test.sh), `tests/fixtures/` | the hermetic harness and its recorded inputs (real dig and responder findings, the wait cases) |
-| [`specs/`](specs/README.md) | the spec root (`INTAKE-` ids): [`access.md`](specs/access.md) — every act the rules write, the sitting's identity can perform, and nothing beyond; [`facts.md`](specs/facts.md) — which facts file can carry a sitting; [`islands.md`](specs/islands.md) — which islands get a sitting and what a name resolves to; [`wait-ledger.md`](specs/wait-ledger.md) — how the wait ledger keys a rule line and which keys reach the bar; the rule files are not specified there |
+| [`specs/`](specs/README.md) | the spec root (`INTAKE-` ids): [`access.md`](specs/access.md) — every act the rules write, the sitting's identity can perform, and nothing beyond; [`facts.md`](specs/facts.md) — which facts file can carry a sitting; [`islands.md`](specs/islands.md) — which islands get a sitting and what a name resolves to; [`wait-ledger.md`](specs/wait-ledger.md) — how the wait ledger keys a rule line and which keys reach the bar; [`sitting.md`](specs/sitting.md) — which session a sitting asks the gateway for, and what it does when it is not given one; the rule files are not specified there |
 | `specs-tests/`, [`scripts/ci.sh`](scripts/ci.sh) | the spec root's tests: rule-labelled pytest cases over the declared records, in their own devbox and uv project (this directory's `devbox.json` stays the sitting's); `scripts/ci.sh` is their gate, reached by `diff-ci` — the bash harness above is not part of it |
 
 The per-island facts stay in [`docs/intake/`](../../docs/intake/) (ADR-160): one rules home here,
@@ -196,8 +196,11 @@ wait case names the rules file at the commit it was recorded on.
 | a stack's AgentStack claim (`repos[].intake.facts`, [`argocd/resources/agentstack/xrd.yaml`](../../argocd/resources/agentstack/xrd.yaml)) | declares the stack island this directory's scripts walk — §Stack islands |
 | the next sitting | the receipts under `s3://agent-transcripts/homelab/intake-<island>-<day>/`, read back by the selector as the record of what was ruled |
 
-**Consumes** (unchanged by the move, all read from the same clone): `agents/gateway-admit.sh`
-(every session's admission), `agents/machine-comment.sh` (the label
+**Consumes** (all read from the same clone): `agents/gateway-admit.sh`
+(every session's admission), `agents/harness-run.sh` (its codex arm runs a sitting's author session
+or repair session when the gateway admits that session on `codex`, as the caller `coordinator`),
+`agents/kube-reads.sh` (prints the kube API paragraph of the LIVE READS block in the sitting's
+prompt), `agents/machine-comment.sh` (the label
 write), `agents/issue_body.py` (the `Touches` parser), `agents/coordinator-scan.sh` (the
 `blocked-on:` definition the selector copies), `gateway/scripts/lib/snippets.sh` (the pinned
 snippets wheel for the rows lens), and each island's alert-rule file and specs index.

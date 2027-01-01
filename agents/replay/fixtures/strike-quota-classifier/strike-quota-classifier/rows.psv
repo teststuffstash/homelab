@@ -45,3 +45,13 @@ rawlog-oomkilled                      |       |       |     | rawlog-oomkilled  
 rawlog-oomkilled-with-pr              |       |       |     | rawlog-oomkilled-with-pr              |
 rawlog-oomkilled-outranks-log         |       |       |     | rawlog-oomkilled-outranks-log         |
 rawlog-agent-error-not-oom            |       |       |     | rawlog-agent-error-not-oom            |
+# homelab#5739 member 5: on a kata pod the envelope kill takes the VM process, so no OOMKilled is
+# recorded — agent AND dind both exit 255 at once. Both 255s plus a kata runtime class = `oom`
+# (outranks the log, strikes with a PR); one 255 alone, both on a non-kata pod, or both with the agent's
+# reason `Unknown` (a node reboot) stays a log read.
+rawlog-kata-vm-kill                   |       |       |     | rawlog-kata-vm-kill                   |
+rawlog-kata-vm-kill-with-pr           |       |       |     | rawlog-kata-vm-kill-with-pr           |
+rawlog-kata-agent-255-only            |       |       |     | rawlog-kata-agent-255-only            |
+rawlog-runc-both-255                  |       |       |     | rawlog-runc-both-255                  |
+rawlog-kata-node-reboot               |       |       |     | rawlog-kata-node-reboot               |
+rawlog-kata-docker-vm-kill            |       |       |     | rawlog-kata-docker-vm-kill            |

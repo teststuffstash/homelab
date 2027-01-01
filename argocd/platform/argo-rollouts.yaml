@@ -1,7 +1,7 @@
 # Argo Rollouts — ONLY as Kargo's verification engine (AnalysisTemplate/AnalysisRun; kargo.yaml).
 # No Rollout objects, no dashboard, no notifications, no traffic-router/metric/step plugins.
 #
-# Proven in kind first (homelab#2798; tests/kind-kargo/e2e.sh renders THESE values via yq).
+# Proven in kind first (homelab#2798; tests/kind-kargo/system-test.sh renders THESE values via yq).
 #
 # Hardening vs the chart default: NAMESPACED install into the Kargo project namespace
 # (`clusterInstall: false` → the controller runs with `--namespaced` and a Role, not the default

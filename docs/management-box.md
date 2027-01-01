@@ -1133,8 +1133,8 @@ What it adds to §Ansible applies:
 - **The BACKUP must hold its own config.** OPNsense's XMLRPC config sync (`core/hasync`
   `synchronizetoip`) would overwrite a BACKUP-only converge from the un-converged MASTER at the next
   sync, and ADR-152 (3)'s canary would read the MASTER's config. Read 2026-10-26 on both nodes:
-  `synchronizetoip` empty, no sync items — pfsync (state) only, config is per node (each node is
-  converged by `opnsense-router-node.sh converge <node>`). The read is a refusal on every run: sync
+  `synchronizetoip` empty, no sync items — pfsync (state) only, config is per node (the box converges each
+  node itself; by hand it is `opnsense-router-node.sh converge <node>`). The read is a refusal on every run: sync
   switched on refuses the span.
 - **The plays** are the router plays the box may run (`bgp`, `unbound`, `haproxy`, `system`) plus the
   DHCP API scripts (`opnsense/dnsmasq-dhcp.py`, `opnsense/kea-dhcp.py`), whose new `OPN_CHECK=1` is their
@@ -1150,7 +1150,7 @@ What it adds to §Ansible applies:
   does not hold). A span touching one is refused to a human (`stage 1: security-boundary (ansible <group>)`
   — subject `stage 1`, because it is a verdict on the SPAN like the sentinel's `deny_paths`, so it ends with
   the human apply's stamp, never with a read of the row's plays, which exclude the denied ones), whatever else it
-  holds; those plays are not in the row's list either. A `group_vars/opnsense.yml` edit to one of those
+  holds; those plays are not in the row's list either. One WAN rule IS box-converged, by decision (2026-12-29, #5642): the `opnsense-system` role's `opnsense_nosync_rules` may pass WAN-**out** (outbound TCP 443 with `no-sync`); the role asserts every entry is `lan`/`in` or `wan`/`out`, so the list cannot open WAN inbound — that stays the human's. A `group_vars/opnsense.yml` edit to one of those
   plays' values selects the row and converges nothing (the plays that read it are not run) — the human
   path stays `opnsense-router-node.sh converge`.
 - **The revert is LOCAL, armed before the apply** (ADR-152 (2)): after the window and the lease, the box
@@ -1186,21 +1186,21 @@ What it adds to §Ansible applies:
   (2026-11-08) reads "live differs from ce90ef49 before this span (opnsense/kea-dhcp.py:192.168.2.71=2)".
   Kea on the BACKUP differs from what the box last confirmed, so by step 3 of the bracket the box
   applies nothing there until a human converges the node (`opnsense-router-node.sh converge pve`)
-  or a commit declares the difference. The MASTER is converged by hand (`converge nx02`) until the
-  operator flips the MASTER step `on`.
+  or a commit declares the difference. The MASTER was converged by hand (`converge nx02`) until the
+  operator flipped the MASTER step `on` (2026-12-29); the box converges it since.
 
 #### The MASTER step
 
 ADR-152 step 3's rolling part: `ans_master_step` in
 [`mgmt/scripts/mgmt-ansible.sh`](../mgmt/scripts/mgmt-ansible.sh) (its header is the step list), policy
-`apply_ansible.opnsense.master: off | shadow | on` — landed `shadow`, the OPERATOR flips it, the first `on`
-pass attended. It runs only after the BACKUP part confirmed (applied + confirmed, or already clean): the
+`apply_ansible.opnsense.master: off | shadow | on` — landed `shadow`, the OPERATOR flipped it `on` 2026-12-29, the first `on`
+pass to be attended. It runs only after the BACKUP part confirmed (applied + confirmed, or already clean): the
 converged BACKUP is the canary.
 
 - **Its own reads.** The MASTER's `--check` of master (`--limit <master>`, its own script-env); clean →
   nothing (`ansible-last-opnsense-master` `converged`). The drift read uses the MASTER's OWN confirmed sha
-  (`$ADIR/ansible-confirmed-opnsense-master`, else the previous master) — it is hand-converged, so the
-  BACKUP's record says nothing about it; a clean read (any mode) is recorded, so a shadow tick seeds it.
+  (`$ADIR/ansible-confirmed-opnsense-master`, else the previous master) — the MASTER keeps its own confirmed record (it is converged in
+  its own step, and was hand-converged before 2026-12-29), so the BACKUP's record says nothing about it; a clean read (any mode) is recorded, so a shadow tick seeds it.
 - **Preflight** (shadow too): no router firmware lease or STOP marker, the MASTER is the skew-preferred
   node (`ans_skew_preferred` — leave hands `.1` back only to it), `check` ok on both nodes, and the live reads
   (`ans_live`: DNS + any HTTP reply through `.1` from the box, BGP Established — the baseline both nodes'
@@ -1218,7 +1218,9 @@ converged BACKUP is the canary.
 - **STOP** (`$ADIR/ansible-stopped`, subject `ansible/opnsense-master`, `MgmtAnsibleApplyStopped`; lease +
   window kept): a restore that will not ARM once maintenance was entered is a STOP too (a retry would swap
   the pair every tick); before the cancel, the restore stays ARMED and the node stays in maintenance while the
-  peer serves; after the leave, the box re-enters maintenance. A human leaves maintenance by hand
+  peer serves; after the leave, the box re-enters maintenance. A toggle that was sent and did not settle
+  (`ans_carp_maint` rc 2) is a STOP with no further toggle sent, as on the firmware leg: the remote php may
+  still land, and a second toggle on top of it would flip the node the wrong way. A human leaves maintenance by hand
   (`scripts/opnsense-router-node.sh carp-maintenance <node> leave`) once the record is read.
 - **Mutual exclusion with the firmware legs.** The router row (both parts) does not start while a router
   firmware lease stands (in flight or unreadable → PROBE-FAIL, the next tick retries; past its end — or no readable
@@ -1491,9 +1493,9 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Main root, any address outside the allowlist (Proxmox VMs, an unnamed Service/PVC, a node onboarding) | manual: `devbox run mgmt-tf -- plan`, then `apply <plan-id>`, in a window | — | §MB3 "When the box refuses" | a per-surface ruling + policy row; none pending except the host verb below (the runner's row is `on` since 2026-11-14) |
 | Talos config apply, workers (`no_reboot`, health-gated) | unattended | 2026-09-22 | #1875; the 1.14.1 bump auto-applied 09:43:54Z, post-check clean | — |
 | Talos config apply, control planes | unattended (`apply_controlplane_config: true`) | 2026-09-22 | the same apply, CP rows included | — |
-| Talos install rollout, workers + CPs (`mgmt-reconcile`) | unattended once the bump is merged (`reconcile_rollout.enabled: true`) | 2026-09-22 | #1879: 13/13 v1.14.1 09:43→13:17Z, canary per type, CPs last | the mechanism: nothing. The bump PR is human-proposed and operator-attended as class 6 (FU-319; a Renovate proposer is #1988's substrate row). No rollout has run since: declared = live = v1.14.1 on 13/13 |
-| Reconciler park/verify + window close on a failed sync | unattended, **harness only** | — (#1887, 123 fixture cases) | never exercised live | the next rollout that parks a node |
-| Rollout workload-health hold | unattended, **harness + replay only** | — (#1891, replay of 2026-09-22) | the replay holds on forgejo before cp-01 | the next live rollout (Talos 1.15, FU-319) |
+| Talos install rollout, workers + CPs (`mgmt-reconcile`) | unattended once the bump is merged (`reconcile_rollout.enabled: true`) | 2026-12-27 | #5571: 14/14 v1.14.8, 2026-12-26 23:15Z → 12-27 09:35Z, control planes last. nx-01 did not come back by itself (parked): a person power-cycled it through its BMC and uncordoned it. Four halts: three on the workload-health hold, one `unreadable` (Prometheus was Pending while wk-04 drained). Before it, #1879: 13/13 v1.14.1, 2026-09-22 | the mechanism: nothing. The bump PR is human-proposed and operator-attended as class 6 (FU-319; a Renovate proposer is #1988's substrate row). |
+| Reconciler park/verify + window close on a failed sync | unattended; the window close on a failed sync is **harness only** | 2026-12-27 (park and clearing) | #5571: nx-01 parked `verb-failed` 2026-12-27 01:48Z, cleared at the 07:54Z tick after the node was back and verified. The window close: #1887 fixture cases only | a live window close on a failed sync (harness only so far) |
+| Rollout workload-health hold | unattended | 2026-12-27 | #5571: three holds live (2026-12-26 23:17Z, 12-27 01:47Z and 08:44Z), the first released by an ack given by hand. Before it, #1891 and the replay of 2026-09-22 | — |
 | Talos reinstall class (install disk, EPHEMERAL, role, a new node) | manual: a human window (`node-maintenance.sh`, the onboarding skill) | — | reported as drift, never synced (§MB4) | FU-244 (PXE flags inside one sync), FU-235 (`install_disk` axis), FU-288 (BMC path) |
 | Kubernetes version | attended: an operator window around a human bump PR | never through the box (v1.36.1 predates it) | none yet; the recipe is [runbook §Class-6 bump: Kubernetes](runbook.md#class-6-bump-kubernetes--talosctl-upgrade-k8s-inside-a-window-that-holds-the-box-fu-319) (read-only dry-runs 2026-12-27) | FU-319 |
 | Cilium minor / major (`helm_release`, class 6 — the box refuses it: `helm-bump`) | attended: `devbox run helm-evidence` under a window | 2026-10-31 | #3061 (1.19.10) then #3054 (1.20.4), evidence on the backup Garage | nothing: attended and human-merged by ruling (operator 2026-12-27) |
@@ -1504,7 +1506,7 @@ table is the box's half. Live reads below are as of 2026-11-12 (router rows, the
 | Matchbox (`ansible/matchbox*.yml`; `apply_ansible.matchbox`, §Ansible applies) | unattended (`mode: on`) | 2026-10-26 | #2950: proxydhcp=2 + ipxe-tftp=1 applied 23:14:12Z, confirm clean, health ok, lease + window closed | — |
 | Backup Garage LXC (`ansible/garage-backup.yml`; `apply_ansible.garage_backup`, §Ansible applies) | unattended by policy (`mode: on` from 2026-12-13) | — | `mgmt-ansible-test.sh` classifier rows; the play `--check`-clean against live 2026-12-13 (v2.3.0 → changed=0; v2.6.0 → the binary + restart) | the first bracket: homelab#4464's merge, attended |
 | Router config converge, CARP BACKUP (`apply_ansible.opnsense`, §Router config converge — the rolling path) | unattended by policy (`mode: backup-only`); the 2026-10-31 drift refusal ended 2026-11-17 | 2026-10-27 | #2955 CONFIRMED on opnsense-pve; the 2026-10-31 and 2026-11-08 spans REFUSED `ansible-live-drift` (kea-dhcp.py on the BACKUP), cleared 2026-11-17 by the seat's converge of both nodes + `ansible-confirmed-opnsense` seeded to 7126007a (refusal subjects 0 since 23:24Z; `mgmt_apply_ansible_would_change{group="opnsense"}` 0, read 2026-11-23). The node-local restore FIRING is proven on test VM 9110 only | the next router-play change on master — the first confirmed span since 2026-10-27 |
-| Router config converge, CARP MASTER (`apply_ansible.opnsense.master`, §Router config converge — the rolling path, the MASTER step) | shadow by policy (`master: shadow`); manual until `on` (`scripts/opnsense-router-node.sh converge <node>`, seat-run in a window) | 2026-11-17 (seat, both nodes — not a box capability) | fixtures `ans_master_mode` / `ans_master_action` + the step's paths (`m-*`, `mgmt-ansible-test.sh`); belt `MgmtAnsibleApplyStopped`; the test VM + the weekly rebuild drill are the plays' test surfaces (FU-297) | clean shadow reads, then the operator flips `on`; the first box-run MASTER converge attended |
+| Router config converge, CARP MASTER (`apply_ansible.opnsense.master`, §Router config converge — the rolling path, the MASTER step) | `on` by policy since 2026-12-29 (`master: on`, the operator's flip); attended so far; by hand it is `scripts/opnsense-router-node.sh converge <node>`, seat-run in a window | 2026-12-29 16:18Z–16:26Z, the first box run (#5646, one Unbound change; attended by the seat): maintenance, canary ok on opnsense-pve, apply, confirm clean, opnsense-nx02 MASTER again; the box's own GitHub reads failed once at each swap | fixtures `ans_master_mode` / `ans_master_action` + the step's paths (`m-*`, `mgmt-ansible-test.sh`); belt `MgmtAnsibleApplyStopped`; the test VM + the weekly rebuild drill are the plays' test surfaces (FU-297) | a few attended box runs read, then unattended |
 | Router security-boundary plays (WAN firewall + port forwards, WireGuard, ACME, ddclient, API users, CARP) | manual, by design | — | the `deny_paths` of the `opnsense` row refuse them (ADR-152 (4)) | nothing — stays human |
 | Router firmware, test-VM leg (`mgmt-router-firmware`, daily — §Router firmware — the test-VM leg) | unattended by policy: **on** since 2026-12-04 (`router_firmware.mode: on`; shadow #4053 → on #4086 after a clean shadow tick on 2026-12-02) | — (the verbs proven by hand 2026-12-02) | fixture `mgmt-router-firmware-test.sh`; belt `MgmtRouterFirmwareTestLegBehind` | the first box-run promote |
 | CARP nodes' package mirror setting (`firmware.mirror`, the leg's `mirror` step — §Router firmware — the test-VM leg) | unattended by policy (`router_firmware.mirror`; rides `router_firmware.mode: on`, so no shadow tick) | 2026-12-04 (attended: the seat set both CARP nodes, FU-297 (1); the set + read-back by hand on 9110 first) | fixture `mgmt_fw_mirror_action`; belt `MgmtRouterFirmwareUnread` | the first box write: the pass after merge (2026-12-05 04:40Z), or the seat's attended set before it |
@@ -1586,12 +1588,12 @@ the step list), the reads in `mgmt-lib.sh` (`mgmt_runner_candidates`, `_rest`, `
   ssh and cannot run on it).
 - **The verdict.** Verb 0 → `management-apply` success naming the VM, no stamp. 1 (failed after acting:
   its window and silences stay open, and that window holds the loop), 2 (drain refused, labels restored),
-  3 (refused before a window) → a refusal naming it, `refused-rev` like any other. The same VM still a
+  3 (refused before a window) → a refusal naming it, `refused-rev` like any other. Exit 1 also writes the STOP marker `$ADIR/runner-stopped` (VM, the window the verb left open, its log): the box exports it as `mgmt_apply_runner_stopped{,_info}`, refuses every further recreate while it stands (the window itself holds every apply only until it lapses), and drops it once that window is CLOSED or its record is pruned (a lapse fixed nothing and keeps it); `MgmtApplyRunnerVerbFailed` fires 10 min in, and the dashboard's HELD table carries the next step. Without it a failed verb read as an ordinary held window once the refusal ended at the next commit (2026-12-30). The lease reader also publishes every live declared window (`declared_window_info`), so an act under a window — this verb, node-maintenance — shows as in flight beside the leases. The same VM still a
   candidate after its recreate at the same sha is refused as a perpetual diff, never recreated twice.
 - **CI outcomes are not the verb's health signal** (operator ruling, 2026-11-14). The verb's own `verify`
   (every registration online with its labels, the exporter up) plus the cluster compare decide; the
   compare declares `GithubWorkflowRunFailed` expected (`compare --expect`, `scripts/runner-maintenance.sh`
-  `CI_OUTCOME_ALERTS`) and its window opens `--no-ci` (close skips the stranded-CI probe, which needs a
+  `CI_OUTCOME_ALERTS`; the replaced VM's own boot, `NodeRebooted` on its instance, likewise — `RECREATE_ALERTS`, 2026-12-31) and its window opens `--no-ci` (close skips the stranded-CI probe, which needs a
   `gh` the box does not have), because a red run anywhere in the fleet is routine and says nothing about the VM,
   and even a re-run green job would not prove it. A runner change that breaks a build shows up as that
   stack's red CI, and the stack reports it or makes the version bump on its side. Seen on the first
@@ -1600,7 +1602,10 @@ the step list), the reads in `mgmt-lib.sh` (`mgmt_runner_candidates`, `_rest`, `
   **scoped to the VM** (`--scope-ip/-vm/-prefix CiRunner` on the window and the compare — its instance,
   a `vm`/`name`/`host` label, which covers the pve guest alerts, or a `CiRunner*` name): an alert about
   anything else in the fleet prints out of scope and passes — round two failed on the agent platform's
-  `BlockingCodeownerParkWaiting`. The cluster probes stay strict.
+  `BlockingCodeownerParkWaiting`. The hard-failed-pod probe rides the same scope: a failed pod counts only
+  when it runs on the VM (which runs none), so an agent pod in Error elsewhere prints out of scope and passes
+  — 2026-12-30's ci-runner-01 run failed on exactly that (`scripts/maintenance-window.sh` header §SCOPE). The
+  other cluster probes (nodes, targets, cilium) stay strict.
 - **The final full apply stamps.** A scoped apply does not advance `applied-rev`; the tick after
   the last runner plans master unscoped, and that apply stamps as any other.
 - **Shadow** makes the scoped plan and its scope check and writes the would-be `run` to the journal,
@@ -1837,8 +1842,9 @@ Tinkerbell / Metal3 (the metal half).
 router last, and every step of it is live: the diff belt (FU-235), the impact line, the box-run
 maintenance verbs, `reconcile: auto` with WIP 1, ADR-133's three control planes, the CARP pair
 ([`router-move.md`](router-move.md) §Status) and the management network (item 7). The fleet
-rollout switch has been on since it rolled 13/13 nodes to v1.14.1 (#1879, 2026-09-22); no rollout
-has run since (declared = live = v1.14.1). Open on this section: the `install_disk` axis (FU-235),
+rollout switch has been on since it rolled 13/13 nodes to v1.14.1 (#1879, 2026-09-22); the latest
+rollout took 14/14 nodes to v1.14.8 (#5571, 2026-12-26 → 27, §The capability ledger).
+Open on this section: the `install_disk` axis (FU-235),
 PXE flags inside one sync (FU-244), a BMC path in the maintenance verbs (FU-288).
 
 ### The rollout policy — forward by default, less than a day
@@ -2971,7 +2977,7 @@ still a human" is §The capability ledger.
 | The `install_disk` axis of the node diff | not built | FU-235 |
 | PXE flags set and cleared inside one reconciler sync (the reinstall class) | the interim shape is live (`flags.local.tf`); the reconciler half is not built | FU-244 |
 | BMC credentials rotated into the wallet; a BMC path in `node-maintenance` | half landed | FU-288 |
-| Router MASTER converge and router firmware on the CARP nodes as box runs | converge: the MASTER step built, `shadow` (`apply_ansible.opnsense.master` — §Router config converge — the rolling path). Firmware: the BACKUP leg `on` since 2026-12-13, the MASTER leg `on` since 2026-12-26, its first update attended (§Router firmware — the BACKUP leg / the MASTER leg) | ROADMAP §Deploy paths |
+| Router MASTER converge and router firmware on the CARP nodes as box runs | converge: the MASTER step `on` since 2026-12-29, its first box run CONFIRMED the same day (#5646, attended) (`apply_ansible.opnsense.master` — §Router config converge — the rolling path). Firmware: the BACKUP leg `on` since 2026-12-13, the MASTER leg `on` since 2026-12-26, its first update attended (§Router firmware — the BACKUP leg / the MASTER leg) | ROADMAP §Deploy paths |
 | ci-runner VM replace as a box-run verb | `on` since 2026-11-14; no unattended run has closed clean yet (§The capability ledger) | no tracking item 2026-11-23 |
 | Proxmox host maintenance as a box-run verb | attended today (§Hypervisor), box wiring not designed | no tracking item 2026-11-12 |
 | The pilot's replacement (a Tiny; UEFI + vPro) — and with it a PXE install path and an automatic boot-failure rollback | waits on hardware | the private hardware register's R12 row |

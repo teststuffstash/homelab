@@ -38,12 +38,12 @@ member list from this table ([ADR-178](../../docs/adr.md)): a row that leaves en
 | [`agents/model_id.py`](../../agents/model_id.py) + [`agents/model-id-test.sh`](../../agents/model-id-test.sh) | the one model-id parser (old contract — see [specs/admission.md](specs/admission.md#launch-admit-no-model)) | imported |
 | [`agents/ground-rules.md`](../../agents/ground-rules.md) | universal worker rules, injected verbatim into every env card | **yes — never move** |
 | [`.agents/fix.yaml`](../../.agents/fix.yaml), [`.agents/build.yaml`](../../.agents/build.yaml), [`.agents/probe.md`](../../.agents/probe.md) | homelab's own recipes (fixer, build class, prober) | **yes — never edit from here** |
-| replay families (source = a member above; read-only — the comparison) | `agents/replay/fixtures/{argv-max-turns, base-arm-*, major-arm-guard-*, preflight-malformed-block, goal-ancestor, goal-budget-gate, goal-budget-refusal, gateway-admit, gateway-sessions, gateway-sessions-island, gateway-env-pull, gateway-outcome, harness-enforce-default, harness-run-cmd, cred-inject-unconditional, context-prefetch*, agent-session-paginated-reviews, ci-failure-run-select, pf-cm-init, fu042-*, env-card-*, specs-process, image-volumes, context-repos-prelude, opencode-session-config, opencode-hostaliases, nix-registry-env, python-profile-env, ride-size, argv-payload, run-phase-metric, transcript-mirror-probe, post-merge-push, strike-quota-classifier, router-report-*, strike-retry, model-id-carrier, go-rail-latch, fu088-ladder, route-request, pick-rail}` | — |
+| replay families (source = a member above; read-only — the comparison) | `agents/replay/fixtures/{argv-max-turns, base-arm-*, major-arm-guard-*, preflight-malformed-block, goal-ancestor, goal-budget-gate, goal-budget-refusal, gateway-admit, gateway-sessions, gateway-sessions-island, gateway-env-pull, gateway-outcome, harness-enforce-default, harness-run-cmd, cred-inject-unconditional, context-prefetch*, agent-session-paginated-reviews, ci-failure-run-select, pf-cm-init, fu042-*, env-card-*, specs-process, image-volumes, context-repos-prelude, opencode-session-config, opencode-hostaliases, nix-registry-env, python-profile-env, ride-size, argv-payload, run-phase-metric, transcript-mirror-probe, post-merge-push, strike-quota-classifier, router-report-*, strike-retry, ring-stack/worker, model-id-carrier, go-rail-latch, fu088-ladder, route-request, pick-rail}` | — |
 
 **Not members, though the spike's cut grouped them here** (consumed, owned elsewhere):
-[`agents/subscription-latch.sh`](../../agents/subscription-latch.sh) — the launcher calls it once (the
-`--pick-rail` ladder); review-reflex, reviewer-session, coordinator-session and four manifests
-call it too. [`agents/machine-comment.sh`](../../agents/machine-comment.sh) and
+[`agents/subscription-latch.sh`](../../agents/subscription-latch.sh) — the launcher calls it once
+(`--pick-rail`, which answers `anthropic` and asks nobody); review-reflex, coordinator-scan,
+coordinator-session and `scripts/coordinate-ring.sh` call it too. [`agents/machine-comment.sh`](../../agents/machine-comment.sh) and
 [`agents/goal-budget.sh`](../../agents/goal-budget.sh) — shared with the scan (the one machine channel;
 the `Budget:` arithmetic). All three are seam libraries in §Interfaces' sense; the routing one
 is old contract that the gateway retires.
@@ -70,10 +70,10 @@ notice the switch-over.
 |---|---|---|
 | scan | dispatch params (argv) — launcher-owned per ADR-094 | [specs/dispatch.md](specs/dispatch.md) |
 | gateway | `POST /sessions` (bound), `POST /sessions/{id}/outcome`, `DELETE /sessions/{id}`, `GET /sessions?task=` (the late report's list read); the pod's own `POST /sessions/{id}/env` | [GW-SESSIONS-ADMIT](../../gateway/specs/endpoints/sessions.md#gw-sessions-admit), [GW-SESSIONS-PULL](../../gateway/specs/endpoints/sessions.md#gw-sessions-pull), [GW-SESSIONS-OUTCOME](../../gateway/specs/endpoints/sessions.md#gw-sessions-outcome), [GW-SESSIONS-RELEASE](../../gateway/specs/endpoints/sessions.md#gw-sessions-release), [GW-SESSIONS-AUTH](../../gateway/specs/endpoints/sessions.md#gw-sessions-auth) |
-| claim | the AgentStack read (`repos[].fixer.{docker, rideSize, egress, imageVolumes}`, `repos[].specs`, `repos[].extraSpecs`, `spec.mcp`) and the `stacks.json` mirror row | `argocd/resources/agentstack/xrd.yaml` |
+| claim | the AgentStack read (`repos[].fixer.{docker, rideSize, rideMemory, egress, imageVolumes}`, `repos[].specs`, `repos[].extraSpecs`, `spec.mcp`) and the `stacks.json` mirror row | `argocd/resources/agentstack/xrd.yaml` |
 | GitHub | the issue, its comments, the PR, its reviews and check runs (REST only) | [specs/context.md](specs/context.md) |
 | agent-runtime | the pod's `AGENT_RUN_STATS` line (finalize) | [specs/outcome.md](specs/outcome.md) |
-| old proxy (until it retires) | `/route`, `/router-status`, `/opencode-limit`, `/anthropic-limit`, `/report`, `/git-token` | ⚑ gap rows on [specs/admission.md](specs/admission.md#launch-admit-no-model) |
+| old proxy (until it retires) | `/route`, `/router-status`, `/opencode-limit`, `/report`, `/git-token` | ⚑ gap rows on [specs/admission.md](specs/admission.md#launch-admit-no-model) |
 
 ## Read set
 
@@ -92,7 +92,7 @@ rules the gateway retires — the launcher's carriers and strike ladder). Never 
 **Today:** `bin/member.sh` and the admission under `src/launch/` answer every bound launch that does not go
 to the island's launcher, from the launcher pod's fresh `master` checkout — a **revert PR**
 (`LAUNCH_ISLAND_FALLBACK_DEFAULT=1`), in force from each pod's next start. That flag does not reach a ride
-the island's launcher takes, and `LaunchIslandMemberErred` does not see its admission. `bin/launcher.sh` gives every
+the island's launcher takes, and `LaunchIslandMemberErred` does not see its admission. `LaunchIslandRideErred` reads the launch run's own report of its end ([specs/launch-run.md](specs/launch-run.md)). `bin/launcher.sh` gives every
 gateway ride the island's launcher can make, a recipe's or a command's, to the launch run: a **revert PR**
 (`LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`), in force from each launcher's next start, gives them back to the
 old launcher, with the plan run and the comparison beside it. A ride under way keeps the launcher it has. Everything

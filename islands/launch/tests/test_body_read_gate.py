@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
-from launch.base_read import BaseRead, KeyRead, Refusal, read_base, read_key, refusal
+import pytest
+
+from launch import base_read, card_run
+from launch.base_read import BaseRead, KeyRead, Refusal, read_base, read_key, refusal, timeout_refusal
 from page import table_under
 from test_base_read_cases import DISPATCH, PARSER, REF
 from test_body_read_cases import (
@@ -13,6 +17,7 @@ from test_body_read_cases import (
     ANSWERS,
     MALFORMED,
     MALFORMED_BODIES,
+    STAND_IN_THAT_SLEEPS,
     UNUSABLE,
     UNUSABLE_BODIES,
     block,
@@ -21,8 +26,8 @@ from test_body_read_cases import (
 
 def test_every_row_has_a_case_and_every_case_a_row() -> None:
     assert set(MALFORMED) == set(MALFORMED_BODIES) and len(MALFORMED) == 10
-    assert set(ANSWERS) == set(ANSWER_BODIES) and len(ANSWERS) == 56
-    assert set(UNUSABLE) == set(UNUSABLE_BODIES) and len(UNUSABLE) == 9
+    assert set(ANSWERS) == set(ANSWER_BODIES) and len(ANSWERS) == 64
+    assert set(UNUSABLE) == set(UNUSABLE_BODIES) and len(UNUSABLE) == 12
 
 
 def test_every_stderr_and_meter_line_matches_a_pattern_of_this_requirement() -> None:
@@ -66,3 +71,16 @@ def test_a_base_read_of_a_degrade_is_master_and_arms() -> None:
 
 def test_the_refusal_is_a_function_of_the_issue_alone() -> None:
     assert refusal(REF) == Refusal(1, f"PREFLIGHT REFUSED: malformed machine block on {REF}")
+
+
+def test_both_starters_of_a_launch_bound_the_parser_at_10_s() -> None:
+    assert base_read.PARSER_TIMEOUT == 10 and card_run.PROCESS_TIMEOUT == 10
+
+
+def test_the_card_runs_touches_read_of_a_parser_that_does_not_end_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parser = tmp_path / "issue_body.py"
+    parser.write_text(STAND_IN_THAT_SLEEPS, encoding="utf-8")
+    monkeypatch.setattr("launch.card_run.PROCESS_TIMEOUT", 0.2)
+    assert read_key("Touches", REF, "", str(parser), card_run.run_process) == timeout_refusal(REF)

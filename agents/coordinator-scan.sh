@@ -1220,8 +1220,10 @@ KUBECTL="$(command -v kubectl || true)"
 # session pods >24h (incident-forensics window; transcripts/stats upload in-pod before exit).
 # No PVCs on these — clutter, not the scratch-pool hazard — but clutter compounds.
 OWN_NS="$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace 2>/dev/null || true)"
+# >>>REPLAY:session-pod-janitor>>>
 if [ -n "$OWN_NS" ]; then
-  for c in $("$KUBECTL" $KUBE -n "$OWN_NS" get pods -o json 2>/dev/null | jq -r --arg now "$(date -u +%s)" '
+  SJ_PODS="$("$KUBECTL" $KUBE -n "$OWN_NS" get pods -o json 2>/dev/null || true)"
+  for c in $(printf '%s' "$SJ_PODS" | jq -r --arg now "$(date -u +%s)" '
       .items[]
       | select(.status.phase == "Succeeded" or .status.phase == "Failed")
       | select(.metadata.name | test("^(coordinator|reviewer)-"))
@@ -1230,7 +1232,21 @@ if [ -n "$OWN_NS" ]; then
     echo "janitor: deleting terminal session pod ${OWN_NS}/${c} (>24h; transcripts are in S3)"
     "$KUBECTL" $KUBE -n "$OWN_NS" delete pod "$c" --ignore-not-found >/dev/null 2>&1 || true
   done
+  # ADR-181: a detached item pod's deadline covers its rides (13.5 h) and counts from the pod's
+  # start, so a coordinator pod that never gets its container is ended here, at the hour its own
+  # deadline gave it before. The island's pod stage has the same rule (SCAN-LANE-WALK); this is the
+  # fallback path's and an unlisted stack's.
+  for c in $(printf '%s' "$SJ_PODS" | jq -r --arg now "$(date -u +%s)" '
+      .items[]
+      | select(.status.phase == "Pending")
+      | select(.metadata.name | test("^coordinator-"))
+      | select(((.status.startTime // .metadata.creationTimestamp) | fromdateiso8601) < (($now | tonumber) - 3600))
+      | .metadata.name' 2>/dev/null); do
+    echo "janitor: deleting session pod ${OWN_NS}/${c} (Pending for over an hour — it never started)"
+    "$KUBECTL" $KUBE -n "$OWN_NS" delete pod "$c" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  done
 fi
+# <<<REPLAY:session-pod-janitor<<<
 
 # ── DOORBELL COLLAPSE (ADR-106 (5) — the goal-#278 convoy) ──────────────────────────────────────
 # Argo collapses nothing: every /coordinate ring became one `generateName` Workflow queued on the
@@ -1999,6 +2015,7 @@ agents/goal-budget.sh
 agents/agent-session.sh
 agents/retro-session.sh
 agents/argv-guard.sh
+agents/harness-run.sh
 agents/coordinator/reflexes-argo.yaml
 agents/coordinator/review-argo.yaml
 agents/coordinator/reviewer-git.yaml

@@ -92,6 +92,23 @@ runner_bracket() {
     if [ "$mode" = on ] && [ "${MGMT_SHADOW:-0}" != 1 ]; then pick="$line"; shadow_only=0; break; fi
     [ -z "$pick" ] && pick="$line"   # the first shadow candidate is still evaluated, for the journal
   done <<<"$cands"
+  # The STOP marker of an earlier failed recreate (below) stands until a human CLOSES the window it opened: a
+  # window that merely lapsed fixed nothing, so no next recreate starts. The close is read HERE too, not only in
+  # mgmt-apply.sh's exit-time metrics step, so the first tick after the close proceeds instead of refusing.
+  # A shadow-only pick never refuses on it: shadow writes nothing and recreates nothing.
+  if [ "$shadow_only" = 0 ] && [ -s "$ADIR/runner-stopped" ]; then
+    local svm swin
+    IFS='|' read -r svm swin _ < <(tr '\t' '|' <"$ADIR/runner-stopped")
+    if [ -n "$swin" ] && mgmt_window_closed "$swin"; then
+      rm -f "$ADIR/runner-stopped"; log "$root: runner STOP marker cleared: window $swin ($svm) is closed"
+    elif [ -n "$swin" ]; then
+      refuse "$sha" "$root: runner STOP marker stands — the $svm recreate failed after acting; close window $swin to clear it — human"
+      return 3
+    else
+      refuse "$sha" "$root: runner STOP marker stands — the $svm recreate failed after acting and recorded no window; read its log, then rm $ADIR/runner-stopped — human"
+      return 3
+    fi
+  fi
   [ -n "$pick" ] || return 4
   IFS=$'\t' read -r vm name trig mode verb cov <<<"$pick"
   log "$root: VM recreate candidate $vm ($name, trigger $trig, mode $mode$([ "${MGMT_SHADOW:-0}" = 1 ] && echo ", loop SHADOW")) — covers: $cov"
@@ -136,7 +153,14 @@ runner_bracket() {
       log "$root: $name RECREATED (plan $id)"
       mgmt_post_status "$sha" "$CTX" success "$root: $name recreated by the management box (runner-maintenance, plan $id)"
       return 0 ;;
-    1) refuse "$sha" "$root: $name recreate FAILED after acting — its window + silences stay open; read $RUNNER_DIR/$id.verb.log — human" "$(tail -5 "$RUNNER_DIR/$id.verb.log")" ;;
+    1)
+      # The marker the dashboard and MgmtApplyRunnerVerbFailed read (mgmt_apply_runner_stopped_info): which VM,
+      # which window the verb left open, its log. The deferral that follows names only a window, and the
+      # refusal ends at the next master commit, so without it a failed verb reads as an ordinary held window.
+      # mgmt-apply.sh drops it once that window is CLOSED (closing it is the clear; a lapse is not).
+      printf '%s\t%s\t%s\n' "$name" "$(grep -oE 'window [^ ]+ open' "$RUNNER_DIR/$id.verb.log" | head -1 | cut -d' ' -f2)" \
+        "$RUNNER_DIR/$id.verb.log" >"$ADIR/runner-stopped"
+      refuse "$sha" "$root: $name recreate FAILED after acting — its window + silences stay open; read $RUNNER_DIR/$id.verb.log — human" "$(tail -5 "$RUNNER_DIR/$id.verb.log")" ;;
     2) refuse "$sha" "$root: $name drain refused, nothing applied (labels restored) — re-tried on the next master commit, or a human" "$(tail -3 "$RUNNER_DIR/$id.verb.log")" ;;
     *) refuse "$sha" "$root: runner-maintenance refused $name before a window (rc $vrc) — human" "$(tail -3 "$RUNNER_DIR/$id.verb.log")" ;;
   esac

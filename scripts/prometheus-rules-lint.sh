@@ -182,45 +182,59 @@ else
   echo "  FAIL triage map or upstream list missing ($tmap, $tlist)" >&2; rc=1
 fi
 
-# KMSG PATTERN fixture (S9, 2026-10-10): KernelOopsCaptured's counter is fed by an Alloy stage.regex, so
+# KMSG PATTERN fixtures (S9, 2026-10-10): KernelOopsCaptured's counter is fed by an Alloy stage.regex, so
 # the rule's promtool fixture cannot see WHICH lines count — the 10-01/10-02/10-06 firings were memcg
-# OOM-kill dumps matched by the old `Call Trace:` marker. argocd/resources/loki/kernel-oops.kmsg-test holds
-# real kmsg records with the contract's verdict per line; the regex is EXTRACTED from the ConfigMap (no
-# copy to drift) and applied per record, as Alloy does. Python `re` stands in for RE2: the set is plain
-# literals + one named group, which both engines read identically.
-kf=argocd/resources/loki/kernel-oops.kmsg-test; kc=argocd/resources/loki/alloy-config.yaml
-if [ -f "$kf" ] && [ -f "$kc" ]; then
+# OOM-kill dumps matched by the old `Call Trace:` marker. Each argocd/resources/loki/<name>.kmsg-test holds
+# real kmsg records with the contract's verdict per line; the regex whose named group is <name> (`-` → `_`)
+# is EXTRACTED from the ConfigMap (no copy to drift) and applied per record, as Alloy does. A `1:<value>`
+# verdict also asserts what the group captured (KataSandboxOomKilled joins on it). Python `re` stands in
+# for RE2: the sets are literals, classes and named/non-capturing groups, which both engines read alike.
+kc=argocd/resources/loki/alloy-config.yaml
+# The fixtures of the stages that feed an alert are REQUIRED by name: a deleted one fails here, it
+# does not pass because another fixture still exists. Any other *.kmsg-test found is run as well.
+for kreq in kernel-oops sandbox-pod-uid; do
+  [ -f "argocd/resources/loki/$kreq.kmsg-test" ] || { echo "  FAIL argocd/resources/loki/$kreq.kmsg-test missing (the pattern fixture of the $(tr '-' '_' <<<"$kreq") stage)" >&2; rc=1; }
+done
+mapfile -t kfs < <(find argocd/resources/loki -name '*.kmsg-test' 2>/dev/null | sort)
+if [ "${#kfs[@]}" -gt 0 ] && [ -f "$kc" ]; then
   yq '.data["config.alloy"]' "$kc" > "$tmp/config.alloy"
-  if out=$(python3 - "$tmp/config.alloy" "$kf" <<'PY' 2>&1
+  for kf in "${kfs[@]}"; do
+    kg=$(basename "$kf" .kmsg-test | tr '-' '_')
+    if out=$(python3 - "$tmp/config.alloy" "$kf" "$kg" <<'PY2' 2>&1
 import re, sys
-cfg = open(sys.argv[1]).read()
-m = re.findall(r'expression\s*=\s*"(\(\?P<kernel_oops>[^"]*)"', cfg)
+cfg, fx, group = open(sys.argv[1]).read(), sys.argv[2], sys.argv[3]
+m = re.findall(r'expression\s*=\s*"([^"]*\(\?P<' + re.escape(group) + r'>[^"]*)"', cfg)
 if len(m) != 1:
-    sys.exit(f"expected exactly one kernel_oops stage.regex in config.alloy, found {len(m)}")
+    sys.exit(f"expected exactly one stage.regex with group {group} in config.alloy, found {len(m)}")
 rx = re.compile(m[0].replace('\\\\', '\\'))
 bad, n = [], 0
-for i, line in enumerate(open(sys.argv[2]).read().split("\n"), 1):
+for i, line in enumerate(open(fx).read().split("\n"), 1):
     if not line.strip() or line.startswith("#"):
         continue
     want, _, rec = line.partition("\t")
-    if want not in ("0", "1"):
-        sys.exit(f"line {i}: first column must be 0 or 1")
-    got = "1" if rx.search(rec) else "0"
+    verdict, _, value = want.partition(":")
+    if verdict not in ("0", "1") or (value and verdict == "0"):
+        sys.exit(f"line {i}: first column must be 0, 1 or 1:<captured value>")
+    hit = rx.search(rec)
+    got = "1" if hit else "0"
     n += 1
-    if got != want:
-        bad.append(f"line {i}: want {want} got {got}: {rec[:120]}")
+    if got != verdict:
+        bad.append(f"line {i}: want {verdict} got {got}: {rec[:120]}")
+    elif value and hit.group(group) != value:
+        bad.append(f"line {i}: captured {hit.group(group)!r}, want {value!r}")
 if bad:
     sys.exit("\n".join(bad))
 print(f"{n} record(s)")
-PY
-  ); then
-    echo "  ok  $kf ($out)"
-  else
-    echo "  FAIL $kf:"; printf '%s\n' "$out" | sed 's/^/    /'
-    rc=1
-  fi
+PY2
+    ); then
+      echo "  ok  $kf ($out)"
+    else
+      echo "  FAIL $kf:"; printf '%s\n' "$out" | sed 's/^/    /'
+      rc=1
+    fi
+  done
 else
-  echo "  FAIL kernel-oops pattern fixture or alloy-config missing ($kf, $kc)" >&2; rc=1
+  echo "  FAIL kmsg pattern fixtures or alloy-config missing (argocd/resources/loki/*.kmsg-test, $kc)" >&2; rc=1
 fi
 
 # LOCK-PLANE LITERALS (2026-12-22): ArgoLockPlaneWedged carries two numbers it cannot read from a

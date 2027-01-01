@@ -181,7 +181,7 @@ apps:
     absent:
       workflows: "a sitting never pushes a workflow file"
       administration: "a sitting never edits a ruleset or a repository setting"
-    installs: selected   # homelab + every repo a live claim declares under repos[].intake.facts (today: oracle-fleet) + each stack's read-only source repo intake-read-git.yaml lists (today: oracle-iac) — install BEFORE listing
+    installs: selected   # homelab + every repo a live claim declares under repos[].intake.facts (today: oracle-fleet) + idp-system (operator, 2026-12-30) + each stack's read-only source repo intake-read-git.yaml lists (today: oracle-iac) — install BEFORE listing
     key_locations: [Infisical INTAKE_GH_APP_PRIVATE_KEY, "~/.claude/homelab-github-intake/"]
     bootstrap: { redirect_port: 8773, cred_dir: "~/.claude/homelab-github-intake", mint_site: agents/coordinator/intake-git.yaml, wallet: true }
 

@@ -5,8 +5,9 @@ empty = none), `HARNESS`, `PR_URL`, and the row's world (`REPLAY_WORLD`). It tra
 
 - the row's stats line is appended to the log as an `AGENT_RUN_STATS` line, with the row's PR written into it as
   `pr_url` (the one source of "has a PR"); a row with no stats line passes no PR;
-- the pod answer is the row's `kubectl/get-pod-test-pod-xyz.txt`, `<pod reason>/<agent terminated reason>` (no `/`:
-  a pod reason alone); a ride with no stats line has ended with that answer (phase `Failed`).
+- the pod answer is the row's `kubectl/get-pod-test-pod-xyz.txt`, `<pod reason>/<agent terminated reason>/<agent
+  exit>/<dind exit>/<runtime class>` (fields left off the end are empty; no `/`: a pod reason alone); a ride with no
+  stats line has ended with that answer (phase `Failed`).
 
 Prints `<kind>|<class>` — what the old stream's `AGENT_STRIKE:` / `KEY-RETRY:` / `no strike emitted` line is
 reduced to by the comparison. It makes no choice a row of the page makes.
@@ -35,8 +36,8 @@ def main() -> int:
     else:
         answer = Path(os.environ["REPLAY_WORLD"], "kubectl", "get-pod-test-pod-xyz.txt")
         reasons = answer.read_text(encoding="utf-8").strip() if answer.exists() else ""
-        reason, _, agent = reasons.partition("/")
-        pod = Pod("Failed", reason, agent)
+        reason, agent, agent_exit, dind_exit, runtime = (reasons.split("/") + [""] * 5)[:5]
+        pod = Pod("Failed", reason, agent, agent_exit, dind_exit, runtime)
     out = classify(log, os.environ.get("HARNESS", ""), pod)
     print(f"{out.kind}|{out.cls}")
     return 0

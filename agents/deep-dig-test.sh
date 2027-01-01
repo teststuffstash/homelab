@@ -203,6 +203,58 @@ am "[$(alert GarageWriteProbeFailing $((NOW - 30*3600)) '{"namespace":"monitorin
 printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":2060,"title":"🚨 GarageWriteProbeFailing: write probe 400s","body":"nothing"}]' > "$H/gh-search.json"
 go
 jqok "a per-class subject (alert:<name>) is explained by the title alone" '.explained[0].explained_by == "issue teststuffstash/homelab#2060"'
+jqok "…and job beside pod/container/service stays a scrape-target label: the subject is bare" '.explained[0].subject == "alert:GarageWriteProbeFailing"'
+
+scenario explained-issue-workflow-other-repo
+am "[$(alert GithubWorkflowRunFailed $((NOW - 30*3600)) '{"repo":"homelab","workflow":"CI","triage":"dig"}')]"
+printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":4696,"title":"dig: circles Playwright bumps (GithubWorkflowRunFailed circles/CI)","body":"circles/CI fails on the bump"}]' > "$H/gh-search.json"
+go
+jqok "a workflow subject is not explained by an issue about ANOTHER repo's CI of the same name" '.counts.unexplained == 1 and .groups[0].alerts[0].subject == "workflow:homelab/CI"'
+
+scenario explained-issue-workflow-same-repo
+am "[$(alert GithubWorkflowRunFailed $((NOW - 30*3600)) '{"repo":"homelab","workflow":"CI","triage":"dig"}')]"
+printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":9001,"title":"GithubWorkflowRunFailed flake","body":"homelab/CI orders tests badly"}]' > "$H/gh-search.json"
+go
+jqok "…but an issue naming homelab/CI explains it" '.explained[0].explained_by == "issue teststuffstash/homelab#9001"'
+
+scenario explained-issue-workflow-prefix
+am "[$(alert GithubWorkflowRunFailed $((NOW - 30*3600)) '{"repo":"homelab","workflow":"CI","triage":"dig"}')]"
+printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":9002,"title":"GithubWorkflowRunFailed homelab/CI-nightly","body":"only homelab/CI-nightly"}]' > "$H/gh-search.json"
+go
+jqok "…and homelab/CI-nightly is a different workflow, so it explains nothing" '.counts.unexplained == 1'
+
+scenario series-share-prior
+SER_A="$(alert RetroReportOverdue $((NOW - 30*3600)) '{"severity":"warning","triage":"dig","platform_machinery":"true"}')"
+SER_B="$(alert RetroReportOverdue $((NOW - 30*3600)) '{"series":"feedback-triage","severity":"warning","triage":"dig","platform_machinery":"true"}')"
+am "[$SER_A, $SER_B]"
+SA='{"alertname":"RetroReportOverdue","alertstate":"firing","severity":"warning","triage":"dig"}'
+SB='{"alertname":"RetroReportOverdue","alertstate":"firing","series":"feedback-triage","severity":"warning","triage":"dig"}'
+for k in 0 1 2 3 4 5 6; do promday "$k" "$(day "$SA" "$SB")"; done
+jq -n --arg ts "$(iso $((NOW - 2*86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", ts:$ts, run:"dig-x/dig-r1-x",
+  members:[{alertname:"RetroReportOverdue", subject:"alert:RetroReportOverdue"}]}]' > "$H/prior.json"
+go
+jqok "the label-less series is explained by the finding on its key" '[.explained[] | select(.subject == "alert:RetroReportOverdue")] | length == 1 and (.[0].explained_by | startswith("dug "))'
+jqok "…the feedback-triage series is its own key and stays a candidate" '[.groups[].alerts[] | select(.subject == "alert:RetroReportOverdue{series=feedback-triage}")] | length == 1'
+jqok "…the digest counts it unexplained" '.counts.unexplained == 1'
+
+scenario series-router-models
+RA="$(alert RouterRunModelUnverifiable $((NOW - 30*3600)) '{"rail":"opencode-go","requested":"step-5","role":"worker","stack":"platform","triage":"dig"}')"
+RB="$(alert RouterRunModelUnverifiable $((NOW - 30*3600)) '{"rail":"xiaomi","requested":"mimo-v2.6-flash","role":"worker","stack":"platform","triage":"dig"}')"
+am "[$RA, $RB]"
+jq -n --arg ts "$(iso $((NOW - 2*86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", ts:$ts, run:"dig-x/dig-r1-x",
+  members:[{alertname:"RouterRunModelUnverifiable", subject:"alert:RouterRunModelUnverifiable{rail=opencode-go,requested=step-5,role=worker,stack=platform}"}]}]' > "$H/prior.json"
+go
+jqok "a finding on one model's series explains only that series" '(.explained | length) == 1 and .counts.unexplained == 1 and (.groups[0].alerts[0].subject | contains("requested=mimo-v2.6-flash"))'
+
+scenario series-mirror-jobs
+MA="$(alert RegistryMirrorBlob5xxRate $((NOW - 30*3600)) '{"job":"registry-ghcr","severity":"warning","triage":"dig"}')"
+MB="$(alert RegistryMirrorBlob5xxRate $((NOW - 30*3600)) '{"job":"registry-mcr","severity":"warning","triage":"dig"}')"
+am "[$MA, $MB]"
+jq -n --arg ts "$(iso $((NOW - 2*86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", ts:$ts, run:"dig-x/dig-r1-x",
+  members:[{alertname:"RegistryMirrorBlob5xxRate", subject:"alert:RegistryMirrorBlob5xxRate{job=registry-ghcr}"}]}]' > "$H/prior.json"
+go
+jqok "with no scrape-target label, job is the series: the finding on one mirror explains only that mirror" '[.explained[].subject] == ["alert:RegistryMirrorBlob5xxRate{job=registry-ghcr}"]'
+jqok "…and the other mirror stays a candidate" '.counts.unexplained == 1 and [.groups[].alerts[].subject] == ["alert:RegistryMirrorBlob5xxRate{job=registry-mcr}"]'
 
 scenario explained-issue-wrong-title
 am "[$(alert LonghornDiskBelowSchedulingFloor $((NOW - 30*3600)) '{"node":"hp-01","job":"longhorn-backend","triage":"dig"}')]"
@@ -210,6 +262,10 @@ printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":7,"ti
 go
 jqok "a search hit whose title does NOT carry the alertname explains nothing" '.counts.unexplained == 1'
 
+# A follow-up explains an alert only by a `dig-explained:` marker line inside the OPEN item — the
+# meta-state grammar (deep-dig-select.sh DIG_MARKER_AWK). A mention is how an item talks ABOUT an
+# alert: FU-093's "Next: read nx-01 `nvme1n1` NodeDiskIOSaturation after the trim" held that alert on
+# every one of its 18 December candidate nights (the 2026-12-29 audit, R1).
 scenario explained-fu
 am "[$(alert PveHostSwapUsed $((NOW - 30*3600)) '{"instance":"192.168.2.59:9100","job":"pve-node","triage":"dig"}')]"
 cat > "$REPO_SNAP/docs/follow-ups.md" <<'EOF'
@@ -221,16 +277,30 @@ cat > "$REPO_SNAP/docs/follow-ups.md" <<'EOF'
 - [x] **FU-300** — done.
 EOF
 go
-jqok "an OPEN follow-up item naming the alert explains it, by id" '.explained[0].explained_by == "follow-up FU-302"'
+jqok "a BARE mention of the alert in an open follow-up item explains nothing (no marker)" '.counts.explained == 0 and .counts.unexplained == 1'
+cat > "$REPO_SNAP/docs/follow-ups.md" <<'EOF'
+# follow-ups
+## open
+- [ ] **FU-301** — something else entirely.
+      `dig-explained: PveHostSwapUsedX` — a longer name is another alert.
+- [ ] **FU-302** — **nx-02 swap stands by design** until the NUMA rebalance.
+      `dig-explained: PveHostSwapUsed` — swap is held by design until the NUMA rebalance.
+      Next: the box's own read.
+- [x] **FU-300** — done.
+EOF
+go
+jqok "an OPEN follow-up item's marker explains it, by id, its reason carried" '.explained[0].explained_by == "follow-up FU-302: swap is held by design until the NUMA rebalance."'
+want "…and the summary line names the reason" "explained PveHostSwapUsed [instance:192.168.2.59:9100] ← follow-up FU-302: swap is held by design"
 rm -f "$REPO_SNAP/docs/follow-ups.md"
 
 scenario explained-fu-closed-only
 am "[$(alert PveHostSwapUsed $((NOW - 30*3600)) '{"instance":"192.168.2.59:9100","job":"pve-node","triage":"dig"}')]"
 cat > "$REPO_SNAP/docs/follow-ups.md" <<'EOF'
 - [x] **FU-300** — PveHostSwapUsed was a thing once.
+      dig-explained: PveHostSwapUsed — held here once.
 EOF
 go
-jqok "a CLOSED item naming the alert explains nothing" '.counts.unexplained == 1'
+jqok "a CLOSED item naming the alert, even by marker, explains nothing" '.counts.unexplained == 1'
 rm -f "$REPO_SNAP/docs/follow-ups.md"
 
 scenario explained-meta-state
@@ -260,13 +330,13 @@ rm -f "$REPO_SNAP/docs/agents/meta-state.md"
 # and no harvested record ever carried: the fixture passed while the live gate re-dug the same
 # group four days running (2026-10-06…09).
 CFP_ALERT() { alert KubeDeploymentReplicasMismatch "${CFP_ONSET:-$((NOW - 3*86400))}" "$(jq -nc --argjson k "$KSM" --arg d "${1:-cf-api-proxy}" '$k + {namespace:$d, deployment:$d, triage:"dig"}')"; }
-prior_from_run() { # <finding-ts-epoch> <verdict> — harvest a finding for THIS scenario's group 0 → $H/prior.json
+prior_from_run() { # <finding-ts-epoch> <verdict> [<pr>] [<related-json>] [<cause>] — harvest a finding for THIS scenario's group 0 → $H/prior.json
   go
   local key; key="$(jq -r '.groups[0].key' "$H/digest.json")"
   # The session's `alerts` prose deliberately names nothing: the stamped members are the key.
   { echo BEGIN-DIG-FINDING
-    jq -nc --arg g "$key" --arg v "$2" '{schema:"dig-finding/v1", group:$g, alerts:["(the session wrote prose here)"], verdict:$v,
-      cause:"", evidence:[], recommendation:"", pr:"", related:[], tool_gaps:[]}'
+    jq -nc --arg g "$key" --arg v "$2" --arg pr "${3:-}" --argjson rel "${4:-[]}" --arg c "${5:-}" '{schema:"dig-finding/v1", group:$g, alerts:["(the session wrote prose here)"], verdict:$v,
+      cause:$c, evidence:[], recommendation:"", pr:$pr, related:$rel, tool_gaps:[]}'
     echo END-DIG-FINDING; } > "$H/prior-dig.log"
   rm -rf "$H/prior-findings"
   DIG_DIGEST="$H/digest.json" DIG_TS="$(iso "$1")" DIG_RUN=dig-x/dig-r1-x bash "$SEL" harvest "$H/prior-dig.log" "$H/prior-findings" >/dev/null 2>&1
@@ -327,6 +397,74 @@ jq -n --arg ts "$(iso $((NOW - 86400)))" '[{schema:"dig-finding/v1", group:"g", 
 go
 jqok "…and a legacy finding on another subject explains nothing" '.counts.unexplained == 1'
 
+# (5) PRIOR: a selected member carries its earlier finding. The episode rule above still digs a
+# new episode after a cause-found prior; the session gets that finding to confirm or refute.
+scenario prior-shown-new-episode
+am "[$(CFP_ALERT)]"
+prior_from_run $((NOW - 2*86400)) cause-found homelab#4242 '[]' "the reflector's lease expired on the old node"
+CFP_ONSET=$((NOW - 8*3600)); am "[$(CFP_ALERT)]"
+go
+# expected values are the prior_from_run inputs above
+jqok "a new episode after a cause-found prior is dug, and the member carries that finding: ts, verdict, cause, pr, subject" \
+  ".counts.unexplained == 1 and .groups[0].alerts[0].prior == [{finding: \"dig-x/dig-r1-x\", ts: \"$(iso $((NOW - 2*86400)))\", verdict: \"cause-found\",
+     subject: \"workload:cf-api-proxy/cf-api-proxy\", cause: \"the reflector's lease expired on the old node\", recommendation: \"\",
+     pr: \"homelab#4242\", related: []}]"
+cp "$H/digest.json" "$TMP/dig-prior-digest.json"   # the brief-render check (FU-270 section) renders THIS digest
+unset CFP_ONSET
+
+# (5) the cap: the newest DIG_PRIOR_SHOW (2), each text cut to DIG_PRIOR_CHARS (600) + "…". Priors
+# 8, 9 and 10 days old: outside DIG_REDIG_DAYS (7), so none holds and the member is selected.
+scenario prior-shown-capped
+am "[$(CFP_ALERT)]"
+LONG="$(printf 'x%.0s' $(seq 1 700))"
+for d in 8 9 10; do prior_from_run $((NOW - d*86400)) unexplained "" '[]' "${LONG}"; cp "$H/prior.json" "$H/p$d.json"; done
+jq -s 'add' "$H/p8.json" "$H/p9.json" "$H/p10.json" > "$H/prior.json"
+go
+jqok "three earlier findings → the newest two ride, newest first" \
+  ".counts.unexplained == 1 and [.groups[0].alerts[0].prior[].ts] == [\"$(iso $((NOW - 8*86400)))\", \"$(iso $((NOW - 9*86400)))\"]"
+jqok "…each cause cut to 600 characters plus the ellipsis" '[.groups[0].alerts[0].prior[].cause | length] == [601, 601] and (.groups[0].alerts[0].prior[0].cause | endswith("x…"))'
+
+# The bucket read-back names each finding by its id (<run>/finding-N, every reader's join key): the
+# real dig_prior_findings path, through a PATH-stub s5cmd serving a local bucket.
+cat > "$BIN/s5cmd" <<'EOF'
+#!/bin/bash
+# `cp s3://<bucket>/<glob> <dest>/` from $H/bucket, keeping the path below the first wildcard (s5cmd's default)
+src="${@: -2:1}"; dst="${@: -1}"; pat="${src#s3://*/}"; pre="${pat%%\**}"
+for f in $H/bucket/$pat; do [ -f "$f" ] || continue; r="${f#$H/bucket/$pre}"; mkdir -p "$dst/$(dirname "$r")"; cp "$f" "$dst/$r"; done
+EOF
+chmod +x "$BIN/s5cmd"
+scenario prior-shown-from-bucket
+am "[$(CFP_ALERT)]"
+prior_from_run $((NOW - 9*86400)) cause-found
+mkdir -p "$H/bucket/homelab/dig-$(date -u -d "@$((NOW - 9*86400))" +%Y-%m-%d)/dig-r1-x"
+cp "$H/prior-findings/finding-1.json" "$H/bucket/homelab/dig-$(date -u -d "@$((NOW - 9*86400))" +%Y-%m-%d)/dig-r1-x/"
+DIG_ENV="-u DIG_PRIOR_FILE AGENT_TS_READER_ID=r AGENT_TS_READER_SECRET=s" go
+jqok "a finding read back from the bucket rides with its id (<run>/finding-N)" '.groups[0].alerts[0].prior[0].finding == "dig-x/dig-r1-x/finding-1"'
+
+# (5) subject forms: a class series with identity labels is `alert:<name>{k=v,…}`, a label-less series
+# (or an older finding) the bare `alert:<name>`. A finding under one form is SHOWN to the other (never held
+# by it — that is the exact key's job); a sibling series' labelled finding is not shown.
+scenario prior-shown-other-form
+am "[$SER_B]"
+for k in 0 1 2 3 4 5 6; do promday "$k" "$(day "$SB")"; done
+jq -n --arg t2 "$(iso $((NOW - 2*86400)))" --arg t1 "$(iso $((NOW - 86400)))" '[
+  {schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"cause-found", cause:"bare-form cause", ts:$t2, run:"dig-x/dig-r1-a",
+   members:[{alertname:"RetroReportOverdue", subject:"alert:RetroReportOverdue"}]},
+  {schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", cause:"sibling cause", ts:$t1, run:"dig-x/dig-r1-b",
+   members:[{alertname:"RetroReportOverdue", subject:"alert:RetroReportOverdue{series=other}"}]}]' > "$H/prior.json"
+go
+jqok "a firing series is shown the bare-form finding, not held by it, and not shown a sibling series' finding" \
+  '.counts.unexplained == 1 and .groups[0].alerts[0].subject == "alert:RetroReportOverdue{series=feedback-triage}"
+   and [.groups[0].alerts[0].prior[] | {subject, cause}] == [{subject: "alert:RetroReportOverdue", cause: "bare-form cause"}]'
+scenario prior-shown-other-form-quiet
+am "[]"
+for k in 0 1 2; do promday "$k" "$(day "$SA")"; done
+jq -n --arg t "$(iso $((NOW - 2*86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", cause:"labelled cause", ts:$t, run:"dig-x/dig-r1-c",
+   members:[{alertname:"RetroReportOverdue", subject:"alert:RetroReportOverdue{series=feedback-triage}"}]}]' > "$H/prior.json"
+go
+jqok "…and the quiet label-less (bare) candidate is shown a finding written under a labelled series" \
+  '.counts.unexplained == 1 and .groups[0].alerts[0].subject == "alert:RetroReportOverdue" and .groups[0].alerts[0].prior[0].cause == "labelled cause"'
+
 # ────────────────────────────────────────────────────────────────────────────────────────────────
 # ────────────────────────────────────────────────────────────────────────────────────────────────
 # 3b RE-TEST (deep-dig-select.sh header): an issue / follow-up / meta-state explanation is
@@ -352,7 +490,11 @@ all_days() { # <series-labels-json>… on every day 0..6, minus the days named i
     promday "$k" "$(day "$@")"; done; }
 RR_S="$(jq -c '. + {alertname:"RouterRunModelUnverifiable", alertstate:"firing"}' <<< "$RR_L")"
 CP_S="$(jq -c '. + {alertname:"ControlPlaneNodeMemoryLow", alertstate:"firing"}' <<< "$CP_L")"
-fu315() { printf '# follow-ups\n## open\n' > "$REPO_SNAP/docs/follow-ups.md"; cat "$DFX/fu-315.txt" >> "$REPO_SNAP/docs/follow-ups.md"; }
+# FU-315 as it read that night carried no marker — it held the alert by naming it, the rule before
+# 2026-12-29. The marker line a migration would add is appended, so the item explains it TODAY's way.
+FU315_WHY="the X250 cannot take the VMs' 5000MiB limit; restart per refill or move the CP role."
+fu315() { printf '# follow-ups\n## open\n' > "$REPO_SNAP/docs/follow-ups.md"; cat "$DFX/fu-315.txt" >> "$REPO_SNAP/docs/follow-ups.md"
+  printf '      `dig-explained: ControlPlaneNodeMemoryLow` — %s\n' "$FU315_WHY" >> "$REPO_SNAP/docs/follow-ups.md"; }
 
 [ -s "$RD" ] && [ "$(real RouterRunModelUnverifiable | jq -r .explained_by)" = "issue teststuffstash/homelab#2555" ] \
   && [ "$(real ControlPlaneNodeMemoryLow | jq -r .explained_by)" = "follow-up FU-315" ] \
@@ -366,8 +508,8 @@ jqok "both live shapes are selected as re-tests (7/7 days, firing, no finding in
   '.counts.retests == 2 and .counts.explained == 0 and ([.groups[] | select(.retest)] | length) == 2'
 jqok "…each carries its explaining record verbatim (the session reads it, tests its claim)" \
   "[.groups[].alerts[] | {alertname, subject, by: .retest.explained_by}] | sort_by(.alertname) == [
-     {alertname: \"ControlPlaneNodeMemoryLow\", subject: $(real ControlPlaneNodeMemoryLow | jq .subject), by: \"follow-up FU-315\"},
-     {alertname: \"RouterRunModelUnverifiable\", subject: $(real RouterRunModelUnverifiable | jq .subject), by: \"issue teststuffstash/homelab#2555\"}]"
+     {alertname: \"ControlPlaneNodeMemoryLow\", subject: $(real ControlPlaneNodeMemoryLow | jq .subject), by: \"follow-up FU-315: $FU315_WHY\"},
+     {alertname: \"RouterRunModelUnverifiable\", subject: \"alert:RouterRunModelUnverifiable{rail=opencode-go,requested=glm-5,role=worker,stack=platform}\", by: \"issue teststuffstash/homelab#2555\"}]"
 jqok "…in groups of their own (key retest|…)" '(.groups | length) == 2 and all(.groups[]; .key | startswith("retest|"))'
 want "…and the summary line says RE-TEST with the record" "RE-TEST ← issue teststuffstash/homelab#2555"
 
@@ -403,7 +545,86 @@ go
 jqok "6 of 7 days is not continuous: the issue still explains it" '.counts.selected == 0 and .explained[0].explained_by == "issue teststuffstash/homelab#2555"'
 am '[]'; all_days "$RR_S"
 go
-jqok "…nor is 7/7 days but quiet NOW" '.counts.selected == 0 and .counts.explained == 1'
+# Until 2026-12-29 this asserted "…nor is 7/7 days but quiet NOW" (not selected). 3b's quiet arm
+# reverses it on purpose: quiet now on ≥ 4 of 7 reads IS a re-test.
+jqok "7/7 days but quiet NOW is a re-test since the quiet arm (was: not selected)" '.counts.retests == 1 and .groups[0].alerts[0].firing == false'
+rm -f "$H"/prom/day-*.json; SKIP="1 2 4 6" all_days "$RR_S"     # quiet, 3 of 7: a candidate (≥ DIG_RECUR_DAYS), under the quiet bar (4)
+go
+jqok "…nor is quiet NOW on 3 of 7 days (the quiet arm needs ≥ DIG_RETEST_QUIET_D = 4)" '.counts.selected == 0 and .counts.explained == 1 and .explained[0].firing == false'
+
+# 3b's QUIET arm (the 2026-12-29 audit, R1): an alert that fires in episodes is never firing at the
+# 03:30Z read, so the firing arm alone never re-tested one. Quiet now ∧ present on ≥ 4 of the last
+# 7 daily reads (DIG_RETEST_QUIET_D, the header's default) ∧ no finding within the hold → re-test.
+scenario retest-quiet-recurring
+am '[]'; SKIP="2 4 6" all_days "$RR_S"; cp "$DFX/gh-search-RouterRunModelUnverifiable.json" "$H/gh-search.json"
+go
+jqok "a QUIET alert present on 4 of 7 days, held by an issue, is selected as a re-test" \
+  '.counts.retests == 1 and .counts.explained == 0 and .groups[0].retest and .groups[0].alerts[0].retest.explained_by == "issue teststuffstash/homelab#2555"'
+jqok "…keyed on the quiet candidate's labelled subject, its series', onset 'recurring', grouped apart" \
+  '.groups[0].alerts[0].subject == "alert:RouterRunModelUnverifiable{rail=opencode-go,requested=glm-5,role=worker,stack=platform}" and .groups[0].alerts[0].firing == false and (.groups[0].key | startswith("retest|recurring|"))'
+jqok "…and the digest states the quiet bar it used" '.params.retest_quiet_d == 4'
+# Its own finding then holds it for DIG_RETEST_HOLD_D — the firing form too: one series, one key.
+prior_from_run $((NOW - 10*86400)) explained    # harvested from the quiet re-test above
+jq -e '.[0].members == [{alertname:"RouterRunModelUnverifiable", subject:"alert:RouterRunModelUnverifiable{rail=opencode-go,requested=glm-5,role=worker,stack=platform}"}]' "$H/prior.json" >/dev/null 2>&1 \
+  && ok "the quiet re-test's harvested finding carries the labelled subject" || bad "quiet re-test prior" "$(cat "$H/prior.json")"
+go
+jqok "…held afterwards: 10 d later the same quiet shape is explained by the issue again, nothing selected" \
+  '.counts.selected == 0 and .explained[0].explained_by == "issue teststuffstash/homelab#2555"'
+am "[$(rr_alert)]"; all_days "$RR_S"
+go
+jqok "…and the FIRING 7/7 re-test of the same alert (same labelled subject) is held by that finding too" \
+  '.counts.selected == 0 and (.explained[0].subject | startswith("alert:RouterRunModelUnverifiable{")) and .explained[0].explained_by == "issue teststuffstash/homelab#2555"'
+DIG_ENV="DIG_RETEST_HOLD_D=9" go
+jqok "…until its hold expires (the finding is 10 d old, hold 9 d)" '.counts.retests == 1'
+
+scenario retest-quiet-held-by-firing
+am "[$(rr_alert)]"; all_days "$RR_S"; cp "$DFX/gh-search-RouterRunModelUnverifiable.json" "$H/gh-search.json"
+prior_from_run $((NOW - 10*86400)) explained    # a FIRING re-test's finding: the labelled subject
+jq -e '.[0].members[0].subject | startswith("alert:RouterRunModelUnverifiable{")' "$H/prior.json" >/dev/null 2>&1 \
+  && ok "the firing re-test's harvested finding carries the labelled subject" || bad "firing re-test prior" "$(cat "$H/prior.json")"
+am '[]'; rm -f "$H"/prom/day-*.json; SKIP="2 4 6" all_days "$RR_S"
+go
+jqok "a firing series' re-test finding holds the quiet re-test of the same series (same subject)" \
+  '.counts.selected == 0 and .explained[0].subject == "alert:RouterRunModelUnverifiable{rail=opencode-go,requested=glm-5,role=worker,stack=platform}"'
+am "[$(alert RouterRunModelUnverifiable $((NOW - 12*3600)) '{"rail":"opencode-go","stack":"platform","role":"worker","requested":"kimi-k3","severity":"warning","triage":"dig"}')]"
+all_days "$RR_S" "$(jq -c '.requested = "kimi-k3"' <<< "$RR_S")"
+go
+jqok "…but never ANOTHER labelled series: a firing kimi-k3 series is re-tested on its own hold" \
+  '.counts.retests == 1 and (.groups[0].alerts[0].subject | contains("requested=kimi-k3"))'
+
+# An alert with no identity labels keys the same bare subject firing or quiet — exact match, as before.
+scenario retest-quiet-unlabelled
+RO_L='{"severity":"warning","triage":"dig","platform_machinery":"true"}'
+RO_S="$(jq -c '. + {alertname:"RetroReportOverdue", alertstate:"firing"}' <<< "$RO_L")"
+printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":3166,"title":"RetroReportOverdue: the oracle retro group"}]' > "$H/gh-search.json"
+am '[]'; SKIP="1 3" all_days "$RO_S"
+go
+jqok "an unlabelled class alert, quiet on 5 of 7, held by an issue: a re-test on its bare subject" \
+  '.counts.retests == 1 and .groups[0].alerts[0].subject == "alert:RetroReportOverdue"'
+prior_from_run $((NOW - 3*86400)) explained
+am "[$(alert RetroReportOverdue $((NOW - 30*3600)) "$RO_L")]"; all_days "$RO_S"
+go
+jqok "…its firing form keys the same bare subject, so the finding explains it outright (prior dig, as before)" \
+  '.counts.selected == 0 and .explained[0].subject == "alert:RetroReportOverdue" and (.explained[0].explained_by | startswith("dug "))'
+
+# The live shape the audit named: NodeDiskIOSaturation on nx-01's BC711, quiet at every 03:30Z read,
+# present on 3–6 of 7 days through December, held by FU-093's bare "Next: read … after the trim".
+scenario nodediskio-nx01-live-shape
+NDIO_S='{"alertname":"NodeDiskIOSaturation","alertstate":"firing","container":"node-exporter","device":"nvme1n1","endpoint":"http-metrics","instance":"192.168.2.58:9100","job":"node-exporter","namespace":"monitoring","pod":"kube-prometheus-stack-prometheus-node-exporter-x","service":"kube-prometheus-stack-prometheus-node-exporter","severity":"warning"}'
+am '[]'; SKIP="1 3 5" all_days "$NDIO_S"
+cat > "$REPO_SNAP/docs/follow-ups.md" <<'EOF'
+## open
+- [ ] **FU-093** — **Storage-tier ledger + metering: POINTER.** **Next:** (b) metal
+      fstrim for the image store; read nx-01 `nvme1n1` `NodeDiskIOSaturation` after the trim; (c) hg5d …
+EOF
+go
+jqok "FU-093's bare mention no longer explains NodeDiskIOSaturation on nx-01: a FRESH candidate (no re-test)" \
+  '.counts.explained == 0 and .counts.retests == 0 and .groups[0].alerts[0].subject == "instance:192.168.2.58:9100" and (.groups[0].retest | not)'
+printf -- '      dig-explained: NodeDiskIOSaturation — CI write bursts on the BC711; hourly fstrim did not stop them.\n' >> "$REPO_SNAP/docs/follow-ups.md"
+go
+jqok "…with a marker it is explained, and quiet on 4 of 7 it is re-tested carrying that record" \
+  '.counts.retests == 1 and .groups[0].alerts[0].retest.explained_by == "follow-up FU-093: CI write bursts on the BC711; hourly fstrim did not stop them."'
+rm -f "$REPO_SNAP/docs/follow-ups.md"
 
 scenario retest-fresh-first
 am "[$(rr_alert), $(alert KubeDeploymentReplicasMismatch $((NOW - 8*3600)) "$(jq -nc --argjson k "$KSM" '$k + {namespace:"cf-api-proxy", deployment:"cf-api-proxy", triage:"dig"}')")]"
@@ -445,6 +666,11 @@ am "$(printf '[%s,%s]' "$(alert NodeMemoryMajorPagesFaults $((T0 + 600)) '{"node
       | jq -c 'map(.startsAt |= sub("Z$"; ".72Z"))')"
 go
 jqok "a fractional startsAt keeps its REAL onset bucket (not the run's)" '[.groups[].onset] | index("'"$(iso $(( (T0 + 600) / 3600 * 3600 )))"'") != null'
+# The image's jq 1.6 adds the local daylight-saving offset in fromdateiso8601, so the bucket above
+# is right only in UTC. This toolchain's jq has no such offset, so the pin is the guard itself:
+# the selector exports TZ=UTC before any function is defined or run.
+[ "$(grep -n '^export TZ=UTC$' "$SEL" | head -1 | cut -d: -f1)" -lt "$(grep -n '^[a-z_]*() {' "$SEL" | head -1 | cut -d: -f1)" ] 2>/dev/null \
+  && ok "the selector computes in UTC whatever TZ it is started with" || bad "selector TZ" "no 'export TZ=UTC' ahead of the first function in $SEL"
 jqok "…so two onsets a day apart on one host stay two groups" '.counts.groups == 2'
 
 # group-keys — the responder's `now`-lane use of the same key (one session per group, 2026-10-20).
@@ -474,6 +700,66 @@ jqok "with the cap at 2, two groups are selected" '.counts.selected == 2 and (.g
 jqok "…and the third is DEFERRED, named, not dropped" '(.deferred | length) == 1 and (.deferred[0].alerts[0] | startswith("A3"))'
 jqok "…longest-standing first among equal sizes" '.groups[0].alerts[0].alertname == "A1"'
 want "the summary names the deferred group" "deferred"
+
+# ────────────────────────────────────────────────────────────────────────────────────────────────
+section "recurrence is counted per (alertname, subject), never per alertname (homelab#5403)"
+
+wf() { jq -nc --arg r "$1" --arg w "$2" '{alertname:"GithubWorkflowRunFailed", alertstate:"firing", repo:$r, workflow:$w, severity:"warning", triage:"dig"}'; }
+WF_CI="$(wf homelab CI)"; WF_BI="$(wf agent-runtime build-image)"
+wf_days() { # <k of the days that also hold build-image>…
+  local k; for k in 0 1 2 3 4 5 6; do case " $* " in *" $k "*) promday "$k" "$(day "$WF_CI" "$WF_BI")";; *) promday "$k" "$(day "$WF_CI")";; esac; done; }
+
+scenario key-quiet-workflow
+am '[]'; wf_days 3
+go
+jqok "quiet: homelab/CI on 7/7 is the one candidate (days 7), agent-runtime/build-image on 1 is none" \
+  '.counts.candidates == 1 and [.groups[].alerts[] | {subject, days_present}] == [{subject: "workflow:homelab/CI", days_present: 7}] and .spread == []'
+
+scenario key-firing-not-standing
+am "[$(alert GithubWorkflowRunFailed $((NOW - 2*3600)) '{"repo":"agent-runtime","workflow":"build-image","triage":"dig"}')]"; wf_days 0
+go
+jqok "firing 2h and on 1 read: not a candidate on homelab/CI's 7 days; CI's quiet candidate is not hidden by it" \
+  '[.groups[].alerts[] | {subject, firing}] == [{subject: "workflow:homelab/CI", firing: false}]'
+wf_days 0 1 2
+go
+jqok "…firing 2h and on 3 reads itself, it is one, with its own count" \
+  '[.groups[].alerts[] | select(.firing) | {subject, days_present}] == [{subject: "workflow:agent-runtime/build-image", days_present: 3}]'
+
+scenario key-quiet-per-node
+am '[]'
+nr() { printf '{"alertname":"NodeRebooted","alertstate":"firing","node":"%s","job":"%s","severity":"warning","triage":"dig"}' "$1" "${2:-a}"; }
+for k in 0 1 2; do promday "$k" "$(day "$(nr n1)" "$(nr n1 b)" "$(nr n2)")"; done
+go
+jqok "two nodes on 3 reads each are two candidates; two series of one key in one read are one day" \
+  '[.groups[].alerts[] | {subject, host, days_present}] | sort_by(.subject) == [{subject: "node:n1", host: "n1", days_present: 3}, {subject: "node:n2", host: "n2", days_present: 3}]'
+
+scenario key-spread
+fs() { printf '{"alertname":"%s","alertstate":"firing","instance":"%s:9100","job":"node-exporter","severity":"%s"}' "$1" "$2" "$3"; }
+F=NodeFilesystemAlmostOutOfSpace
+am '[]'
+promday 0 "$(day "$(fs $F h1 warning)")"
+promday 1 "$(day "$(fs $F h1 warning)")"
+promday 2 "$(day "$(fs $F h2 warning)")"
+promday 3 "$(day "$(fs $F h3 critical)")"
+go
+jqok "keys recurring only together are listed in spread — the critical (now) key adds neither day nor key" \
+  '.spread == [{alertname: "NodeFilesystemAlmostOutOfSpace", days_present: 3, keys: [{subject: "instance:h1:9100", days_present: 2}, {subject: "instance:h2:9100", days_present: 1}]}]'
+jqok "…in no group and no count" '.groups == [] and .counts.candidates == 0'
+want "…and the summary names it" "spread NodeFilesystemAlmostOutOfSpace: 3/7d"
+rm -f "$H"/prom/day-*.json
+for k in 0 1 2; do promday "$k" "$(day "$(fs $F "h$k" critical)")"; done
+go
+jqok "a name with no dig key is never listed" '.spread == [] and .counts.candidates == 0'
+
+scenario key-retest-hold-exact
+am "[$SER_B]"
+printf '[{"repository":{"nameWithOwner":"teststuffstash/homelab"},"number":3166,"title":"RetroReportOverdue: the oracle retro group"}]' > "$H/gh-search.json"
+for k in 0 1 2 3 4 5 6; do promday "$k" "$(day "$SB")"; done
+jq -n --arg t "$(iso $((NOW - 10*86400)))" '[{schema:"dig-finding/v1", group:"g", alerts:["x"], verdict:"explained", ts:$t, run:"dig-x/dig-r1-a",
+  members:[{alertname:"RetroReportOverdue", subject:"alert:RetroReportOverdue"}]}]' > "$H/prior.json"
+go
+jqok "a finding on the label-less series does not hold the re-test of {series=…}" \
+  '.counts.retests == 1 and .groups[0].alerts[0].subject == "alert:RetroReportOverdue{series=feedback-triage}"'
 
 # ────────────────────────────────────────────────────────────────────────────────────────────────
 section "rule #6 — unreadable reads fail in the safe direction"
@@ -596,23 +882,33 @@ dest="\${@: -1}"; mkdir -p "\$dest"; (cd "$REPO" && $(command -v git) ls-files -
 cat > "\$dest/agents/deep-dig-select.sh" <<'SEL'
 #!/bin/bash
 case "\$1" in
-  select) jq -n '{ts:"2026-10-04T06:00:00Z", params:{}, counts:{candidates:2, selected:1, explained:0},
-                  groups:[{key:"onset|wk-02"}], explained:[], deferred:[], windows:[]}' > "\$3";;
+  select) if [ -s "$TMP/dig-render-digest.json" ]; then cp "$TMP/dig-render-digest.json" "\$3"; else   # a REAL selector digest, for the brief render
+          jq -n '{ts:"2026-10-04T06:00:00Z", params:{}, counts:{candidates:2, selected:1, explained:0},
+                  groups:[{key:"onset|wk-02"}], explained:[], deferred:[], windows:[]}' > "\$3"; fi;;
   harvest) mkdir -p "\$3"; printf '{"verdict":"unexplained","group":"onset|wk-02","cause":"c","pr":""}' > "\$3/finding-1.json";;
 esac
 SEL
 EOF
-cat > "$DBIN/claude" <<'EOF'
+. "$REPO/agents/replay/fixtures/harness-stubs.sh"
+hstub_install "$DBIN"
+cat > "$DBIN/stub-answer" <<'EOF'
 #!/bin/bash
+h="$1"; shift 2
 for a in "$@"; do case "$a" in --model) m=1;; *) [ -n "${m:-}" ] && { echo "claude --model $a" >> "$H/calls.log"; m=""; };; esac; done
+echo "session $h" >> "$H/calls.log"
+[ "$h" != claude ] || echo "claude-argv $*" | grep -o -- '--max-turns [0-9]*' >> "$H/calls.log"
+[ "$h" != goose ] || echo "goose-turns ${GOOSE_MAX_TURNS:-}" >> "$H/calls.log"
 printf 'claude-env ANTHROPIC_BASE_URL=%s ANTHROPIC_AUTH_TOKEN=%s\n' "${ANTHROPIC_BASE_URL:-}" "${ANTHROPIC_AUTH_TOKEN:-}" >> "$H/calls.log"
+[ ! -f "$H/session-hang" ] || sleep 30
 echo "BEGIN-DIG-FINDING"; echo '{}'; echo "END-DIG-FINDING"
 EOF
 cat > "$DBIN/curl" <<'EOF'
 #!/bin/bash
 echo "curl $*" >> "$H/calls.log"
 case "$*" in
+  */metrics/job/deep_dig*) cat >> "$H/push.txt"; exit 0 ;;
   *"-X DELETE"*/sessions/*) exit 0 ;;
+  *"-X POST"*/sessions/*/outcome*) exit 0 ;;
   *"-X POST"*/sessions*)
     [ -f "$H/gw-reply.json" ] || { printf '000'; exit 7; }
     _o=""; _p=""; for _a in "$@"; do [ "$_p" = "-o" ] && _o="$_a"; _p="$_a"; done
@@ -621,7 +917,7 @@ case "$*" in
 esac
 exit 0
 EOF
-printf '#!/bin/bash\nexit 0\n' > "$DBIN/s5cmd"
+printf '#!/bin/bash\necho "$*" >> "$H/s3.log"\n' > "$DBIN/s5cmd"
 chmod +x "$DBIN"/*
 printf 'fake-caller-token-projected' > "$TMP/gw-caller-token"
 DIG_GW_BASE="http://agent-gateway.agent-egress.svc.cluster.local:8080/anthropic"
@@ -646,6 +942,22 @@ dcall   "…and its dispatch env reaches claude" "claude-env ANTHROPIC_BASE_URL=
 dcall   "…and the EXIT trap releases the session" "-X DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-dig-1"
 [ "$RC" -eq 0 ] && ok "…and the run succeeds" || bad "dig gw dispatch rc" "rc=$RC $(tail -3 "$H/out.txt")"
 
+# The brief as DEPLOYED renders the selector's real digest, earlier findings included: the digest
+# the PRIOR scenario built (prior-shown-new-episode) goes through the manifest's script.
+cp "$TMP/dig-prior-digest.json" "$TMP/dig-render-digest.json"
+dig_run dispatch
+rm -f "$TMP/dig-render-digest.json"
+grep -qF '"prior": [' "$TMP/dr/brief.md" && grep -qF "the reflector's lease expired on the old node" "$TMP/dr/brief.md" \
+  && grep -qF '"finding": "dig-x/dig-r1-x"' "$TMP/dr/brief.md" \
+  && ok "the rendered brief carries a member's earlier finding (id, cause) from the real digest" \
+  || bad "brief prior block" "$(grep -c prior "$TMP/dr/brief.md" 2>/dev/null) prior line(s) in $TMP/dr/brief.md"
+grep -qF 'your job is what is NEW' "$TMP/dr/brief.md" \
+  && ok "…and tells the session to confirm or refute that cause, not re-derive it" || bad "brief prior rule" "no prior rule in the rendered brief"
+grep -qF '`unexplained`: NO cause was found' "$TMP/dr/brief.md" && grep -qF 'so the cause is still open: dig it' "$TMP/dr/brief.md" \
+  && ok "…and an unexplained prior leaves the cause open (the rule depends on the verdict)" || bad "brief prior verdict rule" "no unexplained wording in the rendered brief"
+grep -qF "covers its whole group, not only this alert" "$TMP/dr/brief.md" \
+  && ok "…and says a finding's cause covers its group" || bad "brief prior group rule" "no group wording in the rendered brief"
+
 dig_run defer
 dnocall "defer → no session" "claude --model"
 grep -qF "the gateway deferred [subscription-sessions-full]" "$H/out.txt" && ok "…the defer is said" || bad "dig gw defer line" "$(tail -3 "$H/out.txt")"
@@ -655,6 +967,56 @@ dig_run fallback
 grep -qF "gateway admission refused rc=3 — not admitted [gateway-http 502" "$H/err.txt" && ok "gateway 502 (fail-closed) → the one line naming the cause" || bad "dig fail-closed line" "$(cat "$H/err.txt")"
 dnocall "…and no claude run" "claude --model"
 [ "$RC" -eq 1 ] && ok "…and exit 1 → the dig-retry wrapper's backoff" || bad "dig fail-closed rc" "rc=$RC"
+
+# One row per harness (homelab#5558): the admitted harness runs the session, its normalized answer is
+# harvested, its own run log is uploaded and its outcome reported; a hung one meets the wall clock.
+for h in claude codex opencode goose; do
+  H="$TMP/dig-$h"; rm -rf "$H" "$TMP/dr" "$TMP/dw"; mkdir -p "$H" "$TMP/dr" "$TMP/dw" "$TMP/dhome"; export H
+  hstub_reply "$h" "s-dig-$h" > "$H/gw-reply.json"
+  ( cd "$TMP" && env -u AGENT_TS_READER_ID -u AGENT_TS_READER_SECRET PATH="$DBIN:$PATH" HOME="$TMP/dhome" TMPDIR="$TMP/dr" CODEX_HOME="$TMP/dhome/.codex" \
+      GH_TOKEN=x PUSHGATEWAY="" AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e AGENT_TS_ACCESS_KEY_ID=k AGENT_TS_SECRET_ACCESS_KEY=s \
+      AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" bash "$TMP/dig-script.sh" ) > "$H/out.txt" 2> "$H/err.txt"
+  RC=$?
+  dcall "$h: the admission names all four harnesses (no narrowing field)" '"task":"dig-'
+  dnocall "$h: …no harness is asked for" '"harness":'
+  dcall "$h: the session runs on the admitted harness" "session $h"
+  grep -qF "1 finding(s)" "$H/out.txt" && ok "$h: the answer is read from the normalized result and harvested" || bad "$h harvest" "$(tail -5 "$H/out.txt" "$H/err.txt" | tr '\n' ' ')"
+  dcall "$h: outcome clean is reported" "/sessions/s-dig-$h/outcome -d {\"class\":\"clean\",\"subclass\":\"dig\"}"
+  if [ "$h" != claude ]; then
+    grep -qF "cp $TMP/dr/$h-run.jsonl" "$H/s3.log" && ok "$h: its run log is uploaded" || bad "$h run log" "$(tr '\n' ' ' < "$H/s3.log")"
+  fi
+  case "$h" in claude) dcall "claude: the 80-turn bound" "--max-turns 80";; goose) dcall "goose: the 80-turn bound" "goose-turns 80";; esac
+done
+H="$TMP/dig-hang"; rm -rf "$H" "$TMP/dr" "$TMP/dw"; mkdir -p "$H" "$TMP/dr" "$TMP/dw"; export H
+hstub_reply opencode s-dig-hang > "$H/gw-reply.json"; : > "$H/session-hang"
+( cd "$TMP" && env -u AGENT_TS_ACCESS_KEY_ID -u AGENT_TS_READER_ID PATH="$DBIN:$PATH" HOME="$TMP/dhome" TMPDIR="$TMP/dr" DIG_SESSION_TIMEOUT=2 \
+    GH_TOKEN=x PUSHGATEWAY="" AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" \
+    bash "$TMP/dig-script.sh" ) > "$H/out.txt" 2> "$H/err.txt"
+dcall "a harness with no turn bound meets the wall clock → outcome timeout" "/sessions/s-dig-hang/outcome -d {\"class\":\"timeout\"}"
+
+# The session clock ends inside the workflow deadline. A `timeout` shim records the clock the
+# session was given; WORKFLOW_CREATED is what Argo renders from {{workflow.creationTimestamp}}.
+printf '#!/bin/bash\necho "timeout $*" >> "$H/calls.log"\nexec %s "$@"\n' "$(command -v timeout)" > "$DBIN/timeout"; chmod +x "$DBIN/timeout"
+aged_run() { # <scenario> <seconds since the workflow was created> [stub subtype]
+  H="$TMP/dig-$1"; rm -rf "$H" "$TMP/dr" "$TMP/dw"; mkdir -p "$H" "$TMP/dr" "$TMP/dw"; export H
+  hstub_reply claude "s-dig-$1" > "$H/gw-reply.json"
+  ( cd "$TMP" && env -u AGENT_TS_ACCESS_KEY_ID -u AGENT_TS_READER_ID PATH="$DBIN:$PATH" HOME="$TMP/dhome" TMPDIR="$TMP/dr" \
+      WORKFLOW_CREATED="$(date -u -d "@$(( $(date +%s) - $2 ))" +%Y-%m-%dT%H:%M:%SZ)" HSTUB_SUBTYPE="${3:-}" \
+      GH_TOKEN=x PUSHGATEWAY=http://pgw AGENT_TS_BUCKET=b AGENT_TS_ENDPOINT=e AGENT_GATEWAY_CALLER_TOKEN_FILE="$TMP/gw-caller-token" \
+      bash "$TMP/dig-script.sh" ) > "$H/out.txt" 2> "$H/err.txt"
+}
+[ "$(yqw '.spec.workflowSpec.activeDeadlineSeconds')" = 3600 ] && ok "the deadline the clamp counts from is 3600 s" || bad "deadline" "the clamp says 3600"
+aged_run late 2000
+_c="$(sed -n 's/^timeout -k 30 \([0-9]*\) bash .*harness-run.*/\1/p' "$H/calls.log" 2>/dev/null)"
+[ "${_c:-0}" -ge 1200 ] && [ "${_c:-0}" -le 1300 ] && ok "a late attempt's clock is clamped to the deadline less the margin" || bad "clock clamp" "clock=${_c:-none}"
+aged_run spent 3100
+dnocall "too little time left → no session" "session claude"
+dnocall "…and no outcome against the model" "/outcome"
+grep -qx 'deep_dig_session_ran 0' "$H/push.txt" 2>/dev/null && ok "…and the metrics say no session ran" || bad "spent session_ran" "$(grep '^deep_dig_session_ran' "$H/push.txt" 2>/dev/null | tr '\n' ' ')"
+grep -qF "no session started" "$H/out.txt" && ok "…and it says why" || bad "spent clock line" "$(tail -5 "$H/out.txt" "$H/err.txt" | tr '\n' ' ')"
+aged_run turns 0 error_max_turns
+grep -qx 'deep_dig_session_ran 1' "$H/push.txt" 2>/dev/null && ok "a session that started and failed still counts as ran" || bad "failed session_ran" "$(grep '^deep_dig_session_ran' "$H/push.txt" 2>/dev/null | tr '\n' ' ')"
+grep -qx 'session error: error_max_turns' "$TMP/dr/dig.log" && ok "a claude session ended by its turn bound says so in dig.log" || bad "error subtype" "$(tr '\n' ' ' < "$TMP/dr/dig.log")"
 
 printf '\n\033[1mRESULT: %d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
 # The riders started at the top are read here, each with its whole log.

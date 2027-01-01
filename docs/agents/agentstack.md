@@ -62,7 +62,7 @@ an ephemeral in-cluster runner** — same policy question, same per-project answ
 - **Dispatch:** `coordinator-scan.sh` surfaces `dockerRepos` per stack; the coordinator adds
   `--docker` to `agent-session.sh`, which renders the ride as a **kata microVM pod** (RuntimeClass
   `kata` → the kata-labeled nodes; a `standard` ride is a ~5Gi VM, one per 8G laptop — see the
-  size class below) with a
+  size class below; `kata-docker` when the claim sets `fixer.rideMemory`, below) with a
   **dind sidecar** (image pinned in `argocd/components/agent-images/images.env`); the agent container gets `DOCKER_HOST`
   and stays non-root — the repo brings its own docker/kind CLI via devbox.json. Every sidecar
   accommodation is a spike finding (`docs/spikes/kata-ci-gate.md`): mknod `/dev/kmsg`, cgroup
@@ -81,6 +81,14 @@ an ephemeral in-cluster runner** — same policy question, same per-project answ
   covers wk-metal-04 (24G, Longhorn bulk tier), which a non-docker 10Gi ride fits; it shares that node with the ARC runners, whose budget is ADR-159's static class pair (FU-218)
   ([spike](../spikes/arc-runner-memory-budget.md)). Mapping: `agent-session.sh` REPLAY:ride-size,
   fixture `agents/replay/fixtures/ride-size/`.
+- **Per-container memory (`fixer.rideMemory: {agent, dind}`, homelab#5739):** each value
+  (`<n>Mi`/`<n>Gi`) replaces that container's memory from the size class; CPU and placement stay
+  the class's. A docker ride that sets either runs on RuntimeClass **`kata-docker`**
+  (`argocd/resources/agentstack/runtimeclass-kata-docker.yaml`, overhead 2304Mi = kata's
+  `default_memory` 2048Mi + the VMM), because a guest gets `default_memory` plus its limits as RAM
+  and outgrows `kata`'s 512Mi reserve when it touches all of it. Envelope = agent + dind + 2304Mi,
+  so it may not fit an 8G laptop. The rule and its rows: [LAUNCH-PLACE-SIZE](../../islands/launch/specs/pod-place.md#launch-place-size);
+  size a repo from the ride-memory dashboard (Grafana folder `launch`).
 - **Egress:** the composed CNP adds the docker-only legs — the kata LAN-VIP belt (nix-cache,
   devbox-search) and the `ghcr.io` FQDN (the dind's own ghcr pulls stay direct until the gate
   configs route ghcr through the mirror per-tool). The pull-through mirrors themselves are

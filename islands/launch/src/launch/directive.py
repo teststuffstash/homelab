@@ -55,9 +55,11 @@ def _deferral(call: str) -> Deferral:
     return Deferral(0, f"→ dispatch deferred — directive unreadable ({call}) — the next pass retries")
 
 
-def _login(comment: dict[str, Any]) -> Any:
-    user = comment.get("user")
-    return user.get("login") if isinstance(user, dict) else None
+def login_of(item: dict[str, Any]) -> Any:
+    """The login a line names for the item; `unknown` where the answer names none."""
+    user = item.get("user")
+    login = user.get("login") if isinstance(user, dict) else None
+    return "unknown" if login is None else login
 
 
 def read_directive(repo: str, n: int, read: Read) -> Directive | Deferral:
@@ -96,7 +98,7 @@ def read_directive_and_comments(repo: str, n: int, read: Read) -> tuple[Directiv
     withheld = 0
     for c in comments:
         if trusted(c):
-            lines += ["", f"### {_login(c)} ({c.get('created_at')})", "", c.get("body") or ""]
+            lines += ["", f"### {login_of(c)} ({c.get('created_at')})", "", c.get("body") or ""]
         else:
             withheld += 1
     if withheld:

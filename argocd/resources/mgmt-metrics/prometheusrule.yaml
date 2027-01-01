@@ -144,6 +144,34 @@ spec:
               `bash agents/seat-window.sh list` (the DEFERRED line in `journalctl -u mgmt-apply -n 20`
               on 192.168.2.53 names it). Close it if the work is done (`seat-window.sh close --id <id>`);
               re-open with `--admit-apply` if the box may apply during it.
+        # The box's OWN runner verb (mgmt-runner.sh → scripts/runner-maintenance.sh) failed after it opened its
+        # window (drain, apply, verify or compare): the window + silences stay open, holding every later apply
+        # until the window lapses, and the marker stops further recreates until that window is CLOSED. Neither belt above names it: MgmtApplyDeferredByWindow waits 6 h (sized for an operator's
+        # window) and the refusal status ends at the next master commit, after which the box reads as an
+        # ordinary held window (2026-12-30: ci-runner-01 stood 70 min, the dashboard showing only "window YES").
+        # 10m: the verb has already waited its own 600 s compare before it wrote the marker.
+        - alert: MgmtApplyRunnerVerbFailed
+          expr: |
+            max by (job, instance, vm, window, log) (mgmt_apply_runner_stopped_info) == 1
+          for: 10m
+          # triage none: the next step is a human read of the verb log, named below
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "The management box's {{ $labels.vm }} recreate failed after it opened window {{ $labels.window }}; the box is stopped"
+            description: >-
+              The box's runner verb (runner-maintenance) failed after it opened window {{ $labels.window }}
+              for {{ $labels.vm }}: in the drain, the apply, the verify or the compare. Its window and
+              silences stay open: the box applies nothing while the window is live, and while a runner
+              recreate is still pending (the other runner) it refuses every tick until a human CLOSES the
+              window — a lapse does not end that stop (a record pruned 4 days after it ended counts as
+              closed). An empty window label = the verb recorded none: release what the log says, then
+              `rm /var/lib/mgmt/apply/runner-stopped` on the box. Read {{ $labels.log }}
+              on 192.168.2.53: the step it stopped at, the verify lines, the `compare vs baseline` section.
+              Runner healthy (verify ok) and the regression not about it: `bash agents/seat-window.sh close
+              --id {{ $labels.window }}` and `bash scripts/runner-maintenance.sh silence-close {{ $labels.vm }}`.
+              Apply or verify failed: the attended recipe (docs/runbook.md "Replacing a ci-runner VM — drained,
+              one at a time"), or `bash scripts/runner-maintenance.sh undrain {{ $labels.vm }}` if the old VM
+              still stands, then close the window the same way. docs/management-box.md §Non-Talos VMs.
         # FU-302 — the apply loop DEFERS while the box verdict (mgmt/scripts/mgmt-verdict.sh, the box's
         # own Prometheus-free read of the cluster) says DOWN or cannot run (docs/management-box.md §"The
         # box verdict"). Like a window deferral it posts no status and completes its tick. A cluster

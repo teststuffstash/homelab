@@ -232,25 +232,42 @@ fi
 # separately by the agent-gateway (FU-270) as the platform's coordinator (the islands are platform
 # islands; the bell below rings platform), tier heavy, the STRONGEST model of that tier (`prefer`,
 # GW-SESSIONS-ADMIT: an authoring sitting rules a whole pile once a day — a wrong ruling costs
-# rides). agents/gateway-admit.sh's UNBOUND lane shape: the dispatch env rides `env` onto the claude
-# call. There is no other path: not admitted = this session waits. Nothing of this run is served on the
+# rides). agents/gateway-admit.sh's UNBOUND lane shape: the dispatch env rides `env` onto the harness
+# call. Each request names ONE harness, `claude` first; the author and the repair ask once more, for
+# `codex`, after a defer or a Go answer (specs/sitting.md INTAKE-SITTING-ADMIT; a lens runs on claude
+# only). There is no other path: not admitted = this session waits. Nothing of this run is served on the
 # Go rail (the goal-decompose class is not on Go): a gateway answer there is released unused. The helper keeps ONE session in its globals,
 # so a session is released before the next admission (gw_release; the EXIT trap is the backstop).
 . agents/gateway-admit.sh
 ADMIT_WHY=""
-_admit() { # <task suffix> → rc 0 (rail + TS_MODEL + GW_LLM_ENV set) | 1 (not admitted: ADMIT_WHY says why)
-  if ! gw_admit_lane /tmp/gw-llm.env --stack platform --role coordinator --task "intake-${ISLAND_KEY}-$DAY$1" --tier heavy --prefer strongest; then
-    ADMIT_WHY="the gateway deferred [$GW_DEFER_REASON]"; return 1
+_ask() { # <task suffix> [gw option…] → ONE request: rc 0 admitted (rail + TS_MODEL + HARNESS + GW_LLM_ENV set) | 2 the
+          # gateway's own defer, or a Go-rail answer | 1 any other refusal; ADMIT_WHY says why
+  local _task="intake-${ISLAND_KEY}-$DAY$1"; shift
+  if ! gw_admit_lane /tmp/gw-llm.env --stack platform --role coordinator --task "$_task" --tier heavy --prefer strongest "$@"; then
+    ADMIT_WHY="the gateway deferred [$GW_DEFER_REASON]"
+    # GW_DEFER_REASON is the gateway's own `reason` unless the helper made it up — one of these three prefixes
+    case "$GW_DEFER_REASON" in gateway-*|dispatch-unusable*|refused-before-request*) return 1;; *) return 2;; esac
   fi
   trap gw_release EXIT
   case "$GW_RAIL $GW_MODEL" in
-    opencode\ *|*opencode-go/*) ADMIT_WHY="the gateway answered on the Go rail ($GW_RAIL $GW_MODEL) — released unused"; gw_release; GW_LLM_ENV=(); return 1;;
+    opencode\ *|*opencode-go/*) ADMIT_WHY="the gateway answered on the Go rail ($GW_RAIL $GW_MODEL) — released unused"; gw_release; GW_LLM_ENV=(); return 2;;
   esac
   # every admission's session values, kept for the stack copy's redaction (_ts_put_stack)
   local _kv; for _kv in "${GW_LLM_ENV[@]}"; do
     case "${_kv%%=*}" in *TOKEN*|*KEY*|*SECRET*) printf '%s\n' "${_kv#*=}" >> /tmp/redact-values;; esac
   done
-  rail="gateway:$GW_RAIL"; TS_MODEL="$GW_WIRE_MODEL"; return 0
+  rail="gateway:$GW_RAIL"; TS_MODEL="$GW_WIRE_MODEL"; HARNESS="$GW_HARNESS"
+  [ "$HARNESS" != codex ] || TS_MODEL="${GW_MODEL#codex/}"
+  return 0
+}
+_admit() { # <task suffix> [codex] → rc 0 admitted | 1 not admitted; `codex` = this session may ask once more, for codex
+  local _rc=0
+  _ask "$1" || _rc=$?
+  if [ "$_rc" -eq 2 ] && [ "${2:-}" = codex ]; then
+    echo "island-intake: $ADMIT_WHY — asking for codex"
+    _rc=0; _ask "$1" --harnesses codex || _rc=$?   # the later --harnesses overrides the lane helper's `claude`
+  fi
+  [ "$_rc" -eq 0 ]
 }
 # The author and the repair sessions run with the pod's environment minus the transcripts WRITER keys only
 # this shell uses (_ts_put, _ts_put_stack). Scope: hygiene, not a boundary — the keys leave the session's own
@@ -259,10 +276,19 @@ _admit() { # <task suffix> → rc 0 (rail + TS_MODEL + GW_LLM_ENV set) | 1 (not 
 # different uids. Every Secret-sourced env of the intake leaf is classified here or in the harness's
 # read-set list (islands/intake/tests/island-intake-test.sh); a new one fails the harness until it is.
 SESSION_UNSET=(-u AGENT_TS_ACCESS_KEY_ID -u AGENT_TS_SECRET_ACCESS_KEY -u STACK_TS_ACCESS_KEY_ID -u STACK_TS_SECRET_ACCESS_KEY)
-if ! _admit ""; then
+# A codex session (the author or the repair): agents/harness-run.sh's codex arm as the caller `coordinator` — the
+# prompt's text unchanged, the caller's working directory, the session's LAST message on stdout (what `claude -p`
+# prints). The arm keeps one log per TMPDIR and deletes it before each run, so each session has its own.
+rm -rf /tmp/codex-author /tmp/codex-repair
+_codex_run() { # <author|repair> <prompt file> <timeout_s>
+  mkdir -p "/tmp/codex-$1"
+  ( cd "$WORK" && timeout "$3" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" TMPDIR="/tmp/codex-$1" HRUN_CALLER=coordinator \
+      HRUN_PROMPT_FILE="$2" HRUN_RESULT_FILE= bash /work/homelab/agents/harness-run.sh codex </dev/null 2>&1 )
+}
+if ! _admit "" codex; then
   _push 1 "$NIN" 0 0 0; echo "island-intake: $ADMIT_WHY — exit 1, Argo retries with backoff"; exit 1
 fi
-A_RAIL="$rail"; A_MODEL="$TS_MODEL"
+A_RAIL="$rail"; A_MODEL="$TS_MODEL"; A_HARNESS="$HARNESS"
 
 # FACTS = step 0's: docs/intake/<island>.md for every platform island, the gateway's included (ADR-160; intake.md
 # §Island facts); the claim's path, in the stack's clone, for a stack island
@@ -408,8 +434,11 @@ _gh_live
 # CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0: a print-mode session that ends a turn with its own background subagents
 # still running waits for them (the default stops them after 10 minutes and the sitting ends with nothing ruled —
 # island-intake-65q7j, the scan sitting: "0 of 2 input(s) ruled"). The `timeout` beside it stays the bound.
-( cd "$WORK" && timeout "${AUTHOR_TIMEOUT_S:-3600}" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "$(cat /tmp/brief.md)" --model "$TS_MODEL" --permission-mode bypassPermissions --max-turns 120 </dev/null 2>&1 ) \
-  | tee /tmp/intake.log \
+if [ "$A_HARNESS" = codex ]; then
+  _codex_run author /tmp/brief.md "${AUTHOR_TIMEOUT_S:-3600}"
+else
+  ( cd "$WORK" && timeout "${AUTHOR_TIMEOUT_S:-3600}" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "$(cat /tmp/brief.md)" --model "$TS_MODEL" --permission-mode bypassPermissions --max-turns 120 </dev/null 2>&1 )
+fi | tee /tmp/intake.log \
   || { AUTHOR_FAILED=1; echo "WARN: the intake session failed — whatever it printed is still harvested" | tee -a /tmp/intake.log; }
 gw_release
 
@@ -489,7 +518,8 @@ NFWI="$(jq -r '.false_waits.items // 0' /tmp/wait-ledger.json 2>/dev/null)" || N
 # on its own (_admit) and CONFINED (env -i, no token; Read scoped to its case directory, Write to its
 # one output file, `git show` / `git grep` for the base — the lens briefs' frozen-case form). The rows
 # lens is the specs reviewer's staged read (agents/specs-reviewer-session.sh review_run): pass 1 sees
-# ONLY masked/ (the pinned wheel's mask_page over the body's spec section) + process/ and freezes its
+# ONLY masked/ (_mask: the pinned wheel's mask_page over every decision table of the body's spec
+# section; a mask that is not complete asks for no session and is recorded) + process/ and freezes its
 # `## Pass 1 (frozen)`; pass 2 completes the same file. A failed run (no file, or an empty Pass 1) is
 # re-run once, then skipped. Then ONE repair session (an author session: steps 3–4 — post, label,
 # rule). The launcher is the belt: an INTAKE-HOLD issue still unlabelled after the repair is labelled
@@ -599,7 +629,10 @@ _snippets_process() { # → SNIP = an extracted wheel of the release the island'
      && python3 -m zipfile -e "${SNIPPETS_WHEEL_LOCAL#file://}" /tmp/review/snippets; then SNIP=/tmp/review/snippets; return 0; fi
   PIN_NOTE="the pinned snippets wheel v$pin could not be fetched/verified"; return 1
 }
-_mask() { # <body file> → stdout: its `## Spec changes` section, every description cell keyed (the pinned mask_page); rc 3 = nothing to mask (an `edit` body)
+_mask() { # <body file> → stdout: its `## Spec changes` section, every decision table keyed (the pinned mask_page); rc 3 = no
+  # description header line (nothing to mask: an `edit` body); rc 4 = stdout is `<u> <h>`: u of the h header lines head no keyed
+  # table, so the mask failed (specs/sitting.md INTAKE-SITTING-MASK). A table counts wherever it stands: a `## ` line inside a
+  # fence ends no section, and indentation and quote marks are set aside before mask_page reads a table line
   python3 -c '
 import re, sys
 sys.path.insert(0, sys.argv[1])
@@ -608,11 +641,31 @@ body = open(sys.argv[2], encoding="utf-8").read().split("\n")
 start = next((i for i, l in enumerate(body) if re.match(r"##\s+Spec changes\b", l)), None)
 if start is None:
     sys.exit(3)
-end = next((i for i in range(start + 1, len(body)) if re.match(r"##\s+\S", body[i])), len(body))
-masked, keys = mask_page("\n".join(body[start:end]))
-if not keys:
+end, fence = len(body), 0  # fence: the backticks that opened the block the line is in, 0 = in none
+for i in range(start + 1, len(body)):
+    if fence:
+        if re.match(r"\s*`{%d,}\s*$" % fence, body[i]):
+            fence = 0
+        continue
+    opened = re.match(r"\s*(`{3,})[^`]*$", body[i])
+    if opened:
+        fence = len(opened[1])
+    elif re.match(r"##\s+\S", body[i]):
+        end = i
+        break
+raw = body[start:end]
+bare = [re.sub(r"^[ \t]*(?:>[ \t]*)*", "", l) for l in raw]
+flat = [b if b.startswith("|") else l for l, b in zip(raw, bare)]
+heads = [i for i, l in enumerate(flat) if re.match(r"\|\s*description\s*(\||$)", l)]
+if not heads:
     sys.exit(3)
-print(masked)' "$SNIP" "$1"
+masked = mask_page("\n".join(flat))[0].split("\n")  # line for line; a keyed line is a changed one
+unkeyed = sum(masked[i] == flat[i] for i in heads)
+if unkeyed:
+    print(unkeyed, len(heads))
+    sys.exit(4)
+keyed = {i for i, (m, f) in enumerate(zip(masked, flat)) if m != f} | {i + 1 for i in heads}
+print("\n".join(masked[i] if i in keyed else l for i, l in enumerate(raw)))' "$SNIP" "$1"
 }
 _base_ready() { # <sha> → the island's clone ($WORK) holds it (a depth-1 clone has only the tip; fetch the author's base when it differs)
   git -C "$WORK" cat-file -e "$1^{commit}" 2>/dev/null && return 0
@@ -654,9 +707,15 @@ if [ "$REVIEW" = review-repair ] && [ "$NH" -gt 0 ]; then
       # a Goal child's rows read the Goal's body too: the unit line that names this issue carries its head
       gk="$(jq -r --arg k "$head" '[.[] | select(.kind == "unit" and (.issues | index($k)) and .issues[0] != $k) | .issues[0]] | first // empty' /tmp/units.json)"
       [ -n "$gk" ] && _case_issue "$gk" "$case"
-      if ! _mask "$case/issues/$head.md" > "$case/masked/$head.md" 2>/dev/null; then
-        _lens_record rows "$ui" "skipped: #$head carries no description-keyed spec table (nothing to mask)" "" 0; continue
+      mrc=0; _mask "$case/issues/$head.md" > "$case/mask.out" || mrc=$?
+      if [ "$mrc" = 3 ]; then _lens_record rows "$ui" "skipped: #$head carries no description-keyed spec table (nothing to mask)" "" 0; continue; fi
+      if [ "$mrc" != 0 ]; then
+        if [ "$mrc" = 4 ]; then read -r mu mh < "$case/mask.out"; why="the mask left $mu of $mh description tables of #$head unkeyed"
+        else why="the mask of #$head did not run (rc $mrc)"; fi
+        echo "⚠ island-intake: rows lens $ui — $why"
+        _lens_record rows "$ui" "failed: $why" "" 0; continue
       fi
+      mv "$case/mask.out" "$case/masked/$head.md"
       p1="/tmp/review/rows-pass1-$ui"; rm -rf "$p1"; mkdir -p "$p1"; cp -r "$case/masked" "$case/process" "$p1/"
       LENS_N=$((LENS_N + 1))
       if ! _admit "-lens-rows-$ui"; then _lens_record rows "$ui" "deferred: $ADMIT_WHY" "" 0; continue; fi
@@ -682,7 +741,7 @@ if [ "$REVIEW" = review-repair ] && [ "$NH" -gt 0 ]; then
   # 4c. ONE repair pass (an author session): every finding answered by id, then post, label, rule
   if [ ! -s islands/intake/rules/intake.md ]; then P_STATUS="skipped: islands/intake/rules/intake.md missing"
   elif ! _fits 0; then P_STATUS="skipped: the run's deadline leaves no room for the repair"
-  elif ! _admit "-repair"; then P_STATUS="deferred: $ADMIT_WHY"
+  elif ! _admit "-repair" codex; then P_STATUS="deferred: $ADMIT_WHY"
   else
     P_RAIL="$rail"; P_MODEL="$TS_MODEL"
     {
@@ -718,9 +777,12 @@ REPAIR
     } > /tmp/review/repair-brief.md
     # on stdin: the first-pass report + every findings file can exceed one argv string (MAX_ARG_STRLEN, 128 KiB)
     _gh_live
-    ( cd "$WORK" && timeout "$REPAIR_TIMEOUT_S" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --model "$TS_MODEL" \
-        --permission-mode bypassPermissions --max-turns 80 < /tmp/review/repair-brief.md > /tmp/review/repair.log 2>&1 ) \
-      && P_STATUS="ran" || P_STATUS="failed: the repair session ended rc≠0 (its lines are still read)"
+    if [ "$HARNESS" = codex ]; then
+      _codex_run repair /tmp/review/repair-brief.md "$REPAIR_TIMEOUT_S" > /tmp/review/repair.log
+    else
+      ( cd "$WORK" && timeout "$REPAIR_TIMEOUT_S" env "${SESSION_UNSET[@]}" "${GW_LLM_ENV[@]}" CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --model "$TS_MODEL" \
+          --permission-mode bypassPermissions --max-turns 80 < /tmp/review/repair-brief.md > /tmp/review/repair.log 2>&1 )
+    fi && P_STATUS="ran" || P_STATUS="failed: the repair session ended rc≠0 (its lines are still read)"
     gw_release
   fi
 elif [ "$REVIEW" = review-repair ]; then
@@ -831,13 +893,16 @@ jq -n --arg role coordinator --arg lane intake --arg project homelab --arg task 
       --arg model "$A_MODEL" --arg rail "$A_RAIL" --arg pod "${HOSTNAME:-}" --arg ts "$TS_RUN" \
       '{role:$role, lane:$lane, project:$project, task:$task, round:1, model:$model, rail:$rail,
         session_key:"coordinator-claude", pod:$pod, timestamp:$ts,
-        files:["inputs.json","brief.md","intake.log","receipt.json","review-<lens>-<unit>.md","review-repair.log","wait-ledger.json"],
+        files:["inputs.json","brief.md","intake.log","receipt.json","review-<lens>-<unit>.md","review-repair.log","codex-<author|repair>.jsonl","wait-ledger.json"],
         grafana_query:("{pod=\""+$pod+"\"}")}' > /tmp/ts-manifest.json
 _ts_put /tmp/intake.log intake.log || true
 for f in /tmp/review/out/*.md; do [ -f "$f" ] && { _ts_put "$f" "review-$(basename "$f")" || true; }; done
 _ts_put /tmp/review/repair.log review-repair.log || true
 _ts_put /tmp/wait-ledger.json wait-ledger.json || true
 _ts_put /tmp/ts-manifest.json manifest.json || true
+# the codex sessions' logs (a `claude` session's are the find below) — absent for a session that ran on claude
+_ts_put /tmp/codex-author/codex-run.jsonl codex-author.jsonl || true
+_ts_put /tmp/codex-repair/codex-run.jsonl codex-repair.jsonl || true
 { find "$HOME/.claude/projects" /tmp/review -name '*.jsonl' -newer /tmp/ts-mark 2>/dev/null || true; } | while read -r f; do _ts_put "$f" "$(basename "$f")" || true; done
 
 # ── 7. RING once, so queued work dispatches now rather than on the scan's cron ──────

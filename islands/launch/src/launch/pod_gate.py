@@ -38,6 +38,14 @@ class GateResult:
     bundle: str | None  # "stays" | "removed" | None (the launch goes on)
 
 
+def _cause(stderr: str) -> str:
+    """The first line of `kubectl`'s stderr that is neither blank nor one of its warnings."""
+    for line in stderr.splitlines():
+        if line.strip() and not line.startswith("Warning:"):
+            return line
+    return "kubectl printed no error line"
+
+
 class PodGate:
     def __init__(self, kubectl: KubectlRun) -> None:
         self.kubectl = kubectl
@@ -66,8 +74,7 @@ class PodGate:
         created = self.kubectl(["kubectl", "-n", namespace, "create", "-f", "-"], manifest)
         if created.rc == 0:
             return GateResult(0, tuple(lines), None)
-        first = created.stderr.splitlines()[0] if created.stderr.splitlines() else ""
-        lines.append(f"PREFLIGHT REFUSED (atomic): pod {namespace}/{pod} was not created — {first}")
+        lines.append(f"PREFLIGHT REFUSED (atomic): pod {namespace}/{pod} was not created — {_cause(created.stderr)}")
         again = self._phase(namespace, pod)
         # a read that fails counts as a pod that exists: one ConfigMap too many is the cheaper mistake
         return GateResult(3, tuple(lines), "removed" if again == "" else "stays")

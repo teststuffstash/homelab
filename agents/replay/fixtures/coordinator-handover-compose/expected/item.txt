@@ -1,0 +1,4 @@
+OUT DEADLINE 48600
+OUT RUN set +e; export COORD_HANDOVER_DIR=/work/coord-handover COORD_LAUNCH=/work/coord-launch.sh; rm -rf "$COORD_HANDOVER_DIR"; mkdir -p "$COORD_HANDOVER_DIR"; { declare -f coord_launch coord_launch_worker_pod; echo 'coord_launch "$@"'; } > "$COORD_LAUNCH"; coord_supervisor & CS_SUP_PID=$!; coord_session_watch; coord_gw_claude; RC=$?; upload_transcripts; coord_session_disarm; if coord_launch_riding; then CS_DOORBELL_JSON=''; echo '→ coordinator doorbell left to the handed-over launcher — it rings when the ride ends'; fi; detach_post; coord_handover_end; exit $RC
+OUT REACHED: end
+RC 0

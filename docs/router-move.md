@@ -191,8 +191,9 @@ are the address-independent part — the drills re-measure on `.72`):
 | MASTER VM hard-stopped (`qm stop`, the host-death stand-in) | **2.6 s** (26 probes) — 3 × advbase 1 s |
 | the stopped MASTER boots and re-takes | **0** |
 
-So a planned move (firmware, a hypervisor reboot) is hitless by entering maintenance first, and an
-unplanned one costs ~3 s. The window's first step can be the CARP VIP itself — the trial found no
+So a planned move (firmware, a hypervisor reboot) loses no probe by entering maintenance first, and an
+unplanned one costs ~3 s. That is for flows whose states the pair syncs: a connection on a `no-sync` rule (HAProxy's, and
+outbound HTTPS — §pfsync, "The two rules are code") is cut by every move of `.1`, planned or not. The window's first step can be the CARP VIP itself — the trial found no
 reason to shrink it to a plain address. **Not yet exercised at the trial:** dnsmasq active/passive, and one Cilium peer + one router-id per node
 (pfsync: below) — both done since: Kea HA and per-node peers/router-ids (§The two windows). (The HAProxy VIPs need no CARP at all under the `/24` ruling.)
 
@@ -263,8 +264,35 @@ port-443 states came mostly from nx-01 and wk-04, to GitHub `140.82.0.0/16` and 
 stale storm alone drops little**: 12:37Z had +112,000 stale states on the MASTER (+257,000 on the BACKUP) and only
 +321 `state-mismatch`, no stall. (3) **Every NAT'd flow is two synced states on the MASTER** — the LAN-in state (the
 default LAN allow rule) and the WAN-out NAT state (the generated `route-to` pass-out rule) — so the `no-sync` fix is a
-rule for each leg, as #2532 + #2535 were for HAProxy. The fix itself still waits behind the MASTER converge flip and
-FU-298 (a).
+rule for each leg, as #2532 + #2535 were for HAProxy.
+
+**The cause is a known kernel bug, and `no-sync` is a temporary workaround (found 2026-12-29).** FreeBSD PR 298646
+(OPNsense [`opnsense/src#327`](https://github.com/opnsense/src/issues/327), open): when `pfsync_in_upd` /
+`pfsync_in_upd_c` judge an update stale on one side they still copy the peer's `dst` TCP window, so in a bulk transfer
+(the client side still, the server side advancing) the MASTER's `dst.seqlo`/`seqhi` move backwards and pf drops the
+flow's packets as `state-mismatch`; a dropped packet never updates the state, so the flow stays wedged. Either node
+pushes its own copy back on a stale verdict, whatever its CARP role — the BACKUP's millions of sent updates. The code
+is in the running kernel (opnsense/src `stable/26.7`, `if_pfsync.c`: the `if (sync < 2)` copy in both functions); the
+fix is freebsd-src `4a97b40` (2026-11-19), `stable/15` `7142ff9` (2026-12-08), not in 26.7.11p3. What makes an update
+stale on a quiet LAN is not established (operator reports name virtio multiqueue, opnsense/core#8059; both nodes run 2
+queues on `vtnet0`). **Remove the workaround when the fix reaches both nodes** (the issue closed, or the commit in the
+running series' `if_pfsync.c` history): empty `opnsense_nosync_rules`; the haproxy role's two `nopfsync` rules (create-if-absent only: delete them by hand on both nodes, then drop the tasks) are
+the same bug (FU-297).
+
+**The two rules are code (`opnsense_nosync_rules`, the `opnsense-system` role):** `pass in quick
+on lan proto tcp from (lan:network) to ! 192.168.0.0/16 port 443 no-sync` and `pass out quick on wan proto tcp to any
+port 443 no-sync`, both after the generated pass-out rules and before the LAN default allow. Every outbound HTTPS
+connection from the LAN is in scope, so every move of `.1` (a failover, the converge MASTER step, the firmware MASTER
+leg) cuts those: the new master holds no state for them, so a client likely hangs until its own timeout before it
+reconnects (not measured on the pair). Local traffic and every other port keep syncing. The role owns the `nosync:`
+description prefix — a rule removed from the list is deleted on both nodes at the next converge. To back out, empty the list with the
+role kept; a full `git revert` of the role removes its delete task too and leaves both rules live with a clean `--check`
+(then: delete the two by hand on both nodes and apply). The WAN rule sets "disable reply-to": OPNsense adds `reply-to` to every WAN rule, and on an
+OUT rule that routes the replies back out (test VM: port 443 timed out while port 80 answered; with the field set,
+443 answers and its state is the new rule's). Not proven on the test VM: the LAN-in leg under traffic (its LAN is
+isolated) and the per-state `no-sync` flag (pfsync does not run there). They reach the pair through the box's
+converge (BACKUP, then the MASTER step — `on` since 2026-12-29, its first live pass CONFIRMED the same day on #5646);
+the operator moved this fix ahead of FU-298 (a) (#5613).
 
 **WAN follows the master** (2026-09-30). The ISP gives ONE lease to ONE MAC and both nodes wear
 Big Data's `em0` MAC, so only the CARP MASTER may be on the WAN — two holders flap the MAC on the

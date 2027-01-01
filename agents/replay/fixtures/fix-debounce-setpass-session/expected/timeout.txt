@@ -1,0 +1,7 @@
+CALL session opencode
+CALL curl http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-sp/outcome {"class":"timeout"}
+OUT → gateway(sessions): outcome timeout (none) reported for s-sp
+OUT WARN: set-pass session failed — set stays pending
+OUT harness-run: opencode has no turn bound (--max-turns 25 not applicable) — relying on the caller's wall-clock bound
+OUT → opencode arm: opencode run in $TMP/fix-debounce-setpass-session.timeout.fx (model m-opencode)
+RC 0

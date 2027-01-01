@@ -63,6 +63,9 @@ tracker.
   last leg was archived under a different id. A long item is a good place to look for a done one.
 - **Adding an item:** next free id, into the fitting theme section (ids don't encode theme), bump
   the counter above.
+- **An item that owns a standing/recurring `triage: dig` alert says so by a marker line** —
+  `` `dig-explained: <Alert>[, <Alert>…]` — <reason> `` inside the open item; naming the alert in
+  passing does not hold it from the [deep dig](agents/roles.md) (grammar: `agents/deep-dig-select.sh`).
 - **Single-writer contract (2026-07-10):** this file is operator/meta-edited ONLY — agents never
   append here. The sequential ids + the counter line make it a guaranteed merge conflict under
   parallel writers, and it doesn't scale past platform loose-ends anyway. Agent-discovered
@@ -143,8 +146,10 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       Routers fetch from the box's LAN mirror since 12-04 (#4096,
       [`management-box.md`](management-box.md) §The router package mirror); firmware legs `on`: BACKUP 12-13 (#4458),
       MASTER 12-26 (#5552; attended, both nodes on 26.7.11p3). Drill read 12-21: realism 1, `version_match` 1.
-      **Next:** (1) read the first UNATTENDED MASTER pass; (2) the converge MASTER step's uncertain-toggle STOP, then its flip
-      (ROADMAP §Deploy paths step 3), then the WAN `no-sync` fix, two rules (#5613; the read is done 12-28, router-move.md, "The NAT states"); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
+      **Next:** (1) read the first UNATTENDED MASTER pass; (2) the converge MASTER step is `on` (flipped 12-29, #5645; the uncertain-toggle STOP is #5641): its first live pass, attended
+      (ROADMAP §Deploy paths step 3), then the WAN `no-sync` rules (#5642; #5613; router-move.md, "The NAT states") — a TEMPORARY workaround for FreeBSD PR 298646 /
+      opnsense/src#327: **REMOVE them (empty `opnsense_nosync_rules`, the role kept; the haproxy role's two by hand on both nodes — it only creates) once a firmware update brings the fix**,
+      checked at every router firmware update (`gh api repos/opnsense/src/issues/327 --jq .state`); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM
@@ -489,11 +494,14 @@ the block needs pruning, not more headings.
       `filter=all`/`run_attempt` (lh5df's re-run gap; partial-re-run copies no longer go negative). **Next:** run side —
       alert at 2× a workflow's p95 wall. Push-triggered `sync` queues behind a full pool. Relates FU-200.
 
-- [ ] **FU-171** — **A >~30-min session outlives its ~1h git token — any rail, both arms.** 4 sightings: 10-06 loop-ns coordinator homelab#2181 (TOOL_GAP: no GH_TOKEN_FILE in `<stack>-agents`); 08-14
-      reviewer #447 (47 min, verdict lost); 09-01 coordinator oracle #328 (29 min — `LOOP_FETCH` mints once at
-      PREP, no refreshable mount in `<stack>-agents`); 09-01 reviewer PR#1228 (31 min, subscription — verdict
-      unpostable, pod key held re-dispatch ~46 min). Interim: reviewer Go failover → deepseek-v4-flash.
-      **Next:** re-mint on 401 in the gh wrapper, both arms; re-verify on the next >30-min review. Relates FU-170, #435.
+- [ ] **FU-171** — **A session longer than its ~1h git token gets 401 from `gh`, both arms.** `<stack>-agents`
+      holds no git Secret, so `LOOP_FETCH`'s one token at PREP is all a session has. 12 sightings: 8 in #1370
+      (closed 12-29, the evidence log), oracle #328 (09-01), reviewer #447 (08-14) and PR#1228 (09-01, verdicts lost), #2181 (10-06). Coordinators have
+      a by-hand re-fetch in the brief since 12-24 (#5325); the reviewer has nothing.
+      **Ruled 2026-12-29:** with no token file, the `gh` wrapper fetches from the git broker for its own role.
+      Wrapper = agent-coordinator#41 + #42; launcher half = #5658 (merged 12-30). Both halves live.
+      **Next:** verify on a session whose start token expires mid-run (coordinator pods end at 3600 s, so not
+      "a >60-min coordinator"): a second `role=` broker line from it and a `gh` call that works after the expiry. Relates FU-170, #435.
 - [ ] **FU-172** — **#447 r1 review residues (operator merged wittingly, 2026-08-14).** The
       verdict died in posting (FU-171); the operator merged #447 direct (08:11Z). Findings are
       preserved in S3 (`reviewer-r1-20260814T075318Z`). Remaining: (1) only-free guardrail
@@ -622,10 +630,10 @@ the block needs pruning, not more headings.
       the island's README + specs (`gateway/`); history: TICK-LOG 10-15 → 10-24, #3105 #3108; codex legs: [the spike §Lighting the
       rail](spikes/codex-subscription-rail.md#lighting-the-rail--2026-10-19-fu-270). Live: the PLATFORM session pod rides
       `AGENT_GATEWAY=sessions` (#2788); codex rail lit 10-22, subscriptions on every role (ruled 10-23, #2845), codex MCP
-      (#2844), harness-scoped strikes (#2880); the harness-follows-the-cell ruling is #2870 (queued). **Next (seat):** a canary
-      window per 6 h refresh, re-cut when the lists move (last #2903; 11-01 check = derivation, terra in the snapshot, no tier);
-      the weekly AA pull misses release-day models (terra, 10-26) — `benchmarks-snapshot.sh`'s cadence knob; hand-passed codex
-      candidates → #3145; read the first platform worker ride through `/sessions` and the first non-prober codex ride. **Operator-only:**
+      (#2844), harness-scoped strikes (#2880); the harness-follows-the-cell ruling is #2870 (queued). **Next (seat):** tier lists
+      derive at every catalog refresh (#3309), no snapshot to re-cut; codex candidates from the account's eligible ids → #3145,
+      the dead snapshot + stale deploy comments → #5648 (both queued 12-29, behind #5557); the weekly AA pull misses release-day
+      models (terra, 10-26); read the first platform worker ride through `/sessions` and the first non-prober codex ride. **Operator-only:**
       #2867's strike-accounting + version-drift findings; the baseline forwarder's 4 forks; oracle prober
       codex child (#2904/#2905 live) waits on oracle-fleet#933 → arm oracle-iac#1141 (TICK-LOG 10-24).
 - [ ] **FU-271** — **Gateway HA waits for a measured store (ADR-139, deferred).** In-process
@@ -884,6 +892,7 @@ the block needs pruning, not more headings.
       scratch (stack issue); placement off wk-04 only if still needed; image-GC leg (~7–25 GB/day, `imageMinimumGCAge`
       is 2m live); one pin file DONE (#4298/#4299); `ImagePinDrift` fires since 12-13 on arc-runner 2026.10.7 in oracle-iac `infra/workflow-*.yaml` (outbound notice); replacement ≥ ~1 TB / ≥ ~1.3 PB
       rated — hardware repo R2 (operator's buy). Not nx-01's 7600p: it stays there as the scratch disk (12-25).
+      `dig-explained: DiskWearRateHigh` — tracked on nx-02's VM disk (here) and nx-01's BC711 (FU-335) only; this holds every node's firing until a re-test.
 - [ ] **FU-335** — **nx-01's system disk (BC711 256 GB) wears out in ~160 days at the current write rate.**
       2.1 TB in the 24 h to 2026-12-25 20:00Z (0.1–0.4 TB/day before ~12-21); `live/disks.md` puts it at 100 % in
       163 d, under the 180 d target. Per day: arc-runners ~1,010 GB, ride `agent` containers ~420 GB, ~1,700 GB

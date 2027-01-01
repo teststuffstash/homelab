@@ -1,0 +1,17 @@
+OUT >>> Case 1: the start fetch serves — both variables, the coordinator token, not the intake one
+OUT ROLE=coordinator
+OUT GH_TOKEN=coordinator-token
+OUT START=coordinator-token
+OUT INTAKE=intake-token
+OUT EXIT: 0
+OUT >>> Case 2: only the intake fetch fails — a warning, an empty intake token, both variables set
+OUT WARN: intake token fetch failed — homelab issue mutations degrade to create-only (homelab#1095)
+OUT ROLE=coordinator
+OUT GH_TOKEN=coordinator-token
+OUT START=coordinator-token
+OUT INTAKE=
+OUT EXIT: 0
+OUT >>> Case 3: the start fetch fails — FATAL, exit 1
+OUT FATAL: loop-git token fetch refused/failed — not running blind
+OUT EXIT: 1
+RC 0

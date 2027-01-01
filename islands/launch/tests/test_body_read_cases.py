@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 DISPATCH = HERE.parent / "specs" / "dispatch.md"
 PARSER = HERE.parent.parent.parent / "agents" / "issue_body.py"
 REF = "teststuffstash/homelab#1460"
+STAND_IN_THAT_SLEEPS = "import time\ntime.sleep(5)\n"
 MALFORMED = {r.id: r for r in table_under("A malformed block", page=DISPATCH)}
 ANSWERS = {r.id: r for r in table_under("What a read answers", page=DISPATCH)}
 UNUSABLE = {r.id: r for r in table_under("A parser the read cannot use", page=DISPATCH)}
@@ -121,9 +122,17 @@ ANSWER_BODIES = {k.replace('`', ''): v for k, v in {
     "two spaces after a legacy `Budget:` line's colon are no part of the value": legacy("Budget:  30"),
     "two spaces after a legacy `Base:` line's colon are removed with the rest": legacy("Base:  goal/12-slug"),
     "a block line with a tab after its colon declares the key": block("Base:\tgoal/12-slug"),
+    "a block's `Touches:` line with a tab after its colon declares the key": block("Touches:\ta/b"),
+    "a block's `Budget:` line with a tab after its colon declares the key": block("Budget:\t30"),
     "a legacy `Touches:` line with a tab after its colon declares the key": legacy("Touches:\ta/b"),
     "a legacy `Budget:` line with a tab after its colon declares the key": legacy("Budget:\t30"),
     "a legacy `Base:` line with a tab after its colon declares the key": legacy("Base:\tgoal/12-slug"),
+    "a legacy `Base:` line that ends at its colon declares nothing": legacy("Base:"),
+    "a legacy `Base:` line that ends at its colon hides a later one": legacy("Base:", "Base: goal/12-slug"),
+    "a legacy `Budget:` line that ends at its colon declares nothing": legacy("Budget:"),
+    "a legacy `Budget:` line that ends at its colon hides a later one": legacy("Budget:", "Budget: 40"),
+    "a legacy `Touches:` line that ends at its colon declares nothing": legacy("Touches:"),
+    "a legacy `Touches:` line that ends at its colon is passed over": legacy("Touches: a/b", "Touches:", "Touches: c/d"),
 }.items()}
 UNUSABLE_BODIES = {k.replace('`', ''): v for k, v in {
     "an unreachable parser degrades loudly": block("Base: goal/12-slug"),
@@ -135,6 +144,9 @@ UNUSABLE_BODIES = {k.replace('`', ''): v for k, v in {
     "a `Touches:` read of a parser that ends with another code refuses": block("Touches: a/b"),
     "a `Budget:` read of a parser that ends with another code refuses": block("Budget: 30"),
     "a value printed before another exit code is not taken": block("Base: goal/12-slug"),
+    "a parser that does not end is ended and refuses": block("Base: goal/12-slug"),
+    "a `Touches:` read of a parser that does not end refuses": block("Touches: a/b"),
+    "a `Budget:` read of a parser that does not end refuses": block("Budget: 30"),
 }.items()}
 
 
@@ -176,7 +188,7 @@ def test_read_answers(case_id: str) -> None:
 
 
 @pytest.mark.parametrize("case_id", _params(UNUSABLE))
-def test_parser_the_read_cannot_use(case_id: str, tmp_path: Path) -> None:
+def test_parser_the_read_cannot_use(case_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     row = UNUSABLE[case_id]
     allure.dynamic.title(case_id)
     allure.dynamic.parameter("world", row["world"])
@@ -186,11 +198,15 @@ def test_parser_the_read_cannot_use(case_id: str, tmp_path: Path) -> None:
         assert not Path(parser).exists()
     else:
         printed = re.fullmatch(r"prints (\S+), then ends with exit 1", row["parser"])
-        assert printed or row["parser"] in ("ends with exit 1", "cannot be started")
+        assert printed or row["parser"] in ("ends with exit 1", "cannot be started", "is started and does not end")
         script = tmp_path / "issue_body.py"
         say = f"print({printed[1]!r})\n" if printed else ""
         script.write_text(f"import sys\n{say}sys.exit(1)\n", encoding="utf-8")
         parser = str(script)
+        if row["parser"] == "is started and does not end":
+            # the real starter, its bound cut to a fraction of a second; unbounded, the stand-in ends 0
+            script.write_text(STAND_IN_THAT_SLEEPS, encoding="utf-8")
+            monkeypatch.setattr("launch.base_read.PARSER_TIMEOUT", 0.2)
         if row["parser"] == "cannot be started":
             start = cannot_start  # the failing start is the starter's, whatever the file holds
     with allure.step(f"when the launcher reads {row['key']}: from {row['body']} with the parser {row['parser']}"):
