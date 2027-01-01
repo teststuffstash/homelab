@@ -95,6 +95,10 @@
 # newest first-parent commit of the pack's base with a bucket pack. Issue intent, the lens and
 # the pinned wheel are TODAY's (stated in each record).
 #
+# A ref `<repo>:<path>[@<sha>]` instead of a PR is a PAGE READ: every rule on the page(s) under
+# <path> at the default branch's newest commit with an evidence pack, no PR needed
+# (docs/agents/specs-reviewer.md §The page read).
+#
 #   bash agents/specs-reviewer-session.sh              # one tick (the CronWorkflow's call)
 #   bash agents/specs-reviewer-session.sh --self-test  # bash -n + the jq predicates on fixtures
 #   bash agents/specs-reviewer-session.sh --shadow --harness claude|opencode|goose [--rail R] \
@@ -183,7 +187,7 @@ SNIPPETS_SHA256="4ca24515835b0969a6b225eef6e48a2d6337ec984367e74b0b4a1dc9def6ef1
 # already admits ns garage). No reader key, no GitHub API call.
 EVIDENCE_WEB="${EVIDENCE_WEB:-http://garage-s3.garage.svc.cluster.local:3902}"
 # evidence_bucket <repo> → the website bucket its CI publishes packs to ("" = none: no evidence)
-evidence_bucket() { case "$1" in homelab) printf 'gateway-specs';; oracle-fleet) printf 'oracle-specs';; esac; }
+evidence_bucket() { case "$1" in homelab) printf 'gateway-specs';; oracle-fleet) printf 'oracle-specs';; idp-system) printf 'idp-specs';; esac; }
 # pack_roots <repo> → "<specs-root> <tests-root>": where that repo's rules and their tests live.
 # The CLAIM's `repos[].specs` {root, tests} when the AgentStack read serves one — the same field
 # the worker launcher mounts the pinned process by (agent-session.sh REPLAY:specs-process-volume),
@@ -676,6 +680,32 @@ self_test() {
   rs=0; EVIDENCE_WEB="file://$d/web" evidence_fetch some-island pr-7 aaaa1111 "$d/ev" || rs=$?
   check "evidence bucket: a repo with no bucket → rc 1" 1 "$rs"
   check "evidence bucket: oracle-fleet → oracle-specs" oracle-specs "$(evidence_bucket oracle-fleet)"
+  check "evidence bucket: idp-system → idp-specs" idp-specs "$(evidence_bucket idp-system)"
+  # a Goal branch's prefix has a slash: one more directory in the key, nothing else
+  mkdir -p "$d/web/evidence/goal/89-x" && cp "$d/web/evidence/pr-7/aaaa1111.tar.gz" "$d/web/evidence/goal/89-x/"
+  rs=0; EVIDENCE_WEB="file://$d/web" evidence_fetch homelab goal/89-x aaaa1111 "$d/ev" || rs=$?
+  check "evidence bucket: a goal/** prefix is read" 0 "$rs"
+  # the wait for a pack that lands after the checks: held while fresh and absent; never past the
+  # wait, never when the pack is there, never without a bucket, a touched primary root or a time
+  local now_z old_z; now_z="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; old_z="$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ)"
+  pend() { local r=0; EVIDENCE_WEB="file://$d/web" pack_pending "{\"number\":7,\"headRefOid\":\"$2\",\"statusCheckRollup\":[{\"completedAt\":\"$old_z\"},{\"completedAt\":$3}]}" "$1" "$4" || r=$?; echo "$r"; }
+  check "pack wait: green just now, no pack → held" 0 "$(pend idp-system cccc3333 "\"$now_z\"" specs/login/log.md)"
+  check "pack wait: a rule-test path alone is held too" 0 "$(pend idp-system cccc3333 "\"$now_z\"" tests/login/test_app.py)"
+  check "pack wait: the pack is there → not held" 1 "$(pend idp-system aaaa1111 "\"$now_z\"" specs/login/log.md)"
+  check "pack wait: checks an hour old → not held" 1 "$(pend idp-system cccc3333 "\"$old_z\"" specs/login/log.md)"
+  check "pack wait: a repo that publishes inside CI → not held" 1 "$(pend homelab cccc3333 "\"$now_z\"" gateway/specs/a.md)"
+  check "pack wait: a change outside both roots → not held" 1 "$(pend idp-system cccc3333 "\"$now_z\"" chart/specs/a.md)"
+  check "pack wait: no completion time → not held" 1 "$(pend idp-system cccc3333 null specs/a.md)"
+  unset -f pend
+  # the page read's base: the head's tree minus the pages, the head's only parent; the sha stays
+  local pg="$d/pg" ph pb
+  git init -q "$pg" && mkdir -p "$pg/specs/login" && printf '## A-B\n' > "$pg/specs/login/a.md" && printf '{}' > "$pg/specs/login/a.schema.json" && printf '## C-D\n' > "$pg/specs/c.md"
+  git -C "$pg" add . && git -C "$pg" -c user.name=t -c user.email=t@t commit -qm x; ph="$(git -C "$pg" rev-parse HEAD)"
+  pb="$(pack_page_base "$pg" HEAD specs/login)"
+  check "page base: three-dot shows exactly the pages under the path" "specs/login/a.md" "$(git -C "$pg" diff --name-only "$pb...HEAD")"
+  check "page base: the head keeps its sha" "$ph" "$(git -C "$pg" rev-parse HEAD)"
+  rs=0; pack_page_base "$pg" HEAD specs/none >/dev/null 2>&1 || rs=$?
+  check "page base: a path with no page → rc 1" 1 "$rs"
   # ── the shadow run (gateway/PLAN.md step 3: "the shadow path has no gh write call") ──
   # The allow-list's table. Expected values are GitHub's own semantics, not this code's: a review,
   # comment, edit, label, merge or workflow dispatch is a write; `gh api` without -X is POST as
@@ -1022,6 +1052,28 @@ evidence_fetch() {
   curl -fsS --max-time 60 -H "Host: ${b}.teststuff.net" "${EVIDENCE_WEB}/evidence/$2/$3.tar.gz" 2>/dev/null | tar -xz -C "$4" 2>/dev/null \
     && [ -s "$4/evidence.json" ] || return 1
 }
+# evidence_exists <repo> <prefix> <sha> → rc 0 when the bucket holds that pack (a HEAD request)
+evidence_exists() {
+  local b; b="$(evidence_bucket "$1")"
+  [ -n "$b" ] && curl -fsS --max-time 15 -I -H "Host: ${b}.teststuff.net" "${EVIDENCE_WEB}/evidence/$2/$3.tar.gz" >/dev/null 2>&1
+}
+# pack_after_checks <repo> → rc 0 when its pack is published by a workflow_run AFTER its checks
+# (idp-system: three workflows, one pack): the PR is green before the pack exists, and that run is not
+# in the PR's rollup. The other repos publish inside CI — green with no pack there is final.
+pack_after_checks() { case "$1" in idp-system) return 0;; *) return 1;; esac; }
+# pack_pending <pr-json> <repo> <files> → rc 0 = hold this PR for a later tick: such a repo, a change
+# under its primary root or tests root, no pack at this head, and its newest check finished less than
+# PACK_WAIT_S ago. Bounded: past the wait the pass runs and the pack states the absence.
+PACK_WAIT_S="${PACK_WAIT_S:-900}"
+pack_pending() {
+  local root tests last
+  pack_after_checks "$2" || return 1
+  read -r root tests <<< "$(pack_roots "$2")"
+  grep -qE "^($(re_lit "$root")|$(re_lit "$tests"))/" <<< "$3" || return 1
+  last="$(jq -r '[ .statusCheckRollup[]? | .completedAt // empty | select(. > "2000") ] | max // empty | fromdateiso8601' <<< "$1" 2>/dev/null)" || return 1
+  [ -n "$last" ] && [ $(( $(date +%s) - last )) -lt "$PACK_WAIT_S" ] || return 1
+  ! evidence_exists "$2" "pr-$(jq -r .number <<< "$1")" "$(jq -r .headRefOid <<< "$1")"
+}
 # evidence_download <slug> <head> <dir> <pr-number> → the head's evidence pack unpacked into <dir>
 # from the bucket's evidence/pr-<N>/<head> (rc 1 = none: ci published no pack at that head, or the
 # repo has no evidence bucket — the pack states the absence)
@@ -1107,6 +1159,27 @@ pack_diff_base() {
   log "WARN pack diff base: synthetic base failed — the spec diff stays ${base}...head" >&2; printf '%s' "$base"
 }
 
+# pack_page_base <git-dir> <head-ref> <path> → the diff base of a PAGE read (stdout), rc 1 = no page:
+# a commit with the head's tree minus every .md under <path>, made the head's ONLY parent by a
+# `git replace` in this throwaway clone (the head keeps its sha — the evidence stamp compares it).
+# Three-dot from it shows those pages whole, so touched-rules finds every rule on them.
+pack_page_base() {
+  local g="$1" head="$2" path="$3" idx tree bp hsha gc p
+  local -a pages=()
+  mapfile -d '' -t pages < <(git -C "$g" ls-tree -r -z --name-only "$head" -- "$path" | grep -z '\.md$')
+  [ "${#pages[@]}" -gt 0 ] || { log "page read: no .md page at ${path}" >&2; return 1; }
+  idx="$(mktemp)"; rm -f "$idx"
+  GIT_INDEX_FILE="$idx" git -C "$g" read-tree "$head" || return 1
+  for p in "${pages[@]}"; do GIT_INDEX_FILE="$idx" git -C "$g" update-index --force-remove -- "$p" || { rm -f "$idx"; return 1; }; done
+  tree="$(GIT_INDEX_FILE="$idx" git -C "$g" write-tree)" || { rm -f "$idx"; return 1; }
+  rm -f "$idx"
+  hsha="$(git -C "$g" rev-parse "$head")" \
+    && bp="$(git -C "$g" -c user.name=specs-review -c user.email=specs-review@invalid commit-tree -m "specs-review: ${hsha:0:8} without ${path}" "$tree")" \
+    && gc="$(git -C "$g" -c user.name=specs-review -c user.email=specs-review@invalid commit-tree -p "$bp" -m "specs-review: ${path} at ${hsha:0:8}" "${head}^{tree}")" \
+    && git -C "$g" replace -f "$hsha" "$gc" || return 1
+  printf '%s' "$bp"
+}
+
 # pack_tested_tree <git-dir> <head-ref> <allure-results-dir> → the tested base sha on stdout when
 # the head was overlaid, "" otherwise (rc 0 always; a skipped overlay says why on stderr). A
 # pull_request CI run tests refs/pull/N/merge (actions/checkout's default), while the suite stamps
@@ -1160,7 +1233,9 @@ pack_tested_tree() {
 # SHADOW (set by shadow_main) changes four READS, never the pack's shape: the head is fetched by
 # sha (a judged head may predate the PR's last push), the base rev is merge-base(origin/<base>,
 # head), the PR body / prior review are as of $SHADOW_ASOF, and the baseline is an ancestor of
-# that base.
+# that base. A PAGE read (SHADOW_PAGE, a path under the specs root) has no PR: the evidence is the
+# branch's own pack, the diff base is the tree without those pages (pack_page_base), and there is no
+# PR body, issue, prior review or baseline — PACK_NOTE says so to the model.
 build_pack() {
   local repo="$1" num="$2" base="$3" head="$4" specs_root="${5:-}" tests_root="${6:-}" primary_root _t
   read -r primary_root _t <<< "$(pack_roots "$repo")"
@@ -1199,9 +1274,14 @@ build_pack() {
   local results="$WORK/head-ev/allure-results" bl_json="" bl_commit=""
   mkdir -p "$WORK/head-ev"
   if [ "$specs_root" = "$primary_root" ]; then
-    evidence_download "$slug" "$head" "$WORK/head-ev" "$num" || true
+    if [ -n "${SHADOW_PAGE:-}" ]; then
+      evidence_fetch "$repo" "$base" "$head" "$WORK/head-ev" || log "[$repo#$num] evidence: no pack at evidence/${base}/${head:0:8}"
+    else
+      evidence_download "$slug" "$head" "$WORK/head-ev" "$num" || true
+    fi
     mkdir -p "$results"
-    if read -r bl_json bl_commit <<< "$(evidence_baseline_download "$slug" "$base" "$WORK/base-ev" ${SHADOW:+"$base_rev"})" && [ -n "$bl_json" ]; then
+    if [ -n "${SHADOW_PAGE:-}" ]; then :   # a page read compares with nothing
+    elif read -r bl_json bl_commit <<< "$(evidence_baseline_download "$slug" "$base" "$WORK/base-ev" ${SHADOW:+"$base_rev"})" && [ -n "$bl_json" ]; then
       log "[$repo#$num] baseline: ${base}@${bl_commit:0:8}"
     else
       bl_json=""; log "[$repo#$num] baseline: none (no pack under evidence/${base}/ on the last 100 first-parent commits)"
@@ -1222,7 +1302,11 @@ build_pack() {
   #     git read, no API call; a default-branch PR skips it entirely (its three-dot already holds M).
   local diff_base="$base_rev" upstream
   upstream="$(git -C "$WORK/repo" ls-remote --symref origin HEAD 2>/dev/null | awk '$1 == "ref:" { sub("^refs/heads/", "", $2); print $2; exit }')" || upstream=""
-  if [ -n "$upstream" ] && [ "$upstream" != "$base" ]; then
+  if [ -n "${SHADOW_PAGE:-}" ]; then
+    diff_base="$(pack_page_base "$WORK/repo" "pr-${num}" "$SHADOW_PAGE")" \
+      || { log "[$repo#$num] page base for ${SHADOW_PAGE} FAILED — no review"; return 1; }
+    PACK_NOTE="${PACK_NOTE} THERE IS NO PULL REQUEST: this is a standing read of ${SHADOW_PAGE} as it is on ${base}. The spec diff prints those pages as added only because the launcher diffs from a tree without them; nothing in them is new. So check 2's listing under 'Spec changes:', check 3 (removed rows), a missing baseline and the round rules do not apply and are not findings. Every other check of both briefs applies to every rule on the pages."
+  elif [ -n "$upstream" ] && [ "$upstream" != "$base" ]; then
     if git -C "$WORK/repo" fetch -q origin "+refs/heads/${upstream}:refs/remotes/origin/${upstream}"; then
       diff_base="$(pack_diff_base "$WORK/repo" "$base_rev" "pr-${num}" "origin/${upstream}")"
     else
@@ -1237,7 +1321,9 @@ build_pack() {
   python3 -m zipfile -e "$WORK/snippets.whl" "$WORK/snippets" \
     || { log "[$repo#$num] snippets wheel extract FAILED — no review"; return 1; }
   # 3) the context the pack carries but cannot fetch itself: PR body, issue intent, prior review
-  if [ -z "${SHADOW:-}" ]; then
+  if [ -n "${SHADOW_PAGE:-}" ]; then
+    printf '# Standing read of %s\n\nNo pull request: the pages as they are on %s at %s.\n' "$SHADOW_PAGE" "$base" "$head" > "$ctx/pr-body.md"
+  elif [ -z "${SHADOW:-}" ]; then
     gh pr view "$num" --repo "$slug" --json title,body,url -q '"# " + .title + "\n\n" + .url + "\n\n" + (.body // "")' > "$ctx/pr-body.md" \
       || { log "[$repo#$num] PR body read FAILED — no review"; return 1; }
   else
@@ -1245,8 +1331,12 @@ build_pack() {
       || { log "[$repo#$num] PR body (as of ${SHADOW_ASOF}) read FAILED — no review"; return 1; }
   fi
   [ -s "$ctx/pr-body.md" ] || { log "[$repo#$num] PR body read came back EMPTY — no review"; return 1; }
-  issue_intent "$slug" "$num" > "$ctx/issue-intent.md"
   local revs prior
+  if [ -n "${SHADOW_PAGE:-}" ]; then
+    printf 'issue intent: none, a standing read has no issue (check 1 grounds rows in the page prose, a use case or an External: clause)\n' > "$ctx/issue-intent.md"
+    printf 'previous review: none, a standing read has no rounds\n' > "$ctx/prior-review.md"
+  else
+  issue_intent "$slug" "$num" > "$ctx/issue-intent.md"
   if revs="$(gh api --paginate "repos/${slug}/pulls/${num}/reviews" --jq '.[]' 2>/dev/null | jq -s .)"; then
     [ -n "${SHADOW:-}" ] && revs="$(jq -c --arg t "$SHADOW_ASOF" '[ .[] | select((.submitted_at // "") < $t) ]' <<< "$revs")"
     prior="$(prior_review_pick "$revs")"
@@ -1254,6 +1344,7 @@ build_pack() {
     printf '%s\n' "${prior:-previous review: none, this is round 1}" > "$ctx/prior-review.md"
   else
     printf 'previous review: the reviews read FAILED; treat this as round 1 and say so\n' > "$ctx/prior-review.md"
+  fi
   fi
   # 3c) the context pack (allure-behavior-snippets evidence-pack): touched rules + sections + the
   #     spec diff + the specs tree + evidence + digest + attachments + baseline + process/ briefs.
@@ -1522,23 +1613,38 @@ admission_summary() {
     || jq -cn --argjson h "$1" '{http:$h}'
 }
 
+# page_head <slug> <branch> → the newest of the branch's last 100 commits with a pack in the bucket,
+# else the tip (the pack then states the absence)
+page_head() {
+  local shas sha
+  shas="$(gh api "repos/$1/commits?sha=$2&per_page=100" --jq '.[].sha')" || return 1
+  while read -r sha; do evidence_exists "${1#*/}" "$2" "$sha" && { printf '%s' "$sha"; return 0; }; done <<< "$shas"
+  printf '%s' "${shas%%$'\n'*}"
+}
 # shadow_one <repo> <num> <head|""> → one record under $SHADOW_OUT (rc 0 = recorded with a verdict,
 # 1 = recorded without one: defer / error / timeout / no parsable verdict — the row says which)
 shadow_one() {
   local repo="$1" num="$2" head="$3" slug="${ORG}/$1" pv base revs cell rec t0 rc=0
   cell="${SHADOW_HARNESS}@${SHADOW_RAIL:-policy}"
   t0="$(date +%s)"
-  pv="$(gh pr view "$num" --repo "$slug" --json headRefOid,baseRefName)" || { log "[$repo#$num] shadow: PR read FAILED"; return 1; }
+  if [ -n "${SHADOW_PAGE:-}" ]; then
+    base="$(gh api "repos/${slug}" --jq .default_branch)" && { [ -n "$head" ] || head="$(page_head "$slug" "$base")"; } && [ -n "$head" ] \
+      || { log "[$repo:$SHADOW_PAGE] shadow: branch read FAILED"; return 1; }
+    pv="$(jq -cn --arg h "$head" --arg b "$base" '{headRefOid:$h, baseRefName:$b}')"
+  else
+    pv="$(gh pr view "$num" --repo "$slug" --json headRefOid,baseRefName)" || { log "[$repo#$num] shadow: PR read FAILED"; return 1; }
+  fi
   [ -n "$head" ] || head="$(jq -r .headRefOid <<< "$pv")"
   if [ "${#head}" -ne 40 ]; then head="$(gh api "repos/${slug}/commits/${head}" --jq .sha)" || { log "[$repo#$num] shadow: cannot resolve ${head}"; return 1; }; fi
   base="$(jq -r .baseRefName <<< "$pv")"
-  revs="$(gh api --paginate "repos/${slug}/pulls/${num}/reviews" --jq '.[]' 2>/dev/null | jq -s .)" || revs='[]'
+  revs='[]'
+  [ -n "${SHADOW_PAGE:-}" ] || revs="$(gh api --paginate "repos/${slug}/pulls/${num}/reviews" --jq '.[]' 2>/dev/null | jq -s .)" || revs='[]'
   SHADOW_ASOF="$(shadow_as_of "$revs" "$head")"; local asof_src="first own review at head"
   [ -n "$SHADOW_ASOF" ] || { SHADOW_ASOF="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; asof_src="now (no own review at this head)"; }
   local tag="${repo}-${num}-${head:0:8}-${SHADOW_HARNESS}@${SHADOW_RAIL:-policy}"
   rec="$SHADOW_OUT/${tag}.json"; rm -f "$rec"
   WORK="$SHADOW_WORK/$tag"; rm -rf "$WORK"; mkdir -p "$WORK"; SHADOW_BASE_COMMIT=""
-  shadow_record "$rec" "repo=$(js "$repo")" "pr=$num" "head=$(js "$head")" "as_of=$(js "$SHADOW_ASOF")" "as_of_source=$(js "$asof_src")" \
+  shadow_record "$rec" "repo=$(js "$repo")" "pr=$([ -n "${SHADOW_PAGE:-}" ] && echo null || echo "$num")" "page=$(js "${SHADOW_PAGE:-}")" "head=$(js "$head")" "as_of=$(js "$SHADOW_ASOF")" "as_of_source=$(js "$asof_src")" \
     "cell=$(jq -cn --arg h "$SHADOW_HARNESS" --arg r "$SHADOW_RAIL" --arg t "$SHADOW_TIER" --arg role "$SHADOW_ROLE" '{harness:$h, rail:(if $r == "" then null else $r end), tier:(if $t == "" then null else $t end), role:$role}')" \
     "today=$(jq -cn --arg l "$LENS_BASE" --arg w "$SNIPPETS_VERSION" '{lens:$l, snippets:$w, issue_intent:"current"}')" \
     "confinement=$(js "$([ "$SHADOW_HARNESS" = goose ] && echo env-only || echo env+tool-scope)")"
@@ -1546,13 +1652,18 @@ shadow_one() {
   # the FIRST touched root pair (touched_pairs): a shadow cell reviews one pack; a PR touching
   # several roots records which one it read
   local files sroot troot nroots
-  files="$(gh api --paginate "repos/${slug}/pulls/${num}/files" --jq '.[].filename' 2>/dev/null)" || files=""
+  if [ -n "${SHADOW_PAGE:-}" ]; then files="${SHADOW_PAGE%/}/"
+  else files="$(gh api --paginate "repos/${slug}/pulls/${num}/files" --jq '.[].filename' 2>/dev/null)" || files=""; fi
   nroots="$(touched_pairs "$repo" "$files" | grep -c .)"
   read -r sroot troot <<< "$(touched_pairs "$repo" "$files" | sed -n 1p)"
   shadow_record "$rec" "roots=$(jq -cn --arg r "$sroot" --arg t "$troot" --argjson n "$nroots" '{specs:$r, tests:$t, touched:$n}')"
+  if [ -n "${SHADOW_PAGE:-}" ] && [[ "${SHADOW_PAGE%/}/" != "${sroot}/"* ]]; then
+    log "[$repo:$SHADOW_PAGE] shadow: not under a specs root of ${repo} ($(pack_root_pairs "$repo" | cut -d' ' -f1 | paste -sd' '))"
+    shadow_record "$rec" 'outcome="bad-page"'; return 1
+  fi
   local prc=0; build_pack "$repo" "$num" "$base" "$head" "$sroot" "$troot" || prc=$?
   shadow_record "$rec" "base_commit=$(js "$SHADOW_BASE_COMMIT")" \
-    "touched_rules=$(jq -Rsc 'split("\n") | map(select(. != ""))' "$WORK/inputs/touched-rules.txt" 2>/dev/null || echo null)"
+    "touched_rules=$([ -f "$WORK/inputs/touched-rules.txt" ] && jq -Rsc 'split("\n") | map(select(. != ""))' "$WORK/inputs/touched-rules.txt" || echo null)"
   case "$prc" in
     0) ;;
     4) log "[$repo#$num] shadow: no rule touched — the mechanical approval (no LLM)"
@@ -1637,7 +1748,7 @@ shadow_main() {
     esac
   done
   case "$SHADOW_HARNESS" in claude|opencode|goose) ;; *) log "shadow: --harness claude|opencode|goose is required (got '${SHADOW_HARNESS}')"; return 2;; esac
-  [ "${#prs[@]}" -gt 0 ] || { log "shadow: no PRs (<repo>#<n>[@<sha>] …)"; return 2; }
+  [ "${#prs[@]}" -gt 0 ] || { log "shadow: nothing to read (<repo>#<n>[@<sha>] or <repo>:<path under a specs root>[@<sha>] …)"; return 2; }
   gh() { gh_shadow "$@"; }   # from here on every gh call in this process is the read-only one
   [ -n "$(token)" ] || { log "shadow: no GitHub token (specs-reviewer-git) — a shadow run reads PRs and CI artifacts"; return 2; }
   _tok="$(token)"; export GH_TOKEN="$_tok"
@@ -1648,11 +1759,15 @@ shadow_main() {
   trap '[ -n "$SESSION_ID" ] && gw_curl -fsS --max-time 10 -X DELETE "${GATEWAY_URL}/sessions/${SESSION_ID}" >/dev/null 2>&1; rm -rf "$SHADOW_WORK"' EXIT
   local ref repo num head missing=0
   for ref in "${prs[@]}"; do
-    if ! [[ "$ref" =~ ^([A-Za-z0-9._-]+)#([0-9]+)(@([0-9a-f]{7,40}))?$ ]]; then log "shadow: bad PR ref '$ref'"; missing=$((missing+1)); continue; fi
-    repo="${BASH_REMATCH[1]}"; num="${BASH_REMATCH[2]}"; head="${BASH_REMATCH[4]}"
+    SHADOW_PAGE=""
+    if [[ "$ref" =~ ^([A-Za-z0-9._-]+)#([0-9]+)(@([0-9a-f]{7,40}))?$ ]]; then
+      repo="${BASH_REMATCH[1]}"; num="${BASH_REMATCH[2]}"; head="${BASH_REMATCH[4]}"
+    elif [[ "$ref" =~ ^([A-Za-z0-9._-]+):([A-Za-z0-9][A-Za-z0-9._/-]*)(@([0-9a-f]{7,40}))?$ ]] && [[ "${BASH_REMATCH[2]}" != *..* ]]; then
+      repo="${BASH_REMATCH[1]}"; SHADOW_PAGE="${BASH_REMATCH[2]}"; head="${BASH_REMATCH[4]}"; num="page-$(tr -c 'A-Za-z0-9\n' - <<< "$SHADOW_PAGE")"
+    else log "shadow: bad ref '$ref'"; missing=$((missing+1)); continue; fi
     shadow_one "$repo" "$num" "$head" || missing=$((missing+1))
   done
-  log "shadow: ${#prs[@]} PR(s), ${missing} without a verdict — records in ${SHADOW_OUT}"
+  log "shadow: ${#prs[@]} ref(s), ${missing} without a verdict — records in ${SHADOW_OUT}"
   local f; for f in "$SHADOW_OUT"/*.json; do [ -s "$f" ] && printf 'SHADOW-RECORD %s\n' "$(jq -c . "$f")"; done
   [ "$missing" -eq 0 ] || return 3
 }
@@ -1761,6 +1876,9 @@ for repo in $SPECS_REVIEW_REPOS; do
         *) log "[$repo#$num] mechanical approve FAILED"; N_ERR=$((N_ERR+1));;
       esac
       continue
+    fi
+    if pack_pending "$pr_json" "$repo" "$files"; then
+      log "[$repo#$num] no evidence pack at ${head:0:8} yet, its checks finished under ${PACK_WAIT_S} s ago — waiting for the publisher"; continue
     fi
     # re-opened by a body edit after our own CHANGES_REQUESTED at this content commit: the edit's
     # time rides along — a SPECS ROOT REVIEW comment older than it is the answered round's, not this one's

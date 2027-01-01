@@ -187,6 +187,14 @@ operator's call. Reviewing any size by splitting the pack is a noted requirement
 (snippets ≥ 0.6.8: the prior rounds' pass-2 rulings as keys, so a survivor is re-listed, never
 re-argued).
 
+**A pack that lands after the checks.** A repo whose evidence comes from several workflows publishes
+it from a `workflow_run` after the last one, which is not in the PR's rollup, so the PR is green
+before its pack exists. For such a repo (`pack_after_checks`: idp-system) the tick holds the PR while
+its newest check is younger than `PACK_WAIT_S` (15 min) and the head has no pack (`pack_pending`);
+after that the pass runs and the pack states the absence. A repo publishes ONE pack per head: the raw
+results of all its runs in one flat `allure-results/` (the builder does not descend into
+directories) under one `environment.properties`.
+
 **Evidence at head.** Only a run stamped `git.commit=<head>` in `environment.properties` counts
 (CONVENTIONS § The head/artifact stamp); the pack's `Stamp:` line says whether it does. The gateway
 suite runs in-process against the source CI checked out: on a PR that is the test merge of the head
@@ -257,6 +265,26 @@ base URL, key or model ([GW-SESSIONS-ENV](../../gateway/specs/endpoints/sessions
 Tool scope differs by cell. claude keeps the live allow-list. opencode denies
 edit/bash/webfetch/external_directory (`OPENCODE_PERMISSION`). goose has no path-scoped read, so
 its `developer` builtin keeps a shell, and its records say `confinement: env-only`.
+
+### The page read — a review without a pull request
+
+The tick reviews what a PR touches. To read a page, or a directory of pages, as it stands on the
+default branch, give the same shadow run a ref `<repo>:<path under a specs root>[@<sha>]`:
+
+```bash
+argo submit -n agent-coordinator --from workflowtemplate/specs-review-shadow \
+  -p image="$(sed -n 's/^AGENT_COORDINATOR_IMAGE=//p' argocd/components/agent-images/images.env)" \
+  -p harness=claude -p prs="idp-system:specs/login/log.md idp-system:specs/login/challenge.md"
+```
+
+One pass per ref, with the same pack, lens, briefs and confinement. The commit is the branch's newest
+with an evidence pack, unless the ref pins one. The diff base is that commit's tree without the pages
+(`pack_page_base`), so every rule on them is touched and printed whole. There is no PR body, issue,
+prior review or baseline, and the prompt says that their absence is no finding. Nothing is posted:
+each review is framed in the pod's log (`SHADOW-REVIEW-BEGIN <tag>`) and in the `shadow` artifact,
+and whoever ordered the read files what it found. A run has a 1 h deadline and a pass takes at most
+10 min, so give at most five refs per submission; the runs queue on the mutex. The repo must be in
+the `specs-reviewer-git` chain; it need not be in `SPECS_REVIEW_REPOS`.
 
 **Measurements: 2026-10-17, the first cell sweep.** Four merged PRs whose live verdicts are known were replayed at the heads the live reviewer judged:
 - #2635 at `02c7fb58`, round 1: CHANGES_REQUESTED `R2`, no `Spec changes:` section;
@@ -419,7 +447,10 @@ CODEOWNERS; §Reach below).
    image; a digest stamp needs the image build to run the suite.
 3. **`Spec changes:` as a deterministic pre-open check** (the 2026-07-25 oracle retros asked):
    the reviewer is the backstop, not the first line. Unchanged.
-4. **Reach.** Per island, operator's call. The adoption order (oracle-fleet, 2026-10-27): install
+4. **Reach.** Per island, operator's call. idp-system (asked 2027-01-01) is prepared, not live: the
+   App, the token chain, its bucket and its lens block are in place, which is enough for page reads.
+   `SPECS_REVIEW_REPOS` waits for its first evidence pack (idp-system#100): without one the evidence
+   brief finds every touched rule unproven. The adoption order (oracle-fleet, 2026-10-27): install
    the App there FIRST (a token request naming an uninstalled repo fails for every repo), then one
    PR adds the repo to the `specs-reviewer-git` chain's `repositories` + `SPECS_REVIEW_REPOS` +
    `evidence_bucket` + a lens block, then — only once the identity is seen approving there — apply
