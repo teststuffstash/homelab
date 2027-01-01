@@ -28,7 +28,7 @@ GitHub-outage fallback, not a live read path, so its mostly-idle runner (two rep
 + tool versions live in the repo's `devbox.json` (+ `scripts/`), not in CI YAML. Consequences:
 
 - The same gate runs **locally and in CI**, identically (`devbox run ci` in the STACK repos —
-  homelab itself is the deliberate exception: no aggregate `ci` task, ~55 named `devbox run`
+  homelab itself is the deliberate exception: no aggregate `ci` task, the named `devbox run`
   tasks run by `.github/workflows/ci.yaml`, which also carries inline blocks (the ADR-103
   ratchet, `tofu fmt`, the ghcr pre-warm, the changed-paths skip map) that gate the workflow
   rather than the code. Since 2026-08-31 (#518) the heavy suites (`prometheus-rules-lint`,
@@ -87,6 +87,9 @@ into it, and that merge starts a new `ci` run. Until this rule the run repeated 
 selection, though the earlier green run had already tested the PR's content. Measured over
 2026-12-21 → 12-23 (44 h, 468 PR runs): 279 were such reruns, and a scan-island PR needed up to 14
 of them because each took 9 minutes and the next merge cancelled it before it finished.
+
+Re-measured 2027-01-01 (218 PRs merged since 12-25, 129 with an updater merge): first updater merge → merged is 6.1 min median and
+19.6 min p90 (7.4 and 46 before the rule), 65.7 max.
 
 The rule lives in `scripts/diff-ci.sh --ci-outputs` (`rerun_delta`), so ci.yaml is unchanged. It
 applies when all of these hold:

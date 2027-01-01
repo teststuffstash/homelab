@@ -24,6 +24,8 @@ Two needs, one substrate:
    coordinator's "learned live on #18" notes) becomes a scheduled, evidence-based loop that
    *proposes* process changes through the existing human gates.
 
+**Tracked by:** FU-228 (bucket retention: what a 30-day sweep must keep).
+
 ## Persistence per role (the 2026-07-08 gap table, current since §A1 shipped)
 
 | Role | Transcript today | Survives pod? |
@@ -529,7 +531,7 @@ its sampled event/task counts, and late-arrival counts. The current collector do
 session manifests or legacy commit statuses: unknown run/cost coverage stays unknown, and
 machine stats records on an issue and PR are not assumed to be distinct worker attempts.
 Ranking uses observed CI/review failures, direct activity and standing idle exposure; total
-role-cost ranking awaits the existing FU-058 emitter work. Old undated ledger totals are never
+role-cost ranking awaits emitter work that has no tracker home (the 2026-08-19 build-wave note below). Old undated ledger totals are never
 substituted for missing weekly measurements.
 
 **Accepting work.** After cross-review, supply a separate JSON decisions file keyed by finding
@@ -759,7 +761,7 @@ consumed only as ephemeral report lines in workflow logs. This leg makes it cons
 
 ### C1. Item class series (emitter)
 
-`coordinator-scan.sh` now includes `item_class_push()` — a function that pushes
+The scan (the scan island's [signals](../../islands/scan/specs/signals.md) member; `item_class_push()` in the old `coordinator-scan.sh`) pushes
 `agent_item_class{repo,item,class,who} = 1` and
 `agent_item_class_since_timestamp_seconds{...}` to the pushgateway (job `agent_board`),
 grouped per namespace exactly like `agent_scan_phase_*` (homelab#283). Group-replace per

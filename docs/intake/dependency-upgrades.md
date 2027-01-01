@@ -21,13 +21,13 @@ Body shape: edit
   `version set` / `S9` (the Renovate stint), or every `Touches` entry under the prefixes. Renovate's
   own PRs are not intake inputs — the lanes own them.
 - **Majors are not a queue.** A major goes through the `major` lane's lens (upstream research +
-  platform-compat under the lens's headings, `agents/major-handoff.sh`, human merge unless the class
+  platform-compat under the lens's headings, `islands/scan/bin/major-handoff.sh`, human merge unless the class
   arms — [`dependency-upgrades.md`](../dependency-upgrades.md) §2 Review). An issue asking for a major
   bump is `seat` (or `standing` if no consumer needs it now); never write its body as queue-ready.
 - **Gate / deploy**: lane by class (automerge / deps-review / major); a pin's merge reaches live by
   its class's edge (ArgoCD sync, the box's helm/tofu apply under the upgrade lease — ADR-150/152).
 - **Operator-only**: lane and grouping rules in `renovate-global.json`, an `opentofu` major (the one
-  one-way door — state stamp), version-set membership rulings (§Version SETS, owner #2014),
+  one-way door — state stamp), version-set membership rulings (§Version SETS),
   anything the [stint](../glossary.md) container (#1985) marks pending.
 
 ## Sources

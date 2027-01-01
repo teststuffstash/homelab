@@ -80,10 +80,10 @@ sync is the outage above.
    Re-render the client configs afterwards (`devbox run kubeconfig` / `talosconfig`
    → `scripts/client-configs.sh`) or the jail and the box keep dialling the old address (§CP8).
 
-**All three steps restart apiservers, and on this fleet that has three known fallouts:** Cilium drops
-the `10.96.0.1:443` backend fleet-wide and does not re-sync
-([FU-258](spikes/cilium-apiserver-restart-backend-loss.md) — `devbox run maint cilium-check`;
-`cp-upgrade` gates on it by itself), and SA tokens die if the issuer moves (C1). (The Argo
+**All three steps restart apiservers, and on this fleet that has two known fallouts:** on Cilium 1.19.1
+with one control plane the agents lost the `10.96.0.1:443` backend fleet-wide without a re-sync (not seen on
+1.20.4 with three — [the spike](spikes/cilium-apiserver-restart-backend-loss.md); still check with
+`devbox run maint cilium-check`, and `cp-upgrade` gates on it by itself), and SA tokens die if the issuer moves (C1). (The Argo
 controller's configmap hot-loop on a restart is gone since v4.1.4 — FU-260, archived 2026-10-14.) Open a window first:
 [`/maintenance-window`](../.claude/skills/maintenance-window/SKILL.md).
 

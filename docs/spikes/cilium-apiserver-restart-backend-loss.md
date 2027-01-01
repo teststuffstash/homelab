@@ -1,8 +1,9 @@
 # Spike — Cilium drops the `kubernetes` Service backend when the apiserver restarts
 
-**Tracked by:** FU-258. **Status:** reproduced twice, not root-caused; was PARKED behind the upgrade
-debt (§Why this is parked) — that prerequisite is MET: Cilium 1.20.4 live since 2026-10-31 (#3054,
-FU-319). Not reproduced at agent level on 1.20.4 with 3 CPs (2026-11-19, 11-21 restarts), but that probe cannot see one of three backends dropped — step 1's per-node read at the next deliberate apiserver restart is owed (FU-258 holds the next action). **Environment:** Cilium 1.19.1, `kubeProxyReplacement=true`,
+**Status:** closed 2027-01-01 (FU-258, archived): reproduced twice on Cilium 1.19.1 with one control plane, not on 1.20.4 with three;
+root cause unknown, guards kept (`maint cilium-check`, the `cp-upgrade` and box-helm gates). The last read: all three apiservers restarted
+together 2027-01-01 00:54Z, and ~17 h later each of the 14 agents (none restarted since) held 3 of 3 backends in both `service list` and
+`bpf lb list`. The maps were not captured during the restart itself. **Environment:** Cilium 1.19.1, `kubeProxyReplacement=true`,
 `bpf-lb-sock=false`, `k8sServiceHost=localhost` / `k8sServicePort=7445` (Talos KubePrism),
 Kubernetes v1.36.1, **one** control plane. First seen 2026-09-20.
 
@@ -83,31 +84,6 @@ Not unique to us in *class*, but no upstream issue was found matching this sympt
   so the standard "you forgot `k8sServiceHost`" answer does not apply.
 - [v1.19.4](https://github.com/cilium/cilium/releases/tag/v1.19.4) carries EndpointSlice
   watch-related fixes, none of which plainly names this symptom.
-
-## Why this is parked
-
-Characterising a bug on **1.19.1** describes a version we should not be running, and upstream's
-first question on any report is whether it reproduces on current. Cilium **1.20.2** lists
-Kubernetes 1.33–1.36 as e2e tested, so our 1.36.1 is in range and the upgrade is the honest
-prerequisite, not 1.19.4 (operator ruling, 2026-09-20).
-
-Reproducing it also means deliberately restarting the apiserver on the live cluster — the same
-outage twice over — which is not worth paying to characterise a version we intend to leave.
-
-This sits behind the upgrade debt generally: the fleet drifted because nothing pushed it
-(`ROADMAP.md` §G-D ruled 2026-09-18 that the **rollout is automated first**, Renovate on class-6
-after). Revisit once Renovate is live and the fleet is current.
-
-## What would settle it
-
-1. On **1.20.x** (1.20.4 is what landed, 2026-10-31 — #3054), restart the apiserver deliberately (in a maintenance window) and capture, on at
-   least three nodes including the apiserver's own: `cilium-dbg service list`, `cilium-dbg bpf lb
-   list`, and the agent log around the restart (k8s watch errors, reflector resync).
-2. If it reproduces: file upstream with that pair of outputs — the divergence question above is
-   the first thing a maintainer will ask.
-3. If it does not: record the version that fixed it and close, keeping the mitigation as a belt.
-4. Either way, re-run at **three** control planes (in place since 2026-09-22, ADR-133 — the precondition is met) to settle whether the single-CP endpoint-set
-   emptying is load-bearing.
 
 ## Mitigation — the control-plane verb guards itself (2026-09-20)
 

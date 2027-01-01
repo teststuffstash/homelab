@@ -21,7 +21,7 @@ def answers() -> list:
     for world in RECORDED:
         prov = parse_provenance((WORLDS / world / "provenance.yaml").read_text("utf-8"))
         for w in prov["writes"]:
-            out += [pytest.param(world, f"{w['op']}.{s}.json", id=f"{world}/{w['op']}.{s}") for s in w.get("statuses", [])]
+            out += [pytest.param(world, f"{w['op']}.{s}.json", id=f"{world}/{w['op']}.{s}") for s in w.get("statuses", []) if s != "204"]  # 204: no content, no file
     return out
 
 

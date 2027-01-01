@@ -90,12 +90,13 @@ def claim_doc(state: str, workers: tuple[str, ...] = REPOS) -> str:
 def decode_faults(cell: str) -> dict[str, dict]:
     if cell == "none":
         return {}
-    if cell == "collapse prints two deleted lines":
-        return {"collapse": {"stdout": "".join(f"report doorbell-collapse-deleted platform-agents coordinate-perstack-{x}\n" for x in ("nk26h", "pm9cg"))}}
+    if cell.startswith("collapse prints "):
+        return {"collapse": {"stdout": "".join(f"{x}\n" for x in ticks(cell))}}
     if m := re.fullmatch(r"(\w+)(?:\(([\w-]+)\))? exits (\d+)", cell):
         return {f"{m[1]}:{m[2]}" if m[2] else m[1]: {"rc": int(m[3])}}
-    if cell.startswith("fast prints a `spawn` line"):
-        return {"fast": {"stdout": "spawn changes-requested|homelab|pr-3147 master\n"}}
+    if cell.startswith("fast prints `spawn "):
+        [line] = ticks(cell)
+        return {"fast": {"stdout": line + "\n"}}
     [line] = ticks(cell)
     full = {"report fast-path-held …": "report fast-path-held teststuffstash/homelab#3147 item=pr-3147",
             "report fast-path-fallthrough …": "report fast-path-fallthrough teststuffstash/homelab#3147 reason=wip"}[line]

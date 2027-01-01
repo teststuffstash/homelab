@@ -79,7 +79,7 @@ _Fig. 2: Integration & Delivery Plane — the path from a commit to a reconciled
 - ✅ ArgoCD GitOps front (app-of-apps in `argocd/`, sourced from GitHub; Forgejo = major-outage fallback only, FU-007).
   Reconciles CloudNativePG → Postgres → Infisical → External Secrets Operator and the app layer.
 - ✅ CI: self-hosted two-tier (`docs/ci.md`) — in-cluster **ARC** (`runs-on: homelab-ephemeral`) +
-  the **Proxmox VM runner** (ADR-082) for Docker/binfmt builds; Forgejo `act_runner` for Tier-B.
+  the two **Proxmox VM runners** (ADR-082) for Docker/binfmt builds; Forgejo `act_runner` for Tier-B.
 - ✅ Pull-through OCI mirrors live (ADR-091, `argocd/resources/registry-cache/` + `pypi-cache/` + `npm-cache/` — docker.io, ghcr, mcr, pypi, npm; VIPs in `SERVICES.md`) + the first-party `registry.teststuff.net` (ADR-121); the apt leg of ADR-070 stays open.
 
 ## 3 · Resource Plane
@@ -109,7 +109,7 @@ _Fig. 3: Resource Plane — where YAMLs finally meet hardware (IPMI only on the 
 - ✅ Cloudflare Tunnel (Home Assistant remote access via `ha.teststuff.net` + mTLS, `docs/cloudflare.md`);
   `teststuff.net` DNS now on Cloudflare.
 - ✅ Garage S3 (LAN-only, ADR-031/073) + Postgres via CloudNativePG (ADR-046).
-- 🟡 Backups: Longhorn + CNPG to the backup Garage LIVE (FU-299, `docs/longhorn-backup.md`); Home Assistant `/config` → S3 (FU-013) and Civo burst 🔜.
+- 🟡 Backups: Longhorn + CNPG to the backup Garage LIVE (FU-299, `docs/longhorn-backup.md`); Home Assistant `/config` is in the Longhorn half; the router config is copied daily, encrypted, to the in-cluster Garage. 🔜 the off-site copy (FU-299, parked) and Civo burst.
 - ✅ CARP router pair nx-02 + pve (ADR-144/145, complete 2026-10-09 — `docs/router-move.md`). ⬜ Network Zigbee coordinator (to buy — FU-034).
 - ⬜ **Time is not served on the LAN, by decision** (operator, 2026-09-22): nothing declares
   `machine.time`, so every Talos node uses Talos's built-in default `time.cloudflare.com` over the

@@ -67,7 +67,7 @@ Four platform-wide design rules bound every brief (operator, 2026-07-27; the thi
 | family | fires on | members (live) | members (planned) |
 |---|---|---|---|
 | dispatch-on-work | scan-emitted work unit (issue/PR state) | fixer; infra-fixer (FU-106 — detector + infra-enrich 2026-07-27, oracle-iac twin 2026-08-02; both -iac repos have merged rides) | |
-| dispatch-on-event | reviewable transition (exporter edge) | reviewer | + lenses (FU-101) |
+| dispatch-on-event | reviewable transition (exporter edge) | reviewer + [lenses](#lenses-fu-101) | |
 | dispatch-on-schedule | cron (level-triggered) | retro; prober (FU-102 — `probe-<stack>` since 2026-08-24) | audit-pass (FU-101 e-ITS) |
 | dispatch-on-alert | Alertmanager firing | responder v2 (triage-first, GitOps-verbs) | remediation whitelist; selfQueue |
 | dispatch-on-goal | a human-queued mission (research) / Goal issue | researcher (first mode proven E2E 2026-07-27 — sleep spec PR #38) | FU-090(c) auto-dispatch; meta-coordinator machinery (FU-086/FU-090) |
@@ -82,7 +82,7 @@ Four platform-wide design rules bound every brief (operator, 2026-07-27; the thi
   labor: [`fixer-context.md`](fixer-context.md) (FU-114, born from the #48 no-docker autopsy, where a `fix`-only recipe and an unadvertised
   environment primed a `fixer.docker:true` ride to assume "no docker" — all three layers built since)
 - **boundary**: fixer ns == repo; branch-scoped ~1h git token, budget-capped OpenRouterKey; per-stack egress CNP
-- **machinery**: predicate = `coordinator-scan.sh` clauses (queued-dispatch, c4c5, changes-requested,
+- **machinery**: predicate = the scan's clauses (the [scan island](../../islands/scan/specs/switch-over.md); the old `coordinator-scan.sh` is the fallback) (queued-dispatch, c4c5, changes-requested,
   merge-conflict, unarmed-major; deps-closed FU-087, footprint-free (ADR-097 Touches: intersection)
   + REPO_MAX_WIP/REPO_PR_CAP ceilings, repo-dispatchable, capacity);
   edge = `/coordinate` doorbell (item units shipped — ADR-094/FU-086, archived; reviewer verdicts
@@ -95,7 +95,7 @@ Four platform-wide design rules bound every brief (operator, 2026-07-27; the thi
 - **brief**: `agents/coordinator/README.md` (loaded by absolute path; cwd = stack `mainRepo`)
 - **boundary**: `<stack>-agents` ns as `agentstack-loop`, broker `role=coordinator` token;
   writes = labels/comments/merge via `gh` (+ W1 ⚑ gap-flags, ADR-086; W2+ = FU-059)
-- **machinery**: predicate = `coordinator-scan.sh` (deterministic gate — no LLM on empty wakes);
+- **machinery**: predicate = the scan, as above (deterministic gate — no LLM on empty wakes);
   edge = `/coordinate` doorbell → `coordinate-perstack` routing (coordinate-argo.yaml); backstop =
   `coordinate-<stack>` */30 cron; key = `coordinator-scan` mutex + item-scoped dispatch (ADR-094);
   capacity = subscription semaphore (global) / gateway admission (per-stack); breakers = per TICK-LOG §Loop-safety
@@ -108,7 +108,7 @@ Four platform-wide design rules bound every brief (operator, 2026-07-27; the thi
   the automerge stamp, which approves only on author + content, merge-path.md §The automerge
   stamp), broker `role=reviewer` token per-run; full-repo read
 - **machinery**: inventoried guard-by-guard in [`merge-path-fsm.md`](merge-path-fsm.md)
-  (MP-T03/T04/T08). predicate = reviewable (`review-reflex.sh`: armed ∧ green ∧ (review_required
+  (MP-T03/T04/T08). predicate = reviewable (`review-reflex.sh`, on the platform stack the scan island's reflex: armed ∧ green ∧ (review_required
   ∧ ¬bot_approved_head ∨ reviewable_again)); edge = exporter POST → `review` Sensor → global +
   `review-perstack` triggers (FU-100, 2026-07-27); backstop = global */15 + `review-<stack>` crons;
   key = pod-label check + STEP-0 self-guard (deterministic-name key (repo, pr, head-sha8) —

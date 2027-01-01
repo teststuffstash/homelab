@@ -612,5 +612,5 @@ Three lessons the rollout is worth remembering for:
   console-exact only since the epoch-anchored bounds + window-DRAW pricing of PR#481.
 - **Part 1's first closeout (#420, 2026-08-19) is the stint-ritual pilot** — and the operator's
   same-day correction is the rule: a post-originals BUG sprout in the stint's own deliverable
-  BINDS and holds the parent open. Residues live on their own tracker items (FU-171/172; FU-170's went to the gateway's Goal #3118, 2026-11-23),
-  not here.
+  BINDS and holds the parent open. Residues went to their own tracker items, not here (FU-171/172, archived
+  2027-01-01; FU-170's went to the gateway's Goal #3118, 2026-11-23).

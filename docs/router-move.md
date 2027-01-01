@@ -242,10 +242,10 @@ rule — `pass out quick on lan proto tcp to 192.168.32.0/19 nopfsync`, after th
 pass-out rule — and the same 2×16 pull then ran with `stale`/`state-mismatch` flat on both nodes and
 zero `BAD state` lines (28 before). Every HAProxy connection is now unsynced on both legs; the
 forwarded and NAT states still sync.
-**The NAT states are the remaining leg (read 2026-12-21, not fixed):** the MASTER, then on 26.7.5, dropped pod → GitHub
+**The NAT states were the remaining leg (read 2026-12-21, fixed 2026-12-29, below):** the MASTER, then on 26.7.5, dropped pod → GitHub
 flows as BAD state in the :00/:30 clone bursts (`state-mismatch` +1,815 in 20 s; `GitFetchStalls` is the detector).
 The operator's ruling: detector first, then `no-sync` on the outbound NAT for WAN TCP 443, as code, in a window. Both nodes run
-26.7.11p3 since 2026-12-26, so read `state-mismatch` for a few days on that pf before building it (FU-297).
+26.7.11p3 since 2026-12-26.
 **Read on 26.7.11p3 (2026-12-28, #5613): it still climbs, and the stalls follow the jumps.** `pfctl -si` +
 `netstat -s -p pfsync` on both nodes every 10 s, 10:11Z → 20:11Z, opnsense-nx02 MASTER throughout. The MASTER's
 `state-mismatch` went 8,619 → 68,134 (+59,515) in three episodes and stayed almost flat outside them (2–14 per hour
@@ -278,6 +278,9 @@ stale on a quiet LAN is not established (operator reports name virtio multiqueue
 queues on `vtnet0`). **Remove the workaround when the fix reaches both nodes** (the issue closed, or the commit in the
 running series' `if_pfsync.c` history): empty `opnsense_nosync_rules`; the haproxy role's two `nopfsync` rules (create-if-absent only: delete them by hand on both nodes, then drop the tasks) are
 the same bug (FU-297).
+
+**Read 2027-01-01, with the rules in since 12-29 18:36Z:** MASTER `state-mismatch` +628 over the 24 h capture (largest 5-s step 22),
+against +59,515 in 10 h on 12-28, at comparable CI-ride load (peak 22.6 MB/s, then 13.9); no stalled clone since (#5613, closed).
 
 **The two rules are code (`opnsense_nosync_rules`, the `opnsense-system` role):** `pass in quick
 on lan proto tcp from (lan:network) to ! 192.168.0.0/16 port 443 no-sync` and `pass out quick on wan proto tcp to any
@@ -383,11 +386,11 @@ Mechanism of the BGP half: [`bgp.md`](bgp.md).
   the Kea API has no upsert): subnet, pool, lease 7200, `option_data_autocollect` **off** with
   routers + DNS = `.1` explicitly (autocollect would hand out the node's own `.70`), domain, the
   static reservations; Kea off under the standby profile. **Done 2026-10-01:**
-  [`opnsense/kea-dhcp.py`](../opnsense/kea-dhcp.py) — `OPN_DHCP_SERVER` (default `dnsmasq`,
+  [`opnsense/kea-dhcp.py`](../opnsense/kea-dhcp.py) — `OPN_DHCP_SERVER` (default `kea` since window 1,
   defined in `dnsmasq-dhcp.py`, which keeps the LAN data) picks the server, the other converges
   off. Test VM: every field written and read back, in-pool reservations accepted; the plain drill
   with `OPN_DHCP_SERVER=kea` PASSED — Kea leased the reserved MAC its pin and a random MAC from
-  the pool, score 31 = exactly the Kea + `dnsmasq/enable` rows. At window 1 the default flips.
+  the pool, score 31 = exactly the Kea + `dnsmasq/enable` rows.
 - **The Kea HA join drill** — **PASSED 2026-10-01** on two non-prod nodes (a kept drill VM
   `.68` as primary, its probe container leasing; the test VM `.67` joining as standby, extra
   probe NICs on its LAN; both on 26.7.5, `kea-dhcp.py` with `OPN_KEA_HA`):
@@ -524,7 +527,7 @@ the hypervisor's flooding, not the node's config.
   (#2927) first, then the role's `fetchCronIntegration` task on the MASTER, then FU-297's cert-carry.
   **Same evening: #2934 landed and was applied to both nodes (cron job + `UpdateCron` set on nx02 and pve),
   circles re-issued on the MASTER, the alert resolved.** The BACKUP's copies were carried live the same night
-  (`opnsense-cert-carry.sh nx02 pve`, #2939); scheduling the carry on the box is FU-297's next.
+  (`opnsense-cert-carry.sh nx02 pve`, #2939); the box has carried them since (#3526).
 
 - 2026-09-29 night: the inventory above. Prod, the test VM baseline and the drill all on 26.7.4_1
   (#2128), plain drill score 12 → SystemHealth pinned (#2129). The rehearsal

@@ -128,7 +128,8 @@ variable "github_runner_labels" {
 variable "github_runner_version" {
   description = "actions/runner release (check github.com/actions/runner/releases)."
   type        = string
-  default     = "2.338.0"
+  # renovate: datasource=github-releases depName=actions/runner registryUrl=https://github.com
+  default = "2.338.0"
 }
 
 variable "github_app_id" {

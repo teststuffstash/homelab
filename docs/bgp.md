@@ -103,7 +103,7 @@ was refused. What it would buy on these routers, read from the FreeBSD 15 source
   still shows Established: every `40.x` black-holes (25-minute outage, 2026-07-13). Recovery is
   a real FRR stop + start — the `restart` endpoint is a no-op. Detail: the `group_vars/opnsense.yml`
   header and [`runbook.md`](runbook.md).
-- **A fresh router's `bgpd` never starts** on first enable (FU-298); the role's
+- **A fresh router's `bgpd` never starts** on first enable; the role's
   `bgpd-running.yml` detects and cycles it, a no-op on a router where it runs.
 - **Saved is not applied:** the O-X-L collection's `reload` default is false since 26.x; the role
   forces `reload: true` for every `frr_*` call (comment in the role's `tasks/main.yml`).
