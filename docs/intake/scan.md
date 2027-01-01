@@ -34,16 +34,10 @@ Body shape: spec
   and the new component, and every difference gets a ruling (`spec` / `old` / `new`); equality is not
   required and is not the acceptance. A build item never edits a fixture (an existing
   assertion changed is a red flag, `agents/jail-subagent-card.md`). The brief clauses the pages cite (`agents/coordinator/README.md`) stay the decision text.
-- **Evidence first**: no requirement is proven. Of the 37 in the spec index
-  ([`islands/scan/specs/README.md`](../../islands/scan/specs/README.md)), 36 carry
-  `🚧 WIP → #<issue>` and every mark names an issue (the index holds which). The index row records
-  `rule("SCAN-…")`-labelled tests in `islands/scan/tests/` for 12 of them: 10 run over recorded
-  worlds — `SCAN-CLAUSE-GOAL` only for its trigger (b) hold — and the two `SCAN-SWITCH-*` rows run
-  over stand-ins (no recorded world yet). The index lags the test tree: 13 more requirements have
-  labelled tests their row does not record yet (25 ids in all — read
-  `grep -rhoE '@rule\("SCAN-[A-Z0-9-]+' islands/scan/tests | sort -u`, never this line, to tell
-  whether a requirement has tests); `SCAN-SIGNAL-REVERT` carries a dated `⚑ gap` alone (counted
-  2026-11-30; the index is the count, this line is its summary). A component row is queue-ready only once the evidence it would turn green
+- **Evidence first**: no requirement is proven. A requirement's mark is its row in the spec index
+  ([`islands/scan/specs/README.md`](../../islands/scan/specs/README.md)), read there and counted nowhere else. The
+  index can lag the test tree: `grep -rhoE '@rule\("SCAN-[A-Z0-9-]+' islands/scan/tests | sort -u` tells
+  whether a requirement has tests. A component row is queue-ready only once the evidence it would turn green
   can exist. Rows are COPIED from the page into the issue (`## Spec changes`), never re-authored.
 - **Gate / deploy**: CI + the code reviewer, then the specs reviewer: homelab's claim lists
   `islands/scan/specs` under `extraSpecs` (#3379), so a PR touching it gets a rows review over
