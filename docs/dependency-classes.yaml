@@ -99,12 +99,12 @@ classes:
     name: Cluster substrate
     extract: substrate
     where: "`tofu/variables.tf` defaults (`talos_version_*`, `kubernetes_version`, `cilium_version`) + `machines/machines.yaml`"
-    manager: "terraform (weak) — human-proposed until ROADMAP G-D (operator 2026-09-18)"
+    manager: "custom.regex → `github-releases`, one customManager per component (renovate-global.json, 2026-12-27). The Talos one also moves the three PXE/USB pins `machines-lint` holds to `var.talos_version_worker` and the generated version line in README.md / CLAUDE.md, so a bump is one commit"
     proof_head_prefixes: []
     proof_paths: []
     ledger_row: "Talos install rollout"
-    proposer: {status: human, text: "a human bump PR of the variable default — Renovate stays off class 6 until a few ATTENDED bumps through the box path have passed (operator 2026-09-21, ROADMAP G-D; the attended bumps are FU-319, the Renovate proposer after them is homelab#1988); the substrate belt says when we are behind or EOL (FU-254, docs/management-box.md §MB2)"}
-    merge_gate: {status: human, text: "PR + plan-on-PR + the install-impact line (§MB3) + the codeowner read; Kubernetes minors need a recreate-from-git drill first (design sitting 2026-09-25); a substrate minor is a `major` PR — a migration-lens read in the body, merged by the operator in an attended window (operator 2026-12-27)"}
+    proposer: {status: ok, text: "Renovate, in a fixed slot: a branch is created only on the first and third Saturday of the month (UTC), at the org 7-day release age for every update type — the ADR-166 14-day offset does not apply, no stack tests the substrate (operator rulings 2026-12-27; FU-319, homelab#1988). No Renovate PR has merged yet. The substrate belt still says when we are behind or EOL (FU-254, docs/management-box.md §MB2)"}
+    merge_gate: {status: human, text: "a Talos PATCH → `deps-review`, armed: the reviewer reads the release notes, `machines-lint` in `ci` proves the bump is whole, plan-on-PR + the install-impact line (§MB3) judge the plan. Everything else → `major`, un-armed, a person merges in an attended window: every minor (handled as a major by ruling 2026-12-27) and every Kubernetes and Cilium update, patches included, because neither has an unattended deploy path. `renovate-lane-lint` (`substrate-armed`) holds that boundary. Kubernetes minors need a recreate-from-git drill first (design sitting 2026-09-25)"}
     deploy_edge: {status: ok, text: "the box-run rollout: `mgmt-reconcile` rolls `reconcile: auto` nodes — 13/13 incl. 3 CPs on 2026-09-22 (#1879, ADR-132; VMs in place since ADR-014's 2026-09-18 amendment)"}
     detector: {status: ok, text: "`MgmtNode*Drift` declared-vs-live per node (FU-235) + the substrate currency belt (FU-254) + the rollout's workload-health hold (FU-278)"}
     revert: {status: human, text: "forward by default (rollout ruling 2026-09-22): a revert is a human commit + the same rollout; the post-apply health gate parks, never reverts"}
@@ -324,6 +324,8 @@ overrides:
     proposer: {status: gap, text: "DISABLED for this root (renovate-global.json, #2026): `tofu/cloudflare-token` is the one-shot admin-token root the box never plans — moved by hand with a jail plan"}
   argo-events:
     proposer: {status: gap, text: "HELD — `allowedVersions <2.4.29` (renovate-global.json, #4687): Renovate proposes no argo-events chart while argoproj/argo-events#4313 is open (the TLS-status race, fix PR argoproj/argo-events#4314, and the consumer stores that fail to load after the v1.9.12 store-key change); remove this override with the rule, when a chart ships the fix or the upgrade is taken as an attended window"}
+  "siderolabs/talos (PXE assets)":
+    proposer: {status: ok, text: "moves in the class-6 Talos PR — the same Renovate dependency, one commit (`machines-lint` holds the lockstep)"}
   Cilium:
     deploy_edge: {status: human, text: "a MINOR or MAJOR is NOT box-applied — the box refuses it (`helm-bump`) and the seat runs the bump in a declared window through `helm-evidence` (docs/runbook.md §\"Class-6 bump: Cilium\", FU-319); last done 2026-10-31 (#3061 1.19.10, then #3054 1.20.4). A PATCH upgrade is the box's `apply_helm` row (`bump: patch`, operator 2026-12-27 — docs/management-box.md §The Cilium row), in `mode: shadow` until its first clean read: until the flip a merged patch is read and refused, and run attended like a minor"}
   Kubernetes:

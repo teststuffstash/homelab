@@ -36,16 +36,25 @@
 #   lone-partner  a branch Renovate WILL open moves a chart whose Application declares
 #                 `homelab.teststuff.net/app-version-of: <partner>` without <partner> (#3280's shape);
 #                 the same annotation argocd-validate-pins asserts on every PR — one declaration
+#   substrate-armed  a cluster-substrate update (class 6: Talos, Kubernetes, Cilium) has `automerge: true`
+#                 outside SUBSTRATE_ARMED below. A merge is a deploy there, so a member arms only
+#                 where the management box rolls it unattended — today a Talos patch and nothing
+#                 else (docs/management-box.md capability ledger). Checked per MEMBER and for majors
+#                 too: this is the one class where an armed major is never legitimate by default.
+#   substrate-lane   a substrate member is not in the lane its row names: the armed one must be
+#                 `deps-review` alone (a reader for the release notes), every other one `major` alone
+#                 (the only un-armed label the scan owns — it ends on a person)
 # A branch with fewer members than its highest `minimumGroupSize` is printed `held`: Renovate skips
 # creating it (update/branch/index.ts — unless the branch already exists), so lone-partner skips it.
-# Majors are not asserted either way: ADR-141's armed-major rules make both states legitimate.
+# Majors are not asserted either way: ADR-141's armed-major rules make both states legitimate —
+# except the substrate's (above).
 #
 # ⚠ COMMIT FIRST: the local platform lists the tree through git, so an UNTRACKED file is invisible
 # to it — the first #2348 run (2026-10-06) extracted 340 deps and showed the new CRD Application's
 # group with one member; the same run on the committed tree extracted 341 and showed both.
 # Usage: devbox run renovate-lane-lint            # run renovate, then assert (prints the branch table)
 #        … -- --trace FILE                        # assert on an existing trace (no renovate run)
-#        … -- --self-test                         # the fixture: one good group, one legit major, one held lone partner, one of each violation
+#        … -- --self-test                         # the fixture: one good group, one legit major, one held lone partner, the four substrate lanes, one of each violation
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -94,6 +103,11 @@ import json, re, sys
 path, selftest = sys.argv[1], sys.argv[2] == "1"
 PARTNER = json.loads(sys.argv[3])
 LANE = {"automerge", "deps-review", "major", "major/awaiting-human"}
+# Class 6 (docs/dependency-classes.yaml). SUBSTRATE_ARMED is the safety boundary, kept HERE as well as
+# in the config on purpose: arming one more substrate update takes an edit to both files, and the
+# edit to this one is made when that component's box path has been proven, not before.
+SUBSTRATE = {"siderolabs/talos", "kubernetes/kubernetes", "cilium/cilium"}
+SUBSTRATE_ARMED = {("siderolabs/talos", "patch")}
 branches, stats, depcount, result = [], None, None, ""
 for line in open(path, encoding="utf-8", errors="replace"):
     try:
@@ -154,6 +168,16 @@ for ups in branches:
         violations.append((name, "no-lane", "no lane label — the un-owned class (#1988)"))
     if any({"automerge", "deps-review"} <= l for l in lanes):
         violations.append((name, "two-lanes", "one member carries both automerge and deps-review"))
+    for u, a, l in zip(ups, arms, lanes):
+        dep, ut = u.get("depName"), u.get("updateType")
+        if dep not in SUBSTRATE:
+            continue
+        box_path = (dep, ut) in SUBSTRATE_ARMED
+        if a and not box_path:
+            violations.append((name, "substrate-armed", f"{dep} {ut} has automerge true — no unattended box path exists for it; a merge would deploy it"))
+        want_lane = frozenset({"deps-review"}) if box_path else frozenset({"major"})
+        if l != want_lane or (box_path and not a):
+            violations.append((name, "substrate-lane", f"{dep} {ut} is am={'T' if a else 'F'} lane={','.join(sorted(l)) or '-'} — want {'armed ' if box_path else 'un-armed '}{','.join(want_lane)}"))
 
 for group, names in sorted((g, n) for g, n in sets.items() if setsize[g] > 1):
     # strip the major/non-major split (separateMajorMinor — alternatives, each a whole set); what remains
@@ -170,11 +194,16 @@ if violations:
     for name, kind, why in violations:
         print(f"  {kind:13} {name}: {why}")
     if selftest:
-        want = {"mixed-arm", "mixed-lane", "unarmed-lane", "no-lane", "two-lanes", "split-set", "lone-partner"}
+        want = {"mixed-arm", "mixed-lane", "unarmed-lane", "no-lane", "two-lanes", "split-set", "lone-partner", "substrate-armed", "substrate-lane"}
         got = {k for _, k, _ in violations}
         good = {n for n, e, u, _ in rows} - {n for n, _, _ in violations}
+        # the substrate rows: the four lanes as ruled pass; each wrong one fires exactly its class
+        SUBSTRATE_GOOD = {"renovate/patch-siderolabs-talos-1.14.x", "renovate/siderolabs-talos-1.x", "renovate/patch-kubernetes-kubernetes-1.36.x", "renovate/patch-cilium-cilium-1.20.x"}
+        SUBSTRATE_BAD = {"substrate-armed": {"renovate/substrate-k8s-patch-armed", "renovate/substrate-cilium-minor-armed", "renovate/substrate-talos-major-armed"},
+                         "substrate-lane": {"renovate/substrate-k8s-patch-armed", "renovate/substrate-cilium-minor-armed", "renovate/substrate-talos-patch-unarmed", "renovate/substrate-talos-minor-two-labels"}}
+        by_kind = {k: {n for n, kk, _ in violations if kk == k} for k in SUBSTRATE_BAD}
         held_ok = any(m.startswith("[held") for n, _, _, m in rows if n == "renovate/major-held")
-        if got == want and good == {"renovate/good-group", "renovate/major-ok", "renovate/major-held", "renovate/held", "renovate/patch-split", "renovate/split"} and held_ok:
+        if got == want and good == {"renovate/good-group", "renovate/major-ok", "renovate/major-held", "renovate/held", "renovate/patch-split", "renovate/split"} | SUBSTRATE_GOOD and by_kind == SUBSTRATE_BAD and held_ok:
             print("renovate-lane-lint: self-test OK (every violation class fired once, the good group passed)")
             sys.exit(0)
         print(f"renovate-lane-lint: self-test FAILED — fired {sorted(got)}, clean {sorted(good)}")
