@@ -1432,8 +1432,9 @@ finding is the terminal ride (pod, launcher, budget), not another fix round.
 **Every ci-red ride ends in a play that moves the PR or holds it.** The debounce above holds only
 once a round has completed: while no round has posted stats since the scan's marker, the gate
 re-arms on every tick (FU-199, below). So a ruling that dispatches no round and re-runs nothing
-must park — `agent/blocked`, the reason, and a `blocked-on:` marker line in the same comment
-(§Blocked-on marker below) — or the same red is handed to a new ride every tick.
+must park — the reason and a `blocked-on:` marker line in the same comment, plus `agent/blocked` with
+`blocked-on: human` only when a person must act (§Blocked-on marker below) — or the same red is handed
+to a new ride every tick.
 There is no wait play: a red that a date would clear is still a red the diff can fix. A
 `lock-intake-lint` red of the form `too new <package>@<version>` on a lock file the PR itself adds
 or re-resolves is **content**: re-dispatch a fix round that sets the resolver's age cutoff in the
@@ -1904,7 +1905,9 @@ ruling latches nothing.
 ### Grammar
 
 ```
-blocked-on: <kind>=<ref>
+blocked-on: human
+blocked-on: <issue|pr>=<number>
+blocked-on: <issue|pr>=<owner>/<repo>#<number>
 ```
 
 Where `kind ∈ {human, issue, pr}`:
@@ -1912,8 +1915,36 @@ Where `kind ∈ {human, issue, pr}`:
 | Kind | Ref | Meaning |
 |------|-----|---------|
 | `human` | *(none)* | Waiting on a human — no new review or comment since the marker was written |
-| `issue` | Issue number | Waiting on the referenced issue to close |
-| `pr` | PR number | Waiting on the referenced PR to merge or close |
+| `issue` | `<number>`: an issue or a pull request of the pull request's own repository; or `<owner>/<repo>#<number>`: one of the repository it spells | Waiting on the referenced item to close |
+| `pr` | `<number>`: an issue or a pull request of the pull request's own repository; or `<owner>/<repo>#<number>`: one of the repository it spells | Waiting on the referenced item to merge or close |
+
+### Parking on an issue or a pull request — released whole
+
+Write an `issue=` or `pr=` marker when the round cannot run until an issue or a pull request closes,
+in this repository or another. Such a ruling never writes `blocked-on: human` for that wait (the one
+exception is the private repository of another stack, below). Example: a `ci-red` ruling on a pull
+request of `teststuffstash/idp-system` whose red is a launcher fault tracked in homelab writes its
+reason and then, on a line of its own:
+
+```
+blocked-on: issue=teststuffstash/homelab#5766
+```
+
+**The marker is the whole park.** For either form, bare number or `<owner>/<repo>#<number>`:
+
+- write the reason and the marker in one comment;
+- do **not** add `agent/blocked` to the pull request or to its source issue. The source issue keeps
+  the lifecycle label it had when your ride started (e.g. `agent/review`);
+- ask no person to relabel or comment.
+
+Why: the scan tests `agent/blocked` on the pull request and on the source issue before it tests the
+marker, so a label set beside the marker still waits on a person after the blocker has closed.
+
+**Which repository you may name** in the cross-repository form: a public repository, or a repository
+of your own stack. Those are the ones the stack's scan is known to read. A round that waits on an
+issue or a pull request of a **private repository of another stack** is a person's to release:
+`agent/blocked` with `blocked-on: human`, naming the blocker in the reason. The scan cannot read that
+target, so an `issue=`/`pr=` marker would hold for ever with nobody told.
 
 ### §arbitrate — when to write it
 
@@ -1976,8 +2007,8 @@ The blocker is considered resolved when:
 - `human`: a new **human-authored** review or non-marker comment appears on the PR thread. Bot
   identities (the worker App and the reviewer bot) are excluded by login: the loop's own writes
   must never clear a marker the loop wrote.
-- `issue`: the referenced issue is closed
-- `pr`: the referenced PR is merged or closed
+- `issue` / `pr`: the item the marker names is closed (or merged), in the repository the marker names
+  (a bare number: the pull request's own). A target the scan cannot read keeps the hold.
 
 Once resolved, the next scan tick re-arms the clause and dispatch proceeds normally. The marker
 itself is NOT removed — it becomes stale and is ignored by the scan (the predicate checks the
