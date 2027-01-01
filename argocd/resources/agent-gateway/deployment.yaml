@@ -50,7 +50,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
-        fsGroup: 1000 # the PVC must be writable by the image's non-root uid (gateway/Dockerfile)
+        fsGroup: 1000 # keep: the codex-seed Secret mounts 0440, so uid 1000 reads it through this group (gateway/Dockerfile)
         seccompProfile:
           type: RuntimeDefault
       containers:

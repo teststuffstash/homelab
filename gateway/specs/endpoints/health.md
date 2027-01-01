@@ -7,13 +7,13 @@ schema: health.schema.json
 
 `/healthz` is the readiness probe's target and the one place the [store mode](../glossary.md#store-mode) is visible;
 `/livez` is the liveness probe's ([§Liveness](#liveness)).
-`{ok: true, db: "pvc", release: "<the image tag>"}` is the normal answer; `release` names the build the pod is running, so a metric sample can be tied to the release that produced it. ADR-139 keeps the gateway single-replica on SQLite
-at `/data/gateway.db` (a 1Gi Longhorn PVC); when the PVC is unusable at start the gateway **fails
+`{ok: true, db: "postgres", release: "<the image tag>"}` is production's normal answer; `release` names the build the pod is running, so a metric sample can be tied to the release that produced it. Production
+runs two replicas on Postgres ([GW-STORE](#gw-store), ADR-175, homelab#4465 since 2026-12-14): there the gateway never fails
+open — it stays unready until the database answers. With `GATEWAY_DB` a file path the store is SQLite (`db: "pvc"`); when that
+path is unusable at start the gateway **fails
 open** to an in-memory store, logs it loudly, and says so here (`db: "memory"`) — sessions, and the
 admission's capacity marks ([GW-SESSIONS-CAPACITY §Kept across a restart](sessions.md#kept-across-a-restart)),
-then live only until the next restart. The same store also runs on Postgres ([GW-STORE](#gw-store),
-`db: "postgres"`, Goal homelab#4465): there the gateway never fails open — it stays unready until the
-database answers. HA (FU-271) is a gap until the Goal's later children land. On SIGTERM the gateway
+then live only until the next restart. On SIGTERM the gateway
 [drains](#the-drain-on-sigterm): it admits nothing, both probes answer as before, and what is
 already open runs to its end.
 

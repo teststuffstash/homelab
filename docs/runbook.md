@@ -107,7 +107,7 @@ The codex rail (`gateway/`, [the spike §Lighting the rail](spikes/codex-subscri
 runs on the operator's ChatGPT subscription through a login that belongs to the **gateway alone**:
 Infisical key `CODEX_SEED_RECORD` → ESO → Secret `agent-egress/codex-seed` (key `record`,
 `argocd/resources/agent-gateway/codex-seed.yaml`) → the gateway imports it **once per content
-hash** into `GATEWAY_DB` (SQLite on its PVC) and owns every rotation from then on. Infisical holds
+hash** into `GATEWAY_DB` (Postgres, `agent-gateway-pg`) and owns every rotation from then on. Infisical holds
 the **seed only** — no write-back; a changed seed (a fresh login) **is** the lost-rotation recovery
 operation (`credential-recovery-required` clears on it). The record is exactly the four
 `Credential` fields of `gateway/src/agent_gateway/oauth.py`: `access_token`, `refresh_token`,
