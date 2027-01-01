@@ -315,7 +315,7 @@ class DispatchRun:
             return None
 
         def text(call: str) -> str:
-            status, body = self.gh.get(call)
+            status, body = self.gh.get_any(call)  # a job's log: any bytes, colour codes too
             if status != 200:
                 raise ReadFailed(f"{call} answered {status}")
             return body

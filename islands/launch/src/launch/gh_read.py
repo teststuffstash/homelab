@@ -4,7 +4,9 @@
 `(status, body)`: the status of the first line (`HTTP/2.0 404 Not Found` → 404) and the text after the
 first empty line, whatever `gh` exits with — `gh` exits 1 on a 404 that is an answer. A call that prints
 no status line, that cannot be started or that takes longer than `TIMEOUT` seconds got no answer, and
-the read raises `ReadFailed`. `gh_get_linked` answers the text of the `Link` header too. `gh` carries the pod's own token, so none is on an argv or in a variable
+the read raises `ReadFailed`. `gh_get_linked` answers the text of the `Link` header too. `gh_get_any` is the
+read of a body that is not JSON — a job's log — and adds `--allow-escape-sequences` after the path: without
+it `gh` prints the status and the headers of a body that holds a terminal escape sequence, no body, and exits 1. `gh` carries the pod's own token, so none is on an argv or in a variable
 here. The module sends no write: the method is GET and the call is the only argument but the fixed ones.
 
 Standard library only; it parses at Python 3.11's grammar (the launcher pods' `python3`).
@@ -54,6 +56,11 @@ def gh_get(call: str, timeout: float = TIMEOUT) -> tuple[int, str]:
     return split_answer(_printed(call, timeout))
 
 
+def gh_get_any(call: str, timeout: float = TIMEOUT) -> tuple[int, str]:
+    """`gh_get` of a body that may hold any bytes, a terminal escape sequence too."""
+    return split_answer(_printed(call, timeout, any_bytes=True))
+
+
 def gh_get_linked(call: str, timeout: float = TIMEOUT) -> tuple[int, str, str | None]:
     """`gh_get` with the answer's `Link` header: `(status, body, link)`."""
     text = _printed(call, timeout)
@@ -82,14 +89,28 @@ class GhOnce:
         status, body, _link = self.get_linked(call)
         return status, body
 
+    def get_any(self, call: str) -> tuple[int, str]:
+        """`get` as `gh_get_any` reads: its answer is kept apart from that of `get` for the same call."""
+        key = "any " + call
+        if key not in self._seen:
+            try:
+                self._seen[key] = (*gh_get_any(call), None)
+            except ReadFailed as exc:
+                self._seen[key] = exc
+        answer = self._seen[key]
+        if isinstance(answer, ReadFailed):
+            raise answer
+        return answer[0], answer[1]
 
-def _printed(call: str, timeout: float) -> str:
+
+def _printed(call: str, timeout: float, any_bytes: bool = False) -> str:
     verb, _, path = call.partition(" ")
     if verb != "GET" or not path.startswith("/"):
         raise ReadFailed("not a GET call: " + call)
     try:
         # a job log may hold any bytes; one that is not UTF-8 is replaced, not a read that failed
-        done = subprocess.run(["gh", "api", "--include", path], capture_output=True, encoding="utf-8",
+        argv = ["gh", "api", "--include", path, *(["--allow-escape-sequences"] if any_bytes else [])]
+        done = subprocess.run(argv, capture_output=True, encoding="utf-8",
                               errors="replace", check=False, timeout=timeout, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         raise ReadFailed("gh did not answer: " + call) from exc
