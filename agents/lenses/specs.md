@@ -36,6 +36,19 @@ CONVENTIONS section is cited by name. This lens only says where each island repo
   — it is not in your inputs (the pack's tree is the specs root only); never infer a rule from it
   that `process/RULES.md` does not state.
 
+## idp-system specifics
+
+- **The island.** Specs root `specs/`, rule tests `tests/` (one directory per area: `login`, `core`,
+  `chart`, `image`, and `suite` for `specs/endpoints/`; `chart` proves `specs/deploy/`). Rule-ID
+  prefix `IDP-`. Page paths in finding IDs are relative to `specs/`.
+- **Requirements are generated.** The text between `<!-- requirement … -->` markers comes from
+  `specs/requirements.yaml` (`tree/`), which names each requirement's clause or an `ours:` reason:
+  that entry is check 1's intent source. A finding against that text asks for a change there.
+- **What the evidence is.** One pack merged from three workflows, at the PR head: our login app and
+  core from source (`artifact = pr-head`), the chart as rendered, and for `specs/image/` an image
+  built in the run. The rows of `specs/endpoints/` are proven against our app; the same suite's run
+  against the TARA reference is not in the pack, and its absence is not a finding.
+
 ## The staged read
 
 When the pinned pack carries a masked surface, the rows brief's check 10 runs as two passes in
