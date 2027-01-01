@@ -968,6 +968,8 @@ S5 heat pass; the per-instance prose is in git and in the cited PRs):
   workflow specs plus a soft `nodeAffinity` de-preference for
   `node.longhorn.io/create-default-disk=true` nodes), **homelab#974 / PR#1000**
   (`limits.memory` 512Mi → 1Gi on the `coordinate` WorkflowTemplate's main container),
+  **the retro cell's deadline** (`activeDeadlineSeconds` on `retro-argo.yaml`'s `retro-cell` template and the
+  `AGENT_POD_DEADLINE_S` it exports to the launcher, 2027-01-01),
   **homelab#1621** (the `/corpus-published` endpoint added to the `agent-loop` EventSource in
   `review-argo.yaml` — the ratchet's clause file here. No `>>>REPLAY:` sentinel exists in that
   diff, so the harness has no clause to extract and no action stream to assert; the endpoint is a

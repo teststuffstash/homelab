@@ -116,8 +116,8 @@ them. What the workflow still holds of the old path:
 
 | site | where | what the caller decides |
 |---|---|---|
-| `retroKeySecret` parameter | `retro-argo.yaml:113`, `:386` | a pinned credential; neither launcher reads it |
-| the `subscription-capacity` semaphore | `retro-argo.yaml:329` | capacity — the FU-088 claude slot pool, held by BOTH cells (the gateway already admits on capacity) |
+| `retroKeySecret` parameter | `retro-argo.yaml:113`, `:389` | a pinned credential; neither launcher reads it |
+| the `subscription-capacity` semaphore | `retro-argo.yaml:332` | capacity — the FU-088 claude slot pool, held by BOTH cells (the gateway already admits on capacity) |
 | the old-proxy `served_model` branch | `retro-argo.yaml` harvest, `served_model()` | reading the model off the old proxy's line; no launcher prints it since #5386 |
 
 Together: 3 sites. All leave with the old proxy (FU-270's transition table "is deleted with the old
@@ -244,7 +244,7 @@ A run that ends with a report prints, as its last stdout line, `cell self-check:
 
 The command reads its templates, its harness sources and the launcher from its own checkout. ⚖ The caller has brought that checkout to the bundle's `source_revision` (the option not taken: the command checks it out. It would then replace the files it runs from).
 
-Unverified — expected to hold; no row: what stands before `openrouter-operator` or another ride namespace on the launcher's command line; that the lines reach stdout as they come; a `--log` that cannot be written (a failed run); a time limit of the command's own (it has none: the workflow's deadline ends a ride that does not); the `claude` and `goose` commands of step 5 and their message, beside the base64 (the comparison reads them).
+Unverified — expected to hold; no row: what stands before `openrouter-operator` or another ride namespace on the launcher's command line; that the lines reach stdout as they come; a `--log` that cannot be written (a failed run); a time limit of the command's own (it has none: the ride pod's own deadline, then the cell's, ends a ride that does not); the `claude` and `goose` commands of step 5 and their message, beside the base64 (the comparison reads them).
 
 ⚖ **World: [ride-logs](worlds/README.md)** for the rows that name it: the hand-off prints the entry `platform-r12-claude`, `as recorded` or with the ONE change `input` names, as in [RETRO-CELL-SELFCHECK](#retro-cell-selfcheck). No cross-review's log is recorded, so a cross-review's row prints the review log, or the review log with one change: the entry with `RETRO-REVIEW` in place of `RETRO-REPORT` in its two marker lines. Every other input is a cell of the row or a constant of a legend (the option not taken: a recorded launcher run, whose exit code is all the cell reads of it beside the log).
 
