@@ -27,7 +27,7 @@ spec:
     - name: homeassistant-freshness
       rules:
         # ── THE #288 RESTART-GAP CLASS, BOTH ALERTS, ONE ARGUMENT (homelab#336) ─────────────────
-        # The class has one home (argocd/resources/openrouter-proxy/prometheusrule.yaml — the test
+        # The class has one home (docs/runbook.md (the restart-gap test) — the test
         # is "DOES THE CONDITION OUTLIVE THE ROLL?") and its [10m] default is sized at
         # GithubExporterStale in argocd/resources/github-exporter/prometheusrule.yaml. Both rules
         # below read ONE metric off ONE target and fail the same way, so the reasoning is written

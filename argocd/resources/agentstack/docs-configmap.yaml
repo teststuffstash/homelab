@@ -36,13 +36,12 @@ data:
     | Resource | Name | What it is |
     |---|---|---|
     | GithubAccessToken (ESO generator, in agent-coordinator) | `agent-git-<repo>-gen` | ~1h installation token, scoped to that ONE repo — minted CENTRALLY (FU-089: the App private key never enters a stack namespace) |
-    | ExternalSecret (in agent-coordinator) | `agent-git-<repo>` | the token Secret; broker- and ns-labeled — the git broker's `/git-token` (`git-broker.agent-egress`) serves it to that repo's worker pods, the old egress proxy's `/git-token` being the fallback. Add a new stack's or repo's Secret BY NAME to Role `git-broker-tokens` (`resourceNames`, in `argocd/resources/agent-gateway/`) or the broker answers 404: a loop fetch then fails (the loop and review pods stop with `FATAL`; the prober clones anonymously), a ride's git operations fail (a ride falls back only when the broker is down at dispatch) |
+    | ExternalSecret (in agent-coordinator) | `agent-git-<repo>` | the token Secret; broker- and ns-labeled — the git broker's `/git-token` (`git-broker.agent-egress`) serves it to that repo's worker pods. Add a new stack's or repo's Secret BY NAME to Role `git-broker-tokens` (`resourceNames`, in `argocd/resources/agent-gateway/`) or the broker answers 404: a loop fetch then fails (the loop and review pods stop with `FATAL`; the prober clones anonymously), a ride's git operations fail |
     | GithubAccessToken + ExternalSecret (only with `fixer.readOnlyGrants`) | `agent-git-readonly-<repo>-<i>-gen` / `agent-git-readonly-<i>` | downscoped READ-ONLY installation token for a stack workload that is NOT a worker pod (e.g. a CronWorkflow); minted centrally, mirrored in-namespace as Secret `agent-git-readonly-<i>` (key `token`) |
     | ServiceAccount | `agentstack-worker` | the worker pod's identity for the proxy's TokenReview (no RBAC grants) |
     | OpenRouterKey | `<repo>` | standing budget key; the operator writes Secret `<repo>-openrouter` |
     | CiliumNetworkPolicy | `agent-worker-egress` | worker egress lockdown with a monitor→enforce dial |
-    | Role + RoleBinding | `agentstack-proxy-session-keys` | lets the egress proxy resolve opaque-ref session keys here |
-    | ExternalSecret (only with `fixer.claudeTier: true`; in agent-egress) | `claude-session-<repo>` | subscription oauth token for the claude worker tier, session-key-labeled, its `identity-namespace` label naming the repo namespace — pods carry only `ref:agent-egress/claude-session-<repo>` |
+    | ExternalSecret (only with `fixer.claudeTier: true`; in agent-egress) | `claude-session-<repo>` | subscription oauth token for the claude worker tier, session-key-labeled, its `identity-namespace` label naming the repo namespace — the agent-gateway reads it, no pod does |
     | IssueLabels (only with a `labels:` block; cluster-scoped) | `<repo>-labels` | the repo's ENTIRE GitHub label set (platform taxonomy + `labels.extra`) — AUTHORITATIVE: unlisted labels get deleted (FU-068) |
 
     A repo entry WITHOUT `fixer` is context-only (the coordinator watches it; agents never run
@@ -104,8 +103,8 @@ data:
     ## The subscription claude tier (`fixer.claudeTier: true`)
 
     Enables `claude-code` workers on the operator subscription (FU-066): renders the credential
-    as `agent-egress/claude-session-<repo>`, a platform-namespace Secret the egress proxy / gateway
-    resolves; pods carry only the `ref:`. Nothing renders into the repo's own namespace for
+    as `agent-egress/claude-session-<repo>`, a platform-namespace Secret the agent-gateway
+    resolves; pods carry no subscription credential. Nothing renders into the repo's own namespace for
     it. Dispatch selects the tier via the
     workerModel notation `claude/<alias>` (e.g. `claude/haiku` as primary, or anywhere in
     `workerModelFallbacks` — its designed chain position is the reliable rung before

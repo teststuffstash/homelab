@@ -144,9 +144,9 @@ Legend: every row's `AGENT_GATEWAY_ENV_KEYS` is `A,B`. The gateway is a stand-in
 
 ### LAUNCH-POD-CRED
 
-What a ride's pod holds beside the pulled env. For the model: nothing. It has no `OPENROUTER_API_KEY`, neither a key nor a reference to one, and no `OPENROUTER_HOST`. For git it holds an address, never a token: `GIT_CRED_BROKER_URL` is `<broker>/git-token?ns=<namespace>`, where the namespace is the bind's, and the pod asks there once per git operation with its own ServiceAccount token ([GW-GIT-BROKER](../../../gateway/specs/endpoints/git-broker.md#gw-git-broker)). `<broker>` is `AGENT_GIT_BROKER`, or `http://git-broker.agent-egress.svc.cluster.local:8080` when that is not set or is empty ⚖ (not taken: an empty value that selects the old proxy — that is how the old launcher's knob reads until the proxy is retired).
+What a ride's pod holds beside the pulled env. For the model: nothing. It has no `OPENROUTER_API_KEY`, neither a key nor a reference to one, and no `OPENROUTER_HOST`. For git it holds an address, never a token: `GIT_CRED_BROKER_URL` is `<broker>/git-token?ns=<namespace>`, where the namespace is the bind's, and the pod asks there once per git operation with its own ServiceAccount token ([GW-GIT-BROKER](../../../gateway/specs/endpoints/git-broker.md#gw-git-broker)). `<broker>` is `AGENT_GIT_BROKER`, or `http://git-broker.agent-egress.svc.cluster.local:8080` when that is not set or is empty ⚖ (not taken: an empty value that selects the old proxy — how the old launcher's knob read until that proxy was deleted, #4822).
 
-⚖ The launcher gives the broker's address and does not ask first whether the broker answers. Not taken: a health check with the old proxy's address as the fallback. The old launcher has that check from #5040 on, while the broker has served nobody yet; it ends with the old proxy (#4822).
+⚖ The launcher gives the broker's address and does not ask first whether the broker answers. Not taken: a health check with the old proxy's address as the fallback. The old launcher had that check from #5040 until the old proxy was deleted (#4822); it gives the broker's address the same way now.
 
 **World:** `launcher-vars` — the row's cells are its whole condition.
 

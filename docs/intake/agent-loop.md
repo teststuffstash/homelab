@@ -9,7 +9,7 @@
 Body shape: edit
 
 - **Repo** `teststuffstash/homelab`; island root `agents/` (+ `docs/agents/`, `.agents/`,
-  `tofu/github/`, `argocd/resources/openrouter-proxy/`, `argocd/resources/agentstack/`). Its sibling
+  `tofu/github/`, `argocd/resources/agentstack/`). Its sibling
   repos (`agent-runtime`, `openrouter-operator`) are outside the selector's reach — a sitting on
   them is the seat's.
 - **Membership** — `island_members agent-loop` in
@@ -94,7 +94,7 @@ query or a kube read: the LIVE READS block of
 | Ride pods over time | Prometheus `kube_pod_status_phase{namespace="<ns>",pod=~"agent-.*"}` | value 1 on the pod's current phase; a range query gives how many ran at once; **experiment** |
 | Ride pods and their volumes now | `kubectl -n <ns> get pods -l app=agent-session -o json`; `kubectl -n <ns> get pvc` | a terminal pod still holds its `*-docker-lib` claim until the janitor row above |
 | The loop's schedules, as deployed | `kubectl get cronworkflows -A` | declared in `agents/coordinator/*-argo.yaml` and the Composition ([`argocd/resources/agentstack/composition.yaml`](../../argocd/resources/agentstack/composition.yaml)) |
-| The loop's alert rules | `argocd/resources/{pushgateway,agentstack,openrouter-proxy,github-exporter,argo-workflows-alerts}/prometheusrule.yaml`; as deployed `kubectl get prometheusrules -A` | the file is the proposal, the deployed object is what fires |
+| The loop's alert rules | `argocd/resources/{pushgateway,agentstack,github-exporter,argo-workflows-alerts}/prometheusrule.yaml`; as deployed `kubectl get prometheusrules -A` | the file is the proposal, the deployed object is what fires |
 | What a GitHub App may do (the grants register) | [`docs/github-apps.yaml`](../github-apps.yaml) | declared; a quiet `GithubAppPermissionDrift` means declared == live. A change to it is operator-only |
 
 Never: `docs/agents/` as a corpus, Secrets and ConfigMaps (the sitting's identity reads neither).
@@ -107,7 +107,7 @@ Never: `docs/agents/` as a corpus, Secrets and ConfigMaps (the sitting's identit
 - **Write tier** (`classify_touches` in [`agents/footprint.sh`](../../agents/footprint.sh), run 2026-11-20):
   `agents/**` (incl. `agents/coordinator/README.md`, `agents/replay/**`, the claim file) and
   `tofu/github/**` = `codeowner-merge`; `.agents/**` = `codeowner-author` (a `seat` surface);
-  `docs/agents/**`, `argocd/resources/openrouter-proxy/**`, `argocd/resources/agentstack/**`,
+  `docs/agents/**`, `argocd/resources/agentstack/**`,
   `argocd/platform/agent-coordinator.yaml`, `argocd/platform/agent-fixer.yaml` = `machine-merge`.
 - **Gates**: `pr-open` runs `devbox run pr-gate` — the CI gates the diff selects plus
   `scan-secrets`. The map is [`scripts/diff-ci.sh`](../../scripts/diff-ci.sh)
@@ -120,7 +120,7 @@ Never: `docs/agents/` as a corpus, Secrets and ConfigMaps (the sitting's identit
   repo's `fixer.egress` block in the claim turns on (`profile: python`, three `extraFQDNs`,
   `enforce: true`; no `spec.mcp`, no `ownServices`). This list serves every island of the repo:
   - baseline: the kube API, kube-dns, the registry mirrors (docker.io, ghcr, mcr, pypi, npm), the
-    egress proxy and git-credential broker (`agent-egress`), nix-cache, devbox-search, Garage, the
+    agent-gateway and git broker (`agent-egress`), nix-cache, devbox-search, Garage, the
     `monitoring` namespace (Pushgateway; Prometheus and Alertmanager by service DNS), `github.com`,
     `api.github.com`, `codeload.github.com`, `*.githubusercontent.com`, `cache.nixos.org`;
   - profile `python`: `pypi.org`, `files.pythonhosted.org`;

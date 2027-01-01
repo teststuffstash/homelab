@@ -23,13 +23,9 @@ spec:
   target:
     name: coordinator-claude
     creationPolicy: Owner
-    # FU-066(d): coordinator/reviewer pods ride the ADR-087 ref rail like workers — the pod env is
-    # ANTHROPIC_BASE_URL=<proxy>/anthropic + ANTHROPIC_AUTH_TOKEN=ref:agent-coordinator/coordinator-claude;
-    # the egress proxy resolves the ref (session-key label + the Role below) and injects the token +
-    # oauth beta. AUTH_TOKEN is the data key the proxy's resolver reads. The legacy
-    # CLAUDE_CODE_OAUTH_TOKEN data key was dropped 2026-07-16 after the acceptance runs
-    # (two reviewer sessions on agent-runtime#14/#15 + a coordinator probe, all green on the rail)
-    # — no pod holds or can mount the raw token anymore.
+    # No reader since the old proxy was deleted (#4822): coordinator and reviewer sessions are admitted
+    # by the agent-gateway, which reads agent-egress/claude-session-<mainRepo>. Kept until the seat
+    # decides on the Secret.
     template:
       metadata:
         labels:
@@ -39,25 +35,3 @@ spec:
   data:
     - secretKey: token
       remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
----
-# The proxy's read grant for the ref above — the per-namespace sibling of the claim-composed
-# `agentstack-proxy-session-keys` (agent-coordinator is not claim-managed, so it lives here).
-# get-only; the proxy additionally refuses secrets without the session-key label.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: proxy-session-keys
-  namespace: agent-coordinator
-rules:
-  - apiGroups: [""]
-    resources: [secrets]
-    verbs: [get]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: proxy-session-keys
-  namespace: agent-coordinator
-roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: proxy-session-keys }
-subjects:
-  - { kind: ServiceAccount, name: openrouter-proxy, namespace: agent-egress }

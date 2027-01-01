@@ -1,31 +1,20 @@
 #!/usr/bin/env bash
 # model-id-test.sh — the FU-127 parser's cases (the rail/harness parse AND the provider-routing
-# suffix strip rule, homelab#1670/#1697), plus a DRIFT PIN on the one duplicate we cannot collapse.
+# suffix strip rule, homelab#1670/#1697), a scan that no consumer re-derives the strip, and the pin on
+# the launcher's harness guard. The pins on the old egress proxy's own copies went with it (#4822).
 # Run: devbox run model-id-test  (wired into CI next to footprint-test).
-#
-# Why a pin rather than a shared import: the egress proxy runs from a ConfigMap in a different
-# deployment unit (argocd/resources/openrouter-proxy/) and cannot import agents/model_id.py. Its
-# normalize_model must therefore RESTATE the rail-namespace half — so this test executes that
-# function out of the proxy file and asserts it agrees with the parser on every case. If someone
-# edits one and not the other, this fails instead of the fleet quietly disagreeing about what
-# `openrouter/owl-alpha` means. The same pin covers the parser's own mirror copy, and a scan
-# asserts no consumer re-derives the strip (the one-home acceptance of homelab#1697).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 
-python3 - "$HERE/model_id.py" "$ROOT/argocd/resources/openrouter-proxy/openrouter-proxy.py" \
-         "$ROOT/agents/agent-session.sh" "$ROOT/argocd/resources/openrouter-proxy/model_id.py" \
-         "$ROOT/agents/estimate_budget.py" "$ROOT/argocd/resources/openrouter-proxy/router.py" <<'PY'
-import ast
+python3 - "$HERE/model_id.py" "$ROOT/agents/agent-session.sh" "$ROOT/agents/estimate_budget.py" <<'PY'
 import importlib.util
 import pathlib
 import shlex
 import subprocess
 import sys
 
-(parser_path, proxy_path, session_path, mirror_path, estimate_path,
- router_path) = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
+parser_path, session_path, estimate_path = sys.argv[1:4]
 
 spec = importlib.util.spec_from_file_location("model_id", parser_path)
 model_id = importlib.util.module_from_spec(spec)
@@ -109,8 +98,8 @@ for mid, want_base, want_lookups, want_suffix, want_strip in STRIP_CASES:
 # ── ONE HOME (homelab#1697 acceptance 1): no consumer re-derives the strip ──────────────────────
 # The rule lives in model_id.py; a `removesuffix(":exacto")` or a hand-rolled `rpartition(":")` in
 # a consumer is exactly the drift this issue exists to end. The patterns are spelled here as data,
-# which is why the scan is scoped to the three consumers rather than the whole tree.
-CONSUMERS = [estimate_path, router_path, proxy_path]
+# which is why the scan is scoped to the consumer rather than the whole tree.
+CONSUMERS = [estimate_path]
 FORBIDDEN = ['removesuffix(":exacto")', 'rpartition(":")']
 for path in CONSUMERS:
     src = pathlib.Path(path).read_text()
@@ -122,56 +111,6 @@ for path in CONSUMERS:
         print(f"FAIL {path}: does not reference the parser — the strip rule must be imported, "
               "never re-derived")
         fails += 1
-
-# ── DRIFT PIN, extended (homelab#1697): the parser's own mirror copy must AGREE ─────────────────
-# `argocd/resources/openrouter-proxy/model_id.py` is the byte-identical mirror shipped in the
-# proxy's ConfigMap (kustomization.yaml, FU-127) — a different deployment unit that cannot import
-# agents/model_id.py. Every case above runs against BOTH copies, so editing one and not the other
-# fails HERE instead of the fleet quietly disagreeing about what a suffix means.
-if pathlib.Path(parser_path).read_bytes() != pathlib.Path(mirror_path).read_bytes():
-    print(f"FAIL {mirror_path} is not byte-identical to {parser_path} — the mirror has DRIFTED")
-    fails += 1
-spec_mirror = importlib.util.spec_from_file_location("model_id_mirror", mirror_path)
-mirror = importlib.util.module_from_spec(spec_mirror)
-spec_mirror.loader.exec_module(mirror)
-for mid, *_ in CASES:
-    if mirror.parse(mid) != model_id.parse(mid):
-        print(f"FAIL mirror parse({mid!r}) = {mirror.parse(mid)!r}, parser says "
-              f"{model_id.parse(mid)!r} — the two copies have DRIFTED")
-        fails += 1
-for mid, want_base, want_lookups, want_suffix, want_strip in STRIP_CASES:
-    got = (mirror.base_id(mid), mirror.lookup_ids(mid),
-           mirror.routing_suffix(mid, want_base) if want_base else None,
-           mirror.strip_routing_suffix(mid))
-    want = (want_base, want_lookups, want_suffix, want_strip)
-    if got != want:
-        print(f"FAIL mirror strip rule on {mid!r}: {got!r} != {want!r} — the two copies have DRIFTED")
-        fails += 1
-
-# Extract the proxy's normalize_model WITHOUT importing the module (it has server-side globals and
-# a threading/HTTP surface we must not spin up in a test).
-tree = ast.parse(open(proxy_path).read())
-fn = next((n for n in tree.body
-           if isinstance(n, ast.FunctionDef) and n.name == "normalize_model"), None)
-if fn is None:
-    print("FAIL: normalize_model not found in the proxy — the drift pin cannot check anything")
-    fails += 1
-else:
-    ns: dict = {}
-    exec(compile(ast.Module(body=[fn], type_ignores=[]), proxy_path, "exec"), ns)
-    proxy_normalize = ns["normalize_model"]
-    for mid, rail, _harness, model in CASES:
-        # The pin covers the OPENROUTER rail only, and that is the contract: the proxy's function
-        # exists to put an id into OpenRouter's namespace. Subscription ids never reach it — a
-        # claude/* ride talks to the /anthropic leg with a model name Claude Code chooses — and an
-        # empty id is not a request the proxy can receive.
-        if not mid or rail != "openrouter":
-            continue
-        got = proxy_normalize(mid)
-        if got != model:
-            print(f"FAIL proxy normalize_model({mid!r}) = {got!r}, parser says {model!r} — "
-                  "the two implementations have DRIFTED (FU-127)")
-            fails += 1
 
 # ── HARNESS guard pin (homelab#827) ──────────────────────────────────────────
 # #791's deliverable 3 said "the launcher's harness derivation stops forcing goose for OR
@@ -281,8 +220,7 @@ else:
                   f"HARNESS={p_set.stdout.strip()!r}, want 'opencode'")
             fails += 1
 
-print(f"model-id: {len(CASES)} parse cases + {len(STRIP_CASES)} strip cases × parser + mirror "
-      f"drift pin + proxy normalize_model pin + one-home scan + "
+print(f"model-id: {len(CASES)} parse cases + {len(STRIP_CASES)} strip cases + one-home scan + "
       f"OR empty-derivation + subscription guard pins — "
       f"{'FAILED' if fails else 'all agree'}")
 sys.exit(1 if fails else 0)

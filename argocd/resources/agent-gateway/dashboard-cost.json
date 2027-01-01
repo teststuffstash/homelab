@@ -425,7 +425,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (alertname, severity) (ALERTS{alertstate=\"firing\",alertname=~\"Gateway.*|GoRailCredentialRejected|GoCatalog.*|GoUsagePoll.*|TierEvidenceStale|OpenRouterCatalog.*|CodexUsagePoll.*|Agent.*|DispatchClauseStorm|Intake.*|IslandIntake.*|RetroReportOverdue|ScanIsland.*|CiDispatchStalled|WorkerPrNoActorStalled|ResponderTriageBudgetExhausted|SubscriptionDispatchLimited|RouterRun.*\"})",
+          "expr": "max by (alertname, severity) (ALERTS{alertstate=\"firing\",alertname=~\"Gateway.*|GoRailCredentialRejected|GoCatalog.*|GoUsagePoll.*|TierEvidenceStale|OpenRouterCatalog.*|CodexUsagePoll.*|Agent.*|DispatchClauseStorm|Intake.*|IslandIntake.*|RetroReportOverdue|ScanIsland.*|CiDispatchStalled|WorkerPrNoActorStalled|ResponderTriageBudgetExhausted\"})",
           "legendFormat": "",
           "instant": true,
           "format": "table"

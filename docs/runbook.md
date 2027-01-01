@@ -68,8 +68,8 @@ File-shaped ones (SSH keys, matchbox certs, App PEMs, the `.p12`, esphome `secre
 ### Rotate the OpenCode Go API key
 
 Fired by **`GoRailCredentialRejected`** (`argocd/resources/agent-gateway/prometheusrule.yaml`): the
-Go rail answers 401/403 to the gateway's key with no 2xx. Both consumers of Secret
-`agent-egress/opencode-go-key` (`agent-gateway`, `openrouter-proxy`) read it as an env var at start.
+Go rail answers 401/403 to the gateway's key with no 2xx. The pods of `agent-gateway`, the one consumer of Secret
+`agent-egress/opencode-go-key` read it as an env var at start.
 First seen 2026-10-17 (`401 api_key_expired`). **Confirm before rotating** (step 0): 401 = the key the
 Secret holds is rejected → rotate; 200 = the key works and the pods are not sending it → check the
 ExternalSecret sync and the pod env instead. Minting is the **third-party console** class
@@ -91,9 +91,9 @@ $W opencode-go-api-key -a Password | devbox run infisical-secret OPENCODE_GO_API
 # 3. Infisical → the k8s Secret now, not at the 1h refresh
 $K annotate externalsecret opencode-go-key force-sync=$(date +%s) --overwrite
 $K get externalsecret opencode-go-key   # SecretSynced / Ready=True
-# 4. both consumers read the key at start
-$K rollout restart deploy/agent-gateway deploy/openrouter-proxy
-$K rollout status deploy/agent-gateway && $K rollout status deploy/openrouter-proxy
+# 4. the gateway reads the key at start
+$K rollout restart deploy/agent-gateway
+$K rollout status deploy/agent-gateway
 ```
 
 Done when the alert resolves: it clears on the first 2xx window on the rail after the burst (a
@@ -1559,7 +1559,11 @@ incident detail are TICK-LOG's.
   claiming a condition ended. And **a deploy can silence an alert for its whole `for:`
   window**: restarting the emitting pod ends the old per-pod series and the `for:` timer
   restarts from zero (SubscriptionWeeklyPoolLow sat at 0.92 while "cleared", 2026-08-07).
-  The class is SHIPPED (homelab#332): the restart-gap test — bridged vs deliberately-not-bridged per alert — lives at the head of `argocd/resources/openrouter-proxy/prometheusrule.yaml`, promtool-pinned.
+  **The restart-gap test** (homelab#288/#332; this is its one home, the rule files point here): for a
+  single-replica emitter and a `for:` window, ask *does the condition outlive the roll?* A persisted or
+  externally true condition: bridge the hole with `max by (<a label that does not churn>)` **and**
+  `max_over_time(…[10m])`. An in-memory one: do not bridge, the reset is correct. Changing the expr of a
+  firing alert resolves and restarts it once: read the firing set before the merge (homelab#355).
 - **`severity: info` alerts are SILENTLY SUPPRESSED in this cluster** — kube-prometheus-stack's
   stock `InfoInhibitor` inhibit rule holds them `suppressed` in Alertmanager; they dispatch to
   nothing (not the responder, not the Home Assistant webhook). Use `warning`. Tell:

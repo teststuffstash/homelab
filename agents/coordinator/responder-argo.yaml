@@ -941,7 +941,7 @@ spec:
               # `.labels.namespace // .labels.source` was wrong (round 1 of #124 shipped it on the
               # false claim that no other rule uses `source`; caught in review). `source` is a
               # namespace only because THIS rule aggregates hubble by it. The counterexample is
-              # RouterRotationStale (argocd/resources/openrouter-proxy/prometheusrule.yaml:58-59),
+              # RouterRotationStale (the old proxy's alert, deleted with it, #4822),
               # a bare selector on `router_rotation_age_seconds{source="openrouter-daily-rankings"}`
               # with no `triage: none`, so it flows through here carrying a `source` that is a FEED
               # name, not a namespace. Unscoped, its subject flipped from `alert:RouterRotationStale`

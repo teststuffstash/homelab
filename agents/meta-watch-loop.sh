@@ -155,9 +155,6 @@ while true; do
     echo "ALERTS firing set changed: [${am}] (was: [${last_am:-<none>}]) — check responder verdict before hand-triage"
     last_am="$am"
   fi
-  # --- proxy auth-circuit events (rare, always actionable) ---
-  circ=$($K -n agent-egress logs deploy/openrouter-proxy --since=3m 2>/dev/null | grep -E 'circuit OPEN|circuit.*close' | head -3)
-  [ -n "$circ" ] && echo "PROXY: $circ"
   # --- open-PR set (jail PAT pool, ~30 req/h) + FU-124 armed-BEHIND clause ---
   pr=$(gh pr list --repo "$REPO" --state open \
         --json number,mergeStateStatus,reviewDecision,labels,baseRefName,headRefName,autoMergeRequest 2>/dev/null \

@@ -2,8 +2,7 @@
 # Role bound in EACH namespace the policy's credential refs point into — never cluster-wide — and
 # the gateway code additionally honours only Secrets labeled `openrouter.teststuff.net/session-key`
 # (RBAC bounds the blast radius, the label check stops the gateway being a generic secret oracle
-# within it). Same shape as the old proxy's openrouter-proxy-session-keys / the AgentStack
-# Composition's agentstack-proxy-session-keys, new names so the two services never collide.
+# within it).
 #
 # Hand-listed here (not composed into the AgentStack claim) while the gateway is 🟡 BUILDING —
 # folding it into the Composition is the LIVE-flip's job, once the parallel run proves the seam.
@@ -180,8 +179,7 @@ subjects:
 # gateway TokenReviews that token and compares the identity with the session's bind. A narrow
 # ClusterRole (tokenreviews.create only) rather than system:auth-delegator, which also grants
 # subjectaccessreviews.create — the pull needs no authorization review. TokenReview validates a
-# token; it cannot read or mint anything. The same grant the old proxy's git broker holds
-# (openrouter-proxy-tokenreview, FU-080/FU-089). NO Secret permission is added: credential writes
+# token; it cannot read or mint anything. NO Secret permission is added: credential writes
 # stay gateway-internal (the session token lives only as a sha256 in the gateway's DB).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -474,8 +472,8 @@ subjects:
   - { kind: ServiceAccount, name: agent-gateway, namespace: agent-egress }
 ---
 # GW-CATALOG-OR (homelab#2742): the OpenRouter catalog's ranking + benchmark reads ride the openrouter
-# ACCOUNT key — the same labelled Secret the old proxy's ROUTER_ACCOUNT_REF names
-# (openrouter-proxy/openrouterkey.yaml, agent-egress/router-account-key) — so the gateway's own
+# ACCOUNT key — the labelled Secret agent-egress/router-account-key
+# (argocd/platform/agent-egress-namespace.yaml) — so the gateway's own
 # namespace needs the one get-secrets Role the per-stack session-key Roles above do not cover.
 # The same Role reads the `claude-session-<ns>` Secrets here — the subscription rail's platform copies.
 # Same narrowness rule: get-only, and the code honours only session-key-labelled Secrets.

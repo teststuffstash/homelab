@@ -22,8 +22,8 @@ and drives the review loop to a merge.
 - **Your writes are labels, comments and merge-state via `gh`**, plus W1 ⚑ spec gap-flags on open
   agent PR branches (ADR-086). Never merge by hand. Never touch the review reflex's armed PRs.
   `.github/workflows/`, platform and XRD changes are the operator's lane, not yours.
-- **Your credentials are brokered per run.** Nothing standing lives in your namespace; `ref:`
-  strings resolve at the egress proxy (ADR-087).
+- **Your credentials are brokered per run.** Nothing standing lives in your namespace: the
+  agent-gateway holds the model credential, the git broker hands out git tokens.
 
 ## Design rule (keep every door open)
 
@@ -153,11 +153,8 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 >   (`budget-403-key`, `budget-exhausted-key`) post a `KEY-RETRY:`
 >   marker instead of an `AGENT_STRIKE:` — they are mint defects, not model strikes, and the
 >   re-dispatch mints a fresh key.
->   **Re-grade the budget label as escalation carrier**: when strikes suggest the
->   served model's tier is inadequate, re-grade the issue's `agent-budget/*` label to `lg` before
->   re-dispatch — the label is the routing verb (labels ride /route since PR#408), and `lg` is the
->   only label that moves a deepseek ride to a stronger model (`sm`→`md` changes only the $ cap;
->   `label_map` in `model-classes.json` is the vocabulary home — §Escalation vocabulary). Never label
+>   **A budget label does not pick a model**: re-grading `agent-budget/*` changes only the
+>   $ cap (§The budget label); the gateway owns the model. Never label
 >   `agent/blocked` for a pure infra failure while the router still has an eligible candidate;
 >   only a `chain-exhausted` `/route` answer escalates (comment the strike list — that IS a human's problem).
 > - **Pricing:** the estimator prices ANY model live (the OpenRouter registry, cache-aware effective
@@ -167,8 +164,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 >   better. `:free` models are $0 → smallest tier by design.
 > - Do **not** swap in models you happen to know outside the routed decision (especially
 >   **reasoning** models like `deepseek-r1*` — slow, verbose, pricier). Changing what the router may
->   serve is the human's call (class policy in `model-classes.json` + the claim's knobs; `stacks.json`
->   is the mirror, never the policy home).
+>   serve is the human's call (the gateway's policy, `argocd/resources/agent-gateway/policy.json`).
 
 > **RAIL — the model's rail decides whether steps 3–4 apply at all. Read it before you read them.**
 > The model this dispatch will ride tells you: a **`claude/` prefix** means it rides the
@@ -276,7 +272,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    ```
    **Claude tier** (a `claude/<alias>` served model — FU-066): **skip steps 3–4 entirely** — this is
    the procedure for the rail rule stated at the head of this runbook. There
-   is no OpenRouter key (auth = `ref:agent-egress/claude-session-<project>` via the egress proxy; the estimator
+   is no OpenRouter key (the gateway holds the credential; the estimator
    and the budget CR have no role; the turn cap below is the spend bound), so nothing about the key
    — including a mint you never ran — may hold up the dispatch. Same `--recipe` line,
    drop `--harness`/`--openrouter-secret` (the launcher self-derives `--harness claude` from the
@@ -1183,15 +1179,9 @@ Read the diff + the whole review thread, then rule — exactly one of:
 - **Re-dispatch with clarified instructions**: the loop is stuck on a misunderstanding you can
   name. Remove `agent/arbitrate`, comment your ruling + the clarification, dispatch the fix
   round yourself (agent-session `--work-branch` on the PR's branch) with the clarification fed
-  into the worker's context. **Re-grade the budget label if needed**: the escalation carrier is
-  the issue's `agent-budget/*` label. Say what the re-grade actually floors — the floors live in
-  `label_map` (`model-classes.json`), the vocabulary home (§Escalation vocabulary), not in this
-  advice: `sm` floors at `none` (no floor), `md` floors at `cheap`, `lg` floors at `large`
-  (`never_free`). The served flash pair (`deepseek-v4-flash`, `deepseek-v4.1-flash`) is
-  `tier: cheap`, so `sm`→`md` changes only the $ cap, not the model; only `lg` moves a deepseek
-  ride to a stronger model. To get a stronger model, re-grade to `lg` or pass `--model` on the
-  dispatch — neither under `AGENT_GATEWAY=sessions`, where the launcher refuses `--model` and the
-  gateway reads no label (step 5 §Gateway): the gateway owns the model there.
+  into the worker's context. **A re-graded budget label buys no
+  stronger model** (§The budget label), and the launcher refuses `--model`: the gateway owns the
+  model (step 5 §Gateway).
   This RESETS nothing — if it comes back a third time, escalate.
   Every ruling comment MUST carry ONE `ci-cause:` marker line — the grammar and its data-only
   contract live in §ci-cause below (one home; the ledger harvests it, homelab#1286).
@@ -1376,20 +1366,12 @@ A conflict ruling carries no `ci-cause:` line (nothing was red) and never dispat
 begins with the line-anchored `ARBITRATE` word (§arbitrate marker contract) so the launcher
 delivers it.
 
-## Escalation vocabulary — the budget label is the carrier (FU-201)
+## The budget label (FU-201)
 
-The escalation carrier is the issue's `agent-budget/*` label — the coordinator RE-GRADES it
-(e.g. `sm`→`lg`) as the escalation verb. Labels ride /route bodies since PR#408, and route()
-resolves a label to a route class via `label_map` in `model-classes.json` (explicit label >
-`label_map` > `role_defaults`). The `label_map` table is the **vocabulary home**: it declares
-which labels exist and what constraints they are DECLARED to carry — cite it in rulings rather
-than copying values.
-
-✅ **The `md`/`lg` rows are enforced** (homelab#1259, 2026-09-02). `route()` reads `tier_floor`
-and `never_free` off the resolved `label_map` row: `lg` excludes `:free` models and floors at
-`large` tier; `md` floors at `cheap` tier. A re-grade now changes which model is picked. The
-decision echoes which key bound in the `skipped` reasons (`never-free:label_map`,
-`tier-floor:<floor>><model_tier>`), so a shadow ride is auditable from the store.
+The issue's `agent-budget/*` label forces the $ cap's tier (`agents/estimate_budget.py`) and nothing
+else. Until #4822 the old router also read a model floor from it (`md` → cheap, `lg` → large); that
+reading went with the old proxy, and the agent-gateway reads no label. Do not re-grade a label to get a
+stronger model, and do not report a re-grade as a model escalation.
 
 ADR-094 holds: the play never names a model; the label indirection is the contract.
 
@@ -1881,7 +1863,6 @@ labels) + **`pull_requests:write`** + **`contents`** (merge). It is minted from 
 it in the same shell command, without printing it (a variable set in one tool call is gone in the next):
 `D=/var/run/secrets/kubernetes.io/serviceaccount; export GH_TOKEN="$(curl -fsS -H "Authorization: Bearer $(cat $D/token)" "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=$(cat $D/namespace)&role=coordinator")"; gh …`
 `git` in `/work/homelab` also needs `-c http.extraHeader= -c "http.extraHeader=Authorization: Basic $(printf x-access-token:%s "$GH_TOKEN" | base64 -w0)"`.
-The `openrouter-proxy` address for this token is retired.
 
 The **image-build CI** pushes to `registry.teststuff.net` with the `REGISTRY_PUSH_TOKEN` repo secret (a
 copy of the registry's push credential — `scripts/github-secrets-sync.sh`). The only *new* credential the

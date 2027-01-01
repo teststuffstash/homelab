@@ -35,7 +35,7 @@ place the code still names one is counted under [LAUNCH-ADMIT-NO-MODEL](#launch-
 | [LAUNCH-ADMIT-HELPER](#launch-admit-helper) | the helper | 🚧 WIP → #5021 (the rows of its three tables are cases sourced from this page over the worlds in `worlds/gateway/`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/gateway_admit.py`; nothing published); unverified — the jail-canary caller path (a minted token for `AGENT_GATEWAY_CALLER_SA`) has no row; the island component does not implement the lane (`gw_admit_lane`) yet, and it has no replay row — `agents/deep-dig-test.sh` and `islands/intake/tests/island-intake-test.sh` drive `agents/gateway-admit.sh`, not the island file |
 | [LAUNCH-ADMIT-BOUND](#launch-admit-bound) | the helper | 🚧 WIP → #5021 (all 7 rows are cases sourced from this page: 3 against `islands/launch/src/launch/gateway_admit.py`, 4 through `islands/launch/src/launch/launcher_admission.py`; nothing published) |
 | [LAUNCH-ADMIT-LAUNCHER](#launch-admit-launcher) | the worker launcher | 🚧 WIP → #5021 (22 of the 24 rows of "Admission through the launcher" and every row of "A key the gateway holds", of "What an exit does to the session" and of "What the pod read answers" are cases sourced from this page over the worlds in `worlds/`, passing locally in `islands/launch/tests` against `islands/launch/src/launch/launcher_admission.py`, `islands/launch/src/launch/exit_release.py` and `islands/launch/src/launch/pod_phase.py`; nothing published) · ⚑ gap (2026-11-25, PR #3788 → work #3409): rows `off` and `other-stack` are the old path, which the island does not build; the old launcher admits the stacks of its `/sessions` set (`GW_SESSIONS_STACKS`, `agents/gateway-admit.sh`), a set the island does not hold |
-| [LAUNCH-ADMIT-NO-MODEL](#launch-admit-no-model) | the worker launcher | ⚑ gap (2026-11-14, PR #3401 → work #3409): every ride of a stack outside the `/sessions` set takes the old path — 1 `/route`, 2 `/router-status`, 1 `/opencode-limit`, 1 `--pick-rail`, 2 `/report` + 1 report URL, 3 `model_id.py` parses, 7 model-literal lines in `agent-session.sh` (fixtures pinning the OLD behaviour: `route-request`, `rail-degrade`, `go-rail-latch`, `fu088-ladder`, `model-id-carrier`, `pick-rail`, `strike-retry`, `router-report-*`) |
+| [LAUNCH-ADMIT-NO-MODEL](#launch-admit-no-model) | the worker launcher | ⚑ gap (2026-11-14, PR #3401 → work #3409): a ride of a stack outside the `/sessions` set is refused (#4822), and the old path it took is still in the script — 1 `/route`, 2 `/router-status`, 1 `/opencode-limit`, 1 `--pick-rail`, 2 `/report` + 1 report URL, 3 `model_id.py` parses, 7 model-literal lines in `agent-session.sh` (fixtures pinning the OLD behaviour: `route-request`, `rail-degrade`, `go-rail-latch`, `fu088-ladder`, `model-id-carrier`, `pick-rail`, `strike-retry`, `router-report-*`) |
 
 ## The helper
 
@@ -327,7 +327,9 @@ no deny list, no labels, no urgency, no key reference
 pod's env"). On a gateway ride the old region is skipped whole: the router consult, the rail
 degrade, the chainless guard, the model-id parse and the FU-088 gates (:256–262, :347–715).
 
-⚑ gap — **the old path still runs for every ride the gateway does not admit**, and its sites are
+⚑ gap — **the old path is still in the launcher, and no ride takes it**: the proxy it asked is deleted
+(#4822), so a ride the gateway does not admit is refused before any request (`PREFLIGHT REFUSED`, exit 2)
+unless its caller names a proxy address of its own (`AGENT_OPENROUTER_PROXY`). Its sites are
 the launcher choosing for itself. Counted on non-comment lines of the island's members on this
 branch (method: `grep -v '^\s*#'` then the endpoint or literal; §Interfaces' 33 for the launcher
 is a different method — it counted every routing-shaped statement, these count call sites):

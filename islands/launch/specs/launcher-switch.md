@@ -197,7 +197,7 @@ Legend: every row is a ride LAUNCH-SWITCH-RIDE-SELECT could select, `homelab --t
 
 **What the flip changes that no shadow shows.** The island rules these, and the old launcher does otherwise. Whoever flips reads this list first.
 
-- A pod has no `homelab.teststuff.net/subscription-session` label, and the old proxy counts subscription rides by it. ⚖ The lower count is accepted since the flip (PR #5495): the gateway holds the subscription's limits itself. Not taken: waiting until that count decides on no `/sessions` ride; and the label on the island's pod for a reader that retires with the old path (#4822).
+- A pod has no `homelab.teststuff.net/subscription-session` label, by which the old proxy (deleted, #4822) counted subscription rides. ⚖ The lower count is accepted since the flip (PR #5495): the gateway holds the subscription's limits itself. Not taken: waiting until that count decides on no `/sessions` ride; and the label on the island's pod for a reader that retires with the old path (#4822).
 - A ride of a repo whose claim declares an image volume has each entry the fence keeps asked of its registry as [LAUNCH-CARD-FACTS](context.md#launch-card-facts), "How an entry's registry is asked", says. `idp-system` is such a repo.
 - No fall-back to the git broker for a pod without a credential ([LAUNCH-POD-CRED](pod.md#launch-pod-cred)), and no look at the transcript Secret before the create ([LAUNCH-SETUP-REPORT](pod-setup.md#launch-setup-report)).
 - ⚖ `PF_CM_ORPHAN_AGE_S`, the age at which a left-over ConfigMap may be taken, cannot be set. Not taken: the variable; no caller sets it.

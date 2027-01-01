@@ -126,8 +126,6 @@ MAP=(
   "argo-lint:^agents/coordinator/"
   # the users role's key plan (one pair on every router node) — ci.yaml step landed operator-direct 2026-11-27
   "opnsense-users-self-test:^(ansible/roles/opnsense-users/|scripts/opnsense-api-users)"
-  "router-self-test:^argocd/resources/openrouter-proxy/"
-  "proxy-self-test:^argocd/resources/openrouter-proxy/"
   # The gateway island's ONE gate (gateway/scripts/ci.sh via its own devbox: uv sync, ruff, pytest
   # + evidence, spec gate) — ADR-139 / context-and-autonomy.md P2. Scoped to the island dir plus
   # the deployed policy the suite loads (test_model_resolve / test_codex_oauth read
@@ -162,7 +160,7 @@ MAP=(
   "goal-findings-self-test:^agents/"
   "footprint-test:^agents/"
   "touches-check-test:^agents/"
-  "model-id-test:^(agents/|argocd/resources/openrouter-proxy/)"
+  "model-id-test:^agents/"
   "merge-path-lint:^(agents/|scripts/merge-path-lint\.py|docs/agents/)"
   "agents-registration-lint:^(agents/|tofu/github/|scripts/agents-registration-lint|argocd/resources/agent-gateway/git-broker-rbac)"
   "github-apps-lint:^(agents/|scripts/|docs/github-apps|argocd/resources/github-mirror/)"

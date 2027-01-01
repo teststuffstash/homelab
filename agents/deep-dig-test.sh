@@ -476,7 +476,7 @@ jqok "…and the quiet label-less (bare) candidate is shown a finding written un
 # RouterRunModelUnverifiable ← issue #2555, ControlPlaneNodeMemoryLow ← follow-up FU-315, both
 # firing, 7/7 days, standing_h 12 / 11 — startsAt reset, so standing_h is not continuity), the
 # org search answer and the FU-315 item as they read that night; the alert labels are the rules'
-# own (argocd/resources/openrouter-proxy/prometheusrule.yaml, talos-substrate/prometheusrule.yaml).
+# own (the old proxy's rule, deleted with it, #4822; talos-substrate/prometheusrule.yaml).
 section "re-test — a stale issue / follow-up / meta-state explanation is dug once per hold"
 DFX="$REPO/agents/deep-dig-fixtures"
 RD="$DFX/homelab/dig-2026-11-19/dig-r1-20261119T033004Z/digest.json"

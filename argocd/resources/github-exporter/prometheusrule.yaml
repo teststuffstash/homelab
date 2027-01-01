@@ -918,9 +918,8 @@ spec:
     #
     # The join: REQUESTED = launcher truth, the model the dispatch resolved to (post-ladder,
     # post-failover). SERVED exists per rail: the router store's /generation harvest carries
-    # served model+provider for OpenRouter rides (router_run_model_drift_total, exported from
-    # openrouter-proxy/router.py — the requested≠served join over the router's OWN tables, which
-    # is the deterministic core); the OTLP claude_code_* metrics carry the model label for
+    # served model+provider for OpenRouter rides (router_run_model_drift_total, the old proxy's own
+    # belt — gone with it, #4822: the gateway picks one model per session); the OTLP claude_code_* metrics carry the model label for
     # claude-harness rides (the CLI's --model flag — if the CLI ran its DEFAULT, THAT is the
     # served model, which is exactly PR#407's class). THIS GROUP is the claude-harness/OTLP arm:
     # it joins the launcher's requested model (agent_run_total{model=…}) to the OTLP served

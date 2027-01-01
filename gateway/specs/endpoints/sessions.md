@@ -691,7 +691,7 @@ after it.
 | description | input | v0 answer | the gap |
 |---|---|---|---|
 | ⚑ gap: labels, urgency, budget class | body carries no labels, urgency or budget class; none is read | — | the ADR-096 ladder's inputs; `tier` is the only size knob |
-| ⚑ gap: `POST /route` | `POST /route`, any body | 404 | not served by this gateway — consumers move to `/sessions`; the old proxy keeps serving it |
+| ⚑ gap: `POST /route` | `POST /route`, any body | 404 | not served by this gateway — consumers moved to `/sessions`, and the old proxy that served it is deleted |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -868,9 +868,7 @@ No named gap.
 Four per-rail checks and four per-cell checks after the slot count ([model-routing.md §The ladder](../../../docs/agents/model-routing.md#the-ladder--rail--class--tier--cell)'s
 capacity facts, moved from the old proxy's two limit endpoints into the admission answer). Every
 threshold, hold and anchor is policy data under `rails.<rail>.admission` — none is a code literal —
-and each is ⚖ **copied** from the old proxy, which keeps serving its own copy until it retires
-([§Who owns which fact](../../../docs/agents/model-routing.md#who-owns-which-fact): this is a
-duplicate by design for that window, not a second owner). The Go rail's vendor facts — prices,
+and each is ⚖ **copied** from the old proxy, deleted since (homelab#4822), so this is the one copy. The Go rail's vendor facts — prices,
 peak rows and hours, per-model monthly limits, window shares — are not policy: they are the
 [Go catalog](../glossary.md#go-catalog)'s snapshot ([GW-CATALOG-GO](catalog.md#gw-catalog-go),
 operator ruling 5, 2026-10-17). The per-cell checks walk the tier's ordered list: a model a check

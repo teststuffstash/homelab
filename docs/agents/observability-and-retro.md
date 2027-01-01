@@ -365,8 +365,7 @@ FU-125/FU-108 failure class this platform keeps paying for.
 
 **The gate:** `python3 argocd/resources/github-exporter/github-exporter.py --self-test` — the
 descendant walk, budget parse, verdict precedence and membership emission against a recorded tree
-(goal-174's 3-generation shape + circles#17), inside the shipped module, the `router-self-test`
-pattern.
+(goal-174's 3-generation shape + circles#17), inside the shipped module.
 
 ## Part A⁗ — channel separation: what belongs on a timeline (ADR-103 rule 2, homelab#210)
 
@@ -590,7 +589,7 @@ PLATFORM retro and per-stack retros — built in that order.**
    ACCESS tracks the questions — a fleet-wide READ-ONLY `retro-git` token (App-minted, delivered
    by the FU-080 (a) mirror pattern, never as manifest text — PR#619) reaches the ride as
    `RETRO_GH_TOKEN`; the jail-$/day KPI LEFT the brief (route-or-drop ruled DROP — its home is
-   the operator's Grafana subscription/gometer dashboards, and the query was dark from the pod
+   the operator's Grafana agent-cost dashboard, and the query was dark from the pod
    on every run).
 2. **Stack retros SECOND, their briefs authored AGAINST the platform retro's coverage** —
    deliberately non-overlapping: stack-local concerns only (recipe quality, spec adherence,
