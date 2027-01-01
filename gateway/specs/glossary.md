@@ -304,8 +304,8 @@ spans more than one.
 ## store mode
 
 Which store the gateway opened at start, reported as `db` by [`GET /healthz`](endpoints/health.md)
-([GW-HEALTH](endpoints/health.md#gw-health)): `pvc` = SQLite at `GATEWAY_DB` (`/data/gateway.db`
-on the Longhorn PVC) — sessions survive a restart; `memory` = the **fail-open** in-memory store the
+([GW-HEALTH](endpoints/health.md#gw-health)): `pvc` = SQLite at a `GATEWAY_DB` file path
+(no production volume since 2027-01-01) — sessions survive a restart where the file does; `memory` = the **fail-open** in-memory store the
 gateway falls back to when that path is missing, read-only or corrupt at start — it keeps admitting,
 logs one `ERROR` line, and forgets every session at the next restart; `postgres` = `GATEWAY_DB` is a
 `postgresql://` URI ([GW-STORE](endpoints/health.md#gw-store)) — the shared store several replicas count
