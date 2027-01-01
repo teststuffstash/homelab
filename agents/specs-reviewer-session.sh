@@ -697,6 +697,17 @@ self_test() {
   check "pack wait: a change outside both roots → not held" 1 "$(pend idp-system cccc3333 "\"$now_z\"" chart/specs/a.md)"
   check "pack wait: no completion time → not held" 1 "$(pend idp-system cccc3333 null specs/a.md)"
   unset -f pend
+  # the page read's commit: newest WITH a pack under the primary root; the tip for an extra root;
+  # an unreadable store is a failure, never the tip
+  gh() { printf 'cccc3333\naaaa1111\n'; }
+  mkdir -p "$d/web/evidence/master" && cp "$d/web/evidence/pr-7/aaaa1111.tar.gz" "$d/web/evidence/master/"
+  check "page head: primary root → the newest commit with a pack" aaaa1111 "$(EVIDENCE_WEB="file://$d/web" page_head o/homelab master gateway/specs/a.md)"
+  check "page head: an extra root → the tip" cccc3333 "$(EVIDENCE_WEB="file://$d/web" page_head o/homelab master islands/scan/specs)"
+  check "page head: no pack at all → the tip" cccc3333 "$(EVIDENCE_WEB="file://$d/none" page_head o/homelab master gateway/specs)"
+  rs=0; EVIDENCE_WEB="http://127.0.0.1:9" page_head o/homelab master gateway/specs >/dev/null 2>&1 || rs=$?
+  check "page head: an unreadable store → rc 1" 1 "$rs"
+  unset -f gh
+  check "page tag: a-b.md and a/b.md differ" 2 "$(printf '%s\n' "$(page_tag specs/a-b.md)" "$(page_tag specs/a/b.md)" | sort -u | grep -c .)"
   # the page read's base: the head's tree minus the pages, the head's only parent; the sha stays
   local pg="$d/pg" ph pb
   git init -q "$pg" && mkdir -p "$pg/specs/login" && printf '## A-B\n' > "$pg/specs/login/a.md" && printf '{}' > "$pg/specs/login/a.schema.json" && printf '## C-D\n' > "$pg/specs/c.md"
@@ -763,7 +774,7 @@ ROWS
   gh_real() { command gh "$@"; }
   # Static: nothing on the shadow path bypasses the wrapper (`command gh` / an absolute gh path
   # skips the `gh` function) — gh_real is the one sanctioned call site.
-  check "shadow: no gh bypass outside gh_real" 0 "$(declare -f build_pack shadow_main shadow_one shadow_release pr_body_as_of issue_intent evidence_fetch evidence_download evidence_baseline_download prior_review_pick llm_env_args harness_claude harness_opencode harness_goose | grep -cE 'command gh|/bin/gh|\\gh ')"
+  check "shadow: no gh bypass outside gh_real" 0 "$(declare -f build_pack shadow_main shadow_one page_head page_tag pack_page_base evidence_exists shadow_release pr_body_as_of issue_intent evidence_fetch evidence_download evidence_baseline_download prior_review_pick llm_env_args harness_claude harness_opencode harness_goose | grep -cE 'command gh|/bin/gh|\\gh ')"
   # As-of reads (replay fidelity): the PR body is the edit current at the live review's time —
   # GitHub's userContentEdits `diff` is the full body at that edit, the oldest is the original;
   # #2635's shape (opened 16:59:02 without `Spec changes:`, edited 17:06:24, first review 17:06:02).
@@ -1613,12 +1624,27 @@ admission_summary() {
     || jq -cn --argjson h "$1" '{http:$h}'
 }
 
-# page_head <slug> <branch> → the newest of the branch's last 100 commits with a pack in the bucket,
-# else the tip (the pack then states the absence)
+# page_tag <path> → the page read's stand-in for a PR number, in tags and refs; the checksum keeps
+# a-b.md and a/b.md apart
+page_tag() { printf 'page-%s-%s' "$(tr -c 'A-Za-z0-9\n' - <<< "$1")" "$(cksum <<< "$1" | cut -d' ' -f1)"; }
+# page_head <slug> <branch> <path> → the commit a page read takes: for a path under the PRIMARY root the
+# newest of the branch's last 100 commits with a pack in the bucket, else the tip (the pack then
+# states the absence); for an extra root the tip, because no pack is ever its evidence. rc 1 = the
+# branch or the bucket could not be read: an unreadable store is never "no evidence".
 page_head() {
-  local shas sha
-  shas="$(gh api "repos/$1/commits?sha=$2&per_page=100" --jq '.[].sha')" || return 1
-  while read -r sha; do evidence_exists "${1#*/}" "$2" "$sha" && { printf '%s' "$sha"; return 0; }; done <<< "$shas"
+  local shas sha root _t rc
+  shas="$(gh api "repos/$1/commits?sha=$2&per_page=100" --jq '.[].sha')" && [ -n "$shas" ] || return 1
+  read -r root _t <<< "$(pack_roots "${1#*/}")"
+  if [[ "${3%/}/" == "${root}/"* ]] && [ -n "$(evidence_bucket "${1#*/}")" ]; then
+    while read -r sha; do
+      rc=0; evidence_exists "${1#*/}" "$2" "$sha" || rc=$?
+      case "$rc" in
+        0) printf '%s' "$sha"; return 0;;
+        22|37) ;;   # curl: an HTTP error (404 = no such pack), and its file:// twin in the self-test
+        *) log "page read: the evidence store is unreadable (curl rc=${rc})" >&2; return 1;;
+      esac
+    done <<< "$shas"
+  fi
   printf '%s' "${shas%%$'\n'*}"
 }
 # shadow_one <repo> <num> <head|""> → one record under $SHADOW_OUT (rc 0 = recorded with a verdict,
@@ -1628,7 +1654,7 @@ shadow_one() {
   cell="${SHADOW_HARNESS}@${SHADOW_RAIL:-policy}"
   t0="$(date +%s)"
   if [ -n "${SHADOW_PAGE:-}" ]; then
-    base="$(gh api "repos/${slug}" --jq .default_branch)" && { [ -n "$head" ] || head="$(page_head "$slug" "$base")"; } && [ -n "$head" ] \
+    base="$(gh api "repos/${slug}" --jq .default_branch)" && { [ -n "$head" ] || head="$(page_head "$slug" "$base" "$SHADOW_PAGE")"; } && [ -n "$head" ] \
       || { log "[$repo:$SHADOW_PAGE] shadow: branch read FAILED"; return 1; }
     pv="$(jq -cn --arg h "$head" --arg b "$base" '{headRefOid:$h, baseRefName:$b}')"
   else
@@ -1666,7 +1692,11 @@ shadow_one() {
     "touched_rules=$([ -f "$WORK/inputs/touched-rules.txt" ] && jq -Rsc 'split("\n") | map(select(. != ""))' "$WORK/inputs/touched-rules.txt" || echo null)"
   case "$prc" in
     0) ;;
-    4) log "[$repo#$num] shadow: no rule touched — the mechanical approval (no LLM)"
+    4) if [ -n "${SHADOW_PAGE:-}" ]; then
+         log "[$repo:$SHADOW_PAGE] shadow: no rule on these pages — nothing was read, no verdict"
+         shadow_record "$rec" 'outcome="no-rule"' "wall_s=$(( $(date +%s) - t0 ))"; return 1
+       fi
+       log "[$repo#$num] shadow: no rule touched — the mechanical approval (no LLM)"
        shadow_record "$rec" 'outcome="mechanical"' 'verdict="APPROVE"' "wall_s=$(( $(date +%s) - t0 ))"; return 0;;
     *) shadow_record "$rec" 'outcome="no-pack"' "wall_s=$(( $(date +%s) - t0 ))"; return 1;;
   esac
@@ -1763,7 +1793,7 @@ shadow_main() {
     if [[ "$ref" =~ ^([A-Za-z0-9._-]+)#([0-9]+)(@([0-9a-f]{7,40}))?$ ]]; then
       repo="${BASH_REMATCH[1]}"; num="${BASH_REMATCH[2]}"; head="${BASH_REMATCH[4]}"
     elif [[ "$ref" =~ ^([A-Za-z0-9._-]+):([A-Za-z0-9][A-Za-z0-9._/-]*)(@([0-9a-f]{7,40}))?$ ]] && [[ "${BASH_REMATCH[2]}" != *..* ]]; then
-      repo="${BASH_REMATCH[1]}"; SHADOW_PAGE="${BASH_REMATCH[2]}"; head="${BASH_REMATCH[4]}"; num="page-$(tr -c 'A-Za-z0-9\n' - <<< "$SHADOW_PAGE")"
+      repo="${BASH_REMATCH[1]}"; SHADOW_PAGE="${BASH_REMATCH[2]}"; head="${BASH_REMATCH[4]}"; num="$(page_tag "$SHADOW_PAGE")"
     else log "shadow: bad ref '$ref'"; missing=$((missing+1)); continue; fi
     shadow_one "$repo" "$num" "$head" || missing=$((missing+1))
   done

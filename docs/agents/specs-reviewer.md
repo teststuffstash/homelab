@@ -277,10 +277,12 @@ argo submit -n agent-coordinator --from workflowtemplate/specs-review-shadow \
   -p harness=claude -p prs="idp-system:specs/login/log.md idp-system:specs/login/challenge.md"
 ```
 
-One pass per ref, with the same pack, lens, briefs and confinement. The commit is the branch's newest
-with an evidence pack, unless the ref pins one. The diff base is that commit's tree without the pages
+One pass per ref, with the same pack, lens, briefs and confinement. Unless the
+ref pins a commit, it is the branch's newest with an evidence pack; for a page under an extra root,
+which has no evidence, it is the branch's tip. An evidence store that cannot be read ends the read. The diff base is that commit's tree without the pages
 (`pack_page_base`), so every rule on them is touched and printed whole. There is no PR body, issue,
-prior review or baseline, and the prompt says that their absence is no finding. Nothing is posted:
+prior review or baseline, and the prompt says that their absence is no finding. Pages without a rule
+give the outcome `no-rule`, never a verdict. Nothing is posted:
 each review is framed in the pod's log (`SHADOW-REVIEW-BEGIN <tag>`) and in the `shadow` artifact,
 and whoever ordered the read files what it found. A run has a 1 h deadline and a pass takes at most
 10 min, so give at most five refs per submission; the runs queue on the mutex. The repo must be in
