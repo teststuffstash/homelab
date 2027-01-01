@@ -171,7 +171,7 @@ variable "backup_garage_memory_mb" {
 }
 
 variable "backup_garage_disk_gb" {
-  description = "Rootfs size (thin) on nx-02's 700 G SA400 pool — sizing in docs/longhorn-backup.md."
+  description = "Rootfs size (thin) on nx-02's 300 G mirrored SA400 pool (smaller than this since 2026-12-29; the pool's fill is the limit) — sizing in docs/longhorn-backup.md."
   type        = number
   default     = 400
 }

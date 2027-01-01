@@ -1,0 +1,31 @@
+# RuntimeClass `kata-docker` — the docker ride's microVM with an overhead that covers the guest's
+# base memory (homelab#5739 member 4, the stopgap sized before the data; operator 2026-12-31).
+#
+# A kata guest gets kata's `default_memory` (2048Mi on the kata nodes) PLUS the pod's limits,
+# hotplugged. The pod cgroup on the host holds the limits plus the RuntimeClass overhead, and the
+# host never gets guest RAM back. With `kata`'s 512Mi (tofu/kata.tf, sized for the 8G laptops) a
+# guest that touches all of its RAM — a long docker build's page cache does — outgrows its cgroup
+# by ~1.5Gi and the host OOM-kills the VM (KataSandboxOomKilled; idp-system #56/#72). 2304Mi =
+# default_memory + 256Mi for cloud-hypervisor and virtiofsd: a best guess, to be re-sized from the
+# ride-memory dashboard's data (members 3–4's closed list).
+#
+# Same handler and scheduling as `kata`. The launcher picks it for a docker ride whose claim sets
+# fixer.rideMemory (agents/agent-session.sh, REPLAY:ride-size); every other docker ride stays on
+# `kata`. GitOps-owned (not tofu/kata.tf) so the number tunes by PR.
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: kata-docker
+handler: kata
+scheduling:
+  nodeSelector:
+    homelab.io/kata: "true"
+  tolerations:
+    - key: homelab.io/ephemeral
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+overhead:
+  podFixed:
+    memory: 2304Mi
+    cpu: 250m

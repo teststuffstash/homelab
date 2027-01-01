@@ -20,6 +20,9 @@ garage_sha256: c270bd65431ca32f0b0d5df23bab71e3b64a08517fdf9037968f146ed17c51c7
 garage_url: "https://garagehq.deuxfleurs.fr/_releases/{{ garage_version }}/x86_64-unknown-linux-musl/garage"
 garage_dir: /var/lib/garage
 # Layout capacity: what Garage may promise, below the LXC's 400 G thin rootfs (OS + LMDB headroom).
+# Since 2026-12-29 the thin pool under that rootfs is 300 G (mirrored), so this promises MORE than
+# the pool holds: the pool's fill (PveThinPool* alerts) is the real limit until this is lowered.
+# Lowering it is a live layout change — operator's call (docs/runbook.md §nx-02's boot mirror).
 garage_capacity: 360G
 garage_zone: nx-02
 # One bucket + one key of the SAME name per consumer — isolation is by bucket (ADR-031/ADR-073), so a

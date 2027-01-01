@@ -3439,3 +3439,46 @@ that is never behind is the publisher's.
 stays the revert and `version-sets/claude-code.pin` holds a version back. An unreadable pointer
 keeps the committed entry on the schedule and fails a hand run. Nothing yet ties the gateway's
 model list to the stamped version: a model moved before a re-stamp still runs on an old harness.
+
+### ADR-180 — Substrate bumps merge only in a fixed window, and `management-sentinel` is what withholds them (2026-12-27)
+**Status:** Accepted (operator, 2026-12-27: the five founding rulings and the rulings on the design's questions, both
+quoted in [management-box.md §MB6](management-box.md)). Built: the classifier (build order 1), the slot's policy block, calendar
+and Renovate-cron lint (2) and the shadow status, hold ledger, metrics and alerts (3) — nothing is withheld yet. Still open: `max_releases` above 1. Tracker: FU-319.
+**Decision:** the sentinel classifies a head from its PLAN, by what the head changes beyond master's own pending plan (a
+Talos version move, the Cilium chart version, the Kubernetes version), and posts `pending` — "plan ok, held" — on its
+one existing context. Inside the window the box releases one PR at a time, each when the previous one is done by the
+box's own evidence and its estimate fits (or the window is under 30 min old); only a patch of a component with a proven unattended box path
+is released by the clock — Talos alone at first, Cilium once its apply row is `on`. Minors, and every Kubernetes bump,
+are released by a person. The slot is declared once, in `policy/mgmt/plan-input.yaml`: the night after the 1st and 3rd
+Saturday, Sunday 00:00–06:00 Europe/Tallinn.
+**Considered:** Renovate's `schedule` as the gate (our merges are GitHub auto-merge, which it does not hold); merge at
+once and let the box wait (ruled out: PRs stay open); a separate required context (ruled out: no third check);
+un-arming until the window (no reader); a path rule for "substrate" (holds comment edits, misses overrides).
+**Why:** a substrate merge is the one merge that drains nodes, and nothing decided when it happens; the sentinel already
+plans every head and owns the required status. The slot is the measured quietest weekend night (table in §MB6).
+**Consequences:** a required status that stays `pending` for up to three weeks: of sixteen readers seven need a change,
+all ruled (the agent loop's four review predicates, `pr-wait`, the scan's PR cap, the updater's leg 1).
+Every writer of the status classifies, `mgmt-human-plan` included; the apply loop defers a substrate change that reached
+master unreleased. `MgmtSubstrateBehind` turns window-aware; two new alerts; the Kubernetes draft convention becomes a hold.
+
+### ADR-181 — A coordinator session judges and ends; the launcher lives as long as its ride (2026-12-30)
+**Status:** Accepted (operator, 2026-12-30: "decoupling coordination from a launch solves the root of the problem";
+a coordinator may still "run a short worker and then look at its outcome", and "everything is known, go work" is
+"a fire and forget"). Built: `agents/coordinator-session.sh` and the dispatch step of the
+[coordinator brief](../agents/coordinator/README.md). Tracker: homelab#3967.
+**Decision:** a dispatch is run in one of two ways. **Hand over:** the item session asks its pod to start the
+launcher (`$COORD_LAUNCH`), follows it through pre-flight and admission, and ends once the worker pod exists; the
+pod then runs the launcher for as long as it rides, with no model session alive. **Hold:** the session runs the
+launcher itself and acts on the result, inside its own hour. Three bounds replace the pod's one-hour deadline: the
+session's whole process tree ends at one hour, a session pod still `Pending` after an hour is deleted (the scan's
+pod stage, and the old scan's janitor), and the pod's deadline (13.5 h: the hour, three rides of 4 h, 30 min) is last.
+**Considered:** the session holds every launcher (homelab#3895's wording, never a ruling: an idle model session per
+ride); a detached launcher (it dies with the pod); the session writes the arguments and ends at once (a defer or a
+refusal then has no reader, and an `arbitrate` round that defers is never asked again); a separate launch pod (it
+would take the session pod's own name, or needs a directive the scan reads a pass later).
+**Why:** the outcome report, the re-admission after a strike and the doorbell need a launcher that outlives the
+ride ([outcome.md](../islands/launch/specs/outcome.md), LAUNCH-OUTCOME-GATEWAY). ADR-094 never said how long a
+session lives beside its ride; after the worker pod exists nothing is a coordinator turn.
+**Consequences:** the session still sees every refusal and defer. The pod holds the item's name for the whole ride,
+and its session leaves the doorbell to the launcher. The late report (homelab#5130) becomes a net for a killed pod.
+A coordinator island inherits the two ways.

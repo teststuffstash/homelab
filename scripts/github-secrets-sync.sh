@@ -43,18 +43,30 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 KUBE=(kubectl --kubeconfig "$ROOT/tofu/kubeconfig")
 
 # ── THE MAPPING ─────────────────────────────────────────────────────────────────────────────
-# repo | namespace | connection Secret | pair (reader|writer) | GitHub secret prefix
+# repo | namespace | connection Secret | pair (reader|writer) | GitHub secret prefix [| environment]
 # The pair picks which half of the connection Secret ships: <pair>_access_key_id and
 # <pair>_secret_access_key → <PREFIX>_ACCESS_KEY_ID and <PREFIX>_SECRET_ACCESS_KEY.
 # ⚠ Pick the right half (docs/github-setup.md): a READER pair authenticates and then 403s on
 # PUT — publishers take writer, fetch-only workflows take reader.
+# The optional sixth column names a GitHub ENVIRONMENT: the copy is written as a secret of that
+# environment instead of the repo (`gh secret set --env`), so only a job that declares it — and
+# passes its branch policy — reads it. `release` admits master alone (tofu/github/
+# actions_secrets.tf): the scope for a credential a pull-request run must not hold. GitHub rows
+# only; the environment must exist already (tofu/github declares it).
 MAPPING="
 forgejo:rasmus/life         | circles      | circles-source-s3 | writer | CIRCLES_SOURCE_S3
 teststuffstash/oracle-fleet | oracle-fleet | allure-reports-s3 | writer | ALLURE_S3
 teststuffstash/oracle-fleet | oracle-fleet | ert-snapshots-s3  | reader | ERT_S3_READER
 teststuffstash/circles      | circles      | circles-specs-s3  | writer | SPECS_S3
+teststuffstash/idp-system   | idp-system   | idp-specs-s3      | writer | SPECS_S3
 teststuffstash/homelab      | agent-egress | gateway-specs-s3  | writer | GATEWAY_SPECS_S3
+teststuffstash/homelab      | crossplane-system | renovate-cache-s3 | writer | RENOVATE_CACHE_S3 | release
 "
+# ^ RENOVATE_CACHE_S3: the one key on the `renovate-cache` bucket (argocd/resources/renovate-cache/
+#   garage-workspace.yaml), read by .github/workflows/renovate.yaml's two cache steps. Whoever can
+#   write that bucket can steer what Renovate proposes (scripts/renovate-cache.sh), hence `release`.
+#   Its source Secret exists only once ArgoCD has synced the bucket; until then a full run stops at
+#   this row (exit 40). Keep it LAST, so the rows before it are already written when that happens.
 
 # ── SINGLE-VALUE MAPPINGS ───────────────────────────────────────────────────────────────────
 # Same contract as the pair table above, for credentials that are ONE value, not an S3 pair:
@@ -151,7 +163,7 @@ fj_header() {
 
 forge_of() { case "$1" in forgejo:*) echo forgejo ;; *) echo github ;; esac; }
 
-# put_secret <repo> <name>  — the value on stdin.
+# put_secret <repo> <name> [<environment>]  — the value on stdin.
 put_secret() {
   case "$1" in
     forgejo:*)
@@ -160,7 +172,9 @@ put_secret() {
         -H 'Content-Type: application/json' --data-binary @- \
         "$FORGEJO_API/repos/${1#forgejo:}/actions/secrets/$2") || code=000
       case "$code" in 201|204) return 0 ;; *) echo "  Forgejo PUT $2 → HTTP $code" >&2; return 1 ;; esac ;;
-    *) gh secret set "$2" -R "$1" ;;
+    *)
+      if [ -n "${3:-}" ]; then gh secret set "$2" -R "$1" --env "$3"; else gh secret set "$2" -R "$1"; fi
+      ;;
   esac
 }
 
@@ -186,12 +200,20 @@ fail_hint() {
   esac
 }
 
-printf '%s\n' "$MAPPING" | while IFS='|' read -r repo ns conn pair prefix; do
+printf '%s\n' "$MAPPING" | while IFS='|' read -r repo ns conn pair prefix genv; do
   # trim whitespace; skip blanks/comments
   repo=$(echo "$repo" | tr -d ' '); ns=$(echo "$ns" | tr -d ' ')
   conn=$(echo "$conn" | tr -d ' '); pair=$(echo "$pair" | tr -d ' '); prefix=$(echo "$prefix" | tr -d ' ')
+  genv=$(echo "${genv:-}" | tr -d ' ')
   [ -n "$repo" ] || continue; case "$repo" in \#*) continue;; esac
   selected "$repo" || continue
+  # An environment-scoped copy exists on GitHub only; writing a Forgejo row repo-wide instead
+  # would widen the scope the row asked for.
+  if [ -n "$genv" ] && [ "$(forge_of "$repo")" != github ]; then
+    echo "✗ $repo ${prefix}_*: an environment column ($genv) is a GitHub-only scope" >&2
+    exit 2
+  fi
+  scope=${genv:+ (environment $genv)}
 
   id=$("${KUBE[@]}" get secret "$conn" -n "$ns" -o "jsonpath={.data.${pair}_access_key_id}" 2>/dev/null | base64 -d) || id=""
   sec=$("${KUBE[@]}" get secret "$conn" -n "$ns" -o "jsonpath={.data.${pair}_secret_access_key}" 2>/dev/null | base64 -d) || sec=""
@@ -201,18 +223,18 @@ printf '%s\n' "$MAPPING" | while IFS='|' read -r repo ns conn pair prefix; do
   fi
 
   if [ "$CHECK" = "1" ]; then
-    echo "· $repo  ${prefix}_ACCESS_KEY_ID/_SECRET_ACCESS_KEY  ←  $ns/$conn ${pair} pair (source OK, id ${id:0:6}…)"
+    echo "· $repo$scope  ${prefix}_ACCESS_KEY_ID/_SECRET_ACCESS_KEY  ←  $ns/$conn ${pair} pair (source OK, id ${id:0:6}…)"
     check_names "$repo" "${prefix}_ACCESS_KEY_ID" "${prefix}_SECRET_ACCESS_KEY"
     continue
   fi
 
   ok=1
-  printf '%s' "$id"  | put_secret "$repo" "${prefix}_ACCESS_KEY_ID"     || ok=0
-  printf '%s' "$sec" | put_secret "$repo" "${prefix}_SECRET_ACCESS_KEY" || ok=0
+  printf '%s' "$id"  | put_secret "$repo" "${prefix}_ACCESS_KEY_ID" "$genv"     || ok=0
+  printf '%s' "$sec" | put_secret "$repo" "${prefix}_SECRET_ACCESS_KEY" "$genv" || ok=0
   if [ "$ok" = "1" ]; then
-    echo "✓ $repo  ${prefix}_* ← $ns/$conn ${pair} pair (id ${id:0:6}…)"
+    echo "✓ $repo$scope  ${prefix}_* ← $ns/$conn ${pair} pair (id ${id:0:6}…)"
   else
-    echo "✗ $repo  ${prefix}_* — secret write FAILED ($(fail_hint "$repo"))" >&2
+    echo "✗ $repo$scope  ${prefix}_* — secret write FAILED ($(fail_hint "$repo"))" >&2
     exit 41
   fi
 done

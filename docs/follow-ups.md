@@ -7,7 +7,7 @@ tracker.
 **Conventions (the contract):**
 
 - Every item has a stable id **`FU-NNN`** (3 digits, sequential, **never reused**).
-  Next free id: **FU-336**. The counter line carries the number and nothing else: why an id was
+  Next free id: **FU-337**. The counter line carries the number and nothing else: why an id was
   minted is the item's own text and `git log`. Ids never issued or retracted the day they were
   filed: **FU-122 burned**, **FU-141 burned**, **FU-175 burned**, **FU-226 burned**.
 - **An archive entry may stamp the date after the id or at the end of the entry** — both
@@ -63,6 +63,9 @@ tracker.
   last leg was archived under a different id. A long item is a good place to look for a done one.
 - **Adding an item:** next free id, into the fitting theme section (ids don't encode theme), bump
   the counter above.
+- **An item that owns a standing/recurring `triage: dig` alert says so by a marker line** —
+  `` `dig-explained: <Alert>[, <Alert>…]` — <reason> `` inside the open item; naming the alert in
+  passing does not hold it from the [deep dig](agents/roles.md) (grammar: `agents/deep-dig-select.sh`).
 - **Single-writer contract (2026-07-10):** this file is operator/meta-edited ONLY — agents never
   append here. The sequential ids + the counter line make it a guaranteed merge conflict under
   parallel writers, and it doesn't scale past platform loose-ends anyway. Agent-discovered
@@ -143,8 +146,10 @@ _Last updated: 2026-11-23 (fu-sweep). One date, the last sweep's; what a sweep d
       Routers fetch from the box's LAN mirror since 12-04 (#4096,
       [`management-box.md`](management-box.md) §The router package mirror); firmware legs `on`: BACKUP 12-13 (#4458),
       MASTER 12-26 (#5552; attended, both nodes on 26.7.11p3). Drill read 12-21: realism 1, `version_match` 1.
-      **Next:** (1) read the first UNATTENDED MASTER pass; (2) the converge MASTER step's uncertain-toggle STOP, then its flip
-      (ROADMAP §Deploy paths step 3), and the WAN `no-sync` read (router-move.md, "The NAT states"); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
+      **Next:** (1) read the first UNATTENDED MASTER pass; (2) the converge MASTER step is `on` (flipped 12-29, #5645; the uncertain-toggle STOP is #5641): its first live pass, attended
+      (ROADMAP §Deploy paths step 3), then the WAN `no-sync` rules (#5642; #5613; router-move.md, "The NAT states") — a TEMPORARY workaround for FreeBSD PR 298646 /
+      opnsense/src#327: **REMOVE them (empty `opnsense_nosync_rules`, the role kept; the haproxy role's two by hand on both nodes — it only creates) once a firmware update brings the fix**,
+      checked at every router firmware update (`gh api repos/opnsense/src/issues/327 --jq .state`); (3) rule on CI for `scripts/opnsense-drill.sh` (#2493); (4) #3539's first live PASS carry; (5) the
       firmware MAJOR TRIAL on the drill VM, report-only (#4063; proven 25.7 → 26.1 → 26.7 from the jail 12-04, #4066)
       — next: the first box-run on a 27.1 offer with the leg `on`. Relates FU-013, FU-298.
 - [ ] **FU-309** — **Nothing moves displaced pods back after a maintenance window.** 2026-10-09 DIMM
@@ -489,11 +494,14 @@ the block needs pruning, not more headings.
       `filter=all`/`run_attempt` (lh5df's re-run gap; partial-re-run copies no longer go negative). **Next:** run side —
       alert at 2× a workflow's p95 wall. Push-triggered `sync` queues behind a full pool. Relates FU-200.
 
-- [ ] **FU-171** — **A >~30-min session outlives its ~1h git token — any rail, both arms.** 4 sightings: 10-06 loop-ns coordinator homelab#2181 (TOOL_GAP: no GH_TOKEN_FILE in `<stack>-agents`); 08-14
-      reviewer #447 (47 min, verdict lost); 09-01 coordinator oracle #328 (29 min — `LOOP_FETCH` mints once at
-      PREP, no refreshable mount in `<stack>-agents`); 09-01 reviewer PR#1228 (31 min, subscription — verdict
-      unpostable, pod key held re-dispatch ~46 min). Interim: reviewer Go failover → deepseek-v4-flash.
-      **Next:** re-mint on 401 in the gh wrapper, both arms; re-verify on the next >30-min review. Relates FU-170, #435.
+- [ ] **FU-171** — **A session longer than its ~1h git token gets 401 from `gh`, both arms.** `<stack>-agents`
+      holds no git Secret, so `LOOP_FETCH`'s one token at PREP is all a session has. 12 sightings: 8 in #1370
+      (closed 12-29, the evidence log), oracle #328 (09-01), reviewer #447 (08-14) and PR#1228 (09-01, verdicts lost), #2181 (10-06). Coordinators have
+      a by-hand re-fetch in the brief since 12-24 (#5325); the reviewer has nothing.
+      **Ruled 2026-12-29:** with no token file, the `gh` wrapper fetches from the git broker for its own role.
+      Wrapper = agent-coordinator#41 + #42; launcher half = #5658 (merged 12-30). Both halves live.
+      **Next:** verify on a session whose start token expires mid-run (coordinator pods end at 3600 s, so not
+      "a >60-min coordinator"): a second `role=` broker line from it and a `gh` call that works after the expiry. Relates FU-170, #435.
 - [ ] **FU-172** — **#447 r1 review residues (operator merged wittingly, 2026-08-14).** The
       verdict died in posting (FU-171); the operator merged #447 direct (08:11Z). Findings are
       preserved in S3 (`reviewer-r1-20260814T075318Z`). Remaining: (1) only-free guardrail
@@ -622,10 +630,10 @@ the block needs pruning, not more headings.
       the island's README + specs (`gateway/`); history: TICK-LOG 10-15 → 10-24, #3105 #3108; codex legs: [the spike §Lighting the
       rail](spikes/codex-subscription-rail.md#lighting-the-rail--2026-10-19-fu-270). Live: the PLATFORM session pod rides
       `AGENT_GATEWAY=sessions` (#2788); codex rail lit 10-22, subscriptions on every role (ruled 10-23, #2845), codex MCP
-      (#2844), harness-scoped strikes (#2880); the harness-follows-the-cell ruling is #2870 (queued). **Next (seat):** a canary
-      window per 6 h refresh, re-cut when the lists move (last #2903; 11-01 check = derivation, terra in the snapshot, no tier);
-      the weekly AA pull misses release-day models (terra, 10-26) — `benchmarks-snapshot.sh`'s cadence knob; hand-passed codex
-      candidates → #3145; read the first platform worker ride through `/sessions` and the first non-prober codex ride. **Operator-only:**
+      (#2844), harness-scoped strikes (#2880); the harness-follows-the-cell ruling is #2870 (queued). **Next (seat):** tier lists
+      derive at every catalog refresh (#3309), no snapshot to re-cut; codex candidates from the account's eligible ids → #3145,
+      the dead snapshot + stale deploy comments → #5648 (both queued 12-29, behind #5557); the weekly AA pull misses release-day
+      models (terra, 10-26); read the first platform worker ride through `/sessions` and the first non-prober codex ride. **Operator-only:**
       #2867's strike-accounting + version-drift findings; the baseline forwarder's 4 forks; oracle prober
       codex child (#2904/#2905 live) waits on oracle-fleet#933 → arm oracle-iac#1141 (TICK-LOG 10-24).
 - [ ] **FU-271** — **Gateway HA waits for a measured store (ADR-139, deferred).** In-process
@@ -846,19 +854,32 @@ the block needs pruning, not more headings.
       cilium 13/13; 11-21 cp-02) — but that probe cannot see one of three backends dropped. Owed: spike step 1's
       `cilium-dbg service list` / `bpf lb list` on 3 nodes at the next deliberate apiserver restart (the FU-315
       refill window); no repro → step 3, close. Relates FU-246, FU-253.
-- [ ] **FU-319** — **Class-6 substrate bumps have no owner: cilium → kubernetes → talos.** `MgmtSubstrateBehind`
-      fires on cilium and kubernetes since 2026-10-11/13 (`triage: none` — a roadmap bump, not a fault); it fires
-      14 d after an upstream minor: the 7-day floor, then 7 d untaken (docs/management-box.md §MB2). Order: Cilium, Kubernetes, Talos
-      before its EOL; each an attended window (operator); Renovate class 6 = #1988's substrate row, AFTER these.
-      **CILIUM DONE 2026-10-31** (#3061 → #3054, recipe in runbook §Class-6 bump: Cilium). Kubernetes 1.37 = #3056 DRAFT (build + dry-run only; waits for a Cilium that e2e-tests 1.37 — a Kubernetes minor has no rollback).
-      **Next:** soak closed clean (only `component=kubernetes` still `MgmtSubstrateBehind`, 13/13 Cilium agents up).
-      #3056 waits for Cilium 1.21 GA (pre.4 11-02); Talos 1.15 (beta.0 11-10) before 1.14's EOL. Relates FU-258, #1988.
+- [ ] **FU-319** — **Class-6 substrate (Talos, Kubernetes, Cilium): patches automatic, minors as `major` PRs in attended windows.**
+      Operator 2026-12-27: Renovate proposes, the box applies, weekend slot once or twice a month; a substrate minor is a major
+      (ADR-166 amended: 7-day floor). `MgmtSubstrateBehind` fires once a minor has been adoptable for 7 d — past the floor and its first window (docs/management-box.md §MB2).
+      Done: Cilium 1.20.4 (2026-10-31). Talos v1.14.8 (#5571, box-run rollout 2026-12-26 23:15Z → 12-27 09:35Z, 14/14; nx-01 needed a cold power cycle — TICK-LOG). Built, not landed: Renovate
+      lane #5578, the box Helm row for Cilium patches #5575 (`mode: shadow`), the Kubernetes recipe #5572, 1.36.8 DRAFT #5579.
+      **Kubernetes 1.37 = #3056 DRAFT (v1.37.4), on HOLD** for kubernetes#145006 (1.37 apiserver memory regression) against our
+      apiservers at ~5 GiB of a 5000 MiB limit — operator: wait for the revert, add headroom, or accept. "Wait for Cilium 1.21"
+      is dropped (research 12-27: no 1.37-specific incompatibility; the ecosystem ships the pair).
+      **Next:** 1.36.8 attended (proves the recipe) → a box verb for `upgrade-k8s`; Cilium 1.20.6 attended as the row's first run;
+      Talos 1.15.x mid-January; the pre-pull pool gate reads BOTH hypervisors' pools and held the rollout. Slot: management-box.md §MB6 (ADR-180) — build orders 1–3 built (#5592 the classifier's comment line, #5593 the policy block + calendar + Renovate-cron lint, #5596 the shadow status + hold ledger + metrics + alerts; nothing held), next is order 4. Before the next Talos bump: catch a major hidden in it (kata 4 in #5571 → #5611) — [gap register G18](dependency-upgrades.md#gap-register--open-rows). Relates FU-258, FU-328, #1988.
 
 - [ ] **FU-334** — **The specs reviewer cannot review a pull request larger than one session's read.** It posts
       `PARTIAL READ` and holds the pull request (first: #4987, 21 rules; second: #5319, 57 lines, 14 rules → pack trim filed as #5329). Operator 2026-12-23: a requirement, for a
       later session. Trial by hand worked: [`spikes/specs-review-split.md`](spikes/specs-review-split.md). **Next:** trim
       the pack (changed worlds listed, not printed; unchanged rules named only), re-read #4987 in one session on the
       live model, then build the split in `agents/specs-reviewer-session.sh` if that is not enough.
+- [ ] **FU-336** — **The responder's and the deep dig's instructions and their real access do not match.** Found
+      reading the code for the rescuer spike (`docs/spikes/rescuer.md`, PR #5595; 2026-12-27). The generated list
+      (`agents/kube-reads.sh`) prints the WRITE grants too since #5598, so each brief now carries them: the responder
+      — create/patch on every ConfigMap in `agent-coordinator` (the declared-window record and the upgrade leases live
+      there), `pods/exec` in `kube-system`, `workflows` create in `oracle-fleet` (ADR-165); the deep dig, as the
+      `agent-coordinator` ServiceAccount — cluster-wide pods create/delete, `pods/exec`, ConfigMaps
+      create/delete/patch, openrouterkeys writes. The briefs' rules still say ledger only, hubble only, no kubectl
+      mutations; the git token writes to every agent repo. Operator, 2026-12-27: "make the instructions and actual
+      access match". **Next:** per grant, narrow the RBAC to the brief (`resourceNames`, an own ServiceAccount for the
+      dig) or keep it and say why — each is a ruling on a loop component, read against its owning slice.
 
 ## Hardware & nodes
 
@@ -871,6 +892,7 @@ the block needs pruning, not more headings.
       scratch (stack issue); placement off wk-04 only if still needed; image-GC leg (~7–25 GB/day, `imageMinimumGCAge`
       is 2m live); one pin file DONE (#4298/#4299); `ImagePinDrift` fires since 12-13 on arc-runner 2026.10.7 in oracle-iac `infra/workflow-*.yaml` (outbound notice); replacement ≥ ~1 TB / ≥ ~1.3 PB
       rated — hardware repo R2 (operator's buy). Not nx-01's 7600p: it stays there as the scratch disk (12-25).
+      `dig-explained: DiskWearRateHigh` — tracked on nx-02's VM disk (here) and nx-01's BC711 (FU-335) only; this holds every node's firing until a re-test.
 - [ ] **FU-335** — **nx-01's system disk (BC711 256 GB) wears out in ~160 days at the current write rate.**
       2.1 TB in the 24 h to 2026-12-25 20:00Z (0.1–0.4 TB/day before ~12-21); `live/disks.md` puts it at 100 % in
       163 d, under the 180 d target. Per day: arc-runners ~1,010 GB, ride `agent` containers ~420 GB, ~1,700 GB
@@ -917,7 +939,8 @@ the block needs pruning, not more headings.
       check in [`runbook.md`](runbook.md) §Reading a fleet disk's identity and health. Relates FU-222, FU-093.
 - [ ] **FU-288** — **Maintenance verbs lack a usable BMC path** (BMC boxes from `machines.yaml` `remote_power`).
       Half landed 2026-10-09: `host-maintenance up nx-02` powers on via ipmitool keyed to wallet entry
-      `nx-02-bmc-password` (#2401) — the entry does not exist, so the 10-09 window hand-typed it again.
+      `nx-02-bmc-password` (#2401) — the entry does not exist, so the 10-09 window hand-typed it again. Resight 2026-12-27:
+      nx-01 hung in maintenance mode mid-rollout and the seat could not power-cycle it (no `nx-01-bmc-password` either).
       `node-maintenance.sh` (nx-01) has no BMC path; CPs have no `down` verb (GAPS `maintenance-window-G2`).
       Design: [`management-box.md`](management-box.md) §MB4 item 7. **Next:** wallet entries for both
       BMCs (operator; rotation rides the management-segment move), then `--bmc` in node-maintenance

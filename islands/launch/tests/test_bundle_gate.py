@@ -100,7 +100,7 @@ def test_the_reads_table_has_its_cases() -> None:
     assert {r["varied"] for r in rows} == {
         "as recorded",
         "the issue's comments read fails",
-        "the reviews read answers an empty list",
+        "the reviews read fails",
         "the conclusion of the check run ci is replaced by success",
     }
 
@@ -124,6 +124,7 @@ def test_the_ci_failure_file_of_a_red_head() -> None:
         "| ci | failure | https://github.com/teststuffstash/homelab/actions/runs/31271869336/job/93139103491 |",
         "",
         "## Log tail (last 200 lines)",
+        "### ci",
         "```",
         "line 1",
         "line 2",

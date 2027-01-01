@@ -12,7 +12,7 @@ resources:
   - servicemonitor.yaml
   - prometheusrule.yaml
 
-# The islands dashboard. The agent dashboards that used to ship here moved by OWNER (2026-12-14):
+# The islands and launch-island dashboards. The agent dashboards that used to ship here moved by OWNER (2026-12-14):
 # agent-issue → agents/coordinator/ (the agent-loop dashboards, Grafana folder agent-loop),
 # agent-model-health → argocd/resources/agent-gateway/ — same uids, same queries.
 configMapGenerator:
@@ -24,3 +24,11 @@ configMapGenerator:
         grafana_dashboard: "1"
       annotations:
         grafana_folder: intake # the island that owns it (docs/patterns/observability.md §2)
+  - name: grafana-dashboard-launch
+    files:
+      - launch.json=dashboard-launch.json
+    options:
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: launch # the island whose specs own its series (docs/patterns/observability.md §2)

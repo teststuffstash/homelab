@@ -1,0 +1,4 @@
+OUT DEADLINE 48600
+OUT RUN set +e; bash /work/homelab/agents/agent-session.sh homelab --task pr-2700 --round 2; RC=$?; detach_post; exit $RC
+OUT REACHED: end
+RC 0

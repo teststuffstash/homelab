@@ -103,7 +103,7 @@ test row.
 
 A size label on a session — `light` | `standard` | `heavy` — that selects the model within the
 chosen rail: an ORDERED list — the rail's last good derivation's list for the tier (the policy's `rails.<rail>.models`
-no longer order the walk; they declare the subscription rails' candidates) — the walk takes the first admissible
+no longer order the walk; the `anthropic` list declares that rail's candidates) — the walk takes the first admissible
 model of (not struck by this task, not cooled; a bare string = a one-item list —
 [§The retry contract](endpoints/sessions.md#gw-sessions-retry)). The role's default comes from the policy; the caller
 may override it, and may ask for the list to be walked strongest first, by the derivation's score (`prefer: strongest` —
@@ -400,7 +400,7 @@ A row of the outcome store keyed `(stack, task, rail, model, provider, harness)`
 the gateway saw the transport fact itself ([GW-SESSIONS-OUTCOME](endpoints/sessions.md#gw-sessions-outcome)).
 Scope says what the next [walk](#walk) excludes for the task: a cell-scoped strike the
 [cell](#cell), a model-scoped one the policy id and its [twins](#twin) on every rail, a harness-scoped one every cell the
-struck harness would ride. A strike is **counted** until a `clean` outcome on the same cell, model
+struck harness would ride, except an openai cell that `goose` takes over from a struck `opencode` where the role's list holds `goose`. A strike is **counted** until a `clean` outcome on the same cell, model
 or harness refutes it (it stays as history with `refuted_at` set); a bare 2xx refutes nothing. Not a
 round: a logic failure is the consumer's round counter's, never a class here.
 

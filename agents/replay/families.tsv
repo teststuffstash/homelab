@@ -135,6 +135,8 @@ review-flip-belt	review-flip-belt
 review-flip-belt-probe-fail	review-flip-belt
 review-phantom-belt	review-phantom-belt
 review-phantom-belt-goal-child	review-phantom-belt
+review-stack-scope/reflex	review-stack-scope
+review-stack-scope/workflow	review-stack-scope
 reviewer-currency-behind-skips	reviewer-currency
 reviewer-currency-current-proceeds	reviewer-currency
 reviewer-currency-probe-fail-proceeds	reviewer-currency
@@ -148,6 +150,7 @@ reviewer-touches-undeclared	reviewer-touches
 ring-stack/coordinator	ring-stack
 ring-stack/debouncer	ring-stack
 ring-stack/reviewer	ring-stack
+ring-stack/worker	ring-stack
 route-request-labels	route-request
 route-request-workbranch-tight	route-request
 run-phase-metric	run-phase-metric

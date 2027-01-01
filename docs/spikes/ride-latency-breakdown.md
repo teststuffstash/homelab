@@ -107,9 +107,10 @@ let their launcher live. **What was given up**: a stall in the launcher's *own* 
 report, doorbell) is no longer timed — the `*_by_pod` flags on the stats line say whether the
 fallback ran, and the leg that can actually stall is inside `finalize`.
 
-Read them on the `agent-issue` dashboard (`Ride phase breakdown` + `Ride phase p50 — FLEET`);
+Read them on the `agent-issue` dashboard (`Ride phase breakdown` + `Ride phase p50 — FLEET, last hour p50 vs baseline p90 (what AgentRunPhaseSlow reads)`);
 `AgentRunPhaseSlow` (argocd/resources/pushgateway/prometheusrule.yaml) fires when a phase's
-last-hour p50 doubles against its own older history, with a 60s floor and a ≥3-ride minimum — over
+last-hour p50 passes 2× the 90th percentile of its own older history (the median until homelab#5674:
+an hour of long tasks or docker rides doubled it with nothing broken), with a 60s floor and a ≥3-ride minimum — over
 **both** sources, since it aggregates `by (phase)` and joins on labels that exclude `source`.
 
 **The rows still NOT covered, and why.** The dispatch rows ABOVE the launcher — ring → scan pod,

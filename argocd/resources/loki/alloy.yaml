@@ -24,7 +24,7 @@ spec:
         # BUMP THIS IN THE SAME COMMIT AS ANY alloy-config.yaml CHANGE.
         # (The durable fix is a real content hash — needs a kustomize configMapGenerator here,
         # which this directory does not use today; FU-190.)
-        config-hash: v8-git-fetch-tail-stalls
+        config-hash: v9-kata-sandbox-oom
     spec:
       serviceAccountName: alloy
       tolerations:
@@ -37,7 +37,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: alloy
-          image: docker.io/grafana/alloy:v1.22.1
+          image: docker.io/grafana/alloy:v1.23.0
           args:
             - run
             - /etc/alloy/config.alloy

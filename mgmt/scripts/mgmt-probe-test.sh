@@ -678,7 +678,7 @@ _substrate_curl() {
 # shellcheck disable=SC2034  # read by the sourced probe (check_substrate, substrate_upstream_minors, publish)
 sb_run() {  # check_substrate + publish against the fixture declaration; result row → $SB/res
   : >"$SB/calls"
-  ( REPO="$SB/repo"; SUBSTRATE_CACHE_DIR="$SB/cache"; SUBSTRATE_CACHE_TTL=21600; unset GITHUB_TOKEN
+  ( REPO="$SB/repo"; SUBSTRATE_CACHE_DIR="${SB_CACHE:-$SB/cache}"; SUBSTRATE_CACHE_TTL=21600; unset GITHUB_TOKEN
     RESULTS=(); PASS=0 FAIL=0 SKIPPED=0; SUBSTRATE=()
     check_substrate >/dev/null 2>&1; echo "rc=$?" >"$SB/rc"
     publish >/dev/null 2>&1; printf '%s\n' "${RESULTS[@]}" >"$SB/res" )
@@ -747,6 +747,92 @@ sb_is "substrate: the oldest newer minor has no release time → no series for i
   "mgmt_substrate_newer_minor_released_timestamp_seconds{component=\"talos-controlplane\"} $SB_TALOS
 mgmt_substrate_newer_minor_released_timestamp_seconds{component=\"talos-worker\"} $SB_TALOS"
 sb_is "substrate: …and cilium is still counted two behind" minors_behind "$SB_BEHIND"
+
+# ── check_substrate: the PATCH axis and the WINDOW clock (ADR-180, docs/management-box.md §MB6 "Detection") ──
+# The contract (check_substrate's header): mgmt_substrate_patches_behind{component} = the upstream
+# patch releases of the DECLARED minor newer than the declared version, with the OLDEST one's release
+# time beside it; and for each release time the close of the first substrate window that opens at
+# least 7 days after it (…_window_close_timestamp_seconds), from `substrate_window` in the checkout's
+# policy. Until here the fixture checkout had no policy and upstream no newer patch of a declared minor:
+sb_is "substrate: no newer patch of a declared minor → 0 for every component (a positive statement)" patches_behind 'mgmt_substrate_patches_behind{component="talos-controlplane"} 0
+mgmt_substrate_patches_behind{component="talos-worker"} 0
+mgmt_substrate_patches_behind{component="kubernetes"} 0
+mgmt_substrate_patches_behind{component="cilium"} 0'
+sb_is "substrate: … and no patch time" newer_patch_released_timestamp_seconds ""
+sb_is "substrate: a checkout with no substrate_window policy publishes no window-close series (minor)" newer_minor_window_close_timestamp_seconds ""
+sb_is "substrate: … (patch)" newer_patch_window_close_timestamp_seconds ""
+
+# S6. the committed policy in the checkout, and two newer Talos patches of the declared minor 1.14
+#     (declared v1.14.1): v1.14.3 listed BEFORE v1.14.2 — the time is 1.14.2's, the OLDEST newer
+#     patch (the one we should have taken first), not the newest and not the first row.
+#   patch 1.14.2, released 2026-10-05 10:00Z → +7 d = Oct 12 10:00Z. October 2026 begins on a Thursday:
+#     Saturdays 3, 10, 17 — the 1st window opened Oct 3 (before), the 3rd Saturday is Oct 17, its
+#     window opens Sun Oct 18 00:00 Tallinn (summer, UTC+3) = Oct 17 21:00Z and closes 8 h later,
+#     Oct 18 05:00Z (the settle end).
+#   minor 1.15.0, released 2026-12-23 10:00Z → +7 d = Dec 30. The next window is January's 1st
+#     Saturday (Jan 2 2027): opens Jan 2 22:00Z (winter, UTC+2), closes Jan 3 06:00Z.
+#   cilium's newer minor 1.21 has no readable time since S5 → no window series for it.
+mkdir -p "$SB/repo/policy/mgmt"; cp "$HERE/../../policy/mgmt/plan-input.yaml" "$SB/repo/policy/mgmt/plan-input.yaml"
+jq -c '[{"tag_name":"v1.14.3","draft":false,"prerelease":false,"published_at":"2026-10-20T10:00:00Z"},
+        {"tag_name":"v1.14.2","draft":false,"prerelease":false,"published_at":"2026-10-05T10:00:00Z"},
+        {"tag_name":"v1.14.4-rc.0","draft":false,"prerelease":false,"published_at":"2026-10-25T10:00:00Z"}] + .' "$SB/up/siderolabs_talos" >"$SB/up/talos.tmp" \
+  && mv "$SB/up/talos.tmp" "$SB/up/siderolabs_talos"
+rm -f "$SB/cache"/*
+sb_run
+SB_PATCH="$(date -u -d '2026-10-05T10:00:00Z' +%s)"; SB_PCLOSE="$(date -u -d '2026-10-18T05:00:00Z' +%s)"; SB_MCLOSE="$(date -u -d '2027-01-03T06:00:00Z' +%s)"
+sb_is "substrate: two newer patches of the declared minor (an rc is none); the other components on their newest" patches_behind 'mgmt_substrate_patches_behind{component="talos-controlplane"} 2
+mgmt_substrate_patches_behind{component="talos-worker"} 2
+mgmt_substrate_patches_behind{component="kubernetes"} 0
+mgmt_substrate_patches_behind{component="cilium"} 0'
+sb_is "substrate: the patch time is the OLDEST newer patch's" newer_patch_released_timestamp_seconds "mgmt_substrate_newer_patch_released_timestamp_seconds{component=\"talos-controlplane\"} $SB_PATCH
+mgmt_substrate_newer_patch_released_timestamp_seconds{component=\"talos-worker\"} $SB_PATCH"
+sb_is "substrate: the patch's window — the first one opening 7 d after the release — closed Oct 18 05:00Z" newer_patch_window_close_timestamp_seconds "mgmt_substrate_newer_patch_window_close_timestamp_seconds{component=\"talos-controlplane\"} $SB_PCLOSE
+mgmt_substrate_newer_patch_window_close_timestamp_seconds{component=\"talos-worker\"} $SB_PCLOSE"
+sb_is "substrate: the minor's window closes Jan 3 06:00Z; a minor with no release time has no window series" newer_minor_window_close_timestamp_seconds "mgmt_substrate_newer_minor_window_close_timestamp_seconds{component=\"talos-controlplane\"} $SB_MCLOSE
+mgmt_substrate_newer_minor_window_close_timestamp_seconds{component=\"talos-worker\"} $SB_MCLOSE"
+sb_is "substrate: the minor axis is what it was (the patches change nothing there)" minors_behind "$SB_BEHIND"
+n=$((n+1)); if [ "$(cat "$SB/cache/siderolabs_talos.patches")" = "1.14.0 $(date -u -d '2026-09-03T10:00:00Z' +%s)
+1.14.1 $(date -u -d '2026-09-20T10:00:00Z' +%s)
+1.14.2 $SB_PATCH
+1.14.3 $(date -u -d '2026-10-20T10:00:00Z' +%s)
+1.15.0 $SB_TALOS
+1.15.1 $(date -u -d '2026-12-26T12:00:00Z' +%s)" ]; then echo "ok   substrate: the cache carries every release of the page beside the minors"; else
+  echo "FAIL substrate patch cache: $(cat "$SB/cache/siderolabs_talos.patches")"; fails=$((fails+1)); fi
+
+# S7. a fresh minors cache WITHOUT its patch list (written before the patch axis) is stale by shape:
+#     refetched once, that repo only.
+rm -f "$SB/cache/siderolabs_talos.patches"
+sb_run
+n=$((n+1)); if [ "$(cat "$SB/calls")" = "siderolabs/talos" ] && [ -s "$SB/cache/siderolabs_talos.patches" ]; then echo "ok   substrate: a minors cache without its patch list is refetched (once, that repo only)"; else
+  echo "FAIL substrate: patch-less cache calls: $(tr '\n' ' ' <"$SB/calls")"; fails=$((fails+1)); fi
+
+# S8. a policy whose zone tzdata does not know: no calendar, so no window series — the counts and
+#     the release times stay (the alert falls back to the release clock; unknown fails toward alerting).
+sed -i 's|tz: Europe/Tallinn|tz: Europe/Nowhere|' "$SB/repo/policy/mgmt/plan-input.yaml"
+n=$((n+1)); if grep -q 'tz: Europe/Nowhere' "$SB/repo/policy/mgmt/plan-input.yaml"; then echo "ok   (control) the fixture policy's zone was replaced"; else echo "FAIL (control) the zone edit did not apply"; fails=$((fails+1)); fi
+sb_run
+sb_is "substrate: an unreadable calendar → no window series (minor)" newer_minor_window_close_timestamp_seconds ""
+sb_is "substrate: … (patch)" newer_patch_window_close_timestamp_seconds ""
+sb_is "substrate: … while the patch time is still published" newer_patch_released_timestamp_seconds "mgmt_substrate_newer_patch_released_timestamp_seconds{component=\"talos-controlplane\"} $SB_PATCH
+mgmt_substrate_newer_patch_released_timestamp_seconds{component=\"talos-worker\"} $SB_PATCH"
+
+# S9. a declared version that is not a plain X.Y.Z has no patch axis: no series, never a 0.
+sed -i 's|default     = "1.20.4"|default     = "1.20"|' "$SB/repo/tofu/variables.tf"
+sb_run
+sb_is "substrate: a declared version without a patch number → no patch series for it" patches_behind 'mgmt_substrate_patches_behind{component="talos-controlplane"} 2
+mgmt_substrate_patches_behind{component="talos-worker"} 2
+mgmt_substrate_patches_behind{component="kubernetes"} 0'
+
+# S10. the cache directory cannot be made (its parent is a FILE), so the fetch falls back to a
+#      directory under TMPDIR. The patch list is read from THAT directory: the patch axis is still
+#      published (it was read from the directory that does not exist, and vanished — #5596's review).
+: >"$SB/not-a-dir"; mkdir -p "$SB/tmp"
+SB_CACHE="$SB/not-a-dir/cache" TMPDIR="$SB/tmp" sb_run
+n=$((n+1)); if [ -s "$SB/tmp/mgmt-substrate-cache/siderolabs_talos.patches" ] && [ ! -e "$SB/not-a-dir/cache" ]; then echo "ok   (control) the fetch fell back to the directory under TMPDIR"; else
+  echo "FAIL (control) no fallback cache: $(ls "$SB/tmp" 2>&1)"; fails=$((fails+1)); fi
+sb_is "substrate: with the cache under TMPDIR the patch axis is still published" patches_behind 'mgmt_substrate_patches_behind{component="talos-controlplane"} 2
+mgmt_substrate_patches_behind{component="talos-worker"} 2
+mgmt_substrate_patches_behind{component="kubernetes"} 0'
 
 echo "mgmt-probe-test: $((n-fails))/$n passed"
 [ "$fails" -eq 0 ]

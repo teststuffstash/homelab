@@ -3,7 +3,7 @@
 > The consumption contract for **ephemeral kind clusters in a stack's CI gate** — the sibling of
 > [`python-stack.md`](python-stack.md) and [`observability.md`](observability.md) (same shape:
 > written once so the next consumer copies instead of re-learning). Three stacks run kind in
-> their gates — **oracle** (`oracle-fleet/scripts/e2e-kind.sh`), **sleep**
+> their gates — **oracle** (`oracle-fleet/scripts/system-test-kind.sh`), **sleep**
 > (`sleep-tracking/scripts/test-integration.sh`), and **circles** (`kind@latest` in its devbox,
 > the `.agents/build.yaml` integration gate; FU-153's in-pod evidence) — and the platform ate two incidents
 > (oracle-fleet#228 2026-08-09, the 2026-09-02 fleet-wide e2e outage) before this page existed.
@@ -26,7 +26,7 @@ CI — the OOTB principle):
 
 ## The rules
 
-1. **Run-scoped names, everywhere.** Cluster `\<stack>-e2e-${GITHUB_RUN_ID:-$$}`, image tags,
+1. **Run-scoped names, everywhere.** Cluster `\<stack>-system-test-${GITHUB_RUN_ID:-$$}`, image tags,
    namespaces — all carry the run id. A SHARED name plus a pre-create `kind delete` kills the
    *other* slot's live cluster (sleep, 2026-08-30, runs 33324589665/33324231312 tore each other
    down). **Local ports stride by run id** too (sleep's `$((20000 + (RUN_TAG % 5000) * 2))`).
@@ -34,7 +34,7 @@ CI — the OOTB principle):
    when CI cancels or times out the job — leaks accumulate until the daemon starves (six leaked
    clusters exhausted 512 inotify instances on 2026-09-02; two exhausted 128 in #228; the leak
    reaches ANY limit eventually). Pre-create, remove *own-prefix* containers that are hours old
-   (`docker ps -a --filter name=<stack>-e2e-` + an age check) — self-healing beats trap-based
+   (`docker ps -a --filter name=<stack>-system-test-` + an age check) — self-healing beats trap-based
    cleanup on a runner where jobs get cancelled. **Remove with `docker rm -f -v`, never bare
    `rm -f`**: `kindest/node` declares `VOLUME /var` (and `registry:2` declares
    `/var/lib/registry`), so a removal without `-v` leaks an anonymous volume per container —
@@ -71,8 +71,8 @@ CI — the OOTB principle):
    (`find /proc/*/fd -lname anon_inode:inotify | wc -l`).
 7. **Python stacks: mind the devbox↔uv seam** — `export UV_PROJECT_ENVIRONMENT=.venv` before
    any `uv` use inside the script ([`python-stack.md`](python-stack.md), the #316 scar; oracle's
-   e2e header documents the exact failure).
-8. **Evidence out, cluster gone**: write per-round logs/assertions to an `e2e-evidence/<ts>/`
+   system-test header documents the exact failure).
+8. **Evidence out, cluster gone**: write per-round logs/assertions to a `system-test-evidence/<ts>/`
    dir and publish in a trailing non-required job; the cluster itself is never the artifact.
 9. <a id="platform-component-pins"></a>**Platform components in the test cluster run AT or AHEAD
    of prod, never behind** (Grafana, Postgres fixtures, …; ADR-166). Pin the image explicitly in
@@ -85,6 +85,6 @@ CI — the OOTB principle):
 
 ## Reference implementations
 
-- `oracle-fleet/scripts/e2e-kind.sh` — rounds-against-spec shape, `kind_mirror()`, build retry.
+- `oracle-fleet/scripts/system-test-kind.sh` — rounds-against-spec shape, `kind_mirror()`, build retry.
 - `sleep-tracking/scripts/test-integration.sh` — the concurrency lessons (run-scoped ports,
   the shared-name teardown incident), pinned-plugin trust anchor, assert-by-reading-the-graph.

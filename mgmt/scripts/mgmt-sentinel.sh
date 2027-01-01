@@ -25,7 +25,9 @@
 #            is posted only after a y/N confirmation (`--yes` skips it; no tty + no --yes = no
 #            post). The timer never takes this path: a refused head stays red until a human acts.
 # Env: see mgmt/scripts/mgmt-lib.sh. Plus MGMT_SENTINEL_DIR (default /var/lib/mgmt/sentinel) — its clone,
-# worktrees, done/ ledger, last-run stamp, and .lock (shared with mgmt-apply: one state file).
+# worktrees, done/ ledger, last-run stamp, held.json (the substrate window's hold ledger, §MB6) and
+# .lock (shared with mgmt-apply: one state file). MGMT_TEXTFILE_DIR (default
+# /var/lib/node-exporter-textfile) — where mgmt_substrate_window.prom is written, when it exists.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=mgmt-lib.sh
@@ -36,6 +38,7 @@ REPO_URL="${MGMT_REPO_URL:-https://github.com/${ORG}/${MGMT_REPO}.git}"
 SDIR="${MGMT_SENTINEL_DIR:-/var/lib/mgmt/sentinel}"
 REPO="$SDIR/homelab"; export REPO
 CTX="management-sentinel"; MARKER="<!-- management-sentinel -->"
+LEDGER="$SDIR/held.json"; TEXTDIR="${MGMT_TEXTFILE_DIR:-/var/lib/node-exporter-textfile}"
 mkdir -p "$SDIR/done"
 
 HUMAN=0; HPR=""; YES=0
@@ -100,6 +103,9 @@ else
   prs="$(gh_api_paged "pulls?state=open")" || { log "PROBE-FAIL: PR list failed — evaluating nothing"; exit 1; }
   prs="$(jq -c '[.[] | select(.base.ref == "master" or (.base.ref | startswith("goal/")))]' <<<"$prs")" || { log "PROBE-FAIL: PR list unreadable — evaluating nothing"; exit 1; }
   all=$(jq 'length' <<<"$prs")
+  # every open PR's number, fork heads included (a human plan judges those) — what the hold ledger's
+  # sweep at the end of the pass reads; unreadable = no sweep this pass
+  open_ok=0; open_nums="$(jq -r '.[].number' <<<"$prs")" && open_ok=1
   prs="$(mgmt_same_repo_heads <<<"$prs")" || { log "PROBE-FAIL: PR list unreadable — evaluating nothing"; exit 1; }
   [ "$(jq 'length' <<<"$prs")" = "$all" ] || log "fork heads not judged unattended: $((all - $(jq 'length' <<<"$prs"))) (a human orders them — mgmt-human-plan)"
   count=$(jq 'length' <<<"$prs"); log "open PRs on ${ORG}/${MGMT_REPO} (base master or goal/**): $count"
@@ -132,14 +138,17 @@ human_stamp=""
 # declaration is then diffed against LIVE by mgmt-probe.sh's own check_nodes (NODE_TARGETS_JSON),
 # so a head that only codifies what already runs costs no window. Node + field NAMES leave the
 # box, never values (the #1635 rule — the schematic ids and disk selectors stay in the journal).
-impact_desc=""
+# It also names, for the substrate classifier below, the nodes whose VERSION axis this head moves
+# off what live runs in an upgrade window ($impact_talos), and whether the install impact could be
+# read at all ($impact_talos_unread) — two variables nothing else reads.
+impact_desc=""; impact_talos=(); impact_talos_unread=0
 install_impact() {
-  local out="$1" sha="$2" rows node kind fields unk nodes=() drift="" line w win reinstall=0 upgrade=0 install=0 gone=0 codified=0
+  local out="$1" sha="$2" rows node kind fields unk nodes=() drift="" line w win reinstall=0 upgrade=0 install=0 gone=0 codified=0 vmove
   local -a lines=() headline=()
-  impact_desc=""
+  impact_desc=""; impact_talos=(); impact_talos_unread=0
   if ! rows="$(mgmt_install_impact "$out")"; then
     { echo; echo "**Install impact: UNREADABLE** — this plan carries no \`node_install_targets\` output, so the install-time diff (schematic, install disk, EPHEMERAL, role) was not computed. Read the head's \`machines/machines.yaml\` / \`image.tf\` changes by hand."; } >>"$bodyf"
-    impact_desc=" · install: UNREADABLE"; return 0
+    impact_desc=" · install: UNREADABLE"; impact_talos_unread=1; return 0
   fi
   if [ -z "$rows" ]; then
     { echo; echo "**Install impact: none** — no node's install-time declaration (schematic, installer, version, install disk, EPHEMERAL, role) changes at this head."; } >>"$bodyf"
@@ -147,7 +156,7 @@ install_impact() {
   fi
   if [ "$rows" = "$(printf '*\tunknown\t\t')" ]; then
     { echo; echo "**Install impact: UNKNOWN until apply** — the whole \`node_install_targets\` output is computed at apply time on this head; every node may move. Read the plan by hand."; } >>"$bodyf"
-    impact_desc=" · install: UNKNOWN"; return 0
+    impact_desc=" · install: UNKNOWN"; impact_talos_unread=1; return 0
   fi
   while IFS=$'\t' read -r node kind fields unk; do [ "$kind" = changed ] && nodes+=("$node"); done <<<"$rows"
   # the live half: only the changed nodes, only their fully-known head values
@@ -168,7 +177,7 @@ install_impact() {
       new)  install=$((install+1)); lines+=("| \`$node\` | new node | — | install |"); headline+=("$node (new)") ;;
       gone) gone=$((gone+1));       lines+=("| \`$node\` | leaves the declaration | — | none (the plan's destroys, above) |") ;;
       changed)
-        w=upgrade; live=""
+        w=upgrade; live=""; vmove=0
         case ", $fields," in *", install disk,"*|*", EPHEMERAL,"*|*", role,"*) w=reinstall ;; esac
         if [ "$w" = upgrade ]; then
           # schematic/version are the axes check_nodes compares; an installer-only change (the
@@ -178,9 +187,10 @@ install_impact() {
           case ", $fields," in *", version,"*) sv+=(version) ;; esac
           [ ${#sv[@]} -gt 0 ] || allok=0   # installer alone: no live reader for the platform half
           for a in "${sv[@]}"; do
-            case ", $unk," in *", $a,"*) allok=0; anyunread=1; continue ;; esac
+            case ", $unk," in *", $a,"*) allok=0; anyunread=1; [ "$a" = version ] && vmove=1; continue ;; esac
             lv="$(live_axis "$node" "$a")"
             [ "$lv" = ok ] || allok=0; [ "$lv" = unread ] && anyunread=1
+            [ "$a" = version ] && [ "$lv" != ok ] && vmove=1   # the version axis moves and live does not run it (or was not read)
           done
           if [ ${#sv[@]} = 0 ]; then live="not compared (installer/platform)"
           elif [ $allok = 1 ]; then w="none — live already runs it"; live="matches the head"
@@ -192,7 +202,7 @@ install_impact() {
         [ -n "$unk" ] && fields="$fields (known after apply: $unk)"
         case "$w" in
           reinstall) reinstall=$((reinstall+1)); headline+=("$node ($fields)") ;;
-          upgrade)   upgrade=$((upgrade+1));     headline+=("$node ($fields)") ;;
+          upgrade)   upgrade=$((upgrade+1));     headline+=("$node ($fields)"); [ $vmove = 1 ] && impact_talos+=("$node") ;;
           *)         codified=$((codified+1)) ;;
         esac
         lines+=("| \`$node\` | $fields | $live | $w |") ;;
@@ -221,6 +231,108 @@ install_impact() {
   fi
 }
 
+# ── the substrate window's classifier (ADR-180, docs/management-box.md §MB6; build order 1) ─────────
+# What this head changes of the cluster substrate (a Talos, Cilium or Kubernetes version), beyond
+# master's own pending plan. Its effects: one line in the verdict comment (build order 1) and, once
+# that line rendered, the classification's rows in <plan-out>.substrate — what the shadow status
+# below reads (build order 3). It never touches $state or $desc — both functions run inside a command
+# substitution, so nothing they set survives, and any failure in them becomes the "could not
+# classify" line (fail SOFT: this is a required context on every PR, and a classifier bug must not
+# red or green one).
+#
+# substrate_master_plan → the plan-out prefix of MASTER ALONE planned for `main` (the provider-pin
+# path's second plan), its side channels kept under $SDIR/substrate-master keyed by (master sha,
+# state serial) and reused: one extra plan per master commit while a substrate move shows, not one
+# per head. rc 1 = master's plan could not be made or read. Logs to stderr only (stdout is the path).
+substrate_master_plan() {
+  local m serial="" key cdir="$SDIR/substrate-master" w mo rc ok=0
+  m="$(git -C "$REPO" rev-parse origin/master 2>/dev/null)" && [ -n "$m" ] || return 1
+  [ -n "${MGMT_STATE_DIR:-}" ] && serial="$(jq -r '.serial // empty' "$MGMT_STATE_DIR/main/terraform.tfstate" 2>/dev/null)"
+  case "$serial" in ''|*[!0-9]*) serial="" ;; esac
+  key="$m-${serial:-noserial}"
+  if [ -n "$serial" ] && [ -f "$cdir/$key.helm" ] && [ -s "$cdir/$key.kver" ] && [ -s "$cdir/$key.install.json" ]; then
+    printf '%s' "$cdir/$key"; return 0
+  fi
+  w="$SDIR/wtm-${m:0:8}"; rm -rf "$w"; git -C "$REPO" worktree prune
+  git -C "$REPO" worktree add --quiet --detach "$w" origin/master >&2 || return 1
+  mo="$w/.mgmt-plan-main.bin"
+  mgmt_plan_root "$w" "$POL" main "$mo" false; rc=$?
+  if [ $rc != 1 ] && mgmt_plan_changes "$w" "$POL" main "$mo" >/dev/null; then
+    mkdir -p "$cdir" && rm -f "${cdir:?}"/* \
+      && cp -f "$mo.helm" "$cdir/$key.helm" && cp -f "$mo.kver" "$cdir/$key.kver" && cp -f "$mo.install.json" "$cdir/$key.install.json" && ok=1
+  else
+    log "substrate: master@${m:0:8} alone did not plan (rc $rc) — $(tail -1 "$mo.log" 2>/dev/null | head -c 200)" >&2
+  fi
+  git -C "$REPO" worktree remove --force "$w" 2>/dev/null || rm -rf "$w"
+  [ $ok = 1 ] || return 1
+  printf '%s' "$cdir/$key"
+}
+# substrate_classify <main's plan-out> <its changes "address<TAB>actions" on stdin> → the one line.
+# rc≠0 or nothing printed = the caller writes the "could not classify" line.
+substrate_classify() {
+  local out="$1" changes shapes mout rollout rows line
+  changes="$(cat)"
+  rm -f "$out.substrate"
+  [ "$impact_talos_unread" = 0 ] || { mgmt_substrate_unread "the install impact could not be read"; return 0; }
+  shapes="$(mgmt_substrate_shapes "$out" ${impact_talos[@]+"${impact_talos[@]}"})" || { mgmt_substrate_unread "this plan's version values could not be read"; return 0; }
+  if [ -z "$shapes" ]; then line="$(mgmt_substrate_line </dev/null)" && [ -n "$line" ] || return 1; : >"$out.substrate"; printf '%s\n' "$line"; return 0; fi
+  # the head's plan shows a substrate shape: is it this head's, or master's own pending move?
+  mout="$(substrate_master_plan)" || { mgmt_substrate_unread "master's own plan could not be read"; return 0; }
+  # the Talos box path's switch, from MASTER's inventory — never the head's copy
+  rollout="$(git -C "$REPO" show origin/master:machines/machines.yaml 2>/dev/null | _yq -r '.reconcile_rollout.enabled // false' - 2>/dev/null)" || rollout=""
+  rows="$(printf '%s\n' "$changes" | mgmt_substrate_change "$POL" main "$out" "$mout" "$rollout" ${impact_talos[@]+"${impact_talos[@]}"})" \
+    || { mgmt_substrate_unread "this plan and master's own could not be compared"; return 0; }
+  line="$(printf '%s\n' "$rows" | mgmt_substrate_line)" && [ -n "$line" ] || return 1
+  printf '%s\n' "$rows" >"$out.substrate"   # the classification itself, for the shadow status and the ledger — only once the line rendered
+  printf '%s\n' "$line"
+}
+
+# ── the substrate window's shadow status (ADR-180, §MB6 "The status contract"; build order 3) ──────
+# `mode: shadow`: the state and the description are the ones posted without this, and a head the
+# window WOULD hold gets one suffix on its description, an entry in the hold ledger ($LEDGER) and a
+# series in mgmt_substrate_window.prom. Nothing is `pending`, nothing is withheld. Fail SOFT, as the
+# classifier: each of these runs inside a `$(…)` or a `( … )`, so whatever dies in it leaves the
+# verdict as it would be — the description without a suffix, the ledger and the metrics as they were.
+substrate_now() { local n="${MGMT_WINDOW_NOW:-}"; [[ "$n" =~ ^[0-9]+$ ]] || n="$(date +%s)"; printf '%s' "$n"; }   # MGMT_WINDOW_NOW: a TEST knob only (a fixed clock)
+# substrate_shadow_suffix <the classifier's rows file> <the description as it would be posted, engine
+# tag included> → the suffix to append, whole or nothing (mgmt_desc_fit). Nothing held = nothing.
+substrate_shadow_suffix() {
+  local hold spec now cands
+  hold="$(mgmt_substrate_hold <"$1")" || return 1
+  [ -n "$hold" ] || return 0
+  now="$(substrate_now)" && [ -n "$now" ] || return 1
+  spec="$(mgmt_window_spec "$POL" 2>/dev/null)" || spec=""   # no calendar → "opens ?": the hold does not depend on it
+  cands="$(mgmt_substrate_shadow_suffixes "$hold" "$spec" "$now")" && [ -n "$cands" ] || return 1
+  mgmt_desc_fit "$2" <<<"$cands"
+}
+# substrate_forget <pr> <sha> — a head that got a success without a plan of `main` (no box-held surface,
+# a goal base, or only other roots: provisioning, github, cloudflare) can move no version — the three
+# pins are inputs of `main` — so whatever the ledger held of this PR ends. No ledger = nothing done.
+substrate_forget() {
+  [ -e "$LEDGER" ] || return 0
+  ( mgmt_substrate_ledger_judge "$LEDGER" "$1" "$2" "$(substrate_now)" "" ) \
+    || log "[#$1] substrate ledger: not updated for ${2:0:8} (the verdict stands)"
+}
+# substrate_window_publish → the end of a timer pass: entries of PRs that are no longer open leave the
+# ledger, and the ledger + the calendar are written as mgmt_substrate_window.prom.
+substrate_window_publish() {
+  local now spec ended tmp p k t
+  now="$(substrate_now)" && [ -n "$now" ] || return 1
+  if [ "${open_ok:-0}" = 1 ]; then
+    if ended="$(printf '%s\n' "${open_nums:-}" | mgmt_substrate_ledger_sweep "$LEDGER")"; then
+      while IFS=$'\t' read -r p k t; do
+        [ -n "$p" ] || continue
+        log "substrate ledger: #$p is no longer open — its would-hold of $k (since $(date -u -d "@$t" +%FT%TZ 2>/dev/null || echo "$t")) ended"
+      done <<<"$ended"
+    else log "substrate ledger: the sweep failed — entries left as they are"; fi
+  fi
+  [ -d "$TEXTDIR" ] || return 0
+  spec="$(mgmt_window_spec "$POL" 2>/dev/null)" || spec=""
+  tmp="$(mktemp "$TEXTDIR/.mgmt_substrate_window.XXXXXX")" || return 1
+  if mgmt_substrate_window_prom "$LEDGER" "$spec" "$now" >"$tmp" && [ -s "$tmp" ] && chmod 0644 "$tmp" && mv -f "$tmp" "$TEXTDIR/mgmt_substrate_window.prom"; then return 0; fi
+  rm -f "$tmp"; return 1
+}
+
 while IFS=$'\t' read -r pr sha bref; do
   [ -n "$pr" ] || continue
   if [ $HUMAN = 0 ] && verdicted "$sha"; then continue; fi
@@ -229,7 +341,7 @@ while IFS=$'\t' read -r pr sha bref; do
   # full. So the child gets the no-plan success in seconds (the FU-237 (b) shape), naming where the
   # judgement happens; planning it against the goal base would judge a tree no apply ever reads.
   if [ "$bref" != master ]; then
-    post_verdict "$sha" success "base $bref — box surface judged at the assembly PR to master"
+    post_verdict "$sha" success "base $bref — box surface judged at the assembly PR to master" && substrate_forget "$pr" "$sha"
     log "[#$pr@${sha:0:8}] base $bref — base-pass success (judged at assembly)"
     continue
   fi
@@ -244,7 +356,7 @@ while IFS=$'\t' read -r pr sha bref; do
   roots=(); [ -n "$roots_out" ] && mapfile -t roots <<<"$roots_out"
   if [ ${#roots[@]} -eq 0 ]; then
     if [ $HUMAN = 1 ]; then log "[#$pr] touches no box-held surface — nothing to override; the in-cluster half posts this head's success"; continue; fi
-    post_verdict "$sha" success "no box-held surface touched"
+    post_verdict "$sha" success "no box-held surface touched" && substrate_forget "$pr" "$sha"
     continue
   fi
   # stage 1
@@ -316,6 +428,7 @@ while IFS=$'\t' read -r pr sha bref; do
       { echo; echo "**Provider-pin head** — stage 1 admitted the \`provider-pin\` shape (only version / constraint / hash lines change, every provider source unchanged; ADR-131 amended 2026-09-27) in: $(awk -F'\t' -v bt='`' '{printf "%s%s%s ", bt, $2, bt}' <<<"$admitted"). The plan ran with the head's providers, verified against its lockfile hashes and the registry's signatures. **A bump must plan empty** — relative to master's own pending plan, or be a default backfill (attributes the new provider introduced with a static default, null → default and nothing else; ADR-131 amended 2026-10-04) — anything else below fails this context and is the evidence a human reads."; } >>"$bodyf"
     fi
   fi
+  sub_out=""; sub_changes=""
   for root in "${roots[@]}"; do
     backfill_desc=""
     out="$wt/.mgmt-plan-$root.bin"
@@ -458,7 +571,7 @@ while IFS=$'\t' read -r pr sha bref; do
       elif [ -z "$changes" ] && [ -n "$outs" ]; then echo "apply: output values only — the box applies after merge (no infrastructure changes)."
       elif [ -z "$changes" ]; then echo "apply: nothing to apply."
       else
-        outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$POL" "$root")" || outside="(allowlist unreadable — the apply loop refuses until it reads)"
+        outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$POL" "$root" whole)" || outside="(allowlist unreadable — the apply loop refuses until it reads)"
         # a VM recreate the box runs itself (apply_vm_recreate mode on, mgmt-runner.sh): named as such when
         # it is ALL that leaves the allowlist — the intent review reads which VM the merge recreates
         rnames=""
@@ -468,13 +581,17 @@ while IFS=$'\t' read -r pr sha bref; do
             rnames="$(cut -f2 <<<"$ract" | tr '\n' ' ' | sed 's/ $//; s/ /, /g')"
           fi
         fi
-        if [ -z "$outside" ]; then echo "apply: all addresses inside the apply allowlist — the box applies after merge."
+        # a helm release inside the allowlist that the helm gate or its row's mode still keeps from the box
+        # (a `bump: patch` row meeting a minor, a row in shadow) — said here, never "the box applies"
+        hnote=""; [ -n "$outside" ] || hnote="$(printf '%s\n' "$changes" | mgmt_helm_apply_note "$POL" "$root" "$out")" || hnote="helm precondition unreadable"
+        if [ -z "$outside" ] && [ -n "$hnote" ]; then echo "apply: inside the apply allowlist, but the box will NOT apply it after merge — $hnote — human apply in a window."
+        elif [ -z "$outside" ]; then echo "apply: all addresses inside the apply allowlist — the box applies after merge."
         elif [ -n "$rnames" ]; then echo "apply: VM recreate by the box after merge, one VM per tick through runner-maintenance: $rnames — the rest inside the apply allowlist."
         else n=$(wc -l <<<"$outside"); echo "apply: $n address(es) OUTSIDE the apply allowlist — human apply: $(tr '\n' ' ' <<<"$outside" | sed 's/ $//' | sed 's/ /, /g')"; fi
       fi
     } >>"$bodyf"
     # the install-impact line: only a root whose plan carries node_install_targets (main)
-    if [ "$root" = main ]; then install_impact "$out" "$sha"; [ -n "$impact_desc" ] && desc="${desc% }${impact_desc} "; fi
+    if [ "$root" = main ]; then install_impact "$out" "$sha"; [ -n "$impact_desc" ] && desc="${desc% }${impact_desc} "; sub_out="$out"; sub_changes="$changes"; fi
     log "[#$pr] $root: +$a ~$c -$d ${rs}${os}${impact_desc}"
   done
   if [ "$state" = failure ]; then
@@ -484,6 +601,16 @@ while IFS=$'\t' read -r pr sha bref; do
   fi
   pin_changed=""; pin_state=""
   [ -n "$wtb" ] && { git -C "$REPO" worktree remove --force "$wtb" 2>/dev/null || rm -rf "$wtb"; }
+  # the substrate classifier's line (build order 1: comment only) — when `main` was planned and summarized
+  if [ -n "$sub_out" ]; then
+    # everything the classifier does happens inside this $(…); what follows only checks that the answer
+    # is ONE line that starts as the line must, and writes it — `:-` so no name here can be unbound
+    subl="$(printf '%s\n' "$sub_changes" | substrate_classify "$sub_out")" || subl=""
+    case "$subl" in *$'\n'*) subl="" ;; esac
+    case "$subl" in "${MGMT_SUBSTRATE_HEAD:-**Substrate window**}"*) ;; *) subl="$(mgmt_substrate_unread 2>/dev/null)"; rm -f "$sub_out.substrate" ;; esac
+    { echo; printf '%s\n' "$subl"; } >>"$bodyf"
+    log "[#$pr] substrate: ${subl#"${MGMT_SUBSTRATE_HEAD:-}" }"
+  fi
   if [ -n "$overridden" ] && [ "$state" = success ]; then
     desc="${desc% } — stage 1 overridden: $(awk -F'\t' 'NR==1{f=$2; sub(".*/","",f); printf "%s %s", $1, f}' <<<"$overridden")"
   fi
@@ -492,8 +619,26 @@ while IFS=$'\t' read -r pr sha bref; do
       rm -f "$bodyf"; git -C "$REPO" worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"; human_stamp=declined; continue
     fi
   fi
+  # the shadow suffix (build order 3): only on a success whose classification was made and holds
+  # something. What follows the `$(…)` only checks that the answer is ONE line that starts as a suffix
+  # must; anything else is no suffix — the description is then exactly the one posted without this.
+  hold_sfx=""
+  if [ "$state" = success ] && [ -n "$sub_out" ] && [ -s "$sub_out.substrate" ]; then
+    hold_sfx="$(substrate_shadow_suffix "$sub_out.substrate" "${ETAG}${desc% }")" || hold_sfx=""
+    case "$hold_sfx" in *$'\n'*) hold_sfx="" ;; ' · would hold'*) ;; *) hold_sfx="" ;; esac
+  fi
   mgmt_upsert_comment "$pr" "$MARKER" "$bodyf"; rm -f "$bodyf"
-  post_verdict "$sha" "$state" "${desc% }"
+  # the hold ledger records what was POSTED: a success whose classification was made (a file with no
+  # held line ends this PR's entries). A failed post is retried next tick, and so is the record; a
+  # record that fails after a post that succeeded waits for this PR's next head (the head is judged).
+  if post_verdict "$sha" "$state" "${desc% }${hold_sfx}" && [ "$state" = success ]; then
+    if [ -z "$sub_out" ]; then substrate_forget "$pr" "$sha"   # `main` was not among this head's roots
+    elif [ -f "$sub_out.substrate" ]; then
+      ( mgmt_substrate_ledger_judge "$LEDGER" "$pr" "$sha" "$(substrate_now)" "$sub_out.substrate" ) \
+        || log "[#$pr] substrate ledger: not updated for ${sha:0:8} (the verdict stands; a later head of this PR writes it)"
+      [ -z "$hold_sfx" ] || log "[#$pr] substrate: shadow —${hold_sfx# ·}"
+    fi
+  fi
   [ $HUMAN = 1 ] && human_stamp="$state"
   git -C "$REPO" worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"
 done < <(jq -r '.[] | [.number, .head.sha, .base.ref] | @tsv' <<<"$prs")
@@ -506,6 +651,9 @@ if [ $HUMAN = 1 ]; then
     *) log "HUMAN PLAN: nothing posted for #$HPR (no box-held surface, or the head could not be evaluated — see above)"; exit 1 ;;
   esac
 fi
+
+# the substrate window's metrics, and on the timer's pass the ledger sweep (a human plan lists one PR, so it ends nobody's entry)
+( substrate_window_publish ) || log "substrate window: the ledger sweep or mgmt_substrate_window.prom failed this pass (no verdict depends on it)"
 
 date +%s >"$SDIR/last-run"
 log "done"

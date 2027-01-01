@@ -1,5 +1,5 @@
 {
-  "_comment": "GW-MODEL-TIERS manual benchmark rows (operator ruling 2026-11-11): hand-entered Artificial Analysis scores for a model the benchmark feed (the old proxy's weekly capability pull) has not caught up with. Read by `devbox run tiers -- snapshot --manual` (gateway/scripts/benchmarks-snapshot.sh passes this file); NOT mounted into the gateway. A row scores ONLY an id the feed does not carry — the moment the feed has the id the feed wins and the snapshot run reports the row RETIRED: delete it then. Every row names where and when the number was read.",
+  "_comment": "GW-MODEL-TIERS manual benchmark rows (operator ruling 2026-11-11): hand-entered Artificial Analysis scores for a model the benchmark feed the gateway reads (the benched rows of `GET /catalog/openrouter`) has not caught up with. The gateway would read this file through `GATEWAY_BENCHMARKS_MANUAL`, unset today: it is NOT mounted, so no row here scores in production. A row scores ONLY an id the feed does not carry — the moment the feed has the id the feed wins and the row shows as retired under `manual.retired` on `GET /catalog/tiers`: delete it then. Every row names where and when the number was read.",
   "rows": [
     {
       "id": "anthropic/claude-fable-5.2",

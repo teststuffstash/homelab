@@ -6,6 +6,7 @@ module's parametrize lists: header == argnames, description == id (tests/_rows.p
 from __future__ import annotations
 
 import dataclasses
+import logging
 import re
 
 import pytest
@@ -453,6 +454,110 @@ async def test_a_roles_harnesses(codex_app, codex_gw, codex_policy, clock, world
     expect(r.json(), decision=expected_decision, rail=expected_rail, harness=expected_harness, model=expected_model, reason=expected_reason)
 
 
+SECOND = [
+    pytest.param("policy-codex", "reviewer", "[claude, codex, opencode, goose]", "standard", POLICY, DASH, "5/0/0", "dispatch", "opencode", "opencode", "opencode-go/deepseek-v4.1-flash", DASH,
+                 id="no strike: the openai cell rides opencode though the list holds goose ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex, opencode, goose]", "standard", POLICY, "opencode", "5/0/0", "dispatch", "opencode", "goose", "opencode-go/deepseek-v4.1-flash", DASH,
+                 id="opencode struck: the same model rides goose ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex, opencode]", "standard", POLICY, "opencode", "5/0/0", "dispatch", "opencode", "claude", "opencode-go/claude-haiku-5-5", DASH,
+                 id="goose not in the list: the struck openai cell is skipped and the list's next cell is taken"),
+    pytest.param("policy-codex", "reviewer", "[claude, goose]", "light", POLICY, "opencode", "5/0/0", "dispatch", "opencode", "goose", "opencode-go/deepseek-v4.1-flash", DASH,
+                 id="goose in a list without opencode takes the openai cell once opencode is struck ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex, opencode, goose]", "light", POLICY, "opencode, goose", "5/0/0", "dispatch", "codex", "codex", "codex/fixture-model", DASH,
+                 id="both struck: the walk goes on to the next rail"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex, opencode, goose]", "light", "opencode", "opencode, goose", "0/0/0", "defer", DASH, DASH, DASH, "cells-exhausted",
+                 id="both struck on the only rail walked: cells-exhausted"),
+]
+
+
+@pytest.mark.parametrize(("world", "role", "role_harnesses", "tier", "rail", "strikes", "active", "expected_decision",
+                          "expected_rail", "expected_harness", "expected_model", "expected_reason"), SECOND)
+async def test_goose_is_the_second_openai_harness(codex_app, codex_gw, codex_policy, clock, world, role, role_harnesses, tier, rail,
+                                                  strikes, active, expected_decision, expected_rail, expected_harness, expected_model,
+                                                  expected_reason):
+    enter_world(world)
+    inputs(role=role, role_harnesses=role_harnesses, tier=tier, rail=rail, strikes=strikes, active=active)
+    codex_policy.roles[role] = dataclasses.replace(codex_policy.roles[role], harnesses=tuple(_names(role_harnesses)))
+    await codex_ready(codex_app, clock)
+    await fill_rails(codex_gw, active, CODEX_RAILS)
+    asked = {"stack": "platform", "task": TASK, **body_of(role=role, tier=tier, rail=rail)}
+    struck = [] if strikes == DASH else strikes.split(", ")
+    for attempt, harness in enumerate(struck, 1):
+        with given(f"attempt {attempt} on {harness} reports harness-fault"), quiet():
+            first = await open_session(codex_gw, stack="platform", task=TASK, role=role, tier=tier, harness=harness,
+                                       rail="opencode", attempt=attempt)
+            o = await codex_gw.post(f"/sessions/{first['session']['id']}/outcome", json={"class": "harness-fault"})
+            await codex_gw.delete(f"/sessions/{first['session']['id']}")
+        attach_json(f"arranged strike on ({first['rail']}, {first['model']}, {harness})", o.json())
+        assert o.status_code == 200 and first["harness"] == harness, (first, o.text)
+    if struck:
+        asked["attempt"] = len(struck) + 1
+    with when(f"POST /sessions {asked}"):
+        r = await codex_gw.post("/sessions", json=asked)
+    assert r.status_code == 200, r.text
+    expect(r.json(), decision=expected_decision, rail=expected_rail, harness=expected_harness, model=expected_model, reason=expected_reason)
+
+
+ANSWERS = "answering"
+PASSED_OVER = [
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, "5/0/2", ANSWERS, "defer", "rail-capacity", 60,
+                 "rail opencode needs opencode (role reviewer runs claude, codex)",
+                 id="the role's list passes a rail over and the defer on the other rails names it ⚖"),
+    pytest.param("policy-codex", "reviewer", DASH, "light", "codex", POLICY, "0/0/2", ANSWERS, "defer", "rail-capacity", 60,
+                 "rail anthropic needs claude, rail opencode needs opencode (the body names codex)",
+                 id="the body's harness passes rails over and the defer on the remaining rail names each ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, "opencode", "0/0/0", ANSWERS, "defer", "role-rail-denied", 60,
+                 "rail opencode needs opencode (role reviewer runs claude, codex)",
+                 id="the role's list leaves the walk no cell and the defer names the rail ⚖"),
+    pytest.param("policy-codex", "prober", DASH, POLICY, "opencode", POLICY, "0/0/0", ANSWERS, "defer", "role-rail-denied", 60,
+                 "rail anthropic needs claude, rail codex needs codex (the body names opencode)",
+                 id="the body's harness leaves the walk no rail and the defer names the rail ⚖"),
+    pytest.param("policy-codex", "reviewer", "[claude, codex]", "light", POLICY, POLICY, "0/0/0", "gone in the walk", "defer",
+                 "store-unavailable", 60, "rail opencode needs opencode (role reviewer runs claude, codex)",
+                 id="the store stops answering during the walk and the defer still names the rail ⚖"),
+]
+
+
+@pytest.mark.parametrize(("world", "role", "role_harnesses", "tier", "harness", "rail", "active", "walk_store",
+                          "expected_decision", "expected_reason", "expected_retry_after_s", "expected_passed_over"), PASSED_OVER)
+async def test_a_passed_over_rail_is_named(codex_app, codex_gw, codex_policy, clock, caplog, monkeypatch, world, role, role_harnesses, tier,
+                                           harness, rail, active, walk_store, expected_decision, expected_reason, expected_retry_after_s,
+                                           expected_passed_over):
+    enter_world(world)
+    inputs(role=role, role_harnesses=role_harnesses, tier=tier, harness=harness, rail=rail, active=active, walk_store=walk_store)
+    if role_harnesses != DASH:
+        codex_policy.roles[role] = dataclasses.replace(codex_policy.roles[role], harnesses=tuple(_names(role_harnesses)))
+    await codex_ready(codex_app, clock)
+    await fill_rails(codex_gw, active, CODEX_RAILS)
+    asked = {"stack": "platform", "task": TASK, **body_of(role=role, tier=tier, harness=harness, rail=rail)}
+    reads_after_loss = []
+    if walk_store != ANSWERS:
+        st = codex_app.state.sessions.store
+        version = st.snapshot_version
+
+        def read_after_loss(*args, **kwargs):
+            reads_after_loss.append(args)
+            return version(*args, **kwargs)
+
+        def gone(*args, **kwargs):  # the walk's first store read finds the database gone
+            monkeypatch.setattr(st, "snapshot_version", read_after_loss)
+            raise st.unavailable[0]("the store is gone")
+
+        monkeypatch.setattr(st, "active_duplicates", gone)
+    caplog.set_level(logging.INFO)
+    caplog.clear()
+    with when(f"POST /sessions {asked}"):
+        r = await codex_gw.post("/sessions", json=asked)
+    assert r.status_code == 200, r.text
+    lines = [m for rec in caplog.records if (m := rec.getMessage()).startswith("session: defer ")]
+    attach_json("the defer log lines", lines)
+    assert len(lines) == 1, lines
+    assert not reads_after_loss, f"a snapshot was read after the store was lost: {reads_after_loss}"
+    named = lines[0].partition("passed over for want of a harness: ")[2]
+    expect({**r.json(), "passed_over": named}, decision=expected_decision, reason=expected_reason,
+           retry_after_s=expected_retry_after_s, passed_over=expected_passed_over)
+
+
 ROLE_HARNESSES_LOAD = [
     pytest.param("policy-codex", "[claude, codex]", "loads; the loaded policy's roles.reviewer.harnesses = [claude, codex]",
                  id="a role's list loads"),
@@ -462,8 +567,8 @@ ROLE_HARNESSES_LOAD = [
                  id="an empty list refuses the load ⚖"),
     pytest.param("policy-codex", "[codex]", "PolicyError, naming roles.reviewer.harnesses",
                  id="a list without the role's own harness refuses the load ⚖"),
-    pytest.param("policy-codex", "argocd/resources/agent-gateway/policy.json", "loads; roles.reviewer.harnesses = [claude, codex], roles.coordinator.harnesses = [claude, codex], no other role holds a list",
-                 id="the deployed policy: the reviewer and the coordinator run claude and codex ⚖"),
+    pytest.param("policy-codex", "argocd/resources/agent-gateway/policy.json", "loads; roles.reviewer.harnesses = [claude, codex, opencode, goose], roles.coordinator.harnesses = [claude, codex, opencode, goose], roles.responder.harnesses = [claude, codex, opencode, goose], roles.retro.harnesses = [claude, codex, opencode, goose], no other role holds a list",
+                 id="the deployed policy: the reviewer, the coordinator, the responder and the retro run claude, codex, opencode and goose ⚖"),
 ]
 
 
@@ -491,12 +596,58 @@ def test_a_roles_harnesses_load(world, role_harnesses, expected_load):
             if not deployed:
                 actual = f"loads; the loaded policy's roles.reviewer.harnesses = {held.get('reviewer')}"
             else:
-                others = sorted(set(held) - {"reviewer", "coordinator"})
-                actual = (f"loads; roles.reviewer.harnesses = {held.get('reviewer')}, roles.coordinator.harnesses = "
-                          f"{held.get('coordinator')}, " + (f"also held by {others}" if others else "no other role holds a list"))
+                named = ("reviewer", "coordinator", "responder", "retro")
+                others = sorted(set(held) - set(named))
+                actual = ("loads; " + ", ".join(f"roles.{n}.harnesses = {held.get(n)}" for n in named) + ", "
+                          + (f"also held by {others}" if others else "no other role holds a list"))
         except PolicyError as e:
             actual = "PolicyError, naming roles.reviewer.harnesses" if "roles.reviewer.harnesses" in str(e) else f"PolicyError: {e}"
     expect({"load": actual}, load=expected_load)
+
+
+DEPLOYED_GO_ONLY = [
+    pytest.param("policy-codex", "reviewer", "5/0/2", "dispatch", "opencode", "opencode",
+                 id="with anthropic and codex full, the deployed reviewer is answered on the Go rail under opencode"),
+    pytest.param("policy-codex", "coordinator", "5/0/2", "dispatch", "opencode", "opencode",
+                 id="with anthropic and codex full, the deployed coordinator is answered on the Go rail under opencode"),
+]
+
+
+@pytest.mark.parametrize(("world", "role", "active", "expected_decision", "expected_rail", "expected_harness"), DEPLOYED_GO_ONLY)
+async def test_the_deployed_roles_reach_the_go_rail(codex_app, codex_gw, codex_policy, clock, world, role, active,
+                                                    expected_decision, expected_rail, expected_harness):
+    import json
+
+    from agent_gateway.config import Policy
+
+    path = ISLAND.parent / DEPLOYED_POLICY_PATH
+    if not path.exists():
+        pytest.skip("service-only checkout: the deployed policy is not here")
+    enter_world(world)
+    inputs(role=role, active=active)
+    with given(f"roles.{role} and rails.opencode.models of {DEPLOYED_POLICY_PATH}, over the world's policy"):
+        deployed = Policy.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        codex_policy.roles[role] = deployed.roles[role]
+        codex_policy.rails["opencode"] = dataclasses.replace(codex_policy.rails["opencode"], models=deployed.rails["opencode"].models)
+        store = codex_app.state.sessions.store
+        fetched_at, listing = store.snapshot_load("config")
+        docs_at, docs = store.snapshot_load("docs")
+        openai_row = listing["models"]["deepseek-v4.1-flash"]  # the world's openai-dialect Go row, under each deployed id
+        for tier in deployed.rails["opencode"].models.values():
+            for model in tier:
+                wire = model.removeprefix("opencode-go/")
+                listing["models"].setdefault(wire, openai_row)
+                for plan in docs["plans"].values():
+                    plan.setdefault(wire, plan["deepseek-v4.1-flash"])
+        store.snapshot_save("config", fetched_at, listing)
+        store.snapshot_save("docs", docs_at, docs)
+    await codex_ready(codex_app, clock)
+    await fill_rails(codex_gw, active, CODEX_RAILS)
+    asked = {"stack": "platform", "task": TASK, "role": role}
+    with when(f"POST /sessions {asked}"):
+        r = await codex_gw.post("/sessions", json=asked)
+    assert r.status_code == 200, r.text
+    expect(r.json(), decision=expected_decision, rail=expected_rail, harness=expected_harness)
 
 
 # `body` cell → the request: a well-formed body with the named keys set.

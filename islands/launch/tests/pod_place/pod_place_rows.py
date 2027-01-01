@@ -49,12 +49,15 @@ def triple(cell: str) -> tuple[str, str, str] | None:
     return request, limit, memory
 
 
-def claim(rows_size: str, enforce: str = "—", profile: str = "—") -> dict:
-    """The fixer a row's cells describe: rideSize (`—` none, `''` empty), egress.enforce and egress.profile."""
+def claim(rows_size: str, enforce: str = "—", profile: str = "—", ride_memory: str = "—") -> dict:
+    """The fixer a row's cells describe: rideSize (`—` none, `''` empty), egress.enforce, egress.profile and
+    rideMemory (`—` none; else `<container>=<value>` pairs joined by `, `)."""
     fixer: dict = {}
     value = text(rows_size)
     if value is not None:
         fixer["rideSize"] = value
+    if ride_memory != "—":
+        fixer["rideMemory"] = dict(p.split("=", 1) for p in ride_memory.split(", "))
     egress: dict = {}
     if flag(enforce) is not None:
         egress["enforce"] = flag(enforce)

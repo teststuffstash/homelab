@@ -699,8 +699,11 @@ Incident: [`2026-09-16-targeted-apply-replaced-three-vms.md`](incidents/2026-09-
 
 ### Class-6 bump: Cilium — attended, evidence-bracketed (FU-319)
 
-Cilium is class 6 by ruling ([`dependency-upgrades.md`](dependency-upgrades.md) row 6): the box never
-applies it (no `apply_helm` row — [`management-box.md`](management-box.md) §Helm release applies), so
+**This recipe is for a Cilium MINOR or MAJOR** (and for a values change of the release). A **patch**
+upgrade is the box's own (operator 2026-12-27): its `apply_helm` row admits `X.Y.Z → X.Y.Z'` only and
+runs the bracket of [`management-box.md`](management-box.md) §The Cilium row — while that row is
+`mode: shadow` the box only reads a merged patch and refuses it, and a patch is run through steps 1–5
+here like any other. A minor or major the box refuses (`helm-bump`), whatever the row's mode, so
 the seat runs it with the operator present (first run: 1.19.10, 2026-10-31 — clean: 28 pods, 0 restarts,
 BGP 20/20 within 2 min). Read the target minor's [upgrade notes](https://docs.cilium.io/en/v1.20/operations/upgrade/)
 first; the PR carries every set member they require (1.20: Gateway API CRDs ≥ v1.6.1 —
@@ -724,7 +727,8 @@ unexplained key is a STOP before the window.
    a hand merge fails `require_code_owner_review` (the reviewer takes ARMED PRs only,
    [`merge-path.md`](agents/merge-path.md) §Chosen design), and unarmed, strict checks on a moving master
    force an `update-branch` + re-check loop and a sentinel `+0 ~1 -0` re-read per head. Safe: the merge is not
-   the deploy edge (no box row) — unlike the Kubernetes bump, whose merge IS in the box's allowlist (its window
+   the deploy edge (the box refuses a minor or major — `helm-bump`; the sentinel's comment on the PR says
+   "the box will NOT apply it after merge") — unlike the Kubernetes bump, whose merge IS in the box's allowlist (its window
    opens WITHOUT `--admit-apply` first). Set members Synced/Healthy (`argocd app get gateway-api-crds`) first.
 4. **Plan + apply:** `devbox run mgmt-tf -- plan` must show exactly one change — `helm_release.cilium`
    updated in place, version old → new (read it: `mgmt-tf -- show -json /var/lib/mgmt/plan/<id>.bin`,
@@ -926,6 +930,7 @@ carries `host` / `vg` / `lv`; the pairs today are:
 |---|---|---|---|
 | `pve` | `192.168.2.3` | `pve` / `data` (Proxmox storage `local-lvm`) | cp-01, wk-01, wk-02, wk-03 (+ ci-runner-01, not a k8s node) |
 | `nx-02` | `192.168.2.59` | `nvme-thin` / `data` (Proxmox storage `nvme-thin`) | cp-02, wk-04 (+ ci-runner-02, not a k8s node) |
+| `nx-02` | `192.168.2.59` | `pve` / `data` (Proxmox storage `local-lvm`, 300 G, mirrored) | no Talos VM — only CT 220, the backup Garage, whose 400 G disk is larger than the pool. The VM recipe below does not apply: free space inside Garage (expire backups), [the boot mirror](#nx-02s-boot-mirror-lvm-raid1) |
 
 Below, `<host>`, `<vg>` and `<vmid>` are that row's values; the worked numbers are pve's.
 
@@ -1046,6 +1051,125 @@ per-class verbs; the steps below are what it does, for reading — not for typin
 `/var/log/pve/tasks` first and fails, so `down` stops at its first guest. The hand path used on
 2026-11-21 (QMP `system_powerdown` per VM, the per-class verbs, `carp-maintenance enter`, sysrq reboot)
 is in [`incidents/2026-11-20-nx-02-boot-disk.md`](incidents/2026-11-20-nx-02-boot-disk.md) §Recovery.
+
+### nx-02's boot mirror (LVM raid1)
+
+nx-02's boot SSD left the bus three times (2026-11-20, 12-23, 12-28;
+[the incident](incidents/2026-11-20-nx-02-boot-disk.md)). Each time root went read-only and the host
+needed hands and a reboot of everything on it. Since 2026-12-28 `pve/root` (96 G) and `pve/swap`
+(8 G) are LVM `raid1` across both SATA drives, so one drive may leave and the host keeps writing.
+
+**State (hand-built on the host; nothing in tofu or ansible declares it).**
+- Legs: the 960 G SA400 (`…50026B73833874D0`) and a 480 G SA400 (`…50026B77822F08DD`), partitioned
+  alike (BIOS-boot, ESP, LVM). GRUB (legacy BIOS) is on both, and `grub-pc/install_devices` names
+  both by id (it named the long-gone WD spinner until then).
+- The initramfs carries `dm-raid` + `raid1`; `activation_mode` is `degraded` (the LVM default).
+- `local-lvm` (`pve/data`, the backup Garage CT 220) is mirrored too since 2026-12-29: a 300 G thin
+  pool whose data and metadata sub-volumes are raid1 on both drives. CT 220's disk is declared 400 G
+  on that 300 G pool (7 G used); the pool's fill is the number to watch, not the filesystem's.
+
+**Proven 2026-12-29, each drive pulled while running:** the 480 G (07:43:48Z) and the 960 G
+(10:31:32Z, with the backup pool on the mirror). Root stayed writable on one leg (`md/raid1 …
+Operation continuing on 1 devices`), CT 220 kept writing and every VM stayed up. **Unproven
+(attended):** a boot with one drive absent. Both drives are one model: a chassis cause takes both
+legs at once.
+
+**A pulled drive that comes back** gets a new letter and LVM shows `refresh needed`. Run the
+refresh TWICE per volume (the first pass only re-points the legs; the second revives them from the
+write-intent bitmap, a catch-up of seconds):
+
+    lvchange --refresh pve/root && lvchange --refresh pve/root
+    lvchange --refresh pve/swap && lvchange --refresh pve/swap
+    lvchange --refresh pve/data && lvchange --refresh pve/data     # the pool: its hidden sub-volumes refuse the verb
+    dmsetup status pve-root pve-swap pve-data_tdata pve-data_tmeta # each `AA … idle`
+
+**TRIM and write speed (measured 2026-12-28/29, direct I/O).** The kernel has no discard for
+either drive (`lsblk -D` 0 B, `provisioning_mode` `full`): both report `Data Set Management TRIM
+supported` but neither lists "deterministic read zeros after TRIM", and they sit behind the SAS3008
+(IT firmware 16.00.10.00). The weekly `fstrim.timer` runs and trims 0 B.
+
+- Raw ATA TRIM does get through the controller: `hdparm --trim-sector-ranges` on the 960 G turned a
+  written marker into zeros and took 480 G of ranges in about a second. On the 480 G the same
+  command reported success and the sectors still read their old data (not settled which it was).
+  It takes raw sector numbers and nothing checks them: only ever on a scratch LV made over
+  unallocated extents, with the address proven first by reading a written marker back at the
+  computed LBA (partition start + `pe_start` + first extent × extent size).
+- The sustained write floor is the drive model's own, not a trim problem. The 960 G wrote 9 GiB at
+  ~400 MB/s and then ~39 MB/s; after trimming 480 G of its free space, 12 GiB at ~400 MB/s and then
+  the same ~39 MB/s. The 300 G pool sync onto it ran ~170 MB/s for the first half, ~32 MB/s after.
+- The 480 G arrived used and wrote 49 MB/s from the first gigabyte. An ATA secure erase out of the
+  mirror (below) brought the burst back (480 MB/s over 4 GiB) and its 104 G sync took 14 min against
+  63 min; what it sustains past the burst is not measured.
+
+      hdparm --user-master u --security-set-pass erase /dev/disk/by-id/<drive>
+      hdparm --user-master u --security-erase erase /dev/disk/by-id/<drive>   # 5 min 16 s on the 480 G
+
+- The drive write cache is not a factor: both drives attach with it OFF (`sd … Write cache:
+  disabled`, logged at hot-plug before the host sets anything; drive or controller, not determined)
+  and the erased 480 G wrote 480 MB/s with it off, 482 MB/s with it on.
+
+Every mirrored write waits for both legs, so anything that writes more than ~10 GiB in one go to
+root or the backup pool runs at ~35–40 MB/s.
+
+**Read the mirror.**
+
+    lvs -a -o lv_name,segtype,sync_percent,lv_health_status,devices pve
+
+`lv_health_status` empty = whole; `partial` = a leg is gone; `refresh needed` = a leg came back.
+
+**Replace a leg** (the new drive is `/dev/sdN`; check its serial first, never trust the letter):
+
+    sgdisk -a 1 -n1:34:2047 -t1:EF02 /dev/sdN
+    sgdisk -n2:2048:2099199 -t2:EF00 -n3:2099200:0 -t3:8E00 /dev/sdN
+    blockdev --rereadpt /dev/sdN && udevadm settle
+    dd if=/dev/disk/by-id/<other drive>-part2 of=/dev/sdN2 bs=1M conv=fsync   # the ESP
+    pvcreate /dev/sdN3 && udevadm settle && vgextend pve /dev/sdN3
+    # all FOUR mirrored volumes; the pool's two are named by sub-volume (`--repair pve/data` is the
+    # thin-metadata repair, a different operation). Leg gone: --repair; leg present: --replace <old PV>
+    for lv in root swap data_tdata data_tmeta; do lvconvert -y --repair pve/$lv; done
+    vgreduce --removemissing pve     # refuses while any volume still has a leg on the missing PV
+    grub-install --target=i386-pc /dev/disk/by-id/<new drive>
+    # then name both drives in grub-pc/install_devices (debconf-set-selections)
+
+No reboot and no pulled drive until `sync_percent` reads 100 on all four (`lvs -a`). A `vgextend`
+straight after `pvcreate` can fail with `No device found`; settle udev and run it again. The new
+drive's LVM partition needs ~406 G (root 96, swap 8, pool 300 + 1). `--repair` on the two pool
+sub-volumes has not been run on this host; `-m1` on them has (the pool move below).
+The pool's spare metadata volume (`lvol0_pmspare`, `lvs -a`) is not mirrored and sits on the 960 G:
+if that is the drive leaving, the loops do not move it (the `pvs` must-read-0 check below shows it;
+`pvmove -n lvol0_pmspare <its PV> <the other PV>` before an erase — not run on this host).
+
+**The same drive back after an erase** (done 2026-12-29 for root and swap, before the pool was
+mirrored; a reinserted drive gets a new letter). Every volume runs on one leg in between.
+
+    P=/dev/disk/by-id/<the drive>-part3
+    for lv in root swap data_tdata data_tmeta; do lvconvert -y -m0 pve/$lv $P; done
+    pvs -o pv_name,pv_pe_alloc_count $P      # must read 0: nothing left on it
+    vgreduce pve $P && pvremove -y $P
+    ls /sys/block/<sdN>/sdN3/holders/        # empty, then the erase (the hdparm pair above)
+    # partition, ESP, pvcreate, vgextend and GRUB as in "Replace a leg", then:
+    for lv in root swap data_tdata data_tmeta; do lvconvert -y --type raid1 -m1 pve/$lv $P; done
+
+**How the backup target moved onto the mirror** (2026-12-29, CT 220 down 08:22:58Z → 08:35Z; the
+recipe for rebuilding a pool smaller; the old pool stays until the copy compares identical; storage id unchanged so tofu's
+`backup_garage` container sees no diff):
+
+    pct shutdown 220
+    lvrename pve vm-220-disk-0 vm-220-disk-0-old && lvrename pve data data_old
+    lvcreate -y --type thin-pool -L 300G --poolmetadatasize 1G -c 512k -Zy -n data pve <480 G part3>
+    lvcreate -y -V 400G -T pve/data -n vm-220-disk-0
+    lvchange -ay -K pve/vm-220-disk-0-old pve/vm-220-disk-0
+    dd if=/dev/pve/vm-220-disk-0-old of=/dev/pve/vm-220-disk-0 bs=4M conv=sparse,fsync   # 4 min 34 s
+    cmp /dev/pve/vm-220-disk-0-old /dev/pve/vm-220-disk-0 && e2fsck -fn /dev/pve/vm-220-disk-0
+    lvchange -an pve/vm-220-disk-0-old && pct start 220    # then /health, Longhorn's target, CNPG archiving
+    lvremove -y pve/vm-220-disk-0-old pve/data_old
+    # ⚠ from here until both syncs below end, the pool is ONE copy, on the 480 G drive alone (87 min)
+    lvconvert -y --type raid1 -m1 pve/data_tmeta <960 G part3>
+    lvconvert -y --type raid1 -m1 pve/data_tdata <960 G part3>
+
+The 300 G sync onto the 960 G took 87 min (the write floor above). `TargetDown` (`garage-backup`)
+and `EndpointProbeFailing` (`blackbox-longhorn-backup-target`) fire while CT 220 is down; every
+Cluster's `ContinuousArchiving` stayed `True` across the 12 minutes.
 
 ## Power-loss / ghost-node recovery
 
@@ -1358,27 +1482,47 @@ corrupt committed blobs. This is the only reliable remedy for a poisoned blob on
 
 **Symptom:** `RegistryMirrorColdBlobAbandoned` fires, or a consumer's pull fails with
 `httpReadSeeker: failed open … blobs/sha256:… net/http: timeout awaiting response headers`. A
-consumer gave up on a blob the mirror was still fetching from upstream (a slow CDN stream; docker
-waits 30 s for headers). The cache fill is tied to the request that started it, so the blob is
-**still uncached** and every later pull of it fails the same way — 2026-10-19→24 the mcr mirror
-sat wedged on one playwright layer for days (homelab#1985 S9 sweep). Mechanism + evidence: the
-alert's comment block in `argocd/resources/registry-cache/prometheusrule.yaml`.
+consumer gave up on a blob the mirror was still fetching from upstream (docker waits 30 s for
+headers, and the mirror sends nothing until it has the whole blob).
+
+**Is the blob stored?** From registry 3.1.5 the download outlives the client that started it, so a
+client that left does not mean the layer is missing. It is cut only at
+`REGISTRY_PROXY_CACHEWRITETIMEOUT` (15m on each mirror). (On 3.1.4 and earlier the fill ended with
+the client's request — 2026-10-19→24 the mcr mirror sat wedged on one playwright layer for days,
+homelab#1985 S9 sweep.) Read `err.detail` on the registry's error line; `vars.digest` names the blob:
+
+```bash
+# Loki, X-Scope-OrgID: registry-cache
+#   {namespace="registry-cache", container="registry"} |= "response completed with error"
+#     context canceled           → a client left; the fill goes on, the layer may be stored by now
+#     context deadline exceeded  → the limit cut the fill; NOT stored
+curl -s -o /dev/null -w '%{http_code} %{time_total}\n' http://<mirror VIP>/v2/<repo>/blobs/<digest>  # 200 at once = stored
+```
+
+(This `curl` starts a fill if the blob is missing.) Mechanism + evidence: the alert's comment block
+in `argocd/resources/registry-cache/prometheusrule.yaml`.
 
 **Every pull-through mirror heals this itself** (mcr since homelab#1985's fix, ghcr + docker-io
 since FU-316): its `blob-warmer` sidecar
-(`argocd/resources/registry-cache/blob-warmer.yaml`) finishes every not-stored blob of an image
-manifest cached in the last 72h, within a minute — check its `warmed`/`FAILED` lines in Loki
-(`{namespace="registry-cache", container="blob-warmer"}`). If the warmer keeps failing:
+(`argocd/resources/registry-cache/blob-warmer.yaml`) fetches every not-stored blob of an image
+manifest cached in the last 72h, one at a time — check its `warmed`/`FAILED` lines in Loki
+(`{namespace="registry-cache", container="blob-warmer"}`). It logs nothing for a blob already
+stored when it scans. If the warmer keeps failing:
 
-**Remedy — fetch it once with no client timeout** (a bounce does NOT help: nothing is cached):
+**Remedy — fetch it once with no client timeout** (a bounce does NOT help: it cuts running fills):
 
 ```bash
-# the digest: Loki, X-Scope-OrgID: registry-cache —
-#   {namespace="registry-cache", container="registry"} |= "context canceled"
 bash scripts/warm-registry-mirror.sh <repo>:<tag> http://<mirror VIP>      # the whole image
 curl -fsS -o /dev/null http://<mirror VIP>/v2/<repo>/blobs/<digest>        # or one blob
 curl -s -o /dev/null -w '%{time_total}\n' http://<mirror VIP>/v2/<repo>/blobs/<digest>  # ≈0.0x s = cached
 ```
+
+**If the layer cannot be fetched within 15 minutes** (`context deadline exceeded` again and again):
+raise `REGISTRY_PROXY_CACHEWRITETIMEOUT` on that mirror's `registry` container
+(`argocd/resources/registry-cache/mirror-<name>.yaml`). Fetching it by hand through the mirror meets
+the same limit. The warmer's `READ_TIMEOUT` on that mirror has to stay longer than the raised limit
+(set it as an `env` entry on that mirror's `blob-warmer` container; the script's default is 1200 s),
+or a fill that finishes inside the limit is logged as `FAILED`.
 
 ### Full disk / PVC sizing
 

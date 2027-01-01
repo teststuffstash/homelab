@@ -148,7 +148,7 @@ each with its own snapshot:
   `tiers[]` row with its `tier: {type: context, size}` as the rate above that many tokens; the
   legacy `context_over_200k` spelling is not read, and alone it is a shape the parser does not
   know) and the **dialect** — the wire the model is served on, read from the per-model `provider`
-  override ([GW-CATALOG-GO-PARSE §The model's dialect](#the-models-dialect): `npm: "@ai-sdk/anthropic"` is the anthropic dialect, no `npm` the openai one, any other `npm` a dialect the parser does not know). From the same answer the leg keeps the **subscription list prices**: per id of `anthropic.models` and `openai.models`, `cost.input` and `cost.output` ($ per 1M tokens), into the config snapshot's `list_prices` ([GW-MODEL-TIERS](#gw-model-tiers) prices the subscription rails' candidates from them). ⚖ They are not the Go listing. They are never listed, never a Go model, and count toward neither the source's model count nor the half rule. A provider object that is absent, or a row whose `input` or `output` is not a number, keeps no price for that provider or that id, and the refresh's outcome is the Go listing's alone. ⚖ A row's `status` is not read for a price: the policy names the subscription candidates, not the registry. A row whose `status`
+  override ([GW-CATALOG-GO-PARSE §The model's dialect](#the-models-dialect): `npm: "@ai-sdk/anthropic"` is the anthropic dialect, no `npm` the openai one, any other `npm` a dialect the parser does not know). From the same answer the leg keeps the **subscription list prices**: per id of `anthropic.models` and `openai.models`, `cost.input` and `cost.output` ($ per 1M tokens), into the config snapshot's `list_prices` ([GW-MODEL-TIERS](#gw-model-tiers) prices the subscription rails' candidates from them). ⚖ They are not the Go listing. They are never listed, never a Go model, and count toward neither the source's model count nor the half rule. A provider object that is absent, or a row whose `input` or `output` is not a number, keeps no price for that provider or that id, and the refresh's outcome is the Go listing's alone. ⚖ A row's `status` is not read for a price: the registry names no subscription candidate ([GW-MODEL-TIERS](#gw-model-tiers) does). A row whose `status`
   is `deprecated` is not listed — the vendor's loader (`plugin/models-dev.ts`) drops it before any
   overlay. Then the **console read**: `GET https://opencode.ai/console/api/v2/config`, the
   console's V2 config, which any Go key can read — since 2026-10-20 it carries the WORKSPACE'S
@@ -376,7 +376,7 @@ reads; `log_lines_with_key?` = `gateway.catalog` lines carrying the key, raw or 
 #### Kept across a restart
 
 Legend: `stored` = what the store holds when gateway #2 starts (`both snapshots at T0` = gateway #1
-refreshed both sources at T0; `a config row that is not JSON, no docs row`); `restart_at` = when #2 starts;
+refreshed both sources at T0; `a config row that is not JSON, no docs row` = that one row and nothing else: no gateway #1 ran, so no attempt is recorded and no refresh is scheduled); `restart_at` = when #2 starts;
 `age_s?` = the view's `age_s`, config · docs, and `models?` = the view's model count, both read on #2 before any refresh; `startup_delay?` = the seconds the loop waits before
 its first refresh; `retry_after_s?` = a `not-in-catalog` defer's `retry_after_s` on #2 before any
 refresh ([sessions.md §Not in the catalog](sessions.md#not-in-the-catalog): the next scheduled
@@ -1472,16 +1472,13 @@ Each ruling binds on a derivation the gateway computed from the fixture evidence
 [tier derivation's world](../worlds/README.md#the-tier-derivation-world). **The candidates per rail** ⚖:
 opencode = the Go catalog's `listed` models with a limit under the deployed plan (`opencode-go/<id>`)
 **minus any model a subscription rail already serves** — a Go id whose [twin](../glossary.md#twin) is
-an anthropic alias's or a codex id's AA row, the newest version's row included while it is held ⚖ (unverified — expected, no row; the alternative would offer on the Go plan the very version the subscription is waiting for) (operator ruling 2026-11-01: Go is the cheaper door to
+an anthropic alias's or a codex candidate's AA row, the newest version's row included while it is held ⚖ (unverified — expected, no row; the alternative would offer on the Go plan the very version the subscription is waiting for) (operator ruling 2026-11-01: Go is the cheaper door to
 the priced catalog with the plan's spend limits built in, never a second door to a model the
 subscription already pays for) — each at the Go price (`promise` / `measured` / `unlimited`, or
 unpriced before the fee is read); openrouter = the OpenRouter catalog's `vendor/model` ids
 ([GW-CATALOG-OR](#gw-catalog-or)) at the SELECTED endpoint's price (basis `endpoint`, with the
-provider) or unpriced — never the headline, never the old proxy's table; anthropic and codex ⚖ =
-the ids of the policy's `rails.<rail>.models` lists (the gateway adds no upstream read on a
-subscription credential; the codex candidate rule — the ENROLLED account's model evidence, 2026-10-29
-the newest of each family, [the spike §Account model evidence](../../../docs/spikes/codex-subscription-rail.md#account-model-evidence--2026-10-29-homelab3016)
-— stays #3145's), at their list price ([§The list price](#the-list-price)), a codex id joined to the AA row by tail (`codex/gpt-6-astra` ↔
+provider) or unpriced — never the headline, never the old proxy's table; anthropic ⚖ = the ids of the policy's `rails.anthropic.models` lists; codex ⚖ = the ids the codex catalog view shows as listed and eligible ([§The codex candidates](#the-codex-candidates)): the enrolled account's own catalog plus one completed turn per id
+(the gateway adds no upstream read on a subscription credential for either); both at their list price ([§The list price](#the-list-price)), a codex id joined to the AA row by tail (`codex/gpt-6-astra` ↔
 `openai/gpt-6-astra`). **The score axis** ⚖ is `intelligence` (operator ruling
 2026-10-18) and stays the knob whatever the feed covers: the feed does not score every row on it.
 Read on the 2026-11-08 pull (the snapshot of 2026-11-11): 46 of the 54 benched candidate rows carry
@@ -1510,7 +1507,7 @@ on; `violations?` = the ids or lists that break the invariant (`none`).
 | a tier is a band of the rail's best ⚖ | within a rail, every id of a derived list scores ≥ its band × the rail's top score | tiers.bands | none |
 | each list is cheapest per clean ride first, capped ⚖ | every priced-rail list has ≤ cap ids with non-decreasing cost per clean ride | tiers.cap | none |
 | the subscription rail is priced at list ⚖ | every anthropic and codex row with a price carries basis `list`, and each of their lists has non-decreasing cost per clean ride | the list price | none |
-| the candidates per rail ⚖ | every id of a derived list is a candidate of its rail's source: openrouter = the OpenRouter view's ids priced at the selected endpoint; anthropic and codex = the policy's ids; opencode = the Go catalog's listed ids at the Go price, none a subscription rail's twin | the sources | none |
+| the candidates per rail ⚖ | every id of a derived list is a candidate of its rail's source: openrouter = the OpenRouter view's ids priced at the selected endpoint; anthropic = the policy's ids (this world declares no codex rail: its candidates are §The codex candidates' rows); opencode = the Go catalog's listed ids at the Go price, none a subscription rail's twin | the sources | none |
 | the join to the AA row is a rule, not a table ⚖ | every evidence row's `aa_id` is what `join_aa_id` returns over the store's benched ids | the rule | none |
 | unbenched never tiers ⚖ | no id in a derived list has a null `aa_id`, nor a null price | derive | none |
 
@@ -1555,13 +1552,13 @@ operator ruling 2026-11-12: "I am also leaning towards runtime"). After every go
 catalog leg the derivation runs, with `agent_gateway.tiers`' own `derive`, `join_aa_id`,
 `cost_per_clean_ride`, `undecided` and `unscored` — no rule of it changes, only where its inputs come
 from and where its output goes. Its inputs are the gateway's own store: the held versions ([§The id join — a held version](#the-id-join-a-held-version)), the benched rows
-(`GET /catalog/openrouter` `benchmarks`), the Go price (`GET /catalog/opencode` `pricing`), the
+(`GET /catalog/openrouter` `benchmarks`), the Go price (`GET /catalog/opencode` `pricing`), the codex catalog view (`GET /catalog/codex`), the
 openrouter models' selected endpoints and rides, the manual benchmark rows when a file is mounted, and
 the policy's `tiers` block. **The candidates per rail** ⚖ are [§The rulings](#the-rulings)' for
-`opencode` and `openrouter` (from the two catalogs); for `anthropic` and `codex` they are the ids of
-the policy's `rails.<rail>.models` lists — the gateway adds no upstream read on a subscription
+`opencode` and `openrouter` (from the two catalogs); for `anthropic` they are the ids of
+the policy's `rails.anthropic.models` lists, and for `codex` [§The codex candidates](#the-codex-candidates)' — the gateway adds no upstream read on a subscription
 credential. **A rail whose input is absent is held** ⚖: `opencode` while no Go catalog snapshot
-exists, and any rail the policy does not declare, is absent from the derivation and the view; the
+exists, `codex` while no codex catalog snapshot exists, and any rail the policy does not declare, is absent from the derivation and the view; the
 other rails derive. **When no derivation can run** — no benched rows, no `tiers` block, no OpenRouter
 leg — the last good derivation stands. **An undecided tier keeps its last derived list** ⚖ and is named `undecided`; with none yet its list is empty. **An axis a role names is derived too** ⚖ ([GW-SESSIONS-ADMIT §A role's score axis](sessions.md#a-roles-score-axis)). The derivation runs once on the block's `score`, and once more on each other axis a role of the policy names (`roles.<role>.score`). Each run uses the same candidates, prices, bands, cap and cost terms; only the score it reads differs. The view keeps the block's axis where it is (`rails.<rail>.tiers`, `undecided`, `unscored`). Each other named axis is shown under `rails.<rail>.axes.<axis>`, with the same three keys. `axes` is `{}` when no role names another axis. Each axis's undecided tier keeps its own last derived list (unverified: no row drives it; expected to behave as the block axis's undecided tier). `equals_walked` under an axis reads as it does on the rail: whether the list is the same ids in the same order as the list the admission walks for a role on that axis, so it is true wherever the axis is derived. ⚖ A stored derivation whose rails carry no `axes` (one kept from before this key existed) is served with `axes: {}` on each rail until the next good refresh derives, so the view validates against `tiers_output` from the first read after a restart; the alternative, discarding such a stored derivation, would leave every rail underived until that refresh. ⚖ The alternative, putting every axis under `axes` (the block's too), was not taken: it would move every reader of `rails.<rail>.tiers` for a policy that names no other axis. ⚖ `gateway_tier_cell` renders the block axis's lists only (unverified: no row of this item drives the series with a role's axis named; expected to show the same cells as without it). The alternative, an `axis` label, would change the family's label set for lists no deployed role walks. The last good derivation is stored
 (`catalog_snapshots`, source `tier-derivation`) and a restart serves it. **The manual rows keep
@@ -1611,7 +1608,7 @@ coding 70); `rail` = the rail the expected cells read; `lists?` = the rail's der
 | the feed moves, the lists move with no commit ⚖ | a derivation at T0 | GLM intelligence 30 → 48 | openrouter | T0 + 21600 s | heavy GLM, V4 · standard GLM, V41, V4 · light GLM, V41, V4 | none | none | heavy true · standard true · light true |
 | a tier with no priced candidate is undecided and keeps its last derived list ⚖ | a derivation at T0: heavy V4 · standard V41, V4 · light GLM, V41, V4 | every openrouter price null | openrouter | T0 + 21600 s | heavy V4 · standard V41, V4 · light GLM, V41, V4 | heavy, standard, light | none | heavy true · standard true · light true |
 | a benched candidate with no value on the score axis is in no list and is named ⚖ | catalogs at T0 | GLM intelligence null | openrouter | T0 + 21600 s | heavy V4 · standard V41, V4 · light V41, V4 | none | GLM | heavy true · standard true · light true |
-| a subscription rail's candidates are the policy's ids ⚖ | policy rails.anthropic.models naming four aliases | ok | anthropic | T0 + 21600 s | heavy FXD · standard FXC, FXD · light FXB, FXC, FXD | none | none | heavy true · standard true · light true |
+| the anthropic rail's candidates are the policy's ids ⚖ | policy rails.anthropic.models naming four aliases | ok | anthropic | T0 + 21600 s | heavy FXD · standard FXC, FXD · light FXB, FXC, FXD | none | none | heavy true · standard true · light true |
 
 Legend: as that table, for `policy rails.anthropic.models naming four aliases` and a good refresh at T0 + 21600 s; the view also holds `anthropic/claude-fxd-0.9`, intelligence 50, list price out $2.5 / in $0.5 per 1M; `held` = the versions held at the refresh.
 
@@ -1621,6 +1618,42 @@ Legend: as that table, for `policy rails.anthropic.models naming four aliases` a
 | the newest version held: the older score moves the family, here off heavy ⚖ | claude-fxd-1-0 | heavy FXC · standard FXD, FXC · light FXB, FXD, FXC | none |
 
 (With `claude-fxd-1-0` held FXD scores 50 at $2.5. The rail's top is FXC's 60, so heavy needs 54, standard 45 and light 30; the prices are FXB $2, FXD $2.5, FXC $3.)
+
+#### The codex candidates
+
+The `codex` rail's candidates are the ids of the codex catalog view ([GW-CATALOG-CODEX](catalog-codex.md#gw-catalog-codex)) with visibility `list` and state `eligible` ([GW-CATALOG-CODEX-CANARY](catalog-codex.md#gw-catalog-codex-canary)), each as `codex/<id>`. The ids of the policy's `rails.codex.models` are no candidates and order nothing; the loader still requires the key (unverified — expected, no row).
+
+⚖ Every listed, eligible id is a candidate, older generations included: the score, the price and the cap choose among them, as on the priced rails. The alternative, the newest eligible id of each family, was not taken: the vendor's answer names no family, so the gateway would have to guess one from the spelling of the id.
+
+⚖ While the view holds no snapshot (its `fetched_at` is `null`) the rail is held, as `opencode` is without its catalog. The alternative, falling back to the policy's list, would keep a second copy of the ids that goes stale unseen.
+
+⚖ Before it reads the view, the derivation makes [GW-CATALOG-CODEX](catalog-codex.md#gw-catalog-codex)'s own read of the record, as a codex canary admission does, so the candidates never wait for someone to open the view. That read is of the gateway's store and sends nothing to the vendor (unverified — expected, no row).
+
+⚖ A change of the eligible ids reaches the lists at the next good refresh of either catalog leg, at most one refresh interval later (unverified for the Go leg — expected, no row). The alternative, a derivation at every canary verdict, would add a second trigger for a list that moves a few times a month.
+
+A Go id is left to a subscription only when its twin is a codex *candidate*: a listed codex id that is not `eligible` hides no Go id (unverified — expected, no row).
+
+**World: [`policy-codex`](../worlds/README.md#policy-worlds) · [`wire-codex`](../worlds/README.md#policy-worlds) · [`codex-canary`](../worlds/README.md#policy-worlds)**, with the [tier derivation's world](../worlds/README.md#the-tier-derivation-world)'s hand-written view.
+
+Legend: every row is one good openrouter refresh at T0 + 21600 s, which derives. The hand-written view also holds five `openai/` rows, as intelligence · list price out / in per 1M: `m-a` 60 · $40 / $8; `m-b` 54 · $10 / $2; `m-c` 47 · $5 / $1; `m-o` none · $12 / $2.4; `fixture-model` 80 · $1 / $0.2. `policy_ids` = the ids of the policy's `rails.codex.models`, the same in every tier. `view` = the codex view's rows at the refresh, as `id · visibility · state`, the snapshot's `fetched_at` T0 and no newer record on file; `none` = no record was ever parsed. `derivation_before` = what is derived before the refresh (`none`, or the codex rail's lists). `m_o_score` = the intelligence of `m-o` at the refresh (`none` = the row carries no value). `lists?` = the codex rail's derived lists; `undecided?` / `unscored?` = as the view says them; `no codex rail` = the derivation's `rails` has no `codex` key, and the other two cells are then `—`. In `derivation_before`, `lists?` and `unscored?`, `m-x` stands for the policy id `codex/m-x`. The policy's `tiers` block is bands 0.9 / 0.75 / 0.5, cap 3, `tiers.cost` 0.01 · 0 · 5; an `eligible` id has one clean judged ride, an `excluded` one a struck canary inside its cooldown, a `candidate` one no ride. No id has `min_rides` (5) judged rides, so the clean rate is the prior 1.0 for all and the price orders them. With `m-a` a candidate the rail's top is 60: heavy needs 54, standard 45, light 30.
+
+| description | policy_ids | view | derivation_before | m_o_score | lists? | undecided? | unscored? |
+|---|---|---|---|---|---|---|---|
+| the listed, eligible ids are the candidates, not the policy's ⚖ | codex/fixture-model | m-a · list · eligible, m-b · list · eligible, m-c · list · eligible | none | none | heavy m-b, m-a · standard m-c, m-b, m-a · light m-c, m-b, m-a | none | none |
+| a listed id that has not had its clean turn is no candidate | codex/fixture-model | m-a · list · eligible, m-b · list · candidate, m-c · list · eligible | none | none | heavy m-a · standard m-c, m-a · light m-c, m-a | none | none |
+| an excluded id is no candidate | codex/fixture-model | m-a · list · eligible, m-b · list · excluded, m-c · list · eligible | none | none | heavy m-a · standard m-c, m-a · light m-c, m-a | none | none |
+| an id the vendor hides leaves the lists, though it once rode clean ⚖ | codex/fixture-model | m-a · list · eligible, m-b · hide · eligible, m-c · list · eligible | heavy m-b, m-a · standard m-c, m-b, m-a · light m-c, m-b, m-a | none | heavy m-a · standard m-c, m-a · light m-c, m-a | none | none |
+| an id the account no longer lists leaves the lists | codex/fixture-model | m-a · list · eligible, m-c · list · eligible | heavy m-b, m-a · standard m-c, m-b, m-a · light m-c, m-b, m-a | none | heavy m-a · standard m-c, m-a · light m-c, m-a | none | none |
+| an eligible id without a score is named and in no list ⚖ | codex/fixture-model | m-a · list · eligible, m-b · list · eligible, m-c · list · eligible, m-o · list · eligible | none | none | heavy m-b, m-a · standard m-c, m-b, m-a · light m-c, m-b, m-a | none | m-o |
+| an older id with a score competes, and the cap drops the dearest ⚖ | codex/fixture-model | m-a · list · eligible, m-b · list · eligible, m-c · list · eligible, m-o · list · eligible | none | 52 | heavy m-b, m-a · standard m-c, m-b, m-o · light m-c, m-b, m-o | none | none |
+| no eligible id: every tier is undecided and keeps its last derived list ⚖ | codex/fixture-model | m-a · list · candidate, m-b · list · candidate | heavy m-b, m-a · standard m-c, m-b, m-a · light m-c, m-b, m-a | none | heavy m-b, m-a · standard m-c, m-b, m-a · light m-c, m-b, m-a | heavy, standard, light | none |
+| no codex snapshot: the rail is held, the policy's list stands in for nothing ⚖ | codex/fixture-model | none | none | none | no codex rail | — | — |
+
+Legend: as that table, for `policy_ids` `codex/fixture-model`, `m-o` without a score and nothing derived before. `snapshot` = the codex snapshot the store holds, with the ids it lists; `record` = the `codex-models` record on file; each id's outcomes hold one clean judged ride, so each id is `eligible` once the view lists it. No `GET /catalog/codex` is made before the refresh at T0 + 21600 s.
+
+| description | snapshot | record | lists? |
+|---|---|---|---|
+| a newer record is read by the derivation itself, with nobody opening the view ⚖ | m-a, m-c, all `list`, fetched T0 | m-a, m-b, m-c, all `list`, fetched T0 + 21000 s | heavy m-b, m-a · standard m-c, m-b, m-a · light m-c, m-b, m-a |
 
 #### An axis a role names
 

@@ -29,7 +29,7 @@ def _sha(text: str) -> str:
 
 
 def test_every_fix_round_row_has_a_case() -> None:
-    assert len(ROWS) == 6
+    assert len(ROWS) == 8
     from test_fix_round_cases import test_fix_round_items
     params = test_fix_round_items.pytestmark[0].args[1]
     assert [p.id for p in params] == CASE_IDS
@@ -41,8 +41,8 @@ def test_every_fix_round_row_has_a_case() -> None:
 def test_the_other_reads_table_is_whole() -> None:
     import test_fix_round_reads_cases as fr
     ids = [r.id for r in fr.ROWS]
-    assert len(ids) == 11
-    assert len(set(ids)) == 11
+    assert len(ids) == 17
+    assert len(set(ids)) == 17
     params = fr.test_fix_round_reads.pytestmark[0].args[1]
     assert [p.id for p in params] == ids
     assert ids == fr.CASE_IDS
@@ -180,6 +180,17 @@ def test_inline_comments() -> None:
         assert r.index[1] == "reviews.md  OK"
 
 
+@pytest.mark.parametrize("call", [inline_call, conversation_call])
+def test_a_later_page_that_is_no_list_drops_the_earlier_ones(call) -> None:
+    d = base()
+    d[call(R, N)] = [{**comment(2, "t", "ARBITRATE: page one"), "path": "a", "line": 1}] * 100
+    d[call(R, N, 2)] = {"message": "x"}
+    r = run(d)
+    assert isinstance(r, FixRound)
+    assert "page one" not in r.reviews_md
+    assert r.arbitration_md is None
+
+
 def test_the_ruling_across_both_surfaces() -> None:
     d = base()
     d[conversation_call(R, N)] = [comment(2, "2026-01-01T00:00:00Z", "ARBITRATE: pr")]
@@ -210,15 +221,15 @@ def test_the_inline_comments_table_is_whole() -> None:
     import test_inline_comments_cases as ic
     rows = table_under("Inline comments", page=ic.CONTEXT)
     ids = [r.id for r in rows]
-    assert len(rows) == 10
-    assert len(set(ids)) == 10
+    assert len(rows) == 17
+    assert len(set(ids)) == 17
     assert not set(ids) & {r.id for r in ROWS}
     params = ic.test_inline_comments.pytestmark[0].args[1]
     assert [p.id for p in params] == ids
     assert ids == ic.CASE_IDS
     assert all(any(m.name == "rule" for m in p.marks) for p in params)
     assert all(r["world"] == WORLD and r["rc?"] == "—" for r in rows)
-    assert sum(1 for r in rows if r["inline_md?"] == "—") == 5
+    assert sum(1 for r in rows if r["inline_md?"] == "—") == 6
 
 
 def test_inline_comment_entries_in_the_answers_order() -> None:
@@ -231,3 +242,32 @@ def test_inline_comment_entries_in_the_answers_order() -> None:
         "\n\n## Inline comments (file:line)\n\n- **c2** at c.py:9, outdated (t2)\n  gone\n\n"
         "- **c1** at a/b.py:12 (t1)\n  one\n  two\n  \n  four\n"
     )
+
+
+@pytest.mark.parametrize("value", [None, 5, ["x"], {"a": 1}])
+def test_a_named_text_that_is_not_a_text(value) -> None:
+    d = base()
+    d[pr_call(R, N)] = {"title": value, "body": None, "base": value, "head": {"ref": value}}
+    d[commits_call(R, N)] = [value, {"sha": value, "commit": value}, {"commit": {"message": value}}]
+    d[reviews_call(R, N)] = [{**review(2, "t"), "state": value, "submitted_at": value}, BASE_REVIEW]
+    d[inline_call(R, N)] = [{**comment(1, value, "look"), "path": value}]
+    r = run(d, [comment(3, value, "ARBITRATE: x")])
+    assert isinstance(r, FixRound)
+    assert r.pr_md == "# PR #7: unknown\n\n\n\n## Commits (unknown...unknown)\n" + "unknown unknown\n" * 3
+    assert "### u2 — unknown (unknown)" in r.reviews_md
+    assert "- **c1** at unknown (unknown)" in r.reviews_md
+    assert r.arbitration_md.startswith("## Coordinator Ruling (c3, unknown)\n")
+
+
+def test_reviews_of_one_time_keep_the_answers_order() -> None:
+    d = base()
+    d[reviews_call(R, N)] = [review(1, "t"), review(2, "t"), review(3, None), review(4, None)]
+    headings = [ln.split()[1] for ln in run(d).reviews_md.splitlines() if ln.startswith("### ")]
+    assert headings == ["u1", "u2", "u4", "u3"]
+
+
+def test_of_two_rulings_with_no_time_the_later_read_is_taken() -> None:
+    d = base()
+    d[conversation_call(R, N)] = [comment(2, None, "ARBITRATE: pr")]
+    r = run(d, [comment(1, None, "ARBITRATE: issue")])
+    assert r.arbitration_md.startswith("## Coordinator Ruling (c2, unknown)\n")

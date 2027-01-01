@@ -99,9 +99,12 @@ mgmt_same_repo_heads() {
 }
 
 # mgmt_post_status <sha> <context> <state> <description> — the enforcement write. Shadow = log only.
+# The description is cut at MGMT_STATUS_DESC_MAX BYTES, engine tag included (GitHub's cap is 140
+# characters); mgmt_desc_fit reads the same number, so a suffix is appended whole or not at all.
+MGMT_STATUS_DESC_MAX=130
 mgmt_post_status() {
   local sha="$1" ctx="$2" state="$3" desc="$4"
-  desc="$(head -c 130 <<< "$desc")"   # GitHub caps description at 140
+  desc="$(head -c "$MGMT_STATUS_DESC_MAX" <<< "$desc")"   # GitHub caps description at 140
   if [ "${MGMT_SHADOW:-0}" = 1 ]; then
     log "[shadow] status $ctx=$state on ${sha:0:8}: $desc"; return 0
   fi
@@ -389,6 +392,8 @@ _mgmt_lbl() {  # <text> [max] → a safe label value
 mgmt_refusal_next() {
   case "$1" in
     *"helm applies STOPPED"*) echo "read the helm record on the box, then rm /var/lib/mgmt/apply/helm-stopped" ;;
+    *"recorded no window"*) echo "read the verb log, release what it left (runner-maintenance.sh undrain|silence-close <vm>), then rm /var/lib/mgmt/apply/runner-stopped" ;;
+    *"runner STOP marker stands"*|*"recreate FAILED after acting"*) echo "the HELD table's row for the window names the verb log and the release steps (alert MgmtApplyRunnerVerbFailed); closing that window clears the stop" ;;
     ansible\ *) echo "a human reads live against master for that group, then converges or lands a PR (docs/management-box.md)" ;;
     # The helm gate's refusals (mgmt_helm_gate's rules, as mgmt-apply.sh words them) — BEFORE the
     # `*errored*` arm (a split refusal can say "the step's plan errored") and before the generic
@@ -401,6 +406,10 @@ mgmt_refusal_next() {
       echo "the plan mixes a helm release with other changes: a human applies the other addresses (scoped plan, read, apply), the box then takes the helm release alone on the next master commit" ;;
     *": helm-action "*)
       echo "the plan installs, replaces or removes a helm release, the box only updates one in place: a human applies it in a window (docs/management-box.md, section: Helm release applies)" ;;
+    *": helm-bump "*)
+      echo "that helm release is the box's for PATCH upgrades only (its apply_helm row: bump: patch) and this change is a minor, a major, a downgrade or a values change: a human applies it in a window with helm-evidence (docs/runbook.md, section: Class-6 bump: Cilium)" ;;
+    *": helm-shadow "*)
+      echo "the box would have applied that helm release but its apply_helm row is mode: shadow: read the box journal (journalctl -u mgmt-apply) for the gate and preflight result, then a human applies it in a window, or a policy PR flips the row to on (docs/management-box.md, section: Helm release applies)" ;;
     *": helm-not-listed "*)
       echo "that helm release has no apply_helm row (policy/mgmt/plan-input.yaml): a human applies it in a window, or a PR adds the row (docs/management-box.md, section: Helm release applies)" ;;
     *"helm precondition unreadable"*)
@@ -743,6 +752,11 @@ _mgmt_plan_digest() {
   # install-impact line). The VALUES stay in this file on the box; mgmt_install_impact reads it and
   # the verdict carries node names + field names only. `null` = the plan has no such output.
   jq -c '.output_changes.node_install_targets // null' "$json" > "$out.install.json"
+  # eighth side channel, LOCAL ONLY: the `kubernetes_version` output's change (tofu/outputs.tf) — what
+  # makes a Kubernetes version move readable from a plan at all (it otherwise shows only as config
+  # applies whose content never leaves the box). mgmt_substrate_shapes reads it (ADR-180, §MB6).
+  # `null` = the plan has no such output.
+  jq -c '.output_changes.kubernetes_version // null' "$json" > "$out.kver"
   # fourth side channel, LOCAL ONLY: the Talos config applies the plan would make — the apply
   # loop's precondition (mgmt_talos_gate) reads it. "address<TAB>actions<TAB>node<TAB>apply_mode",
   # apply_mode `(unknown)` when known only after apply, `(unset)` when absent (a delete, or a
@@ -753,12 +767,22 @@ _mgmt_plan_digest() {
         else ((.change.after // {}).apply_mode // "(unset)") end)] | @tsv' "$json" > "$out.talos"
   # seventh side channel, LOCAL ONLY: the helm_release changes the plan would make — the helm gate
   # (mgmt_helm_gate) and the apply bracket (mgmt/scripts/mgmt-helm.sh, FU-301) read it.
-  # "address<TAB>actions<TAB>release<TAB>namespace<TAB>from-version<TAB>to-version" — names and
-  # chart versions only (a version is no secret; values never enter this file).
+  # "address<TAB>actions<TAB>release<TAB>namespace<TAB>from-version<TAB>to-version<TAB>values" — names and
+  # chart versions only (a version is no secret; values never enter this file). The last column is ONE
+  # WORD about the release's user values (`values`, `set`, `set_list`, `set_sensitive`, `set_wo`): `same`
+  # when the plan leaves them as they are, `changed` otherwise — also when one of them is known only
+  # after apply. `after_unknown` mirrors the value's SHAPE: a known list reads `[false]`, a known block
+  # list `[{name: false, …}]` — only a `true` LEAF anywhere under the key is "known after apply" (the
+  # default-backfill gate below reads it the same way). A row's `bump: patch` (mgmt_helm_gate) reads
+  # the word: a version bump that also moves values is not a patch upgrade.
   jq -r '.resource_changes[]? | select(.type == "helm_release" and .change.actions != ["no-op"])
+    | (["values", "set", "set_list", "set_sensitive", "set_wo"]) as $vk
     | [.address, (.change.actions | join("+")),
        ((.change.after // .change.before // {}).name // ""), ((.change.after // .change.before // {}).namespace // ""),
-       ((.change.before // {}).version // "-"), ((.change.after // {}).version // "-")] | @tsv' "$json" > "$out.helm"
+       ((.change.before // {}).version // "-"), ((.change.after // {}).version // "-"),
+       (if ((.change.after_unknown // {}) as $u | ($u | type) == "object" and any($vk[]; [$u[.] | .. | select(. == true)] | length > 0))
+           or ([(.change.before // {})[$vk[]]] != [(.change.after // {})[$vk[]]])
+        then "changed" else "same" end)] | @tsv' "$json" > "$out.helm"
   # fifth side channel: every MANAGED resource type the plan carries (no-ops and deletes included —
   # i.e. every type in state or config) — what mgmt_schema_upgrades compares on a provider-pin head
   jq -r '[.resource_changes[]? | select(.mode == "managed") | .type] | unique[]' "$json" > "$out.types"
@@ -881,17 +905,26 @@ mgmt_plan_default_backfill() {
   fi
   printf '%s\n' "$res" | jq -r 'select(.ok) | .address as $a | .paths[] | [$a, .] | @tsv'
 }
-# mgmt_apply_allowed <policy> <root> <changes-lines on stdin> → prints the addresses OUTSIDE the
+# mgmt_apply_allowed <policy> <root> [whole] <changes-lines on stdin> → prints the addresses OUTSIDE the
 # apply allowlist (empty = all allowed). apply:false roots → every address is outside.
+# `whole` = the caller states that stdin is the WHOLE plan's changed set (the apply loop, the sentinel's
+# verdict line); without it stdin may be a subset (mgmt_runner_admit's rest). It matters for one thing:
+# an `apply_helm` row that is not `on` (`mode: shadow`, or a mode the box does not know) is inside the
+# allowlist ONLY for a whole plan whose single changed address is that release — the plan its shadow read
+# is about, which the loop then refuses (`helm-shadow`). Beside any other change, and for every subset
+# caller, the address is OUTSIDE, exactly as before it had a row: a shadow row never lets the box apply
+# the rest of a mixed plan (apply_split), nor recreate a VM beside it.
 # rc 1 when the allowlist cannot be read — callers treat that as "nothing is allowed", never as
 # "all allowed" (an unreadable allowlist reads as EMPTY otherwise, which here is fail-closed by
 # accident — every address outside — but the caller must not mistake the rc for a verdict).
 mgmt_apply_allowed() {
-  local pol="$1" root="$2" addr acts ok pat globs_out
+  local pol="$1" root="$2" whole="${3:-}" addr acts ok pat globs_out held changes n
   local -a globs
   # + the `apply_helm` rows' addresses (FU-301): inside the allowlist, then mgmt_helm_gate + the bracket
-  globs_out="$(mgmt_policy_get "$pol" "(.apply_addresses.\"$root\"[]?), (.apply_helm.\"$root\"[]?.address)")" || return 1
+  globs_out="$(mgmt_policy_get "$pol" "(.apply_addresses.\"$root\"[]?), (.apply_helm.\"$root\"[]? | select((.mode // \"on\") == \"on\") | .address)")" || return 1
+  held="$(mgmt_policy_get "$pol" ".apply_helm.\"$root\"[]? | select((.mode // \"on\") != \"on\") | .address")" || return 1
   globs=(); [ -n "$globs_out" ] && mapfile -t globs <<<"$globs_out"
+  changes="$(grep . || true)"; n="$(grep -c . <<<"$changes" || true)"
   while IFS=$'\t' read -r addr acts; do
     [ -n "$addr" ] || continue
     ok=0
@@ -899,8 +932,10 @@ mgmt_apply_allowed() {
       # shellcheck disable=SC2254
       case "$addr" in $pat) ok=1 ;; esac
     done
+    # a row that is not `on`: an exact address (never a glob), and only when it is the whole plan
+    [ $ok = 1 ] || { [ "$whole" = whole ] && [ "$n" = 1 ] && grep -qxF -- "$addr" <<<"$held" && ok=1; }
     [ $ok = 1 ] || printf '%s\n' "$addr"
-  done
+  done <<<"$changes"
 }
 
 # mgmt_talos_gate <policy> <root> <plan-out> → the PRECONDITION on the Talos config applies inside
@@ -955,27 +990,632 @@ mgmt_talos_nodes() {
 #   helm-not-listed  the release is not an `apply_helm.<root>` row (mgmt_apply_allowed already refuses
 #                    it — repeated here so the gate holds on its own)
 #   helm-action      not an in-place `update` — an install or an uninstall of a substrate release is human
+#   helm-bump        the row carries `bump: patch` and the change is not a PATCH UPGRADE: the chart version
+#                    must move X.Y.Z → X.Y.Z' with Z' > Z (same major and minor; no pre-release, no
+#                    downgrade, no unchanged version) and the release's user values must stay as they are
+#                    (the side channel's last column). A minor, a major or a values change of such a
+#                    release is a human's, in a window. Any other `bump` value refuses too (fail closed);
+#                    a row without the field is not judged — the rule is the row's, never a release name
 #   helm-not-alone   the plan changes anything besides ONE helm_release: the record must be about one
 #                    release (two changes in one window make both records worthless — the
 #                    helm-release-evidence.sh rule), and a second release would need its own lease
+#   helm-shadow      the same plan shape for a release whose row is not `on` (`mode: shadow`, or a mode the
+#                    box does not know): NOT `helm-not-alone`, so mgmt_split_step never takes that plan
+#                    apart and the rest of it is not applied (mgmt_apply_allowed already puts the address
+#                    outside there — repeated here so the gate holds on its own). ALONE in the plan a
+#                    shadow row passes the gate: the loop runs its preflight reads, then refuses it
 # rc 1 = the side channel or the policy is unreadable — the caller refuses, never "no helm change".
 mgmt_helm_gate() {
-  local pol="$1" root="$2" out="$3" addr acts n listed changes
+  local pol="$1" root="$2" out="$3" addr acts n listed changes from to vals bump why mode
   [ -f "$out.helm" ] || { echo "helm side channel missing ($out.helm)" >&2; return 1; }
   changes="$(cat)"
   [ -s "$out.helm" ] || return 0
   listed="$(mgmt_policy_get "$pol" ".apply_helm.\"$root\"[]?.address")" || return 1
   n="$(printf '%s\n' "$changes" | grep -c .)"
-  while IFS=$'\t' read -r addr acts _; do
+  while IFS=$'\t' read -r addr acts _ _ from to vals; do
     [ -n "$addr" ] || continue
     grep -qxF "$addr" <<<"$listed" || { printf 'helm-not-listed\t%s\tnot an apply_helm.%s row\n' "$addr" "$root"; continue; }
     [ "$acts" = update ] || { printf 'helm-action\t%s\t%s\n' "$addr" "$acts"; continue; }
-    [ "$n" -le 1 ] || printf 'helm-not-alone\t%s\t%s changed addresses in the plan\n' "$addr" "$n"
+    bump="$(mgmt_policy_get "$pol" ".apply_helm.\"$root\"[] | select(.address == \"$addr\") | .bump // \"\"")" || return 1
+    if [ -n "$bump" ]; then
+      if [ "$bump" != patch ]; then why="row bump: $bump is not a rule the box knows"
+      else why="$(mgmt_helm_patch_bump "$from" "$to" "$vals")"; fi
+      [ -z "$why" ] || { printf 'helm-bump\t%s\t%s\n' "$addr" "$why"; continue; }
+    fi
+    [ "$n" -le 1 ] && continue
+    mode="$(mgmt_policy_get "$pol" ".apply_helm.\"$root\"[] | select(.address == \"$addr\") | .mode // \"on\"")" || return 1
+    if [ "$mode" = on ]; then printf 'helm-not-alone\t%s\t%s changed addresses in the plan\n' "$addr" "$n"
+    else printf 'helm-shadow\t%s\tits apply_helm row is mode: %s and the plan holds %s changed addresses — nothing of it is the box'"'"'s\n' "$addr" "$mode" "$n"; fi
   done <"$out.helm"
+  return 0
+}
+# mgmt_helm_patch_bump <from> <to> <values: same|changed> → nothing when the change is a patch upgrade
+# (mgmt_helm_gate's `helm-bump`); else ONE line saying why not. Pure. Versions are plain X.Y.Z (a leading
+# `v` allowed on both or neither) — anything else, a pre-release included, is not a patch upgrade.
+mgmt_helm_patch_bump() {
+  local from="$1" to="$2" vals="${3:-}" re='^v?([0-9]+)\.([0-9]+)\.([0-9]+)$' fM fm fp
+  [[ "$from" =~ $re ]] || { echo "$from → $to: the applied version is not a plain X.Y.Z"; return 0; }
+  fM="${BASH_REMATCH[1]}"; fm="${BASH_REMATCH[2]}"; fp="${BASH_REMATCH[3]}"
+  [[ "$to" =~ $re ]] || { echo "$from → $to: the new version is not a plain X.Y.Z (a pre-release is not a patch)"; return 0; }
+  [ "${from:0:1}" = v ] && [ "${to:0:1}" != v ] && { echo "$from → $to: the version's shape changed"; return 0; }
+  [ "${from:0:1}" != v ] && [ "${to:0:1}" = v ] && { echo "$from → $to: the version's shape changed"; return 0; }
+  if [ "$((10#${BASH_REMATCH[1]}))" != "$((10#$fM))" ]; then echo "$from → $to is a MAJOR bump (row bump: patch) — attended"; return 0; fi
+  if [ "$((10#${BASH_REMATCH[2]}))" != "$((10#$fm))" ]; then echo "$from → $to is a MINOR bump (row bump: patch) — attended"; return 0; fi
+  if [ "$((10#${BASH_REMATCH[3]}))" -lt "$((10#$fp))" ]; then echo "$from → $to is a DOWNGRADE (row bump: patch) — attended"; return 0; fi
+  if [ "$((10#${BASH_REMATCH[3]}))" -eq "$((10#$fp))" ]; then echo "$from → $to: the version does not move — a values or config change, not a patch upgrade (row bump: patch) — attended"; return 0; fi
+  [ "$vals" = same ] || echo "$from → $to also changes the release's values (${vals:-unread}) — not a patch upgrade alone (row bump: patch) — attended"
   return 0
 }
 # mgmt_helm_row <policy> <root> <address> → the `apply_helm` row as compact JSON (cap_min, engine_order…)
 mgmt_helm_row() { _yq -o=json -I=0 ".apply_helm.\"$2\"[]? | select(.address == \"$3\")" "$1"; }
+# mgmt_helm_row_mode <row json> → `on` (the field absent: every row before 2026-12-27) or `shadow`;
+# anything else prints nothing and rc 1 — the caller refuses (an unknown mode is never read as `on`).
+mgmt_helm_row_mode() {
+  local m; m="$(jq -r '.mode // "on"' <<<"$1" 2>/dev/null)" || return 1
+  case "$m" in on|shadow) printf '%s' "$m" ;; *) return 1 ;; esac
+}
+# mgmt_helm_apply_note <policy> <root> <plan-out> <changes on stdin> → ONE line when a helm change that is
+# inside the allowlist will still NOT be applied by the box after merge — "rule — address: detail" for the
+# first hit of mgmt_helm_gate other than `helm-not-alone` (that one the loop meets in steps, or refuses as
+# it always did), else `helm-shadow` for a release whose row is `mode: shadow`. Nothing = the allowlist
+# line stands. The sentinel's PR comment prints it, so a reader of a Cilium MINOR bump does not read "the
+# box applies after merge" off the row that admits its patches. rc 1 = unreadable (the caller says so).
+mgmt_helm_apply_note() {
+  local pol="$1" root="$2" out="$3" hits hit addr row mode
+  hits="$(mgmt_helm_gate "$pol" "$root" "$out")" || return 1
+  hit="$(awk -F'\t' 'NF && $1 != "helm-not-alone" { print $1 " — " $2 ": " $3; exit }' <<<"$hits")"
+  [ -z "$hit" ] || { printf '%s\n' "$hit"; return 0; }
+  [ -s "$out.helm" ] || return 0
+  while IFS=$'\t' read -r addr _; do
+    [ -n "$addr" ] || continue
+    row="$(mgmt_helm_row "$pol" "$root" "$addr")" || return 1
+    mode="$(mgmt_helm_row_mode "$row")" || { printf 'helm row unreadable — %s: unknown mode\n' "$addr"; return 0; }
+    [ "$mode" != shadow ] || { printf 'helm-shadow — %s: its apply_helm row is mode: shadow\n' "$addr"; return 0; }
+  done <"$out.helm"
+  return 0
+}
+# ── the substrate window's classifier (ADR-180, docs/management-box.md §MB6 "What counts as a substrate
+# PR"; build order 1) ───────────────────────────────────────────────────────────────────────────────
+# What a head changes of the cluster substrate — a Talos, Cilium or Kubernetes VERSION — read from the
+# plan the sentinel already makes, never from file paths. These functions only CLASSIFY: the sentinel
+# prints one line into its verdict comment from them (build order 1), and the shadow status and the
+# hold ledger further down read the same rows (build order 3). Nothing here withholds anything.
+MGMT_SUBSTRATE_CILIUM="helm_release.cilium"   # the Cilium release's address in `main` (tofu/cilium.tf)
+
+# _mgmt_sub_ver <raw> → the version as it may leave the box: a leading `v` dropped, and `?` for
+# anything that is not a short plain token. A version is PR-controlled text (a variable default), and
+# the comment is public markdown — nothing but [0-9A-Za-z.+-] is ever echoed from it.
+_mgmt_sub_ver() {
+  local v="${1#v}"
+  if [[ "$v" =~ ^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$ ]]; then printf '%s' "$v"; else printf '?'; fi
+}
+# mgmt_substrate_shapes <plan-out> [<talos node>…] → the substrate shapes this plan shows against the
+# APPLIED state, one per line: "component<TAB>subject<TAB>applied<TAB>planned" (versions through
+# _mgmt_sub_ver; `?` = absent, unknown until apply, or not a plain token).
+#   talos       one line per NAMED node — the caller (the sentinel's install_impact) names the nodes
+#               whose `version` axis moves, differs from live and is window kind upgrade; subject = node
+#   cilium      the Cilium release's chart version moves (the $out.helm side channel; a values-only
+#               change shows the same version twice and is no shape); subject = -
+#   kubernetes  the `kubernetes_version` output's value moves (the $out.kver side channel); subject = -
+# Nothing printed = no shape. rc 1 = a side channel is missing or the plan carries no
+# `kubernetes_version` output (or, with nodes named, no `node_install_targets`) — the caller says
+# "could not classify", never "none".
+mgmt_substrate_shapes() {
+  local out="$1" n b a row; shift
+  [ -f "$out.helm" ] && [ -s "$out.kver" ] || return 1
+  [ "$(cat "$out.kver")" != null ] || return 1
+  if [ $# -gt 0 ]; then
+    [ -s "$out.install.json" ] && [ "$(cat "$out.install.json")" != null ] || return 1
+    for n in "$@"; do
+      # `?` for an absent or unknown value, never an empty field: `read` folds empty tab fields together
+      row="$(jq -r --arg n "$n" 'def s: if type == "string" and length > 0 then . else "?" end;
+          [((.before // {})[$n].version | s),
+          (if (.after_unknown == true) or ((.after_unknown | type) == "object" and (.after_unknown[$n] == true
+                or ((.after_unknown[$n] | type) == "object" and (.after_unknown[$n].version // false) != false)))
+           then "?" else ((.after // {})[$n].version | s) end)] | @tsv' "$out.install.json")" || return 1
+      IFS=$'\t' read -r b a <<<"$row"
+      printf 'talos\t%s\t%s\t%s\n' "$n" "$(_mgmt_sub_ver "$b")" "$(_mgmt_sub_ver "$a")"
+    done
+  fi
+  while IFS=$'\t' read -r row _ _ _ b a _; do
+    [ "$row" = "$MGMT_SUBSTRATE_CILIUM" ] && [ "$b" != "$a" ] || continue
+    printf 'cilium\t-\t%s\t%s\n' "$(_mgmt_sub_ver "$b")" "$(_mgmt_sub_ver "$a")"
+  done <"$out.helm"
+  row="$(jq -r 'def s: if type == "string" and length > 0 then . else "?" end;
+                if (.actions // ["no-op"]) == ["no-op"] then empty
+                else [(.before | s), (if .after_unknown == true then "?" else (.after | s) end)] | @tsv end' "$out.kver")" || return 1
+  if [ -n "$row" ]; then
+    IFS=$'\t' read -r b a <<<"$row"
+    b="$(_mgmt_sub_ver "$b")"; a="$(_mgmt_sub_ver "$a")"
+    { [ "$b" = "$a" ] && [ "$a" != '?' ]; } || printf 'kubernetes\t-\t%s\t%s\n' "$b" "$a"
+  fi
+  return 0
+}
+# mgmt_substrate_class <from> <to> <box path: on|off> → `patch`, or `attended<TAB><why>`. Pure.
+# §MB6: patch = same minor, higher patch, AND the component has a proven unattended box path;
+# attended = a minor, a major, a downgrade, anything unparseable, and every component without that path.
+mgmt_substrate_class() {
+  local from="$1" to="$2" path="$3" re='^([0-9]+)\.([0-9]+)\.([0-9]+)$' fM fm fp
+  [[ "$from" =~ $re ]] || { printf 'attended\tthe version it moves from is not a plain X.Y.Z\n'; return 0; }
+  fM="${BASH_REMATCH[1]}"; fm="${BASH_REMATCH[2]}"; fp="${BASH_REMATCH[3]}"
+  [[ "$to" =~ $re ]] || { printf 'attended\tthe version it moves to is not a plain X.Y.Z\n'; return 0; }
+  if [ "$((10#${BASH_REMATCH[1]}))" -lt "$((10#$fM))" ] \
+     || { [ "$((10#${BASH_REMATCH[1]}))" -eq "$((10#$fM))" ] && [ "$((10#${BASH_REMATCH[2]}))" -lt "$((10#$fm))" ]; } \
+     || { [ "$((10#${BASH_REMATCH[1]}))" -eq "$((10#$fM))" ] && [ "$((10#${BASH_REMATCH[2]}))" -eq "$((10#$fm))" ] && [ "$((10#${BASH_REMATCH[3]}))" -le "$((10#$fp))" ]; }; then
+    printf 'attended\ta downgrade\n'; return 0
+  fi
+  if [ "$((10#${BASH_REMATCH[1]}))" != "$((10#$fM))" ]; then printf 'attended\ta major\n'; return 0; fi
+  if [ "$((10#${BASH_REMATCH[2]}))" != "$((10#$fm))" ]; then printf 'attended\ta minor\n'; return 0; fi
+  [ "$path" = on ] || { printf 'attended\ta patch, but no unattended box path\n'; return 0; }
+  printf 'patch\n'
+}
+# mgmt_substrate_change <policy> <root> <head plan-out> <master plan-out> <rollout: true|…> [<talos node>…]
+#   <the head plan's changes "address<TAB>actions" on stdin>
+# → what THIS head changes of the substrate, beyond master's own pending plan (§MB6: "a head is
+# classified by what IT changes, never by what master still owes"). <master plan-out> is the plan of
+# master ALONE against the same applied state (the provider-pin path's second plan). Lines:
+#   held<TAB>component<TAB>from<TAB>to<TAB>class<TAB>why<TAB>nodes   one per (component, from, to); `from` =
+#                              what master declares (its plan's value, or the applied one when master
+#                              plans no move), `to` = the head's; nodes = how many (talos), else empty
+#   master<TAB>component<TAB>version   master's own pending move — the same value in both plans, so not
+#                              this head's change
+#   pr<TAB>class<TAB>why<TAB>key      once, when anything is held: the PR's ONE class and its key — the
+#                              sorted set of its held changes. attended when any change is, when it
+#                              holds more than one component, or when the box would not apply the
+#                              plan whole after the merge (an address outside the apply allowlist, a
+#                              failing Talos or helm gate — or any of the three unreadable)
+# The box path, per component, from the switches that already exist: talos = <rollout> is `true`
+# (`reconcile_rollout.enabled`, machines/machines.yaml); cilium = its `apply_helm` row reads mode `on`;
+# kubernetes = none until a row for its verb exists.
+# Nothing printed = the head's plan shows no substrate shape. rc 1 = a plan is unreadable (the
+# head's or master's side channels, a master plan with no `kubernetes_version` output).
+mgmt_substrate_change() {
+  local pol="$1" root="$2" out="$3" mout="$4" rollout="${5:-}" changes shapes comp subj b h m cls why key path row mode
+  local outside refused="" hits note held="" own="" pr_class=patch pr_why="" ncomp
+  shift 5
+  changes="$(grep . || true)"
+  shapes="$(mgmt_substrate_shapes "$out" "$@")" || return 1
+  [ -n "$shapes" ] || return 0
+  [ -f "$mout.helm" ] && [ -s "$mout.kver" ] && [ "$(cat "$mout.kver")" != null ] || return 1
+  if [ $# -gt 0 ]; then [ -s "$mout.install.json" ] && [ "$(cat "$mout.install.json")" != null ] || return 1; fi
+  while IFS=$'\t' read -r comp subj b h; do
+    [ -n "$comp" ] || continue
+    # m = what MASTER declares for this value: its own plan's planned value; the applied one when
+    # master's plan does not carry it (no move planned there)
+    case "$comp" in
+      talos)
+        m="$(jq -r --arg n "$subj" 'if (.after_unknown == true) or ((.after_unknown | type) == "object" and (.after_unknown[$n] == true
+                  or ((.after_unknown[$n] | type) == "object" and (.after_unknown[$n].version // false) != false))) then "?"
+              else ((.after // {})[$n].version | if type == "string" then . else "" end) end' "$mout.install.json")" || return 1
+        if [ -z "$m" ]; then m="$b"; elif [ "$m" != '?' ]; then m="$(_mgmt_sub_ver "$m")"; fi ;;
+      cilium)
+        m="$(awk -F'\t' -v a="$MGMT_SUBSTRATE_CILIUM" '$1 == a { print $6; f = 1; exit } END { if (!f) print "" }' "$mout.helm")"
+        if [ -z "$m" ]; then m="$b"; else m="$(_mgmt_sub_ver "$m")"; fi ;;
+      kubernetes)
+        m="$(jq -r 'if .after_unknown == true then "?" elif (.after | type) == "string" then .after else "" end' "$mout.kver")" || return 1
+        if [ -z "$m" ]; then m="$b"; elif [ "$m" != '?' ]; then m="$(_mgmt_sub_ver "$m")"; fi ;;
+      *) return 1 ;;
+    esac
+    if [ "$m" = "$h" ] && [ "$h" != '?' ]; then own="$own$comp"$'\t'"$h"$'\n'; continue; fi
+    held="$held$comp"$'\t'"$m"$'\t'"$h"$'\n'
+  done <<<"$shapes"
+  own="$(printf '%s' "$own" | LC_ALL=C sort -u)"
+  [ -z "$own" ] || awk -F'\t' '{ printf "master\t%s\t%s\n", $1, $2 }' <<<"$own"
+  [ -n "$held" ] || return 0
+  # (component, from, to) with its node count — talos lines repeat per node, the others are single
+  held="$(printf '%s' "$held" | LC_ALL=C sort | uniq -c | awk '{ n = $1; sub(/^ *[0-9]+ /, ""); print $0 "\t" n }')"
+  # would the box apply this plan WHOLE after the merge? (the verdict comment's own apply line)
+  if ! outside="$(printf '%s\n' "$changes" | mgmt_apply_allowed "$pol" "$root" whole)"; then refused="the apply allowlist is unreadable"
+  elif [ -n "$outside" ]; then refused="$(grep -c . <<<"$outside") address(es) outside the apply allowlist"
+  elif ! hits="$(mgmt_talos_gate "$pol" "$root" "$out" 2>/dev/null)"; then refused="the Talos precondition is unreadable"
+  elif [ -n "$hits" ]; then refused="$(cut -f1 <<<"$hits" | LC_ALL=C sort -u | paste -sd, -)"
+  elif ! note="$(printf '%s\n' "$changes" | mgmt_helm_apply_note "$pol" "$root" "$out" 2>/dev/null)"; then refused="the helm precondition is unreadable"
+  elif [ -n "$note" ]; then refused="${note%% *}"; fi
+  key=""
+  while IFS=$'\t' read -r comp m h subj; do
+    [ -n "$comp" ] || continue
+    path=off
+    case "$comp" in
+      talos) [ "$rollout" = true ] && path=on ;;
+      cilium) row="$(mgmt_helm_row "$pol" "$root" "$MGMT_SUBSTRATE_CILIUM" 2>/dev/null)" && [ -n "$row" ] \
+                && mode="$(mgmt_helm_row_mode "$row")" && [ "$mode" = on ] && path=on ;;
+    esac
+    IFS=$'\t' read -r cls why <<<"$(mgmt_substrate_class "$m" "$h" "$path")"
+    [ "$comp" = talos ] || subj=""
+    printf 'held\t%s\t%s\t%s\t%s\t%s\t%s\n' "$comp" "$m" "$h" "$cls" "${why:-}" "$subj"
+    key="$key${key:+ + }$comp $m→$h"
+    if [ "$cls" != patch ] && [ "$pr_class" = patch ]; then pr_class=attended; pr_why="$comp: $why"; fi
+  done <<<"$held"
+  ncomp="$(cut -f1 <<<"$held" | LC_ALL=C sort -u | grep -c .)"
+  if [ "$ncomp" -gt 1 ]; then pr_class=attended; pr_why="$ncomp components — one release is one component"
+  elif [ "$pr_class" = patch ] && [ -n "$refused" ]; then pr_class=attended; pr_why="the box would not apply this plan whole after the merge ($refused)"; fi
+  printf 'pr\t%s\t%s\t%s\n' "$pr_class" "$pr_why" "$key"
+}
+# mgmt_substrate_line <mgmt_substrate_change's lines on stdin> → the ONE line the verdict comment
+# carries in build order 1. Component names, versions (through _mgmt_sub_ver) and counts only.
+# The "no change" wording says what was CHECKED, not "no version moves": a declared Talos version can
+# move without a shape — on a node live already runs it on, or in a reinstall-class window (§MB6).
+MGMT_SUBSTRATE_HEAD='**Substrate window** (ADR-180 — shadow mode: nothing is held and this context keeps its state):'
+mgmt_substrate_line() {
+  awk -F'\t' -v head="$MGMT_SUBSTRATE_HEAD" '
+    $1 == "held"   { h = h (h == "" ? "" : ", ") $2 " " $3 "→" $4 ($7 != "" ? " (" $7 " node" ($7 == 1 ? "" : "s") ")" : "") }
+    $1 == "master" { m = m (m == "" ? "" : ", ") $2 " " $3 }
+    $1 == "pr"     { cls = $2; why = $3 }
+    END {
+      own = (m == "" ? "" : "master already carries " m ", not yet applied (not this head\047s change)")
+      if (h == "") { printf "%s no substrate change at this head%s.\n", head, (own == "" ? " (nothing the window would hold: no node\047s Talos upgrade to a version live does not run, no Cilium chart version move, no Kubernetes version move)" : " — " own); exit }
+      if (cls == "patch") rel = "class **patch**: the window\047s clock would release it"
+      else rel = "class **attended**" (why == "" ? "" : " (" why ")") ": a person would release it"
+      printf "%s this head changes %s — %s%s.\n", head, h, rel, (own == "" ? "" : "; " own)
+    }'
+}
+# mgmt_substrate_unread [<why>] → the same line when the classification could not be made. Build order 1
+# fails SOFT: this line, and the verdict as it would have been without the classifier.
+mgmt_substrate_unread() {
+  printf '%s could not classify this head%s — the verdict above is as it would be without this line.\n' "$MGMT_SUBSTRATE_HEAD" "${1:+ ($1)}"
+}
+
+# ── the substrate window's calendar (ADR-180, docs/management-box.md §MB6 "The slot"; build order 2) ──
+# WHEN the slot is: `substrate_window` in the policy names it in a local time zone, these answer in
+# epoch seconds (so in UTC). They only COMPUTE: their callers are the shadow status below (build
+# order 3) and the belt's substrate check; nothing reads `mode` to change behaviour yet. No function
+# here reads the clock — the instant is always an argument; a caller passes `date +%s`, a test a fixed one.
+# Time zone and daylight saving are tzdata's, reached through `TZ=<zone> date` (GNU coreutils; on the
+# box tzdata comes from the closure via systemd's TZDIR) — no rule about the last Sunday of a month
+# is written here. Two things are fail-closed on purpose:
+#   an unresolvable zone   glibc does not fail on one: it reads it as UTC and prints the name's
+#                          leading letters as the abbreviation ("Europe"). _mgmt_window_tz_ok is the
+#                          positive control every calendar call makes first.
+#   a local time that does not exist (inside a spring-forward gap)   `date` refuses it → rc 1.
+# A window is anchored on its SATURDAY (§MB6: "named by its Saturday, never by its Sunday"): the k-th
+# Saturday of a month is the Saturday with day-of-month 7(k-1)+1 … 7k.
+#   opens        that Saturday at `opens` local; "24:00" = the day's end = the next day 00:00 local
+#   release end  opens + release_hours   (elapsed hours — the budget's arithmetic, §MB6 "The budget")
+#   settle end   release end + settle_hours
+# Elapsed and wall-clock hours are the same thing as long as no window contains a clock change;
+# mgmt-window-test.sh proves that for the committed policy over 2027–2032 and fails when it stops.
+
+# _mgmt_window_tz_ok <zone> → rc 0 when the zone is an IANA Area/Location name that tzdata resolves.
+# The AREA (before the first `/`) is letters only, as every IANA area is: the control below compares
+# glibc's abbreviation with the area, and for an unresolved zone glibc prints only the area's leading
+# LETTERS — so `Europe_x/Tallinn` printed `Europe`, differed from `Europe_x`, and passed as resolved
+# while being read as UTC (#5593's review).
+_mgmt_window_tz_ok() {
+  local z="$1" a
+  [[ "$z" =~ ^[A-Za-z]+(/[A-Za-z0-9_+-]+)+$ ]] || return 1
+  a="$(TZ="$z" date -d @0 +%Z 2>/dev/null)" || return 1
+  [ -n "$a" ] && [ "$a" != "${z%%/*}" ]
+}
+# mgmt_window_spec <policy> → the `substrate_window` block as ONE line:
+#   "tz<TAB>saturdays<TAB>opens<TAB>release_hours<TAB>settle_hours<TAB>max_releases<TAB>talos_node_minutes<TAB>mode"
+# (saturdays sorted, comma-joined). rc 1 + the reason on stderr when the block is absent, a field is
+# absent or malformed, or the zone does not resolve — the whole block is refused, never half of it
+# (§MB6: "the policy file is unreadable, or the window cannot be computed" is a hold, not a guess).
+mgmt_window_spec() {
+  local pol="$1" json row
+  json="$(_yq -o=json -I=0 '.substrate_window // null' "$pol")" || { echo "policy: substrate_window unreadable ($pol)" >&2; return 1; }
+  row="$(jq -r 'def int: type == "number" and . == floor;
+      if type != "object" then "bad\tthe block is absent"
+      elif ((.tz | type) != "string") or (.tz | test("^[A-Za-z]+(/[A-Za-z0-9_+-]+)+$") | not) then "bad\ttz is not an IANA Area/Location name"
+      elif ((.saturdays | type) != "array") or (.saturdays | length) == 0 or (.saturdays | all(int and . >= 1 and . <= 5) | not)
+           or ((.saturdays | unique | length) != (.saturdays | length)) then "bad\tsaturdays is not a list of distinct numbers 1-5"
+      elif ((.opens | type) != "string") or (.opens | test("^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$") | not) then "bad\topens is not \"HH:MM\" (00:00-24:00, quoted)"
+      elif (.release_hours | (int and . >= 1 and . <= 24) | not) then "bad\trelease_hours is not a whole number 1-24"
+      elif (.settle_hours | (int and . >= 0 and . <= 24) | not) then "bad\tsettle_hours is not a whole number 0-24"
+      elif (.max_releases | (int and . >= 1) | not) then "bad\tmax_releases is not a whole number from 1"
+      elif (.talos_node_minutes | (int and . >= 1) | not) then "bad\ttalos_node_minutes is not a whole number from 1"
+      elif (.mode != "shadow" and .mode != "on") then "bad\tmode is not shadow|on"
+      else ["ok", .tz, (.saturdays | sort | map(tostring) | join(",")), .opens, .release_hours, .settle_hours, .max_releases, .talos_node_minutes, .mode] | @tsv end' <<<"$json")" \
+    || { echo "policy: substrate_window unreadable ($pol)" >&2; return 1; }
+  case "$row" in
+    ok$'\t'*) row="${row#ok$'\t'}" ;;
+    *) echo "policy: substrate_window refused — ${row#bad$'\t'}" >&2; return 1 ;;
+  esac
+  _mgmt_window_tz_ok "${row%%$'\t'*}" || { echo "policy: substrate_window refused — tz '${row%%$'\t'*}' does not resolve (no tzdata for it here)" >&2; return 1; }
+  printf '%s\n' "$row"
+}
+# mgmt_window_list <spec> <from: epoch seconds> <count> → the first <count> windows whose settle end
+# lies AFTER <from>, oldest first, one per line:
+#   "saturday (YYYY-MM-DD, local)<TAB>opens<TAB>release end<TAB>settle end"   (the three in epoch seconds)
+# <spec> is mgmt_window_spec's line. Pure: the clock is never read. rc 1 = the zone does not resolve
+# or an opening time does not exist on its day.
+mgmt_window_list() {
+  local spec="$1" from="$2" want="$3" tz sats opens rel settle _rest y m u first mlen k dom od oy om got open rend n=0 months=0
+  IFS=$'\t' read -r tz sats opens rel settle _rest <<<"$spec"
+  [[ "$from" =~ ^[0-9]+$ ]] && [[ "$want" =~ ^[0-9]+$ ]] && [[ "$rel" =~ ^[0-9]+$ ]] && [[ "$settle" =~ ^[0-9]+$ ]] \
+    && [[ "$sats" =~ ^[1-5](,[1-5])*$ ]] || { echo "window: unusable spec or instant" >&2; return 1; }
+  _mgmt_window_tz_ok "$tz" || { echo "window: time zone '$tz' does not resolve (no tzdata for it here)" >&2; return 1; }
+  # Start one month before the instant's local month: a window anchored on a month's last Saturday
+  # may open, and end, in the next month.
+  read -r y m < <(TZ="$tz" date -d "@$from" '+%Y %-m') || return 1
+  [ -n "$m" ] || return 1
+  m=$((m - 1)); [ "$m" -ge 1 ] || { m=12; y=$((y - 1)); }
+  while [ "$n" -lt "$want" ]; do
+    # a slot with no Saturday in 14 months (5th Saturdays exist every year) is a bug, not a wait
+    months=$((months + 1)); [ "$months" -le $((want * 14 + 14)) ] || { echo "window: no window found" >&2; return 1; }
+    u="$(date -u -d "$(printf '%04d-%02d-01' "$y" "$m") 12:00" +%u)" || return 1   # the 1st's weekday, 1 = Monday … 7 = Sunday (the calendar only: no zone)
+    first=$(( (13 - u) % 7 + 1 ))                                                 # day-of-month of the month's first Saturday
+    case "$m" in
+      4|6|9|11) mlen=30 ;;
+      2) if [ $((y % 4)) -eq 0 ] && { [ $((y % 100)) -ne 0 ] || [ $((y % 400)) -eq 0 ]; }; then mlen=29; else mlen=28; fi ;;
+      *) mlen=31 ;;
+    esac
+    for k in ${sats//,/ }; do
+      dom=$((first + 7 * (k - 1)))
+      [ "$dom" -le "$mlen" ] || continue                                          # this month has no k-th Saturday
+      oy="$y"; om="$m"; od="$dom"
+      if [ "$opens" = "24:00" ]; then                                             # the Saturday's end = the next day's 00:00
+        od=$((dom + 1))
+        if [ "$od" -gt "$mlen" ]; then od=1; om=$((m + 1)); [ "$om" -le 12 ] || { om=1; oy=$((y + 1)); }; fi
+      fi
+      od="$(printf '%04d-%02d-%02d %s' "$oy" "$om" "$od" "$([ "$opens" = "24:00" ] && echo 00:00 || echo "$opens")")"
+      # local wall time → the instant, by tzdata; read back in the same call so a time `date`
+      # normalised into another one is refused rather than used
+      got="$(TZ="$tz" date -d "$od" '+%s %Y-%m-%d %H:%M' 2>/dev/null)" && [ "${got#* }" = "$od" ] \
+        || { echo "window: '$od' does not exist in $tz" >&2; return 1; }
+      open="${got%% *}"; rend=$((open + rel * 3600))
+      [ $((rend + settle * 3600)) -gt "$from" ] || continue
+      printf '%04d-%02d-%02d\t%s\t%s\t%s\n' "$y" "$m" "$dom" "$open" "$rend" $((rend + settle * 3600))
+      n=$((n + 1)); [ "$n" -lt "$want" ] || break
+    done
+    m=$((m + 1)); [ "$m" -le 12 ] || { m=1; y=$((y + 1)); }
+  done
+}
+# mgmt_window_state <spec> <now: epoch seconds> → "state<TAB>saturday<TAB>opens<TAB>release end<TAB>settle end":
+#   open     opens ≤ now < release end   — the window named is this one; a PR may be released
+#   settle   release end ≤ now < settle end — this one still; nothing is released in it (§MB6 Carry-over)
+#   closed   otherwise                   — the window named is the NEXT one
+mgmt_window_state() {
+  local now="$2" line open rend st=closed
+  line="$(mgmt_window_list "$1" "$now" 1)" && [ -n "$line" ] || return 1
+  IFS=$'\t' read -r _ open rend _ <<<"$line"
+  if [ "$now" -ge "$rend" ]; then st=settle; elif [ "$now" -ge "$open" ]; then st=open; fi
+  printf '%s\t%s\n' "$st" "$line"
+}
+# mgmt_window_next <spec> <now: epoch seconds> → "saturday<TAB>opens<TAB>release end<TAB>settle end" of the
+# first window that opens AFTER now (while one is open or settling, the one after it).
+mgmt_window_next() {
+  local now="$2" lines
+  lines="$(mgmt_window_list "$1" "$now" 2)" || return 1
+  awk -F'\t' -v now="$now" '$2 > now { print; f = 1; exit } END { exit !f }' <<<"$lines"
+}
+
+# ── the substrate window's shadow status, hold ledger and metrics (ADR-180, docs/management-box.md §MB6
+# "The status contract"; build order 3) ───────────────────────────────────────────────────────────
+# `mode: shadow`: the sentinel posts the state and the description it posts today, and for a head the
+# window WOULD hold it appends one suffix to the description, records the would-be hold in a ledger
+# on the box and publishes it as metrics. Nothing is `pending`, nothing is withheld. Every function
+# here is called by the sentinel inside a `$(…)` or behind `||`: whatever fails in them, the status
+# is the one the sentinel would have posted without them.
+
+# mgmt_substrate_hold <mgmt_substrate_change's lines on stdin> → what the window would hold of this
+# head, as ONE line: "class<TAB>components<TAB>what<TAB>key<TAB>why"
+#   class       patch | attended — the PR's one class (the `pr` line)
+#   components  the held components, sorted and joined with `+` (a metric label: `talos`, `kubernetes+talos`)
+#   what        the status wording: "talos 1.14.8→1.14.9" for one change, "talos 2 changes" for
+#               several of one component, "2 components" for more than one component
+#   key         the hold's key — the sorted set of (component, from, to), as mgmt_substrate_change prints it
+#   why         why the class is attended (empty for patch); last, because `read` folds empty tab fields
+# Nothing printed = nothing held. rc 1 = the lines are not what mgmt_substrate_change prints (a
+# component or a version that is not a plain token, no `pr` line beside a held one) — never a guess.
+mgmt_substrate_hold() {
+  awk -F'\t' '
+    function plain(v) { return v ~ /^[0-9A-Za-z?][0-9A-Za-z.+-]*$/ }
+    $0 == "" { next }
+    $1 == "held" {
+      if ($2 !~ /^(cilium|kubernetes|talos)$/ || !plain($3) || !plain($4)) bad = 1
+      n++; seen[$2] = 1; one = $2 " " $3 "→" $4; next }
+    $1 == "master" { next }
+    $1 == "pr" { npr++; cls = $2; why = $3; key = $4; next }
+    { bad = 1 }
+    END {
+      if (bad) exit 1
+      if (n == 0) exit (npr == 0 ? 0 : 1)
+      if (npr != 1 || (cls != "patch" && cls != "attended") || key == "" || key ~ /["\\]/) exit 1
+      nc = split("cilium kubernetes talos", order, " "); comps = ""; c = 0
+      for (i = 1; i <= nc; i++) if (order[i] in seen) { comps = comps (comps == "" ? "" : "+") order[i]; c++ }
+      what = (c > 1 ? c " components" : (n > 1 ? comps " " n " changes" : one))
+      printf "%s\t%s\t%s\t%s\t%s\n", cls, comps, what, key, why
+    }'
+}
+# mgmt_substrate_shadow_suffixes <mgmt_substrate_hold's line> <mgmt_window_spec's line, or ""> <now>
+# → the description suffixes for that hold, one per line, the fullest first (§MB6 "The status
+# contract": the held row's wording after "HELD plan ok", behind "would hold:"):
+#   patch      " · would hold: talos 1.14.8→1.14.9, opens Sun 01-03 00:00"   (the next opening, on the
+#              window's own wall clock; "open until Sun 01-03 06:00" while releases are open; "opens ?"
+#              when the policy block or the calendar cannot be read — the hold does not depend on it)
+#              " · would hold: talos patch, opens 01-03"   ("open until 06:00")
+#              Always an INSTANT, never "now": a status is posted once per head and engine revision,
+#              so its text is read days later — a date that has passed says so itself.
+#   attended   " · would hold: kubernetes 1.36.1→1.36.8, attended: a person releases"
+#              " · would hold: kubernetes, attended"
+#   both       " · would hold"
+# mgmt_desc_fit picks the first that fits: a suffix is posted whole or not at all. Pure — the clock is
+# an argument. rc 1 = the hold line is unusable.
+mgmt_substrate_shadow_suffixes() {
+  local hold="$1" spec="$2" now="$3" cls comps what _key _why tz st line open="" rend="" when="opens ?" short="opens ?" w s
+  IFS=$'\t' read -r cls comps what _key _why <<<"$hold"
+  [ -n "$comps" ] && [ -n "$what" ] || return 1
+  case "$cls" in
+    patch)
+      if [ -n "$spec" ] && line="$(mgmt_window_state "$spec" "$now" 2>/dev/null)"; then
+        tz="${spec%%$'\t'*}"
+        IFS=$'\t' read -r st _ open rend _ <<<"$line"
+        # settle: the window named is still this one, already past its release hours — the next one opens
+        [ "$st" != settle ] || { open=""; line="$(mgmt_window_next "$spec" "$now" 2>/dev/null)" && IFS=$'\t' read -r _ open _ <<<"$line"; }
+        if [ "$st" = open ]; then   # releases are open: until when
+          if [[ "$rend" =~ ^[0-9]+$ ]] && w="$(LC_ALL=C TZ="$tz" date -d "@$rend" '+open until %a %m-%d %H:%M' 2>/dev/null)" \
+             && s="$(LC_ALL=C TZ="$tz" date -d "@$rend" '+open until %H:%M' 2>/dev/null)" && [ -n "$w" ] && [ -n "$s" ]; then when="$w"; short="$s"; fi
+        elif [[ "$open" =~ ^[0-9]+$ ]] && w="$(LC_ALL=C TZ="$tz" date -d "@$open" '+opens %a %m-%d %H:%M' 2>/dev/null)" \
+             && s="$(LC_ALL=C TZ="$tz" date -d "@$open" '+opens %m-%d' 2>/dev/null)" && [ -n "$w" ] && [ -n "$s" ]; then when="$w"; short="$s"; fi
+      fi
+      printf ' · would hold: %s, %s\n' "$what" "$when"
+      printf ' · would hold: %s patch, %s\n' "$comps" "$short" ;;
+    attended)
+      printf ' · would hold: %s, attended: a person releases\n' "$what"
+      case "$what" in *" components") s="$what" ;; *) s="$comps" ;; esac
+      printf ' · would hold: %s, attended\n' "$s" ;;
+    *) return 1 ;;
+  esac
+  printf ' · would hold\n'
+}
+# mgmt_desc_fit <the description so far, engine tag included> <candidate suffixes on stdin, best first>
+# → the first candidate that fits WHOLE under mgmt_post_status's cut (MGMT_STATUS_DESC_MAX bytes), or
+# nothing. So what is posted always starts with exactly what would have been posted without a suffix,
+# and a suffix is never cut in the middle (or in the middle of a multi-byte character).
+mgmt_desc_fit() {
+  local base="$1" c got="" LC_ALL=C   # C: ${#…} counts BYTES — `·` is two, `→` three
+  # every line is read, also after the one that fits: a reader that leaves early kills its writer
+  # with SIGPIPE, and under `pipefail` the caller then discards the answer it was given
+  while IFS= read -r c; do
+    [ -n "$c" ] && [ -z "$got" ] || continue
+    [ $((${#base} + ${#c})) -gt "$MGMT_STATUS_DESC_MAX" ] || got="$c"
+  done
+  printf '%s' "$got"
+}
+
+# THE HOLD LEDGER — $MGMT_SENTINEL_DIR/held.json (§MB6 "The memo changes"). One JSON object:
+#   { "version": 1,
+#     "held": { "<key>": {                      the hold's key: the sorted set of (component, from, to)
+#         "components": "talos",                the metric label (mgmt_substrate_hold)
+#         "what": "talos 1.14.8→1.14.9",        the status wording
+#         "changes": [ { "component", "from", "to", "nodes" } ],
+#         "since": <epoch>,                     when the key was first seen on any PR
+#         "prs": { "<number>": { "since": <epoch>,   when THIS PR was first seen with this key
+#                                "class": "patch" | "attended", "why": "",   the PR's class as last
+#                                                judged, and why attended — the PR's, not the key's:
+#                                                the same bump is attended on a PR whose plan the box
+#                                                would not apply whole
+#                                "head": "<sha>", "seen": <epoch>,   the last head judged, and when
+#                                "state": "would-hold" } } } } }      all `mode: shadow` writes
+# Keyed by WHAT changes, never by the head sha: a rebase or an updater merge is a new head of the same
+# key and keeps its `since`; a new target version is a new key and starts again. An entry ends — its
+# PR leaves `prs`, and a key with no PR left is dropped — when the PR is no longer open (merged or
+# closed: mgmt_substrate_ledger_sweep), or when a later head of it is judged with another key or with
+# nothing held (mgmt_substrate_ledger_judge). Build order 3 writes only `held` and only "would-hold";
+# the later steps ADD to this shape (other `state` values, a release record and an `admitted` map
+# beside `held`) without changing a field above, and every write here passes unknown fields through.
+# A file that is not this shape is set aside as held.json.corrupt and an empty ledger starts: in
+# shadow the ledger is an observation, and losing it costs a `since`, never a verdict.
+MGMT_SUBSTRATE_LEDGER_EMPTY='{"version":1,"held":{}}'
+_MGMT_SUBSTRATE_LEDGER_OK='type == "object" and .version == 1 and (.held | type) == "object"
+  and (.held | all(.[]; type == "object" and (.since | type) == "number" and (.prs | type) == "object"
+        and ((.components | type) == "string") and (.components | test("^[a-z]+([+][a-z]+)*$"))
+        and (.prs | to_entries | all(.[]; (.key | test("^[0-9]+$")) and (.value | type) == "object" and (.value.since | type) == "number"
+                                          and (.value.class == "patch" or .value.class == "attended")))))'
+# _mgmt_substrate_ledger_read <file> → the ledger on stdout, compact. No file = the empty ledger.
+_mgmt_substrate_ledger_read() {
+  local f="$1" j
+  [ -e "$f" ] || { printf '%s\n' "$MGMT_SUBSTRATE_LEDGER_EMPTY"; return 0; }
+  if j="$(jq -c "select($_MGMT_SUBSTRATE_LEDGER_OK)" "$f" 2>/dev/null)" && [ -n "$j" ] && [ "$(grep -c . <<<"$j")" = 1 ]; then
+    printf '%s\n' "$j"; return 0
+  fi
+  log "substrate ledger: $f is not a readable version-1 ledger — set aside as ${f##*/}.corrupt, an empty one starts" >&2
+  mv -f "$f" "$f.corrupt" || return 1
+  printf '%s\n' "$MGMT_SUBSTRATE_LEDGER_EMPTY"
+}
+_mgmt_substrate_ledger_write() {  # <file> <ledger JSON> — whole file or nothing (a rename in its own directory)
+  local f="$1" tmp
+  tmp="$(mktemp "$f.XXXXXX")" || return 1
+  if printf '%s\n' "$2" >"$tmp" && mv -f "$tmp" "$f"; then return 0; fi
+  rm -f "$tmp"; return 1
+}
+# mgmt_substrate_ledger_judge <ledger file> <pr> <head sha> <now> <file of mgmt_substrate_change's lines>
+# → records what was just judged for this PR: its entry under the key it holds now (created with
+# `since` = now, or kept), and its entries under every other key ended. No held line in the file — or
+# no file named ("": a head that planned nothing, so can move no version) — = the head holds nothing:
+# only the ending. rc 1 = nothing written (unusable lines, an unwritable ledger).
+mgmt_substrate_ledger_judge() {
+  local f="$1" pr="$2" sha="$3" now="$4" rowsf="${5:-}" hold="" cur new cls="" comps="" what="" key="" why="" changes
+  [[ "$pr" =~ ^[0-9]+$ ]] && [[ "$now" =~ ^[0-9]+$ ]] && [[ "$sha" =~ ^[0-9a-f]+$ ]] || return 1
+  [ -z "$rowsf" ] || [ -f "$rowsf" ] || return 1
+  [ -z "$rowsf" ] || hold="$(mgmt_substrate_hold <"$rowsf")" || return 1
+  [ -z "$hold" ] || IFS=$'\t' read -r cls comps what key why <<<"$hold"
+  [ -n "$key" ] || [ -e "$f" ] || return 0          # nothing held and no ledger yet: nothing to end
+  changes="$(awk -F'\t' '$1 == "held"' "${rowsf:-/dev/null}" | jq -Rnc '[inputs | split("\t")
+      | {component: .[1], from: .[2], to: .[3], nodes: ((.[6] // "") | if test("^[0-9]+$") then tonumber else null end)}]')" || return 1
+  cur="$(_mgmt_substrate_ledger_read "$f")" || return 1
+  new="$(jq -c --arg pr "$pr" --arg sha "$sha" --argjson now "$now" --arg key "$key" --arg cls "$cls" --arg comps "$comps" \
+            --arg what "$what" --arg why "$why" --argjson changes "$changes" '
+      .held |= (with_entries(if .key != $key then .value.prs |= del(.[$pr]) else . end) | with_entries(select((.value.prs | length) > 0)))
+      | if $key == "" then . else
+          .held[$key] = ((.held[$key] // {since: $now, prs: {}})
+            | .components = $comps | .what = $what | .changes = $changes
+            | .prs[$pr] = ((.prs[$pr] // {since: $now}) | .class = $cls | .why = $why | .head = $sha | .seen = $now | .state = "would-hold"))
+        end' <<<"$cur")" && [ -n "$new" ] || return 1
+  [ "$new" = "$cur" ] || _mgmt_substrate_ledger_write "$f" "$new"
+}
+# mgmt_substrate_ledger_sweep <ledger file> <the numbers of the open PRs, one per line, on stdin>
+# → ends the entry of every PR that is no longer open (merged or closed — the ledger does not tell them
+# apart in build order 3), and prints one "pr<TAB>key<TAB>since" per entry ended. The caller passes
+# the list only after it READ it: an empty list ends everything. No ledger = nothing to do.
+mgmt_substrate_ledger_sweep() {
+  local f="$1" open cur new
+  open="$(jq -Rnc '[inputs | select(test("^[0-9]+$"))]')" || return 1
+  [ -e "$f" ] || return 0
+  cur="$(_mgmt_substrate_ledger_read "$f")" || return 1
+  jq -r --argjson open "$open" '.held | to_entries[] | .key as $k | .value.prs | to_entries[]
+      | select(.key as $p | $open | index($p) | not) | [.key, $k, .value.since] | @tsv' <<<"$cur" || return 1
+  new="$(jq -c --argjson open "$open" '.held |= (with_entries(.value.prs |= with_entries(select(.key as $p | $open | index($p))))
+      | with_entries(select((.value.prs | length) > 0)))' <<<"$cur")" && [ -n "$new" ] || return 1
+  [ "$new" = "$cur" ] || _mgmt_substrate_ledger_write "$f" "$new"
+}
+# mgmt_substrate_window_prom <ledger file> <mgmt_window_spec's line, or ""> <now> → the body of
+# mgmt_substrate_window.prom (node_exporter's textfile collector; argocd/resources/mgmt-metrics/ reads it).
+# The same rule as every box gauge: a 0 is a statement, an unknown is NO series —
+#   the calendar unreadable (no spec, or no window computed) → `…_readable 0` and no window series
+#   the ledger unreadable                                     → `…_ledger_readable 0` and no held series
+# "Closed" is the end of the settle hours (mgmt_window_state's own `closed`): the LAST window is the
+# newest one whose settle end is not after <now>. Reads only; the ledger is never written from here.
+mgmt_substrate_window_prom() {
+  local f="$1" spec="$2" now="$3" led="$MGMT_SUBSTRATE_LEDGER_EMPTY" lok=1 wok=0 mode="" nxt="" last="" lopen="" lclose=""
+  if [ -e "$f" ]; then
+    led="$(jq -c "select($_MGMT_SUBSTRATE_LEDGER_OK)" "$f" 2>/dev/null)" && [ -n "$led" ] && [ "$(grep -c . <<<"$led")" = 1 ] || { lok=0; led=""; }
+  fi
+  if [ -n "$spec" ] && [[ "$now" =~ ^[0-9]+$ ]]; then
+    mode="${spec##*$'\t'}"
+    nxt="$(mgmt_window_next "$spec" "$now" 2>/dev/null | cut -f2)" || nxt=""
+    # the last window that has closed: 32 windows from 200 days back cover every admitted slot (two
+    # windows of a `saturdays: [5]` slot lie up to four months apart; all five Saturdays are 29 in 200 days)
+    last="$(mgmt_window_list "$spec" $((now > 17280000 ? now - 17280000 : 0)) 32 2>/dev/null \
+            | awk -F'\t' -v now="$now" '$4 <= now { o = $2; c = $4 } END { if (o != "") print o "\t" c }')" || last=""
+    IFS=$'\t' read -r lopen lclose <<<"$last"
+    if [[ "$nxt" =~ ^[0-9]+$ ]] && [[ "$lopen" =~ ^[0-9]+$ ]] && [[ "$lclose" =~ ^[0-9]+$ ]] && [[ "$mode" =~ ^(shadow|on)$ ]]; then wok=1; fi
+  fi
+  echo "# HELP mgmt_substrate_window_updated_timestamp_seconds Unix time the sentinel last wrote these series (ADR-180, docs/management-box.md §MB6)."
+  echo "# TYPE mgmt_substrate_window_updated_timestamp_seconds gauge"
+  echo "mgmt_substrate_window_updated_timestamp_seconds $now"
+  echo "# HELP mgmt_substrate_window_readable 1 = the policy's substrate_window block was read and its calendar computed; 0 = not (no window series then)."
+  echo "# TYPE mgmt_substrate_window_readable gauge"
+  echo "mgmt_substrate_window_readable $wok"
+  if [ $wok = 1 ]; then
+    echo "# HELP mgmt_substrate_window_mode The substrate window's mode from the policy: shadow = the sentinel only records what it would hold, on = it withholds."
+    echo "# TYPE mgmt_substrate_window_mode gauge"
+    echo "mgmt_substrate_window_mode{mode=\"$mode\"} 1"
+    echo "# HELP mgmt_substrate_window_next_open_timestamp_seconds Unix time the next substrate window opens."
+    echo "# TYPE mgmt_substrate_window_next_open_timestamp_seconds gauge"
+    echo "mgmt_substrate_window_next_open_timestamp_seconds $nxt"
+    echo "# HELP mgmt_substrate_window_last_open_timestamp_seconds Unix time the last CLOSED substrate window opened."
+    echo "# TYPE mgmt_substrate_window_last_open_timestamp_seconds gauge"
+    echo "mgmt_substrate_window_last_open_timestamp_seconds $lopen"
+    echo "# HELP mgmt_substrate_window_last_close_timestamp_seconds Unix time the last substrate window closed (the end of its settle hours)."
+    echo "# TYPE mgmt_substrate_window_last_close_timestamp_seconds gauge"
+    echo "mgmt_substrate_window_last_close_timestamp_seconds $lclose"
+  fi
+  echo "# HELP mgmt_substrate_window_ledger_readable 1 = the hold ledger was read (or does not exist yet: nothing held); 0 = unreadable (no held series then)."
+  echo "# TYPE mgmt_substrate_window_ledger_readable gauge"
+  echo "mgmt_substrate_window_ledger_readable $lok"
+  [ $lok = 1 ] || return 0
+  echo "# HELP mgmt_substrate_window_held Open PRs the substrate window holds, by class — in mode shadow: WOULD hold (nothing is withheld)."
+  echo "# TYPE mgmt_substrate_window_held gauge"
+  jq -r '[.held[] | .prs[] | .class] as $all
+    | ("patch", "attended") as $c | "mgmt_substrate_window_held{class=\"\($c)\"} \([$all[] | select(. == $c)] | length)"' <<<"$led" || return 1
+  echo "# HELP mgmt_substrate_window_held_since_timestamp_seconds Unix time a PR was first seen holding its key (component, from, to) — in mode shadow: would hold."
+  echo "# TYPE mgmt_substrate_window_held_since_timestamp_seconds gauge"
+  jq -r '[.held[] | . as $e | .prs | to_entries[] | {pr: (.key | tonumber), c: $e.components, k: .value.class, t: .value.since}] | sort_by(.pr, .c)[]
+    | "mgmt_substrate_window_held_since_timestamp_seconds{pr=\"\(.pr)\",component=\"\(.c)\",class=\"\(.k)\"} \(.t)"' <<<"$led"
+}
+
 # mgmt_split_step <helm-gate hits> <plan-out>.helm <changes "address<TAB>actions" on stdin> → the ONE step
 # the apply loop takes this tick for a plan whose only gate hit is `helm-not-alone` (docs/management-box.md
 # §MB3 "Helm release applies"; switch: mgmt_root_split). The rule itself stands — the loop meets it by
@@ -1164,9 +1804,85 @@ mgmt_apply_window_gate() {
   local live held
   live="$(mgmt_windows_live)" || return 1
   held="$(jq -r '.[] | select((.admit_apply // false) != true)
-                 | "\(.id // "?") (\(.by // "?")): \(.reason // "")"' <<<"$live")" || return 1
+                 | "\(.id // "?") (\(.by // "?")): \((.reason // "") | gsub("[\r\n\t]+"; " "))"' <<<"$live")" || return 1
   [ -z "$held" ] && return 0
   printf '%s\n' "$held"; return 2
+}
+
+# mgmt_window_closed <id> → rc 0 = the record is CLOSED (closed_at set) or gone from the registry (seat-window.sh's
+# gc prunes a record 4 days after it ended); 1 = it still stands (live, or lapsed without a close); 2 = the
+# registry is unreadable. A lapse is not a close: nothing was fixed, so it never clears what waits on a close.
+mgmt_window_closed() {
+  local cm err rc
+  err="$(mktemp)" || return 2
+  cm="$(_mgmt_windows_get 2>"$err")"; rc=$?
+  if [ "$rc" != 0 ]; then
+    if grep -q NotFound "$err"; then rm -f "$err"; return 0; fi
+    rm -f "$err"; return 2
+  fi
+  rm -f "$err"
+  case "$(jq -r --arg w "$1" '[(.data // {}) | to_entries[] | (.value | fromjson?) // empty | select(.id == $w)]
+           | if length == 0 then "gone" elif any(.[]; (.closed_at // "") != "") then "closed" else "open" end' <<<"$cm" 2>/dev/null)" in
+    gone|closed) return 0 ;; open) return 1 ;; *) return 2 ;;
+  esac
+}
+# mgmt_runner_stop_next <vm> <window> <log> → what a human does about a stopped runner recreate (one home: the
+# dashboard row, the REFUSED row and MgmtApplyRunnerVerbFailed say the same)
+mgmt_runner_stop_next() {
+  [ -n "$2" ] || { echo "$1 recreate failed after acting, no window recorded; read $3 on the box, release what it left (runner-maintenance.sh undrain|silence-close $1), then rm /var/lib/mgmt/apply/runner-stopped"; return 0; }
+  echo "$1 recreate failed after opening window $2; read $3 on the box. Runner healthy: seat-window.sh close --id $2 + runner-maintenance.sh silence-close $1. Apply/verify failed: the runbook recipe, or runner-maintenance.sh undrain $1 if the old VM stands. Only a close (or the record's prune, 4 d on) ends the stop on recreates"
+}
+# mgmt_apply_holders_prom <adir> <deferred 0|1> <held lines> → the exposition lines that say WHAT holds the box
+# (mgmt-apply.sh emit_metrics appends them; the dashboard's HELD table and MgmtApplyRunnerVerbFailed read them):
+#   mgmt_apply_runner_stopped               1 while the runner verb's STOP marker stands (mgmt-runner.sh writes
+#                                           <adir>/runner-stopped = vm, window, verb log when the verb failed after
+#                                           acting); dropped here once the registry shows that window CLOSED (or
+#                                           gone). A lapse keeps it, and so does an unreadable registry.
+#   mgmt_apply_runner_stopped_info{vm,window,log}
+#   mgmt_apply_deferred_window_info{id,by,reason,next}  per window the last tick deferred behind (by mgmt-apply =
+#                                           the box's own window), `next` = what a human does about it; the stopped
+#                                           verb's window always has a row, deferral or not (a tick that meets its
+#                                           own refusal exits before the window gate).
+# Label values go through _mgmt_lbl (ASCII, no quotes/backslashes/newlines — never a split multibyte char).
+mgmt_apply_holders_prom() {
+  local adir="$1" deferred="$2" held="$3" rstop=0 rvm="" rwin="" rlog="" hl hid hby hre hnx rows="" seen=0
+  if [ -s "$adir/runner-stopped" ]; then
+    IFS='|' read -r rvm rwin rlog < <(tr '\t' '|' <"$adir/runner-stopped")
+    rstop=1
+    if [ -n "$rwin" ] && mgmt_window_closed "$rwin"; then
+      rm -f "$adir/runner-stopped"; rstop=0
+      log "runner STOP marker cleared: window $rwin ($rvm) is closed" >&2
+    fi
+  fi
+  echo "# HELP mgmt_apply_runner_stopped 1 while a ci-runner recreate failed after acting and the window it opened is not closed (closing it is the clear; a lapse is not)."
+  echo "# TYPE mgmt_apply_runner_stopped gauge"
+  echo "mgmt_apply_runner_stopped $rstop"
+  if [ "$rstop" = 1 ]; then
+    echo "# HELP mgmt_apply_runner_stopped_info The stopped runner recreate: the VM, the window it opened, its verb log."
+    echo "# TYPE mgmt_apply_runner_stopped_info gauge"
+    printf 'mgmt_apply_runner_stopped_info{vm="%s",window="%s",log="%s"} 1\n' "$(_mgmt_lbl "$rvm")" "$(_mgmt_lbl "$rwin")" "$(_mgmt_lbl "$rlog" 200)"
+  fi
+  if [ "$deferred" = 1 ] && [ -n "$held" ]; then
+    while IFS= read -r hl; do
+      [ -n "$hl" ] || continue
+      hid="${hl%% (*}"; hby="${hl#* (}"; hby="${hby%%): *}"; hre="${hl#*): }"
+      if [ "$rstop" = 1 ] && [ "$hid" = "$rwin" ]; then hnx="$(mgmt_runner_stop_next "$rvm" "$rwin" "$rlog")"; seen=1
+      elif [ "$hby" = mgmt-apply ]; then
+        hnx="the box's own window: an act of the box runs under it, or one died holding it - journalctl -u mgmt-apply on 192.168.2.53 names it"
+      else
+        hnx="a declared window: close it when its work is done (bash agents/seat-window.sh close --id $hid), or reopen it with --admit-apply if the box may apply during it"
+      fi
+      rows+="$(printf 'mgmt_apply_deferred_window_info{id="%s",by="%s",reason="%s",next="%s"} 1' "$(_mgmt_lbl "$hid")" "$(_mgmt_lbl "$hby")" "$(_mgmt_lbl "$hre")" "$(_mgmt_lbl "$hnx" 1000)")"$'\n'
+    done <<<"$held"
+  fi
+  if [ "$rstop" = 1 ] && [ "$seen" = 0 ]; then
+    rows+="$(printf 'mgmt_apply_deferred_window_info{id="%s",by="mgmt-apply",reason="%s",next="%s"} 1' "$(_mgmt_lbl "$rwin")" "$(_mgmt_lbl "the window the failed $rvm recreate opened")" "$(_mgmt_lbl "$(mgmt_runner_stop_next "$rvm" "$rwin" "$rlog")" 1000)")"$'\n'
+  fi
+  if [ -n "$rows" ]; then
+    echo "# HELP mgmt_apply_deferred_window_info Each declared window holding the box: id, who opened it (mgmt-apply = the box itself), reason, the next step."
+    echo "# TYPE mgmt_apply_deferred_window_info gauge"
+    printf '%s' "$rows" | awk '!seen[$0]++'   # never a duplicate series in the textfile
+  fi
 }
 
 # ── the post-apply health gate (the unattended /maintenance-window check) ───────────────────────
@@ -1223,18 +1939,38 @@ mgmt_post_check() {
 # ranks no worse than the baseline, or MGMT_POSTCHECK_TIMEOUT s (no settle — the caller spent it). rc 0 =
 # no worse; rc 2 = still worse at the deadline, one finding line on stdout. The last JSON → <out-json>.
 # A bracket's "after" half (FU-301's helm_cluster_verdict swap point): baseline = mgmt_verdict's rc before.
+# With <require csv> (an `apply_helm` row's `require_ok` — check names of the verdict) a reading passes only
+# when ALSO every named check reads `ok` in it: the rank alone cannot see a required read turn bad behind
+# a baseline that was already degraded for another reason (Prometheus not ready before, BGP down after).
 mgmt_verdict_poll() {
-  local vbase="$1" outf="${2:-/dev/null}" every="${MGMT_POSTCHECK_INTERVAL:-30}" deadline="${MGMT_POSTCHECK_TIMEOUT:-900}" t0 vj vrc
+  local vbase="$1" outf="${2:-/dev/null}" req="${3:-}" every="${MGMT_POSTCHECK_INTERVAL:-30}" deadline="${MGMT_POSTCHECK_TIMEOUT:-900}" t0 vj vrc bad=""
   t0="$(_mgmt_now)"
   while :; do
     vrc=0; vj="$(mgmt_verdict 2>/dev/null)" || vrc=$?
     printf '%s\n' "$vj" >"$outf"
-    [ "$(mgmt_verdict_rank "$vrc")" -le "$(mgmt_verdict_rank "$vbase")" ] && return 0
+    bad=""; [ -z "$req" ] || bad="$(mgmt_verdict_not_ok "$outf" "$req")"
+    [ "$(mgmt_verdict_rank "$vrc")" -le "$(mgmt_verdict_rank "$vbase")" ] && [ -z "$bad" ] && return 0
     [ $(( $(_mgmt_now) - t0 + every )) -le "$deadline" ] || break
     _mgmt_sleep "$every"
   done
-  echo "box verdict worse than its baseline: $(mgmt_verdict_name "$vbase") → $(mgmt_verdict_name "$vrc")$(jq -r '.reasons | if length > 0 then " — " + join("; ") else "" end' <<<"$vj" 2>/dev/null)"
+  if [ "$(mgmt_verdict_rank "$vrc")" -le "$(mgmt_verdict_rank "$vbase")" ]; then
+    echo "box verdict: a required read is not ok — $(printf '%s' "$bad" | tr '\n' ';' | sed 's/;/; /g')"
+  else
+    echo "box verdict worse than its baseline: $(mgmt_verdict_name "$vbase") → $(mgmt_verdict_name "$vrc")$(jq -r '.reasons | if length > 0 then " — " + join("; ") else "" end' <<<"$vj" 2>/dev/null)"
+  fi
   return 2
+}
+# mgmt_verdict_not_ok <verdict.json> <check csv> → one "<check> <status>: <detail>" line per NAMED check of
+# a box verdict that does not read `ok` — a check the JSON does not carry (or an unreadable JSON) reads
+# `absent`: "we could not look" is never ok. Nothing printed = every named check is ok. Pure.
+mgmt_verdict_not_ok() {
+  local f="$1" req="$2" c st
+  for c in ${req//,/ }; do
+    st="$(jq -r --arg c "$c" '[.checks[]? | select(.check == $c)][0] | if . == null then "absent\t" else "\(.status // "absent")\t\(.detail // .reason // "")" end' "$f" 2>/dev/null)" || st=""
+    [ -n "$st" ] || st=$'absent\t'
+    [ "${st%%$'\t'*}" = ok ] || printf '%s %s: %s\n' "$c" "${st%%$'\t'*}" "${st#*$'\t'}"
+  done
+  return 0
 }
 _mgmt_sleep() { sleep "$1"; }   # the fixture test stubs these two with a FAKE clock
 _mgmt_now() { date +%s; }       # (a no-op sleep alone left the deadline on the wall clock: ~60 s of busy loop, #1875)

@@ -199,16 +199,87 @@ spec:
               before concluding anything about those failures, check whether a deploy also landed in
               the window. The lines, per tenant (= namespace) in Grafana Explore:
               {namespace=~"agent-coordinator|.*-agents"} |= "bytes of body are still expected".
-              Leading hypothesis, unconfirmed: pf on the router's CARP MASTER drops the NAT'd WAN
-              flow as `state-mismatch` during the :00 cron bursts (background: the pfsync
-              paragraphs in docs/router-move.md, which document the class for the HAProxy legs
-              only). Test it read-only on the CARP MASTER during a :00 burst: `pfctl -si` (does
-              `state-mismatch` climb?) and `pfctl -ss -vv` for the GitHub 140.82.112.0/20 :443
-              states; settle the cause from that read, not by assuming this one. Stopgap: the
+              Leading cause to check: pf on the router's CARP MASTER drops the NAT'd WAN flow as
+              `state-mismatch` when many GitHub flows run at once, as under CI-ride load
+              (background and the last read: the pfsync paragraphs in docs/router-move.md). Test
+              it read-only on the CARP MASTER: compare `pfctl -si` `state-mismatch` across the
+              minutes before each stalled fetch began (a jump of hundreds or more in a 10-second
+              sample, against a few per hour otherwise), and `pfctl -ss -vv` for the GitHub
+              140.82.112.0/20 :443 states; settle the cause from that read, not by assuming this
+              one. Stopgap: the
               agent-loop workflows listed in agents/loop-clone-test.sh give up on a stalled homelab
               clone within 2 minutes and retry it once. Every other clone (iac-sentinel, review-reflex,
               ledger-reflex, deploy-revert, the small index jobs, …) is unretried: a failed run there
               waits for its next tick or ring.
+    # ── Kata sandbox OOM kills ───────────────────────────────────────────────────────────────────
+    # WHY THIS EXISTS: a kata pod's memory envelope is ONE host cgroup — the sum of its containers'
+    # limits plus the RuntimeClass overhead (`kata` 512Mi, tofu/kata.tf; `kata-docker` 2304Mi,
+    # argocd/resources/agentstack/runtimeclass-kata-docker.yaml). When the guest's RAM fills it, the host
+    # kernel OOM-kills the VM process (cloud-hypervisor) and the VM dies:
+    # every container ends at once with exit 255, the kubelet never says OOMKilled, PodSigkilled
+    # (exit 137 on a restart) cannot see it, and a one-shot ride pod leaves no Kubernetes trace.
+    # The first sighting (idp-system#82, 2026-12-30 20:47Z and 12-31 05:50–06:05Z): five docker-ride
+    # pods on nx-01, each struck as error_class=unknown, until the fleet-strike reader correlated
+    # two issues. Detection before fix: this alert names it from
+    # the host's own kernel log.
+    # THE SOURCE: the kmsg stage in alloy-config.yaml counts the kernel's one-line kill summary
+    # (`oom-kill:constraint=…task_memcg=…/pod<uid>,task=cloud-hyperviso`), one series per killed
+    # pod UID. Every series is BORN at 1 (a VM dies once), hence the git-fetch-stalls shape: count
+    # the series born in the window, keep increase() for a reset or a second kill. The pod's name
+    # comes from kube_pod_info joined on the UID, held over the same window because a ride pod is
+    # deleted soon after it dies; a UID with no pod record still fires (the `or on` arm), unnamed.
+    # Both arms aggregate by sandbox_pod_uid BEFORE the born test: a kmsg-reader restart (or an Alloy
+    # rollout) replays the node's ring buffer under a new exported_pod, so the same kill arrives as a new
+    # raw series; per UID it existed 6 h ago and stays quiet (test case 6). Residual: a replay after the
+    # original series was idle-pruned (24 h, the stage's max_idle_duration) fires again for 6 h — read
+    # the kill's timestamp in the kmsg line before acting on a firing right after a reader restart.
+    # REPLAY (LogQL over the same filter, 2026-12-24 11:00Z → 12-31 11:00Z, PR body): exactly the
+    # five idp-system kills; the 17 other memcg kills in the week (cp, promtool, argo-events) do not
+    # match. Fires per pod, no threshold: every kill is one dead workload. 6 h window, the kernel
+    # belt's reason (the page arrives at night; the evidence must still be there in the morning).
+    # Behaviour pinned in kata-sandbox-oom.promtool-test; the pattern in sandbox-pod-uid.kmsg-test.
+    - name: kata-sandbox-oom
+      rules:
+        - alert: KataSandboxOomKilled
+          expr: |
+            (
+              max by (sandbox_pod_uid) (
+                (max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total)
+                   unless max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total offset 6h))
+                or max by (sandbox_pod_uid) (increase(loki_process_custom_kata_sandbox_oom_kills_total[6h]))
+              ) > 0
+            )
+            * on (sandbox_pod_uid) group_left (namespace, pod, node)
+              label_replace(max by (uid, namespace, pod, node) (max_over_time(kube_pod_info{node!=""}[6h])),
+                            "sandbox_pod_uid", "$1", "uid", "(.+)")
+            or on (sandbox_pod_uid)
+            (
+              max by (sandbox_pod_uid) (
+                (max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total)
+                   unless max by (sandbox_pod_uid) (loki_process_custom_kata_sandbox_oom_kills_total offset 6h))
+                or max by (sandbox_pod_uid) (increase(loki_process_custom_kata_sandbox_oom_kills_total[6h]))
+              ) > 0
+            )
+          for: 0m
+          labels:
+            severity: warning
+            # triage: the kill line is in Loki and the pod's limits are readable; the size fix lands by PR
+            triage: dig
+          annotations:
+            summary: "kata VM of {{ with $labels.pod }}{{ $labels.namespace }}/{{ . }}{{ else }}pod uid {{ $labels.sandbox_pod_uid }}{{ end }} OOM-killed by the host{{ with $labels.node }} on {{ . }}{{ end }}"
+            description: >-
+              The host kernel OOM-killed the VM process (cloud-hypervisor) of this kata pod in the
+              last 6 h: the pod's cgroup — its containers' limits plus the RuntimeClass overhead
+              (`kata` 512Mi, tofu/kata.tf; `kata-docker` 2304Mi for a claim with fixer.rideMemory,
+              argocd/resources/agentstack/runtimeclass-kata-docker.yaml; the pod's spec.overhead) — was full. Every container died at once with exit 255; Kubernetes
+              records no OOMKilled; the launcher reads the kata pod's two 255s and strikes error_class=oom. The kill, with
+              the cgroup's usage and the VM's shmem-rss (its guest RAM) on the lines around it:
+              {namespace="loki", container="kmsg-reader"} |= "oom-kill:constraint=" |= "{{ $labels.sandbox_pod_uid }}"
+              in Grafana Explore (tenant loki); the guest's own view of its memory is the dind
+              sidecar's guest-kmsg copy ({container="dind"} |= "guest-kmsg:"). What to check: how
+              close this repo's other rides run to the same envelope, the pod's size class (an agent
+              ride's fixer.rideSize, docs/agents/agentstack.md) and the kata overhead's share of it;
+              homelab#5739 changes both (a per-dimension ride size and a docker-ride overhead).
     # ── The pull-through caches (pypi-cache, npm-cache, nix-cache, devbox-search) ─────────────────
     # WHY: until now a cache's only detector was a red CI job in a stack repo (a PyPI timeout,
     # homelab#4147). Operator direction 2026-09-09, detection before fix: the platform's own

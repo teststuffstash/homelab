@@ -1,0 +1,6 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/0123abcd/outcome {"class":"no-verdict","subclass":"rc=10"}
+CALL gw_release 0123abcd
+OUT → gateway(sessions): outcome no-verdict (rc=10) reported for 0123abcd (attempt 3) — strike no-verdict counted
+OUT → gateway(sessions): strike no-verdict at attempt 3 — no automatic re-admission (cap 2 reached); the level-triggered review path re-dispatches
+OUT GW_OUTCOME='no-verdict' GW_STRUCK='no-verdict' GW_SESSION_ID=''
+RC 0

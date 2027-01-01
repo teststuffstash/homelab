@@ -17,7 +17,9 @@ PR. It does **not** own:
 **Liveness is the `github_renovate_last_pr_timestamp` gauge → `RenovateSilent`** (no new
 `renovate/*` PR anywhere in the org for 14 days), never the workflow's own verdict: the workflow
 stayed green through a stretch in which Renovate opened nothing
-([`dependency-upgrades.md`](dependency-upgrades.md) §Ground truth).
+([`dependency-upgrades.md`](dependency-upgrades.md) §Ground truth). A registry outage is the same
+shape — Renovate skips the whole repository (`External host error causing abort`) and the workflow
+is green; what softens it is [§The package cache](#the-package-cache).
 
 ## Shape
 
@@ -74,7 +76,9 @@ immediately. Our baseline blunts both vectors:
 | **OSV alerts** — `osvVulnerabilityAlerts` | Known-vulnerable **direct** deps already on the base branch; raises fix PRs from OSV (no GitHub Dependabot dependency — self-host ethos). **Security fixes bypass the cooldown** (get them in fast, CI still gates). Since Renovate 44.221.0 (pep621, renovatebot/renovate#47482) it DOES raise fix PRs for transitive `uv.lock` dependencies — the 2026-11-05 wave of 15 — so the fast-track now moves transitives too, and a fix PR's re-lock can pull other fresh versions along (openrouter-operator#111: virtualenv published 0.9 d before). It never judges what a PR brings in — that is the next row, which a repo without `lock-intake-lint` in its `ci` does not have. | SLSA S2C2F |
 | **Lockfile intake** — `lock-intake-lint` in `ci` ([ADR-143](adr.md)) | What a PR's lockfile change brings in, transitive included: fails an OSV-flagged (incl. `MAL-`), <7-day-old or install-script-bearing version. Static — reads lockfiles + registry metadata, runs nothing — so it decides before any step executes dependency code. Covers `deno.lock`, `package-lock.json` and `uv.lock`; any other lockfile type fails closed until it has an extractor. A too-new version in a `uv.lock` is fixed in the PR, never waited for: set `[tool.uv] exclude-newer` (a cutoff at least 7 days old) in the project's `pyproject.toml` and run `uv lock` — a resolver age cutoff is ADR-143 (1)'s own mechanism applied at lock time, not the override (3) forbids (operator ruling on PR #3400, 2026-11-15). Nothing moves that date on its own: the PR that relocks moves it (the comment above each project's `exclude-newer`). `python3 scripts/lock-intake-lint.py --uv-floor` checks the cutoff offline on every `uv.lock` a change touches, and a ride's `pr-gate` runs it on any `uv.lock` change (the row in `scripts/diff-ci.sh`). | the #2032 lodash-es miss |
 
-**Renovate's own image floats** (`ghcr.io/renovatebot/renovate:44`, the action's default) — operator
+**Renovate's own image floats** (`ghcr.io/renovatebot/renovate:45` — the default of the pinned
+`renovatebot/github-action`, which moved from `:44` with its v48, merged 2026-12-13; the run of
+2026-12-27 logged 45.55.0) — operator
 2026-11-21: take its security fixes at once. Known cost: a behaviour change arrives unannounced
 (44.221.0 began raising transitive `uv.lock` security PRs, 2026-11-05) and the run's version is read
 from its log, not git. Pinning was weighed and rejected; the downstream gates (`lock-intake-lint`) are
@@ -122,6 +126,62 @@ per-repo `renovate.json` rule setting `allowedVersions` on the same package over
 cannot be overwritten under us, and a digest PR rides CI + the revert. The clock dates a tag NAME
 once: a tag re-pushed after its first sighting (a mutable tag, or an overwrite of an admitted one)
 is not re-dated — the clock holds back new tags, not new content under an old name.
+
+## The package cache
+
+Renovate keeps what its datasources answer in a file cache, and for some lookups it serves an entry
+up to 7 days old (`cacheHardTtlMinutes`, the default) when the registry errors instead of
+answering. Our run is a `docker run --rm` on an ephemeral runner, so that cache started empty every
+time: one `503` from Ansible Galaxy ended homelab's whole run (2026-12-27, `result:
+external-host-error`), the workflow green.
+
+So the workflow carries the one directory across runs
+([`scripts/renovate-cache.sh`](../scripts/renovate-cache.sh), `restore` before Renovate and `save`
+after it): `<cacheDir>/renovate/renovate-cache-v1`, as one object
+(`package-cache-v1.tar.gz`) in the `renovate-cache` Garage bucket
+(`argocd/resources/renovate-cache/garage-workspace.yaml`). Nothing else of `cacheDir` is mounted
+from the runner. Each run's page carries a `Renovate package cache` annotation: restored yes/no,
+size, entries, age.
+
+**What it buys — and what it does not.** Only a lookup whose source says `fallback: true` answers
+from a stale entry, and only one that was written to the cache in the first place. Read at Renovate
+45.55.0 (`git grep 'fallback: true' lib/modules/datasource`; the image floats, so re-read before
+leaning on a row):
+
+| Lookup | During an outage of its registry |
+|---|---|
+| Ansible Galaxy collections, Terraform/OpenTofu providers and modules, `git-refs` / `git-tags` | answered from the cache, up to 7 days old |
+| Docker **digests**, any registry | answered from the cache |
+| Docker **tag lists** on Docker Hub | answered from the cache |
+| Docker tag lists on ghcr, quay, mcr, `registry.k8s.io` | **not covered** — only Docker Hub counts as public, so the list is never stored |
+| Helm chart indexes | **not covered** — cached for minutes, no fallback |
+| `github-tags`, `github-releases` | **not covered** — their own cache, no fallback |
+| npm on `registry.npmjs.org`, PyPI | **not covered** — npmjs aborts on error by host rule, PyPI is not cached |
+
+An uncovered lookup fails as before; whether that ends the repository's run is the datasource's own
+choice. The 7 days count from the last successful lookup of that package, so the first run after
+this lands has nothing to fall back on, and neither has an outage longer than a week. A stale answer
+can only hold a proposal back — the next successful lookup replaces it.
+
+**It fails open.** No credential, no object, an S3 error, a damaged or oversized archive: one
+logged line, an empty cache, a run exactly as before. After a failed read `save` leaves the stored
+archive alone (a cache built from nothing must not replace a week of fallback data); the cap is
+256 MiB, the bucket 1 Gi.
+
+**Trust.** The archive is public release metadata — Renovate does not cache a lookup it knows to
+be private unless `cachePrivatePackages` is set, and it is not. But an entry is believed as if the
+registry had said it, so write access to the bucket is the power to steer a proposal. The bucket
+has one key, held as a secret of the master-only `release` environment beside the App key
+([`github-setup.md`](github-setup.md); the copy is `scripts/github-secrets-sync.sh`'s
+`RENOVATE_CACHE_S3` row). The mounted directory is also written by what Renovate runs in its
+container (the three `allowedCommands` scripts, its tool installs), all of it master's content.
+Every proposal still meets the image clock, `lock-intake-lint`, `pin-only-lint`, CI and its
+review lane.
+
+**Dropping it** (a suspect entry, a proposal that makes no sense):
+`gh workflow run renovate.yaml --repo teststuffstash/homelab -f packageCache=reset` deletes the
+stored archive before Renovate starts and stores that run's cache as the new one. `packageCache=off`
+runs once without it and leaves the store untouched.
 
 ## The automerge vs review split — "is there anything a human can actually review?"
 
@@ -236,6 +296,11 @@ hand in the same week (FU-240).
 
 ## Gotchas
 
+- **The substrate schedule and the substrate window are two hand edits: `devbox run
+  substrate-window-lint`.** The class-6 `schedule` / `automergeSchedule` crons must name the same
+  Saturdays as `substrate_window` in `policy/mgmt/plan-input.yaml`
+  ([management-box.md §MB6](management-box.md) "The slot", ADR-180). Offline, ~2 s; the pre-push
+  hook runs it on an edit of either file, and `mgmt-policy-test` runs it in `ci`.
 - **Validate the LANES, not just the syntax: `devbox run renovate-lane-lint`** before landing a change
   to `renovate-global.json`. Renovate arms a grouped branch only when EVERY member has
   `automerge: true` while labels are the UNION — a rule gap on one member produces a lane-labelled,

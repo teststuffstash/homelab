@@ -211,8 +211,22 @@ apply_helm:                 # helm_release addresses the box may APPLY unattende
   #                 apply + settle (10 m) + the polled compare (≤15 m); a healthy roll that outlives it
   #                 reads `forward_only` and STOPS — the fix is the number here, never a smarter box
   # Order: argocd-apps (the app-of-apps root — least valuable) was drilled first, then argo-cd; longhorn
-  # (engine_order, the fresh restore point) is its own row. Cilium is class 6, attended by ruling
-  # (operator 2026-10-10) — never a row here.
+  # (engine_order, the fresh restore point) is its own row. Cilium was attended only (operator
+  # 2026-10-10) until its PATCH upgrades became the box's (operator 2026-12-27): its row carries
+  # `bump: patch`, so a Cilium minor or major is still refused to a human in a window (helm-bump).
+  #   mode          absent = on. shadow = the gate and every preflight READ run and are journalled, then the
+  #                 release is refused to a human (helm-shadow) exactly as before it had a row: no window,
+  #                 no lease, no apply, nothing created in the cluster. The OPERATOR flips it.
+  #                 A shadow row widens the allowlist ONLY for a plan whose single change is that release
+  #                 (the plan the shadow read is about). Beside any other change its address is outside
+  #                 the allowlist as before the row, so the WHOLE plan is refused — apply_split never
+  #                 applies the rest of it, and a VM recreate beside it stands down (mgmt_apply_allowed).
+  #   bump          absent = any in-place version or values change (the rows above). patch = ONLY a chart
+  #                 version X.Y.Z → X.Y.Z' with Z' > Z and the release's values untouched; a minor, a
+  #                 major, a downgrade, a pre-release or a values change is refused (helm-bump) — attended
+  #   require_ok    box-verdict checks (mgmt/scripts/mgmt-verdict.sh's names) that must read `ok` in the
+  #                 preflight (else refused: verdict-not-ok) AND at the end (else STOP), whatever the
+  #                 verdict's overall rank — the rank alone passes degraded → degraded
   #   engine_order  longhorn only: `concurrent-automatic-engine-upgrade-per-node-limit` is 0, so the box
   #                 moves every v1 volume to the new engine itself, ONE AT A TIME, in this disk-class
   #                 order (a volume's diskSelector tag; `none` = no selector; an unnamed class goes
@@ -229,6 +243,16 @@ apply_helm:                 # helm_release addresses the box may APPLY unattende
     - address: helm_release.longhorn
       cap_min: 240
       engine_order: [scratch, none, bulk, slow-bulk, std]
+    # Cilium, PATCH upgrades only. cilium-backend = every agent holds the 10.96.0.1:443 apiserver backend
+    # (FU-258's gate, maintenance-window probe 3); bgp = every agent's sessions established. The
+    # preflight also wants the agent DaemonSet at rest and runs upstream's pre-flight check for the new
+    # version (mgmt-helm.sh). 60: apply (helm waits the roll, ≤5 m) + settle (10 m) + the polled verdict (≤15 m).
+    # SHADOW until the first shadow read of a real patch bump is clean; the first `on` run is attended.
+    - address: helm_release.cilium
+      cap_min: 60
+      mode: shadow
+      bump: patch
+      require_ok: [cilium-backend, bgp]
 apply_ansible:              # ansible play GROUPS the box may apply unattended (ADR-152 program step 2, operator 2026-10-26)
   # mgmt/scripts/mgmt-ansible.sh (docs/management-box.md §"Ansible applies — Matchbox first"). A master
   # span whose files (every commit's, `git log --name-only`) match a row's `paths` runs the row's bracket
@@ -355,7 +379,7 @@ apply_ansible:              # ansible play GROUPS the box may apply unattended (
       - "ansible/roles/opnsense-carp*"
     cap_min: 45
     revert_min: 30
-    master: shadow          # landed shadow (ADR-152 step 3's rolling part); the operator flips `on`, the first pass attended
+    master: on              # flipped 2026-12-29 by the operator (shadow since 12-21; the shadow read was clean 12-27; the uncertain-toggle STOP is #5641) — the first pass is to be attended
     master_cap_min: 75
     settle_s: 60
     window_alerts: [OpnsenseConfigUnattributedRevision, RouterPairMasterCount, RouterWanGateSilent, TargetDown]
@@ -379,3 +403,25 @@ apply_vm_recreate:          # proxmox VMs the box may RECREATE unattended throug
     - address: "proxmox_virtual_environment_vm.ci_runner*"
       verb: runner-maintenance
       mode: "on"            # operator: on 2026-11-14 after a clean shadow tick
+substrate_window:           # the fixed slot for substrate bumps — a Talos, Kubernetes or Cilium version (ADR-180;
+  # docs/management-box.md §MB6 "The slot"). Read by mgmt_window_spec (mgmt/scripts/mgmt-lib.sh), which refuses
+  # the whole block when one field is absent or malformed. Build order 2: the block, the calendar and the
+  # Renovate-cron lint (`devbox run substrate-window-lint`). NOTHING reads `mode` to change behaviour yet.
+  #   tz                  an IANA zone name, never a UTC offset — the box computes the slot in it (tzdata)
+  #   saturdays           the weekends whose SATURDAY is the 1st / 3rd Saturday of the month. Named by the
+  #                       Saturday, never the Sunday: the window Sunday is then always in the same month
+  #   opens               local time on that Saturday; "24:00" = its end = Sunday 00:00 local
+  #   release_hours       a PR may be released until opens + this (Sunday 06:00)
+  #   settle_hours        a release must be estimated to finish by release end + this (Sunday 08:00)
+  #   max_releases        PRs released per window; a higher value is the operator's (§MB6 Rulings 5)
+  #   talos_node_minutes  the estimate's seed until three syncs of a node type are on record
+  #   mode                shadow | on. The OPERATOR flips it (build order 6).
+  # `.github/renovate-global.json`'s class-6 schedule is LINTED against `saturdays`, not generated from it.
+  tz: Europe/Tallinn
+  saturdays: [1, 3]
+  opens: "24:00"
+  release_hours: 6
+  settle_hours: 2
+  max_releases: 1
+  talos_node_minutes: 19
+  mode: shadow

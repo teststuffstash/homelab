@@ -34,7 +34,7 @@ CLAUDE.local.md
 *.local.tf
 
 # kind-kargo experiment (tests/kind-kargo/): evidence + its devbox env
-/e2e-evidence/
+/system-test-evidence/
 /tests/kind-kargo/.devbox/
 
 # Live pages (ADR-171): rendered from Prometheus and synced into the checkout every 60 s —

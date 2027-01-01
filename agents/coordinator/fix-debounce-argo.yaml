@@ -536,15 +536,52 @@ spec:
             # that stack; TWO different non-platform stacks (no stack owns the session) = admitted as
             # platform, never as whichever the loop met first.
             [ "$_mixed" != 0 ] || SP_STACK="${_np:-platform}"
-            if ! gw_admit_lane /tmp/gw-llm.env --stack "$SP_STACK" --role coordinator --task "fix-debounce-set:$(jq -r '"\(.repo | split("/") | last)#\(.number)"' /tmp/set.jsonl | paste -sd, -)"; then
+            if ! gw_admit_lane /tmp/gw-llm.env --stack "$SP_STACK" --role coordinator --task "fix-debounce-set:$(jq -r '"\(.repo | split("/") | last)#\(.number)"' /tmp/set.jsonl | paste -sd, -)" --harnesses claude,codex,opencode,goose; then
               echo "set-pass DEFERRED — the gateway deferred [$GW_DEFER_REASON]; pending set stays, backstop/next bell retries"
               exit 0
             fi
             trap gw_release EXIT; SP_MODEL="$GW_WIRE_MODEL"
             echo "→ set-pass admitted by the gateway (rail $GW_RAIL, model $GW_MODEL)"
             # <<<REPLAY:fix-debounce-setpass-admit<<<
+            # >>>REPLAY:fix-debounce-setpass-session>>>
+            # The session runs on whichever harness the admission named, through the ONE runner
+            # (agents/harness-run.sh, homelab#5558), under a wall clock: codex and opencode have no turn bound.
+            # Its answer is the normalized result's `result`; <log> holds that and the runner's stderr.
+            _lane_session() { # <max-turns> <wall-clock s> <prompt file> <log> → the harness's rc
+              local _rc=0 _rf="$4.result.json" _so="$4.stdout"
+              rm -f "$_rf" "${TMPDIR:-/tmp}/${GW_HARNESS}-run.jsonl"
+              env "${GW_LLM_ENV[@]}" HRUN_CALLER=coordinator HRUN_MODEL="$GW_WIRE_MODEL" HRUN_PROMPT_FILE="$3" \
+                HRUN_RESULT_FILE="$_rf" HRUN_CLAUDE_FLAGS="--permission-mode bypassPermissions" \
+                timeout -k 30 "$2" bash "${HARNESS_RUN:-/work/homelab/agents/harness-run.sh}" --max-turns "$1" "$GW_HARNESS" </dev/null >"$_so" 2>"$4" || _rc=$?
+              # opencode and goose pass their stderr through stdout: the pod log gets it when they fail.
+              [ "$_rc" = 0 ] || grep -v '^{' "$_so" >&2 || true
+              jq -r '.result // empty' "$_rf" >>"$4" 2>/dev/null || true
+              # A failed session says why: claude's error object (error_max_turns) carries no `result`.
+              jq -r 'select(.is_error == true) | "session error: \(.subtype // "unknown")"' "$_rf" >>"$4" 2>/dev/null || true
+              cat "$4"
+              return "$_rc"
+            }
+            # GW-SESSIONS-OUTCOME, the coordinator's rule (#5556), reported before the release: exit 0 = clean,
+            # 124 = timeout, else harness-death. A harness that never ran (2, 126, 127) or was signalled from
+            # outside (130, 143) says nothing about the model.
+            _gw_outcome() { # <harness rc> <subclass of a clean end>
+              local _c="" _s=""
+              case "$1" in
+                0) _c=clean; _s="$2";;
+                2|126|127|130|143) echo "→ gateway(sessions): no outcome reported for ${GW_SESSION_ID} (exit $1)"; return 0;;
+                124) _c=timeout;;
+                *) _c=harness-death; _s="rc=$1";;
+              esac
+              if curl -fsS --max-time 10 -H 'Content-Type: application/json' -H @<(gw_auth_header) -X POST \
+                   "${GW_URL}/sessions/${GW_SESSION_ID}/outcome" \
+                   -d "$(jq -nc --arg c "$_c" --arg s "$_s" '{class: $c} + (if $s != "" then {subclass: $s} else {} end)')" >/dev/null 2>&1; then
+                echo "→ gateway(sessions): outcome ${_c} (${_s:-none}) reported for ${GW_SESSION_ID}"
+              else
+                echo "WARN gateway(sessions): outcome ${_c} for ${GW_SESSION_ID} NOT reported" >&2
+              fi
+            }
             jq -c 'del(.body)' /tmp/set.jsonl > /tmp/set-brief.json
-            env "${GW_LLM_ENV[@]}" claude -p "You are the FIX-DEBOUNCE SET-PASS (homelab docs/agents/iac-lane.md, section 'one root cause, N alert issues'): several alert-triage issues carry a fix verdict and await dispatch. Your job is to decide queueing for the SET — the trap you exist to prevent is several fixers attacking symptoms of ONE root cause in parallel (e.g. a node-pressure alert and an OOM-kill alert that are the same memory problem).
+            printf '%s' "You are the FIX-DEBOUNCE SET-PASS (homelab docs/agents/iac-lane.md, section 'one root cause, N alert issues'): several alert-triage issues carry a fix verdict and await dispatch. Your job is to decide queueing for the SET — the trap you exist to prevent is several fixers attacking symptoms of ONE root cause in parallel (e.g. a node-pressure alert and an OOM-kill alert that are the same memory problem).
 
             THE PENDING SET (one JSON object per line): $(cat /tmp/set-brief.json)
 
@@ -556,9 +593,12 @@ spec:
             \`\`\`json
             {\"queue\": [{\"repo\": \"owner/name\", \"number\": 1, \"why\": \"...\"}], \"link\": [{\"repo\": \"owner/name\", \"number\": 2, \"cause_repo\": \"owner/name\", \"cause_number\": 1, \"why\": \"...\"}], \"unsure\": [{\"repo\": \"owner/name\", \"number\": 3, \"why\": \"...\"}]}
             \`\`\`
-            HARD RULES: do NOT label, comment, edit, file, close or reopen anything — the shell applies your JSON deterministically (ADR-094). No kubectl mutations. Every issue in the set appears in exactly one of queue/link/unsure." \
-              --model "$SP_MODEL" --permission-mode bypassPermissions --max-turns 25 </dev/null \
-              > /tmp/setpass.out 2>&1 || { echo "WARN: set-pass session failed — set stays pending"; tail -5 /tmp/setpass.out; exit 0; }
+            HARD RULES: do NOT label, comment, edit, file, close or reopen anything — the shell applies your JSON deterministically (ADR-094). No kubectl mutations. Every issue in the set appears in exactly one of queue/link/unsure." > /tmp/setpass-brief.md
+            _src=0
+            _lane_session 25 "${SETPASS_SESSION_TIMEOUT:-900}" /tmp/setpass-brief.md /tmp/setpass.out >/dev/null || _src=$?
+            _gw_outcome "$_src" set-pass
+            [ "$_src" = 0 ] || { echo "WARN: set-pass session failed — set stays pending"; tail -5 /tmp/setpass.out; exit 0; }
+            # <<<REPLAY:fix-debounce-setpass-session<<<
 
             awk '/^```json[[:space:]]*$/{f=1;buf="";next} /^```[[:space:]]*$/{if(f){last=buf};f=0;next} f{buf=buf $0 "\n"} END{printf "%s", last}' /tmp/setpass.out > /tmp/decision.json
             jq -e . /tmp/decision.json >/dev/null 2>&1 || { echo "WARN: set-pass output unparseable — set stays pending (fail-safe: nothing labelled)"; exit 0; }

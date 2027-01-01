@@ -22,7 +22,7 @@ scan_island_dispatch() { bash "$SCAN_ISLAND_BIN/dispatch.sh" "$@"; }
 
 scan_island_run() {
   local member="$1"; shift
-  local repo_arg="${1:-}" repo_label impl module script rc erred gateway ns_file now
+  local repo_arg="${1:-}" repo_label reported impl module script rc erred gateway ns_file now
   case "$member" in
     dispatch)      module=scan_island.dispatch;      script= ;;
     signals)       module=scan_island.signals;       script= ;;
@@ -70,8 +70,15 @@ scan_island_run() {
     gateway=""
     [ -e "$ns_file" ] && gateway="${SCAN_ISLAND_PUSHGATEWAY_DEFAULT:-http://prometheus-pushgateway.monitoring.svc.cluster.local:9091}"
   fi
-  case "$repo_arg" in */*) repo_label="${repo_arg#*/}" ;; *) repo_label="${SCAN_STACK:-global}" ;; esac
-  if [ -n "$gateway" ]; then
+  # The group's repo: the name of an <owner>/<repo> first argument, the stack without a `/`. Anything else with a `/`
+  # is not reported: behind /repo/ a path becomes further grouping labels (SCAN-SWITCH-REPORT). C locale: ASCII ranges.
+  reported=1 repo_label="${SCAN_STACK:-global}"
+  case "$repo_arg" in
+    */*) if (LC_ALL=C; [[ $repo_arg =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]); then repo_label="${repo_arg#*/}"; else reported=0; fi ;;
+  esac
+  if [ -n "$gateway" ] && [ "$reported" = 0 ]; then
+    echo "scan-island: no report — first argument $repo_arg is not <owner>/<repo> — member=$member impl=$impl exit=$rc" >&2
+  elif [ -n "$gateway" ]; then
     now="$(date +%s)"
     if ! printf '# TYPE scan_island_member_last_run_timestamp_seconds gauge\nscan_island_member_last_run_timestamp_seconds{impl="%s"} %s\n# TYPE scan_island_member_last_exit_code gauge\nscan_island_member_last_exit_code{impl="%s"} %s\n# TYPE scan_island_member_erred gauge\nscan_island_member_erred{impl="%s"} %s\n' \
         "$impl" "$now" "$impl" "$rc" "$impl" "$erred" |

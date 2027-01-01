@@ -1,0 +1,13 @@
+# ring-stack/worker — the ring the old launcher sends when a tasked worker ride ends (#5724).
+#
+# THE CONTRACT: a repo that a stack of stacks.json lists rings {repo, stack, loop_ns, unit:"-"}
+# whether the stack holds `graduated: false` or no such key (and `true`); a repo no stack lists
+# rings {repo, unit:"-"}.
+name: ring-stack/worker
+mode: table
+source: agents/agent-session.sh
+world: stacks
+parts:
+  - file:bridge.sh
+  - block:doorbell-ring
+rows: rows.psv

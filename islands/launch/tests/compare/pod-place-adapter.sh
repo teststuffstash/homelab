@@ -9,7 +9,7 @@ ride_size_envelope() {
   _out="$(mktemp)"
   _avx=0; case "${AFFINITY:-}" in *homelab.io/cpu-avx2*) _avx=1;; esac
   [ -n "${AGENT_LARGE_RIDE_NODES+x}" ] && _set=1
-  "${LAUNCH_PYTHON:-python3}" "${LAUNCH_COMPARE_DIR:?LAUNCH_COMPARE_DIR names islands/launch/tests/compare}/pod-place-adapter.py" size "$_out" "${DOCKER:+1}" "${RIDE_SIZE:-}" "$_set" "${AGENT_LARGE_RIDE_NODES:-}" "$_avx"
+  "${LAUNCH_PYTHON:-python3}" "${LAUNCH_COMPARE_DIR:?LAUNCH_COMPARE_DIR names islands/launch/tests/compare}/pod-place-adapter.py" size "$_out" "${DOCKER:+1}" "${RIDE_SIZE:-}" "$_set" "${AGENT_LARGE_RIDE_NODES:-}" "$_avx" "${RIDE_MEMORY_AGENT:-}" "${RIDE_MEMORY_DIND:-}"
   # shellcheck disable=SC1090  # the adapter's own mktemp output
   . "$_out"; rm -f "$_out"
 }

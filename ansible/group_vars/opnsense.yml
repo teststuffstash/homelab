@@ -102,6 +102,8 @@ acme_cert_specs:                             # name + the service to reload post
   # homelab's OWN delegation (the platform as a stack, ADR-092): the agent-gateway island's specs
   # site is gateway-specs.homelab.teststuff.net first (homelab argocd/resources/homelab-gateway/).
   - { name: homelab.teststuff.net, alt_names: ["*.homelab.teststuff.net"], restart_action: "reload haproxy" }
+  # The idp stack's delegation: tara.idp / hydra.idp / client.idp first, routed by idp-iac.
+  - { name: idp.teststuff.net, alt_names: ["*.idp.teststuff.net"], restart_action: "reload haproxy" }
 
 # --- opnsense-haproxy : HTTPS reverse proxy for LAN-exposed cluster services ---
 # name -> object prefix + Unbound/cert hostname. Keep `ha` first/unchanged so the
@@ -182,6 +184,12 @@ stack_gateways:
   # homelab is the platform; first name = gateway-specs.homelab (the agent-gateway island's specs).
   - { name: homelab-gw, cert_domain: homelab.teststuff.net, wildcard_domain: homelab.teststuff.net,
       vip: 192.168.3.36, backend_ip: 192.168.40.36, backend_port: 80 }
+  # 3.37 ↔ 40.37: next free mirror pair — 40.10-40.36 all carry a live Service (read from the
+  # cluster 2026-12-27) and no 3.37/40.37 is declared in this file, SERVICES.md or docs/ip-plan.md.
+  # The idp stack's delegation; its Gateway (idp-iac) lives in ns idp-system, the stack's main-repo
+  # namespace like every other stack's, and holds 40.37.
+  - { name: idp-gw, cert_domain: idp.teststuff.net, wildcard_domain: idp.teststuff.net,
+      vip: 192.168.3.37, backend_ip: 192.168.40.37, backend_port: 80 }
 
 # --- opnsense-wireguard : road-warrior VPN (full-LAN remote access, ADR-090) ---
 # The server keypair is generated ON the router at first run (privkey never leaves it).
@@ -212,7 +220,7 @@ ddclient_account_description: "wg endpoint (ansible)"
 # record's description on every run (neither ever idempotent) — found by the FU-297 test VM.
 unbound_hosts:
   - { hostname: opnsense, domain: teststuff.net, value: 192.168.2.1, description: "the router GUI at the .1 CARP VIP — Big Data answered it from its system hostname, the nodes do not (window 1, ADR-145)" }
-  - { hostname: ubiquiti, domain: teststuff.net, value: 192.168.40.12, description: "UniFi Network Application (controller VIP)" }
+  - { hostname: ubiquiti, domain: teststuff.net, value: 192.168.40.12, description: "UniFi Network Application (the controller's BGP VIP)" }
   - { hostname: npm-cache, domain: teststuff.net, value: 192.168.40.35, description: "npm pull-through cache (BGP VIP) — Deno needs a hostname registry, an IP URL breaks its cache (ADR-143, FU-294)" }
 
 # Zones Unbound answers NXDOMAIN for, the zone AND every name under it (one DNSBL policy).
@@ -375,3 +383,47 @@ opnsense_netflow:
 # fresh build; prod reads 1, migrated from its old <rrd><enable/> (the drill's last (a) row, FU-297).
 opnsense_system_health:
   enabled: "1"
+
+# --- opnsense-system : pf states the pair does not sync (docs/router-move.md §pfsync) ------
+# TEMPORARY WORKAROUND for a kernel bug (operator 2026-12-29): FreeBSD PR 298646 / opnsense/src#327 —
+# pfsync applies a stale peer's dst TCP window, pf then drops the flow as state-mismatch. Fixed
+# upstream (freebsd-src 4a97b40, stable/15 7142ff9), NOT in OPNsense 26.7.11. REMOVE these rules
+# (empty the list: the role deletes them) once both nodes run a kernel with the fix — opnsense/src#327
+# closed, or the commit "pfsync: don't apply a stale dst peer from a state update" in the running
+# series' sys/netpfil/pf/if_pfsync.c history. FU-297 carries the removal; the haproxy role's two
+# `nopfsync` rules are the same bug.
+# Outbound HTTPS (TCP 443 from the LAN to the internet) is not pfsync'd: under a burst of such
+# flows the pair's stale-state updates make the MASTER drop them as `state-mismatch`, and a
+# clone stalls (#5613, `GitFetchStalls`). The cost: every move of `.1` (a failover, a maintenance
+# swap) cuts the open outbound HTTPS connections — the new master holds no state for them, so a
+# client likely hangs until its own timeout before it reconnects (not measured on the pair). A NAT'd flow is TWO states on the MASTER, so one rule
+# per leg: the LAN-in state (else the default LAN allow rule's) and the WAN-out state (else the
+# generated pass-out rule's — not `quick`, so this later quick rule wins). `192.168.0.0/16` is
+# every local range (LAN, the VIPs, the cluster's, WireGuard): local traffic keeps syncing.
+# The role owns every automation rule whose description starts `nosync:` — one listed here is
+# created if absent, one not listed is DELETED (so emptying the list removes them, and a changed rule gets a
+# new description: the old one goes in the same run). Each entry must be `lan`/`in` or `wan`/`out`
+# (the role asserts it): a WAN-in pass rule is the human's (ADR-152 (4)), never this list's.
+# TO BACK OUT: empty the list and let it converge — the role must still be there to delete. A full
+# `git revert` of the role takes the delete task with it and leaves both rules live with a clean
+# `--check`: after one, delete the two rules by hand on BOTH nodes and apply.
+opnsense_nosync_rules:
+  - description: "nosync: wan-https, LAN to the internet, TCP 443 (ansible, #5613)"
+    sequence: "92"
+    interface: lan
+    direction: in
+    source_net: lan
+    destination_net: 192.168.0.0/16
+    destination_not: "1"
+    destination_port: "443"
+  - description: "nosync: wan-https, out the WAN, TCP 443 (ansible, #5613)"
+    sequence: "93"
+    interface: wan
+    direction: out
+    source_net: any
+    destination_net: any
+    destination_not: "0"
+    destination_port: "443"
+    # OPNsense adds `reply-to (wan gw)` to every WAN rule; on an OUT rule that routes the replies
+    # back out and the connection never establishes (test VM: port 443 timed out, port 80 fine).
+    disablereplyto: "1"

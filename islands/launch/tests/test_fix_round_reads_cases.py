@@ -1,4 +1,4 @@
-"""The 11 labelled LAUNCH-BUNDLE-FIX-ROUND cases of "What the fix round's other reads leave", run over
+"""The 17 labelled LAUNCH-BUNDLE-FIX-ROUND cases of "What the fix round's other reads leave", run over
 the recorded world `homelab-4193-fix-round`.
 
 id = the row's description cell. The `varied` cell is prose, so the case carrying the row's id sets up
@@ -42,6 +42,12 @@ CASE_IDS = [
     "the issue's ruling is the newer one",
     "two rulings of one time",
     "a longer word is no ruling",
+    "a PR-conversation read whose second page fails counts as empty",
+    "a reviews answer that holds no object defers",
+    "a PR answer with no head",
+    "a PR answer whose base names no branch",
+    "a ruling with no time is the older one",
+    "the only ruling has no time",
 ]
 REPO, ISSUE, PR = "teststuffstash/homelab", 4191, 4193
 # the legend's "as recorded"
@@ -90,6 +96,26 @@ def _vary(case_id: str, cell: str, issue_comments: list, world) -> dict:
         return {}
     if case_id == "a longer word is no ruling":
         _ruling_comment(conversation)["body"] = cell.split("is replaced by ")[1]
+        return {conversation_call(REPO, PR): conversation}
+    if case_id == "a PR-conversation read whose second page fails counts as empty":
+        plain = next(c for c in conversation if c["created_at"] == "2026-12-06T05:54:00Z")
+        return {
+            conversation_call(REPO, PR): [plain] * 99 + [_ruling_comment(conversation)],
+            conversation_call(REPO, PR, 2): FAILS,
+        }
+    if case_id == "a reviews answer that holds no object defers":
+        return {reviews_call(REPO, PR): ["not an object"]}
+    if case_id in ("a PR answer with no head", "a PR answer whose base names no branch"):
+        answer = copy.deepcopy(world.answer(pr_call(REPO, PR)))
+        if case_id == "a PR answer with no head":
+            del answer["head"]
+        else:
+            answer["base"]["ref"] = None
+        return {pr_call(REPO, PR): answer}
+    if case_id in ("a ruling with no time is the older one", "the only ruling has no time"):
+        del _ruling_comment(conversation)["created_at"]
+        if case_id == "the only ruling has no time":
+            issue_comments.remove(_ruling_comment(issue_comments))
         return {conversation_call(REPO, PR): conversation}
     assert case_id == "the PR and its own commits" and cell == "nothing"
     return {}
@@ -149,22 +175,25 @@ def test_fix_round_reads(case_id: str) -> None:
         if commits_cell == "—":
             assert isinstance(result, Deferral) or result.pr_md is None
         else:
+            parts = commits_cell.split(" + ")
+            heading = parts.pop(0) if parts[0].startswith("## Commits (") else COMMITS_HEADING
             expected: list[str] = []
-            for part in commits_cell.split(" + "):
+            for part in parts:
                 m = re.fullmatch(r"(?:(\d+) × )?([0-9a-f]{8})", part)
                 expected += [f"{m[2]} {SUBJECTS[m[2]]}"] * int(m[1] or 1) if m else [part]
             lines = result.pr_md.splitlines()
             assert lines[0] == f"# PR #{PR}: {TITLE}"
-            assert lines[lines.index(COMMITS_HEADING) + 1:] == expected
+            assert lines[lines.index(heading) + 1:] == expected
 
     ruling_cell = row["ruling?"]
     with allure.step(f"then arbitration.md carries {ruling_cell}"):
         if ruling_cell == "—":
             assert isinstance(result, Deferral)
         else:
-            whose, time = re.fullmatch(r"(the PR conversation's|the issue's) comment \((\d\d:\d\d:\d\dZ)\)", ruling_cell).groups()
+            whose, time = re.fullmatch(r"(the PR conversation's|the issue's) comment \((\d\d:\d\d:\d\dZ|unknown)\)", ruling_cell).groups()
             call = comments_call(REPO, ISSUE) if whose == "the issue's" else conversation_call(REPO, PR)
             recorded = _ruling_comment(world.answer(call))
+            stamp = time if time == "unknown" else f"2026-12-06T{time}"
             assert result.arbitration_md == (
-                f"## Coordinator Ruling ({recorded['user']['login']}, 2026-12-06T{time})\n\n{recorded['body']}\n"
+                f"## Coordinator Ruling ({recorded['user']['login']}, {stamp})\n\n{recorded['body']}\n"
             )

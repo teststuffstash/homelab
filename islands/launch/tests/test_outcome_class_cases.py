@@ -76,7 +76,8 @@ def test_what_the_pod_and_the_log_say(case_id: str) -> None:
     row = next(r for r in POD if r.id == case_id)
     allure.dynamic.title(case_id)
     allure.dynamic.parameter("world", row["world"])
-    pod = Pod("Failed", cell(row, "pod_reason"), cell(row, "agent_reason"))
+    pod = Pod("Failed", cell(row, "pod_reason"), cell(row, "agent_reason"),
+              cell(row, "agent_exit"), cell(row, "dind_exit"), cell(row, "runtime"))
     with allure.step(f"when the pod ended with {pod} and the log is on a {row['harness']} ride"):
         out = classify("\n".join(log_lines(row)), row["harness"], pod)
     expect(out, row)

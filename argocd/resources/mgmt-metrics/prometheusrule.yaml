@@ -144,6 +144,34 @@ spec:
               `bash agents/seat-window.sh list` (the DEFERRED line in `journalctl -u mgmt-apply -n 20`
               on 192.168.2.53 names it). Close it if the work is done (`seat-window.sh close --id <id>`);
               re-open with `--admit-apply` if the box may apply during it.
+        # The box's OWN runner verb (mgmt-runner.sh → scripts/runner-maintenance.sh) failed after it opened its
+        # window (drain, apply, verify or compare): the window + silences stay open, holding every later apply
+        # until the window lapses, and the marker stops further recreates until that window is CLOSED. Neither belt above names it: MgmtApplyDeferredByWindow waits 6 h (sized for an operator's
+        # window) and the refusal status ends at the next master commit, after which the box reads as an
+        # ordinary held window (2026-12-30: ci-runner-01 stood 70 min, the dashboard showing only "window YES").
+        # 10m: the verb has already waited its own 600 s compare before it wrote the marker.
+        - alert: MgmtApplyRunnerVerbFailed
+          expr: |
+            max by (job, instance, vm, window, log) (mgmt_apply_runner_stopped_info) == 1
+          for: 10m
+          # triage none: the next step is a human read of the verb log, named below
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "The management box's {{ $labels.vm }} recreate failed after it opened window {{ $labels.window }}; the box is stopped"
+            description: >-
+              The box's runner verb (runner-maintenance) failed after it opened window {{ $labels.window }}
+              for {{ $labels.vm }}: in the drain, the apply, the verify or the compare. Its window and
+              silences stay open: the box applies nothing while the window is live, and while a runner
+              recreate is still pending (the other runner) it refuses every tick until a human CLOSES the
+              window — a lapse does not end that stop (a record pruned 4 days after it ended counts as
+              closed). An empty window label = the verb recorded none: release what the log says, then
+              `rm /var/lib/mgmt/apply/runner-stopped` on the box. Read {{ $labels.log }}
+              on 192.168.2.53: the step it stopped at, the verify lines, the `compare vs baseline` section.
+              Runner healthy (verify ok) and the regression not about it: `bash agents/seat-window.sh close
+              --id {{ $labels.window }}` and `bash scripts/runner-maintenance.sh silence-close {{ $labels.vm }}`.
+              Apply or verify failed: the attended recipe (docs/runbook.md "Replacing a ci-runner VM — drained,
+              one at a time"), or `bash scripts/runner-maintenance.sh undrain {{ $labels.vm }}` if the old VM
+              still stands, then close the window the same way. docs/management-box.md §Non-Talos VMs.
         # FU-302 — the apply loop DEFERS while the box verdict (mgmt/scripts/mgmt-verdict.sh, the box's
         # own Prometheus-free read of the cluster) says DOWN or cannot run (docs/management-box.md §"The
         # box verdict"). Like a window deferral it posts no status and completes its tick. A cluster
@@ -404,7 +432,16 @@ spec:
     # silent here.
     # THE CLOCK is ours, not upstream's: 7 days = the floor ADR-166 (as amended) sets for cluster
     # substrate, class 6 — a newer minor younger than that is one we would not take yet — then
-    # `for: 7d` of nobody taking it: it fires 14 days after the upstream release.
+    # `for: 7d` of nobody taking it: 14 days after the upstream release, on the release clock alone.
+    # THE WINDOW (ADR-180, docs/management-box.md §MB6 "Detection"): a substrate bump merges only
+    # in a substrate window, and windows lie 14 or 21 days apart — on the release clock alone this
+    # fired for nearly every minor before a window in which to take it had existed. So the second
+    # hold-back: until the first window that opens at least 7 days after the release has CLOSED
+    # (mgmt_substrate_newer_minor_window_close_timestamp_seconds, computed by the same probe from
+    # the policy's `substrate_window`). The `for: 7d` stays and now starts there: a minor is an
+    # attended change, taken by a person in that weekend's daytime — AFTER the night slot closes —
+    # so "the window closed" is not yet "nobody took it"; a week later it is. With the window
+    # series absent (no calendar on the box) the rule is the release clock above, unchanged.
     # UNKNOWN RELEASE TIME FAILS TOWARD ALERTING: the expr is `unless <known to be young>`, not
     # `and <known to be old>`. A component that is behind while the probe could not date the newer
     # minor (no time series) is treated as old and fires after the 7-day `for:`; only a newer
@@ -420,17 +457,21 @@ spec:
             mgmt_substrate_minors_behind >= 1
               unless on (component)
             (time() - mgmt_substrate_newer_minor_released_timestamp_seconds) <= 7 * 86400
+              unless on (component)
+            time() <= mgmt_substrate_newer_minor_window_close_timestamp_seconds
           for: 7d
           # triage none: audit 2026-10-03: a roadmap version bump, not an in-cluster fault
           labels: { severity: warning, triage: none }
           annotations:
-            summary: "{{ $labels.component }} is {{ $value }} upstream minor(s) behind — a newer minor is past its 7-day floor and has not been taken"
+            summary: "{{ $labels.component }} is {{ $value }} upstream minor(s) behind — a newer minor has been adoptable for a week and has not been taken"
             description: >-
               What `tofu/variables.tf` declares for {{ $labels.component }} is {{ $value }} minor
-              release(s) behind upstream, and for a week no newer minor has been known to be
-              under the 7-day floor for cluster substrate (ADR-166) — old enough that we could and
-              should have taken it. A newer minor whose release time the probe could not read
-              counts as old. Next step:
+              release(s) behind upstream, and for a week the newer minor has been neither under
+              the 7-day floor for cluster substrate (ADR-166) nor still waiting for its first
+              substrate window (ADR-180: the first window that opens at least 7 days after the
+              release) — old enough that we could and should have taken it. A newer minor whose
+              release time the probe could not read counts as old, and without a window calendar
+              on the box the release clock alone decides. Next step:
               a class-6 bump PR, a maintenance-window act and never an auto-deploy
               (docs/dependency-upgrades.md). Where bumps of this class are proposed
               automatically, this alert means the proposed bump did not merge — find that PR and
@@ -438,6 +479,51 @@ spec:
               what is declared is the `MgmtNode*Drift` alerts' job. The declared and upstream
               versions are in the box's belt log: `journalctl -u mgmt-belt | grep substrate` on
               192.168.2.53.
+        # THE PATCH AXIS (ADR-180, §MB6 "Detection") — the same rule on the patch series:
+        # mgmt_substrate_patches_behind{component} counts the upstream patch releases of the
+        # DECLARED minor newer than the declared version. Once Renovate proposes those (the class-6
+        # lane, #5578) and the window's clock releases the patch class, a patch that is past the
+        # floor, whose first window closed a week ago, means the proposer or the hold is stuck — and
+        # without this rule that is silence. Until that lane lands nothing proposes a substrate
+        # patch: the bump is a hand-written PR, and this alert is the reminder that one is due. It
+        # fires for a component whose declared patch is older than upstream's a week after the first
+        # window that could take the newer patch closed — a week after the component's first sample
+        # when that window has already closed, or when the patch's time or the calendar is unknown.
+        # Its own alert name, not a second MgmtSubstrateBehind:
+        # the drift pin (prometheus-rules-lint) holds ONE (expr, for) per name. Unknown fails toward
+        # alerting exactly as above; a component with no patch list publishes no series and is silent.
+        - alert: MgmtSubstratePatchBehind
+          expr: |
+            mgmt_substrate_patches_behind >= 1
+              unless on (component)
+            (time() - mgmt_substrate_newer_patch_released_timestamp_seconds) <= 7 * 86400
+              unless on (component)
+            time() <= mgmt_substrate_newer_patch_window_close_timestamp_seconds
+          for: 7d
+          # triage none: a version bump that did not happen — the cause is a PR or the proposer, not an in-cluster fault
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "{{ $labels.component }} is {{ $value }} upstream patch(es) behind — the first of them has been adoptable for a week and has not been taken"
+            description: >-
+              Upstream has released {{ $value }} patch(es) of the minor `tofu/variables.tf` declares
+              for {{ $labels.component }} that are newer than the declared version, and for a week
+              the oldest of them has been neither under the 7-day floor (ADR-166) nor still waiting
+              for its first substrate window (ADR-180: the first window that opens at least 7 days
+              after its release): a patch we could have taken and have not. A patch whose release
+              time the probe could not read counts as old, and without a window calendar on the
+              box the release clock alone decides. First look for an
+              open PR that bumps it — `mgmt_substrate_window_held_since_timestamp_seconds` names
+              a PR the window holds, and that PR's `management-sentinel` status and verdict
+              comment say why it has not merged. With no such PR, nobody proposed the bump: where
+              substrate patches are proposed automatically (`.github/renovate-global.json` carries
+              a customManager for the component — it does not until the class-6 lane lands) read
+              the Dependency Dashboard issue and the Renovate run's log; otherwise the bump is a
+              hand-written PR (docs/dependency-upgrades.md, class 6). For a component whose
+              patches a person releases (Kubernetes, Cilium while its box path is off) this is
+              the reminder that the attended change is due. The
+              declared and upstream versions are in the box's belt log:
+              `journalctl -u mgmt-belt | grep substrate` on 192.168.2.53. Design:
+              docs/management-box.md §MB6 "Detection".
     # ADR-132 §MB4 layers 3–5 — the node reconciler (mgmt/scripts/mgmt-reconcile.sh, a box loop every
     # 10 min). mgmt_reconcile_node_state{node,state} is one-hot per `reconcile: auto` node over
     # idle|pending|syncing|parked; mgmt_reconcile_sync_started_timestamp_seconds{node} is the

@@ -12,11 +12,12 @@
 # Machinery inventory:
 #   predicate  = the digest agents/deep-dig-select.sh builds — deterministic shell, replayable by
 #                agents/deep-dig-test.sh: `triage: dig` ∧ (standing ≥ 6 h ∨ ≥ 3 of 7 days) ∧ not
-#                explained by a declared window / an open issue naming it / an open follow-up /
-#                meta-state / a dig finding for the same (alert, subject) within 7 d — except a STALE
+#                explained by a declared window / an open issue naming it / a `dig-explained:` marker
+#                in an open follow-up or meta-state / a dig finding for the same (alert, subject) within 7 d — except a STALE
 #                issue / follow-up / meta-state explanation, re-tested once per 14-d hold, fresh groups
 #                ranked first (deep-dig-select.sh header, 3b). The subject is
-#                the responder's own cascade, extracted from responder-argo.yaml at run time.
+#                the responder's own cascade, extracted from responder-argo.yaml at run time. Each
+#                selected alert carries its newest earlier findings (`prior`, header step 5) into the brief.
 #   edge       = this CronWorkflow, daily 03:30Z (before the Monday 05:00Z retro, after the night's
 #                alerts have had hours to stand). No Sensor: a dig is never urgent by definition.
 #   key        = the (alert, subject) of each prior finding, read back from the bucket with the
@@ -123,9 +124,11 @@ spec:
           env:
             - { name: HOME, value: "/home/node" }
             - { name: ORG, value: "teststuffstash" }
+            # The session clock is clamped to what is left of activeDeadlineSeconds, counted from here.
+            - { name: WORKFLOW_CREATED, value: "{{workflow.creationTimestamp}}" }
             # FU-270: the agent-gateway admits this session (POST /sessions, agents/gateway-admit.sh's
             # unbound lane shape). The pod carries no LLM address or credential of its own: the
-            # dispatch env is the only one. Caller = the projected `gateway-token`
+            # dispatch env is the only one, on the harness the answer names. Caller = the projected `gateway-token`
             # (agent-coordinator:agent-coordinator).
             - { name: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, value: "1" }
             # Cost attribution (the responder's contract): role=responder, lane=dig.
@@ -214,10 +217,10 @@ spec:
               # ── 2. one session: admitted by the agent-gateway (FU-270), else wait ──
               # The dig acts for the platform (its findings land in the homelab bucket for the seat and
               # the island intake), so it admits as stack platform. agents/gateway-admit.sh's UNBOUND
-              # lane shape: the dispatch env rides `env` onto the claude call below. There is no other
+              # lane shape: the dispatch env rides `env` onto the session below. There is no other
               # path: not admitted = exit 1 for the retry.
               . agents/gateway-admit.sh
-              if ! gw_admit_lane /tmp/gw-llm.env --stack platform --role responder --task "dig-$DAY"; then
+              if ! gw_admit_lane /tmp/gw-llm.env --stack platform --role responder --task "dig-$DAY" --harnesses claude,codex,opencode,goose; then
                 _push 1 "$CAND" "$NGROUPS" "$EXPL" 0 0; echo "deep-dig: the gateway deferred [$GW_DEFER_REASON] — exit 1, Argo retries with backoff"; exit 1
               fi
               trap gw_release EXIT; rail="gateway:$GW_RAIL"; TS_MODEL="$GW_WIRE_MODEL"
@@ -226,7 +229,9 @@ spec:
               # that size is how the retro's cell died (E2BIG at 146 KB) — DIG_MAX_GROUPS bounds it.
               {
               cat <<'BRIEF'
-              You are the DEEP DIG — the scheduled, grouped half of the homelab alert triage (docs/agents/roles.md §deep dig, ADR-148). Not the responder: nothing here is urgent, and you are paid for DEPTH, not speed. Each group below is a set of `triage: dig` alerts that have STOOD for hours or RECURRED across days, started in the same window on the same host, and that no open issue, declared window, follow-up or earlier dig explains. The alerts that WERE explained are listed too so you do not re-derive them; the `explained_by` reference is the record — read it before you touch anything related. A group with `retest: true` is a RE-TEST: its alerts stood continuously while an open issue, follow-up or `dig-explained:` line (each alert's `retest.explained_by`) explained them — read that record, then test the specific claim it makes against live evidence; verdict `explained` if the record still holds, `cause-found` if it is stale or the condition has progressed beyond what it describes (ADR-148). `windows` is the declared-window HISTORY of the lookback (agents/seat-window.sh — opened/closed/tail times, reason, the alert names it expected): when a group's onset falls inside or just after one, a person's maintenance is a hypothesis to TEST against that record, never a conclusion to assume.
+              You are the DEEP DIG — the scheduled, grouped half of the homelab alert triage (docs/agents/roles.md §deep dig, ADR-148). Not the responder: nothing here is urgent, and you are paid for DEPTH, not speed. Each group below is a set of `triage: dig` alerts that have STOOD for hours or RECURRED across days, started in the same window on the same host, and that no open issue, declared window, follow-up or earlier dig explains. The alerts that WERE explained are listed too so you do not re-derive them; the `explained_by` reference is the record — read it before you touch anything related. A group with `retest: true` is a RE-TEST: its alerts stood continuously, or recurred on most days of the lookback while quiet at selection (`firing: false`), while an open issue, follow-up or `dig-explained:` line (each alert's `retest.explained_by`) explained them — read that record, then test the specific claim it makes against live evidence; verdict `explained` if the record still holds, `cause-found` if it is stale or the condition has progressed beyond what it describes (ADR-148). `windows` is the declared-window HISTORY of the lookback (agents/seat-window.sh — opened/closed/tail times, reason, the alert names it expected): when a group's onset falls inside or just after one, a person's maintenance is a hypothesis to TEST against that record, never a conclusion to assume.
+
+              An alert may carry `prior`: the newest earlier dig findings on its (alert, subject) — the finding's bucket id, when, its verdict, cause and recommendation, and the PR or issues it named (ADR-148). What a `prior` gives you depends on its `verdict`. `cause-found` or `fix-proposed`: a cause was claimed once, so your job is what is NEW — spend your first few reads confirming or refuting it for THIS episode (is the same mechanism still what fires, did the fix it named land, what changed since) and do not re-derive it from scratch; if it holds, say so with that evidence and spend the rest on what differs, and if it does not, say which part broke and dig that. `explained`: test that explanation against this episode the same way. `unexplained`: NO cause was found — its `cause` text says why not — so the cause is still open: dig it, and start from the reads that finding lacked rather than repeating the ones it made. A finding's `cause` covers its whole group, not only this alert: use the part that speaks of this alert. A `prior` whose `subject` differs from the alert's is the same alert under its other subject form (the bare `alert:<name>`, from a label-less series or an older finding, against one labelled series): context, not proof.
 
               YOUR JOB, per group: find the ONE cause (or say honestly that you could not), with evidence you actually read, and say what would change it. Standing conditions have history — use it. Read in this order, naming each read in your evidence:
                 (1) The alert annotations in the digest — the rule author wrote the runbook hints there.
@@ -251,10 +256,67 @@ spec:
               } > /tmp/brief.md
               _ts_put /tmp/brief.md brief.md
 
+              # The session runs on whichever harness the admission named, through the ONE runner
+              # (agents/harness-run.sh, homelab#5558), under a wall clock: codex and opencode have no turn bound.
+              # Its answer is the normalized result's `result`; <log> holds that and the runner's stderr.
+              _lane_session() { # <max-turns> <wall-clock s> <prompt file> <log> → the harness's rc
+                local _rc=0 _rf="$4.result.json" _so="$4.stdout"
+                rm -f "$_rf" "${TMPDIR:-/tmp}/${GW_HARNESS}-run.jsonl"
+                env "${GW_LLM_ENV[@]}" HRUN_CALLER=coordinator HRUN_MODEL="$GW_WIRE_MODEL" HRUN_PROMPT_FILE="$3" \
+                  HRUN_RESULT_FILE="$_rf" HRUN_CLAUDE_FLAGS="--permission-mode bypassPermissions" \
+                  timeout -k 30 "$2" bash agents/harness-run.sh --max-turns "$1" "$GW_HARNESS" </dev/null >"$_so" 2>"$4" || _rc=$?
+                # opencode and goose pass their stderr through stdout: the pod log gets it when they fail.
+                [ "$_rc" = 0 ] || grep -v '^{' "$_so" >&2 || true
+                jq -r '.result // empty' "$_rf" >>"$4" 2>/dev/null || true
+                # A failed session says why: claude's error object (error_max_turns) carries no `result`.
+                jq -r 'select(.is_error == true) | "session error: \(.subtype // "unknown")"' "$_rf" >>"$4" 2>/dev/null || true
+                cat "$4"
+                return "$_rc"
+              }
+              # GW-SESSIONS-OUTCOME, the coordinator's rule (#5556), reported before the release: exit 0 = clean,
+              # 124 = timeout, else harness-death. A harness that never ran (2, 126, 127) or was signalled from
+              # outside (130, 143) says nothing about the model.
+              _gw_outcome() { # <harness rc> <subclass of a clean end>
+                local _c="" _s=""
+                case "$1" in
+                  0) _c=clean; _s="$2";;
+                  2|126|127|130|143) echo "→ gateway(sessions): no outcome reported for ${GW_SESSION_ID} (exit $1)"; return 0;;
+                  124) _c=timeout;;
+                  *) _c=harness-death; _s="rc=$1";;
+                esac
+                if curl -fsS --max-time 10 -H 'Content-Type: application/json' -H @<(gw_auth_header) -X POST \
+                     "${GW_URL}/sessions/${GW_SESSION_ID}/outcome" \
+                     -d "$(jq -nc --arg c "$_c" --arg s "$_s" '{class: $c} + (if $s != "" then {subclass: $s} else {} end)')" >/dev/null 2>&1; then
+                  echo "→ gateway(sessions): outcome ${_c} (${_s:-none}) reported for ${GW_SESSION_ID}"
+                else
+                  echo "WARN gateway(sessions): outcome ${_c} for ${GW_SESSION_ID} NOT reported" >&2
+                fi
+              }
+              # The session files of a harness other than claude (claude's are under ~/.claude/projects).
+              _harness_logs() {
+                case "${GW_HARNESS:-claude}" in codex|opencode|goose) echo "${TMPDIR:-/tmp}/${GW_HARNESS}-run.jsonl";; esac
+                [ "${GW_HARNESS:-claude}" != codex ] || find "${CODEX_HOME:-$HOME/.codex}/sessions" -name 'rollout-*.jsonl*' -newer /tmp/ts-mark 2>/dev/null || true
+              }
               : > /tmp/ts-mark; : > /tmp/dig.log
-              env "${GW_LLM_ENV[@]}" claude -p "$(cat /tmp/brief.md)" --model "$TS_MODEL" --permission-mode bypassPermissions --max-turns 80 </dev/null 2>&1 \
-                | tee /tmp/dig.log \
+              _src=0
+              # The clock ends inside the workflow's activeDeadlineSeconds (3600, retries and semaphore wait
+              # included), 300 s short of it for the outcome report, harvest and upload. Under 300 s of
+              # session time no session starts: 126, "never ran", so no outcome is reported against a model.
+              _clock="${DIG_SESSION_TIMEOUT:-2700}"
+              if [ -n "${WORKFLOW_CREATED:-}" ] && _born="$(date -u -d "$WORKFLOW_CREATED" +%s)"; then
+                _left=$(( 3600 - ($(date -u +%s) - _born) - 300 ))
+                [ "$_clock" -le "$_left" ] || _clock="$_left"
+                [ "$_left" -ge 300 ] || _clock=0
+              fi
+              if [ "$_clock" -gt 0 ]; then
+                _lane_session 80 "$_clock" /tmp/brief.md /tmp/dig.log || _src=$?
+              else
+                echo "deep-dig: no session started — under 300 s left before the workflow deadline" | tee -a /tmp/dig.log
+                _src=126
+              fi
+              [ "$_src" = 0 ] \
                 || echo "WARN: the dig session failed — whatever it printed is still harvested" | tee -a /tmp/dig.log
+              _gw_outcome "$_src" dig
 
               # ── 3. HARVEST + CAPTURE, before anything can fail ───────────────────────────────
               N=0
@@ -265,15 +327,17 @@ spec:
               fi
               jq -n --arg role responder --arg lane dig --arg project homelab --arg task "dig-$DAY" \
                     --arg model "$TS_MODEL" --arg rail "$rail" --arg pod "${HOSTNAME:-}" --arg ts "$TS_RUN" \
-                    --argjson groups "$NGROUPS" --argjson findings "$N" \
+                    --argjson groups "$NGROUPS" --argjson findings "$N" --arg harness "$GW_HARNESS" \
                     '{role:$role, lane:$lane, project:$project, task:$task, round:1, model:$model, rail:$rail,
                       session_key:"coordinator-claude", pod:$pod, timestamp:$ts, groups:$groups, findings:$findings,
-                      files:["digest.json","brief.md","dig.log","select.log"], grafana_query:("{pod=\""+$pod+"\"}")}' > /tmp/ts-manifest.json
+                      files:["digest.json","brief.md","dig.log","select.log"], grafana_query:("{pod=\""+$pod+"\"}")}
+                     + (if $harness != "claude" then {harness:$harness} else {} end)' > /tmp/ts-manifest.json
               _ts_put /tmp/dig.log dig.log
               _ts_put /tmp/ts-manifest.json manifest.json
               for f in /tmp/findings/finding-*.json; do [ -f "$f" ] && _ts_put "$f" "$(basename "$f")"; done
-              { find "$HOME/.claude/projects" -name '*.jsonl' -newer /tmp/ts-mark 2>/dev/null || true; } | while read -r f; do _ts_put "$f" "$(basename "$f")"; done
-              _push 1 "$CAND" "$NGROUPS" "$EXPL" 1 "$N"
+              { find "$HOME/.claude/projects" -name '*.jsonl' -newer /tmp/ts-mark 2>/dev/null || true; _harness_logs; } | while read -r f; do _ts_put "$f" "$(basename "$f")"; done
+              _ran=1; [ "$_clock" -gt 0 ] || _ran=0
+              _push 1 "$CAND" "$NGROUPS" "$EXPL" "$_ran" "$N"
               echo "deep-dig: $NGROUPS group(s) dug, $N finding(s) → $TS_PREFIX"
               for f in /tmp/findings/finding-*.json; do [ -f "$f" ] && jq -r '"  \(.verdict) \(.group): \(.cause | .[0:160])\(if .pr != "" then " [PR \(.pr)]" else "" end)"' "$f"; done
               exit 0

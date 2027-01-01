@@ -241,7 +241,14 @@ variable "nodes" {
     # memory 16→32 GiB, and wk-02 12→32 GiB (2026-10-07): pve went 64→128 GB (4 × 32 GB RDIMM), and the
     # pve workers take the new room as the same 32 GiB class as wk-04 so the big pods fit on either
     # hypervisor. A memory change lands only at a FULL VM stop/start: node-maintenance down → apply → up.
-    wk-01 = { role = "worker", vm_id = 8111, ip_cidr = "192.168.2.61/24", cores = 4, memory_mb = 32768, disk_gb = 80, longhorn = true }
+    # cores 4→8 on wk-01 and wk-02 (2026-12-27): the untainted pool was four 4-core nodes booked 98–100 % by CPU
+    # requests plus wk-04, so a wk-04 drain left Prometheus, Grafana, Forgejo, Infisical and the registry Pending
+    # (3–10 min, twice, in the v1.14.8 rollout) and the rollout halted on it. pve has 28 threads at a 7-day p95 of
+    # 31 % busy (max 43 %). ⚠ Apply ONE VM per plan: the proxmox provider restarts every running VM whose core count it
+    # changes (`reboot_after_update` defaults to true), so a plan holding both restarts both. Per VM, in its own window:
+    # `node-maintenance down <vm>` → `mgmt-tf -- plan '-exclude=proxmox_virtual_environment_vm.node["<the other>"]'` →
+    # read it → `apply <plan-id>` → `up` → verify; then a fresh plan for the other.
+    wk-01 = { role = "worker", vm_id = 8111, ip_cidr = "192.168.2.61/24", cores = 8, memory_mb = 32768, disk_gb = 80, longhorn = true }
     # disk 240→80 (2026-09-14, operator): the 240 G was the ADR-089 bulk pairing with wk-metal-01;
     # wk-02 left the bulk tier and then std altogether (PR#1683 — the pve box is compute-only, its
     # volumes are mounted, never served). XFS cannot shrink and Talos never re-partitions, so this
@@ -265,7 +272,7 @@ variable "nodes" {
     # `no_reboot` apply mode, talos.tf). `node-maintenance recreate wk-02 <plan-id>` is the path
     # (docs/runbook.md §Recreating a Talos VM): the fresh VM takes the device and the whole config at
     # first boot. VFIO pins the guest's whole 32 GiB at start: read pve's free memory first.
-    wk-02 = { role = "worker", vm_id = 8112, ip_cidr = "192.168.2.62/24", cores = 4, memory_mb = 32768, disk_gb = 80, longhorn = true,
+    wk-02 = { role = "worker", vm_id = 8112, ip_cidr = "192.168.2.62/24", cores = 8, memory_mb = 32768, disk_gb = 80, longhorn = true,
       hostpci_mapping = "wk02-intel0",
       longhorn_disks  = [{ device = "/dev/disk/by-id/nvme-eui.5cd2e42a81a410f6", name = "intel0", tags = ["garage"] }]
     }
@@ -361,7 +368,7 @@ variable "argocd_chart_version" {
   description = "argo-cd Helm chart version (argoproj.github.io/argo-helm)."
   type        = string
   # renovate: datasource=helm depName=argo-cd registryUrl=https://argoproj.github.io/argo-helm
-  default = "10.20.12"
+  default = "10.20.14"
 }
 
 variable "argocd_apps_chart_version" {

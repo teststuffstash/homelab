@@ -17,8 +17,8 @@ def _world():
 
 
 def test_every_trust_row_has_a_case_and_every_case_a_row() -> None:
-    assert len(ROWS) == 34
-    assert len({r.id for r in ROWS}) == 34
+    assert len(ROWS) == 39
+    assert len({r.id for r in ROWS}) == 39
     assert set(ITEM) == {r.id for r in ROWS}
     params = test_trust_cases.test_who_reaches_the_worker.pytestmark[0].args[1]
     assert [p.id for p in params] == [r.id for r in ROWS]

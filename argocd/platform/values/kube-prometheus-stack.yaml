@@ -240,7 +240,13 @@ additionalPrometheusRulesMap:
             annotations:
               description: '{{ $labels.namespace }}/{{ $labels.pod }} was evicted by the kubelet in the last hour — node pressure (ephemeral-storage on a runner node is the 2026-09-10 class: a 10 GB job on wk-03''s 36 GB disk). The pod is usually gone by the time you read this (ARC/Argo delete it); `kubectl get events -n {{ $labels.namespace }}` names the node and the resource, node_filesystem_avail_bytes{mountpoint="/var"} on that node shows the dip. Runner jobs: retry lands elsewhere by chance — large-scratch jobs belong on the metal-only scale set (arc-runners-large.yaml).'
               summary: '{{ $labels.namespace }}/{{ $labels.pod }} evicted'
-            expr: max_over_time(kube_pod_status_reason{reason="Evicted"}[1h]) == 1
+            # The `unless` ends it an hour after the eviction: a Job keeps its Evicted pod (CronJob
+            # failedJobsHistoryLimit), so the status series stays 1 for as long as the object exists
+            # (2026-12-28, garage-write-probe: still firing 14 h later). The `unless` reads a range,
+            # so scrape gaps shorter than 1h do not re-fire an old eviction.
+            expr: |-
+              max_over_time(kube_pod_status_reason{reason="Evicted"}[1h]) == 1
+              unless on (namespace, pod, uid) max_over_time(kube_pod_status_reason{reason="Evicted"}[1h] offset 1h) == 1
             for: 0m
             labels:
               severity: warning
@@ -680,10 +686,12 @@ kube-state-metrics:
       cpu: 20m
       memory: 128Mi
   # Pod label exported as kube_pod_labels{label_homelab_io_pin_lag} — the ImagePinDrift belt's
-  # declared-lag opt-out (argocd/resources/version-sets/prometheusrule.yaml). One label, one
-  # resource: the allowlist bounds the series KSM emits.
+  # declared-lag opt-out (argocd/resources/version-sets/prometheusrule.yaml). `app`, `project` and
+  # `ride-size` are the agent ride pod's own labels (agents/agent-session.sh), read by the ride-memory
+  # belt (argocd/resources/kubelet-resource-metrics/prometheusrule.yaml) to pick ride pods and group
+  # them by repo and size class. Labels on one existing series per pod: the allowlist adds no series.
   metricLabelsAllowlist:
-    - pods=[homelab.io/pin-lag]
+    - pods=[homelab.io/pin-lag,app,project,ride-size]
   # AgentStack XR health as a metric (homelab#1620 closeout, 2026-09-14): a Composition branch
   # that has never executed carries no evidence its RBAC exists, and the failure mode is the
   # WHOLE claim parked at Synced=False ("failed waiting for Informer to sync") — found five times

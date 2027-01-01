@@ -1,0 +1,23 @@
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions [auth: Bearer fake-caller-token-projected] {"stack":"platform","role":"coordinator","task":"coordinator-homelab-issue-2700","round":0}
+CALL kubectl label pod coordinator-homelab-issue-2700 --overwrite homelab.teststuff.net/subscription-session- homelab.teststuff.net/rail=opencode-go
+CALL opencode argc=7 [OPENCODE_CONFIG_CONTENT={} PROJECT_CONFIG_OFF=no]
+ARG1 run
+ARG2 --standalone
+ARG3 --auto
+ARG4 --format
+ARG5 json
+ARG6 --
+ARG7 Reconcile EXACTLY ONE work unit
+AGENTS-MD You are the coordinator.
+CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-coord-3/outcome [auth: Bearer fake-caller-token-projected] {"class":"harness-death","subclass":"rc=1"}
+CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/s-coord-3 [auth: Bearer fake-caller-token-projected]
+OUT GW_COORD='1'
+OUT RUNNER coord_gw_claude; RC=$?; upload_transcripts
+OUT → gateway(sessions): dispatch opencode-go/kimi-k3.1-pro [rail=opencode,harness=opencode,session=s-coord-3,context_tokens=null] (task=coordinator-homelab-issue-2700, round=0) — unbound; env OPENCODE_CONFIG_CONTENT written to $TMP/coordinator-gateway-session.opencode-failed.fx/world/pod/tmp/coord-gw.env; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
+OUT → gateway(sessions): outcome harness-death (rc=1) reported for s-coord-3
+OUT → gateway(sessions): released s-coord-3
+OUT rc=1 CS_DEFERRED='' MODEL='opencode-go/kimi-k3.1-pro' env file left: no
+OUT REACHED: end
+ERR → opencode arm: opencode run in $TMP/coordinator-gateway-session.opencode-failed.fx (model kimi-k3.1-pro)
+ERR harness-run: opencode session failed (rc 1): provider.internal: boom upstream
+RC 0

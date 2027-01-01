@@ -107,10 +107,11 @@ dispatch_model() {
   if goal_lane_clause "${1:-}" && goal_lane_gateway "${3:-}"; then printf '%s' "${4:-}"; else rail_model "${2:-}" "${4:-}"; fi
 }   # homelab#840: gh's unstated 30-result default silently hid queued #110 for 24 days (46 open issues, window floor #840). 200 is well above any repo's open-issue count; the scan prints a loud TRUNCATED warning if the fetch fills the limit.
 # Goal #1640 acceptance 5: the router's `/router-status` — the ONE home of live CELL state
-# (`pair_cooldowns`, `serving_classes`, `generations_24h`). ClusterIP-local, unauthenticated, the
-# same endpoint the launcher's FU-088 probe reads. The fleet reader ASKS it; it never rebuilds the
-# state from a comment timeline. An unreadable status is fail-closed (rule #6).
-ROUTER_STATUS_URL="${ROUTER_STATUS_URL:-${AGENT_EGRESS_PROXY:-${AGENT_OPENROUTER_PROXY:-http://openrouter-proxy.agent-egress.svc.cluster.local:8080}}}"
+# (`pair_cooldowns`, `serving_classes`, `generations_24h`). This script gives NO address for it
+# (homelab#5564, the old proxy's retirement): the fleet reader runs only where ROUTER_STATUS_URL is
+# set, as its replay families set it. Where it runs it ASKS the endpoint, never rebuilds the state
+# from a comment timeline, and an unreadable status is fail-closed (rule #6).
+ROUTER_STATUS_URL="${ROUTER_STATUS_URL:-}"
 # ── the ONE issue-body parser (ADR-122 (3), homelab#1431) ──────────────────────────────────────
 # Every body-grammar READ in this file goes through `agents/issue_body.py`; no reader here carries
 # its own line-anchored regex any more (`Touches:` alone had four spellings in this file). The
@@ -1219,8 +1220,10 @@ KUBECTL="$(command -v kubectl || true)"
 # session pods >24h (incident-forensics window; transcripts/stats upload in-pod before exit).
 # No PVCs on these — clutter, not the scratch-pool hazard — but clutter compounds.
 OWN_NS="$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace 2>/dev/null || true)"
+# >>>REPLAY:session-pod-janitor>>>
 if [ -n "$OWN_NS" ]; then
-  for c in $("$KUBECTL" $KUBE -n "$OWN_NS" get pods -o json 2>/dev/null | jq -r --arg now "$(date -u +%s)" '
+  SJ_PODS="$("$KUBECTL" $KUBE -n "$OWN_NS" get pods -o json 2>/dev/null || true)"
+  for c in $(printf '%s' "$SJ_PODS" | jq -r --arg now "$(date -u +%s)" '
       .items[]
       | select(.status.phase == "Succeeded" or .status.phase == "Failed")
       | select(.metadata.name | test("^(coordinator|reviewer)-"))
@@ -1229,7 +1232,21 @@ if [ -n "$OWN_NS" ]; then
     echo "janitor: deleting terminal session pod ${OWN_NS}/${c} (>24h; transcripts are in S3)"
     "$KUBECTL" $KUBE -n "$OWN_NS" delete pod "$c" --ignore-not-found >/dev/null 2>&1 || true
   done
+  # ADR-181: a detached item pod's deadline covers its rides (13.5 h) and counts from the pod's
+  # start, so a coordinator pod that never gets its container is ended here, at the hour its own
+  # deadline gave it before. The island's pod stage has the same rule (SCAN-LANE-WALK); this is the
+  # fallback path's and an unlisted stack's.
+  for c in $(printf '%s' "$SJ_PODS" | jq -r --arg now "$(date -u +%s)" '
+      .items[]
+      | select(.status.phase == "Pending")
+      | select(.metadata.name | test("^coordinator-"))
+      | select(((.status.startTime // .metadata.creationTimestamp) | fromdateiso8601) < (($now | tonumber) - 3600))
+      | .metadata.name' 2>/dev/null); do
+    echo "janitor: deleting session pod ${OWN_NS}/${c} (Pending for over an hour — it never started)"
+    "$KUBECTL" $KUBE -n "$OWN_NS" delete pod "$c" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  done
 fi
+# <<<REPLAY:session-pod-janitor<<<
 
 # ── DOORBELL COLLAPSE (ADR-106 (5) — the goal-#278 convoy) ──────────────────────────────────────
 # Argo collapses nothing: every /coordinate ring became one `generateName` Workflow queued on the
@@ -1998,6 +2015,7 @@ agents/goal-budget.sh
 agents/agent-session.sh
 agents/retro-session.sh
 agents/argv-guard.sh
+agents/harness-run.sh
 agents/coordinator/reflexes-argo.yaml
 agents/coordinator/review-argo.yaml
 agents/coordinator/reviewer-git.yaml
@@ -5964,7 +5982,9 @@ EOF_GTHEMES_OPEN
     #
     #   (class, provider) — a repeated serving strike on one provider LATCHES THE PROVIDER. The
     #       router's (model, provider) pair cooldown IS that state (`/router-status` →
-    #       `pair_cooldowns`); the scan ASKS for it, it does not rebuild it from a timeline.
+    #       `pair_cooldowns`); the scan ASKS for it, it does not rebuild it from a timeline. It asks
+    #       only where ROUTER_STATUS_URL is set (none by default, homelab#5564): in production the
+    #       scan island's fleet stage (SCAN-CLAUSE-FLEET) is what attributes strikes.
     #   (class, model)    — a repeated serving strike ACROSS providers NOMINATES THE MODEL for the
     #       ledger: a record, never a label.
     #   neither           — the "us" case: our recipe, our repo, our task. This, and ONLY this,
@@ -5995,7 +6015,7 @@ EOF_GTHEMES_OPEN
     fleet_strike_issues=""       # us-case: "error_class=issue_nums" → label + comment + file
     fleet_model_nominations=""   # model-case: "model=providers" → a record (filing), never a label
     fleet_provider_latches=""    # provider-case: "model|provider" → report only (the router owns it)
-    if [ -n "$dispatchable" ]; then
+    if [ -n "$dispatchable" ] && [ -n "$ROUTER_STATUS_URL" ]; then   # no router address, no reader
       # ── ASK THE ROUTER FIRST (rule #6: fail-closed and loud) ────────────────────────────────
       router_status="$(curl -fsS --max-time 5 "${ROUTER_STATUS_URL}/router-status" 2>/dev/null)" || router_status=""
       if ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"${router_status:-null}"; then

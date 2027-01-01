@@ -24,7 +24,7 @@
 # ROLLOUT: the binding starts at [Warn, Audit] (prod plan) — violations land as API warnings +
 # audit annotations and count in apiserver_validating_admission_policy_check_total, which
 # KargoWriteDenied (prometheusrule.yaml) alerts on. Flip to [Deny, Audit] once a clean soak shows
-# zero warn counts. The kind proof (tests/kind-kargo/e2e.sh) runs Kargo under BOTH.
+# zero warn counts. The kind proof (tests/kind-kargo/system-test.sh) runs Kargo under BOTH.
 # failurePolicy Fail: a broken policy blocks only kargo-SA writes, never anyone else's.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy

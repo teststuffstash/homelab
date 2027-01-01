@@ -157,7 +157,7 @@ fi
 # need MCP_ENDPOINT/MCP_TOOLS. The base64 encoding is shell-safe for the unquoted <<PREP heredoc.
 # Knob absent → MCP_PREP is empty → nothing rendered. Unparseable tools → loud degrade, no attach.
 # The file is claude's OWN --mcp-config shape ({"mcpServers":{<name>:{type:"http",url}}}) and
-# reaches the CLI through the MCP_FLAG shell var the RUNPART's `claude -p` line expands — PREP
+# reaches the CLI through the MCP_FLAG shell var RUNPART passes to harness-run.sh — PREP
 # and RUNPART are one `bash -lc` script in the pod. The first cut exported a
 # CLAUDE_CODE_MCP_CONFIG env var instead; no such var exists, so the file was written and never
 # loaded (oracle-fleet#330 r2, 2026-09-01 — the worker arm's sibling defect). spec.mcp.tools is
@@ -277,7 +277,8 @@ echo \"→ verdict pin: reviews file on \$(cut -c1-8 /tmp/reviewed-head)\""
 # FU-080 perStack (mirror of coordinator-session.sh): --loop-ns runs the reviewer pod in the stack's
 # loop home as agentstack-loop, fetching the review-bot token (loop-reviewer-git-<stack>) per-run
 # from the broker. The reviewer-git secretKeyRef/volume below stay optional:true — inert in that ns;
-# GH_TOKEN_FILE won't exist so the gh wrapper falls back to the env LOOP_FETCH exports.
+# GH_TOKEN_FILE won't exist, so the gh wrapper renews the token from the git broker (FU-171; the
+# LOOP_GIT_* that LOOP_FETCH exports) and uses the start token only when the broker does not answer.
 NS="${LOOP_NS_ARG:-agent-coordinator}"
 POD_SA="default"
 LOOP_FETCH=""
@@ -288,7 +289,7 @@ if [ -n "${LOOP_NS_ARG:-}" ]; then
   # failed fetch never fired this guard and the review ran blind — the reviewer twin of the
   # coordinator bug, caught by replay loop-fetch-guard/reviewer-fetch-retry (2026-09-23).
   # The git broker is the only source of this token (homelab#5385): no second server.
-  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\")\" || { echo 'FATAL: loop-reviewer token fetch refused/failed — not reviewing blind'; exit 1; }; export GH_TOKEN; "
+  LOOP_FETCH="GH_TOKEN=\"\$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused -H \"Authorization: Bearer \$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" \"http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=${NS}&role=reviewer\")\" || { echo 'FATAL: loop-reviewer token fetch refused/failed — not reviewing blind'; exit 1; }; export GH_TOKEN; export LOOP_GIT_ROLE=reviewer LOOP_GIT_START_TOKEN=\"\$GH_TOKEN\"; "
 fi
 # <<<REPLAY:loop-fetch-guard<<<
 [ -f "$HERE/../argocd/components/agent-images/images.env" ] && . "$HERE/../argocd/components/agent-images/images.env" # pinned agent image versions (no :latest)
@@ -484,9 +485,10 @@ esac
 # (GW-SESSIONS-ADMIT).
 #   • The request names NO harness, so the walk follows the role's rail order and the harness follows
 #     the picked cell (gateway/specs/endpoints/sessions.md §The harness follows the cell): an
-#     anthropic or Go cell → `claude`, a codex cell → `codex`. `--harnesses claude,codex` is what
-#     this pod runs — any other answer (an openai-only cell → opencode) fails closed in the helper.
-#     REVIEW_HARNESS carries the answer into the pod, whose RUNPART runs `claude -p` or `agent-codex`.
+#     anthropic-dialect cell → `claude`, a codex cell → `codex`, an openai-dialect Go cell →
+#     `opencode`, or `goose` where opencode is struck for the task. `--harnesses claude,codex,opencode,goose`
+#     is what this pod runs — any other answer fails closed in the helper.
+#     REVIEW_HARNESS carries the answer into the pod, whose RUNPART runs harness_run.
 #   • Decorrelation from the author: the gateway has no family-exclusion input (FU-188).
 #   • A repo no stack claims, then an explicit --model (the gateway serves the model), are refused
 #     before any request: exit 2, no pod.
@@ -513,7 +515,7 @@ if [ "$_gw_rc" = 0 ]; then
   # --attempt: this launcher's own re-admission counter at the SAME round (GW-SESSIONS-RETRY),
   # set only by its strike re-entry (reviewer-gateway-outcome); unset = attempt 1.
   gw_admit --stack "$_gw_stack" --role reviewer --task "${TASK_KEY:-review-${PROJECT}-${PR}}" --round "$ROUND" \
-    --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harnesses claude,codex --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
+    --attempt "${AGENT_GATEWAY_ATTEMPT:-1}" --harnesses claude,codex,opencode,goose --bind "${NS}/${POD_SA}/${POD}" || _gw_rc=$?
 fi
 case "$_gw_rc" in
   0)
@@ -1182,7 +1184,7 @@ upload_transcripts() {
         '{role:$role, project:$project, issue:$issue, pr:$pr, task:$task, round:($round|tonumber), model:$model,
           session_key:$key, pod:$pod, exit_status:($rc|tonumber? // $rc),
           files:["result.json"], grafana_query:("{pod=\""+$pod+"\"}")}
-         + (if $harness == "codex" then {harness:$harness} else {} end)' > /tmp/manifest.json
+         + (if $harness != "claude" then {harness:$harness} else {} end)' > /tmp/manifest.json
   [ -s /tmp/result.json ] && { s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/result.json "$P/result.json" || echo "transcripts: result.json upload FAILED (non-fatal)"; }
   find "$HOME/.claude/projects" -name '*.jsonl' 2>/dev/null | while read -r f; do
     s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp "$f" "$P/$(basename "$f")" || echo "transcripts: upload FAILED for $f (non-fatal)"
@@ -1194,6 +1196,14 @@ upload_transcripts() {
       find "${CODEX_HOME:-$HOME/.codex}/sessions" -name 'rollout-*.jsonl*' 2>/dev/null; } | while read -r f; do
       s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp "$f" "$P/$(basename "$f")" || echo "transcripts: upload FAILED for $f (non-fatal)"
     done
+  fi
+  # An opencode ride's transcript: its `run --format json` event stream.
+  if [ "${REVIEW_HARNESS:-claude}" = "opencode" ] && [ -s /tmp/opencode-run.jsonl ]; then
+    s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/opencode-run.jsonl "$P/opencode-run.jsonl" || echo "transcripts: upload FAILED for opencode-run.jsonl (non-fatal)"
+  fi
+  # A goose ride's transcript: its `run --output-format stream-json` event stream.
+  if [ "${REVIEW_HARNESS:-claude}" = "goose" ] && [ -s /tmp/goose-run.jsonl ]; then
+    s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/goose-run.jsonl "$P/goose-run.jsonl" || echo "transcripts: upload FAILED for goose-run.jsonl (non-fatal)"
   fi
   s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp /tmp/manifest.json "$P/manifest.json" || echo "transcripts: manifest upload FAILED (non-fatal)"
   echo "transcripts: uploaded → $P"
@@ -1215,106 +1225,27 @@ fi
 # The run tail: the harness's result JSON goes to a file (not the live stream), the upload runs (its
 # log lines join the "preamble" the launcher passes through), and the result is cat'ed LAST so the
 # launcher's "JSON = from the first ^{ line" parse stays intact. Exit code stays the harness's.
-# REVIEW_HARNESS (the gateway's answer, claude everywhere else) picks the arm: claude writes its own
-# result object; the codex arm (review_codex) keeps codex's JSONL event stream OFF the pod log (a
-# `{` line there would end the launcher's preamble) and synthesizes a claude-shaped result object
-# from it (codex_result_json), so every reader below and in the launcher stays harness-blind.
-RUNPART=$(cat <<'SNIP'
+# REVIEW_HARNESS (the gateway's answer, claude everywhere else) picks the arm from the shared
+# agents/harness-run.sh (embedded below at launcher build time, so the pod never depends on a
+# checkout ref carrying it): claude writes its own result object; the codex arm keeps codex's JSONL
+# event stream OFF the pod log (a `{` line there would end the launcher's preamble) and synthesizes
+# a claude-shaped result object from it (the opencode and goose arms likewise), so every reader below and in the
+# launcher stays harness-blind.
+# Checked on its own: inside the RUNPART assignment a failed `cat` is masked by the heredoc's status.
+_hrun_file="$HERE/harness-run.sh"
+if [ ! -r "$_hrun_file" ]; then
+  echo "FATAL: agents/harness-run.sh not readable at ${_hrun_file}" >&2
+  exit 1
+fi
+RUNPART="$(cat "$_hrun_file")
+$(cat <<'SNIP'
 set +e
-# >>>REPLAY:reviewer-codex-result>>>
-# codex_result_json <codex exec --json log> <codex rc> <model> → ONE line: the fields the readers of
-# claude's `--output-format json` object take (subtype, is_error, result, num_turns, usage,
-# total_cost_usd), from codex's event stream (codex-rs exec_events.rs: thread.started, turn.completed
-# {usage}, turn.failed {error}, error, item.completed {item: {type: agent_message, text}}). The log
-# also carries agent-codex's stderr lines — anything not a JSON object is skipped. usage maps to
-# claude's split: codex's input_tokens INCLUDES cached_input_tokens, claude's excludes cache reads.
-# num_turns counts completed items (messages, commands, tool calls) — codex exec runs ONE turn.
-# total_cost_usd is null: codex computes no cost (a subscription rail). The raw sums ride codex_usage.
-codex_result_json() {
-  [ -r "${1:-}" ] && jq -cRn --argjson rc "${2:-1}" --arg model "${3:-}" '
-    [inputs | fromjson? | objects | select(.type | type == "string")] as $ev
-    | [$ev[] | select(.type == "turn.completed") | .usage // {}] as $u
-    | ($u | map(.input_tokens // 0) | add // 0) as $in
-    | ($u | map(.cached_input_tokens // 0) | add // 0) as $cached
-    | ($u | map(.output_tokens // 0) | add // 0) as $out
-    | ($u | map(.reasoning_output_tokens // 0) | add // 0) as $reason
-    | [$ev[] | if .type == "turn.failed" then (.error.message // "turn failed")
-               elif .type == "error" then (.message // "error") else empty end] as $fail
-    | ([$ev[] | select(.type == "item.completed" and .item.type == "agent_message") | .item.text // ""] | last // "") as $msg
-    | (($rc != 0) or ($fail | length > 0)) as $err
-    | {type: "result", subtype: (if $err then "error_during_execution" else "success" end), is_error: $err,
-       harness: "codex", model: $model,
-       session_id: ([$ev[] | select(.type == "thread.started") | .thread_id] | first // null),
-       result: (if $msg != "" then $msg else ($fail | join("; ")) end),
-       num_turns: ([$ev[] | select(.type == "item.completed")] | length),
-       total_cost_usd: null,
-       usage: {input_tokens: ([$in - $cached, 0] | max), output_tokens: $out, cache_read_input_tokens: $cached},
-       codex_usage: {input_tokens: $in, cached_input_tokens: $cached, output_tokens: $out, reasoning_output_tokens: $reason}}' \
-    "$1" 2>/dev/null \
-    || jq -cn --arg model "${3:-}" '{type: "result", subtype: "error_during_execution", is_error: true, harness: "codex",
-       model: $model, result: "codex run log unreadable", num_turns: 0, total_cost_usd: null, usage: {}}'
-}
-# <<<REPLAY:reviewer-codex-result<<<
-# >>>REPLAY:reviewer-codex-invoke>>>
-# review_codex — the codex arm. agent-codex (the image's seam, agent-runtime agent-base/agent-codex)
-# renders $CODEX_HOME/config.toml from the pulled OPENAI_BASE_URL/CODEX_MODEL (+ CODEX_MCP_URL),
-# runs `codex exec --json` in $WORKDIR and tees the stream to $RUN_LOG. codex has no
-# --append-system-prompt-file: the rubric ($SYSFILE — the project rubric + lenses) is PREPENDED to
-# the prompt. /code-review is a claude skill codex lacks: that one instruction is rewritten to the
-# gh-API equivalent for this arm only (the claude prompt is untouched).
-review_codex() {
-  if ! command -v agent-codex >/dev/null 2>&1; then
-    echo "FATAL: the gateway admitted this review on the codex rail, but agent-codex is not on PATH in this image — no review runs (bump AGENT_COORDINATOR_IMAGE)" >&2
-    jq -cn --arg model "${MODEL:-}" '{type: "result", subtype: "error_during_execution", is_error: true, harness: "codex",
-       model: $model, result: "agent-codex not on PATH", num_turns: 0, total_cost_usd: null, usage: {}}' > /tmp/result.json
-    return 127
-  fi
-  local p="$PROMPT" mcp="" pat rep rc
-  pat='run /code-review to find correctness bugs and post them as inline PR comments'
-  rep="read the whole diff (gh pr diff ${PR_NUMBER}) and the code around each change to find correctness bugs, and post each one as an inline PR comment (gh api repos/${REPO_SLUG}/pulls/${PR_NUMBER}/comments -f commit_id=\"\$(cat /tmp/reviewed-head)\" -f path=<file> -F line=<line> -f side=RIGHT -f body=<finding>)"
-  case "$p" in *"$pat"*) p="${p//"$pat"/"$rep"}";; *) echo "WARN: codex arm — the /code-review instruction was not found in the prompt; it rides unrewritten" >&2;; esac
-  if [ -s "${SYSFILE:-}" ]; then
-    p="SYSTEM INSTRUCTIONS — the project review rubric and the attached lenses. Follow them as system-level rules for this whole session.
-
-$(cat "$SYSFILE")
-
----
-
-$p"
-  fi
-  [ -n "${MCP_FLAG:-}" ] && mcp="$(jq -r '.mcpServers["stack-mcp"].url // empty' /tmp/mcp-config.json 2>/dev/null)"
-  rm -f /tmp/codex-run.jsonl
-  echo "→ codex arm: agent-codex in $(git rev-parse --show-toplevel 2>/dev/null || echo /work/repo) (model ${MODEL:-?}${mcp:+; mcp $mcp})"
-  # The JSONL stays in RUN_LOG; only agent-codex's non-JSON lines (its banner, codex's stderr) reach
-  # the pod log. stdin is /dev/null: codex exec appends a piped stdin to the prompt.
-  ( export WORKDIR="$(git rev-parse --show-toplevel 2>/dev/null || echo /work/repo)" RUN_LOG=/tmp/codex-run.jsonl
-    [ -z "$mcp" ] || export CODEX_MCP_URL="$mcp"
-    # allow_login_shell=false: codex runs the model's commands in a LOGIN shell by default
-    # (codex-rs config `allow_login_shell`, default true @ rust-v0.175.0), and Debian's /etc/profile
-    # re-assigns PATH for uid 1000 — which would drop /tmp/verdict-pin from the front and let
-    # `gh pr review` file on whatever head exists at submit time (the homelab#3444 class). A non-login
-    # shell inherits this process's PATH, shim first.
-    # model_reasoning_effort=medium (operator, 2026-12-17): unset, the model's own advertised default
-    # applies — the first codex review (#4656, gpt-6.1-sol) spent 76 reasoning tokens on 363k input.
-    # Medium is the starting point; raise it from evidence (seat-review comparisons), per model.
-    agent-codex -c allow_login_shell=false -c model_reasoning_effort=medium --dangerously-bypass-approvals-and-sandbox "$p" </dev/null | grep -v '^{'
-    exit "${PIPESTATUS[0]}" )
-  rc=$?
-  codex_result_json /tmp/codex-run.jsonl "$rc" "${MODEL:-}" > /tmp/result.json
-  return "$rc"
-}
-# <<<REPLAY:reviewer-codex-invoke<<<
 # Go-served review: capture the input state snapshot BEFORE the review runs (homelab#424).
 [ "${GO_SERVED:-0}" = "1" ] && record_review_state
-if [ "${REVIEW_HARNESS:-claude}" = "codex" ]; then
-  review_codex
-  RC=$?
-else
-  # #5045: a bound review pod (AGENT_GATEWAY_PULL_URL set) runs on the pulled exact ANTHROPIC_MODEL
-  _claude_model="$MODEL"; [ -z "${AGENT_GATEWAY_PULL_URL:-}" ] || _claude_model="${ANTHROPIC_MODEL:-$MODEL}"
-  claude -p "$PROMPT" --model "$_claude_model" $RUBRIC_FLAG ${MCP_FLAG:-} --permission-mode "$PERM_MODE" --output-format json > /tmp/result.json
-  RC=$?
-fi
+# #5045: a bound review pod (AGENT_GATEWAY_PULL_URL set) runs claude on the pulled exact ANTHROPIC_MODEL.
+_claude_model="$MODEL"; [ -z "${AGENT_GATEWAY_PULL_URL:-}" ] || _claude_model="${ANTHROPIC_MODEL:-$MODEL}"
+HRUN_CALLER=reviewer HRUN_MODEL="$_claude_model" harness_run "${REVIEW_HARNESS:-claude}"
+RC=$?
 # >>>REPLAY:reviewer-exit-contract>>>
 # EXIT CONTRACT (homelab#560): a session that ends with NO verdict, NO standing-aside comment, and
 # NO agent/error label is a FAILURE — the 2026-08-18 outage class was a pod that died on a PREP
@@ -1430,7 +1361,7 @@ upload_transcripts
 cat /tmp/result.json
 exit "$FINAL"
 SNIP
-)
+)"
 if ! printf '%s\n' "$RUNPART" | bash -n /dev/stdin 2>/dev/null; then
   echo "FATAL: RUNPART heredoc has a syntax error — review dispatch aborted before pod creation (homelab#1113)" >&2
   exit 1
@@ -1607,7 +1538,7 @@ rm -f "$CREATE_ERR"
 
 echo "→ waiting for ${POD} (clone + checkout + review)…"
 "$KUBECTL" $KUBE -n "$NS" wait --for=condition=Ready pod/"${POD}" --timeout=120s || true
-# `claude -p --output-format json` is silent until it finishes, then prints ONE result object (not the
+# claude's `--output-format json` output is silent until it finishes, then prints ONE result object (not the
 # turn-by-turn transcript — use --output-format json, NOT stream-json/--verbose, which would stream every
 # tool call). `logs -f` blocks until the container exits, so we capture the whole run: pass the pre-claude
 # preamble (clone/checkout/banner) through, then reduce claude's JSON to a single usage/cost line + the
@@ -1656,6 +1587,9 @@ echo "→ pod exit code: ${_pod_rc}"
 #     a reused aside, a pin-dropped verdict, the agent/error breaker): the reviewer DECIDED, the
 #     cell did not fail (agent-session.sh's worker-stop-report precedent);
 #   • exit 10 = claude ended clean with no terminal → `no-verdict`;
+#   • an opencode ride with no terminal whose pod log carries the arm's harness-fault line
+#     (harness-run.sh harness_fault_sig) → `harness-fault`, whatever its exit code: the retry takes
+#     another harness. A ride with a terminal stays `clean`;
 #   • any other exit → `harness-death`, its rc as `subclass` (the specs reviewer's rule);
 #   • NO report when the end is not the ride's to answer for: a pod not confirmed terminal, exit 97
 #     (the in-pod env pull failed — the harness never started), or an exit contract that could not
@@ -1674,7 +1608,7 @@ echo "→ pod exit code: ${_pod_rc}"
 REVIEW_AUTO_ATTEMPTS="${REVIEW_AUTO_ATTEMPTS:-2}"
 REVIEW_BUDGET_S="${REVIEW_BUDGET_S:-1740}"   # < the 1800 s activeDeadlineSeconds
 REVIEW_PASS_S="${REVIEW_PASS_S:-900}"        # one reviewer ride, generously (a review runs ~4–8 min; the pod has no cap)
-# review_outcome_class <pod phase> <pod exit code> <pod log> → "<class> <subclass>", or nothing (no report)
+# review_outcome_class <pod phase> <pod exit code> <pod log> [harness] → "<class> <subclass>", or nothing (no report)
 review_outcome_class() {
   case "$1" in Succeeded|Failed) ;; *) return 0;; esac
   case "$2" in
@@ -1687,15 +1621,18 @@ review_outcome_class() {
         *"exit-contract: terminal OK — agent/error"*)      echo "clean agent-error";;
         *)                                                  echo "clean terminal";;
       esac;;
-    97) return 0;;
+    97|126|127) return 0;;   # the harness never ran: no verdict on the model (as coord_gw_end)
     *)
       case "$3" in *"exit-contract: review-state re-read FAILED"*|*"exit-contract: REVIEWER_LOGIN unset"*) return 0;; esac
+      if [ "${4:-}" = opencode ]; then
+        case $'\n'"$3" in *$'\n'"harness-run: opencode harness-fault "*) echo "harness-fault rc=$2"; return 0;; esac
+      fi
       if [ "$2" = 10 ]; then echo "no-verdict rc=10"; else echo "harness-death rc=$2"; fi;;
   esac
 }
 if [ -n "${GW_SESSIONS:-}" ] && [ -n "${GW_SESSION_ID:-}" ]; then
   GW_OUTCOME=""; GW_OUTCOME_SUB=""; GW_STRUCK=""; GW_REPORTED=""
-  read -r GW_OUTCOME GW_OUTCOME_SUB <<< "$(review_outcome_class "${_pod_phase:-}" "${_pod_rc}" "${raw:-}")" || true
+  read -r GW_OUTCOME GW_OUTCOME_SUB <<< "$(review_outcome_class "${_pod_phase:-}" "${_pod_rc}" "${raw:-}" "${REVIEW_HARNESS:-claude}")" || true
   if [ -n "$GW_OUTCOME" ]; then
     _gw_ores="$(curl -fsS --max-time 10 -H 'Content-Type: application/json' -H @<(gw_auth_header) -X POST \
         "${GW_URL}/sessions/${GW_SESSION_ID}/outcome" \

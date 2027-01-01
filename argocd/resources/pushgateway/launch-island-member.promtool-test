@@ -1,6 +1,9 @@
 # BEHAVIOUR fixture for LaunchIslandMemberErred (#5024): fires when every sampled run of the new
 # admission in two hours erred and three or more runs were sampled; quiet for one erred run, a good
 # run in the range, and the old admission.
+# LaunchIslandRideErred (#5686): fires when three or more ends of a repo's launch run were sampled in
+# two hours and each had a broken run; quiet for one held end, a sound end in the range, refusals
+# (exit 3) and deferrals (exit 1).
 #
 #   devbox run -- promtool test rules argocd/resources/pushgateway/launch-island-member.promtool-test
 #   (and in CI: `devbox run prometheus-rules-lint` runs every *.promtool-test under argocd/)
@@ -111,4 +114,91 @@ tests:
     alert_rule_test:
       - eval_time: 120m
         alertname: LaunchIslandMemberErred
+        exp_alerts: []
+  - name: ride-three-erred-ends-fires
+    interval: 1m
+    input_series:
+      - series: 'launch_island_ride_erred{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x120'
+      - series: 'launch_island_ride_last_exit_code{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x120'
+      - series: 'launch_island_ride_last_end_timestamp_seconds{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x29 2+0x29 3+0x60'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: LaunchIslandRideErred
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: LaunchIslandRideErred
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              platform_machinery: "true"
+              triage: dig
+              member: ride-end
+              repo: homelab
+              job: launch_island_member
+  - name: ride-one-erred-end-held-quiet
+    interval: 1m
+    input_series:
+      - series: 'launch_island_ride_erred{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x180'
+      - series: 'launch_island_ride_last_exit_code{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x180'
+      - series: 'launch_island_ride_last_end_timestamp_seconds{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x180'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: LaunchIslandRideErred
+        exp_alerts: []
+      - eval_time: 180m
+        alertname: LaunchIslandRideErred
+        exp_alerts: []
+  - name: ride-a-sound-end-between-quiet
+    interval: 1m
+    input_series:
+      - series: 'launch_island_ride_erred{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x29 0+0x29 1+0x60'
+      - series: 'launch_island_ride_last_exit_code{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x29 0+0x29 1+0x60'
+      - series: 'launch_island_ride_last_end_timestamp_seconds{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x29 2+0x29 3+0x60'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: LaunchIslandRideErred
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: LaunchIslandRideErred
+        exp_alerts: []
+  - name: ride-three-refusals-quiet
+    interval: 1m
+    input_series:
+      - series: 'launch_island_ride_erred{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '0+0x120'
+      - series: 'launch_island_ride_last_exit_code{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '3+0x120'
+      - series: 'launch_island_ride_last_end_timestamp_seconds{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x29 2+0x29 3+0x60'
+    alert_rule_test:
+      - eval_time: 61m
+        alertname: LaunchIslandRideErred
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: LaunchIslandRideErred
+        exp_alerts: []
+  - name: ride-three-deferrals-quiet
+    interval: 1m
+    input_series:
+      - series: 'launch_island_ride_erred{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '0+0x120'
+      - series: 'launch_island_ride_last_exit_code{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x120'
+      - series: 'launch_island_ride_last_end_timestamp_seconds{member="ride-end",repo="homelab",job="launch_island_member"}'
+        values: '1+0x29 2+0x29 3+0x60'
+    alert_rule_test:
+      - eval_time: 61m
+        alertname: LaunchIslandRideErred
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: LaunchIslandRideErred
         exp_alerts: []

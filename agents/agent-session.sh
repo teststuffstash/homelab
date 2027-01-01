@@ -98,7 +98,7 @@ shift || true
 # STRIKE (re-dispatch on the next chain model), so free/new entries are fair — see
 # docs/agents/model-routing.md. Still avoid CLOAKED models as primary (rotated out → 404s mid-run).
 # >>>REPLAY:argv-parse>>>
-RUN_CMD=""; BASE_REF="master"; REPO_URL=""; HARNESS="opencode"; MODEL="openrouter/deepseek/deepseek-v4-flash"; NO_ATTACH=""; OR_SECRET=""; TASK=""; ROUND="1"; WORK_BRANCH=""; DOCKER=""; RIDE_SIZE=""; RECIPE=""; NO_ARM=""; CONTEXT_REPOS=""
+RUN_CMD=""; BASE_REF="master"; REPO_URL=""; HARNESS="opencode"; MODEL="openrouter/deepseek/deepseek-v4-flash"; NO_ATTACH=""; OR_SECRET=""; TASK=""; ROUND="1"; WORK_BRANCH=""; DOCKER=""; RIDE_SIZE=""; RIDE_MEMORY_AGENT=""; RIDE_MEMORY_DIND=""; RECIPE=""; NO_ARM=""; CONTEXT_REPOS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --run)       RUN_CMD="$2"; shift 2;;
@@ -107,7 +107,7 @@ while [ $# -gt 0 ]; do
     --harness)   HARNESS="$2"; HARNESS_SET=1; shift 2;;
     --model)     MODEL="$2"; MODEL_SET=1; shift 2;;
     --docker)    DOCKER=1; shift;;    # repo needs a real docker daemon (kind/k3d CI gate): kata microVM pod + dind sidecar — stack POLICY, from the AgentStack claim's fixer.docker (counterpart of CI choosing the VM runner)
-    --size)      RIDE_SIZE="$2"; shift 2;;   # ride size class (standard|large) — stack POLICY, from the AgentStack claim's fixer.rideSize; explicit wins (drills)
+    --size)      RIDE_SIZE="$2"; shift 2;;   # ride size class (standard|large) — stack POLICY, from the AgentStack claim's fixer.rideSize; explicit wins (drills) — over the CLASS only: a claim's fixer.rideMemory still sets its container's memory
     --openrouter-secret) OR_SECRET="$2"; shift 2;;  # use a per-SESSION budget key Secret (the coordinator's ephemeral OpenRouterKey) instead of the shared <project>-openrouter
     --task)      TASK="$2"; shift 2;;   # transcript-capture task key: issue-<n> | pr-<n> (§A1 bucket prefix)
     --round)     ROUND="$2"; shift 2;;  # worker round on that task (prefix worker-r<N>)
@@ -838,6 +838,10 @@ if command -v "$KUBECTL" >/dev/null 2>&1; then
     # The ride size class from the SAME claim read (fixer.rideSize; oracle handoff 2026-10-02) —
     # mapped to the pod envelope by REPLAY:ride-size below. Explicit --size wins.
     [ -n "$RIDE_SIZE" ] || RIDE_SIZE="$(printf '%s' "$claims_json" | jq -r --arg p "$PROJECT" '[.items[].spec.repos[]|select(.name==$p)|.fixer.rideSize]|map(select(.!=null))|first // empty' 2>/dev/null)"
+    # fixer.rideMemory (homelab#5739, members 3–4 stopgap) from the SAME claim read: per-container
+    # memory over the class's, applied by REPLAY:ride-size below.
+    RIDE_MEMORY_AGENT="$(printf '%s' "$claims_json" | jq -r --arg p "$PROJECT" '[.items[].spec.repos[]|select(.name==$p)|.fixer.rideMemory.agent?|select(type=="string")]|first // empty' 2>/dev/null)" || RIDE_MEMORY_AGENT=""
+    RIDE_MEMORY_DIND="$(printf '%s' "$claims_json" | jq -r --arg p "$PROJECT" '[.items[].spec.repos[]|select(.name==$p)|.fixer.rideMemory.dind?|select(type=="string")]|first // empty' 2>/dev/null)" || RIDE_MEMORY_DIND=""
     # FU-114 L1: capture the egress knobs from the SAME claim read for the environment card (below).
     EGRESS_ENFORCE="$(printf '%s' "$claims_json" | jq -r --arg p "$PROJECT" '[.items[].spec.repos[]|select(.name==$p)|.fixer.egress.enforce]|map(select(.!=null))|first // empty' 2>/dev/null)"
     EGRESS_PROFILE="$(printf '%s' "$claims_json" | jq -r --arg p "$PROJECT" '[.items[].spec.repos[]|select(.name==$p)|.fixer.egress.profile]|map(select(.!=null))|first // empty' 2>/dev/null)"
@@ -1062,14 +1066,14 @@ render_env_card() {
   fi
   if [ -n "$DOCKER" ]; then
     # WHY: docker-client-in-devbox.json = FU-119; the kind-node-hangs-on-missing-mirror trap =
-    # sleep-tracking#67; the reference kind_mirror() impl is oracle-fleet scripts/e2e-kind.sh (and
+    # sleep-tracking#67; the reference kind_mirror() impl is oracle-fleet scripts/system-test-kind.sh (and
     # each docker stack's own scripts/test-integration.sh after #71). Card keeps the actionable HOW.
-    printf '%s\n' "- **Docker: YES.** A real daemon is live at \`\$DOCKER_HOST\` (\`docker info\` succeeds). The \`docker\`/\`kind\` CLIs come from your \`devbox.json\` (\`docker-client\`+\`kind\`) — if \`docker\` is 'command not found', add \`docker-client\` there (never download). Run \`kind\`/\`k3d\` here for e2e gates. **CRITICAL:** a kind/k3d NODE's own image pulls go to docker.io/ghcr.io and are egress-DENIED → the node never goes Ready and \`create\` times out (looks like 'docker is broken' — it's the MISSING MIRROR). Point the node's containerd at the mirrors BEFORE it starts — kind: \`docker exec <node> tee /etc/containerd/certs.d/<reg>/hosts.toml\` pointing at \`\$REGISTRY_MIRROR_DOCKER_IO\`/\`\$REGISTRY_MIRROR_GHCR\`; k3d: \`--registry-config\`. For a non-Hub \`FROM\` in \`docker build\` (daemon.json's own mirror is Hub-only), create the mirror builder first — \`docker buildx create --driver docker-container --driver-opt default-load=true --config \$BUILDKITD_TOML --use --bootstrap\` — and if \`docker buildx\` is 'command not found', add \`docker-buildx\` to your \`devbox.json\` (never download)."
+    printf '%s\n' "- **Docker: YES.** A real daemon is live at \`\$DOCKER_HOST\` (\`docker info\` succeeds). The \`docker\`/\`kind\` CLIs come from your \`devbox.json\` (\`docker-client\`+\`kind\`) — if \`docker\` is 'command not found', add \`docker-client\` there (never download). Run \`kind\`/\`k3d\` here for system-test gates. **CRITICAL:** a kind/k3d NODE's own image pulls go to docker.io/ghcr.io and are egress-DENIED → the node never goes Ready and \`create\` times out (looks like 'docker is broken' — it's the MISSING MIRROR). Point the node's containerd at the mirrors BEFORE it starts — kind: \`docker exec <node> tee /etc/containerd/certs.d/<reg>/hosts.toml\` pointing at \`\$REGISTRY_MIRROR_DOCKER_IO\`/\`\$REGISTRY_MIRROR_GHCR\`; k3d: \`--registry-config\`. For a non-Hub \`FROM\` in \`docker build\` (daemon.json's own mirror is Hub-only), create the mirror builder first — \`docker buildx create --driver docker-container --driver-opt default-load=true --config \$BUILDKITD_TOML --use --bootstrap\` — and if \`docker buildx\` is 'command not found', add \`docker-buildx\` to your \`devbox.json\` (never download)."
   else
     if [ "${DOCKER_BY_PATH:-}" = "not-reached" ]; then
       printf '%s\n' "- **Docker: NO.** No daemon in this ride: this repo gives one only to a ride whose issue \`Touches:\` reaches \`${DOCKER_PATHS}\`, and yours does not. A gate under those paths cannot run here — if your change needs to edit them, STOP and report that the issue's \`Touches:\` is too narrow; do not edit them and do not skip the gate."
     else
-      printf '%s\n' "- **Docker: NO.** No daemon in this ride — docker-backed e2e gates run in GitHub CI, not here; don't try to start clusters."
+      printf '%s\n' "- **Docker: NO.** No daemon in this ride — docker-backed system-test gates run in GitHub CI, not here; don't try to start clusters."
     fi
   fi
 
@@ -2933,6 +2937,28 @@ ride_size_envelope() {   # in: RIDE_SIZE, DOCKER → out: AGENT_/DIND_ REQUESTS+
       *)     AGENT_REQUESTS='{ cpu: "500m", memory: "4Gi" }';  AGENT_LIMITS='{ cpu: "6", memory: "4Gi" }';;
     esac
   fi
+  # fixer.rideMemory (homelab#5739, the members 3–4 stopgap; operator 2026-12-31): per-container
+  # memory over the class's — `agent`, and on a docker ride `dind`; CPU stays the class's, request
+  # == limit as everywhere. A docker ride that sets either runs on RuntimeClass `kata-docker`
+  # (argocd/resources/agentstack/runtimeclass-kata-docker.yaml): its overhead covers the guest's
+  # base memory (kata default_memory 2048Mi), which `kata`'s 512Mi does not — a guest that touches
+  # all its RAM outgrows limits + 512Mi and the host kills the VM (KataSandboxOomKilled). A value
+  # that is not <n>Mi / <n>Gi is ignored, loudly (a typo must not render a size no node fits).
+  KATA_RUNTIME=kata
+  _rm_set=""
+  for _rm in agent dind; do
+    if [ "$_rm" = agent ]; then _rv="${RIDE_MEMORY_AGENT:-}"; else _rv="${RIDE_MEMORY_DIND:-}"; fi
+    [ -n "$_rv" ] || continue
+    if ! [[ "$_rv" =~ ^[1-9][0-9]*(Mi|Gi)$ ]]; then
+      echo "WARN: fixer.rideMemory.${_rm} is not <n>Mi or <n>Gi — using the class's" >&2; continue
+    fi
+    if [ "$_rm" = agent ]; then
+      AGENT_REQUESTS="${AGENT_REQUESTS%memory:*}memory: \"${_rv}\" }"; AGENT_LIMITS="${AGENT_LIMITS%memory:*}memory: \"${_rv}\" }"; _rm_set=1
+    elif [ -n "$DOCKER" ]; then
+      DIND_REQUESTS="${DIND_REQUESTS%memory:*}memory: \"${_rv}\" }"; DIND_LIMITS="${DIND_LIMITS%memory:*}memory: \"${_rv}\" }"; _rm_set=1
+    fi
+  done
+  [ -z "$DOCKER" ] || [ -z "$_rm_set" ] || KATA_RUNTIME=kata-docker
   # `large` is PINNED BY NAME to the ride-tier node(s): AGENT_LARGE_RIDE_NODES (space-separated,
   # default nx-01). No label means "ride tier" today — homelab.io/ephemeral also covers wk-03 and
   # the laptops, and wk-metal-04 (16G, Longhorn bulk tier, no AVX2) fits a non-docker 10Gi ride, so
@@ -2956,7 +2982,7 @@ if [ -n "$DOCKER" ]; then
   # both TCP and UDP for *.svc.cluster.local, and the CNP's kube-dns leg is baseline, not gated on
   # docker. The old `dnsPolicy: None` + LAN resolver (192.168.2.1) could not resolve svc names at
   # all — which is what forced the endpoint-IP rewrite above.
-  KATA_BLOCK=$'  runtimeClassName: kata'
+  KATA_BLOCK="  runtimeClassName: ${KATA_RUNTIME:-kata}"
   # Pull-through mirrors (FU-073, argocd/resources/registry-cache/): docker.io rides the mirror
   # via dockerd registry-mirrors (Hub-only by dockerd design); the ghcr mirror is exported for
   # gate scripts (kind: certs.d/hosts.toml into the node, oracle-fleet#35). BGP VIPs, git-pinned:
@@ -2978,8 +3004,12 @@ if [ -n "$DOCKER" ]; then
   # --driver-opt default-load=true --use --bootstrap` (see the env card's Docker: YES bullet).
   # daemon.json's registry-mirrors is Hub-only, which is all it can ever cover (dockerd design).
   DOCKER_ENV=$'        - name: DOCKER_HOST\n          value: "unix:///docker-run/docker.sock"\n        - name: BUILDKITD_TOML\n          value: "/docker-run/buildkitd.toml"\n        - name: NIX_CACHE_URL\n          value: "'"$NIX_CACHE_VIP"$'"\n        - name: REGISTRY_MIRROR_DOCKER_IO\n          value: "'"$MIRROR_DOCKER_IO"$'"\n        - name: REGISTRY_MIRROR_GHCR\n          value: "'"$MIRROR_GHCR"$'"\n        - name: REGISTRY_MIRROR_MCR\n          value: "'"$MIRROR_MCR"$'"'
+  # >>>REPLAY:docker-volumes>>>
   DOCKER_MOUNT=$'\n        - { name: docker-run, mountPath: /docker-run }'
-  DOCKER_VOLUMES=$'\n    - name: docker-run\n      emptyDir: {}\n    - name: docker-lib\n      ephemeral:\n        volumeClaimTemplate:\n          spec:\n            accessModes: ["ReadWriteOnce"]\n            volumeMode: Block\n            storageClassName: longhorn-scratch\n            resources: { requests: { storage: 20Gi } }'
+  # docker-run is in memory (#5611): it carries the daemon's socket from dind to the agent. Since kata 4 the
+  # agent sees the files of an emptyDir on the node's disk and cannot connect to a socket on it.
+  DOCKER_VOLUMES=$'\n    - name: docker-run\n      emptyDir:\n        medium: Memory\n    - name: docker-lib\n      ephemeral:\n        volumeClaimTemplate:\n          spec:\n            accessModes: ["ReadWriteOnce"]\n            volumeMode: Block\n            storageClassName: longhorn-scratch\n            resources: { requests: { storage: 20Gi } }'
+  # <<<REPLAY:docker-volumes<<<
   # NATIVE SIDECAR (initContainers + restartPolicy Always): the kubelet terminates it when the
   # main container completes — without this the pod sat phase=Running on a live dockerd after the
   # agent exited, wedging the WIP=1 pre-flight + the scan's project-WIP hold for 3 DAYS (found
@@ -3806,16 +3836,27 @@ if [ -n "$RUN_CMD" ]; then
       # no log signature at all — the pod's status.reason is the only evidence, and it maps to the
       # `timeout` strike class.
       # >>>REPLAY:strike-quota-classifier>>>
-      # homelab#3094: ONE read carries both kubelet facts — the pod's status.reason and the agent
-      # container's terminated reason, `/`-separated. An OOMKilled container kills agent-finalize
+      # homelab#3094: ONE read carries the kubelet facts, `/`-separated — the pod's status.reason, the
+      # agent container's terminated reason and exit code, the dind sidecar's exit code and the pod's
+      # runtime class (the last three for the kata arm below). An OOMKilled container kills agent-finalize
       # with it, so it lands here; the kill is the cgroup's verdict on the pod ENVELOPE, so it
       # outranks every log signature (as DeadlineExceeded does) and is its own class, `oom`.
-      _pod_reasons="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.status.reason}/{.status.containerStatuses[?(@.name=="agent")].state.terminated.reason}' 2>/dev/null || true)"
-      POD_REASON="${_pod_reasons%%/*}"; AGENT_TERM_REASON=""
-      case "$_pod_reasons" in */*) AGENT_TERM_REASON="${_pod_reasons#*/}";; esac
+      # homelab#5739 member 5: the same envelope kill on a kata pod leaves no OOMKilled — the host
+      # kills the VM process (cloud-hypervisor) in the pod's cgroup, so the agent AND the dind
+      # sidecar both end with exit 255 at once (KataSandboxOomKilled is the kmsg-side detector).
+      # The read carries the two exit codes and the runtime class: kata + agent `Error` + 255/255 is
+      # the signature (`Error` keeps a node reboot out — its containers end 255 too, reason `Unknown`).
+      _pod_reasons="$("$KUBECTL" $KUBE -n "$NS" get pod "$POD" -o jsonpath='{.status.reason}/{.status.containerStatuses[?(@.name=="agent")].state.terminated.reason}/{.status.containerStatuses[?(@.name=="agent")].state.terminated.exitCode}/{.status.initContainerStatuses[?(@.name=="dind")].state.terminated.exitCode}/{.spec.runtimeClassName}' 2>/dev/null || true)"
+      POD_REASON=""; AGENT_TERM_REASON=""; AGENT_EXIT=""; DIND_EXIT=""; POD_RUNTIME=""
+      IFS=/ read -r POD_REASON AGENT_TERM_REASON AGENT_EXIT DIND_EXIT POD_RUNTIME <<EOF || true
+${_pod_reasons}
+EOF
       if [ "$POD_REASON" = "DeadlineExceeded" ]; then
         ERR_CLASS="timeout"
       elif [ "$AGENT_TERM_REASON" = "OOMKilled" ]; then
+        ERR_CLASS="oom"
+      elif [ "${POD_RUNTIME#kata}" != "$POD_RUNTIME" ] && [ "$AGENT_TERM_REASON" = "Error" ] \
+           && [ "$AGENT_EXIT" = "255" ] && [ "$DIND_EXIT" = "255" ]; then
         ERR_CLASS="oom"
       # homelab#804: the opencode binary validates its config at startup and exits non-zero on
       # unknown/unsupported keys. A pod that dies before the LLM loop in under 15s at zero cost
@@ -4344,13 +4385,13 @@ if [ -n "$RUN_CMD" ]; then
   # Fail-open: unreachable off-cluster (jail runs — the cron backstop covers those).
   # >>>REPLAY:doorbell-ring>>>
   if [ -n "$STRIKE_APPLIES" ]; then
-    # FU-080 doorbell routing: if PROJECT belongs to a GRADUATED stack, carry {stack,loop_ns} so the
-    # global `coordinator` Sensor's per-stack trigger inlines a Workflow INTO <loop_ns> (data-driven).
-    # Non-graduated / unresolvable → plain {repo} (the global scan handles it). Best-effort: a miss
-    # only costs edge latency — the stack's */10 cron still ticks. loop_ns is <stack>-agents by convention.
-    _grad="$(jq -r --arg r "$PROJECT" '.stacks[]|select((.graduated // false)==true)|select([.repos[]]|index($r))|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
-    if [ -n "$_grad" ] && [ "$_grad" != "null" ]; then
-      _door="{\"repo\":\"${PROJECT}\",\"stack\":\"${_grad}\",\"loop_ns\":\"${_grad}-agents\",\"unit\":\"-\"}"
+    # FU-080 doorbell routing: a repo of any stack in stacks.json carries {stack,loop_ns} so the
+    # `coordinator` Sensor's per-stack trigger inlines a Workflow INTO <loop_ns> (data-driven). A repo of
+    # no stack sends {repo}, which the switchboard routes. Best-effort ring: a miss only costs edge
+    # latency — the stack's */10 cron still ticks. loop_ns is <stack>-agents by convention.
+    _ring_stack="$(jq -r --arg r "$PROJECT" '.stacks[]|select([.repos[]]|index($r))|.name' "${HERE}/stacks.json" 2>/dev/null | head -1)"
+    if [ -n "$_ring_stack" ] && [ "$_ring_stack" != "null" ]; then
+      _door="{\"repo\":\"${PROJECT}\",\"stack\":\"${_ring_stack}\",\"loop_ns\":\"${_ring_stack}-agents\",\"unit\":\"-\"}"
     else
       _door="{\"repo\":\"${PROJECT}\",\"unit\":\"-\"}"
     fi

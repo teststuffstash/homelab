@@ -14,3 +14,16 @@ printf 'composed: [%s]\n' "$AFFINITY"
 # the pin list is an override (a second ride-tier node joins without a code change)
 DOCKER=1; RIDE_SIZE=large; AFFINITY=""; AGENT_LARGE_RIDE_NODES="nx-01 nx-03"; ride_size_envelope >/dev/null 2>&1
 printf 'override: [%s]\n' "$AFFINITY"; unset AGENT_LARGE_RIDE_NODES
+# fixer.rideMemory (homelab#5739): per-container memory over the class's; a docker ride that sets
+# either value runs on kata-docker (the runtime is printed for a docker ride only — no pod field reads it
+# otherwise); CPU stays the class's; a malformed value is ignored, loudly.
+for row in "1:1Gi:3Gi" "1::3584Mi" ":3Gi:3Gi" "1:3G:" "1:large:2Gi:" ; do
+  DOCKER="${row%%:*}"; rest="${row#*:}"; RIDE_SIZE=standard
+  case "$rest" in large:*) RIDE_SIZE=large; rest="${rest#large:}";; esac
+  RIDE_MEMORY_AGENT="${rest%%:*}"; RIDE_MEMORY_DIND="${rest#*:}"
+  AGENT_REQUESTS=""; AGENT_LIMITS=""; DIND_REQUESTS=""; DIND_LIMITS=""; AFFINITY=""; KATA_RUNTIME=""
+  ride_size_envelope 2>&1
+  printf 'row docker=%s in=mem:%s/%s → size=%s agent=%s/%s dind=%s/%s runtime=%s\n' "${DOCKER:-0}" \
+    "$RIDE_MEMORY_AGENT" "$RIDE_MEMORY_DIND" "$RIDE_SIZE" "$AGENT_REQUESTS" "$AGENT_LIMITS" "$DIND_REQUESTS" "$DIND_LIMITS" "${DOCKER:+$KATA_RUNTIME}"
+done
+RIDE_MEMORY_AGENT=""; RIDE_MEMORY_DIND=""

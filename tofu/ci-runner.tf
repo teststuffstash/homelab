@@ -17,8 +17,11 @@
 # templates/ci-runner-cloud-init.yaml.tftpl replaced the VM on apply (the snippet is re-created, and
 # the VM's user_data_file_id went with it — measured 2026-09-08: three merged template commits
 # applied as one destroy+create of VM 9001, 1m39s), which made every `github_runner_version` bump a
-# box-run VM replace. THE TRADE: a cloud-init edit now lands at the next ATTENDED recreate, never by
-# itself. A deliberate recreate is a scoped `plan -replace='proxmox_virtual_environment_vm.<name>[0]'`
+# box-run VM replace. ⚠ BUT a merged template edit still RECREATES BOTH RUNNERS, unattended: the
+# box's `apply_vm_recreate` (policy/mgmt/plan-input.yaml, `mode: "on"` since 2026-11-14) reads a
+# re-created seed snippet as a recreate candidate and runs each runner through runner-maintenance,
+# one VM per tick (docs/management-box.md §Non-Talos VMs). Merge a template edit only when that
+# recreate is wanted. The attended form is a scoped `plan -replace='proxmox_virtual_environment_vm.<name>[0]'`
 # (that flag overrides ignore_changes; never beside `-exclude`), then `scripts/runner-maintenance.sh
 # run <plan-id> <vm>` checks that plan's scope and applies it. The runner is stateless (boot-minted
 # registration, fresh disk), so a replace is a short CI-capacity window: do one runner at a time,
@@ -60,7 +63,7 @@ variable "ci_runner_memory_mb" {
   # true working set is ~2G + docker/kind cache; 12G was mostly page cache (9.9G available
   # measured mid-run). 6 cores at 17–26% were wasted on a single slot. 16G→12G 2026-09-08:
   # idle read 1.5G used / 8.7G cache / 14.4G available — the 4G funds wk-03's ARC headroom
-  # (variables.tf); the e2e p50 is sequencing-bound (PSI ~0), not memory-bound.
+  # (variables.tf); the system-test p50 is sequencing-bound (PSI ~0), not memory-bound.
 }
 
 variable "ci_runner_02_running" {
@@ -82,7 +85,7 @@ variable "ci_runner_02_ip_cidr" {
 
 variable "ci_runner_disk_gb" {
   type = number
-  # 80 → 120 (ADR-161, #3216): two concurrent e2e runs take ~15 GB on top of the cached images. Both
+  # 80 → 120 (ADR-161, #3216): two concurrent system-test runs take ~15 GB on top of the cached images. Both
   # thin pools were read first (pve 58 %, nx-02 69 %). Tofu grows the volume only; the guest needs
   # `growpart /dev/sda 1 && resize2fs /dev/sda1` (or a reboot, cloud-init does the same).
   default = 120
@@ -117,11 +120,10 @@ variable "github_runner_labels" {
 #
 # RENOVATE-TRACKED (FU-306 ruling, 2026-10-14) — the default stays a LITERAL string, which is the
 # regex manager's target. A bump re-renders the cloud-init snippet and NOTHING else: both VMs ignore
-# `initialization[0].user_data_file_id`, so the new snippet lands at the next ATTENDED recreate —
-# which the OPERATOR plans with `-replace` (header above); `scripts/runner-maintenance.sh run
-# <plan-id> <vm>` only checks that plan's scope and applies it — never by itself. THE TRADE:
-# a cloud-init edit no longer reaches a RUNNING runner on its own. The pin's only
-# job is to sit above GitHub's registration floor at that recreate; a running runner self-updates in
+# `initialization[0].user_data_file_id`, so tofu plans no VM diff — but the box's `apply_vm_recreate`
+# (mode "on", header above) reads the re-created snippet as a recreate candidate, so a merged bump
+# RECREATES BOTH RUNNERS through `scripts/runner-maintenance.sh`, one VM per tick, drained first.
+# The pin's only job is to sit above GitHub's registration floor at a recreate; a running runner self-updates in
 # place, so a bump that has not landed yet is not a stale runner.
 variable "github_runner_version" {
   description = "actions/runner release (check github.com/actions/runner/releases)."
@@ -251,10 +253,10 @@ resource "proxmox_virtual_environment_vm" "ci_runner" {
   # proxmox_virtual_environment_file.ci_runner_cloud_init — and the re-created file's id is unknown
   # at plan time, so this VM's `user_data_file_id` read as a change and the whole VM was replaced
   # (measured 2026-09-08). Ignore it: the snippet is a BOOT SEED, not a declaration of what the
-  # running VM has — the same shape as nx02.tf's `disk[0].file_id`. The new snippet lands at the next
-  # attended recreate, which the operator plans with `-replace` (header above); the script applies
-  # that plan. ⚠ The cost: a template edit no longer reaches a RUNNING runner by itself (the
-  # header's THE TRADE).
+  # running VM has — the same shape as nx02.tf's `disk[0].file_id`. The new snippet still lands by
+  # itself: the box's `apply_vm_recreate` (mode "on", header above) recreates each runner through
+  # runner-maintenance when its snippet is re-created; attended, it is a `-replace` plan the script
+  # applies.
   lifecycle {
     ignore_changes = [initialization[0].user_data_file_id]
   }

@@ -3,7 +3,7 @@
 `python3 -m launch.launch_run --checkout <dir> -- <launcher argv…>` is the whole launcher of a ride. It
 starts the dispatch run, then the follow run with what that one left, runs the round again when the follow run
 says so, and ends with the launcher's exit code. Each run is a process of its own; this module makes no call of
-`gh` or `kubectl` and sends no request. It supplies what a launcher supplies by itself (the ground rules, the
+`gh` or `kubectl`, and sends one request, the report of its own end to the Pushgateway. It supplies what a launcher supplies by itself (the ground rules, the
 image pins, the attempt, the context repos of `circles`).
 
 The follow run's stdout and stderr are this process's own. The dispatch run's lines go to stderr when it has
@@ -16,10 +16,14 @@ Standard library only; it parses at Python 3.11's grammar (the launcher pods' `p
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+import urllib.request
 from collections.abc import Mapping, Sequence
 
 from launch.argv import Launch, parse_launch
@@ -30,6 +34,11 @@ CONTEXT_REPOS = {"circles": ("https://github.com/teststuffstash/circles-iac.git"
                              "https://github.com/teststuffstash/homelab.git")}
 NO_DISPATCH = "launch: the dispatch run ended without an answer — no ride is followed"
 NO_FOLLOW = "launch: the follow run ended without an answer — the ride goes on without its launcher"
+
+PUSHGATEWAY = "http://prometheus-pushgateway.monitoring.svc.cluster.local:9091"
+NAMESPACE_FILE = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
+PUSH_SECONDS = 10
+PUSH_FAILED = "launch-island: signal push failed"
 
 Records = list[tuple[str, str]]
 
@@ -90,11 +99,50 @@ def _say(line: str) -> None:
     _write(line + "\n")
 
 
+def pushgateway(env: Mapping[str, str]) -> str:
+    """The report's address (LAUNCH-SWITCH-REPORT), or the empty text: nothing is pushed."""
+    if "AGENT_PUSHGATEWAY_URL" in env:
+        return env["AGENT_PUSHGATEWAY_URL"]
+    if not os.path.exists(env.get("LAUNCH_ISLAND_POD_NAMESPACE_FILE") or NAMESPACE_FILE):
+        return ""
+    return env.get("LAUNCH_ISLAND_PUSHGATEWAY_DEFAULT") or PUSHGATEWAY
+
+
+def report_end(env: Mapping[str, str], repo: str, code: int, erred: bool) -> None:
+    """One PUT of the ride-end group; a report, never a gate. The bound holds for the whole request, the name's
+    lookup included, so it is sent from a thread this process does not wait for any longer."""
+    gateway = pushgateway(env)
+    if not gateway:
+        return
+    label = re.sub(r"[^A-Za-z0-9._-]", "_", repo or "none")
+    url = f"{gateway}/metrics/job/launch_island_member/member/ride-end/repo/{label}"
+    gauges = (("launch_island_ride_last_end_timestamp_seconds", int(time.time())),
+              ("launch_island_ride_last_exit_code", code),
+              ("launch_island_ride_erred", int(erred)))
+    body = "".join(f"# TYPE {name} gauge\n{name} {value}\n" for name, value in gauges)
+    sent: list[bool] = []
+
+    def send() -> None:
+        try:
+            request = urllib.request.Request(url, data=body.encode("utf-8"), method="PUT")
+            with urllib.request.urlopen(request, timeout=PUSH_SECONDS):
+                sent.append(True)
+        except Exception:  # whatever went wrong, the ride's exit code stays as it is
+            pass
+
+    thread = threading.Thread(target=send, daemon=True)
+    thread.start()
+    thread.join(PUSH_SECONDS)
+    if not sent:
+        _say(PUSH_FAILED)
+
+
 class Runs:
     """The run that is going, and the stop that was asked for."""
 
     def __init__(self) -> None:
         self.stopped = 0  # the first signal of a stop
+        self.broke = False  # one of the two runs ended without an answer
         self.going: subprocess.Popen[bytes] | None = None
 
     def signal(self, signum: int, _frame: object = None) -> None:
@@ -149,6 +197,7 @@ def launch(runs: Runs, checkout: str, argv: list[str], env: Mapping[str, str], t
             return int(given["EXIT"])
         if outcome != "created":
             if not runs.stopped:
+                runs.broke = True
                 _say(NO_DISPATCH)
             return 1
         if runs.stopped:
@@ -164,6 +213,7 @@ def launch(runs: Runs, checkout: str, argv: list[str], env: Mapping[str, str], t
         followed = dict(read_answer(out) or [])
         if followed.get("OUTCOME") not in ("ended", "left"):
             if not runs.stopped:
+                runs.broke = True
                 _say(NO_FOLLOW)
             return 0
         if "AGAIN" not in followed:
@@ -181,7 +231,10 @@ def main(args: list[str]) -> int:
         signal.signal(name, runs.signal)
     with tempfile.TemporaryDirectory(prefix="launch-run-") as tmp:
         code = launch(runs, args[1], args[3:], os.environ, tmp)
-    return 128 + runs.stopped if runs.stopped else code
+    stopped = runs.stopped  # read once: what is reported is what this run ends with
+    code = 128 + stopped if stopped else code
+    report_end(os.environ, next(iter(args[3:]), ""), code, runs.broke and not stopped)
+    return code
 
 
 if __name__ == "__main__":

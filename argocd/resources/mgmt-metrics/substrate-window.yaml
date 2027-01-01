@@ -1,0 +1,63 @@
+# The substrate window's belt (ADR-180, docs/management-box.md §MB6 "Detection"). The management
+# sentinel (mgmt/scripts/mgmt-sentinel.sh) keeps a hold ledger of the open PRs whose substrate change
+# — a Talos, Kubernetes or Cilium version — the window holds, and writes it with the window's
+# calendar to its textfile at the end of every pass (job mgmt-node, mgmt_substrate_window_*).
+# While the policy reads `mode: shadow` (mgmt_substrate_window_mode{mode="shadow"}) nothing is
+# withheld: the ledger records what the sentinel WOULD hold, and these rules read the same series.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: mgmt-substrate-window
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: mgmt-substrate-window
+      rules:
+        # A WINDOW PASSED AND A PATCH PR IS STILL HELD. A patch-class PR is the one the window's
+        # clock releases, so one that was held before a window opened and is still open after that
+        # window closed was not released by it — not approved, not green, a stop marker, a budget
+        # that did not fit, or (in shadow) simply not merged. The attended class is a person's and
+        # never fires here.
+        #   mgmt_substrate_window_held_since_timestamp_seconds{pr,component,class}  when the PR was
+        #       first seen holding its key (component, from, to); the series ends with the entry —
+        #       the PR merged or closed, or its target changed (a new key starts again)
+        #   mgmt_substrate_window_last_open / last_close_timestamp_seconds  the last CLOSED window
+        # "Held since before the last window OPENED" is strict: a PR first seen at the opening
+        # instant or during the window was not waiting for it. "An hour after it closed" is in the
+        # expr, so a Prometheus restart cannot move it.
+        # SIZED NOT TO STAND: the expr is true only from 1 h to 25 h after a close. One firing of
+        # at most a day per PR per window — a PR that stays held for months fires once after each
+        # window it misses (every 14 or 21 days) and is silent in between. A box that stops writing
+        # the series fires nothing here; that is MgmtBoxDown's and (FU-305) the sentinel-loop belt's.
+        - alert: MgmtSubstrateHeldPastWindow
+          expr: |
+            (
+              mgmt_substrate_window_held_since_timestamp_seconds{class="patch"}
+                < on (job, instance) group_left ()
+              mgmt_substrate_window_last_open_timestamp_seconds
+            )
+              and on (job, instance)
+            ((time() - mgmt_substrate_window_last_close_timestamp_seconds) > 3600)
+              and on (job, instance)
+            ((time() - mgmt_substrate_window_last_close_timestamp_seconds) < 25 * 3600)
+          for: 5m
+          # triage none: the box's own gate lifecycle — the cause is on the PR (review, checks, a stop marker), not an in-cluster fault
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "Substrate window: PR #{{ $labels.pr }} ({{ $labels.component }} patch) was held before the last window opened and is still open after it closed"
+            description: >-
+              The substrate window (ADR-180) that closed
+              {{ with query "time() - mgmt_substrate_window_last_close_timestamp_seconds" }}{{ . | first | value | humanizeDuration }}{{ end }}
+              ago did not take homelab PR #{{ $labels.pr }}, a {{ $labels.component }} patch the
+              window has held since {{ $value | humanizeTimestamp }} — before that window opened.
+              {{ if query "mgmt_substrate_window_mode{mode='shadow'} == 1" }}The window is in
+              SHADOW mode: nothing was withheld, so the PR simply did not merge in that time (not
+              approved, a red check, not armed).{{ else }}The window's clock releases a patch only
+              when it is armed, approved and green and no stop marker stands.{{ end }}
+              Read the PR's `management-sentinel` status and its verdict comment, then the box:
+              `journalctl -u mgmt-sentinel --since -2d | grep -i substrate` on 192.168.2.53, and
+              the ledger `/var/lib/mgmt/sentinel/held.json`. It fires once, for at most a day,
+              after each window the PR misses; the next window opens
+              {{ with query "mgmt_substrate_window_next_open_timestamp_seconds" }}{{ . | first | value | humanizeTimestamp }}{{ end }}.
+              Design: docs/management-box.md §MB6 "Detection".

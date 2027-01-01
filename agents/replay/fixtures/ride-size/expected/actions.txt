@@ -47,4 +47,15 @@ OUT       requiredDuringSchedulingIgnoredDuringExecution:
 OUT         nodeSelectorTerms:
 OUT           - matchExpressions:
 OUT               - { key: kubernetes.io/hostname, operator: In, values: ["nx-01", "nx-03"] }]
+OUT → ride size class: standard (agent { cpu: "2", memory: "1Gi" }, dind { cpu: "2",    memory: "3Gi" })
+OUT row docker=1 in=mem:1Gi/3Gi → size=standard agent={ cpu: "500m", memory: "1Gi" }/{ cpu: "2", memory: "1Gi" } dind={ cpu: "500m", memory: "3Gi" }/{ cpu: "2",    memory: "3Gi" } runtime=kata-docker
+OUT → ride size class: standard (agent { cpu: "2", memory: "2Gi" }, dind { cpu: "2",    memory: "3584Mi" })
+OUT row docker=1 in=mem:/3584Mi → size=standard agent={ cpu: "500m", memory: "2Gi" }/{ cpu: "2", memory: "2Gi" } dind={ cpu: "500m", memory: "3584Mi" }/{ cpu: "2",    memory: "3584Mi" } runtime=kata-docker
+OUT → ride size class: standard (agent { cpu: "6", memory: "3Gi" })
+OUT row docker=0 in=mem:3Gi/3Gi → size=standard agent={ cpu: "500m", memory: "3Gi" }/{ cpu: "6", memory: "3Gi" } dind=/ runtime=
+OUT WARN: fixer.rideMemory.agent is not <n>Mi or <n>Gi — using the class's
+OUT → ride size class: standard (agent { cpu: "2", memory: "2Gi" }, dind { cpu: "2",    memory: "2560Mi" })
+OUT row docker=1 in=mem:3G/ → size=standard agent={ cpu: "500m", memory: "2Gi" }/{ cpu: "2", memory: "2Gi" } dind={ cpu: "500m", memory: "2560Mi" }/{ cpu: "2",    memory: "2560Mi" } runtime=kata
+OUT → ride size class: large (agent { cpu: "8", memory: "2Gi" }, dind { cpu: "6",    memory: "6Gi" })
+OUT row docker=1 in=mem:2Gi/ → size=large agent={ cpu: "2",    memory: "2Gi" }/{ cpu: "8", memory: "2Gi" } dind={ cpu: "1",    memory: "6Gi" }/{ cpu: "6",    memory: "6Gi" } runtime=kata-docker
 RC 0

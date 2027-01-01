@@ -85,13 +85,21 @@ data:
     ## Ride size class (`fixer.rideSize: standard | large`)
 
     The envelope above is `standard`, the default. A stack whose rides spend their time in their
-    own gates (a parallel test suite, a kind e2e) sets `fixer.rideSize: large`: agent 10Gi with an
+    own gates (a parallel test suite, a kind system test) sets `fixer.rideSize: large`: agent 10Gi with an
     8-CPU burst, plus dind 6Gi with a 6-CPU burst under `fixer.docker` (~16.5Gi including kata
     overhead). Memory requests equal limits, so a gate that sizes itself from the cgroup
     (`/sys/fs/cgroup/memory.max`, `nproc`) sees the real budget — size `pytest -n` from
     `memory.max`, never from the host. `large` is pinned to the 64G ride-tier node, so fewer rides run
     at once; it is sized where test speed-ups flatten (~8 xdist workers, ~6 kind cores), not to a
     CI runner's whole node. An unknown value renders `standard` and the launcher log says so.
+
+    ## Per-container memory (`fixer.rideMemory: { agent: <n>Mi|Gi, dind: <n>Mi|Gi }`)
+
+    Sets one container's memory over the class's; CPU stays the class's. A docker ride that sets
+    either runs on RuntimeClass `kata-docker`, whose 2304Mi overhead covers the microVM's own base
+    memory, so the pod needs agent + dind + 2304Mi on one kata node (more than an 8G laptop holds
+    beside a standard dind). Read the ride-memory dashboard (Grafana folder `launch`) before and
+    after a change: it shows each ride's working set against its ceiling, agent against dind.
 
     ## The subscription claude tier (`fixer.claudeTier: true`)
 

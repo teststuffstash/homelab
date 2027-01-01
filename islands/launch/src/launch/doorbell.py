@@ -28,7 +28,6 @@ class Ring:
 @dataclass(frozen=True)
 class StackRow:
     name: str
-    graduated: bool
 
 
 Post = Callable[[Ring], object]
@@ -50,7 +49,7 @@ def ring(
     if not tasked(task) or runs_again:
         return None
     payload: dict[str, str] = {"repo": repo}
-    if stack is not None and stack.graduated:
+    if stack is not None:
         payload["stack"] = stack.name
         payload["loop_ns"] = f"{stack.name}-agents"
     payload["unit"] = "-"

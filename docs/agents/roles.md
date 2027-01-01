@@ -343,7 +343,9 @@ never harder posture on quiet ones.
   undefined** (IAC-G10 — [`iac-lane.md`](iac-lane.md) §Who owns a symptom).
   **Self-referential gate BUILT 2026-08-04** (`responder-argo.yaml`, deterministic — the alert
   label `platform_machinery: "true"` ∨ a platform namespace ∨ alertname `Agent*`): those alerts
-  cap the outcome at report-only and stamp `self-referential: true` on the issue, **because the
+  are capped on MERGING, not on working — the session may author a fix PR and have it reviewed, and
+  must never arm auto-merge on it (refined 2026-08-04; the brief string in `responder-argo.yaml` is
+  the binding rule) — and stamp `self-referential: true` on the issue, **because the
   alerts most likely to want a fixer are the ones that disable it** — the pod, the pull, the PVC
   attach, the git token or the CI runners it needs are the broken thing. Verified against 11 alert
   shapes from the corpus (7 self, 4 dispatchable).
@@ -463,20 +465,26 @@ never harder posture on quiet ones.
   predicate = the digest `agents/deep-dig-select.sh select` builds (deterministic shell, replayed
   by `agents/deep-dig-test.sh`): a `dig` alert that has STOOD ≥ 6 h on Alertmanager or RECURRED on
   ≥ 3 of the last 7 days (Prometheus's `ALERTS` series, one instant read per day — a stock-chart
-  name carries no `triage` there, so it is resolved from the relabel map as Alertmanager would), and
+  name carries no `triage` there, so it is resolved from the relabel map as Alertmanager would;
+  recurrence is counted per (alert, subject), never per alert name, and a name recurring only across
+  subjects is not dug: the digest lists it in `spread`), and
   that NOTHING already explains — a declared window naming it, an OPEN issue anywhere in the org
-  whose title names it, an open follow-up item, an explicit `dig-explained: <Alert> — <reason>` line
-  in the seat's meta-state (a bare mention — a wind-down's standing-alerts list — explains nothing,
-  2026-10-12), or a dig finding
+  whose title names it, an explicit `dig-explained: <Alert> — <reason>` line inside an open follow-up
+  item or in the seat's meta-state (a bare mention explains nothing in either — a wind-down's
+  standing-alerts list, 2026-10-12; a follow-up's passing "Next: read <Alert>", 2026-12-29), or a dig finding
   for the same (alert, subject) within 7 d (keyed on the `members` the harvest stamps on each
   finding from the run's own digest — never on the session's free-text `alerts`). The explained set is RECORDED in the digest with its
-  reason, so the session reads the record instead of re-deriving it. An issue, follow-up or
-  meta-state explanation is not permanent: when the alert has stood through the whole lookback
-  and no dig has looked at it for a hold period, it is selected as a **re-test** group carrying
+  reason, so the session reads the record instead of re-deriving it; each selected alert also
+  carries its newest earlier findings (`prior`, header step 5), which the session confirms or
+  refutes rather than rebuilds. An issue, follow-up or
+  meta-state explanation is not permanent: when the alert has stood through the whole lookback, or
+  is quiet now but recurred on most of it, and no dig has looked at it for a hold period, it is
+  selected as a **re-test** group carrying
   the record, which the session tests against live evidence (rule and constants: the selector's
   header, step 3b; FU-249). Fresh groups rank ahead of re-tests under the group cap. The subject is the responder's
   own cascade, extracted from `responder-argo.yaml` at run time (one home, pinned by the responder's
-  fixtures); grouping is by ONSET (hour bucket) and HOST — the two correlation keys the 2026-10-03
+  fixtures), and an alert, firing or quiet, whose subject is `alert:<name>` also carries the series'
+  identity labels (`alert:<name>{k=v,…}` — one key for both candidate sources); grouping is by ONSET (hour bucket) and HOST — the two correlation keys the 2026-10-03
   audit named ([`../spikes/responder-week-audit.md`](../spikes/responder-week-audit.md)
   §2026-10-03: every real win of the paused week was a standing alert the seat had seen for days,
   each needing 20–50 tool calls); at most 4 groups per run, the rest deferred by name.
@@ -494,7 +502,10 @@ never harder posture on quiet ones.
   [`../loki-tenancy.md`](../loki-tenancy.md) §Tightening says must land its three moves together —
   open on FU-249), kubectl READS under the coordinator SA (the brief names no
   permission: [`agents/kube-reads.sh`](../../agents/kube-reads.sh) lists the SA's reads when the brief is
-  rendered, with the `kubectl auth can-i` check for anything else; a read it cannot make that
+  rendered, with the `kubectl auth can-i` check for anything else, and after them every CHANGE RBAC
+  grants the SA — any verb other than get/list/watch, cluster-wide and per namespace, read from
+  `auth can-i --list` in every namespace, with the sentence that a listed grant is not permission to
+  act; the same output is the responder's and island intake's kube paragraph; a read it cannot make that
   mattered is a `TOOL_GAP` line), gh, the fresh clone. belt =
   `deep_dig_*` gauges (job `deep_dig`) + `DeepDigStale` (2 d, restart-gap hardened like
   `RetroReportOverdue`); `meta-alert-crosscheck.sh` names the firing `dig` set once per sweep as

@@ -23,8 +23,11 @@ DEST="${GARAGE_BACKUP_DIR:-$ROOT/backups/garage}"
 
 # ert-snapshots (60.4GB, 252k objects) is excluded BY DECISION, not by oversight: the oracle-fleet
 # ingestion re-downloads its source zip, so it is recoverable at the cost of a long re-ingest.
+# renovate-cache is Renovate's package cache (scripts/renovate-cache.sh): disposable, rebuilt by the
+# next run, and the browse key this script reads with holds no grant on it — a sync would be
+# AccessDenied and `set -e` would end the whole backup.
 # Everything else here is either irreplaceable or cheap to hold. Override with GARAGE_BACKUP_SKIP.
-SKIP="${GARAGE_BACKUP_SKIP:-ert-snapshots}"
+SKIP="${GARAGE_BACKUP_SKIP:-ert-snapshots renovate-cache}"
 
 LIST_ONLY=0
 [ "${1:-}" = "--list" ] && LIST_ONLY=1

@@ -328,10 +328,15 @@ scope.
     `generations_24h`) and keys the group — a cooled pair ⇒ provider latch (report only), a model
     struck across providers ⇒ ONE `model-nomination:` record issue, neither ⇒ `agent/error` +
     ONE `fleet-strike:` issue with a `fleet-strike-fp:` marker; an unreadable router status is
-    fail-closed and loud.
+    fail-closed and loud. Since homelab#5564 the script names no router address, so the reader runs
+    only where `ROUTER_STATUS_URL` is set (its replay families); a production pass skips it, and the
+    scan island's fleet stage (`SCAN-CLAUSE-FLEET`,
+    [`islands/scan/specs/scan-decision.md`](../../islands/scan/specs/scan-decision.md)) attributes
+    strikes on the gateway's cooled cells.
   - evidence: replay `agents/replay/fixtures/fleet-reader-rekey` (the three branches, the clean-retry
     refutation, the unreadable router, the FU-202 key-class exclusion) +
-    `agents/replay/fixtures/fleet-strike-reader` (the us-case ticks); the `fleet-strike:` /
+    `agents/replay/fixtures/fleet-strike-reader` (the us-case ticks) +
+    `agents/replay/fixtures/fleet-reader-no-address` (no address, no reader); the `fleet-strike:` /
     `model-nomination:` issue titles.
 - **The strike comment remains the store FOR NOW, with a named debt**: migrate the strike READERS
   (the chain-walk, the ≥2-in-24h rule) to the router store's `strikes` table, then demote the
@@ -461,7 +466,7 @@ owner per fact; every other consumer ASKS:
 
 | fact | owner | rule | anchor / evidence |
 |---|---|---|---|
-| live cell state — the `(model, provider)` cooldown + the per-cell hold | **the router** (`router.py`), served on `GET /router-status` and `/metrics` | the scan *asks* the router which cells are cooled; it never walks strike comments to reconstruct it (Goal #1640 acceptance 5's reader half — the fleet reader reads `/router-status` → `pair_cooldowns` each pass and fails closed when it cannot) | anchor: `router.py:pair_cooldowns`, `router.py:status_summary`, `agents/coordinator-scan.sh` (the fleet reader's `/router-status` ask); evidence: replay `fleet-reader-rekey`, `router_cell_cooldown{model,provider}`, `/router-status` → `pair_cooldowns` |
+| live cell state — the `(model, provider)` cooldown + the per-cell hold | **the router** (`router.py`), served on `GET /router-status` and `/metrics` | the scan *asks* the router which cells are cooled; it never walks strike comments to reconstruct it (Goal #1640 acceptance 5's reader half — the fleet reader reads `/router-status` → `pair_cooldowns` on a pass that has a router address (none in production since homelab#5564) and fails closed when it cannot) | anchor: `router.py:pair_cooldowns`, `router.py:status_summary`, `agents/coordinator-scan.sh` (the fleet reader's `/router-status` ask); evidence: replay `fleet-reader-rekey`, `router_cell_cooldown{model,provider}`, `/router-status` → `pair_cooldowns` |
 | the GitHub-side facts (labels, PR state, checks) | **github-exporter** — and only these | the monitoring surface for routing is the router's own gauge, not a GitHub-derived one | anchor: `argocd/` github-exporter resources; evidence: `router_cell_cooldown` scrape |
 | key and budget lifecycle (mint, cap, credit, top-up) | **openrouter-operator** | nothing else mints or budgets a key; the proxy only *reads* the resulting balance | anchor: `agents/fixer/openrouter-operator/`; evidence: `router_account_credit_usd` |
 | durable history (what happened, per run) | **the ledger / the router store** | history is never a live signal: a decision reads the cooldown/strike state, never "what the comments said" | anchor: `agents/ledger.py`; evidence: `/router-status` → `rows`, `generations_24h` |

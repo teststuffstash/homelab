@@ -8,7 +8,7 @@
 # root's invariant (providers.tf: separate state, never destroyed with the cluster).
 #
 # Why an LXC on nx-02, not a VM: nx-02's RAM is committed (60.5/62 GiB to its VMs, 2026-10-02) and
-# an LXC costs only what Garage uses; its 700 G `local-lvm` thin pool on the SA400 was empty. The
+# an LXC costs only what Garage uses; its `local-lvm` thin pool on the SA400 was empty (700 G then; 300 G mirrored since 2026-12-29). The
 # pool is metered (`pve_lvm_thin_pool_data_percent{host="nx-02"}`, the PveThinPool* alerts).
 #
 # Like matchbox.tf this only creates the container shell + seeds the SSH key; Garage itself

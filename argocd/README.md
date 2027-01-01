@@ -33,7 +33,7 @@ tofu/argocd.tf ──installs──► ArgoCD  +  seeds: infisical-secrets, infi
           "idp" ────► github.com/teststuffstash/idp-iac//apps  (the idp stack, oracle-shaped; PRIVATE
                       → the repo-idp-iac-github credential. AppProject + namespaces in
                       argocd/platform/idp-{project,namespaces}.yaml; the living reference's namespace
-                      and its bounds in idp-reference.yaml.)
+                      and its bounds in idp-reference.yaml, the real-card TARA's in idp-trial.yaml.)
 ```
 
 ## Secret flow

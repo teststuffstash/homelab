@@ -1,0 +1,15 @@
+# harness-run-arms — the shared harness runner's acceptance suite (homelab#5554, Goal #4659).
+#
+# CONDITION UNDER REPLAY: agents/harness-run.sh is the ONE place a gateway-admitted `claude` or
+# `codex` session runs for the reviewer and the coordinator. Its lessons (file transport past
+# 128 KiB, stdin /dev/null, codex's -c flags before the bypass flag, normalized result JSON with
+# null unreported cost, rc 127 + AGENT_COORDINATOR_IMAGE on a missing harness, optional turn
+# bound) are pinned directly against PATH stubs by agents/harness-run-test.sh.
+#
+# mode: suite — self-asserting behaviour suite (reads the committed tree's scripts).
+name: harness-run-arms
+mode: suite
+source: agents/harness-run.sh
+entrypoint: agents/harness-run-test.sh
+requires:
+  - jq

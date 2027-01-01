@@ -49,7 +49,8 @@ spec:
     actions: read            #   the run behind a red check
   repositories:              #   the install FIRST: a token request naming an uninstalled repo fails for all
     - homelab
-    - oracle-fleet           #   the one stack claim declaring repos[].intake.facts today
+    - oracle-fleet           #   a stack claim declaring repos[].intake.facts
+    - idp-system             #   the idp stack's repo (operator, 2026-12-30; the App's install verified first)
 ---
 # 3) Drive the generator → the Secret the CronWorkflow will read (key `token` → GH_TOKEN).
 apiVersion: external-secrets.io/v1

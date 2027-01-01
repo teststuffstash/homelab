@@ -1,29 +1,36 @@
 # Mirror blob warmer — the fix leg of RegistryMirrorColdBlobAbandoned (homelab#1985 S9 sweep; the
 # detector, its mechanism block and replay are in prometheusrule.yaml, one home).
 #
-# THE FAULT. A pull-through cache fill is TIED TO THE CLIENT REQUEST that started it: when the
-# consumer gives up (docker waits 30 s for headers; MCR's CDN streamed at ~0.4 MB/s on 2026-10-20)
-# the fill is cancelled with it and nothing is cached, so every later pull starts from zero and
-# fails the same way. The mcr mirror sat wedged on one playwright layer for ~3 days (22 blob 500s)
-# until a client with no timeout fetched it once.
+# THE FAULT. In registry 3.1.4 and earlier a pull-through cache fill was TIED TO THE CLIENT REQUEST
+# that started it: when the consumer gave up (docker waits 30 s for headers; MCR's CDN streamed at
+# ~0.4 MB/s on 2026-10-20) the fill was cancelled with it and nothing was cached. The mcr mirror sat
+# wedged on one playwright layer for ~3 days (22 blob 500s) until a client with no timeout fetched
+# it once. And while a hung client held a fill, other downloads of that blob were not stored
+# (2026-12-29, homelab#5683).
+# FROM 3.1.5 each missing blob has ONE shared download that outlives the clients waiting on it, so
+# a client that leaves no longer ends the fill. The download is cut at
+# REGISTRY_PROXY_CACHEWRITETIMEOUT (15m on the mirrors; default 5m), and then nothing is stored.
+# A client receives nothing until the mirror has the whole blob, so a first pull whose fill takes
+# longer than docker's 30 s header wait still fails; a later pull is served from the store.
 #
-# WHY THIS SHAPE, NOT THE OTHER CANDIDATES (evidence in the PR, homelab#1985 thread):
-#   - registry config cannot fix it: GET headers already go out early (cold GET TTFB 0.49 s,
-#     measured 2026-10-24); the fill-to-request coupling has no knob in registry:3.
-#   - consumer retries cannot converge: each retry restarts the fill from byte 0 at the upstream's
-#     rate — the 22 failed pulls over 3 days are that experiment.
+# WHY THIS SHAPE, NOT THE OTHER CANDIDATES (decided on 3.1.4; evidence in the homelab#1985 thread):
+#   - registry config could not fix it: GET headers already went out early (cold GET TTFB 0.49 s,
+#     measured 2026-10-24) and 3.1.4 had no knob for the fill-to-request coupling.
+#   - consumer retries could not converge: each retry restarted the fill from byte 0 at the
+#     upstream's rate — the 22 failed pulls over 3 days are that experiment.
 #   - pre-warm-on-pin-change (the ghcr shape, .github/workflows/ci.yaml → warm-registry-mirror.sh)
 #     needs the pin to live in THIS repo; the MCR pins live in stack repos the platform cannot see.
-#   So the mirror warms ITSELF: whatever a consumer just asked for, the warmer finishes patiently.
+#   So the mirror warms ITSELF. From 3.1.5 a fill a consumer started finishes without help; the
+#   warmer remains for the blobs no client asked for (a pull aborts before reaching them) and for
+#   fills that failed (upstream drop, or cut at the limit).
 #
 # MECHANISM. A sidecar in the mirror pod reads the store (read-only mount) every 60 s: for every
 # IMAGE manifest (not an index) cached in the last WINDOW_MIN minutes, each config/layer blob that
-# is not fully in the store (blob data + this repository's layer link) is fetched ONCE through the
-# mirror on localhost, serially, with no client header timeout — so the fill runs to completion
-# and caches. A consumer's first pull of a fresh layer may still fail (it races the warmer), but
-# the blob is warm by the retry/next run instead of wedged for days. Not-yet-complete blobs are
-# simply seen again next cycle (an upstream drop mid-stream, or the warmer having joined a
-# consumer's in-flight fetch that then died — the in-flight path streams without storing).
+# is not fully in the store (blob data + this repository's layer link) is fetched through the
+# mirror on localhost, serially. It waits longer for a response than the registry's fill limit, so
+# a fill that finishes inside the limit is not logged as FAILED. If a consumer's fill of that blob
+# is already running, the warmer waits on the same download. A blob still missing afterwards is
+# simply seen again next cycle.
 # WINDOW_MIN (72h) stays well under REGISTRY_PROXY_TTL (168h), so the warmer never resurrects a
 # blob the TTL scheduler evicted from an old manifest.
 #
@@ -42,9 +49,10 @@ data:
     BLOBS=/var/lib/registry/docker/registry/v2/blobs/sha256
     WINDOW_MIN="${WINDOW_MIN:-4320}"
     INTERVAL="${INTERVAL:-60}"
-    # busybox wget -T is the READ-idle timeout (not a total cap): a stalled upstream is dropped
-    # after this many seconds and retried next cycle; a slow-but-moving one runs to completion.
-    READ_TIMEOUT="${READ_TIMEOUT:-300}"
+    # busybox wget -T is the READ-idle timeout (not a total cap). From registry 3.1.5 the mirror
+    # sends nothing until it has the whole blob, so this must stay LONGER than the registry's
+    # REGISTRY_PROXY_CACHEWRITETIMEOUT (15m = 900 s), which is what ends a stalled upstream fill.
+    READ_TIMEOUT="${READ_TIMEOUT:-1200}"
 
     cached() { # <repo> <digest>
       d="${2#sha256:}"
@@ -63,10 +71,12 @@ data:
           cached "$repo" "$dg" && continue
           t0=$(date +%s)
           if wget -q -T "$READ_TIMEOUT" -O /dev/null "http://127.0.0.1:5000/v2/$repo/blobs/$dg"; then
-            # The registry commits the blob just AFTER the response ends (first live run, 2026-10-24:
-            # an 820 MB fill read as not-stored at once, data on disk seconds later) — give it 30 s.
+            # History (3.1.4 and earlier): the registry committed the blob just AFTER the response
+            # ended (first live run, 2026-10-24: an 820 MB fill read as not-stored at once, data on
+            # disk seconds later). From 3.1.5 the blob is committed before any response header or
+            # byte is sent; the 30 s poll stays as a plain safety check.
             n=0; until cached "$repo" "$dg" || [ "$n" -ge 15 ]; do sleep 2; n=$((n + 1)); done
-            if cached "$repo" "$dg"; then res=warmed; else res="fetched-not-stored (joined an in-flight fill?) — retry next cycle"; fi
+            if cached "$repo" "$dg"; then res=warmed; else res="fetched-not-stored (GET succeeded but the blob data or layer link is missing; see the registry log) — retry next cycle"; fi
           else
             res="FAILED rc=$? — retry next cycle"
           fi

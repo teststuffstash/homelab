@@ -52,6 +52,13 @@ groups:
         labels:
           severity: warning
           triage: none
+      - alert: MgmtApplyRunnerVerbFailed
+        expr: |
+          max by (job, instance, vm, window, log) (mgmt_apply_runner_stopped_info) == 1
+        for: 10m
+        labels:
+          severity: warning
+          triage: none
       - alert: MgmtApplyDeferredByVerdict
         expr: |
           mgmt_apply_deferred_verdict == 1
@@ -146,6 +153,19 @@ groups:
           mgmt_substrate_minors_behind >= 1
             unless on (component)
           (time() - mgmt_substrate_newer_minor_released_timestamp_seconds) <= 7 * 86400
+            unless on (component)
+          time() <= mgmt_substrate_newer_minor_window_close_timestamp_seconds
+        for: 7d
+        labels:
+          severity: warning
+          triage: none
+      - alert: MgmtSubstratePatchBehind
+        expr: |
+          mgmt_substrate_patches_behind >= 1
+            unless on (component)
+          (time() - mgmt_substrate_newer_patch_released_timestamp_seconds) <= 7 * 86400
+            unless on (component)
+          time() <= mgmt_substrate_newer_patch_window_close_timestamp_seconds
         for: 7d
         labels:
           severity: warning

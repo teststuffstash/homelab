@@ -204,7 +204,8 @@ spec:
             description: "The Friday 06:00Z island-rules-digest CronWorkflow (ns agent-coordinator) has not delivered a report PR or a no-change record in over 7 days. Changes to the island rules files (the briefs and rules launchers hand sessions) are not reaching the operator's weekly read. Check: argo -n agent-coordinator cron get island-rules-digest and the newest island-rules-digest-* workflow; re-fire via: argo -n agent-coordinator submit --from cronworkflow/island-rules-digest. Brief: docs/agents/retros/ISLAND-RULES-BRIEF.md; change record: agents/island_rules.py changes."
         # ── the scan island's member report (islands/scan/specs/switch-over.md, SCAN-SWITCH-REPORT) ──
         # islands/scan/bin/member.sh pushes scan_island_member_erred{impl,member,repo} after every
-        # run of an entry point; impl="new" is the island's member, impl="old" the fallback script.
+        # run of an entry point whose first argument is <owner>/<repo> or holds no `/`; impl="new" is
+        # the island's member, impl="old" the fallback script.
         # Only the new member pages: the old script's faults are the fallback's, not the island's.
         # for: 45m is three */15 updater passes. Fixture: scan-island-member.promtool-test.
         - alert: ScanIslandMemberErred
@@ -251,7 +252,8 @@ spec:
         # islands/launch/bin/member.sh pushes launch_island_member_erred{impl,member,role,stack} and the
         # last exit code / run timestamp after every admission; impl="new" is the island, impl="old" the
         # fallback. A worker ride the island's launcher takes (bin/launcher.sh) never calls member.sh: its
-        # admission is in none of these series, and no alert reads it. An admission runs on demand and the Pushgateway keeps a group's last run until the
+        # admission is in none of these series; how its launch run ended is LaunchIslandRideErred's, below.
+        # An admission runs on demand and the Pushgateway keeps a group's last run until the
         # next one, so a held gauge alone proves nothing: every sample of two hours must have erred and
         # the run timestamp must have changed twice or more (three sampled runs). No `for`: it fires two
         # hours after the last good run. Fixture: launch-island-member.promtool-test (#5024).
@@ -263,7 +265,21 @@ spec:
             triage: dig
           annotations:
             summary: "Every sampled launch admission of {{ $labels.stack }} {{ $labels.role }} in the last two hours failed in the launch island"
-            description: "SYMPTOM ONLY — over the last two hours the launch island's admission for stack {{ $labels.stack }}, role {{ $labels.role }} was sampled on three runs or more and every one failed, in the island's code or at the gateway. This alert covers the launches the old launcher still makes, a reviewer's first of all: a worker ride the launch island's launcher takes reports no admission here, and goes back to the old launcher by LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1 in islands/launch/bin/launcher.sh. A launch this alert covers starts nothing while its admission fails. The exit code is launch_island_member_last_exit_code with the same labels. On 3 the launcher's log has the line `→ gateway(sessions): defer — [...]`, whose bracket is the cause: a gateway that is down, an answer the island cannot use, or `island-member-failed`, which means the admission process ended without a verdict (it may never have started). On 2 the call was refused before any request, and the reason is the refusal line the admission printed on stderr, or a missing caller token. The fix and the revert are in homelab (islands/launch), whatever the stack label says. To run the old admission instead, for the launches covered here: set LAUNCH_ISLAND_FALLBACK_DEFAULT=1 in islands/launch/bin/member.sh by pull request; the alert can stay up to two hours after that, because the old samples stay in the range. Contract: islands/launch/specs/switch-over.md."
+            description: "SYMPTOM ONLY — over the last two hours the launch island's admission for stack {{ $labels.stack }}, role {{ $labels.role }} was sampled on three runs or more and every one failed, in the island's code or at the gateway. This alert covers the launches the old launcher still makes, a reviewer's first of all: a worker ride the launch island's launcher takes reports no admission here (LaunchIslandRideErred reads how its launch run ended), and goes back to the old launcher by LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1 in islands/launch/bin/launcher.sh. A launch this alert covers starts nothing while its admission fails. The exit code is launch_island_member_last_exit_code with the same labels. On 3 the launcher's log has the line `→ gateway(sessions): defer — [...]`, whose bracket is the cause: a gateway that is down, an answer the island cannot use, or `island-member-failed`, which means the admission process ended without a verdict (it may never have started). On 2 the call was refused before any request, and the reason is the refusal line the admission printed on stderr, or a missing caller token. The fix and the revert are in homelab (islands/launch), whatever the stack label says. To run the old admission instead, for the launches covered here: set LAUNCH_ISLAND_FALLBACK_DEFAULT=1 in islands/launch/bin/member.sh by pull request; the alert can stay up to two hours after that, because the old samples stay in the range. Contract: islands/launch/specs/switch-over.md."
+        # islands/launch/src/launch/launch_run.py pushes launch_island_ride_erred{repo}, its exit code and
+        # end timestamp when it ends (LAUNCH-DISPATCH-WHOLE). erred is 1 only when one of its two runs ended
+        # without an answer: a refusal, a deferral, a stop and a task that failed in its pod are 0. The group
+        # keeps a repo's last end, so the same shape as above: every sample of two hours erred, three or
+        # more ends sampled. No `for`. Fixture: launch-island-member.promtool-test (#5686).
+        - alert: LaunchIslandRideErred
+          expr: min_over_time(launch_island_ride_erred[2h]) == 1 and changes(launch_island_ride_last_end_timestamp_seconds[2h]) >= 2
+          labels:
+            severity: warning
+            platform_machinery: "true"
+            triage: dig
+          annotations:
+            summary: "Every sampled launch of {{ $labels.repo }} in the last two hours ended with one of its launch run's two runs broken"
+            description: "SYMPTOM ONLY — over the last two hours the launch island's launch run for repo {{ $labels.repo }} was sampled ending three times or more, and each sampled end had launch_island_ride_erred 1: its dispatch run or its follow run ended without an answer. In the launcher's log, look for `launch: the dispatch run ended without an answer — no ride is followed` (no ride is followed for that launch) or `launch: the follow run ended without an answer — the ride goes on without its launcher` (a pod was made and nothing follows it). The exit code of the last end is launch_island_ride_last_exit_code with the same labels. To give the rides back to the old launcher: set LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1 in islands/launch/bin/launcher.sh by pull request; the alert can stay up to two hours after that, because the old samples stay in the range. Contract: islands/launch/specs/launch-run.md."
         # ── the retro island's member report (islands/retro/specs/switch-over.md, RETRO-SWITCH-REPORT) ──
         # islands/retro/bin/member.sh pushes retro_island_member_erred{impl,member,series} and the last exit
         # code / run timestamp after every run of islands/retro/bin/pipeline.sh. Both alerts name the series
@@ -406,8 +422,16 @@ spec:
         # measured baseline to hard-code: this alert ships in the same PR as the emitter, so every
         # threshold would be a fiction on merge day. Instead the expr splits the SAME metric on
         # push freshness — the last hour of rides against everything older still held in the
-        # gateway — and fires when the recent median doubles. Rewrite it as a fixed seconds
-        # threshold only once real data says what the phases cost.
+        # gateway — and fires when the recent median passes 2 × the 90th PERCENTILE of the older
+        # rides. Rewrite it as a fixed seconds threshold only once real data says what the phases cost.
+        #
+        # WHY THE p90 AND NOT THE MEDIAN (homelab#5674): the phases that fired are MIXTURES of fast
+        # and slow rides (`llm-loop` follows task size; `devbox-install` has two speeds), so an hour
+        # that drew only from the slow kind doubled the median with nothing broken.
+        # ⚠ A LASTING SLOWDOWN ENTERS THE BASELINE, so a resolved alert does not prove that the
+        # phase is fast again. Slow rides join the older half after 1h; once they are more than
+        # about a tenth of it, the limit rises towards 2 × the slow value and the alert resolves with
+        # the phase still slow — soonest just after a gateway reschedule, when few rides are held.
         #
         # Three guards, each answering a way this shape goes wrong:
         #   (1) THE FRESHNESS SPLIT, not a range selector. Pushgateway groups are served FOREVER
@@ -419,7 +443,7 @@ spec:
         #       cold-node dispatch would fire this every time. Three is the same "a wall, not bad
         #       luck" line AgentRunInfraDeathBurst draws.
         #   (3) A 60s FLOOR on the recent median. `dispatch-gates`, `clone` and `finalize` are
-        #       seconds long, so a 3s→7s wobble is a 2.3× ratio and means nothing. The floor keeps
+        #       seconds long, so a 3s→7s wobble is over 2× and means nothing. The floor keeps
         #       this alert about phases that got slow in a way a human would notice.
         # THE DISPATCH ROWS ABOVE THE LAUNCHER ARE NOT IN HERE, and that is a decision rather than
         # an omission (FU-160 coordinator half, homelab#319). They are a SEPARATE metric family,
@@ -484,7 +508,7 @@ spec:
                 ) > 60
               )
               >
-              2 * quantile by (phase) (0.5,
+              2 * quantile by (phase) (0.9,
                   agent_run_phase_seconds
                 and on (project, issue, round, role)
                   (time() - push_time_seconds{job="agent_run_phase"}) >= 3600
@@ -505,8 +529,8 @@ spec:
             # triage: slow phase usually an image-cache miss; node image state and pull events readable
             triage: dig
           annotations:
-            summary: "Ride phase {{ $labels.phase }} p50 is {{ $value }}s — over 2× its own baseline"
-            description: "SYMPTOM ONLY, and deliberately so — this says a ride phase got slower, never why. `pod-spinup` = schedule + image pull + container start, and the first thing to check is whether the node had the image (a `:latest` tag defeats the node cache — agents/README.md pinned-versions warning, seen live 2026-08-09); `dispatch-gates` = the launcher's deterministic pre-flight, so a slow gh/kubectl API or a pre-flight that started making more calls. Those two are ALL the launcher emits (homelab#324) — everything after pod-Ready carries `source=\"in-pod\"` and is agent-finalize's: `clone`, `devbox-install` (the nix-cache mirror is the first suspect), `llm-loop` (the model, not the platform — a slow provider raises this and no infra change will lower it) and `finalize`. Compare against the fleet: `sum by (phase) (agent_run_phase_seconds)` and the `Ride phase breakdown` panel on the `agent-issue` dashboard. Baseline is this metric's own pre-1h history in the pushgateway, so a gateway reschedule (emptyDir) resets it and this alert goes quiet, not red. Subject-collision note (homelab#724): this is a fleet-level signal — the responder uses the catch-all `alert:AgentRunPhaseSlow` subject, and two projects tripping it in one window subject-dedupe into one triage (accepted: the one live firing was fleet-wide)."
+            summary: "Ride phase {{ $labels.phase }} p50 is {{ $value }}s — over 2× its baseline p90"
+            description: "SYMPTOM ONLY, and deliberately so — this says the last hour's median for a ride phase is over 2× the 90th percentile of the older rides, never why. Check the mix of rides before blaming the platform: `llm-loop` follows task size, and in homelab's rides `devbox-install` was slower on docker rides (a correlation; no cause established). `pod-spinup` = schedule + image pull + container start, and the first thing to check is whether the node had the image (a `:latest` tag defeats the node cache — agents/README.md pinned-versions warning, seen live 2026-08-09); `dispatch-gates` = the launcher's deterministic pre-flight, so a slow gh/kubectl API or a pre-flight that started making more calls. Those two are ALL the launcher emits (homelab#324) — everything after pod-Ready carries `source=\"in-pod\"` and is agent-finalize's: `clone`, `devbox-install` (the nix-cache mirror is the first suspect), `llm-loop` (the model, not the platform — a slow provider raises this and no infra change will lower it) and `finalize`. Compare against the fleet: `sum by (phase) (agent_run_phase_seconds)` and the `Ride phase breakdown` panel on the `agent-issue` dashboard. Baseline is this metric's own pre-1h history in the pushgateway, so a gateway reschedule (emptyDir) resets it and this alert goes quiet, not red. Subject-collision note (homelab#724): this is a fleet-level signal — the responder uses the catch-all `alert:AgentRunPhaseSlow` subject, and two projects tripping it in one window subject-dedupe into one triage (accepted: the one live firing was fleet-wide)."
         # 017790c doctrine (ADR-106 (5), the A2 famine chunk): ALL events have doorbells — the
         # cron is a FAILURE DETECTOR, so a dispatch the cron serviced with no ring waiting is a dead doorbell edge
         # with an id, not background noise. The scan stamps epoch-valued wake gauges per dispatch
@@ -656,12 +680,18 @@ spec:
           # probe, Google QUIC to bare 142.251.x IPs (UDP ONLY — TCP to the same IPs stays signal), and
           # ICMP to kube-dns 10.96.0.10 (ICMP ONLY — a UDP/TCP drop to kube-dns is real). EXACT names,
           # never a domain wildcard; registry mirrors / pypi / nixos / opentofu / galaxy / oxl / deno
-          # stay signal. The `unless` legs match the SAME series (identical labelsets) so they remove
+          # stay signal.
+          # KATA GUEST TIME DAEMON (homelab#5678): chrony in the kata guest of a Docker ride (Ubuntu
+          # 26.04 guest, kata 4.3.1) dials Ubuntu's time servers on TCP 4460 from the first second.
+          # Egress denies it, rides work and the guest keeps time from the host clock. Excluded: the
+          # five *.ubuntu.com names and their six addresses, TCP ONLY. A comma-joined value of these
+          # names is not excluded. The `unless` legs match the SAME series (identical labelsets) so they remove
           # exactly the protocol-scoped flows. Fixture: egress-dropped.promtool-test.
           expr: >-
             sum by (source) (rate(hubble_drop_total{reason="POLICY_DENIED", source=~"oracle-fleet|sleep-tracking|openrouter-operator|homelab|agent-runtime|agent-coordinator|.*-agents", destination!~"((www|accounts|clients2|android\\.clients)\\.google\\.com)(,(www|accounts|clients2|android\\.clients)\\.google\\.com)*|grafana\\.com|api\\.segment\\.io|169\\.254\\.169\\.254"}[5m])
             unless rate(hubble_drop_total{reason="POLICY_DENIED", protocol="UDP", destination=~"142\\.251\\.[0-9]{1,3}\\.[0-9]{1,3}"}[5m])
-            unless rate(hubble_drop_total{reason="POLICY_DENIED", protocol="ICMPv4", destination="10.96.0.10"}[5m])) > 0
+            unless rate(hubble_drop_total{reason="POLICY_DENIED", protocol="ICMPv4", destination="10.96.0.10"}[5m])
+            unless rate(hubble_drop_total{reason="POLICY_DENIED", protocol="TCP", destination=~"[1-4]\\.ntp\\.ubuntu\\.com|ntp-bootstrap\\.ubuntu\\.com|91\\.189\\.91\\.11[123]|185\\.125\\.190\\.12[123]"}[5m])) > 0
           for: 2m
           labels:
             severity: warning
@@ -681,7 +711,8 @@ spec:
               rides ran fine throughout) and genuine allowlist misses; a drop does not imply a hung ride.
               EXCLUDED from this alert (the rule's expr is the one list): browser/SDK phone-home — www/accounts/clients2/
               android.clients.google.com, grafana.com, api.segment.io, 169.254.169.254, Google QUIC (UDP to 142.251.x),
-              ICMP to kube-dns 10.96.0.10. The STEP 1 query below is UNFILTERED on purpose — it shows the full drop
+              ICMP to kube-dns 10.96.0.10, and chrony in the kata guest of a Docker ride (TCP only, to 1-4.ntp.ubuntu.com,
+              ntp-bootstrap.ubuntu.com, 91.189.91.111-113 and 185.125.190.121-123). The STEP 1 query below is UNFILTERED on purpose — it shows the full drop
               picture, benign rows included; read past them to the destination that tripped this alert.
               STEP 1, name the destination (works from anywhere, and usually the whole answer): `curl -sG
               http://kube-prometheus-stack-prometheus.monitoring.svc:9090/api/v1/query --data-urlencode
