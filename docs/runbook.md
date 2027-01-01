@@ -156,7 +156,7 @@ Layout is **thin playbooks → roles**, with config values in `ansible/group_var
 `ansible/readme.md`): `opnsense-bgp.yml` (FRR/BGP ↔ Cilium), `opnsense-acme.yml` (Let's Encrypt,
 **DNS-01 via Cloudflare** — `ACME_CF_TOKEN`, since `teststuff.net` moved off Route53),
 `opnsense-haproxy.yml` (HTTPS reverse proxy), `opnsense-unbound.yml` (static DNS overrides),
-plus `opnsense/dnsmasq-dhcp.py` (LAN DHCP). **Run them with the wrapper** (handles the httpx
+plus `opnsense/kea-dhcp.py` (LAN DHCP). **Run them with the wrapper** (handles the httpx
 interpreter + creds + `ANSIBLE_CONFIG`):
 
 ```bash
@@ -341,9 +341,8 @@ Mechanism + tests: [`opn_user_keys.py`](../ansible/roles/opnsense-users/filter_p
 (`GET auth/user/search_api_key` → `POST auth/user/del_api_key/<id>`), then re-run.
 
 The mint is itself a root-key write, so the next backup run reports it as `OpnsenseConfigUnattributedRevision` (`user "…" created`, `add_api_key`, a privilege change). Every playbook and API script runs as `automation` since 2026-10-26, so they no longer do — a root revision outside a users run is a click (or a firmware/plugin act: those are root by design).
-Then set `suspend: false` in `cronjob.yaml` (its own PR), and once ArgoCD has synced run it once
-by hand so the first backup does not wait for 04:23 UTC:
-`$K create job --from=cronjob/opnsense-config-backup first-run && $K logs -f job/first-run`.
+To take a backup now instead of at 04:23 UTC:
+`$K create job --from=cronjob/opnsense-config-backup manual-run && $K logs -f job/manual-run`.
 
 **Restore (DR).** Fetch the newest object with the workspace's own key (the router may be the thing
 that is down, so no VIP: port-forward Garage through the API server), decrypt with the wallet
@@ -369,12 +368,10 @@ bootstrap mechanism). `/tmp/config.xml` holds every router secret in clear: shre
 
 ### LAN DHCP / DNS
 
-LAN DHCP was migrated **ISC dhcpd → dnsmasq** (ISC has no settings API). `opnsense/dnsmasq-dhcp.py`
-rebuilds it idempotently (range .10–.245, gateway/DNS .1, domain `teststuff.net`, static
-reservations incl. the metal nodes). dnsmasq is **DHCP-only** (`port=0`) so Unbound keeps `:53`.
+LAN DHCP is **Kea** on both router nodes, hot-standby (ADR-145). `opnsense/kea-dhcp.py` rebuilds it
+idempotently; the range, options and static reservations (metal nodes included) are still edited in
+`opnsense/dnsmasq-dhcp.py`, which it reads. Unbound serves `:53`.
 PXE is NOT served here — it's a separate dnsmasq proxy-DHCP on the Matchbox LXC (see provisioning).
-ISC DHCPv4 is fully disabled (stopped **and** unchecked in the UI — reboot-safe); dnsmasq is the
-only LAN DHCP.
 
 ## Storage (Longhorn)
 
@@ -977,8 +974,8 @@ option, so this pod is the mechanism. Applies to every VM in the table above.
 
 ## CloudNativePG (Postgres)
 
-CNPG `Cluster`s (`infisical-pg`, `forgejo-pg`, `grafana-pg`, and the stack-owned `oracle-pg` in
-`oracle-fleet`) run with `enablePodMonitor` + the `cnpg`
+CNPG `Cluster`s (`infisical-pg`, `forgejo-pg`, `grafana-pg`, `agent-gateway-pg`, and the stack-owned
+`oracle-pg` in `oracle-fleet`) run with `enablePodMonitor` + the `cnpg`
 PrometheusRule group and Grafana dashboard (`tofu/dashboards/cnpg.json`) — added after forgejo-pg-2
 sat as a broken replica for 2.5 days unnoticed (2026-06).
 
@@ -1174,7 +1171,7 @@ Cluster's `ContinuousArchiving` stayed `True` across the 12 minutes.
 ## Power-loss / ghost-node recovery
 
 Historically, after a **simultaneous cold power-cycle** (whole lab loses power), metal Talos nodes
-could rejoin under generated `talos-xxx` hostnames — they DHCP-discover before OPNsense's dnsmasq
+could rejoin under generated `talos-xxx` hostnames — they DHCP-discover before the router's DHCP
 is back up, so Talos can't get its reserved hostname and makes one up. **Metal hostnames are now
 pinned** via an install-time `HostnameConfig` patch (the node's `pin_hostname` field in
 `machines/machines.yaml`, default on; `tofu/metal.tf` only consumes it), so this shouldn't recur.
@@ -1182,7 +1179,7 @@ If a ghost still appears (e.g. a node was reinstalled without the patch): sympto
 nodes` showing `talos-xxx` ghosts next to (or instead of) the real metal names, and volumes failing
 to attach (Multi-Attach / "driver.longhorn.io not found"). Recover with reboots:
 
-1. **Reboot each ghosted metal node** to reclaim its reserved hostname (dnsmasq is healthy now):
+1. **Reboot each ghosted metal node** to reclaim its reserved hostname (DHCP is healthy now):
    `devbox run -- talosctl --talosconfig tofu/talosconfig -n <ip> reboot`. Do storage nodes
    (hp-01/m70s) **one at a time** (talosctl reboot blocks until healthy). The node returns
    as its real name; the `talos-xxx` object goes NotReady.
