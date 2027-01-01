@@ -173,6 +173,12 @@ pull request `<pr>`, the events of the child `<child>` and the issue read of its
 `--add sub-issues` adds, for each named Goal, the sub-issues read (`gh api repos/<repo>/issues/<goal>/sub_issues`) the harvest stage makes to find
 a Goal's `post-launch:` bucket: one answer file and one `reads` entry per Goal, written through the same path as `--add source-issue`.
 
+    uv run --frozen python scripts/record_world.py pr-board --add marker-targets <marker> [<marker> …]
+
+`--add marker-targets` adds the read each `blocked-on:` marker value of another repository names: for `issue=<owner>/<repo>#<n>`
+the issue read, for `pr=<owner>/<repo>#<n>` the pull read. Each named repository's visibility is read first, as the world's
+own repository's is; the answer file is prefixed with the repository's name (`agent-runtime.api.issues.181.json`).
+
     uv run --frozen python scripts/record_world.py pr-board --add dead-run <head-sha> <run-id>
 
 `--add dead-run` adds the two reads of the updater's dead-run leg (SCAN-UPDATER-DEADRUN): the workflow runs of the head
@@ -304,7 +310,10 @@ def file_for(argv: list[str]) -> str:
         return f"api.graphql.{key}.json"
     if argv[0] == "api":
         path = argv[1].removeprefix(f"repos/{REPO}/")
-        return "api." + path.replace("/", ".").replace("?", "@") + ".json"
+        prefix = ""
+        if m := re.fullmatch(r"repos/[^/]+/([^/]+)/(.+)", path):  # another repository's read: its name first, as `remote-guard`'s files
+            prefix, path = f"{m[1]}.", m[2]
+        return prefix + "api." + path.replace("/", ".").replace("?", "@") + ".json"
     raise ValueError(f"no file rule for read: gh {' '.join(argv)}")
 
 
@@ -936,6 +945,20 @@ def add_source_comments(args: argparse.Namespace) -> int:
     return _add_reads(args, "source-comments", lambda _items: [issue_comments_read(n) for n in args.prs])
 
 
+MARKER_TARGET = re.compile(r"(issue|pr)=([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)")
+
+
+def add_marker_targets(args: argparse.Namespace) -> int:
+    """`--add marker-targets <marker> …`: for each `issue=<owner>/<repo>#<n>` the issue read and for each `pr=<owner>/<repo>#<n>` the pull read."""
+    named = [MARKER_TARGET.fullmatch(value) for value in args.prs]
+    if not named or not all(named):
+        raise SystemExit("record_world: --add marker-targets names `issue=<owner>/<repo>#<n>` and `pr=<owner>/<repo>#<n>` values")
+    for repo in sorted({m[2] for m in named}):
+        refuse_private(repo)
+    reads = [["api", f"repos/{m[2]}/{'issues' if m[1] == 'issue' else 'pulls'}/{m[3]}"] for m in named]
+    return _add_reads(args, "marker-targets", lambda _items: reads)
+
+
 def sub_issues_read(n: str) -> list[str]:
     return ["api", f"repos/{REPO}/issues/{n}/sub_issues"]
 
@@ -1180,12 +1203,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "head-status", "sub-issues", "goal-child", "merged-heads", "issue-labels", "tree-sub-issues", "pull-reviews", "dead-run"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "head-status", "sub-issues", "goal-child", "merged-heads", "issue-labels", "tree-sub-issues", "pull-reviews", "dead-run", "marker-targets"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_goal_child, "merged-heads": add_merged_heads, "issue-labels": add_issue_labels, "tree-sub-issues": add_tree_sub_issues, "pull-reviews": add_pull_reviews, "dead-run": add_dead_run}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_goal_child, "merged-heads": add_merged_heads, "issue-labels": add_issue_labels, "tree-sub-issues": add_tree_sub_issues, "pull-reviews": add_pull_reviews, "dead-run": add_dead_run, "marker-targets": add_marker_targets}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:

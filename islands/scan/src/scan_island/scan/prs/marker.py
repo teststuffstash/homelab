@@ -37,5 +37,6 @@ def hold(repo: str, n: int, clause: str, comments: list) -> str | None:
         answered = any(c["created_at"] > since and c["user"] is not None and c["user"]["type"] == "User" for c in comments)
         return None if answered else line
     kind, ref = marker.split("=")
-    target = renovate.read("api", f"repos/{repo}/{'issues' if kind == 'issue' else 'pulls'}/{ref}", shape=TARGET)
+    other, _, number = ref.rpartition("#")  # `<owner>/<repo>#<number>`; a bare number is the pull request's own repository
+    target = renovate.read("api", f"repos/{other or repo}/{'issues' if kind == 'issue' else 'pulls'}/{number}", shape=TARGET)
     return line if target is None or target["state"] == "open" else None
