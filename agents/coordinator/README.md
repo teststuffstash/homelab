@@ -146,17 +146,16 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 >   `AGENT_STRIKE: model=<m> error_class=<c> round=<r> session=<pod>` (+ the log tail). That comment
 >   IS the strike store (state lives in GitHub, not your head) — grep it for what has already struck
 >   **for this task**; you do not pick a model from it, because there is no chain to walk: the
->   launcher's `/route` call excludes the task's struck cells and owns the pick (ADR-094). Then
->   **re-dispatch the same round immediately** with a fresh session key (under
->   `AGENT_GATEWAY=sessions` the launcher already re-admitted the round itself, up to 2 attempts —
->   step 5 §Gateway; you act only on the strike it hands back). **Key-class errors**
+>   gateway excludes the struck cells and owns the pick. The launcher already re-admitted the round
+>   itself, up to 2 attempts (step 5 §Gateway); on the strike it hands back,
+>   **re-dispatch the same round immediately**. **Key-class errors**
 >   (`budget-403-key`, `budget-exhausted-key`) post a `KEY-RETRY:`
->   marker instead of an `AGENT_STRIKE:` — they are mint defects, not model strikes, and the
->   re-dispatch mints a fresh key.
+>   marker instead of an `AGENT_STRIKE:` — they are mint defects, not model strikes:
+>   re-dispatch the same round.
 >   **A budget label does not pick a model**: re-grading `agent-budget/*` changes only the
 >   $ cap (§The budget label); the gateway owns the model. Never label
->   `agent/blocked` for a pure infra failure while the router still has an eligible candidate;
->   only a `chain-exhausted` `/route` answer escalates (comment the strike list — that IS a human's problem).
+>   `agent/blocked` for a pure infra failure while the gateway still admits the ride;
+>   only strikes on every eligible model escalate (comment the strike list — that IS a human's problem).
 > - **Pricing:** the estimator prices ANY model live (the OpenRouter registry, cache-aware effective
 >   $/M — FU-062 §M3); `python3 agents/estimate_budget.py --model <m> --lookup` shows the verdict +
 >   provider pin. A `$1.0/M (source: default)` price means the model is *unpriced/unknown to the
@@ -166,29 +165,11 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 >   **reasoning** models like `deepseek-r1*` — slow, verbose, pricier). Changing what the router may
 >   serve is the human's call (the gateway's policy, `argocd/resources/agent-gateway/policy.json`).
 
-> **RAIL — the model's rail decides whether steps 3–4 apply at all. Read it before you read them.**
-> The model this dispatch will ride tells you: a **`claude/` prefix** means it rides the
-> **subscription** rail, and the launcher self-derives `--harness claude` from that prefix. A
-> chainless claim carries no model field to read — the router's `/route` answer names the served
-> model, and the claim's per-repo `fixer.claudeTier` is the knob that lets it serve a `claude/*` one.
-> For such a ride, **the OpenRouter key is the FALLBACK rail, never the prerequisite** — steps 3–4
-> (estimate + mint) do not apply, and a key that is absent, unminted, deferred or rate-limited must
-> **not** defer the dispatch. `agents/agent-session.sh` already encodes exactly this: it sends no
-> `key_ref` for a `claude/*` ride and skips the OpenRouter credit probe entirely — *"a claudeTier
-> ride's relationship to the OpenRouter key is 'fallback I am not using', full stop"*. Reading
-> steps 3–4 as unconditional prerequisites is what inverted this live on 2026-08-08: four
-> claudeTier dispatches deferred on OpenRouter key state while the subscription sat idle
-> (homelab#158). The **only** capacity condition that defers a subscription ride is the gateway's
-> admission answer, which the launcher asks for itself — you dispatch and let it decide. Full procedure:
-> step 5 §**Claude tier**.
-> An **OpenRouter-primary** ride (any non-`claude/` served model) takes steps 3–4 as written.
-> **GATEWAY — when `AGENT_GATEWAY=sessions` is in your pod env (the stacks in the /sessions set,
-> [`agents/gateway-admit.sh`](../gateway-admit.sh), since the FU-270 (c) loop flip), the rail question is not
-> yours at all:** steps 3–4 are SKIPPED for every ride whatever
-> the served model — no estimator, no OpenRouterKey mint. The gateway admits the ride, picks rail +
-> model + harness per its policy and resolves the stack's credential
-> ([UC-1](../../gateway/specs/use-cases/uc-1-worker-ride.md)); the unit's served model is advisory
-> there. Procedure: step 5 §**Gateway**.
+> **RAIL — not yours.** Every stack is in the /sessions set ([`agents/gateway-admit.sh`](../gateway-admit.sh)): the agent-gateway
+> admits the ride, picks rail + model + harness per its policy and resolves the stack's credential
+> ([UC-1](../../gateway/specs/use-cases/uc-1-worker-ride.md)). There is no estimate and no per-session key to mint, and no key state
+> may defer a dispatch: the **only** capacity condition is the gateway's admission answer, which the launcher asks for itself — you
+> dispatch and let it decide. The unit's served model is advisory. Procedure: step 5.
 
 1. **List** open `agent-fix` issues; pick one labelled `agent/queued` (level-triggered — just
    re-read the world each pass).
@@ -226,33 +207,8 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    comment names the SPECIFIC unshipped half; if the round needs more than that half, file a
    sibling issue instead of widening — **the sibling's parent is this issue (the issue you are working on),
    bound at filing** (lineage contract rule 3; use the native `sub_issues` POST edge, regardless of door).
-3. **Read + estimate — OpenRouter-primary rides only** (a `claude/` served model skips this step
-   and the next, and so does EVERY ride under `AGENT_GATEWAY=sessions`; see the RAIL note above
-   and step 5 §Claude tier / §Gateway). Pipe the issue text into the
-   budget estimator:
-   ```sh
-   gh issue view <N> --repo teststuffstash/<project> --json title,body -q '.title+"\n"+.body' \
-     | python3 agents/estimate_budget.py --model <served-model> \
-           --project <project> --session issue-<N>-round-<r> --emit-cr
-   ```
-   **Read the estimator's stderr verdict.** If it prints `⚠ ESCALATE` (estimate exceeds the **top**
-   tier cap, not merely "tier == lg") → label `agent/blocked`, comment the numbers, **stop**: the cap
-   can't cover the run so it would 403 unfinished, and a human must approve. A `$1.0/M` price in the
-   verdict means the model was **unpriced** (you used the wrong one) — fix the model, don't escalate.
-4. **Mint the per-session budget IMMEDIATELY before dispatch — OpenRouter-primary rides only**
-   (a `claude/` served model has no key to mint; the turn cap is its spend bound — RAIL note above;
-   under `AGENT_GATEWAY=sessions` there is no per-session key at all, step 5 §Gateway) — by
-   re-running the estimate command from step 3 with `| kubectl apply -f -` (it sets a fresh `expiresAt` each time). Hard `budgetUSD`,
-   no reset, ~4h `expiresAt` (was 2h — a laguna:free ride at ~306s/turn outlasted its key,
-   sleep-tracking#96 2026-08-02; slow free models need the headroom). The openrouter-operator mints the key and writes the Secret
-   `<project>-session-issue-<N>-round-<r>-openrouter`. **Wait on the CR**, not the Secret (you can't
-   read Secret values): `kubectl -n <project> get openrouterkey <name> -o jsonpath='{.status.openrouter.hash}'`
-   returns non-empty once minted. ⚠ **OpenRouter's PATCH cannot extend a key's real `expires_at`**
-   (openrouter-operator#6), so the operator ROTATES on expiry drift instead of patching (fix live;
-   re-applying an EXISTING CR name mints a fresh key). The
-   CR's `.status.openrouter.expires_at` shows the LIVE expiry — assert it covers the run
-   (`agent-session.sh` pre-flight refuses keys with <30 min real life). A stale `status.hash` does
-   NOT prove the key is live. This is the real breaker — the worker can't outspend `budgetUSD`.
+3. *(No step: the estimate went with the old proxy, #4822.)*
+4. *(No step: no per-session key is minted.)*
 5. **Dispatch a fresh worker** for this round (already labelled `agent/in-progress` from step 2).
    **BOTH harnesses use the launcher-owned `--recipe`** (FU-114 unified goose onto it — goose used
    to take a dispatcher-assembled `--run "goose run --recipe …"`, the ADR-094 gap the #55 incident
@@ -264,26 +220,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    `class=build` → `build.yaml`). A unit without `class=` (merge-path clauses): read the issue's
    `task/*` label yourself and map the same way; no label → `fix.yaml`. Never pick a recipe on
    your own judgment of the issue's content.
-   ```sh
-   bash agents/agent-session.sh <project> --harness goose --model <served-model> \
-       --openrouter-secret <project>-session-issue-<N>-round-<r>-openrouter \
-       --task issue-<N> --round <r> \
-       --recipe /work/<project>/.agents/fix.yaml
-   ```
-   **Claude tier** (a `claude/<alias>` served model — FU-066): **skip steps 3–4 entirely** — this is
-   the procedure for the rail rule stated at the head of this runbook. There
-   is no OpenRouter key (the gateway holds the credential; the estimator
-   and the budget CR have no role; the turn cap below is the spend bound), so nothing about the key
-   — including a mint you never ran — may hold up the dispatch. Same `--recipe` line,
-   drop `--harness`/`--openrouter-secret` (the launcher self-derives `--harness claude` from the
-   `claude/` model prefix):
-   ```sh
-   bash agents/agent-session.sh <project> --model claude/<alias> \
-       --task issue-<N> --round <r> \
-       --recipe /work/<project>/.agents/fix.yaml
-   ```
-   **Gateway** (`AGENT_GATEWAY=sessions` in your pod env — the stacks in the /sessions set (`agents/gateway-admit.sh`) since the FU-270 (c)
-   loop flip): **skip steps 3–4 entirely** and pass **NO `--model`, NO `--harness`, NO
+   **Gateway** (`AGENT_GATEWAY=sessions` in your pod env, every stack): pass **NO `--model`, NO `--harness`, NO
    `--openrouter-secret`**. The launcher PREFLIGHT-REFUSES `--model` under the knob ("the gateway
    owns the model" — the unit's served model is advisory), an explicit `--harness` would only
    bound the gateway's pick, and there is no per-session key: the gateway resolves the stack's
@@ -467,8 +404,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
           task being right outweighs one ambiguity in the spec.
      - If a finding is genuinely **blocking-class** (secrets/blobs/CI-red/breaks master, or
        invariant-poisoning in a prod-serving repo) and `round < max` → bump the round and go to
-       **step 3** with a fresh pod + fresh session key (on a `claude/` served model, and on every ride under
-       `AGENT_GATEWAY=sessions`, steps 3–4 are skipped as always and you re-enter at **step 5**), **passing the reviewer's comments to the
+       **step 3** with a fresh pod + fresh session key (you re-enter at **step 5**), **passing the reviewer's comments to the
        fixer** (feed `gh pr view <PR> --json reviews -q '.reviews[-1].body'` into its context).
        **Widen the footprint first when the review names paths outside the issue's `Touches`
        (ADR-127 amendment, 2026-09-11 — a containerless PR absorbs its out-of-diff findings in
@@ -489,8 +425,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    PR in the stack's `-iac` repo (e.g. sleep-iac); an in-cluster webhook makes ArgoCD sync near-instantly.
    So a merged fix reaches prod on its own. At most, *confirm* the rollout went Healthy — post-deploy
    health/rollback is FU-044, handled in-cluster. See homelab `docs/sleep-iac.md` §"Deploy pipeline".
-8. **Clean up.** Delete the ephemeral `OpenRouterKey` CR (its `expiresAt` is the backstop) — an
-   OpenRouter-primary round only; a `claude/` ride minted none, so there is nothing to clean up.
+8. **Clean up.** Nothing: a ride leaves no per-session key behind.
 
 ## Authoring an issue body — the machine block goes through the writer (ADR-122 (3), homelab#1431)
 
@@ -1716,7 +1651,7 @@ like an `agent-fix` issue, but PR-first and keyed on the `major` label:
 3. **Fix, if within budget.** On `CHANGES_REQUESTED`, estimate the adaptation
    (`estimate_budget.py`); if it's within the cap, dispatch a **worker** to apply it **on the PR branch**
    (not a new branch) with `--work-branch <branch> --no-arm`, feeding it the reviewer's comments — same
-   round mechanics as steps 3–5 above, except that the round NEVER arms the PR (the launcher derives
+   round mechanics as step 5 above, except that the round NEVER arms the PR (the launcher derives
    `--no-arm` for an un-armed `major` branch itself since 2026-09-28, #2033 — say it anyway). If
    the estimator says `⚠ ESCALATE` → `agent/blocked` + comment, stop.
 4. **Loop to green.** Worker pushes → CI re-runs → re-dispatch the reviewer. Repeat within the round

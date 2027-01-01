@@ -69,7 +69,7 @@ File-shaped ones (SSH keys, matchbox certs, App PEMs, the `.p12`, esphome `secre
 
 Fired by **`GoRailCredentialRejected`** (`argocd/resources/agent-gateway/prometheusrule.yaml`): the
 Go rail answers 401/403 to the gateway's key with no 2xx. The pods of `agent-gateway`, the one consumer of Secret
-`agent-egress/opencode-go-key` read it as an env var at start.
+`agent-egress/opencode-go-key`, read it as an env var at start.
 First seen 2026-10-17 (`401 api_key_expired`). **Confirm before rotating** (step 0): 401 = the key the
 Secret holds is rejected → rotate; 200 = the key works and the pods are not sending it → check the
 ExternalSecret sync and the pod env instead. Minting is the **third-party console** class
