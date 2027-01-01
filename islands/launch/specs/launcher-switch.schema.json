@@ -74,6 +74,7 @@
           "description": "per fact, what is named after the result and not counted",
           "const": {
             "labels": ["homelab.teststuff.net/subscription-session on the old pod only", "homelab.teststuff.net/rail on the old pod only"],
+            "placement": ["in the affinity, the kubernetes.io/hostname NotIn expression on the island's pod only, and the affinity itself where it holds nothing else"],
             "env": ["AGENT_REPORT_URL on the old pod only", "AGENT_SESSION_KEY on the old pod only", "OPENROUTER_KEY_HASH on the old pod only", "OPENCODE_CONFIG on the old pod only, its value then being in the island's command", "the value of AGENT_DISPATCH_EPOCH", "the value of AGENT_TASK, an adhoc-<stamp> on both sides"],
             "containers": ["in the start script of dind, the lines that are a comment", "in the start script of dind, /docker-run/buildkitd.toml on the old side for /run/buildkitd.toml on the island's"],
             "files": ["in /tmp/fix-recipe.yaml, blanks at the end of a line", "in /tmp/fix-recipe.yaml, a line that holds nothing, or nothing but >, blanks apart", "in /tmp/fix-recipe.yaml, the line that starts with - **Base branch: "],

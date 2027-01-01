@@ -50,6 +50,8 @@ NEW_EXPORT = f"export {NEW_WORDS}; "
 _FRAME = re.compile(r"(set \+e; \{ .*?)\{ (.*) ; \} </dev/null( ; \} 2>&1 \| tee /tmp/run\.log)", re.DOTALL)
 
 PLACEMENT = ("affinity", "tolerations", "nodeSelector", "runtimeClassName", "hostAliases")
+REQUIRED = "requiredDuringSchedulingIgnoredDuringExecution"
+HOSTNAME_LABEL = "kubernetes.io/hostname"
 _OPERATORS = "();<>|&\n"
 # a quoted one of these is another thing to the shell than a bare one
 _SPECIAL = frozenset(_OPERATORS + "*?[]{}~#$`")
@@ -98,12 +100,42 @@ def _labels(old: dict[str, Any], new: dict[str, Any]) -> Sides:
     return a, b, ruled
 
 
-def _placement(pod: dict[str, Any]) -> dict[str, Any]:
-    spec = pod["spec"]
-    out = {k: spec.get(k) or None for k in PLACEMENT}
-    for k in ("tolerations", "hostAliases"):
-        out[k] = _unordered(spec.get(k))
-    return out
+def _one_term(affinity: Any) -> list[dict[str, Any]]:
+    """The expressions of the one required node selector term; none when there are more terms, which mean "or"."""
+    node = (affinity or {}).get("nodeAffinity") or {}
+    terms = (node.get(REQUIRED) or {}).get("nodeSelectorTerms") or []
+    return (terms[0].get("matchExpressions") or []) if len(terms) == 1 else []
+
+
+def _keeps_off(expression: dict[str, Any]) -> bool:
+    return expression.get("key") == HOSTNAME_LABEL and expression.get("operator") == "NotIn"
+
+
+def _without_avoided(affinity: dict[str, Any]) -> dict[str, Any] | None:
+    """The affinity without the expression that keeps off the avoided nodes, and without what that leaves empty."""
+    out = copy.deepcopy(affinity)
+    node = out["nodeAffinity"]
+    term = node[REQUIRED]["nodeSelectorTerms"][0]
+    term["matchExpressions"] = [e for e in term["matchExpressions"] if not _keeps_off(e)]
+    if not term["matchExpressions"]:
+        del term["matchExpressions"]
+    if not term:
+        del node[REQUIRED]
+    if not node:
+        del out["nodeAffinity"]
+    return out or None
+
+
+def _placement(old: dict[str, Any], new: dict[str, Any]) -> Sides:
+    a, b = ({k: p["spec"].get(k) or None for k in PLACEMENT} for p in (old, new))
+    for side, pod in ((a, old), (b, new)):
+        for k in ("tolerations", "hostAliases"):
+            side[k] = _unordered(pod["spec"].get(k))
+    ruled = False
+    if any(map(_keeps_off, _one_term(b["affinity"]))) and not any(map(_keeps_off, _one_term(a["affinity"]))):
+        b["affinity"] = _without_avoided(b["affinity"])
+        ruled = True
+    return a, b, ruled
 
 
 def _sidecar_script(script: str) -> tuple[list[str], list[str]]:
@@ -401,7 +433,7 @@ def sides(old: dict[str, Any], new: dict[str, Any], prelude: str, command_ride: 
     return {
         "name": (name[0], name[1], False),
         "labels": _labels(old, new),
-        "placement": (_placement(old), _placement(new), False),
+        "placement": _placement(old, new),
         "containers": _sidecar(old, new),
         "image": (_reference(_agent(old).get("image")), _reference(_agent(new).get("image")), False),
         "env": _env(old, new, command_ride),

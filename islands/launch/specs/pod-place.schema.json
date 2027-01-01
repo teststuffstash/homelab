@@ -16,7 +16,7 @@
         "knobs": {
           "type": "object",
           "description": "the launcher variables that are set",
-          "propertyNames": { "enum": ["AGENT_LARGE_RIDE_NODES", "AGENT_DIND_IMAGE", "AGENT_NIX_CACHE_URL", "AGENT_MIRROR_DOCKER_IO", "AGENT_MIRROR_GHCR", "AGENT_MIRROR_MCR"] },
+          "propertyNames": { "enum": ["AGENT_LARGE_RIDE_NODES", "AGENT_DIND_IMAGE", "AGENT_NIX_CACHE_URL", "AGENT_MIRROR_DOCKER_IO", "AGENT_MIRROR_GHCR", "AGENT_MIRROR_MCR", "AGENT_RIDE_AVOID_NODES"] },
           "additionalProperties": { "type": "string" }
         }
       }

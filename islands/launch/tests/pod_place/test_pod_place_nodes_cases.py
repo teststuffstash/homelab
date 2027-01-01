@@ -1,4 +1,4 @@
-"""The 9 rows of LAUNCH-PLACE-NODES "Which nodes, and which names stay home" — one case per row, id = the row's description."""
+"""The 15 rows of LAUNCH-PLACE-NODES "Which nodes, and which names stay home" — one case per row, id = the row's description."""
 
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ def _expressions(affinity: dict | None) -> list[str] | None:
         return None
     terms = affinity["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
     assert len(terms) == 1, "two terms would mean `or`"
-    return [f"{e['key']} {e['operator'].lower()} {', '.join(e['values'])}" for e in terms[0]["matchExpressions"]]
+    names = {"In": "in", "NotIn": "not in"}
+    return [f"{e['key']} {names[e['operator']]} {', '.join(e['values'])}" for e in terms[0]["matchExpressions"]]
 
 
 @pytest.mark.parametrize("case_id", [pytest.param(i, marks=rule("LAUNCH-PLACE-NODES"), id=i) for i in NODE_ROWS])
@@ -30,8 +31,10 @@ def test_which_nodes_and_which_names_stay_home(case_id: str) -> None:
     allure.dynamic.title(case_id)
     allure.dynamic.parameter("world", row["world"])
     nodes = text(row["large_nodes"])
-    knobs = {} if nodes is None else {"AGENT_LARGE_RIDE_NODES": nodes}
-    with allure.step(f"given harness {row['harness']}, class {row['class']}, large_nodes {row['large_nodes']}"):
+    avoided = text(row["avoid_nodes"])
+    given = (("AGENT_LARGE_RIDE_NODES", nodes), ("AGENT_RIDE_AVOID_NODES", avoided))
+    knobs = {name: value for name, value in given if value is not None}
+    with allure.step(f"given harness {row['harness']}, class {row['class']}, large_nodes {row['large_nodes']}, avoid_nodes {row['avoid_nodes']}"):
         place = pod_place(None, claim(row["class"], row["enforce"], row["profile"]), row["harness"], False, knobs)
     with allure.step("then the pod tolerates the ride nodes' taint"):
         assert place.tolerations == [TOLERATION]
