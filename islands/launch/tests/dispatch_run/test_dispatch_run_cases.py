@@ -57,7 +57,8 @@ name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
 world = json.load(open(os.environ["STANDIN_WORLD"]))
 stdin = None
 key = None
-if name == "gh" and len(args) == 3 and args[:2] == ["api", "--include"]:
+any_bytes = name == "gh" and args[3:] == ["--allow-escape-sequences"]
+if name == "gh" and (len(args) == 3 or any_bytes) and args[:2] == ["api", "--include"]:
     key = args[2]
 elif name == "kubectl" and args == ["get", "agentstacks.platform.teststuff.net", "-o", "json"]:
     key = "claims"
@@ -94,9 +95,13 @@ if answer.get("hang"):
     time.sleep(60)
 if name == "gh":
     if answer["status"] is not None:
+        extra = bytes.fromhex(answer.get("hex", ""))  # bytes no JSON string holds
+        if b"\\x1b" in extra and not any_bytes:  # as gh does: the status and the headers, no body, exit 1
+            sys.stdout.write("HTTP/2.0 %d Status\\r\\nContent-Type: application/json\\r\\n\\r\\n" % answer["status"])
+            sys.exit(1)
         sys.stdout.write("HTTP/2.0 %d Status\\r\\nContent-Type: application/json\\r\\n\\r\\n%s" % (answer["status"], answer["body"]))
         sys.stdout.flush()
-        sys.stdout.buffer.write(bytes.fromhex(answer.get("hex", "")))  # bytes no JSON string holds
+        sys.stdout.buffer.write(extra)
 else:
     sys.stdout.write(answer.get("out", ""))
     sys.stderr.write(answer.get("err", ""))
@@ -669,6 +674,30 @@ def test_a_job_log_that_is_not_utf8_still_reaches_the_bundle() -> None:
     assert result.one("OUTCOME") == "created", (result.records, result.stderr)
     (configmap,) = result.sent("create configmap")
     assert "before \ufffd after" in configmap["data"]["ci-failure.md"]
+
+
+def test_a_job_log_with_colour_codes_still_reaches_the_bundle() -> None:
+    case = Case()
+    case.gateway = gateway_reply("gw-dispatch-bound")
+    _fix_round(case)
+    sha = json.loads(case.standins[R + "/pulls/4193"]["body"])["head"]["sha"]
+    branch = "fix/issue-4191-extra-specs"
+    case.standins.update({
+        R + f"/commits/{sha}/check-runs?per_page=100": gh(200, {"check_runs": [
+            {"name": "ci", "conclusion": "failure", "html_url": "https://example.invalid/ci"}]}),
+        R + f"/actions/runs?branch={branch}&per_page=100": gh(200, {"workflow_runs": [
+            {"id": 7, "conclusion": "failure", "head_sha": sha}]}),
+        R + "/actions/runs/7/jobs?per_page=100": gh(200, {"jobs": [{"id": 8, "conclusion": "failure"}]}),
+        R + "/actions/jobs/8/logs": {**gh(200, "before "), "hex": b"\x1b[31m after\x1b[0m\n".hex()},
+    })
+    result = run(case)
+    assert result.one("OUTCOME") == "created", (result.records, result.stderr)
+    (configmap,) = result.sent("create configmap")
+    assert "before \x1b[31m after\x1b[0m" in configmap["data"]["ci-failure.md"]
+    (log,) = [e["argv"] for e in result.entries if e["key"] == R + "/actions/jobs/8/logs"]
+    assert log == ["gh", "api", "--include", R + "/actions/jobs/8/logs", "--allow-escape-sequences"]
+    others = [e["argv"] for e in result.entries if e["argv"][:1] == ["gh"] and e["argv"] != log]
+    assert others and all(len(argv) == 4 for argv in others)  # every other read is `gh api --include <path>`
 
 
 def test_a_stop_after_the_create_still_gives_the_pod_the_bundle() -> None:
