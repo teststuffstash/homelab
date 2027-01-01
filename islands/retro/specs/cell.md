@@ -116,8 +116,8 @@ them. What the workflow still holds of the old path:
 
 | site | where | what the caller decides |
 |---|---|---|
-| `retroKeySecret` parameter | `retro-argo.yaml:113`, `:386` | a pinned credential; neither launcher reads it |
-| the `subscription-capacity` semaphore | `retro-argo.yaml:329` | capacity — the FU-088 claude slot pool, held by BOTH cells (the gateway already admits on capacity) |
+| `retroKeySecret` parameter | `retro-argo.yaml:113`, `:389` | a pinned credential; neither launcher reads it |
+| the `subscription-capacity` semaphore | `retro-argo.yaml:332` | capacity — the FU-088 claude slot pool, held by BOTH cells (the gateway already admits on capacity) |
 | the old-proxy `served_model` branch | `retro-argo.yaml` harvest, `served_model()` | reading the model off the old proxy's line; no launcher prints it since #5386 |
 
 Together: 3 sites. All leave with the old proxy (FU-270's transition table "is deleted with the old

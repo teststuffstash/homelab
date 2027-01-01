@@ -62,7 +62,7 @@ spec:
                     - "true"
     volumes:
       - { name: var-run-argo, emptyDir: { medium: Memory, sizeLimit: 512Mi } } # tmpfs: Argo's init container copies the 167 MB argoexec binary here at every pod start — keep it off the node disk (SSD wear, homelab#4204)
-  activeDeadlineSeconds: 7200 # two rides + harvest; a stuck ride dies with the workflow
+  activeDeadlineSeconds: 7200 # the outer bound: two cells at their own 3000 s + guard + harvest
   ttlStrategy: { secondsAfterCompletion: 86400, secondsAfterFailure: 259200 }
   entrypoint: main
   arguments:
@@ -314,6 +314,9 @@ spec:
     # capture the streamed ride log as an artifact for harvest. The claude cell declares the
     # FU-088 subscription semaphore; a goose cell passes straight through.
     - name: retro-cell
+      # One stuck cell must not spend the workflow's clock: past it the cell is Failed, `continueOn`
+      # keeps its sibling and the harvest (2026-12-28: a cell rode to the 7200 s and the finished report was lost).
+      activeDeadlineSeconds: 3000
       inputs:
         artifacts:
           - { name: evidence, path: /work/bundle.json, mode: 0444 }
@@ -385,6 +388,7 @@ spec:
             if [ -n "{{workflow.parameters.retroKeySecret}}" ]; then
               export RETRO_OPENROUTER_SECRET="{{workflow.parameters.retroKeySecret}}"
             fi
+            export AGENT_POD_DEADLINE_S=2700 # the ride pod ends before this cell's 3000 s, so its log is captured
             RIDE_LOG=/work/ride.log   # also this template's output artifact path (above)
             CELL="{{inputs.parameters.cell}}"
             # A SINGLE-cell series (homelab#3140) leaves harnessB empty: this leg is a no-op that
