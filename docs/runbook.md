@@ -156,7 +156,7 @@ Layout is **thin playbooks → roles**, with config values in `ansible/group_var
 `ansible/readme.md`): `opnsense-bgp.yml` (FRR/BGP ↔ Cilium), `opnsense-acme.yml` (Let's Encrypt,
 **DNS-01 via Cloudflare** — `ACME_CF_TOKEN`, since `teststuff.net` moved off Route53),
 `opnsense-haproxy.yml` (HTTPS reverse proxy), `opnsense-unbound.yml` (static DNS overrides),
-plus `opnsense/kea-dhcp.py` (LAN DHCP). **Run them with the wrapper** (handles the httpx
+plus LAN DHCP, which is no play: converge it per node, §LAN DHCP / DNS. **Run the plays with the wrapper** (handles the httpx
 interpreter + creds + `ANSIBLE_CONFIG`):
 
 ```bash
@@ -368,8 +368,9 @@ bootstrap mechanism). `/tmp/config.xml` holds every router secret in clear: shre
 
 ### LAN DHCP / DNS
 
-LAN DHCP is **Kea** on both router nodes, hot-standby (ADR-145). `opnsense/kea-dhcp.py` rebuilds it
-idempotently; the range, options and static reservations (metal nodes included) are still edited in
+LAN DHCP is **Kea** on both router nodes, hot-standby (ADR-145). Apply a change with
+`bash scripts/opnsense-router-node.sh converge <node>`, for EACH node. ⚠ Never run `opnsense/kea-dhcp.py` bare: its defaults
+(`OPN_HOST` = `.1`, `OPN_KEA_HA` unset) turn HA off on the live MASTER. The range, options and static reservations (metal nodes included) are still edited in
 `opnsense/dnsmasq-dhcp.py`, which it reads. Unbound serves `:53`.
 PXE is NOT served here — it's a separate dnsmasq proxy-DHCP on the Matchbox LXC (see provisioning).
 

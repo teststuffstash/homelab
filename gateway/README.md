@@ -3,8 +3,8 @@
 The agent fleet's LLM egress gateway, rebuilt spec-first as an **island** inside the homelab
 monorepo (ADR-139, P2 of `docs/spikes/context-and-autonomy.md`): its own build, specs, tests and
 context, nothing shared with the old `argocd/resources/openrouter-proxy/`, which
-carries no model traffic any more: every stack rides this gateway, and the old proxy only answers
-`POST /report` until it is removed (FU-270).
+carries no model traffic any more: every stack rides this gateway, and the old proxy is left with
+`POST /report`, the git-token fallback and the token-gated `POST /go-usage-report` ingest on `192.168.40.30:8081` until it is removed (FU-270).
 
 It owns three things: the **credential boundary** (a pod holds a `gws_…` session token, never a
 real key), **per-session model resolution** (one model per session, from `policy.json`), and the

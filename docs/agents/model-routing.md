@@ -1,7 +1,7 @@
 # Model routing — the ladder, the strikes, and the carriers (rules only)
 
-> **Status (2026-12-25): these are the OLD router's rules.** `openrouter-proxy` carries no model traffic; only
-> `POST /report` is still called. Every stack's sessions are admitted by the agent-gateway's `POST /sessions`, whose rules are
+> **Status (2026-12-25): these are the OLD router's rules.** `openrouter-proxy` carries no model traffic; what is
+> left on it is `POST /report`, the git-token fallback and the token-gated `POST /go-usage-report` ingest on `192.168.40.30:8081`. Every stack's sessions are admitted by the agent-gateway's `POST /sessions`, whose rules are
 > its specs ([`gateway/specs/`](../../gateway/specs/README.md)). The proxy's removal is homelab#4822.
 
 Every rule below carries either an **anchor** — the `file:function`

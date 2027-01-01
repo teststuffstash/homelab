@@ -449,7 +449,7 @@ when apt pain is real.
 - ⚠️ **Reinstall-loop danger:** if PXE serves an installer unconditionally, a box reinstalls every
   boot. Disk-by-default Matchbox + transient install flags prevent this (`docs/provisioning.md`).
 - **No-iGPU POST:** many desktops won't boot headless without a GPU. Fleet boxes need iGPU or BMC video.
-- **Proxmox hosts are not clustered** (`pve`, `nx-02`) — each is a SPOF for its own VMs until compute HA (§HA model layer 3). Backups live off-box: [`docs/longhorn-backup.md`](docs/longhorn-backup.md).
+- **Proxmox hosts are not clustered** (`pve`, `nx-02`) — each is a SPOF for its own VMs until compute HA (§HA model layer 3). The backups sit on `nx-02`, so they cover the loss of `pve`, not of `nx-02` itself ([`docs/longhorn-backup.md`](docs/longhorn-backup.md)); the off-site copy is open (FU-299).
 - **HA radio = single point of failure** even networked; the coordinator going down takes Zigbee with it.
 - **Talos has no SSH/shell** — all via `talosctl`. Mindset shift from Rocky/Ubuntu.
 - **AMT security:** a neglected AMT is a backdoor — strong password, LAN-only, patched.
