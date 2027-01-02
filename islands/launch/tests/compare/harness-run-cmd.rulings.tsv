@@ -2,7 +2,6 @@
 # pattern: a regex over the row's unified-diff lines (the `-`/`+` lines of old-vs-new streams, headers excluded).
 # Every differing line of a row must match at least one of THAT row's patterns; every pattern must match at least one differing line.
 # No ruling line: harness-run-cmd/goose and harness-run-cmd/goose-mcp — the old launcher's RUN_CMD and the component's group are equal.
-# Not compared: the six harness-run-cmd/re-review-* fixtures, which replay agents/re-review.sh, another program.
 harness-run-cmd/claude	old	the model is the variable the pod pulled, expanded in the pod, so the session runs the exact id the gateway scored — specs/pod.md LAUNCH-POD-HARNESS-CMD, claude ⚖ (the old launcher makes the same change in #5045, which is not on this branch)	^[-+]OUT RUN_CMD: .*claude -p --model (haiku|"\$ANTHROPIC_MODEL") 
 harness-run-cmd/claude-mcp	old	the model is the variable the pod pulled, expanded in the pod, so the session runs the exact id the gateway scored — specs/pod.md LAUNCH-POD-HARNESS-CMD, claude ⚖ (the old launcher makes the same change in #5045, which is not on this branch)	^[-+]OUT RUN_CMD: .*claude -p --model (haiku|"\$ANTHROPIC_MODEL") --mcp-config 
 harness-run-cmd/claude-gateway	old	the line is `old` and names the issue the old launcher changes in: #5045 puts the pulled ANTHROPIC_MODEL in effect on a gateway ride; the page's ⚖ on the model in LAUNCH-POD-HARNESS-CMD (claude) is that change	^[-+]OUT RUN_CMD: .*claude -p --model (deepseek-v4-flash|"\$ANTHROPIC_MODEL") 

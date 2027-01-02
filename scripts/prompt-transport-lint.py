@@ -105,7 +105,7 @@ STDIN_APPLY_RE = re.compile(r"\b(?:apply|create|replace|delete)\b[^|]*-f\s+-")
 CAPTURED_HEREDOC_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:\$)?\(?\s*cat\s+<<")
 # A heredoc piped into kubectl/oc — the pod-manifest family. `"$KUBECTL"`, `${KUBECTL}`, or bare kubectl.
 PIPE_TO_KUBECTL_RE = re.compile(r"\|\s*\"?\\?\$?\{?[A-Za-z_]*KUBECTL|\|\s*kubectl\b")
-# A heredoc writing a prompt file (re-review.sh) — same "prose the pod reads" class.
+# A heredoc writing a prompt file — same "prose the pod reads" class.
 PROMPT_FILE_HEREDOC_RE = re.compile(r"cat\s+>\s+\"?\$?\{?[A-Za-z_]*PROMPT")
 SQ_ASSIGN_RE = re.compile(r"^\s*(?:export\s+|local\s+|declare\s+(?:-\w+\s+)?)?([A-Za-z_][A-Za-z0-9_]*)=\s*'")
 # A shell function definition line: `name() {` or `function name {`, optionally indented. Hyphens
@@ -251,7 +251,7 @@ def _payload_heredoc(hd):
     The three shapes that make backtick command-substitution LIVE:
       * piped into kubectl/oc (`cat <<EOF | kubectl create -f -`) — the pod-manifest family;
       * captured into a variable (`PREP=$(cat <<PREP`) that is shipped to a pod to run;
-      * written to a prompt file the pod reads (re-review.sh).
+      * written to a prompt file the pod reads.
     The `done <<FEED` loop-feeds (coordinator-scan.sh, footprint.sh, …) are data feeds, not
     payloads — a backtick there is ordinary text and must not flag.
     """

@@ -154,7 +154,7 @@ retires the "small per-account free **usage quota**" reading recorded on homelab
 killed that seed run were this gate wearing a rate-limit costume, which is why replicating UA,
 `stream` and `max_tokens` never helped and why the CLI sustained three 16–36 KB review prompts
 back-to-back an hour later. Consequence for instruments: an evidence run over these ids invokes
-`opencode run -m <id>` (`agents/re-review.sh` does, since 2026-09-18) — the API path for a free
+`opencode run -m <id>` (`agents/re-review.sh` did, from 2026-09-18 until its removal) — the API path for a free
 id cannot be made to work and is not worth a retry ladder.
 
 | model | anthropic-compat tools | notes |

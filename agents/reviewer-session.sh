@@ -90,7 +90,7 @@ STACK_LABEL="${STACK_LABEL:-none}"
 
 # The model is the gateway's (set at admission); --model is parsed only to be refused there.
 # Rubric path is relative to the project repo root.
-REPO_SLUG=""; MODEL=""; RUBRIC=".agents/review.md"; PERM_MODE="bypassPermissions"; ROUND="1"; GO_SERVED=0; MODEL_RAIL=""
+REPO_SLUG=""; MODEL=""; RUBRIC=".agents/review.md"; PERM_MODE="bypassPermissions"; ROUND="1"; MODEL_RAIL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo)            REPO_SLUG="$2"; shift 2;;   # owner/name or full URL; default teststuffstash/<project>
@@ -524,8 +524,7 @@ case "$_gw_rc" in
     echo "→ gateway(sessions): reviewer served ${GW_MODEL}"
     # The pod's harness invocation model is the gateway's, rail prefix stripped (GW-MODEL-RESOLVE);
     # a codex ride reads CODEX_MODEL from its pulled env (agent-codex) — MODEL is then a label.
-    MODEL="$GW_WIRE_MODEL"; MODEL_RAIL="$GW_RAIL"; GO_SERVED=0
-    [ "$GW_RAIL" = "opencode" ] && GO_SERVED=1
+    MODEL="$GW_WIRE_MODEL"; MODEL_RAIL="$GW_RAIL"
     # The pod pulls its own LLM env (GW-SESSIONS-PULL): the URL + key NAMES as plain values, a
     # projected token (audience agent-gateway) to authenticate the pull — no credential in the
     # launcher or the manifest.
@@ -1125,48 +1124,6 @@ fi
 # (PROJECT/PR_NUMBER/REVIEW_ROUND/MODEL/…), the S3 key via same-ns secretKeyRef
 # (agents/coordinator/garage-workspace.yaml). Upload failures are loud but never fail the review.
 UPLOADER=$(cat <<'SNIP'
-# record_review_state — snapshot the PR's exact input state for Go-served reviews (homelab#424).
-# Ruled 2026-08-13: a Go-served review's exact input state is re-reviewable later by sonnet
-# (time-travel re-review); this snapshot is that contract. Uploaded to s3://<bucket>/<project>/<TASK_KEY>/review-state-<headsha8>-<ts>/.
-# MUST be called BEFORE the claude invocation — the snapshot is the review's INPUT, not output.
-# Upload failures are loud but never fail the review (same discipline as upload_transcripts).
-record_review_state() {
-  [ "${GO_SERVED:-0}" = "1" ] || { echo "review-state: GO_SERVED!=1 — snapshot skipped (only for Go-served reviews)"; return 0; }
-  [ -n "${AGENT_TS_ACCESS_KEY_ID:-}" ] || { echo "review-state: no S3 key in pod — snapshot skipped"; return 0; }
-  command -v s5cmd >/dev/null 2>&1 || { echo "review-state: s5cmd not in this image — snapshot skipped"; return 0; }
-  command -v gh >/dev/null 2>&1 || { echo "review-state: gh not found — snapshot skipped"; return 0; }
-  TS=$(date -u +%Y%m%dT%H%M%SZ)
-  TASK_KEY="${TASK_KEY:-pr-${PR_NUMBER}}"
-  HEADSHA="$(gh pr view "${PR_NUMBER}" --repo "${REPO_SLUG}" --json headRefOid -q '.headRefOid' 2>/dev/null | cut -c1-8)" || true
-  [ -n "${HEADSHA}" ] || HEADSHA="unknown"
-  P="s3://${AGENT_TS_BUCKET}/${PROJECT}/${TASK_KEY}/review-state-${HEADSHA}-${TS}"
-  export AWS_ACCESS_KEY_ID="$AGENT_TS_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$AGENT_TS_SECRET_ACCESS_KEY" AWS_REGION=garage
-  # pr.json — the PR state (no statusCheckRollup — 403s on App token, and CI is already green by dispatch predicate)
-  gh pr view "${PR_NUMBER}" --json number,title,body,headRefOid,baseRefName,state,reviews,comments,files > /tmp/pr.json 2>/dev/null \
-    || { echo "review-state: pr.json capture FAILED (non-fatal)"; : > /tmp/pr.json; }
-  # diff.patch — the full PR diff
-  gh pr diff "${PR_NUMBER}" > /tmp/diff.patch 2>/dev/null \
-    || { echo "review-state: diff.patch capture FAILED (non-fatal)"; : > /tmp/diff.patch; }
-  # head-sha.txt — the head sha
-  printf '%s\n' "${HEADSHA}" > /tmp/head-sha.txt
-  # rubric.sha.txt — hash of the rubric file as checked out in the pod
-  if [ -f "${RUBRIC:-}" ]; then
-    git hash-object "${RUBRIC}" > /tmp/rubric.sha.txt 2>/dev/null || printf 'hash-failed\n' > /tmp/rubric.sha.txt
-  else
-    printf 'no-rubric-file\n' > /tmp/rubric.sha.txt
-  fi
-  # snapshot-manifest.json — same style as upload_transcripts manifest
-  jq -n --arg project "$PROJECT" --arg task "$TASK_KEY" --arg pr "${PR_NUMBER}" \
-        --arg round "${REVIEW_ROUND}" --arg model "${MODEL}" --arg headsha "${HEADSHA}" --arg ts "$TS" \
-        '{project:$project, task:$task, pr:$pr, round:($round|tonumber), model:$model, headsha8:$headsha, timestamp:$ts,
-          files:["pr.json","diff.patch","head-sha.txt","rubric.sha.txt","snapshot-manifest.json"]}' > /tmp/snapshot-manifest.json
-  # Upload all files
-  for f in pr.json diff.patch head-sha.txt rubric.sha.txt snapshot-manifest.json; do
-    [ -s "/tmp/$f" ] && { s5cmd --endpoint-url "$AGENT_TS_ENDPOINT" cp "/tmp/$f" "$P/$f" || echo "review-state: $f upload FAILED (non-fatal)"; }
-  done
-  echo "review-state: uploaded → $P"
-}
-
 upload_transcripts() {
   [ -n "${AGENT_TS_ACCESS_KEY_ID:-}" ] || { echo "transcripts: no S3 key in pod (agent-transcripts-s3 Secret absent?) — upload skipped"; return 0; }
   command -v s5cmd >/dev/null 2>&1 || { echo "transcripts: s5cmd not in this image — upload skipped (bump AGENT_COORDINATOR_IMAGE)"; return 0; }
@@ -1240,8 +1197,6 @@ fi
 RUNPART="$(cat "$_hrun_file")
 $(cat <<'SNIP'
 set +e
-# Go-served review: capture the input state snapshot BEFORE the review runs (homelab#424).
-[ "${GO_SERVED:-0}" = "1" ] && record_review_state
 # #5045: a bound review pod (AGENT_GATEWAY_PULL_URL set) runs claude on the pulled exact ANTHROPIC_MODEL.
 _claude_model="$MODEL"; [ -z "${AGENT_GATEWAY_PULL_URL:-}" ] || _claude_model="${ANTHROPIC_MODEL:-$MODEL}"
 HRUN_CALLER=reviewer HRUN_MODEL="$_claude_model" harness_run "${REVIEW_HARNESS:-claude}"
@@ -1457,8 +1412,6 @@ spec:
           value: "${MODEL}"
         - name: RUBRIC
           value: "${RUBRIC}"
-        - name: GO_SERVED
-          value: "${GO_SERVED:-0}"
         - name: REVIEW_HARNESS
           value: "${REVIEW_HARNESS:-claude}"
         - name: PERM_MODE
