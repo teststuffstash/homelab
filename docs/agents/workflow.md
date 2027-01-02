@@ -203,11 +203,12 @@ transitions out, never a board scan. The design, as built:
 graduated stack** — `coordinate-now` fired the GLOBAL reflex, which skipped graduated stacks
 entirely, so the promised edge woke a run that printed `skipped ×4`; a queued issue simply waited
 for the `*/30` per-stack cron: **8m35s**, measured on circles#29. **CLOSED by FU-144 (ruled +
-built 2026-08-12, the A2 chunk): the receiver resolves.** An edge-woken global scan maps a
-repo-dumb ring to {stack, loop_ns} off `stacks_json()` (the claims merged over the mirror — the
-one stack source it already trusts) and re-rings `/coordinate` with the resolved pair, so the
-per-stack trigger fires (`coordinator-scan.sh` §doorbell-fanout;
-cron wakes never fan out, and the re-ring's own `loop_ns` is the loop-break). Emitters stay
+built 2026-08-12, the A2 chunk): the receiver resolves.** The switchboard maps a
+repo-dumb ring to {stack, loop_ns} off `agents/stacks.json` of its own clone (it reads no claim)
+and re-rings `/coordinate` with the resolved pair, so the per-stack trigger fires
+([`islands/scan/bin/switchboard.sh`](../../islands/scan/bin/switchboard.sh),
+[SCAN-WAKE-DOORBELL](../../islands/scan/specs/scan-decision.md#scan-wake-doorbell); the Sensor starts
+it only for a ring without a `loop_ns`, so the re-ring starts none — the loop-break). Emitters stay
 repo-dumb by design — that is the honest payload for anything that edits a repo. The lesson the
 old warning carried stands: a table row naming a mechanism that cannot reach the stack is worse
 than an empty row, because it stops anyone looking.
@@ -228,9 +229,8 @@ emitters should prefer them over learning stack mechanics. The operator-lane not
 files themselves (`.github/**` executes from a PR's own branch, so the fixer lane may not edit
 them). `devbox run coordinate-now` retired with the global cron (ADR-120) — wake a stack via
 `devbox run ring <stack>` or `scripts/reflex-now.sh coordinate-<stack> <stack>-agents`.
-The old two-readers trap (emitters read the mirror, the scan reads the live claim) is CLOSED for
-this path by construction: the resolver runs inside the scan and reads the same `stacks_json()`
-merge (claim wins) the skip decision itself uses — one reader, one source. `coordinate-ring.sh`
+On this path the resolver and the emitters that read the mirror read one file, `agents/stacks.json`:
+the switchboard reads no claim, so a stack that only its claim names is not rung. `coordinate-ring.sh`
 still derives `loop_ns` from the stack name jail-side; that convention (`<stack>-agents`) is the
 Composition's own naming and moves only if the Composition's does.
 

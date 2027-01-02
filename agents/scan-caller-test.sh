@@ -47,4 +47,19 @@ expect "cron, platform switched back" "$(comp platform | sed -n 1p)" OLD SCAN_ST
 expect "cron, another stack" "$(comp other | sed -n 1p)" OLD SCAN_STACK=newborn SCAN_ISLAND_FALLBACK=
 expect "cron, a stack on the list" "$(comp other | sed -n 1p)" NEW SCAN_STACK=circles SCAN_ISLAND_FALLBACK=
 expect "janitor cron, platform" "$(comp platform | sed -n 2p)" OLD SCAN_STACK=platform SCAN_JANITOR=1
+
+# The switchboard's line: the island's member takes the ring as five arguments, the old script `--switchboard`.
+expect_switchboard() { # <what> <NEW|OLD> <SCAN_ISLAND_FALLBACK>
+  local what="$1" want="$2" got expected
+  expected="OLD --switchboard"
+  [ "$want" = NEW ] && expected="NEW -m scan_island.scan.wake.switchboard --repo homelab --unit - --loop-ns - --source  --rail "
+  got="$(env -u SCAN_STACK AGENT_PUSHGATEWAY_URL= PATH="$T/bin:$PATH" SCAN_ISLAND_FALLBACK="$3" \
+    SCAN_REPO=homelab SCAN_UNIT=- SCAN_RING_NS=- SCAN_SOURCE= SCAN_RAIL= bash -c "${switchboard//\/work\/homelab/$T/homelab}" 2>/dev/null)"
+  if [ -n "$switchboard" ] && [ "$got" = "$expected" ]; then printf '  ok   %s: %s\n' "$what" "$want"
+  else printf '  FAIL %s: want %s, got "%s"\n' "$what" "$want" "$got"; FAIL=1; fi
+}
+
+switchboard="$(grep -oE 'exec bash /work/homelab/[a-z/-]*(coordinator-scan|switchboard)\.sh --switchboard' "$BELL")"
+expect_switchboard "switchboard" NEW ""
+expect_switchboard "switchboard, switched back" OLD 1
 exit "$FAIL"

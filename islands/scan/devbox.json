@@ -4,7 +4,8 @@
   "packages": {
     "github:NixOS/nixpkgs/f05535a0efcb2134c478d1e88434fadf486d42b5#python315": "",
     "uv": "latest",
-    "jq": "latest"
+    "jq": "latest",
+    "github:NixOS/nixpkgs/f05535a0efcb2134c478d1e88434fadf486d42b5#lua5_1": ""
   },
   "env": {
     "UV_PYTHON_PREFERENCE": "only-system",
