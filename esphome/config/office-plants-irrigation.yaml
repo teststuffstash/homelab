@@ -2,7 +2,7 @@ substitutions:
   # --- watering behaviour (tune here) ---
   watering_minutes: "5"    # FALLBACK only — per-plant run time (MINUTES) is set in HA (input_number.watering_minutes_pumpN)
   soak_seconds: "10"       # pause between plants in a cycle
-  day_start: "8"           # run the ONE daily watering decision at this hour (08:00), and the
+  day_start: "12"          # run the ONE daily watering decision at this hour (12:00), and the
   day_end: "21"            # earliest hour an on-turn-on / manual eval may water; quiet after 21:00.
   # --- SLOW control loop (deliberate — do not turn this back into a fast reactive loop) ---
   # Soil-moisture probes lag watering by MANY HOURS (water must diffuse through the soil to
@@ -158,7 +158,7 @@ sensor:
     filters:
       - calibrate_linear:
           - 2.300 -> 0.00
-          - 0.89 -> 100.00
+          - 0.858 -> 100.00   # measured in water when the sensor was replaced (air read 2.355)
       - clamp: { min_value: 0, max_value: 100 }
     accuracy_decimals: 0
 

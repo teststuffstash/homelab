@@ -32,7 +32,7 @@ with thresholds and per-plant run-times configured in **Home Assistant**.
 
 ## 1. What it does
 
-**Once a day (08:00 local)**, the Droplet checks each plant: if `soil_moisture% < desired%`
+**Once a day (12:00 local)**, the Droplet checks each plant: if `soil_moisture% < desired%`
 **and** that plant hasn't been watered in the last `min_water_interval_h` hours (default 24),
 it runs that plant's pump for its configured number of **minutes**, soaks ~10 s, then moves to
 the next plant (one pump at a time). The slow once-a-day cadence + per-plant settle lockout is
@@ -123,7 +123,7 @@ attach to the controller on brass barbed fittings.
 |---|---|---|---|
 | Droplet controller | Office, mains/USB powered | `192.168.2.245` (`office-plants-irrigation`, MAC `30:c6:f7:22:a8:fc`) | ESP32 `esp32dev`, ESPHome; always-on (no deep sleep) |
 | Pumps 1–4 | Droplet board outputs | GPIO 13 / 4 / 16 / 17 | one per plant, via soaker hoses |
-| Soil sensors 1–4 | Droplet ADC inputs | GPIO 34 / 35 / 32 / 33 | capacitive; calibrated dry 2.30 V→0 %, water 0.89 V→100 % |
+| Soil sensors 1–4 | Droplet ADC inputs | GPIO 34 / 35 / 32 / 33 | capacitive; calibrated dry 2.30 V→0 %, water 0.89 V→100 % (sensor 2: 0.858 V) |
 | Home Assistant | k8s (Talos; not node-pinned — any untainted worker) | VIP `192.168.40.10:8123`, `https://homeassistant.teststuff.net` (LAN), `https://ha.teststuff.net` (remote, Cloudflare Tunnel + mTLS) | thresholds, run-times, dashboard, time peer |
 | HA config (package + dashboard) | git → HA `/config` Longhorn PVC | `homeassistant/ha-config/...` | applied via `kubectl cp` + reload/restart |
 | WiFi | Ubiquiti APs | SSID `Walther` | UniFi controller now **in-cluster** (`192.168.40.12`, see [runbook](../runbook.md#unifi)); APs adopt via `ubiquiti.teststuff.net` |
@@ -145,12 +145,12 @@ All runtime tuning is in Home Assistant (dashboard card **"Watering time per pla
 | Manual one-shot | `button.office_plants_irrigation_water_now` | press | runs one cycle ignoring auto/daytime/lockout (still only waters below-threshold plants) |
 
 Behaviour constants (less-often changed) live as `substitutions:` at the top of
-`office-plants-irrigation.yaml`: daily decision at `day_start` (08:00) via `time.on_time`,
+`office-plants-irrigation.yaml`: daily decision at `day_start` (12:00) via `time.on_time`,
 `min_water_interval_h` (24 h per-plant settle lockout), `soak_seconds` (10 s), `day_end` (21),
 `watering_minutes` (5 min fallback only).
 
-> **Note:** the HA helpers set **`initial:`** to the proven defaults (**60 % desired, 5 min
-> run-time**), so a fresh deploy (boot-from-git) and any HA restart land on sane values. Tune
+> **Note:** the HA helpers set **`initial:`** to the defaults (**65 % desired; run-time 10 min,
+> pump 3: 5 min**), so a fresh deploy (boot-from-git) and any HA restart land on sane values. Tune
 > live with the dashboard sliders; a restart re-applies these initials — to change the default,
 > edit `irrigation.yaml`.
 
@@ -243,6 +243,7 @@ devbox run flash-irrigation
    **same** channel (`Soil1=GPIO34, Soil2=35, Soil3=32, Soil4=33`).
 2. **Recalibrate that channel** — sensors vary unit-to-unit (see below). This is required;
    skipping it gives wrong % and bad watering decisions.
+3. Push it into a **fresh spot** in the pot, not the old sensor's hole: an air gap reads too dry.
 
 ### Recalibrate a soil sensor (per channel)
 Calibration maps ADC volts → %. Defaults: dry `2.30 V → 0 %`, water `0.89 V → 100 %`.
@@ -278,7 +279,7 @@ Calibration maps ADC volts → %. Defaults: dry `2.30 V → 0 %`, water `0.89 V 
 | R6 | **Leak / hose pops off** while pumping | Low | Low–Med | **Droplet sits elevated on the reservoir box → leaks drain back into it**, limiting water damage; daytime-only, short runs. Still no leak/flow detection → Next steps |
 | R7 | **WiFi outage** → device offline | Low | Medium | APs keep serving WiFi without the controller; UniFi controller now runs in-cluster (`192.168.40.12`) |
 | R8 | **NTP unreachable** → daytime guard blocks auto watering | Low | Medium | Local OPNsense NTP + public fallback; manual Water Now unaffected |
-| R9 | **Power loss to Droplet** | Low | Medium | Auto Watering restores last state on boot; thresholds come from HA (defaults 60 % / 5 min via `initial:`) |
+| R9 | **Power loss to Droplet** | Low | Medium | Auto Watering restores last state on boot; thresholds come from HA (defaults 65 % / 10 min, pump 3 5 min, via `initial:`) |
 | R10 | **Lost OTA / API credentials** → can't manage remotely | Low | Low | OTA pw + API key are wallet strings (FU-001 — the old `~/.claude/homelab-droplet/` dir is gone); captive-portal/USB fallback |
 | R11 | **Device secrets (API key, OTA/AP passwords) in the config** | — | — | ✅ Moved to `!secret` (gitignored `secrets.yaml`); API key + AP password **rotated** (OTA pw pending a USB flash) |
 
