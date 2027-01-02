@@ -69,7 +69,7 @@ agent-coordinator image, its own `specs-review` ServiceAccount — the gateway's
 it clones master and runs `agents/specs-reviewer-session.sh` — ONE layer,
 not `reviewer-session.sh`'s launcher→pod shape, because this identity never executes or reads
 hostile code: its inputs are a diff, a body and a CI log, and its LLM admission is the gateway's.
-The tick holds no state; for every open non-draft PR of `SPECS_REVIEW_REPOS` (homelab + oracle-fleet since 2026-10-27) at
+The tick holds no state; for every open non-draft PR of `SPECS_REVIEW_REPOS` (homelab; oracle-fleet since 2026-10-27; idp-system since 2027-01-02) at
 its content commit (the newest NON-MERGE commit — `review-reflex.sh`'s grammar):
 
 | state at the content commit | the tick does |
@@ -449,12 +449,12 @@ CODEOWNERS; §Reach below).
    image; a digest stamp needs the image build to run the suite.
 3. **`Spec changes:` as a deterministic pre-open check** (the 2026-07-25 oracle retros asked):
    the reviewer is the backstop, not the first line. Unchanged.
-4. **Reach.** Per island, operator's call. idp-system (asked 2027-01-01) is prepared, not live: the
-   App, the token chain, its bucket and its lens block are in place, which is enough for page reads.
-   `SPECS_REVIEW_REPOS` waits for its first evidence pack (idp-system#100): without one the evidence
-   brief finds every touched rule unproven. The adoption order (oracle-fleet, 2026-10-27): install
+4. **Reach.** Per island, operator's call. idp-system is in the tick's list since 2027-01-02, when its
+   master had its first evidence pack; its `required_approvals` is still 1, so until the operator
+   applies 2 a PR can merge on the code approval before the specs pass has run. The adoption order (oracle-fleet, 2026-10-27): install
    the App there FIRST (a token request naming an uninstalled repo fails for every repo), then one
-   PR adds the repo to the `specs-reviewer-git` chain's `repositories` + `SPECS_REVIEW_REPOS` +
+   PR adds the repo to the `specs-reviewer-git` chain's `repositories` + `SPECS_REVIEW_REPOS` (and its mirror in the
+   github-exporter) +
    `evidence_bucket` + a lens block, then — only once the identity is seen approving there — apply
    `required_approvals = 2` in `tofu/github` — an OPERATOR apply, the admin token is not in the
    jail wallet by design (earlier, every PR of the repo stalls on a count of 2). An island adopting
