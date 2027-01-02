@@ -133,7 +133,7 @@ Legend, every table: the benched set holds `anthropic/claude-sonnet-5.5` and `an
 
 #### What holds a version
 
-`user_agent` = every request's `User-Agent`. `status?` = the status the pod gets for the last request.
+`user_agent` = every request's `User-Agent`; the version in `claude-cli/2.1.000…` is 65 characters, one over the bound. `status?` = the status the pod gets for the last request.
 
 | description | requests | user_agent | status? | held? | next? |
 |---|---|---|---|---|---|

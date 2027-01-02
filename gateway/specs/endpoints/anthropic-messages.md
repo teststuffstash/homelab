@@ -661,14 +661,14 @@ cannot serve, never when it refuses one statement:
 
 | the error | read as |
 |---|---|
-| no connection can be opened (its schema step included), or the one in use is closed or broken | an outage |
-| no SQLSTATE, and psycopg raises it as an `OperationalError` or an `InterfaceError`: its own word on the connection | an outage |
+| no connection can be opened (its schema step included: unverified — no row drives a failing one), or the one in use is closed or broken | an outage |
+| no SQLSTATE, and psycopg raises it as an `OperationalError` or an `InterfaceError` (the latter unverified — no row drives it): its own word on the connection | an outage |
 | no SQLSTATE, and any other class — a `DataError`: a parameter psycopg cannot send, such as a text with a NUL | a refused statement |
 | SQLSTATE class 08, connection exception (unverified — no row drives it) | an outage |
-| class 53, insufficient resources: the disk full, out of memory, too many connections | an outage ⚖ |
-| class 57, operator intervention: a shutdown, a server not accepting connections yet, a cancelled statement | an outage ⚖ |
+| class 53, insufficient resources: the disk full; out of memory, too many connections (these two unverified — no row drives them) | an outage ⚖ |
+| class 57, operator intervention: a shutdown, a cancelled statement; a server not accepting connections yet (unverified — no row drives it) | an outage ⚖ |
 | severity `FATAL` or `PANIC`, whatever its SQLSTATE and whatever exception psycopg files it under (`PANIC` unverified — no row drives it): the server ends the session with it | an outage |
-| any other class — 22 (data), 23 (constraint), 42 (syntax or access), 54 (a limit exceeded by the statement) … | a refused statement |
+| any other class — 54 (a limit exceeded by the statement); 22 (data), 23 (constraint), 42 (syntax or access), 58 (a system error, such as a failed read or write of a file) and the rest (unverified — no row drives them) | a refused statement |
 
 An outage drops the connection; the next call opens a new one. A refused statement fails the call that made it and
 nothing else: the connection is kept, the flag stays as it was, and an admission that meets it answers 500 and admits
@@ -860,7 +860,7 @@ were written; `flag_after?` = the outage flag after the passes; `dropped?` = the
 #### A statement the server refuses
 
 The store answers; its database answers one admission's insert as the row says. A platform worker is admitted with
-that task, then an `oracle` worker with another.
+the task `refused-statement`, the one whose insert is answered so, then an `oracle` worker with the task `another`.
 
 Legend: `answer` = the server's answer to the insert, as severity and SQLSTATE (`54000` = a server limit exceeded,
 `53100` = the disk full, `57014` = the statement cancelled, `57P01` = the server ends the connection while the
