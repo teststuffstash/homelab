@@ -1,8 +1,8 @@
-OUT → cred-inject git address: old proxy (git broker /healthz: no answer)
-OUT → cred-inject (claude): git tokens fetched per-op from the proxy (FU-089)
+OUT → cred-inject git address: git broker (http://git-broker.agent-egress.svc.cluster.local:8080)
+OUT → cred-inject (claude): git tokens fetched per-op from the git broker (FU-089)
 OUT OR_KEY: none (subscription tier — no OpenRouter key at all)
 OUT GIT_BROKER: set
 OUT OC_INJECT: unset
-OUT GIT_URL: http://openrouter-proxy.agent-egress.svc.cluster.local:8080/git-token?ns=oracle-fleet
-OUT PROBES: 1
+OUT GIT_URL: http://git-broker.agent-egress.svc.cluster.local:8080/git-token?ns=oracle-fleet
+OUT PROBES: 0
 RC 0

@@ -277,7 +277,7 @@ Legend: every row is a late report on harness `opencode`, for a ride whose pod i
 <a id="launch-outcome-route-retry"></a>
 
 - **The strike comment** (`AGENT_STRIKE:` / `KEY-RETRY:` on the issue). The scan and the ledger read it, and two others write it: the pod's finalize step, and for a ride whose finalize step never ran the scan's dead-ride pass (`agents/ride-ended.sh`), which still runs blocks of the old launcher (#5131). The launcher reports to the gateway only. The contract of that pass is its header and the replay families `dead-ride-record` and `strike-comment-post`. ⚑ gap (2026-12-23, PR #5172 → work #5130): no comment is written when finalize's own was refused, when the `agent` container ended with exit 0 and no stats line, or when the pod is gone or has no terminated `agent` container before the pass reads it.
-- **The router report** (`POST /report`) and **the same-round retry through `/route`**. Both serve the old proxy and go with it (#4822).
+- **The router report** (`POST /report`) and **the same-round retry through `/route`**. Both served the old proxy, which is deleted (#4822); the old launcher still sends the report, and it fails harmlessly.
 
 ## Signals
 

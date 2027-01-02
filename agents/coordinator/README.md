@@ -22,8 +22,8 @@ and drives the review loop to a merge.
 - **Your writes are labels, comments and merge-state via `gh`**, plus W1 ⚑ spec gap-flags on open
   agent PR branches (ADR-086). Never merge by hand. Never touch the review reflex's armed PRs.
   `.github/workflows/`, platform and XRD changes are the operator's lane, not yours.
-- **Your credentials are brokered per run.** Nothing standing lives in your namespace; `ref:`
-  strings resolve at the egress proxy (ADR-087).
+- **Your credentials are brokered per run.** Nothing standing lives in your namespace: the
+  agent-gateway holds the model credential, the git broker hands out git tokens.
 
 ## Design rule (keep every door open)
 
@@ -97,7 +97,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > **Be visible; never stall silently.** Your state lives in **GitHub**, not your head. The moment you
 > pick up an issue, **claim it** (relabel + a one-line plan comment) — do this *before* investigating,
 > not after. Keep narrating progress as issue comments. If you get stuck — ambiguous issue, repeated
-> failure, missing access, the estimator says `⚠ ESCALATE` — **label `agent/blocked` and comment
+> failure, missing access — **label `agent/blocked` and comment
 > exactly what's blocking, then move on**. Investigating quietly and then doing nothing is the **one
 > unacceptable outcome**: a blocked issue a human can see beats a silent stall every time.
 >
@@ -136,7 +136,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 > **You are running IN the pod, not the jail.** Tools are on `$PATH` and called **directly** — there
 > is **no `devbox`** here, and **no `tofu/kubeconfig`** (it's gitignored, absent from the clone).
 > So: `kubectl …` (plain — it auths via the pod's in-cluster ServiceAccount; **never** `devbox run`
-> and **never** `--kubeconfig`), `python3 agents/estimate_budget.py …`, `bash agents/agent-session.sh …`,
+> and **never** `--kubeconfig`), `bash agents/agent-session.sh …`,
 > `gh …`. (The `devbox run …` forms in the other READMEs are the *jail* equivalents — ignore them here.)
 
 > - **Rounds ≠ strikes.** Reviewer `CHANGES_REQUESTED` / CI-red-on-the-change = a **round** (bounded,
@@ -146,53 +146,24 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
 >   `AGENT_STRIKE: model=<m> error_class=<c> round=<r> session=<pod>` (+ the log tail). That comment
 >   IS the strike store (state lives in GitHub, not your head) — grep it for what has already struck
 >   **for this task**; you do not pick a model from it, because there is no chain to walk: the
->   launcher's `/route` call excludes the task's struck cells and owns the pick (ADR-094). Then
->   **re-dispatch the same round immediately** with a fresh session key (under
->   `AGENT_GATEWAY=sessions` the launcher already re-admitted the round itself, up to 2 attempts —
->   step 5 §Gateway; you act only on the strike it hands back). **Key-class errors**
+>   gateway excludes the struck cells and owns the pick. The launcher already re-admitted the round
+>   itself, up to 2 attempts (step 5 §Gateway); on the strike it hands back,
+>   **re-dispatch the same round immediately**. **Key-class errors**
 >   (`budget-403-key`, `budget-exhausted-key`) post a `KEY-RETRY:`
->   marker instead of an `AGENT_STRIKE:` — they are mint defects, not model strikes, and the
->   re-dispatch mints a fresh key.
->   **Re-grade the budget label as escalation carrier**: when strikes suggest the
->   served model's tier is inadequate, re-grade the issue's `agent-budget/*` label to `lg` before
->   re-dispatch — the label is the routing verb (labels ride /route since PR#408), and `lg` is the
->   only label that moves a deepseek ride to a stronger model (`sm`→`md` changes only the $ cap;
->   `label_map` in `model-classes.json` is the vocabulary home — §Escalation vocabulary). Never label
->   `agent/blocked` for a pure infra failure while the router still has an eligible candidate;
->   only a `chain-exhausted` `/route` answer escalates (comment the strike list — that IS a human's problem).
-> - **Pricing:** the estimator prices ANY model live (the OpenRouter registry, cache-aware effective
->   $/M — FU-062 §M3); `python3 agents/estimate_budget.py --model <m> --lookup` shows the verdict +
->   provider pin. A `$1.0/M (source: default)` price means the model is *unpriced/unknown to the
->   registry* (typo? rotated out?) — fix the model id, or pass `--price-per-mtok` if you truly know
->   better. `:free` models are $0 → smallest tier by design.
-> - Do **not** swap in models you happen to know outside the routed decision (especially
->   **reasoning** models like `deepseek-r1*` — slow, verbose, pricier). Changing what the router may
->   serve is the human's call (class policy in `model-classes.json` + the claim's knobs; `stacks.json`
->   is the mirror, never the policy home).
+>   marker instead of an `AGENT_STRIKE:` — they are mint defects, not model strikes:
+>   re-dispatch the same round.
+>   **A budget label does not pick a model**: re-grading `agent-budget/*` changes only the
+>   estimate counted against a Goal's `Budget:` (§The budget label); the gateway owns the model. Never label
+>   `agent/blocked` for a pure infra failure while the gateway still admits the ride;
+>   only strikes on every eligible model escalate (comment the strike list — that IS a human's problem).
+> - Do **not** name a model. Changing what the gateway may serve is the human's call (its policy,
+>   `argocd/resources/agent-gateway/policy.json`).
 
-> **RAIL — the model's rail decides whether steps 3–4 apply at all. Read it before you read them.**
-> The model this dispatch will ride tells you: a **`claude/` prefix** means it rides the
-> **subscription** rail, and the launcher self-derives `--harness claude` from that prefix. A
-> chainless claim carries no model field to read — the router's `/route` answer names the served
-> model, and the claim's per-repo `fixer.claudeTier` is the knob that lets it serve a `claude/*` one.
-> For such a ride, **the OpenRouter key is the FALLBACK rail, never the prerequisite** — steps 3–4
-> (estimate + mint) do not apply, and a key that is absent, unminted, deferred or rate-limited must
-> **not** defer the dispatch. `agents/agent-session.sh` already encodes exactly this: it sends no
-> `key_ref` for a `claude/*` ride and skips the OpenRouter credit probe entirely — *"a claudeTier
-> ride's relationship to the OpenRouter key is 'fallback I am not using', full stop"*. Reading
-> steps 3–4 as unconditional prerequisites is what inverted this live on 2026-08-08: four
-> claudeTier dispatches deferred on OpenRouter key state while the subscription sat idle
-> (homelab#158). The **only** capacity condition that defers a subscription ride is the gateway's
-> admission answer, which the launcher asks for itself — you dispatch and let it decide. Full procedure:
-> step 5 §**Claude tier**.
-> An **OpenRouter-primary** ride (any non-`claude/` served model) takes steps 3–4 as written.
-> **GATEWAY — when `AGENT_GATEWAY=sessions` is in your pod env (the stacks in the /sessions set,
-> [`agents/gateway-admit.sh`](../gateway-admit.sh), since the FU-270 (c) loop flip), the rail question is not
-> yours at all:** steps 3–4 are SKIPPED for every ride whatever
-> the served model — no estimator, no OpenRouterKey mint. The gateway admits the ride, picks rail +
-> model + harness per its policy and resolves the stack's credential
-> ([UC-1](../../gateway/specs/use-cases/uc-1-worker-ride.md)); the unit's served model is advisory
-> there. Procedure: step 5 §**Gateway**.
+> **RAIL — not yours.** Every stack is in the /sessions set ([`agents/gateway-admit.sh`](../gateway-admit.sh)): the agent-gateway
+> admits the ride, picks rail + model + harness per its policy and resolves the stack's credential
+> ([UC-1](../../gateway/specs/use-cases/uc-1-worker-ride.md)). There is no estimate and no per-session key to mint, and no key state
+> may defer a dispatch: the **only** capacity condition is the gateway's admission answer, which the launcher asks for itself — you
+> dispatch and let it decide. The unit's served model is advisory. Procedure: step 5.
 
 1. **List** open `agent-fix` issues; pick one labelled `agent/queued` (level-triggered — just
    re-read the world each pass).
@@ -230,33 +201,8 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    comment names the SPECIFIC unshipped half; if the round needs more than that half, file a
    sibling issue instead of widening — **the sibling's parent is this issue (the issue you are working on),
    bound at filing** (lineage contract rule 3; use the native `sub_issues` POST edge, regardless of door).
-3. **Read + estimate — OpenRouter-primary rides only** (a `claude/` served model skips this step
-   and the next, and so does EVERY ride under `AGENT_GATEWAY=sessions`; see the RAIL note above
-   and step 5 §Claude tier / §Gateway). Pipe the issue text into the
-   budget estimator:
-   ```sh
-   gh issue view <N> --repo teststuffstash/<project> --json title,body -q '.title+"\n"+.body' \
-     | python3 agents/estimate_budget.py --model <served-model> \
-           --project <project> --session issue-<N>-round-<r> --emit-cr
-   ```
-   **Read the estimator's stderr verdict.** If it prints `⚠ ESCALATE` (estimate exceeds the **top**
-   tier cap, not merely "tier == lg") → label `agent/blocked`, comment the numbers, **stop**: the cap
-   can't cover the run so it would 403 unfinished, and a human must approve. A `$1.0/M` price in the
-   verdict means the model was **unpriced** (you used the wrong one) — fix the model, don't escalate.
-4. **Mint the per-session budget IMMEDIATELY before dispatch — OpenRouter-primary rides only**
-   (a `claude/` served model has no key to mint; the turn cap is its spend bound — RAIL note above;
-   under `AGENT_GATEWAY=sessions` there is no per-session key at all, step 5 §Gateway) — by
-   re-running the estimate command from step 3 with `| kubectl apply -f -` (it sets a fresh `expiresAt` each time). Hard `budgetUSD`,
-   no reset, ~4h `expiresAt` (was 2h — a laguna:free ride at ~306s/turn outlasted its key,
-   sleep-tracking#96 2026-08-02; slow free models need the headroom). The openrouter-operator mints the key and writes the Secret
-   `<project>-session-issue-<N>-round-<r>-openrouter`. **Wait on the CR**, not the Secret (you can't
-   read Secret values): `kubectl -n <project> get openrouterkey <name> -o jsonpath='{.status.openrouter.hash}'`
-   returns non-empty once minted. ⚠ **OpenRouter's PATCH cannot extend a key's real `expires_at`**
-   (openrouter-operator#6), so the operator ROTATES on expiry drift instead of patching (fix live;
-   re-applying an EXISTING CR name mints a fresh key). The
-   CR's `.status.openrouter.expires_at` shows the LIVE expiry — assert it covers the run
-   (`agent-session.sh` pre-flight refuses keys with <30 min real life). A stale `status.hash` does
-   NOT prove the key is live. This is the real breaker — the worker can't outspend `budgetUSD`.
+3. *(No step: the estimate went with the old proxy, #4822.)*
+4. *(No step: no per-session key is minted.)*
 5. **Dispatch a fresh worker** for this round (already labelled `agent/in-progress` from step 2).
    **BOTH harnesses use the launcher-owned `--recipe`** (FU-114 unified goose onto it — goose used
    to take a dispatcher-assembled `--run "goose run --recipe …"`, the ADR-094 gap the #55 incident
@@ -268,26 +214,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    `class=build` → `build.yaml`). A unit without `class=` (merge-path clauses): read the issue's
    `task/*` label yourself and map the same way; no label → `fix.yaml`. Never pick a recipe on
    your own judgment of the issue's content.
-   ```sh
-   bash agents/agent-session.sh <project> --harness goose --model <served-model> \
-       --openrouter-secret <project>-session-issue-<N>-round-<r>-openrouter \
-       --task issue-<N> --round <r> \
-       --recipe /work/<project>/.agents/fix.yaml
-   ```
-   **Claude tier** (a `claude/<alias>` served model — FU-066): **skip steps 3–4 entirely** — this is
-   the procedure for the rail rule stated at the head of this runbook. There
-   is no OpenRouter key (auth = `ref:agent-egress/claude-session-<project>` via the egress proxy; the estimator
-   and the budget CR have no role; the turn cap below is the spend bound), so nothing about the key
-   — including a mint you never ran — may hold up the dispatch. Same `--recipe` line,
-   drop `--harness`/`--openrouter-secret` (the launcher self-derives `--harness claude` from the
-   `claude/` model prefix):
-   ```sh
-   bash agents/agent-session.sh <project> --model claude/<alias> \
-       --task issue-<N> --round <r> \
-       --recipe /work/<project>/.agents/fix.yaml
-   ```
-   **Gateway** (`AGENT_GATEWAY=sessions` in your pod env — the stacks in the /sessions set (`agents/gateway-admit.sh`) since the FU-270 (c)
-   loop flip): **skip steps 3–4 entirely** and pass **NO `--model`, NO `--harness`, NO
+   **Gateway** (`AGENT_GATEWAY=sessions` in your pod env, every stack): pass **NO `--model`, NO `--harness`, NO
    `--openrouter-secret`**. The launcher PREFLIGHT-REFUSES `--model` under the knob ("the gateway
    owns the model" — the unit's served model is advisory), an explicit `--harness` would only
    bound the gateway's pick, and there is no per-session key: the gateway resolves the stack's
@@ -337,39 +264,31 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    burned a session until the FU-069 breaker caught it).
    `--max-turns <n>` is a LAUNCHER flag (homelab#1923), not a harness one: the arg loop exports it
    as BOTH `GOOSE_MAX_TURNS` (goose's pod-env cap) and `CLAUDE_MAX_TURNS` (the claude run command's
-   `--max-turns`), because the harness is derived from the model AFTER the loop. Omit it and the
+   `--max-turns`), because the gateway's answer picks the harness AFTER the loop. Omit it and the
    defaults apply — 200 for both (raised from 80, operator 2026-07-17 — haiku rides hit the 80
    ceiling; 200 matches the goose belt that clears every measured legit run). Keep the default
-   unless the recipe declares its own cap. Fix rounds add `--work-branch` exactly like goose. The launcher self-derives
-   `--harness claude` from the model prefix and the pod runs on agent-base (devbox + docker mode
-   work; `fixer.docker` repos ride kata as usual).
+   unless the recipe declares its own cap. Fix rounds add `--work-branch`. The pod
+   runs on agent-base (devbox + docker mode work; `fixer.docker` repos ride kata as usual).
    **Parallelism is footprint-based** (ADR-097, `Touches:` intersection — the scan computes it):
    `AGENT_WIP_LIMIT` arrives scan-computed in your pod env via `--wip`; NEVER set it yourself.
    For a **fix round on an existing PR** (or resuming a salvaged WIP branch from a strike comment),
    add `--work-branch <branch>` — the pod checks that branch out tracking origin deterministically
    (finding C: never leave "which branch" to the model). The launcher **pre-flight** (FU-042) refuses
-   to dispatch when the issue already has an open agent PR, when a worker pod is already Running in
-   the project, or when the session key has <30 min of real life — a refusal means fix the state
-   (resume the PR / wait / re-mint), not retry. The same holds for `PREFLIGHT REFUSED: gateway
+   to dispatch when the issue already has an open agent PR or when a worker pod is already Running in
+   the project — a refusal means fix the state (resume the PR / wait), not retry. The same holds for `PREFLIGHT REFUSED: gateway
    held` (exit 3; [GW-SESSIONS-RETRY](../../gateway/specs/endpoints/sessions.md#gw-sessions-retry)):
    a live session already rides this (task, round), so the ride is healthy — wait for it, and
    never mark the item blocked or relaunch. Distinct from a refusal: a **capacity deferral**
    (FU-088) — whether a subscription session may run is the agent-gateway's admission answer
    (`POST /sessions`,
    [GW-SESSIONS-ADMIT](../../gateway/specs/endpoints/sessions.md#gw-sessions-admit)); a session it
-   defers does not run, and `agents/subscription-latch.sh` only answers clear (OpenRouter workers
-   also have the account-credit floor). Deferrals need NO operator action — a later cron/backstop
+   defers does not run, and `agents/subscription-latch.sh` only answers clear. Deferrals need NO operator action — a later cron/backstop
    pass asks again; flow walkthrough in docs/agents/workflow.md §Capacity gates. Terminal bookkeeping (auto-merge arming, the stats
    comment, the `AGENT_STRIKE` issue comment, and a salvage-push of any committed-but-unpushed work)
    now runs **in-pod** via agent-finalize — a strike comment mentioning a **resumable branch** means
    the next round should `--work-branch` it rather than restart.
    `--task`/`--round` key the transcript capture (docs/agents/observability-and-retro.md §A1): the
    run's log + goose session land at `s3://agent-transcripts/<project>/issue-<N>/worker-r<r>-<ts>/`.
-   `--openrouter-secret` binds the worker to the per-session key (not the shared standing one). Use
-   the **exact** name `--emit-cr` printed to stderr (`→ session Secret: …`) — it's the CR's
-   `spec.secretName` (`<project>-session-<session>-openrouter`, with the `-session-` infix). **Do NOT
-   reconstruct it** from the CR's `metadata.name` (`<project>-<session>`); that omits `-session-` and
-   the worker crash-loops on `secret … not found`.
 > **Steps 6–7 are now DETERMINISTIC REFLEXES, not coordinator turns** (FU-041,
 > [`../../docs/agents/merge-path.md`](../../docs/agents/merge-path.md)). `agent-session.sh` arms
 > auto-merge at PR open; the per-repo **updater workflow** keeps a behind PR current (one armed+BEHIND
@@ -471,8 +390,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
           task being right outweighs one ambiguity in the spec.
      - If a finding is genuinely **blocking-class** (secrets/blobs/CI-red/breaks master, or
        invariant-poisoning in a prod-serving repo) and `round < max` → bump the round and go to
-       **step 3** with a fresh pod + fresh session key (on a `claude/` served model, and on every ride under
-       `AGENT_GATEWAY=sessions`, steps 3–4 are skipped as always and you re-enter at **step 5**), **passing the reviewer's comments to the
+       **step 5** with a fresh pod, **passing the reviewer's comments to the
        fixer** (feed `gh pr view <PR> --json reviews -q '.reviews[-1].body'` into its context).
        **Widen the footprint first when the review names paths outside the issue's `Touches`
        (ADR-127 amendment, 2026-09-11 — a containerless PR absorbs its out-of-diff findings in
@@ -493,8 +411,7 @@ round itself was the discovery (#299: the landable half shipped, the rest came b
    PR in the stack's `-iac` repo (e.g. sleep-iac); an in-cluster webhook makes ArgoCD sync near-instantly.
    So a merged fix reaches prod on its own. At most, *confirm* the rollout went Healthy — post-deploy
    health/rollback is FU-044, handled in-cluster. See homelab `docs/sleep-iac.md` §"Deploy pipeline".
-8. **Clean up.** Delete the ephemeral `OpenRouterKey` CR (its `expiresAt` is the backstop) — an
-   OpenRouter-primary round only; a `claude/` ride minted none, so there is nothing to clean up.
+8. **Clean up.** Nothing: a ride leaves no per-session key behind.
 
 ## Authoring an issue body — the machine block goes through the writer (ADR-122 (3), homelab#1431)
 
@@ -1183,15 +1100,9 @@ Read the diff + the whole review thread, then rule — exactly one of:
 - **Re-dispatch with clarified instructions**: the loop is stuck on a misunderstanding you can
   name. Remove `agent/arbitrate`, comment your ruling + the clarification, dispatch the fix
   round yourself (agent-session `--work-branch` on the PR's branch) with the clarification fed
-  into the worker's context. **Re-grade the budget label if needed**: the escalation carrier is
-  the issue's `agent-budget/*` label. Say what the re-grade actually floors — the floors live in
-  `label_map` (`model-classes.json`), the vocabulary home (§Escalation vocabulary), not in this
-  advice: `sm` floors at `none` (no floor), `md` floors at `cheap`, `lg` floors at `large`
-  (`never_free`). The served flash pair (`deepseek-v4-flash`, `deepseek-v4.1-flash`) is
-  `tier: cheap`, so `sm`→`md` changes only the $ cap, not the model; only `lg` moves a deepseek
-  ride to a stronger model. To get a stronger model, re-grade to `lg` or pass `--model` on the
-  dispatch — neither under `AGENT_GATEWAY=sessions`, where the launcher refuses `--model` and the
-  gateway reads no label (step 5 §Gateway): the gateway owns the model there.
+  into the worker's context. **A re-graded budget label buys no
+  stronger model** (§The budget label), and the launcher refuses `--model`: the gateway owns the
+  model (step 5 §Gateway).
   This RESETS nothing — if it comes back a third time, escalate.
   Every ruling comment MUST carry ONE `ci-cause:` marker line — the grammar and its data-only
   contract live in §ci-cause below (one home; the ledger harvests it, homelab#1286).
@@ -1376,20 +1287,12 @@ A conflict ruling carries no `ci-cause:` line (nothing was red) and never dispat
 begins with the line-anchored `ARBITRATE` word (§arbitrate marker contract) so the launcher
 delivers it.
 
-## Escalation vocabulary — the budget label is the carrier (FU-201)
+## The budget label (FU-201)
 
-The escalation carrier is the issue's `agent-budget/*` label — the coordinator RE-GRADES it
-(e.g. `sm`→`lg`) as the escalation verb. Labels ride /route bodies since PR#408, and route()
-resolves a label to a route class via `label_map` in `model-classes.json` (explicit label >
-`label_map` > `role_defaults`). The `label_map` table is the **vocabulary home**: it declares
-which labels exist and what constraints they are DECLARED to carry — cite it in rulings rather
-than copying values.
-
-✅ **The `md`/`lg` rows are enforced** (homelab#1259, 2026-09-02). `route()` reads `tier_floor`
-and `never_free` off the resolved `label_map` row: `lg` excludes `:free` models and floors at
-`large` tier; `md` floors at `cheap` tier. A re-grade now changes which model is picked. The
-decision echoes which key bound in the `skipped` reasons (`never-free:label_map`,
-`tier-floor:<floor>><model_tier>`), so a shadow ride is auditable from the store.
+The issue's `agent-budget/*` label forces the tier of the estimate (`agents/estimate_budget.py`), which the
+launcher counts against a Goal's `Budget:`, and nothing else. Until #4822 the old router also read a model floor from it (`md` → cheap, `lg` → large); that
+reading went with the old proxy, and the agent-gateway reads no label. Do not re-grade a label to get a
+stronger model, and do not report a re-grade as a model escalation.
 
 ADR-094 holds: the play never names a model; the label indirection is the contract.
 
@@ -1731,12 +1634,10 @@ like an `agent-fix` issue, but PR-first and keyed on the `major` label:
    human merge updates the branch. A reflex rubber stamp or a leaked `automerge` label on an
    un-armed major is not yours either — the scan's stale-stamp repair clears both before you see
    the PR; if you meet one, it is the next tick's, not a reason to latch.
-3. **Fix, if within budget.** On `CHANGES_REQUESTED`, estimate the adaptation
-   (`estimate_budget.py`); if it's within the cap, dispatch a **worker** to apply it **on the PR branch**
+3. **Fix.** On `CHANGES_REQUESTED`, dispatch a **worker** to apply it **on the PR branch**
    (not a new branch) with `--work-branch <branch> --no-arm`, feeding it the reviewer's comments — same
-   round mechanics as steps 3–5 above, except that the round NEVER arms the PR (the launcher derives
-   `--no-arm` for an un-armed `major` branch itself since 2026-09-28, #2033 — say it anyway). If
-   the estimator says `⚠ ESCALATE` → `agent/blocked` + comment, stop.
+   round mechanics as step 5 above, except that the round NEVER arms the PR (the launcher derives
+   `--no-arm` for an un-armed `major` branch itself since 2026-09-28, #2033 — say it anyway).
 4. **Loop to green.** Worker pushes → CI re-runs → re-dispatch the reviewer. Repeat within the round
    bound (max 5, ADR-127 — enforced by the scan since 2026-10-12: five `state-fp:unarmed-major:`
    markers → `agent/arbitrate`, no sixth ride). Green + `APPROVED` is the target.
@@ -1812,13 +1713,8 @@ agent-gateway's admission, made in the pod (the `coordinator-gateway-session` bl
 jail. The model is the gateway's (role `coordinator`; the heavy tier for a goal-decompose or
 goal-checkpoint item; model-routing.md §The carriers).
 
-**In-pod, call the scripts directly** (the image has no devbox): `python3 agents/estimate_budget.py …`
-and `bash agents/agent-session.sh …` (it falls back to the pod's in-cluster ServiceAccount). Mint the
-session key by `kubectl apply`-ing the estimator's `--emit-cr` output, then **wait on the
-`OpenRouterKey` `.status` hash** (not the Secret), and dispatch the worker with
-`--openrouter-secret <project>-session-<id>-openrouter` — none of which exists under
-`AGENT_GATEWAY=sessions` (the stacks in the /sessions set, `agents/gateway-admit.sh`): the dispatch there is `--task`/`--round`/`--recipe`
-only, the brief's step 5 §Gateway.
+**In-pod, call the launcher directly** (the image has no devbox): `bash agents/agent-session.sh …`, with
+`--task`/`--round`/`--recipe` only (step 5 §Gateway); it uses the pod's in-cluster ServiceAccount.
 
 ## Bootstrap (one-time)
 
@@ -1881,7 +1777,6 @@ labels) + **`pull_requests:write`** + **`contents`** (merge). It is minted from 
 it in the same shell command, without printing it (a variable set in one tool call is gone in the next):
 `D=/var/run/secrets/kubernetes.io/serviceaccount; export GH_TOKEN="$(curl -fsS -H "Authorization: Bearer $(cat $D/token)" "http://git-broker.agent-egress.svc.cluster.local:8080/loop-git-token?ns=$(cat $D/namespace)&role=coordinator")"; gh …`
 `git` in `/work/homelab` also needs `-c http.extraHeader= -c "http.extraHeader=Authorization: Basic $(printf x-access-token:%s "$GH_TOKEN" | base64 -w0)"`.
-The `openrouter-proxy` address for this token is retired.
 
 The **image-build CI** pushes to `registry.teststuff.net` with the `REGISTRY_PUSH_TOKEN` repo secret (a
 copy of the registry's push credential — `scripts/github-secrets-sync.sh`). The only *new* credential the

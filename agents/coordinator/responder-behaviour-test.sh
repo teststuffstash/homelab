@@ -344,10 +344,9 @@ want "dispatch-cron multi-project → both subjects are distinct (no collision d
 # ────────────────────────────────────────────────────────────────────────────────────────────────
 section "ROUND-2 REGRESSION — the source fallback is scoped to ONE alert"
 # Round 1 read `.labels.namespace // .labels.source` for EVERY alert, justified by the claim that
-# no other rule uses `source`. False: alert RouterRotationStale (in
-# argocd/resources/openrouter-proxy/prometheusrule.yaml — cited by NAME, not by line: its expr has
-# already moved once, homelab#342) fires on router_rotation_age_seconds with
-# source="openrouter-daily-rankings" and carries no `triage: none`, so it flows through here with a
+# no other rule uses `source`. False: alert RouterRotationStale (the old
+# proxy's, deleted with it, #4822; kept here as test data) fired on router_rotation_age_seconds with
+# source="openrouter-daily-rankings" and carried no `triage: none`, so it flows through here with a
 # `source` that is a FEED name. Unscoped, its subject flipped to ns:openrouter-daily-rankings — a
 # marker discontinuity that files a duplicate on the next fire. What decides that is the LABEL, not
 # the expr's shape: #342's restart-gap bridge aggregates with `max by (source)`, which preserves it,

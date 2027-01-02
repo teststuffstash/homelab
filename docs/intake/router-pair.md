@@ -19,7 +19,7 @@ Body shape: edit
 - **Membership** — `island_members router-pair` in
   [`intake-select.sh`](../../islands/intake/scripts/intake-select.sh): title `opnsense` / `carp` /
   `router pair` / `router-move` / `haproxy` / `unbound` / `wireguard` / `dnsmasq`, or every `Touches`
-  entry under the prefixes. Bare `router` is NOT a cue — the model router (`openrouter-proxy`) is
+  entry under the prefixes. Bare `router` is NOT a cue — the model router (`agent-gateway`; `openrouter-proxy` until #4822) is
   the agent loop's.
 - **How a merge reaches live**: a router-path PR head is applied to the **test VM** by the box and
   posts `opnsense-test-vm` ([`opnsense-test-vm.md`](../opnsense-test-vm.md) header); after merge

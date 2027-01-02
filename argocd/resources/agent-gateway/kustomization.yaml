@@ -1,7 +1,6 @@
 # agent-gateway — the LLM egress gateway island's deploy (gateway/ is the build; this dir is the
-# cluster shape). PARALLEL to openrouter-proxy (operator, 2026-10-15): the old router stays
-# untouched; this app adds a second service to the SAME namespace. No namespace.yaml — the
-# namespace exists and is owned by the openrouter-proxy app. NO `namespace:` transformer either:
+# cluster shape). No namespace.yaml — the namespace is the root app's
+# (argocd/platform/agent-egress-namespace.yaml). NO `namespace:` transformer either:
 # rbac.yaml's Roles live in the loop/repo namespaces and each manifest names its own (the
 # upgrade-lease-reader precedent).
 apiVersion: kustomize.config.k8s.io/v1beta1

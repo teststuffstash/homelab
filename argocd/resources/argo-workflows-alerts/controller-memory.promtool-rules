@@ -19,7 +19,7 @@
 #   yq -o=json '{"groups": [{"name": "argo-workflows-memory", "rules": [.spec.groups[].rules[] | del(.annotations)]}]}' \
 #     argocd/resources/argo-workflows-alerts/prometheusrule.yaml | yq -P '.'
 #   (one line on purpose — a wrapped yq program string is the #344 lexer bug; reason at
-#   argocd/resources/openrouter-proxy/agent-router.promtool-rules)
+#   argocd/resources/pushgateway/agent-runs.promtool-rules)
 groups:
   - name: argo-workflows-memory
     rules:

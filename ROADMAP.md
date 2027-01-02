@@ -199,7 +199,7 @@ its `coordinate-<stack>` / `review-<stack>` CronWorkflows in its own namespace w
 cross-boundary secrets (AgentStack claim, ADR-085); dispatch is **item-scoped** — a deterministic
 scan emits work units and the LLM judges one item (ADR-094); Argo Workflows + Events is the
 orchestration engine (ADR-093); model and budget decisions moved into the egress path — the
-agent-gateway (ADR-139, `gateway/`), which every stack rides since 2026-12-25; the old proxy only awaits removal (FU-270). Roles beyond fixer now exist or are specified: coordinator, reviewer, retro,
+agent-gateway (ADR-139, `gateway/`), which every stack rides since 2026-12-25 (the old proxy is deleted, #4822). Roles beyond fixer now exist or are specified: coordinator, reviewer, retro,
 responder, researcher, infra-fixer, prober
 ([`docs/agents/roles.md`](docs/agents/roles.md)).
 

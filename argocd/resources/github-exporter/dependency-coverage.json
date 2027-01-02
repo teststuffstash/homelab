@@ -1151,7 +1151,6 @@
         "argocd/resources/garage-write-probe/cronjob.yaml",
         "argocd/resources/github-exporter/deployment.yaml",
         "argocd/resources/live-pages/deployment.yaml",
-        "argocd/resources/openrouter-proxy/deployment.yaml",
         "argocd/resources/opnsense-config-backup/cronjob.yaml",
         "argocd/resources/pg-backup/cronjob.yaml",
         "argocd/resources/version-sets/probe-argo.yaml"

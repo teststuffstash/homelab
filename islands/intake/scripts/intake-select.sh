@@ -446,9 +446,9 @@ island_members() {
       ansible/roles/matchbox ansible/group_vars/matchbox.yml ansible/pve- ansible/roles/pve- ansible/group_vars/pve.yml \
       ansible/host_vars/;;
     agent-loop) printf '%s\n' '^(scan|coordinator|reviewer|ride|worker rides?|arbitrate|responder|deep dig|dig|fixer|fleet-strike|epic dispositions|agent-session|retro-batch|ci-red lane|model_drift_rows|ADR-103)\b|model scout' \
-      agents/ docs/agents/ .agents/ tofu/github/ argocd/resources/openrouter-proxy/ argocd/resources/agentstack/ \
+      agents/ docs/agents/ .agents/ tofu/github/ argocd/resources/agentstack/ \
       argocd/platform/agent-coordinator.yaml argocd/platform/agent-fixer.yaml argocd/platform/agentstack.yaml \
-      argocd/platform/openrouter-proxy.yaml argocd/platform/openrouter-operator.yaml;;
+      argocd/platform/openrouter-operator.yaml;;
     *) return 1;;
   esac
 }
