@@ -1417,10 +1417,10 @@ reported `harness-gave-up`, a cell-scoped class: it strikes the provider cell th
 
 | description | input | v0 answer | the gap |
 |---|---|---|---|
-| ⚑ gap: FU-109 tier thresholds | a dispatch-unit tier asking past the 5h threshold | deferred at the per-window threshold | the old proxy RAISES a window's threshold per consumer tier (`model-classes.json` `tier_thresholds`); the gateway's `light`/`standard`/`heavy` is not that vocabulary |
+| ⚑ gap: FU-109 tier thresholds | a dispatch-unit tier asking past the 5h threshold | deferred at the per-window threshold | the old proxy RAISED a window's threshold per consumer tier (`model-classes.json` `tier_thresholds`); the gateway's `light`/`standard`/`heavy` is not that vocabulary |
 | ⚑ gap: the OpenRouter account latch | 402s / credit below the floor on a stack key | no latch | the old proxy's `rpd` / `credit` / hard-402 legs (homelab#158) and the key headroom poll ([GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter)); cross-model 429s are per-cell facts here, not an account signal |
 | ⚑ gap: the free-tier key budget spans every `:free` cell | a 429 whose body says `limit_source: openrouter_free_tier_per_minute` | only the cell that saw it cools; the next `:free` cell 429s once and cools itself | the limit is the key's across `:free` models (20 req/min in the experiment's headers); reading the body's `limit_source` would cool them as one group — not built |
-| ⚑ gap: a Go 402 | an upstream 402 on opencode | no latch | the old proxy latches a Go 402 for `GO_CAPACITY_402_HOLD_S` (1800 s) |
+| ⚑ gap: a Go 402 | an upstream 402 on opencode | no latch | the old proxy latched a Go 402 for `GO_CAPACITY_402_HOLD_S` (1800 s) |
 | ⚑ gap: a capacity doorbell | a rail frees a slot | nothing is pushed | the caller polls `retry_after_s` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
