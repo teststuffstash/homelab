@@ -5,15 +5,15 @@
 # watering_minutes_pumpN (the device converts minutes→ms for the pump delay).
 #
 # Run-time is in MINUTES (the slow daily loop waters once/day, so think "minutes per day
-# per plant", not seconds). `initial:` sets the proven defaults (60% desired, 5 min run-time)
-# — so a fresh deploy (boot-from-git) and any HA restart land on sane values. Tune live via
+# per plant", not seconds). `initial:` sets the defaults (65% desired; run-time 10 min,
+# pump 3: 5 min) — so a fresh deploy (boot-from-git) and any HA restart land on sane values. Tune live via
 # the dashboard sliders; note a restart re-applies these initials (change the default here in
 # git). Loaded via HA packages (homeassistant.packages in configuration.yaml); source of
 # truth is git, copied into the HA /config PV.
 input_number:
   watering_minutes_pump1:
     name: Watering minutes pump 1
-    initial: 5
+    initial: 10
     min: 1
     max: 30
     step: 1
@@ -21,7 +21,7 @@ input_number:
     icon: mdi:timer-outline
   watering_minutes_pump2:
     name: Watering minutes pump 2
-    initial: 5
+    initial: 10
     min: 1
     max: 30
     step: 1
@@ -37,7 +37,7 @@ input_number:
     icon: mdi:timer-outline
   watering_minutes_pump4:
     name: Watering minutes pump 4
-    initial: 5
+    initial: 10
     min: 1
     max: 30
     step: 1
@@ -46,7 +46,7 @@ input_number:
 
   moisture_level_for_pump1:
     name: Desired moisture pump 1
-    initial: 60
+    initial: 65
     min: 0
     max: 100
     step: 1
@@ -54,7 +54,7 @@ input_number:
     icon: mdi:water-percent
   moisture_level_for_pump2:
     name: Desired moisture pump 2
-    initial: 60
+    initial: 65
     min: 0
     max: 100
     step: 1
@@ -62,7 +62,7 @@ input_number:
     icon: mdi:water-percent
   moisture_level_for_pump3:
     name: Desired moisture pump 3
-    initial: 60
+    initial: 65
     min: 0
     max: 100
     step: 1
@@ -70,7 +70,7 @@ input_number:
     icon: mdi:water-percent
   moisture_level_for_pump4:
     name: Desired moisture pump 4
-    initial: 60
+    initial: 65
     min: 0
     max: 100
     step: 1
