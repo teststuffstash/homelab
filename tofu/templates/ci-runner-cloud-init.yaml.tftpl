@@ -220,8 +220,10 @@ runcmd:
   # test-integration`, oracle `system-test-kind`) run REPRODUCIBLY on this VM, not just the ARC runner —
   # same single-user install as docker/arc-runner/Dockerfile, owned by the sudo-less `runner`
   # (root does the /nix mkdir here; the user needs no sudo to USE it), LAN pull-through cache first.
-  # devbox = pinned binary (not the install script, which floats to latest).
-  - curl -fsSL "https://github.com/jetify-com/devbox/releases/download/0.17.5/devbox_0.17.5_linux_amd64.tar.gz" | tar -xz -C /usr/local/bin devbox && chmod 0755 /usr/local/bin/devbox
+  # devbox = pinned binary (not the install script, which floats to latest). The version is the
+  # fleet's ONE version (FU-240), from `devbox_version` in tofu/ci-runner.tf: Renovate moves it with
+  # `ARG DEVBOX_VERSION` in the `devbox CLI` group, and a merged bump recreates both runners.
+  - curl -fsSL "https://github.com/jetify-com/devbox/releases/download/${devbox_version}/devbox_${devbox_version}_linux_amd64.tar.gz" | tar -xz -C /usr/local/bin devbox && chmod 0755 /usr/local/bin/devbox
   - install -d -m 0755 -o runner -g runner /nix
   - install -d -o runner -g runner /home/runner/.config/nix
   - printf 'experimental-features = nix-command flakes\nsubstituters = http://192.168.40.23 https://cache.nixos.org\n' > /home/runner/.config/nix/nix.conf && chown runner:runner /home/runner/.config/nix/nix.conf
@@ -236,6 +238,8 @@ runcmd:
   # The runner is a systemd service (non-login) → job steps don't source ~/.profile, so single-user
   # nix (~/.nix-profile) and devbox (/usr/local/bin) miss the PATH. The actions-runner `.env` is
   # loaded for every job step — put both on PATH there. `nix` must be present for `devbox run`.
+  # DEVBOX_USE_VERSION: since 0.19.0 the release binary is a launcher that otherwise runs the version
+  # in ~/.cache/devbox/current-version, or fetches the latest release (docker/arc-runner/Dockerfile).
   # Per-slot DOCKER_CONFIG + shared BUILDX_CONFIG + the job-started hook: see
   # runner-job-started.sh in write_files above (the stale-registry-login fix).
   # REGISTRY_MIRROR_* = the ADR-091 env contract rides already export: a kind/k3d node runs its OWN
@@ -246,7 +250,7 @@ runcmd:
   - |
     for slot in 1 2; do
       dir=/home/runner/actions-runner; [ "$slot" = 1 ] || dir=/home/runner/actions-runner-$slot
-      printf 'PATH=/home/runner/.nix-profile/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/runner/.local/bin\nDOCKER_CONFIG=/home/runner/.docker-slot-%s\nBUILDX_CONFIG=/home/runner/.docker/buildx\nACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/runner-job-started.sh\nREGISTRY_MIRROR_DOCKER_IO=http://192.168.40.20\nREGISTRY_MIRROR_GHCR=http://192.168.40.21\nREGISTRY_MIRROR_MCR=http://192.168.40.31\n' "$slot" > "$dir/.env"
+      printf 'PATH=/home/runner/.nix-profile/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/runner/.local/bin\nDOCKER_CONFIG=/home/runner/.docker-slot-%s\nBUILDX_CONFIG=/home/runner/.docker/buildx\nACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/runner-job-started.sh\nREGISTRY_MIRROR_DOCKER_IO=http://192.168.40.20\nREGISTRY_MIRROR_GHCR=http://192.168.40.21\nREGISTRY_MIRROR_MCR=http://192.168.40.31\nDEVBOX_USE_VERSION=${devbox_version}\n' "$slot" > "$dir/.env"
       chown runner:runner "$dir/.env"
     done
   - |
