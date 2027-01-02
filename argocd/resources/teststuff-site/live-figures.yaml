@@ -1,0 +1,32 @@
+# The site's pages print figures they call live (merged pull requests in 90 days and four more). The
+# chain behind them: the github-exporter walks GitHub every 6 h (collect_merged_window) -> Prometheus ->
+# the site's CI reads Prometheus on every push and once a day (teststuff-site scripts/live.py) -> the
+# image -> the site's /metrics says when the figures it serves were measured. This rule reads that last
+# value, so it covers every leg: a healthy chain is at most about 30 h old (6 h walk + 24 h rebuild).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: teststuff-site-live-figures
+  namespace: teststuff-site
+  labels:
+    app: teststuff-site
+spec:
+  groups:
+    - name: teststuff-site-live-figures
+      rules:
+        - alert: TeststuffSiteFiguresStale
+          expr: |
+            (time() - max(teststuff_site_numbers_measured_timestamp_seconds) > 2 * 86400)
+            or
+            (absent(teststuff_site_numbers_measured_timestamp_seconds) * 0 + 1e9)
+          for: 2h
+          # triage dig: each leg is readable in-cluster (the exporter's measured timestamp, the site's CI run, its pod)
+          labels: { severity: warning, triage: dig, platform_machinery: "true", namespace: teststuff-site }
+          annotations:
+            summary: "{{ if lt $value 1e8 }}The live figures on the Teststuff site are {{ $value | humanizeDuration }} old{{ else }}The Teststuff site serves no date for its live figures{{ end }}"
+            description: >-
+              The site's pages print figures as live, and the ones it serves are older than two days (or
+              carry no date). Compare `github_pull_requests_merged_measured_timestamp` (when the
+              github-exporter last walked GitHub) with `teststuff_site_numbers_measured_timestamp_seconds`
+              (what the deployed site serves): the first being old points at the exporter's walk, the
+              first fresh and the second old at the site's daily CI run or its rollout.

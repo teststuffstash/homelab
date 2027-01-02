@@ -1,5 +1,6 @@
 # "Teststuff site — the blog promise" (uid teststuff-site-blog-promise): the data behind the two rules in
 # blog-promise.yaml: the newest post's age against the 75-day line, and whether the series is scraped.
+# Second row: the age of the live figures, behind the rule in live-figures.yaml.
 #
 # Embedded inline because teststuff-site is a plain directory-of-manifests ArgoCD app (recurse: false),
 # which would apply a .json as a manifest (the ride-memory dashboard's shape). The Grafana sidecar finds
@@ -20,8 +21,8 @@ data:
   teststuff-site-blog-promise.json: |
     {
      "uid": "teststuff-site-blog-promise",
-     "title": "Teststuff site — the blog promise",
-     "description": "Age of the newest blog post on the Teststuff site against the 75-day line where `TeststuffSiteBlogPostDue` fires, and whether the site's date is being scraped at all (`TeststuffSiteBlogMetricAbsent`). Rules: argocd/resources/teststuff-site/blog-promise.yaml.",
+     "title": "Teststuff site — the blog promise and the live figures",
+     "description": "Age of the newest blog post on the Teststuff site against the 75-day line where `TeststuffSiteBlogPostDue` fires, and whether the site's date is being scraped at all (`TeststuffSiteBlogMetricAbsent`). Rules: argocd/resources/teststuff-site/blog-promise.yaml. Second row: the age of the live figures the pages print, behind `TeststuffSiteFiguresStale` (live-figures.yaml).",
      "tags": [
       "teststuff-site",
       "blog"
@@ -286,6 +287,196 @@ data:
         },
         "tooltip": {
          "mode": "single"
+        }
+       }
+      },
+      {
+       "id": 5,
+       "type": "stat",
+       "title": "Live figures served, hours old",
+       "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 16
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "description": "Hours since the figures the deployed site prints were measured (the site's own /metrics). TeststuffSiteFiguresStale fires past 48 h (held 2 h); a healthy chain stays under about 30 h.",
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "(time() - max(teststuff_site_numbers_measured_timestamp_seconds)) / 3600",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true,
+         "range": false
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "h",
+         "decimals": 0,
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "red",
+            "value": 48
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       }
+      },
+      {
+       "id": 6,
+       "type": "stat",
+       "title": "Exporter's last walk, hours old",
+       "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 16
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "description": "Hours since the github-exporter last walked the organisation's merged pull requests (every 6 h). Old here and old on the left: the walk is failing. Fresh here and old on the left: the site's daily CI run or its rollout.",
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "(time() - max(github_pull_requests_merged_measured_timestamp)) / 3600",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true,
+         "range": false
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "h",
+         "decimals": 1,
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "red",
+            "value": 12
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       }
+      },
+      {
+       "id": 7,
+       "type": "timeseries",
+       "title": "Age of the live figures against the 48-hour line",
+       "gridPos": {
+        "h": 9,
+        "w": 16,
+        "x": 0,
+        "y": 23
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "description": "Site: what the pages serve. Exporter: the source walk. The site's line drops once a day and on every push.",
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "(time() - max(teststuff_site_numbers_measured_timestamp_seconds)) / 3600",
+         "legendFormat": "site",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         }
+        },
+        {
+         "refId": "B",
+         "expr": "(time() - max(github_pull_requests_merged_measured_timestamp)) / 3600",
+         "legendFormat": "exporter",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         }
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "h",
+         "min": 0,
+         "custom": {
+          "lineWidth": 2,
+          "fillOpacity": 0,
+          "thresholdsStyle": {
+           "mode": "line"
+          }
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "red",
+            "value": 48
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "list",
+         "placement": "bottom"
+        },
+        "tooltip": {
+         "mode": "multi"
         }
        }
       }
