@@ -96,6 +96,12 @@ n=$((n+1)); [ "$rc" = 0 ] || { echo "diff-ci-test: FAIL [egress-loop] expected e
 n=$((n+1)); [ "$(printf '%s\n' "$out" | grep -c '^   SKIP (')" = 2 ] || { echo "diff-ci-test: FAIL [egress-loop] expected 2 loop SKIP lines, got: $out" >&2; fail=1; }
 n=$((n+1)); grep -q '^diff-ci: NOT RUN — egress: argocd-validate-pins component-check (' <<< "$out" || { echo "diff-ci-test: FAIL [egress-loop] no NOT RUN summary line, got: $out" >&2; fail=1; }
 
+# 8b. the skip-if belt reads every job's steps (#5610): a gate in the `islands` job that lost its
+#     skip key is refused by name. The same scratch repo; real yq and jq.
+yq -i '(.jobs.islands.steps[] | select(.name == "Scan island suite*")) |= del(.if)' "$R/.github/workflows/ci.yaml"
+rc=0; out=$(PATH="$T/bin:$PATH" DIFF_CI_EGRESS_PROBE=false bash "$R/scripts/diff-ci.sh" HEAD 2>&1) || rc=$?
+n=$((n+1)); { [ "$rc" = 2 ] && grep -q "FAIL — ci.yaml step 'Scan island suite" <<< "$out"; } || { echo "diff-ci-test: FAIL [belt-every-job] expected exit 2 naming the step, got $rc: $out" >&2; fail=1; }
+
 # 9. agent-image deploy-pin PRs (homelab#4661's shape): the base copies are the working tree's pin
 #    files with today's coordinator tag rolled back to #4661's old one, on the same lines — so the
 #    head↔base diff is #4661's, whatever tag master carries when this runs.

@@ -9,6 +9,7 @@
 # Usage:
 #   bash scripts/ci-timing.sh [-R owner/repo] [-w workflow.yaml] [-d YYYY-MM-DD] [-n limit] [-j job]
 # Defaults: -R teststuffstash/homelab, -w ci.yaml, -d today (UTC), -n 30, -j ci
+# homelab's island suites run in their own job: -j islands (the `ci` job's time includes waiting for it)
 # Jail: devbox run ci-timing [-- flags]
 set -euo pipefail
 REPO="teststuffstash/homelab"; WF="ci.yaml"; DAY="$(date -u +%F)"; N=30; JOB="ci"
