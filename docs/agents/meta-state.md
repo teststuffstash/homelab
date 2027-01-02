@@ -18,18 +18,11 @@ dig for days by being listed). Write the marker only when the cause is known; th
 ## Live state (pruned 2027-01-01: every bullet re-verified live; evidence in TICK-LOG; the forward plan is the ROADMAP work map)
 
 - **⚑ DO FIRST:**
-  1. **Router: PR #5769 (FU-298 (a)) is open and deliberately NOT armed**: its merge makes the box converge both router nodes. The test VM
-     PASSED it 01-01 (acme bgp unbound haproxy); arm it in an attended window, on the operator's word; the first converge must change no BGP neighbour.
-  2. **Old proxy (#4822):** seven quiet days ended 01-01 01:00Z, only `POST /report` seen. The operator is told (01-01 report); on their word open the
-     last removal PR. It must first move or retire the OpenCode usage ingest (`192.168.40.30:8081`, the same pod) and the git-token fallback (also `agent-session.sh`'s remaining uses, `router-self-test` + `proxy-self-test` in `ci.yaml` and `devbox.json`; keep the
-     data volume).
-  3. **Gateway:** drop `pvc.yaml` from `argocd/resources/agent-gateway/kustomization.yaml`; ArgoCD then deletes the old SQLite volume, so on the
-     operator's word.
-  4. **#5021:** the launcher's 7-day watch ends 01-01 22:34Z, clean so far → close, after moving its 12-30 comment (a loop session exports its
+  1. **#5021:** the launcher's 7-day watch ends 01-01 22:34Z, clean so far → close, after moving its 12-30 comment (a loop session exports its
      broker role for the `gh` wrapper; no `LAUNCH-` rule holds it) into the launch island's next spec leg. Revert = `LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`.
-  5. **Retro:** the platform report of 12-28 was lost to a hung cell; the fix is merged (#5767, a deadline per cell). Read the Monday 01-04 05:00Z run: the
+  2. **Retro:** the platform report of 12-28 was lost to a hung cell; the fix is merged (#5767, a deadline per cell). Read the Monday 01-04 05:00Z run: the
      cell deadline, and the first platform `publish` on the new code. `RetroReportOverdue` is hidden from the dig behind #3166, another series.
-  6. **gaas thermostat is unavailable in Home Assistant since 12-25 ~15:30Z** (all its tuya_local entities), so burner hours do not count. The bill also
+  3. **gaas thermostat is unavailable in Home Assistant since 12-25 ~15:30Z** (all its tuya_local entities), so burner hours do not count. The bill also
      needs the operator's `gaas_burner_kw` + `gaas_price_eur_per_kwh`.
 - **⚑ Ride memory (#5739):** nine idp rides on the new envelope, no kill; agent ≤ 668/1024Mi, dind 2658/3072Mi once (#63), else ≤ 734. Read more
   docker rides on dashboard `ride-memory` before raising dind (3584Mi, a PR to idp-iac); then the operator's list of final shapes.
@@ -40,8 +33,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   until 01-13; needs an explicit admission or the reset. Accepted at merge, nothing queued: the reviewer pod's command argument (~111 of
   128 KiB, no guard; past it every review stops; fix = `harness-run.sh` as a file); a coordinator `harness-death` strikes the model for
   the item's life. agent-coordinator's runtime smoke starts neither codex, opencode nor goose (operator lane).
-- **`patch pods` for the loop accounts, accepted without mitigation:** K8S-N12 in the private notes repo, committed, still UNPUSHED. Cheapest
-  option: drop the relabel and the grant (only the old proxy reads that label, FU-270).
+- **`patch pods` for the loop accounts:** K8S-N12 in the private notes repo, committed, still UNPUSHED. Cheapest
+  option: drop the relabel and the grant: their one reader, the old proxy, is deleted since 01-02 (#4822).
 - **⚑ Substrate window (FU-319, ADR-180, `docs/management-box.md` §MB6):** orders 1–3 live in shadow; NEXT order 4 (`rollout-history.jsonl` +
   estimate), 5 (the `pending` readers), 6 (`MgmtSentinelLoopStale` first, then `mode: on`; first windows attended). One PR each, by a
   subagent briefed from §MB6.
@@ -63,8 +56,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
   re-fired unnamed for 6 h on 12-31 12:21Z (the new Alloy stage re-read nx-01's kmsg-reader log); docker rides at their
   5 GiB envelope are the known finding, the fix is #5739 members 3 and 4. Drop this line when #5739 closes.
 - **⚑ OPERATOR RULINGS OWED (recommendation first):**
-  1. Goal verdicts. Ready: #4638 (no superseded live session in 6 d of logs) and #4465 (two node drains + a CNPG switchover 12-27, no 5xx; then
-     archive FU-271). Waiting: #4305 on a live `noop-rerun --launch`; #3305 on a dashboard and its reader moves; #4714 not ruled; #818, #3586 parked for
+  1. Goal verdicts. Waiting: #4305 on a live `noop-rerun --launch`; #3305 on a dashboard and its reader moves; #4714 not ruled; #818, #3586 parked for
      design sittings. Not yet read: #5046 #5113 #5117 #5118 #5124 #5132 #5133 #5134 #5141 #5204 #5211 #5256 #5463 #5685 #5725.
   2. `blocked-on: human` with no reply: #2601 #3162 #3772 #4030 #4110 #4109 (a batch ruling sitting).
   3. openrouter-operator#110/#111, security bumps red on `deps-pin-guard`: admin-merge #111 under ADR-154 / `exclude-newer` + `uv lock` / close.
@@ -96,6 +88,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
 - **Unfiled, for the next intake:** the review scan does not re-read a PR whose only change since CHANGES_REQUESTED is a merge of master; the specs
   reviewer blocks on older check-10 gaps in unchanged rows of a touched rule; the scan island's pick lacks the same-patch hold
   (`islands/scan/tests/comparison/review-pick.rulings:18`); the gateway's dropped per-session OpenRouter budget key has no ruling.
+  `gateway/specs/endpoints/health.md` (16, 33, 82, 286) and `gateway/specs/README.md:63` still list HA as a gap, though #4465 is validated.
   #3825 stays open for the reads the dig lacks.
 - **Spend attribution:** the operator runs a full design session first, build nothing before it (Goal #4714).
 - **Seen once, a second sighting makes the fix:** the updater's merge started two `pull_request` CI runs for one head and the cancelled one kept `ci`

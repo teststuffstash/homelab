@@ -1,7 +1,6 @@
 # agent-gateway — the LLM egress gateway island's deploy (gateway/ is the build; this dir is the
-# cluster shape). PARALLEL to openrouter-proxy (operator, 2026-10-15): the old router stays
-# untouched; this app adds a second service to the SAME namespace. No namespace.yaml — the
-# namespace exists and is owned by the openrouter-proxy app. NO `namespace:` transformer either:
+# cluster shape). No namespace.yaml — the namespace is the root app's
+# (argocd/platform/agent-egress-namespace.yaml). NO `namespace:` transformer either:
 # rbac.yaml's Roles live in the loop/repo namespaces and each manifest names its own (the
 # upgrade-lease-reader precedent).
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -11,9 +10,6 @@ resources:
   - codex-seed.yaml
   - serviceaccount.yaml
   - rbac.yaml
-  # pvc.yaml: the SQLite store's volume, mounted by nothing since the switch to Postgres (#4475, 2026-12-14);
-  # kept as the rollback (deployment.yaml GATEWAY_DB) until 2026-12-28 — this app prunes, so delete it here then.
-  - pvc.yaml
   - deployment.yaml
   - pdb.yaml
   - service.yaml
@@ -188,7 +184,7 @@ configMapGenerator:
 # consumes :latest (none is pushed).
 images:
   - name: ghcr.io/teststuffstash/agent-gateway
-    newTag: 2027.1.1-ga7c91232df87
+    newTag: 2027.1.2-gd49b65ca1f18
 
 # GW-HEALTH / GW-METRICS: the running release is the pinned tag, derived at render so `newTag` stays the
 # only line a pin PR edits. Source = the gateway container's image (after the `images:` transformer, so

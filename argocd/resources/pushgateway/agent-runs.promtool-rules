@@ -28,7 +28,7 @@
 #
 # ONE LINE on purpose — yq 4.x's lexer rejects a newline inside the expression ("lexer: invalid
 # input text"), so the pretty-wrapped form this header carried until homelab#344 did not run as
-# written (agent-router.promtool-rules' header states the same constraint). Verified by RUNNING
+# written. Verified by RUNNING
 # the line above on 2026-08-12: its output is byte-identical to the body below.
 groups:
   - name: agent-runs

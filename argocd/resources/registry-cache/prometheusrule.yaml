@@ -6,7 +6,7 @@
 #
 # ── THE RESTART-GAP TEST, APPLIED TO A SHARED DEPENDENCY (homelab#333) ────────────────────────
 # #332's test is "DOES THE CONDITION OUTLIVE THE ROLL?" (the full statement lives in
-# argocd/resources/openrouter-proxy/prometheusrule.yaml — one home, this is the pointer). #333
+# docs/runbook.md (the restart-gap test) — one home, this is the pointer). #333
 # asked it of kube-state-metrics, which is not this file's workload but is a `replicas: 1`
 # dependency SHARED by three alerts in two directories, and answered it once for all three:
 # the two `RegistryGCMirrors*` alerts below and `AgentCoordinateScanWedged` in
@@ -250,7 +250,7 @@ spec:
         # mirror-probes.yaml; this alert fires when probe_success == 0 for 10m.
         #
         # ── THE RESTART-GAP TEST, APPLIED TO THE BLACKBOX PROBER (homelab#332/#333) ──────────────
-        # The full statement lives in argocd/resources/openrouter-proxy/prometheusrule.yaml; this
+        # The full statement lives in docs/runbook.md (the restart-gap test); this
         # block records only what applying it to this alert needed beyond substitution.
         #
         # (i)   ONLY THE HOLE HALF. The identity half (`max by (<a label that does not churn>)`)

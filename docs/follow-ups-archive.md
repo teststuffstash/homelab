@@ -10,6 +10,8 @@ scrub only the **TODO-shaped** references (`FU: FU-NNN` gap-register cells, `Tra
 the lint reds them as TODO-RETIRED); every other reference is a **provenance name** — a stable
 coordinate in a never-reused namespace — and stays untouched, forever.
 
+- **FU-271** *(archived 2027-01-01)* — **Gateway HA.** Goal #4465 / ADR-175: 2 replicas on CNPG `agent-gateway-pg` since 2026-12-14.
+  Node drains on 2026-12-27: replicas never under 2, no store outage, no 5xx. Validated by the operator 2027-01-01.
 - **FU-334** *(archived 2027-01-01)* — The specs reviewer held large pull requests on `PARTIAL READ`. #5359 (2026-12-24, #5329) lists
   unchanged rules and changed worlds instead of printing them. No pull request closed after that day carries a `PARTIAL READ` comment;
   assemblies of 114 files (#5673) and 54 files (#5713) got full verdicts. Not re-tried at #4987's size (a 2 MB pack). If it returns: the

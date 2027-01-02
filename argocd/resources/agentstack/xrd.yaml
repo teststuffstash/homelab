@@ -298,7 +298,7 @@ spec:
                   description: >-
                     FU-080 per-stack loop isolation. perStack:true renders the stack's OWN
                     coordinate CronWorkflow in <stack>-agents (running as agentstack-loop,
-                    git creds fetched per-op from the egress proxy's TokenReview-gated
+                    git creds fetched per-op from the git broker's TokenReview-gated
                     /loop-git-token — no Secret ever sits in the loop namespace) + the
                     centrally-minted loop-git token legs. Default OFF: the global reflexes
                     in agent-coordinator drive this stack (and keep running as the backstop
@@ -851,9 +851,8 @@ spec:
                           OpenRouterKey standing budget key (the operator mints it and writes
                           Secret <name>-openrouter), the agent-git-token ExternalSecret trio
                           (repo-scoped ~1h GitHub App installation token, label-served by the
-                          egress broker per ADR-087 leg B), the worker egress
-                          CiliumNetworkPolicy (see egress), and the openrouter-proxy
-                          session-key RBAC (ADR-087 leg A). Omit for context-only repos.
+                          git broker per ADR-087 leg B), and the worker egress
+                          CiliumNetworkPolicy (see egress). Omit for context-only repos.
                         properties:
                           budgetUSD:
                             type: number
@@ -868,9 +867,9 @@ spec:
                             type: string
                             enum: [only-free, none]
                             description: >-
-                              only-free = the egress proxy 403s paid-model completions on
-                              this key BEFORE spend (FU-024). Ephemeral session keys carry
-                              their own guardrail; this is the standing key's.
+                              Copied by the operator into the key's Secret. only-free was
+                              enforced by the old egress proxy (FU-024), gone since
+                              homelab#4822.
                           claudeTier:
                             type: boolean
                             description: >-
@@ -880,11 +879,9 @@ spec:
                               platform-namespace Secret labelled with this namespace as
                               its identity; Infisical COORDINATOR_CLAUDE_OAUTH_TOKEN →
                               data key AUTH_TOKEN, session-key-labeled); nothing
-                              renders into the repo's own namespace for it. A
-                              claude ride's pod holds only
-                              ref:agent-egress/claude-session-<name>; the egress proxy's /anthropic
-                              upstream resolves it and injects the oauth token + beta
-                              header (ADR-087 leg A). Select the tier per dispatch via
+                              renders into the repo's own namespace for it. The
+                              agent-gateway reads it; a claude ride's pod holds only its
+                              gateway session token. Select the tier per dispatch via
                               the workerModel notation "claude/<alias>" (primary or any
                               chain position). Rides run on agent-base like every other
                               harness (devbox toolchain + docker mode included,

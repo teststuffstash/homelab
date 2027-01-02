@@ -115,7 +115,7 @@ verdict: no strike, and no outcome is reported for it. An entry canary's is repo
 
 Everything the launcher does to choose a model itself: the `/route` consult, the rail degrade, the
 chainless guard, the model-id parse, the FU-088 subscription/Go gates, the router report and the
-`/router-status` reads. Taken by every ride that the gateway does not admit
+`/router-status` reads. Until #4822 taken by every ride that the gateway does not admit; such a ride is refused now
 ([LAUNCH-ADMIT-NO-MODEL](admission.md#launch-admit-no-model)).
 
 ## live holder

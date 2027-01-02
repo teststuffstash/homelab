@@ -2,9 +2,8 @@
 
 The agent fleet's LLM egress gateway, rebuilt spec-first as an **island** inside the homelab
 monorepo (ADR-139, P2 of `docs/spikes/context-and-autonomy.md`): its own build, specs, tests and
-context, nothing shared with the old `argocd/resources/openrouter-proxy/`, which
-carries no model traffic any more: every stack rides this gateway, and the old proxy is left with
-`POST /report`, the git-token fallback and the token-gated `POST /go-usage-report` ingest on `192.168.40.30:8081` until it is removed (FU-270).
+context, nothing shared with the old `openrouter-proxy` it replaced
+(deleted, homelab#4822). Every stack rides this gateway.
 
 It owns three things: the **credential boundary** (a pod holds a `gws_…` session token, never a
 real key), **per-session model resolution** (one model per session, from `policy.json`), and the
@@ -95,7 +94,7 @@ in a window with the gateway stopped:
    the gateway runs on the store as it stood at step 3 (rides written to Postgres since are lost). Delete it
    after the 14 days by removing `pvc.yaml` from the kustomization (the app prunes).
 
-Production ran this on 2026-12-14 (#4475, PR #4532): 59 s of downtime, 15 tables and the codex record verified.
+Production ran this on 2026-12-14 (#4475, PR #4532): 59 s of downtime, 15 tables and the codex record verified. The old volume was deleted 2027-01-01 (step 6).
 
 ## Test
 

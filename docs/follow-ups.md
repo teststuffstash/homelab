@@ -127,14 +127,13 @@ _Last updated: 2027-01-01 (fu-sweep). One date, the last sweep's; what a sweep d
       UniFi schedule as code (init container) + `UnifiAutobackupStale` belt = PR#2197, live 2026-10-03.
       **Next:** off-site copy — PARKED by the operator (2026-10-03: AWS-class target needs IAM + billing
       limits first; no cluster write access to an unbounded store yet) → a periodic restore drill.
-- [ ] **FU-298** — **`oxlorg.opnsense` 26.1.11 vs a fresh router + os-frr 2.x (two defects).**
-      (1) `acme_account` `register()` POSTs `acmeclient/accounts/register` without the uuid → 404 (the controller wants
-      `register/<uuid>`; unchanged in 26.7.11); prod hides it, the test-VM harness pre-registers (#2105). (2) os-frr 2.0 dropped
-      the neighbour `multiprotocol` field, so the bgp role writes neighbours via `raw`; fixed in 26.7.11 (26.7-only, needs
-      `httpx[http2]`). **Next:** (a) UNBLOCKED 2027-01-01 (Galaxy answers again; both nodes on os-frr 2.1_1): rebase
-      `fix/oxlorg-opnsense-26-7-11` (pin, `httpx[http2]`, `raw` tasks dropped; untested), open the PR, read the box's test-VM
-      verdict, converge attended; (b) the operator files (1) upstream — draft issue in TICK-LOG 2026-12-21, jail tokens cannot
-      reach O-X-L.
+- [ ] **FU-298** — **`oxlorg.opnsense`: `acme_account` cannot register on a fresh router.** `register()` POSTs
+      `acmeclient/accounts/register` without the uuid → 404 (the controller wants `register/<uuid>`; unchanged in 26.7.11); prod
+      hides it, the test-VM harness pre-registers (#2105). The second defect, os-frr 2.x against the old module, went with the
+      26.7.11 pin (#5769; both nodes read `changed=0` on it 2027-01-01). **Next:** (a) the operator files it upstream — draft issue in
+      TICK-LOG 2026-12-21, jail tokens cannot reach O-X-L; (b) `--check` hides two kinds of router drift, a `raw` POST and a frontend
+      without its certificate (found on the BACKUP 2027-01-01, management-box.md §Router certificate carry): a belt that compares
+      each frontend's bound certificates on both nodes.
 - [ ] **FU-297** — **OPNsense test VM + rebuild drill + the CARP pair: POINTER.** Test VM, weekly drill, major trial:
       [`opnsense-test-vm.md`](opnsense-test-vm.md); pair history and the pf fix: [`router-move.md`](router-move.md); the box's
       firmware and converge legs, all `on`: [`management-box.md`](management-box.md). Read 2027-01-01: daily MASTER pass `current`
@@ -536,16 +535,12 @@ the block needs pruning, not more headings.
       half is a design sitting before any Goal whose `Budget:` must be real. Relates FU-088.
 
 
-- [ ] **FU-270** — **The gateway serves every stack; the old `openrouter-proxy` is not retired yet: POINTER.** Contract + status:
+- [ ] **FU-270** — **The gateway serves every stack; the old `openrouter-proxy` is deleted: POINTER.** Contract + status:
       `gateway/` README + specs; codex legs: [the spike §Lighting the
       rail](spikes/codex-subscription-rail.md#lighting-the-rail--2026-10-19-fu-270). All five stacks ride `/sessions` (#4746); codex
-      carries workers, reviewers, coordinators and oracle's prober. **Next:** the old proxy's last removal PR (#4822): its 7 quiet days
-      ended 2027-01-01, only `POST /report` seen (`router_decisions_total` FALLS as 30-day rows expire, which `increase()` reads as
-      growth) — tell the operator, then open it. #5482 (blocked) moves its budget view. The weekly AA pull misses release-day models (terra, 10-26).
+      carries workers, reviewers, coordinators and oracle's prober. The old proxy went with #4822; its data claim `openrouter-proxy-data` is kept.
+      **Next:** the seat deletes that claim and the credentials without a reader when nobody wants them (list on #4822). #5482 (blocked) moves its budget view. The weekly AA pull misses release-day models (terra, 10-26).
       **Operator-only:** the baseline forwarder's 4 forks.
-- [ ] **FU-271** — **Gateway HA: BUILT, verdict pending — POINTER.** Goal #4465 / ADR-175: 2 replicas on CNPG
-      `agent-gateway-pg` since 2026-12-14. Four nodes hosting a gateway or database pod were drained 2026-12-27: no replica
-      loss, no store outage, no 5xx. **Next (operator):** the verdict on #4465, then archive.
 - [ ] **FU-272** — **Vendor status pages out of `github-exporter`.** 11 of its 13 collectors read
       GitHub; `collect_vendor_status` + `collect_anthropic_status` poll vendor status pages — scope
       creep under a source-named exporter (exporters are named by the system they read, ADR-139).
@@ -577,11 +572,13 @@ the block needs pruning, not more headings.
       fragmentation alert is replaced by `EtcdDatabaseFragmentedNearQuota` (#5408).
 
 - [ ] **FU-228** — **`agent-transcripts` has no retention.** A refused put is a lost transcript (the writer does not
-      retry). Ruled 11-21: keep ~30 days, grow the storage; 40Gi since 12-25 (#5422). 2027-01-01: 21.5 of 42.9 GB,
-      +1.8 GB in 7 d (~80 d of room); 14.2 GB is older than 30 d. **Next:** a daily sweep that deletes transcripts,
-      `sessions.db` and `run.log` older than 30 d. It must keep the records other jobs read: `_ledger.jsonl`, `_retro/`,
-      intake receipts (read 30 d back), dig, probe and `finding.json` files. A blanket bucket rule would delete those.
-      Design home: [`observability-and-retro.md`](agents/observability-and-retro.md) §A1.
+      retry). Ruled 11-21: ~30 days live; 40Gi since 12-25 (#5422). 2027-01-01: 21.6 of 42.9 GB, +1.8 GB in 7 d (~80 d of
+      room); 14.2 GB is older than 30 d. **Operator 2027-01-01: archive, not delete, on the backup Garage (nx-02).** Measured:
+      a sample of 8 files compressed 14:1 (zstd -10), so ~1 GB now, ~7 GB a year; the pool there is 4 % full of 300 G. **Next:** a daily job: one
+      `tar.zst` per day of transcripts, `sessions.db*` (the three files together) and `run.log` older than 30 d into a new
+      bucket + key there; read the archive back against the listing, only then delete. It keeps live what other jobs read:
+      `_ledger.jsonl`, `_retro/`, intake receipts, dig, probe and `finding.json` files. Design home:
+      [`observability-and-retro.md`](agents/observability-and-retro.md) §A1.
 - [ ] **FU-187** — **Quiet-stall detection: a Running agent pod with a silent rail is invisible to every alert**
       (issue-272-r1, 2026-08-26: ~3 h asleep on a black-holed proxy IP, empty run.log, until the 4 h deadline; resight
       10-28, two rides, [incident](incidents/2026-10-28-opencode-2-stdin-hang.md)). The storm watchdog matches run.log

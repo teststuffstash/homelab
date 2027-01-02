@@ -1,4 +1,4 @@
-# #5040 — which address a ride's GIT_CRED_BROKER_URL gets: the broker does not answer → the old proxy's URL and the reason in the log.
+# #4822 — a broker that does not answer: the ride still gets its address (agent-runtime retries it), never the deleted old proxy's.
 name: cred-inject-unconditional-broker-down
 mode: actions
 source: agents/agent-session.sh

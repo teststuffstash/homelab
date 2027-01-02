@@ -226,7 +226,7 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 # (gateway/specs/endpoints/sessions.md GW-SESSIONS-ADMIT / -ENV / -TOKEN / -RELEASE).
 #
 #   AGENT_GATEWAY=sessions   the knob — ENV ONLY, no claim/stacks.json field yet: the flip is a later
-#                            one-liner after the canary. Unset = today's /route path, byte-for-byte.
+#                            one-liner after the canary. Unset = the ride is refused (#4822).
 #   AGENT_GATEWAY_RAIL=<r>   optional explicit `rail` in the body (the canary sets opencode).
 #   AGENT_GATEWAY_ROLE=<role>  the body's `role` (default worker; the entry canary rides as prober).
 #   AGENT_GATEWAY_CANARY=<model>@<provider>  GW-CATALOG-OR's ENTRY CANARY (homelab#2742): the body
@@ -238,12 +238,10 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 #                            (`kubectl create token … --audience agent-gateway --duration 10m`).
 #   AGENT_GATEWAY_CALLER_TOKEN_FILE=<path>  in a pod: the projected caller token
 #                            (default /var/run/secrets/agent-gateway/token).
-#   AGENT_GATEWAY_FALLBACK_EXIT=<n>  FU-270: transition fallback — set by a wrapping launcher that
-#                            keeps an old-proxy path (retro-session.sh, research-fanout.sh): an
-#                            admission refused before any request (helper rc 2) or failed closed
-#                            (rc 3) prints `gateway admission refused rc=N — old-proxy fallback` and
-#                            exits <n> (no pod), so the wrapper re-runs its old path; a defer (rc 1)
-#                            stays the router-defer exit. Unset = no fallback (the worker's contract).
+#   AGENT_GATEWAY_FALLBACK_EXIT=<n>  FU-270's transition fallback; no launcher sets it since the old
+#                            proxy's retirement (#4822). Set, an admission refused before any request
+#                            (helper rc 2) or failed closed (rc 3) exits <n> with no pod; a defer (rc 1)
+#                            stays the router-defer exit.
 #
 # The CALLER authenticates (GW-SESSIONS-AUTH): every POST / DELETE /sessions carries
 # `Authorization: Bearer <a projected ServiceAccount token, audience agent-gateway>`, and the
@@ -259,10 +257,9 @@ _srow="$(jq -c --arg p "$PROJECT" '[.stacks[] | select(.repos[]? == $p)][0] // {
 # parse and the FU-088 subscription/Go gates are all SKIPPED: the gateway's admission walk IS the
 # capacity answer (count + window + latch + credential), and a second launcher-side opinion would
 # re-introduce the self-routing UC-1 exists to delete. STACK SET ONLY: the gateway's policy
-# names its stacks — only the stacks in the /sessions set (agents/gateway-admit.sh) ride it; any other stack keeps today's path, loudly.
-# FAIL CLOSED: unreachable / non-200 / unparseable = the router-defer exit (no pod). It never falls
-# back onto the old proxy's rail by itself — only a wrapper's AGENT_GATEWAY_FALLBACK_EXIT (above)
-# hands the refusal back to a caller that keeps one (FU-270: transition fallback).
+# names its stacks — only the stacks in the /sessions set (agents/gateway-admit.sh) ride it; a ride of any other stack is refused below (#4822).
+# FAIL CLOSED: unreachable / non-200 / unparseable = the router-defer exit (no pod). There is no other
+# rail to fall back onto (#4822).
 # ⚠ The launcher NEVER holds the session token (operator ruling 2026-10-17, GW-SESSIONS-PULL): the
 # request carries `bind` (the pod's namespace, ServiceAccount and name), the answer carries only
 # `env_keys` + `pull_url`, and the POD pulls its env itself — POST /sessions/{id}/env with its
@@ -291,7 +288,7 @@ if [ "${AGENT_GATEWAY:-}" = "sessions" ]; then
   if gw_stack_in_set "$_gw_stack"; then
     GW_SESSIONS=1
   else
-    echo "WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack '${_gw_stack:-unresolved}' — not in the /sessions set (FU-270); this ride takes today's /route path" >&2
+    echo "WARN gateway(sessions): AGENT_GATEWAY=sessions IGNORED for stack '${_gw_stack:-unresolved}' — not in the /sessions set (agents/gateway-admit.sh); this ride is not admitted by the gateway" >&2
   fi
 fi
 if [ -n "${GW_SESSIONS:-}" ]; then
@@ -396,6 +393,13 @@ if [ -n "${GW_SESSIONS:-}" ]; then
   [ "$HARNESS" = "opencode" ] || OPENCODE_MODEL="$MODEL"
 fi
 # <<<REPLAY:gateway-sessions<<<
+# The old proxy is deleted (#4822), so a ride the gateway does not admit has no model route: refuse it
+# here instead of creating a pod whose LLM address does not resolve. The path below runs only for a
+# caller that names its own proxy address (set but empty = direct egress with the real key).
+if [ -z "${GW_SESSIONS:-}" ] && [ -z "${AGENT_OPENROUTER_PROXY+set}" ]; then
+  echo "PREFLIGHT REFUSED: this ride is not admitted by the agent-gateway, and the old proxy that served such rides is gone (#4822). Set AGENT_GATEWAY=sessions for a stack in the /sessions set (agents/gateway-admit.sh). No session, no pod." >&2
+  exit 2
+fi
 if [ -z "${GW_SESSIONS:-}" ]; then   # FU-270: everything to the model-id parse is the /route path (not re-indented)
 # Per-stack routerMode (ADR-096 P4 knob, 2026-08-03): the claim/mirror row sets the stack's
 # mode; an EXPLICIT AGENT_ROUTER env still wins (jail experiments). Chainless stacks (no
@@ -2468,26 +2472,12 @@ OR_KEY_ENV="        - name: OPENROUTER_API_KEY
           valueFrom:
             secretKeyRef: { name: ${SECRET}, key: OPENROUTER_API_KEY }"
 CRED_BROKER_ENV=""; OC_INJECT=""
-# #5040: a ride holds ONE git-token URL (agent-runtime's entrypoint retries it and has no second),
-# so the launcher picks the address at dispatch: the git broker when its /healthz answers 200,
-# else the old proxy's /git-token (the fallback until #4822 retires it). `AGENT_GIT_BROKER=""`
-# skips the probe. A ride the healthy broker refuses (its Secret missing from Role
-# git-broker-tokens) does NOT fall back — see the agentstack onboarding table.
-GIT_BROKER="${AGENT_GIT_BROKER-http://git-broker.agent-egress.svc.cluster.local:8080}"
-GIT_TOKEN_URL="${PROXY_URL}/git-token?ns=${NS}"
-if [ -n "$PROXY_URL" ]; then
-  if [ -z "$GIT_BROKER" ]; then
-    GIT_ADDR_NOTE="old proxy (AGENT_GIT_BROKER empty)"
-  else
-    _hz_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${GIT_BROKER}/healthz" 2>/dev/null)" || _hz_code="no answer"
-    if [ "$_hz_code" = "200" ]; then
-      GIT_TOKEN_URL="${GIT_BROKER}/git-token?ns=${NS}"; GIT_ADDR_NOTE="git broker (/healthz 200)"
-    else
-      GIT_ADDR_NOTE="old proxy (git broker /healthz: ${_hz_code:-no answer})"
-    fi
-  fi
-  echo "→ cred-inject git address: ${GIT_ADDR_NOTE}"
-fi
+# A ride holds ONE git-token URL, the git broker's (#5040; the old proxy's fallback went with #4822).
+# Nothing is asked first: agent-runtime's entrypoint retries the address, and there is no other to
+# pick. An empty AGENT_GIT_BROKER is the default, as on the launch island (LAUNCH-POD-CRED).
+GIT_BROKER="${AGENT_GIT_BROKER:-http://git-broker.agent-egress.svc.cluster.local:8080}"
+GIT_TOKEN_URL="${GIT_BROKER}/git-token?ns=${NS}"
+[ -z "$PROXY_URL" ] || echo "→ cred-inject git address: git broker (${GIT_BROKER})"
 if [ "$HARNESS" = "claude" ]; then
   OR_KEY_ENV=""   # subscription tier: no OpenRouter key at all — the pod's only cred is the claude ref
 fi
@@ -2497,7 +2487,7 @@ fi
 if [ -n "${GW_SESSIONS:-}" ]; then
   OR_KEY_ENV=""
   if [ -n "$PROXY_URL" ]; then
-    echo "→ cred-inject (gateway sessions): no OpenRouter key/ref; git tokens fetched per-op from the proxy (FU-089)"
+    echo "→ cred-inject (gateway sessions): no OpenRouter key/ref; git tokens fetched per-op from the git broker (FU-089)"
     CRED_BROKER_ENV="        - name: GIT_CRED_BROKER_URL
           value: \"${GIT_TOKEN_URL}\""
   fi
@@ -2506,12 +2496,12 @@ if [ -z "${GW_SESSIONS:-}" ] && [ -n "$PROXY_URL" ] && [ "$HARNESS" = "claude" ]
   # FU-089: claude rides join the broker path too — they used to lean on the standing in-ns
   # agent-git-token Secret (the optional fallback FU-089 deleted; found live: issue-135 r1,
   # clone died tokenless — the goose/opencode-only gate was the gap).
-  echo "→ cred-inject (claude): git tokens fetched per-op from the proxy (FU-089)"
+  echo "→ cred-inject (claude): git tokens fetched per-op from the git broker (FU-089)"
   CRED_BROKER_ENV="        - name: GIT_CRED_BROKER_URL
           value: \"${GIT_TOKEN_URL}\""
 fi
 if [ -z "${GW_SESSIONS:-}" ] && [ -n "$PROXY_URL" ] && { [ "$HARNESS" = "goose" ] || [ "$HARNESS" = "opencode" ]; }; then
-  echo "→ cred-inject: pod holds ref:${NS}/${SECRET}; git tokens fetched per-op from the proxy (ADR-087)"
+  echo "→ cred-inject: pod holds ref:${NS}/${SECRET}; git tokens fetched per-op from the git broker (ADR-087)"
   OR_KEY_ENV="        - name: OPENROUTER_API_KEY
           value: \"ref:${NS}/${SECRET}\""
   # leg B: the entrypoint's credential helper + gh wrapper fetch the live token per operation from

@@ -91,7 +91,7 @@ class _Procs:
 ELECTION_ROWS = [
     pytest.param("sqlite", "A starts", "A", ALL, DASH, id="under SQLite the one process leads and runs every loop"),
     pytest.param("postgres", "A starts; B starts", "A", ALL, NONE,
-                 id="two processes on one Postgres: the first to ask leads, the other runs no loop"),
+                 id="two processes on one Postgres: the first to ask leads, the other runs no loop ⚖"),
     pytest.param("postgres", "A starts; B starts; B attempts ×3", "A", ALL, NONE,
                  id="a follower's further attempts leave the leader in place"),
     pytest.param("postgres", "A starts; B starts; the server ends A's lock connection; B attempts; A attempts", "B", NONE, ALL,

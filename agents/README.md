@@ -41,20 +41,14 @@ attaches; the blast radius collapses to a single project.
 
 ## Usage
 
-These examples take the old `/route` path. Under `AGENT_GATEWAY=sessions` (every loop ride) the launcher
-refuses `--model` and an interactive session: the gateway picks the model.
+The agent-gateway admits every ride and picks its model. The launcher refuses a ride without
+`AGENT_GATEWAY=sessions` (the old proxy is gone, #4822), and with it a `--model` and an interactive session.
 
 ```sh
-# interactive: prep the repo, drop into a shell, run goose/opencode by hand
-bash agents/agent-session.sh sleep-tracking
-
-# interactive but spawned by a non-TTY caller: prep the pod + print the attach cmd, don't exec.
-# Attach the TUI from a REAL terminal afterwards (re-attachable; pod stays up until you delete it).
-bash agents/agent-session.sh sleep-tracking --harness opencode --model openrouter/deepseek/deepseek-v4-flash --no-attach
-
-# non-interactive: run a recipe to a branch+PR, stream logs, post a stats comment, pod self-terminates
-bash agents/agent-session.sh sleep-tracking --harness goose --model openrouter/deepseek/deepseek-v4-flash \
-    --recipe /work/sleep-tracking/.agents/fix.yaml --task issue-42
+# run a recipe to a branch+PR, stream logs, post a stats comment, pod self-terminates. From the jail, name
+# the ServiceAccount whose gateway token to mint (AGENT_GATEWAY_CALLER_SA); a loop pod has its own.
+AGENT_GATEWAY=sessions AGENT_GATEWAY_CALLER_SA=sleep-agents/agentstack-loop \
+    bash agents/agent-session.sh sleep-tracking --recipe /work/sleep-tracking/.agents/fix.yaml --task issue-42
 ```
 
 Flags: `--run "<cmd>"` · `--ref <base>` · `--repo <url>` · `--harness goose|opencode|claude` ·
@@ -71,7 +65,7 @@ via ImageVolume when its ghcr package is anonymously pullable — FU-096 / platf
 
 ## Per-session budget (the breaker)
 
-> Old `/route` path only. A loop ride mints no key: the agent-gateway admits it
+> Of the old `/route` path, which no ride takes any more (#4822). A ride mints no key: the agent-gateway admits it
 > ([sessions spec](../gateway/specs/endpoints/sessions.md)).
 
 The shared `<project>-openrouter` key has a *soft per-week* cap, so one runaway session can eat the

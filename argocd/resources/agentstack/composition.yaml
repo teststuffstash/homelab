@@ -14,11 +14,7 @@
 #                                                capability-gated / profile / earned — the tier
 #                                                table in docs/agents/agentstack.md), with the
 #                                                monitor→enforce dial (enableDefaultDeny.egress)
-#   6. agentstack-proxy-session-keys Role+Binding — ADR-087 leg A: the egress proxy resolves opaque
-#                                                refs by reading LABELED session Secrets in this ns.
-#                                                Named agentstack-* (NOT openrouter-proxy-session-keys)
-#                                                so migration never collided with the retired
-#                                                hand-list's same-named Roles (gapless handoff).
+#   6. (agentstack-proxy-session-keys Role+Binding: deleted with the old proxy, #4822)
 #   7. agent-transcripts-s3 ExternalSecret      — FU-080 a: write-only transcripts key mirrored in-ns
 #                                                (ClusterSecretStore agent-transcripts) so no launcher
 #                                                reads Secret values cross-namespace.
@@ -173,9 +169,8 @@ spec:
             # cross-ns RoleBindings below already let this SA dispatch workers into every fixer
             # ns of the stack — the namespaced replacement for the global coordinator's
             # cluster-scoped grant. Remaining legs (FU-080): cred ref-rail into this ns
-            # (loop-git ExternalSecret; coordinator-claude needs NO rail — the opaque
-            # `ref:agent-coordinator/coordinator-claude` resolves at the egress proxy from any
-            # ns) + the per-stack coordinate/review CronWorkflows + session-script ns plumbing.
+            # (loop-git ExternalSecret; the model credential needs NO rail — the agent-gateway
+            # holds it) + the per-stack coordinate/review CronWorkflows + session-script ns plumbing.
             apiVersion: v1
             kind: Namespace
             metadata:
@@ -1035,12 +1030,6 @@ spec:
                       env:
                         - { name: HOME, value: "/home/node" }
                         - { name: ORG, value: "teststuffstash" }
-                        # FU-270, the reviewer flip: the reviews of the stacks in the /sessions set
-                        # (agents/gateway-admit.sh) admit through the agent-gateway's POST /sessions
-                        # (agents/reviewer-session.sh, the reviewer-gateway-admit block, which decides
-                        # on that set). Env-only knob, set for every stack here: the launcher's set
-                        # decides, so a later change of the set is one line in one place (#4749).
-                        - { name: AGENT_GATEWAY, value: "sessions" }
                         {{- if eq $stack "platform" }}
                         # The scan island's switch for this member alone (islands/scan/specs/switch-over.md): "" takes
                         # the default line of islands/scan/bin/member.sh; "1" runs agents/review-reflex.sh.
@@ -1479,10 +1468,9 @@ spec:
             # ADR-087: the loop namespace's subscription credential, a ONE-PER-IDENTITY Secret in the
             # PLATFORM namespace (`ref:agent-egress/claude-session-{{ $loopns }}`) — no copy in this
             # stack's namespaces. The prober template no longer reads it (homelab#5323: its parent is
-            # admitted by the gateway); it stays until the old proxy's retirement (homelab#4822).
-            # The identity-namespace label is what the egress proxy reads stack attribution and
-            # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
-            # it names the namespace this Secret stands for.
+            # admitted by the gateway), and the old proxy that resolved the ref is gone (homelab#4822):
+            # no reader is left. Kept until the seat decides on the Secret.
+            # The identity-namespace label names the namespace this Secret stands for.
             # Honoured only in agent-egress, where no stack identity writes.
             apiVersion: external-secrets.io/v1
             kind: ExternalSecret
@@ -1505,42 +1493,6 @@ spec:
               data:
                 - secretKey: AUTH_TOKEN
                   remoteRef: { key: COORDINATOR_CLAUDE_OAUTH_TOKEN }
-            ---
-            # ADR-087 leg A (loop-ns variant): the egress proxy resolves ref:<loopns>/<secret> by
-            # reading LABELED session Secrets here. Same Role+RoleBinding as the fixer-ns variant
-            # below, but rendered into {{ $loopns }} (homelab#1085 — the fixer-ns variant never renders
-            # here). The claude-session-{{ $loopns }} Secret above lives in agent-egress, not here.
-            apiVersion: rbac.authorization.k8s.io/v1
-            kind: Role
-            metadata:
-              name: agentstack-proxy-session-keys
-              namespace: {{ $loopns }}
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-proxy-role
-                gotemplating.fn.crossplane.io/ready: "True"
-            rules:
-              - apiGroups: [""]
-                resources: [secrets]
-                verbs: [get]
-              # FU-138: the proxy reads the OpenRouterKey CR that OWNS a session Secret, because
-              # the CR (rendered from this claim) is the authoritative guardrail — the Secret's
-              # GUARDRAIL is only written when the operator mints, so it goes stale silently.
-              # list-only, namespaced: a CR spec carries budget/guardrail, never the key itself.
-              - apiGroups: [openrouter.teststuff.net]
-                resources: [openrouterkeys]
-                verbs: [list]
-            ---
-            apiVersion: rbac.authorization.k8s.io/v1
-            kind: RoleBinding
-            metadata:
-              name: agentstack-proxy-session-keys
-              namespace: {{ $loopns }}
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: {{ $stack }}-loop-proxy-rolebinding
-                gotemplating.fn.crossplane.io/ready: "True"
-            roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agentstack-proxy-session-keys }
-            subjects:
-              - { kind: ServiceAccount, name: openrouter-proxy, namespace: agent-egress }
             {{- end }}
             {{- end }}
             {{- range $r := $xr.spec.repos }}
@@ -1868,11 +1820,9 @@ spec:
             # FU-066 leg (a) / ADR-087: the claude-tier session secret (Infisical → Secret), a
             # ONE-PER-IDENTITY Secret in the PLATFORM namespace
             # (`ref:agent-egress/claude-session-{{ $r.name }}`) — no copy in the repo's own
-            # namespace. A worker ride's identity: its repo namespace.
-            # The identity-namespace label is what the egress proxy reads stack attribution and
-            # the role from for a platform-namespace ref (openrouter-proxy.py _ref_identity_ns):
-            # it names the namespace this Secret stands for, exactly what the in-namespace ref's
-            # own namespace said. Honoured only in agent-egress, where no stack identity writes.
+            # namespace. The agent-gateway reads the mainRepo's copy (policy.json `anthropic_ref`).
+            # The identity-namespace label names the namespace this Secret stands for.
+            # Honoured only in agent-egress, where no stack identity writes.
             apiVersion: external-secrets.io/v1
             kind: ExternalSecret
             metadata:
@@ -1912,9 +1862,8 @@ spec:
               resetInterval: {{ default "weekly" (get $fx "resetInterval") }}
               # FU-138: render the guardrail ALWAYS, `none` included. Omitting it made the opened
               # state inexpressible on the CR, so the only record of it was a hand-patched Secret
-              # field — and the proxy now reads the CR as authoritative (openrouter-proxy.py
-              # _cr_guardrail). `none` is inert on the OpenRouter side either way: the operator
-              # copies the string into the Secret and the proxy rejects only on `only-free`.
+              # field. `none` is inert on the OpenRouter side: the operator copies the string into
+              # the Secret.
               guardrail: {{ default "only-free" (get $fx "guardrail") }}
             ---
             # FU-020/ADR-081 worker egress. Selector hits ONLY agent pods; the app's own workloads are
@@ -2089,40 +2038,6 @@ spec:
                   toPorts:
                     - ports:
                         - { port: "443", protocol: TCP }
-            ---
-            # ADR-087 leg A: the egress proxy resolves ref:<ns>/<secret> by reading LABELED session
-            # Secrets here. Verb is get only; the proxy code additionally checks the session-key label.
-            apiVersion: rbac.authorization.k8s.io/v1
-            kind: Role
-            metadata:
-              name: agentstack-proxy-session-keys
-              namespace: {{ $r.name }}
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-proxy-role
-                gotemplating.fn.crossplane.io/ready: "True"
-            rules:
-              - apiGroups: [""]
-                resources: [secrets]
-                verbs: [get]
-              # FU-138: the proxy reads the OpenRouterKey CR that OWNS a session Secret, because
-              # the CR (rendered from this claim) is the authoritative guardrail — the Secret's
-              # GUARDRAIL is only written when the operator mints, so it goes stale silently.
-              # list-only, namespaced: a CR spec carries budget/guardrail, never the key itself.
-              - apiGroups: [openrouter.teststuff.net]
-                resources: [openrouterkeys]
-                verbs: [list]
-            ---
-            apiVersion: rbac.authorization.k8s.io/v1
-            kind: RoleBinding
-            metadata:
-              name: agentstack-proxy-session-keys
-              namespace: {{ $r.name }}
-              annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: {{ $r.name }}-proxy-rolebinding
-                gotemplating.fn.crossplane.io/ready: "True"
-            roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agentstack-proxy-session-keys }
-            subjects:
-              - { kind: ServiceAccount, name: openrouter-proxy, namespace: agent-egress }
             ---
             # FU-080: the per-stack LOOP identity + launch RBAC, rendered INTO the fixer namespace.
             # Today ONE global coordinator (ns agent-coordinator) holds a CLUSTER-scoped grant to
