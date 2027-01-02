@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/teststuffstash/homelab/islands/review/specs/own-verdict.schema.json",
+  "title": "own_verdict — the printed answer and the four GitHub reads behind it",
+  "type": "object",
+  "x-requirements": {
+    "/properties/answer/properties/content_commit": ["REVIEW-VERDICT-CONTENT"],
+    "/properties/reads/properties/pull_commits": ["REVIEW-VERDICT-CONTENT"],
+    "/properties/answer/properties/answer": ["REVIEW-OWN-LIVE", "REVIEW-OWN-MOVED", "REVIEW-OWN-ANOMALY"],
+    "/properties/reads/properties/view": ["REVIEW-OWN-LIVE"],
+    "/properties/answer/properties/matched_commit": ["REVIEW-OWN-SAMEPATCH"],
+    "/properties/reads/properties/compare": ["REVIEW-OWN-SAMEPATCH"],
+    "/properties/answer/properties/floor": ["REVIEW-OWN-EDIT"],
+    "/properties/reads/properties/body_edits": ["REVIEW-OWN-ANOMALY"],
+    "/properties/answer/properties/body_edit": ["REVIEW-OWN-UNREADABLE"]
+  },
+  "properties": {
+    "answer": {
+      "description": "The one JSON object on stdout of python -m review_island.own_verdict <owner/repo> <pr> [--reviewer <login>].",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer", "content_commit", "matched_commit", "floor", "body_edit"],
+      "properties": {
+        "answer": {"enum": ["skip", "review", "re-review", "anomaly"]},
+        "content_commit": {"anyOf": [{"$ref": "#/$defs/oid"}, {"type": "null"}]},
+        "matched_commit": {"anyOf": [{"$ref": "#/$defs/oid"}, {"type": "null"}]},
+        "floor": {"anyOf": [{"$ref": "#/$defs/time"}, {"type": "null"}]},
+        "body_edit": {"anyOf": [{"$ref": "#/$defs/time"}, {"enum": ["never", "unread"]}]}
+      }
+    },
+    "reads": {
+      "description": "The four reads. An answer lacking a field required here is unreadable.",
+      "type": "object",
+      "properties": {
+        "view": {
+          "description": "gh pr view <pr> --repo <owner/repo> --json baseRefName,commits,reviews",
+          "type": "object",
+          "required": ["baseRefName", "commits", "reviews"],
+          "properties": {
+            "baseRefName": {"type": "string", "minLength": 1},
+            "commits": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["oid", "committedDate"],
+                "properties": {"oid": {"$ref": "#/$defs/oid"}, "committedDate": {"$ref": "#/$defs/time"}}
+              }
+            },
+            "reviews": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["author", "state", "submittedAt", "commit"],
+                "properties": {
+                  "author": {"type": "object", "required": ["login"], "properties": {"login": {"type": "string"}}},
+                  "state": {"type": "string"},
+                  "submittedAt": {"$ref": "#/$defs/time"},
+                  "commit": {
+                    "anyOf": [
+                      {"type": "object", "required": ["oid"], "properties": {"oid": {"$ref": "#/$defs/oid"}}},
+                      {"type": "null"}
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "pull_commits": {
+          "description": "gh api repos/<owner/repo>/pulls/<pr>/commits?per_page=100",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["sha", "parents"],
+            "properties": {
+              "sha": {"$ref": "#/$defs/oid"},
+              "parents": {
+                "type": "array",
+                "items": {"type": "object", "required": ["sha"], "properties": {"sha": {"$ref": "#/$defs/oid"}}}
+              }
+            }
+          }
+        },
+        "body_edits": {
+          "description": "gh api graphql: the pull request's userContentEdits(first:100){nodes{editedAt}}",
+          "type": "object",
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": ["repository"],
+              "properties": {
+                "repository": {
+                  "type": "object",
+                  "required": ["pullRequest"],
+                  "properties": {
+                    "pullRequest": {
+                      "type": "object",
+                      "required": ["userContentEdits"],
+                      "properties": {
+                        "userContentEdits": {
+                          "type": "object",
+                          "required": ["nodes"],
+                          "properties": {
+                            "nodes": {
+                              "type": "array",
+                              "items": {"type": "object", "required": ["editedAt"], "properties": {"editedAt": {"$ref": "#/$defs/time"}}}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "compare": {
+          "description": "gh api -H 'Accept: application/vnd.github.diff' repos/<owner/repo>/compare/<base>...<commit>: the diff as text",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "$defs": {
+    "oid": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "time": {"type": "string", "format": "date-time"}
+  }
+}
