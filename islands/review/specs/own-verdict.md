@@ -34,13 +34,13 @@ Terms: [glossary.md](glossary.md), [docs/glossary.md](../../../docs/glossary.md)
 
 | Requirement | Governs (schema) | Status |
 |---|---|---|
-| [REVIEW-VERDICT-CONTENT](#review-verdict-content) | `content_commit`, the pull-commits read | 🚧 WIP → #5823 |
-| [REVIEW-OWN-LIVE](#review-own-live) | `answer`, the pull request view | 🚧 WIP → #5823 |
-| [REVIEW-OWN-MOVED](#review-own-moved) | `answer` | 🚧 WIP → #5823 |
-| [REVIEW-OWN-SAMEPATCH](#review-own-samepatch) | `matched_commit`, the compare read | 🚧 WIP → #5823 |
-| [REVIEW-OWN-EDIT](#review-own-edit) | `floor` | 🚧 WIP → #5823 |
-| [REVIEW-OWN-ANOMALY](#review-own-anomaly) | `answer`, the body-edits read | 🚧 WIP → #5823 |
-| [REVIEW-OWN-UNREADABLE](#review-own-unreadable) | `body_edit` | 🚧 WIP → #5823 |
+| [REVIEW-VERDICT-CONTENT](#review-verdict-content) | `content_commit`, the pull-commits read | 🚧 WIP → #5820 — rule-labelled tests in `tests/test_own_verdict.py` over recorded world own-verdict; no evidence publisher for this root (comparison: reviewer-own-verdict, not run yet) |
+| [REVIEW-OWN-LIVE](#review-own-live) | `answer`, the pull request view | 🚧 WIP → #5820 — rule-labelled tests in `tests/test_own_verdict.py` over recorded world own-verdict; no evidence publisher for this root (comparison: reviewer-own-verdict, not run yet) |
+| [REVIEW-OWN-MOVED](#review-own-moved) | `answer` | 🚧 WIP → #5820 — rule-labelled tests in `tests/test_own_verdict.py` over recorded world own-verdict; no evidence publisher for this root (comparison: reviewer-own-verdict, not run yet) |
+| [REVIEW-OWN-SAMEPATCH](#review-own-samepatch) | `matched_commit`, the compare read | 🚧 WIP → #5820 — rule-labelled tests in `tests/test_own_verdict.py` over recorded world own-verdict; no evidence publisher for this root (comparison: reviewer-own-verdict, not run yet) |
+| [REVIEW-OWN-EDIT](#review-own-edit) | `floor` | 🚧 WIP → #5820 — rule-labelled tests in `tests/test_own_verdict.py` over recorded world own-verdict; no evidence publisher for this root (comparison: reviewer-own-verdict, not run yet) |
+| [REVIEW-OWN-ANOMALY](#review-own-anomaly) | `answer`, the body-edits read | 🚧 WIP → #5820 — rule-labelled tests in `tests/test_own_verdict.py` over recorded world own-verdict; no evidence publisher for this root (comparison: reviewer-own-verdict, not run yet) |
+| [REVIEW-OWN-UNREADABLE](#review-own-unreadable) | `body_edit` | 🚧 WIP → #5820 — rule-labelled tests in `tests/test_own_verdict.py` over recorded world own-verdict; no evidence publisher for this root (comparison: reviewer-own-verdict, not run yet) |
 
 ### REVIEW-VERDICT-CONTENT
 

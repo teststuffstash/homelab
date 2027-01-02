@@ -1,14 +1,15 @@
-# Island facts — the review island (frame only)
+# Island facts — the review island (one component, not live)
 
 > The §Island facts block for the **review** island — a component to be BUILT FRESH under
-> [`islands/review/`](../../islands/review/README.md) beside the old code it replaces. Only its frame exists; nothing in
-> it runs. The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
+> [`islands/review/`](../../islands/review/README.md) beside the old code it replaces. One component exists, the
+> [own-verdict check](../../islands/review/specs/own-verdict.md); nothing live calls it. The rules are ONE home — [`islands/intake/rules/intake.md`](../../islands/intake/rules/intake.md); this
 > file holds only the island's facts. Island index: [`islands/README.md`](../../islands/README.md).
 
 Body shape: spec
 
 - **Repo** `teststuffstash/homelab`; island root `islands/review/` (provisional location — the operator picks the final
-  home); specs `islands/review/specs/` (`REVIEW-` ids). No page, schema, world, code or tests root exists.
+  home); specs `islands/review/specs/` (`REVIEW-` ids). One page, its schema, the world `own-verdict`, the component
+  (`python -m review_island.own_verdict`) and its tests exist; nothing live calls the component.
 - **Members**: the code reviewer, the specs reviewer and the security reviewer. Who owns what, and what is not the
   island's: [the README](../../islands/review/README.md).
 - **Membership** — every `Touches` entry under `islands/review/`, or a title starting `review island:`. An item on an OLD
@@ -42,8 +43,8 @@ Each step is a Goal the operator admits; a queued item is one requirement
 
 | # | Step | State |
 |---|---|---|
-| 1 | **Recorder and worlds**: a text read (a pull request's diff, a compare diff) and the 404 GitHub sends for an issue with no parent; then record one homelab pull request with both bots' verdicts, and #4687 | the next Goal; needs no ruling. Record #4687 early: its rebased-away commit may stop answering |
-| 2 | **First page**: `own-verdict`, its rows, `rule()` cases and a Python component | its rows on scan's `pr-board` world need no recorder; the same-patch rows wait on 1 |
+| 1 | **Recorder and worlds**: a text read (a pull request's diff, a compare diff) and the 404 GitHub sends for an issue with no parent; then record one homelab pull request with both bots' verdicts, and #4687 | 🚧 part done (#5820): world `own-verdict` (#4673, #4687) and its text read; the 404 for an issue with no parent is not recorded |
+| 2 | **First page**: `own-verdict`, its rows, `rule()` cases and a Python component | 🚧 #5820: page, rows on the island's own world and component exist; nothing live calls it |
 | 3 | **Comparison**: the 23 `reviewer-own-verdict` cases, every difference ruled | waits on 2 |
 | 4 | **Shadow**: the new check beside the old one, differences reported | waits on 3; its call line is under `agents/`, a codeowner read |
 | 5 | **Switch-over of that one member**, with a fallback flag and an alert on its errors | waits on a clean shadow |
@@ -91,7 +92,7 @@ not run; neither says it changed a real review.
 
 | question | read | note |
 |---|---|---|
-| Which pages and ids are proposed, and which are written | [`islands/review/specs/README.md`](../../islands/review/specs/README.md) §Index | rows are copied from a page, never re-authored; today no page exists |
+| Which pages and ids are proposed, and which are written | [`islands/review/specs/README.md`](../../islands/review/specs/README.md) §Index | rows are copied from a page, never re-authored; today one page exists, `own-verdict` |
 | Whether the live claim lists the specs root | `kubectl get agentstacks.platform.teststuff.net platform -o json`, `.spec.repos[].extraSpecs`; declared in [`agentstack.yaml`](../../agents/fixer/openrouter-operator/agentstack.yaml) | the merged file is not the live claim until ArgoCD has synced it |
 | What the old member does on the same case | `bash agents/replay/run.sh agents/replay/fixtures/<family>` | read-only |
 | Which recorded worlds already hold a fact | [`islands/scan/specs/worlds/README.md`](../../islands/scan/specs/worlds/README.md), `ls islands/scan/specs/worlds/ islands/launch/specs/worlds/` | a world answers only the exact read it holds |
@@ -110,7 +111,7 @@ Never: `docs/agents/` as a corpus; an edit under `agents/**` other than a switch
 - **Write tier** (`classify_touches` in [`agents/footprint.sh`](../../agents/footprint.sh), run 2027-01-02):
   `islands/review/**` and `docs/intake/**` = `machine-merge`; `agents/reviewer-session.sh` = `codeowner-merge`.
 - **Gates**: `pr-open` runs `devbox run pr-gate` — the CI gates the diff selects
-  ([`scripts/diff-ci.sh`](../../scripts/diff-ci.sh)) plus `scan-secrets`. The island has no suite of its own yet.
+  ([`scripts/diff-ci.sh`](../../scripts/diff-ci.sh)) plus `scan-secrets`. The island's suite is `bash islands/review/scripts/ci.sh`.
 - **Reach**: the repo's one claim block — [agent-loop.md §What a ride can do](agent-loop.md#what-a-ride-can-do).
 - **Worlds come from public repos only.** The specs reviewer also serves a private repo; a row about it is an override on
   a homelab recording.

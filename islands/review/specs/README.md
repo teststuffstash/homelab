@@ -1,7 +1,7 @@
 # review specs — the index
 
-> 🚧 **One page is written** ([own-verdict](own-verdict.md)); no code passes it yet. This is the list of pages the
-> island will have, with the requirement ids proposed for them. An id here is a proposal until its page exists. What the island is, its members and the rulings behind this
+> 🚧 **One page is written** ([own-verdict](own-verdict.md)); its component exists and nothing live calls it. This is the
+> list of pages the island will have, with the requirement ids proposed for them. An id here is a proposal until its page exists. What the island is, its members and the rulings behind this
 > list: [../README.md](../README.md).
 
 ## Rules
@@ -25,7 +25,7 @@ Replay families per page: [../README.md](../README.md#the-replay-families-it-cla
 
 | Page | What it will pin | Proposed ids (`REVIEW-…`) | Status |
 |---|---|---|---|
-| [`own-verdict`](own-verdict.md) | has this reviewer already judged this content, so that no review starts | `VERDICT-CONTENT`, `OWN-LIVE`, `OWN-MOVED`, `OWN-SAMEPATCH`, `OWN-EDIT`, `OWN-ANOMALY`, `OWN-UNREADABLE` | 🚧 WIP → #5823 |
+| [`own-verdict`](own-verdict.md) | has this reviewer already judged this content, so that no review starts | `VERDICT-CONTENT`, `OWN-LIVE`, `OWN-MOVED`, `OWN-SAMEPATCH`, `OWN-EDIT`, `OWN-ANOMALY`, `OWN-UNREADABLE` | 🚧 WIP → #5820 — rule-labelled tests in [`tests/test_own_verdict.py`](../tests/test_own_verdict.py) over recorded world own-verdict; no evidence publisher for this root (comparison: reviewer-own-verdict, not run yet) |
 | `dispatch` | the argv, which end it was, one review per head, the pod's create and labels | `DISPATCH-CLI`, `DISPATCH-OUTCOME` (⚑ gap), `DISPATCH-CURRENCY`, `DISPATCH-ONCE`, `DISPATCH-CREATE`, `DISPATCH-LABELS` | not written |
 | `gates` | the stack's off switch and its burnt error budget | `OPTOUT-OFF`, `OPTOUT-ON`, `OPTOUT-UNCLAIMED`, `OPTOUT-UNREADABLE`, `OPTOUT-FILTER`, `OPTOUT-GATE`, `OPTOUT-ONE-READ`, `OPTOUT-SCOPE`, `SLO-BURNT` (⚑ gap), `SLO-CLEAR`, `SLO-UNREADABLE`, `SLO-FILTER`, `SLO-GATE`, `SLO-NO-WITHDRAW` | not written |
 | `admission` | what a review asks the gateway, and what it reports back; links launch's rows and states only the differences | `ADMIT-STACK`, `ADMIT-REQUEST`, `ADMIT-DISPATCH`, `ADMIT-WAIT`, `ADMIT-HELD`, `ADMIT-RELEASE` (the #3895 ruling), `OUTCOME-CLASS`, `OUTCOME-SILENT`, `OUTCOME-REPORT`, `OUTCOME-RETRY`, `OUTCOME-RETRY-TIME`, `OUTCOME-NO-SECOND-POST` | not written |
