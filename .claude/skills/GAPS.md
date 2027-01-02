@@ -215,6 +215,13 @@ bounded build); handoff-G4 waits on claude-jail#11.
   before the first push — #5502 took five review rounds, four of them stale copies; (b) a spec page that repeats a switch's value makes every later flip a
   spec review: name the line, not its value; (c) before a stack flips, search the old member for behaviour that depends on the stack (repositories
   without a `fixer` were missed); (d) read the OLD member's own log at each flip: four stacks had scanned nothing for 4.5 h with exit 0.
+- [ ] island-drive-G24 — 2027-01-02 (log `island-drive/logs/scan-2027-01-02.jsonl`): (a) a seat sitting creates its issues unlabelled and holds the labels for
+      the lenses (8 min here); the hourly machine intake reads them as undecided and rules them itself. Its 13:00Z run wrote `agent/queued` onto #5800 at
+      13:21Z, by then riding; at the move to review the item had two lifecycle labels and every platform scan of homelab exited 3 for ~20 min. §Sittings must
+      say: the sitting posts an `intake: seat — held for the lenses` comment (or the labels' hold is some marker the selector skips) the moment it creates an
+      issue. (b) a scan pod that ends `report repo-stopped <repo> exit=3` names no item: run `python3 -m scan_island.scan <repo> --facts <file>` (read-only;
+      `devbox run -- env PYTHONPATH=islands/scan/src LOOP_NS=<stack>-agents …`, facts from `scan_island.scan.facts`) and read its `OWNERSHIP-CONFLICT` line.
+      (c) `devbox run` does not pass an exported `PYTHONPATH`; set it with `env` inside the command.
 
 ## onboard-metal-node
 
