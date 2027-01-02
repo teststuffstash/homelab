@@ -3,6 +3,8 @@
 # THE CONTRACT. The system file starts with the named rubric; when the checkout lacks it, with
 # .agents/review.md plus one WARN naming both; with neither file it holds the lenses only, plus one
 # WARN. The lenses follow the rubric. With no --rubric the launcher's own default applies.
+# After the call RUBRIC names the file that was used, since the review-state snapshot hashes it; with
+# neither file it keeps the requested path, so the snapshot still records no-rubric-file.
 #
 # NOTHING IS TRANSCRIBED. The argument parser (default included) and the function are extracted by
 # sentinel; the injection + call lines, the lens loop and the RUBRIC_FLAG lines are read out of the

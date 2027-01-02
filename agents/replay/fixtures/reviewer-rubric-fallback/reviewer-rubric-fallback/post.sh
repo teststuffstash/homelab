@@ -18,7 +18,9 @@ row() {   # <label> <files in the checkout: names> [launcher args...]
     echo 'set -e'
     echo 'SYSFILE=system.md; LENSES="helm k8s-prod"; LENS_MAP="{}"; LENS_BASE=lens'
     echo 'curl() { echo "LENS ${!#}"; }'
+    echo "RUBRIC='$RUBRIC'"   # the pod's env var: what record_review_state hashes
     as_heredoc "$call"
+    echo 'echo "rubric after: $RUBRIC"'
     as_heredoc "$lens_loop"
     as_heredoc "$flag"
     echo 'echo "flag: $RUBRIC_FLAG"'

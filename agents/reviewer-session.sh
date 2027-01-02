@@ -796,6 +796,7 @@ review-rubric() {   # <rubric> <sysfile>
   if [ ! -f "$r" ]; then echo "WARN: no rubric found ($1)"; : > "$2"; return 0; fi
   [ "$r" = "$1" ] || echo "WARN: rubric $1 missing, using $r"
   cp "$r" "$2"
+  RUBRIC="$r"   # record_review_state hashes the rubric actually used
 }
 # <<<REPLAY:review-rubric<<<
 PREP=$(cat <<PREP
