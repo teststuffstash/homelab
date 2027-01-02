@@ -1,0 +1,50 @@
+# Behaviour fixture for TeststuffSiteFiguresStale (live-figures.yaml).
+#
+#   devbox run -- promtool test rules argocd/resources/teststuff-site/live-figures.promtool-test
+#
+# Pinned: figures refreshed every day stay quiet; figures that stop refreshing ring after two days plus
+# the 2h hold; and a site that serves no date rings too, so a lost series is not read as fresh.
+rule_files:
+  - live-figures.promtool-rules
+
+evaluation_interval: 1h
+
+tests:
+  # Refreshed once a day: the value steps to the current time every 24 samples. Never older than a day.
+  - interval: 1h
+    input_series:
+      - series: 'teststuff_site_numbers_measured_timestamp_seconds{namespace="teststuff-site"}'
+        values: '0x23 86400x23 172800x23 259200x23 345600x23'
+    alert_rule_test:
+      - eval_time: 4d23h
+        alertname: TeststuffSiteFiguresStale
+        exp_alerts: []
+  # Measured at t=0 and never again.
+  - interval: 1h
+    input_series:
+      - series: 'teststuff_site_numbers_measured_timestamp_seconds{namespace="teststuff-site"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 2d
+        alertname: TeststuffSiteFiguresStale
+        exp_alerts: []
+      - eval_time: 2d2h
+        alertname: TeststuffSiteFiguresStale
+        exp_alerts: []
+      - eval_time: 2d4h
+        alertname: TeststuffSiteFiguresStale
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, platform_machinery: "true", namespace: teststuff-site }
+  # The site serves no date at all.
+  - interval: 1h
+    input_series:
+      - series: 'teststuff_site_posts{namespace="teststuff-site"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: TeststuffSiteFiguresStale
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: TeststuffSiteFiguresStale
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, platform_machinery: "true", namespace: teststuff-site }

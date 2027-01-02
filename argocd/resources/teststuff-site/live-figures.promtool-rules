@@ -1,0 +1,12 @@
+# The live-figures rule lifted out of live-figures.yaml (annotations stripped; the manifest is their one
+# home) for live-figures.promtool-test. Not a manifest, hence not *.yaml.
+groups:
+  - name: teststuff-site-live-figures
+    rules:
+      - alert: TeststuffSiteFiguresStale
+        expr: |
+          (time() - max(teststuff_site_numbers_measured_timestamp_seconds) > 2 * 86400)
+          or
+          (absent(teststuff_site_numbers_measured_timestamp_seconds) * 0 + 1e9)
+        for: 2h
+        labels: { severity: warning, triage: dig, platform_machinery: "true", namespace: teststuff-site }
