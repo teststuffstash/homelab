@@ -616,7 +616,7 @@ nor the block page crosses back).
 ## GW-STORE-OUTAGE
 
 A [store outage](../glossary.md#store-outage) — the store does not answer: on Postgres no connection
-can be opened or the one in use broke (a CNPG switchover's write gap was 16–17 s,
+can be opened, the one in use broke or the server cannot serve ([§What counts as an outage](#what-counts-as-an-outage); a CNPG switchover's write gap was 16–17 s,
 `docs/postgres.md`), on SQLite the file cannot be read or written — does not end a ride already
 admitted (Goal homelab#4465 pin 6). This holds on every data-plane dialect, this page's
 `POST /anthropic/v1/messages`, [openai-chat.md](openai-chat.md)'s `POST /openai/v1/chat/completions` and
@@ -626,7 +626,9 @@ gateway pod keeps three things of its own:
 
 - **the session cache** — every session row a data-plane request of this pod read from the store,
   keyed by its token's hash, kept until the row's `expires_at`; a release this pod performs (`DELETE`,
-  superseded, pod-gone) replaces it with the released row. During an outage a request is
+  superseded, pod-gone) replaces it with the released row, and a token this pod replaces
+  ([GW-SESSIONS-PULL §Codex token re-read](sessions.md#codex-token-re-read)) leaves it — a replacement another pod
+  performed is not seen, as a release is not. During an outage a request is
   authorised from it as [GW-CRED-BOUNDARY](#gw-cred-boundary) authorises from the store: a live row
   rides, a released one is 401 `session-released`, an expired one 401 `session-expired`. A release another pod performed during the
   outage is not seen ⚖ (the alternative, refusing every cached row, ends every ride the outage
@@ -653,6 +655,27 @@ gateway pod keeps three things of its own:
   While it is set no data-plane request and no admission calls the store at all ⚖ (the alternative,
   trying the store on every request, stalls every open stream behind each failed connect); a loop of
   the pod's own tries the store every 5 s (unverified — expected to run the flush every 5 s), writing the buffer, and one `INFO` line ends the outage.
+
+<a id="what-counts-as-an-outage"></a>**What counts as an outage.** On Postgres an error is an outage when the server
+cannot serve, never when it refuses one statement:
+
+| the error | read as |
+|---|---|
+| no connection can be opened (its schema step included: unverified — no row drives a failing one), or the one in use is closed or broken | an outage |
+| no SQLSTATE, and psycopg raises it as an `OperationalError` or an `InterfaceError` (the latter unverified — no row drives it): its own word on the connection | an outage |
+| no SQLSTATE, and any other class — a `DataError`: a parameter psycopg cannot send, such as a text with a NUL | a refused statement |
+| SQLSTATE class 08, connection exception (unverified — no row drives it) | an outage |
+| class 53, insufficient resources: the disk full; out of memory, too many connections (these two unverified — no row drives them) | an outage ⚖ |
+| class 57, operator intervention: a shutdown, a cancelled statement; a server not accepting connections yet (unverified — no row drives it) | an outage ⚖ |
+| severity `FATAL` or `PANIC`, whatever its SQLSTATE and whatever exception psycopg files it under (`PANIC` unverified — no row drives it): the server ends the session with it | an outage |
+| any other class — 54 (a limit exceeded by the statement); 22 (data), 23 (constraint), 42 (syntax or access), 58 (a system error, such as a failed read or write of a file) and the rest (unverified — no row drives them) | a refused statement |
+
+An outage drops the connection; the next call opens a new one. A refused statement fails the call that made it and
+nothing else: the connection is kept, the flag stays as it was, and an admission that meets it answers 500 and admits
+nothing ([§A statement the server refuses](#a-statement-the-server-refuses)). ⚖ Classes 53 and 57 are the server's
+state, not the statement's fault, so request rows wait in the buffer through a full disk (the alternative, a
+connection failure only, fails them). Class 57 is taken whole, a cancelled statement included (the alternative,
+telling its codes apart, gains nothing while no caller can cancel one).
 
 A session this pod never served — its cache has no row for the token — answers **503
 `store-unavailable`** with `retry-after: 5` (the loop's interval) ⚖: without the store the token may
@@ -820,7 +843,8 @@ Legend: `state` = the buffer before the passes — `flag clear, row 1 waiting` =
 and the outage flag is clear (the state a row recorded just as the outage ended could once be left
 in); `then request 2` = after that, a request records row 2; `flag set, rows 1 and 2 waiting` = both
 rows buffered, the flag set; `row 1 a defect on every flush` / `on 2 flushes` = writing row 1 fails with
-an error that is not an outage (a Postgres `DataError`) on every flush, or on the first two; `passes`
+an error that is not an outage (a Postgres `DataError`) on every flush, or on the first two; `the disk full` = the database answers every request
+row with SQLSTATE `53100`; `passes`
 = passes of the flush loop, run one after another; `stored?` = the rows in the store, in the order they
 were written; `flag_after?` = the outage flag after the passes; `dropped?` = the rows dropped (the
 `gateway_store_buffer_dropped_total` increments).
@@ -830,7 +854,29 @@ were written; `flag_after?` = the outage flag after the passes; `dropped?` = the
 | a row waiting behind a clear flag is still written | flag clear, row 1 waiting | 1 | 1 | clear | 0 |
 | a request while rows wait queues behind them | flag clear, row 1 waiting, then request 2 | 1 | 1, 2 | clear | 0 |
 | a row that fails three flushes for a defect is dropped, the rest flows ⚖ | flag set, rows 1 and 2 waiting, row 1 a defect on every flush | 3 | 2 | clear | 1 |
+| rows wait through a full disk, none dropped ⚖ | flag set, rows 1 and 2 waiting, the disk full | 4 | none | set | 0 |
 | a defect that clears before the third pass is written in order | flag set, rows 1 and 2 waiting, row 1 a defect on 2 flushes | 3 | 1, 2 | clear | 0 |
+
+#### A statement the server refuses
+
+The store answers; its database answers one admission's insert as the row says. A platform worker is admitted with
+the task `refused-statement`, the one whose insert is answered so, then an `oracle` worker with the task `another`.
+
+Legend: `answer` = the server's answer to the insert, as severity and SQLSTATE (`54000` = a server limit exceeded,
+`53100` = the disk full, `57014` = the statement cancelled, `57P01` = the server ends the connection while the
+statement runs, `25P04` = it ends it for a transaction timeout, which psycopg files under `InternalError`), or `client DataError` = psycopg
+refuses a parameter of the insert (a text with a NUL) and sends nothing; `status?` = the first admission's HTTP status; `reason?` = its defer's `reason` (`—` = no defer);
+`flag_after?` = the pod's outage flag after it (`set` / `clear`); `connection_after?` = the store's connection after
+it (`kept` = the same one still serves; `dropped`); `next_admission?` = the `decision` of the second admission.
+
+| description | answer | status? | reason? | flag_after? | connection_after? | next_admission? |
+|---|---|---|---|---|---|---|
+| a statement over a server limit fails for its caller alone ⚖ | ERROR 54000 | 500 | — | clear | kept | dispatch |
+| a full disk is an outage ⚖ | ERROR 53100 | 200 | store-unavailable | set | dropped | defer |
+| a parameter psycopg cannot send fails for its caller alone | client DataError | 500 | — | clear | kept | dispatch |
+| a session the server ends is an outage, whatever psycopg files it under | FATAL 25P04 | 200 | store-unavailable | set | dropped | defer |
+| a cancelled statement is an outage, as its whole class ⚖ | ERROR 57014 | 200 | store-unavailable | set | dropped | defer |
+| a connection the server ends during the statement is an outage | FATAL 57P01 | 200 | store-unavailable | set | dropped | defer |
 
 #### A codex ride across an outage
 
@@ -859,7 +905,8 @@ store answers; the database then refuses connections, the clock is set, and one 
 
 Legend: `session` = what this pod did with the session before the outage — `served here` = one request through this
 pod (which refreshed the credential: this pod's last acquired credential is the rotation); `admitted, never served
-here` = admitted, no request; `credential_left_s` = seconds from the request to the expiry of this pod's last acquired
+here` = admitted, no request; `served here, then its token re-read here` = one request, then the bound pod re-read
+its token through this pod, the request being made with the token before it; `credential_left_s` = seconds from the request to the expiry of this pod's last acquired
 credential (`—` = this pod acquired none); the margin is 30, and "beyond the margin" means strictly more than 30;
 `status?`; `code?` = the error envelope's code (`—` on a 200); `retry_after?` = the answer's `retry-after` header (`—`
 = none); `upstream_calls?` = the backend's calls during the outage.
@@ -870,6 +917,7 @@ credential (`—` = this pod acquired none); the margin is 30, and "beyond the m
 | a credential just beyond the refresh margin still rides | served here | 31 | 200 | — | — | 1 |
 | a refresh due during the outage answers the credential store's 503 ⚖ | served here | 30 | 503 | credential-store-unavailable | 60 | 0 |
 | a codex session this pod never served answers 503 store-unavailable | admitted, never served here | — | 503 | store-unavailable | 5 | 0 |
+| a token replaced through this pod rides no more | served here, then its token re-read here | 1990 | 503 | store-unavailable | 5 | 0 |
 
 #### The codex turn state during an outage
 

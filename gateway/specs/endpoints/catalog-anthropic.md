@@ -121,7 +121,7 @@ A version can be scored before it can be run: the benchmark feed moves on the ve
 
 **What is a refusal.** The vendor answers 404 to a request that names the version V its session was dispatched on ([GW-MODEL-VERSION](#gw-model-version) says when a request names a version). ⚖ The status alone decides; the body is not read (unverified — expected to be so, no row sends a body that would differ). The 404 is relayed unchanged (unverified — expected to be, no row reads the relayed answer). ⚖ Nothing else is a refusal: a session that ran another version is shown in `not_run` and holds nothing, because one launcher that ignores the id would then take the version away from every other.
 
-**What is held** ⚖ is V alone, with the time and the Claude Code version that asked, read from the request's `User-Agent` (`claude-cli/<version>`; `null` when it names none). The hold, and the last request seen per Claude Code version, are in the store: every replica acts on them (unverified — no row runs two; expected as for the other marks) and a restart keeps them. The family's next session gets the newest version that is not held. ⚖ With every version held it gets the bare alias, so a hold never keeps a family from being dispatched. What it does to the family's score is [GW-MODEL-TIERS](catalog.md#gw-model-tiers)'s. The walk, the family's cooldowns and its usage scope are untouched (unverified — expected to be, no row compares them across a hold).
+**What is held** ⚖ is V alone, with the time and the Claude Code version that asked, read from the request's `User-Agent` (`claude-cli/<version>`; `null` when it names none, or one over 64 characters ⚖ — the store keys on it). The hold, and the last request seen per Claude Code version, are in the store: every replica acts on them (unverified — no row runs two; expected as for the other marks) and a restart keeps them. The family's next session gets the newest version that is not held. ⚖ With every version held it gets the bare alias, so a hold never keeps a family from being dispatched. What it does to the family's score is [GW-MODEL-TIERS](catalog.md#gw-model-tiers)'s. The walk, the family's cooldowns and its usage scope are untouched (unverified — expected to be, no row compares them across a hold).
 
 **When a hold ends.** The images carry one Claude Code version, so a new version set shows up as another `claude-cli/<version>` on the rail. A hold ends when, since the refusal, the rail has relayed a request from another version, and the last one from the refusing version is at least the policy's `session_ttl_s` old. ⚖ The second half covers a rollout: while old and new images both run, a retry would be refused by the old one, and no session of the old image outlives `session_ttl_s` after its last admission. The alternative not taken, ending the hold at the first sight of a new version, loses a ride to every old pod in between. ⚖ An idle rail ends nothing, and any other version counts, an older one included (a rollback is a change too). ⚖ A request that names no Claude Code version ends no hold: it says nothing about the images. A hold also ends at once when the refusing Claude Code version gets a 2xx on V: the refusal was not about the version.
 
@@ -133,7 +133,7 @@ Legend, every table: the benched set holds `anthropic/claude-sonnet-5.5` and `an
 
 #### What holds a version
 
-`user_agent` = every request's `User-Agent`. `status?` = the status the pod gets for the last request.
+`user_agent` = every request's `User-Agent`; the version in `claude-cli/2.1.000…` is 65 characters, one over the bound. `status?` = the status the pod gets for the last request.
 
 | description | requests | user_agent | status? | held? | next? |
 |---|---|---|---|---|---|
@@ -143,6 +143,7 @@ Legend, every table: the benched set holds `anthropic/claude-sonnet-5.5` and `an
 | a 404 on a version nobody dispatched holds nothing | claude-sonnet-5-6 → 200, claude-sonnet-5-5 → 404 | claude-cli/2.1.347 (external, cli) | 404 | none | claude-sonnet-5-6 |
 | a vendor failure is no refusal | claude-sonnet-5-6 → 500 | claude-cli/2.1.347 (external, cli) | 500 | none | claude-sonnet-5-6 |
 | a caller that names no Claude Code version is held as null ⚖ | claude-sonnet-5-6 → 404 | curl/8.0 | 404 | claude-sonnet-5-6 · null | claude-sonnet-5-5 |
+| a version over 64 characters is read as none ⚖ | claude-sonnet-5-6 → 404 | claude-cli/2.1.0000000000000000000000000000000000000000000000000000000000000 | 404 | claude-sonnet-5-6 · null | claude-sonnet-5-5 |
 
 #### What the family falls back to
 

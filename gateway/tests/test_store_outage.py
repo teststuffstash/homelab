@@ -267,6 +267,8 @@ EDGE_ROWS = [
     # row 1 fails every flush with a defect (not an outage): retried on passes 1 and 2, dropped on pass 3 (HEAD_ATTEMPTS = 3), row 2 then written
     pytest.param("flag set, rows 1 and 2 waiting, row 1 a defect on every flush", "3", "2", "clear", 1,
                  id="a row that fails three flushes for a defect is dropped, the rest flows ⚖"),
+    # 53100 on every write is an outage, not a defect of row 1: past HEAD_ATTEMPTS = 3 passes both rows still wait
+    pytest.param("flag set, rows 1 and 2 waiting, the disk full", "4", "none", "set", 0, id="rows wait through a full disk, none dropped ⚖"),
     # the defect clears before the third pass: row 1 is written on pass 3, nothing dropped
     pytest.param("flag set, rows 1 and 2 waiting, row 1 a defect on 2 flushes", "3", "1, 2", "clear", 0,
                  id="a defect that clears before the third pass is written in order"),
@@ -301,6 +303,10 @@ def test_the_buffers_edges(state, passes, expected_stored, expected_flag_after, 
             return real(session_id, status, upstream_ms, usage, ts=ts, incomplete=incomplete, provider=provider, once=once)
 
         store.record_request = record_request  # type: ignore[method-assign]
+    if "the disk full" in state:
+        store._x("CREATE FUNCTION full_disk() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN"
+                 " RAISE EXCEPTION 'could not extend file' USING ERRCODE = '53100'; END $$")
+        store._x("CREATE TRIGGER full_disk BEFORE INSERT ON requests FOR EACH ROW EXECUTE FUNCTION full_disk()")
     with given(f"state: {state}"):
         ride._buffer(_row("s1", 1.0), force=True)  # row 1 in the buffer, the flag set (the outage that took it)
         if "rows 1 and 2" in state:
@@ -326,3 +332,65 @@ def _row(session_id: str, ts: float):
     from agent_gateway.store import Usage
 
     return _Row(session_id, 200, 5, Usage(), ts, None, "")
+
+
+# -- A statement the server refuses: description | answer | status? | reason? | flag_after? | connection_after? | next_admission? ----
+REFUSED_ROWS = [
+    # severity ERROR: the statement is refused, the connection serves on — this admission fails alone
+    pytest.param("ERROR 54000", 500, DASH, "clear", "kept", "dispatch", id="a statement over a server limit fails for its caller alone ⚖"),
+    # classes 53 and 57: the server cannot serve — an outage, though the severity is ERROR
+    pytest.param("ERROR 53100", 200, "store-unavailable", "set", "dropped", "defer", id="a full disk is an outage ⚖"),
+    pytest.param("ERROR 57014", 200, "store-unavailable", "set", "dropped", "defer",
+                 id="a cancelled statement is an outage, as its whole class ⚖"),
+    # psycopg's own DataError, no SQLSTATE: the parameter never left the client, the connection serves on
+    pytest.param("client DataError", 500, DASH, "clear", "kept", "dispatch", id="a parameter psycopg cannot send fails for its caller alone"),
+    # 25P04 transaction_timeout, severity FATAL: psycopg files class 25 under InternalError, the session is gone all the same
+    pytest.param("FATAL 25P04", 200, "store-unavailable", "set", "dropped", "defer",
+                 id="a session the server ends is an outage, whatever psycopg files it under"),
+    # 57P01 admin_shutdown, severity FATAL: the server ends the connection under the statement — an outage
+    pytest.param("FATAL 57P01", 200, "store-unavailable", "set", "dropped", "defer",
+                 id="a connection the server ends during the statement is an outage"),
+]
+
+
+@pytest.mark.parametrize(("answer", "expected_status", "expected_reason", "expected_flag_after", "expected_connection_after",
+                          "expected_next_admission"), REFUSED_ROWS)
+async def test_a_statement_the_server_refuses(pgw, monkeypatch, answer, expected_status, expected_reason, expected_flag_after,  # noqa: F811
+                                              expected_connection_after, expected_next_admission):
+    import psycopg
+
+    world(note="on a Postgres store")
+    severity, sqlstate = answer.split(" ")
+    act = {"FATAL 57P01": "PERFORM pg_terminate_backend(pg_backend_pid()); PERFORM pg_sleep(5)",
+           "FATAL 25P04": "PERFORM set_config('transaction_timeout', '50ms', true); PERFORM pg_sleep(5)",
+           "client DataError": "NULL",
+           }.get(answer, f"RAISE EXCEPTION 'refused by the test database' USING ERRCODE = '{sqlstate}'")
+    store = pgw.app.state.sessions.store
+    be = store._be
+    if answer == "client DataError":
+        insert = store._insert_session
+        monkeypatch.setattr(store, "_insert_session", lambda fields: insert(
+            {**fields, "model": "a NUL \0"} if fields["task"] == "refused-statement" else fields))
+    with given(f"a database that answers the insert of task `refused-statement` with {answer}"):
+        with psycopg.connect(pgw.uri, autocommit=True) as conn:
+            conn.execute(f"CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN {act}; RETURN NEW; END $$")
+            conn.execute("CREATE TRIGGER refuse BEFORE INSERT ON sessions FOR EACH ROW WHEN (NEW.task = 'refused-statement')"
+                         " EXECUTE FUNCTION refuse()")
+        pid = be.conn.info.backend_pid
+    with when("POST /sessions of a platform worker with that task, then one of an oracle worker with another"):
+        # the 500 is read as a caller reads it, not as the exception behind it
+        transport = httpx.ASGITransport(app=pgw.app, raise_app_exceptions=False)
+        async with ObservedAsyncClient(transport=transport, base_url="http://gw") as gw:
+            r = await gw.post("/sessions", json={"stack": "platform", "role": "worker", "task": "refused-statement"})
+            flag = "set" if pgw.app.state.ride.down else "clear"
+            kept = be.conn is not None and not be.conn.closed and be.conn.info.backend_pid == pid
+            with quiet():
+                nxt = (await gw.post("/sessions", json={"stack": "oracle", "role": "worker", "task": "another"})).json()
+    got = {"status": r.status_code, "reason": r.json().get("reason", DASH) if r.status_code == 200 else DASH, "flag_after": flag,
+           "connection_after": "kept" if kept else "dropped", "next_admission": nxt["decision"]}
+    want = {"status": expected_status, "reason": expected_reason, "flag_after": expected_flag_after,
+            "connection_after": expected_connection_after, "next_admission": expected_next_admission}
+    with then(f"status {expected_status}, reason {expected_reason}, flag {expected_flag_after}, connection {expected_connection_after}, "
+              f"the next stack's admission {expected_next_admission}",
+              **{f"expected_{k}": {"expected": want[k], "actual": got[k]} for k in want}):
+        assert got == want, r.text

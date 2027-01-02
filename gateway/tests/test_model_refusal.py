@@ -74,6 +74,9 @@ HOLD_ROWS = [
                  id="a vendor failure is no refusal"),
     pytest.param("claude-sonnet-5-6 → 404", "curl/8.0", 404, "claude-sonnet-5-6 · null", "claude-sonnet-5-5",
                  id="a caller that names no Claude Code version is held as null ⚖"),
+    # 65 characters, one over the bound: read as no version
+    pytest.param("claude-sonnet-5-6 → 404", "claude-cli/2.1." + "0" * 61, 404, "claude-sonnet-5-6 · null", "claude-sonnet-5-5",
+                 id="a version over 64 characters is read as none ⚖"),
 ]
 
 

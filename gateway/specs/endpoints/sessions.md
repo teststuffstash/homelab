@@ -594,7 +594,7 @@ Legend: `policy` = the `stopgap_first_model` block added to the world's policy, 
 A body the schema refuses is the one 400 `malformed-body`: a missing required field, a value outside an
 enum, a negative `round`, a body that is not JSON. **World: [policy-default](../worlds/README.md#policy-worlds)**.
 Legend: `body` = the one change to a well-formed platform worker body (`k: v` sets the key; `no task`
-drops it; `not JSON` = the raw bytes `not json` under `content-type: application/json`); the enums: `role` ∈ {worker, reviewer, coordinator, responder, retro, prober, researcher}; `tier` ∈ {light, standard, heavy}; `rail` ∈ {anthropic, opencode, openrouter, codex}; the required fields: `stack`, `role`, `task` (non-empty strings).
+drops it; `not JSON` = the raw bytes `not json` under `content-type: application/json`); the enums: `role` ∈ {worker, reviewer, coordinator, responder, retro, prober, researcher}; `tier` ∈ {light, standard, heavy}; `rail` ∈ {anthropic, opencode, openrouter, codex}; the required fields: `stack`, `role`, `task` (non-empty strings; a `task` has a bound, [§A task key's shape](#a-task-keys-shape)).
 
 | description | world | body | status? | code? |
 |---|---|---|---|---|
@@ -604,6 +604,41 @@ drops it; `not JSON` = the raw bytes `not json` under `content-type: application
 | a rail outside the enum | policy-default | rail: zen | 400 | malformed-body |
 | a negative round | policy-default | round: -1 | 400 | malformed-body |
 | a body that is not JSON | policy-default | not JSON | 400 | malformed-body |
+
+#### A task key's shape
+
+A `task` is at most **2048 bytes** of UTF-8 ⚖; a longer one is the 400 `malformed-body`, answered before the store
+is read. So is one that is not one line of text ⚖: a control character (a NUL, which the store cannot hold; a
+newline, which would split a log line), a line or paragraph separator, or a lone surrogate (no UTF-8 encodes it). No
+caller's key holds one (the alternative, refusing only what the store cannot hold, leaves every reader of the key to
+quote it). The store indexes the key, and a Postgres index row holds 2704 bytes; the bound leaves the rest to the stack's name and
+the row's header (the alternative, 512 characters whatever their bytes, refuses keys the index holds).
+
+The callers' keys are short (`issue-2588`, `specs-review homelab#1`, a pod name), except one that names every issue
+of a pending set: `fix-debounce-set:` and then `<repo>#<number>` per issue, joined by commas. At 13 bytes per issue
+of `homelab` (four-digit numbers) 156 issues fit, at 30 of the longest repository name 67.
+
+**World: [policy-default](../worlds/README.md#policy-worlds)** on a Postgres store, as in
+[§An admission while the store does not answer](#an-admission-while-the-store-does-not-answer), answering throughout.
+Legend: `task` = the key of a platform worker's body, by its length and kind (`letters` = letters and digits, one byte
+each; `four-byte characters` = each four bytes in UTF-8), pseudo-random so that Postgres cannot compress them, or
+`issue-1` with the named character in it; `status?` = the HTTP status; `decision?` = the answer's `decision`;
+`reason?` = the defer's `reason`, or the error code of a non-200; `store_read?` = whether the call reached the store;
+`flag_after?` = the pod's [outage flag](anthropic-messages.md#gw-store-outage) after it (`set` / `clear`);
+`next_admission?` = the `decision` an `oracle` worker's admission gets right after.
+
+| description | task | status? | decision? | reason? | store_read? | flag_after? | next_admission? |
+|---|---|---|---|---|---|---|---|
+| a long task key dispatches | 2000 letters | 200 | dispatch | — | yes | clear | dispatch |
+| a task key at the byte bound dispatches ⚖ | 2048 letters | 200 | dispatch | — | yes | clear | dispatch |
+| a task key one byte over the bound is malformed, the store not read | 2049 letters | 400 | — | malformed-body | no | clear | dispatch |
+| the bound counts bytes: 2048 of them in four-byte characters dispatch | 512 four-byte characters | 200 | dispatch | — | yes | clear | dispatch |
+| the bound counts bytes: 2052 of them in four-byte characters are malformed | 513 four-byte characters | 400 | — | malformed-body | no | clear | dispatch |
+| a task key longer than an index row holds is malformed the same | 3000 letters | 400 | — | malformed-body | no | clear | dispatch |
+| a NUL character is malformed | a NUL | 400 | — | malformed-body | no | clear | dispatch |
+| a lone surrogate is malformed | a lone surrogate | 400 | — | malformed-body | no | clear | dispatch |
+| a newline is malformed: a key is one line ⚖ | a newline | 400 | — | malformed-body | no | clear | dispatch |
+| a Unicode line separator is malformed the same | a line separator | 400 | — | malformed-body | no | clear | dispatch |
 
 #### An explicit harness and rail pair
 
@@ -1798,12 +1833,13 @@ Legend: `role` / `harness` / `rail` = the body's, bound to fixer-1; `env_keys?` 
 
 #### A malformed bind
 
-A bind without a `serviceaccount`, or whose `namespace` is not a DNS label, is the body's 400 `malformed-body`.
+A bind without a `serviceaccount`, or whose `namespace` is not a DNS label (`⏎` = a newline), is the body's 400 `malformed-body`.
 
 | description | world | bind | status? | code? |
 |---|---|---|---|---|
 | a bind without a serviceaccount is malformed | policy-default | {namespace: platform-agents} | 400 | malformed-body |
 | a bind namespace that is not a DNS label is malformed | policy-default | {namespace: Platform_Agents, serviceaccount: agentstack-worker} | 400 | malformed-body |
+| a bind namespace that ends in a newline is malformed | policy-default | {namespace: platform-agents⏎, serviceaccount: agentstack-worker} | 400 | malformed-body |
 
 #### The bound identity, one thing changed
 
@@ -2182,7 +2218,7 @@ reviewer admits it unbound as `reviewer`. Legend: `admitted_by` = the task's ses
 admitter, oldest first (`(released)` = that admitter DELETEd its own; `an oracle dispatcher` = a
 session of stack `oracle` recorded as admitted by `system:serviceaccount:oracle-agents:agentstack-loop`
 — stored directly, since no fixture caller may admit that stack; `—` = none); `task` = the query
-(`(none)` = no `task` parameter); `rows?` = the listed `(caller, state)` pairs (`state` = `active` until the session is released or expires, then `released` or `expired`), oldest first, or the
+(`(none)` = no `task` parameter; `(a NUL)` = a key with a NUL in it — a shape [no admission takes](#a-task-keys-shape), refused before the store is read); `rows?` = the listed `(caller, state)` pairs (`state` = `active` until the session is released or expires, then `released` or `expired`), oldest first, or the
 error code of a refused list.
 
 | description | world | admitted_by | presented | task | status? | rows? | counted? |
@@ -2194,6 +2230,7 @@ error code of a refused list.
 | an unknown task is an empty list | policy-enforce | the platform loop | the judge | nope | 200 | [] | none |
 | a list without a bearer, under observe, is served and counted ⚖ | policy-default | the platform loop | no bearer | T | 200 | (the platform loop, active) | list/absent +1 |
 | no task is 400 malformed-body | policy-enforce | — | the judge | (none) | 400 | malformed-body | none |
+| a task no admission takes is 400 malformed-body | policy-enforce | — | the judge | (a NUL) | 400 | malformed-body | none |
 | a list without a bearer, under enforce | policy-enforce | — | no bearer | T | 401 | caller-unauthenticated | list/absent +1 |
 
 **The listed rows name their binds.** Legend: `T` = `homelab-2588-r1`; `admitted_by` = the task's sessions, oldest
@@ -2638,7 +2675,9 @@ like the bearer value), a JWT (the projected ServiceAccount token a pod presents
 like the bearer value). The log formatter replaces any such substring with `<redacted>` before
 the line is written, whatever the call site passed — the precedent is the old proxy's
 `_looks_like_credential`. A ref or a model id is not a credential and is logged verbatim
-(unverified — expected to be logged verbatim).
+(unverified — expected to be logged verbatim). A value a caller chose and nothing checked — a `stack`, a body's `model`, a URL's
+id — is written quoted, its control characters escaped, so it cannot start a line of its own (the `stack` row
+below; the others unverified — expected to be written the same).
 
 **Worlds** (the `world` column): [`policy-default`](../worlds/README.md#policy-worlds), with the fake upstream's behaviour after the `·` where the row sends a data-plane request.
 
@@ -2646,7 +2685,7 @@ the line is written, whatever the call site passed — the precedent is the old 
 
 Legend: `path` = the request path that writes the lines; `log_line_contains?` = a fragment some log
 line of that path holds (a containment check — `…` stands for the session id the row's own admission
-returned); `never_logged?` = fragments separated by `, `, none of which appears on any log line. For the `upstream-401` row, the upstream fake's 401 body is `invalid x-api-key sk-ant-oat-LEAK` (gateway/tests/conftest.py), so `LEAK`, `sk-ant-oat` and `invalid x-api-key` are fragments of the upstream body's text and none may appear on any log line; the lines these paths write: an upstream 401/403 on rail R is one line `upstream-auth <R> <upstream status>`, summarised, never the upstream body; an unknown inbound bearer on the data plane is logged as `session-unknown` with its value absent; a dispatch line holds `id=<session id>`; a successful pull holds `env pulled id=<session id> by <reviewed username>`; a refused pull logs its code `pull-identity-refused`.
+returned); `never_logged?` = fragments separated by `, `, none of which appears on any log line. For the `upstream-401` row, the upstream fake's 401 body is `invalid x-api-key sk-ant-oat-LEAK` (gateway/tests/conftest.py), so `LEAK`, `sk-ant-oat` and `invalid x-api-key` are fragments of the upstream body's text and none may appear on any log line; the lines these paths write: an upstream 401/403 on rail R is one line `upstream-auth <R> <upstream status>`, summarised, never the upstream body; an unknown inbound bearer on the data plane is logged as `session-unknown` with its value absent; a dispatch line holds `id=<session id>`; a successful pull holds `env pulled id=<session id> by <reviewed username>`; a refused pull logs its code `pull-identity-refused`; `⏎` = a newline, and `\n` its escaped form.
 
 | description | world | path | log_line_contains? | never_logged? |
 |---|---|---|---|---|
@@ -2654,6 +2693,7 @@ returned); `never_logged?` = fragments separated by `, `, none of which appears 
 | a bad inbound header is logged by shape | policy-default | POST /openai/v1/chat/completions with Authorization: Bearer notatoken | session-unknown | notatoken |
 | a dispatch line names the session id, never the token | policy-default | POST /sessions | id=… | gws_ |
 | a pull line names the session and the identity, never either token | policy-default | a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull with the pod's projected token, reviewing as that identity | env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker | eyJ, gws_ |
+| a caller's unchecked value is written quoted, on the line it belongs to | policy-default | POST /sessions of stack nope⏎forged | stack='nope\nforged' | ⏎forged |
 | a refused pull never logs the presented token | policy-default | a pull whose token reviews as another ServiceAccount | pull-identity-refused | eyJ |
 
 <details markdown="1"><summary>Evidence — latest run</summary>

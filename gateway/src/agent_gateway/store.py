@@ -536,6 +536,11 @@ class _Sqlite:
         self.db.close()
 
 
+class StoreUnavailable(Exception):
+    """GW-STORE-OUTAGE: the Postgres store does not answer — no connection could be opened, the one in
+    use broke, or the server says it cannot serve."""
+
+
 class _Postgres:
     """The Postgres backend (GW-STORE): psycopg 3, synchronous, ONE connection in autocommit (as the
     SQLite connection is), used only under the Store's lock, with the vanished-peer keepalives both ways
@@ -548,9 +553,12 @@ class _Postgres:
         self.uri = uri
         self.where = _where(uri)
         self.conn: psycopg.Connection | None = None
-        self.errors: tuple[type[BaseException], ...] = (psycopg.Error,)
-        self._lost = (psycopg.OperationalError, psycopg.InterfaceError)
-        self.unavailable = self._lost  # GW-STORE-OUTAGE: the store does not answer (no connection, or it broke)
+        self.errors: tuple[type[BaseException], ...] = (psycopg.Error, StoreUnavailable)
+        # psycopg's class does not say whether the store answers (3.3.6 files SQLSTATE class 54 under OperationalError,
+        # the session-ending 25P03 / 25P04 under InternalError): _is_outage decides, for every psycopg.Error.
+        self._pg_error = psycopg.Error
+        self._connection_error = (psycopg.OperationalError, psycopg.InterfaceError)
+        self.unavailable: tuple[type[BaseException], ...] = (StoreUnavailable,)
         self._last_error: str | None = None
 
     def connect(self) -> None:
@@ -559,7 +567,7 @@ class _Postgres:
         try:
             # the vanished-peer keepalives both ways (PG_TCP_KEEPALIVE): every store call runs on the event loop
             # under the Store's lock, so a call blocked in recv on a dead primary would freeze the whole loop —
-            # streams included — and never raise the OperationalError that marks the store unavailable; and a
+            # streams included — and never raise the error that marks the store unavailable; and a
             # vanished replica's backend would hold create_session_capped's rail lock until the server reaps it
             # prepare_threshold=None, never a server-side prepared statement (GW-STORE §A column the release does
             # not know): a newer release adds columns while this one serves, and a prepared `SELECT *` / `RETURNING *`
@@ -602,8 +610,33 @@ class _Postgres:
     def _conn(self):
         if self.conn is None or self.conn.closed:
             self.conn = None
-            self.connect()
+            try:
+                self.connect()
+            except self._pg_error as e:
+                raise StoreUnavailable(str(e)) from e
         return self.conn
+
+    def _is_outage(self, e) -> bool:
+        """Whether `e` means the store does not answer, not that the server refused the statement (the page's table,
+        GW-STORE-OUTAGE §What counts as an outage). An outage: the connection is closed (psycopg's `closed` covers
+        `broken`); an OperationalError or InterfaceError with no SQLSTATE — libpq's or psycopg's own word on the
+        connection (a DataError with none is a parameter psycopg could not send); SQLSTATE class 08 (connection
+        exception), 53 (insufficient resources) or 57 (operator intervention); or a severity of FATAL or PANIC,
+        whatever the class — the server ends the session with it, which psycopg may not have noticed yet."""
+        if self.conn is None or self.conn.closed:
+            return True
+        if not e.sqlstate:
+            return isinstance(e, self._connection_error)
+        if e.sqlstate[:2] in ("08", "53", "57"):
+            return True
+        return e.diag.severity_nonlocalized in ("FATAL", "PANIC")
+
+    def _raise(self, e):
+        """Re-raise `e`: an outage drops the connection and becomes StoreUnavailable; a refused statement stays what it is."""
+        if not self._is_outage(e):
+            raise e
+        self._drop(e)
+        raise StoreUnavailable(str(e)) from e
 
     def _drop(self, e: BaseException) -> None:
         if self.conn is None:  # already dropped by the statement that failed inside a transaction
@@ -619,9 +652,8 @@ class _Postgres:
         conn = self._conn()
         try:
             return conn.execute(_pg_sql(sql), params)
-        except self._lost as e:
-            self._drop(e)
-            raise
+        except self._pg_error as e:
+            self._raise(e)
 
     @contextlib.contextmanager
     def transaction(self, name: str | None):
@@ -634,9 +666,8 @@ class _Postgres:
                 if name is not None:
                     conn.execute("SELECT pg_advisory_xact_lock(%s)", (lock_key(name),))
                 yield
-        except self._lost as e:
-            self._drop(e)
-            raise
+        except self._pg_error as e:
+            self._raise(e)
 
     def close(self) -> None:
         if self.conn is not None:
@@ -685,8 +716,8 @@ class Store:
     @property
     def unavailable(self) -> tuple[type[BaseException], ...]:
         """GW-STORE-OUTAGE: the exceptions read as "the store does not answer" — Postgres: no connection could be
-        opened, or the one in use broke (a constraint or a bad statement is outside the set: a defect, never an
-        outage); SQLite: `sqlite3.OperationalError`, which covers the file being unreadable or unwritable but ALSO
+        opened, the one in use broke, or the server cannot serve (a statement the server refuses is outside the set:
+        that call fails, never an outage); SQLite: `sqlite3.OperationalError`, which covers the file being unreadable or unwritable but ALSO
         a bad statement ("no such column") — on SQLite a defect reads as an outage. SQLite is not the production
         backend after ADR-175."""
         return self._be.unavailable

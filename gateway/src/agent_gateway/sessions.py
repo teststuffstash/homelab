@@ -19,6 +19,7 @@ import math
 import re
 import secrets
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -71,6 +72,9 @@ TOKEN_PREFIX = "gws_"
 HELD_UNPULLED_S = 300.0
 STORE_RETRY_AFTER = str(int(FLUSH_S))
 TOKEN_CHARS = 32  # url-safe chars after the prefix
+# GW-SESSIONS-ADMIT §A task key's shape ⚖: bytes of UTF-8, under the 2704 bytes a Postgres btree index row holds
+# (`sessions_task`, `strikes_task` — the latter beside the stack's name).
+TASK_MAX_BYTES = 2048
 
 
 def new_token() -> str:
@@ -96,6 +100,7 @@ class BadRequest(Exception):
 
 # Kubernetes object-name shapes: a namespace is a DNS-1123 label, a ServiceAccount and a Pod name
 # a DNS-1123 subdomain (the bind is compared verbatim with a TokenReview's username / pod extra).
+# Read with fullmatch: `$` alone also matches before a trailing newline.
 _DNS_LABEL = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
 _DNS_SUBDOMAIN = re.compile(r"^(?=.{1,253}$)[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
 
@@ -116,11 +121,11 @@ def parse_bind(raw: object) -> Bind:
     if extra:
         raise BadRequest("malformed-body", f"bind carries unknown keys: {', '.join(sorted(extra))}")
     ns, sa, pod = raw.get("namespace"), raw.get("serviceaccount"), raw.get("pod")
-    if not isinstance(ns, str) or not _DNS_LABEL.match(ns):
+    if not isinstance(ns, str) or not _DNS_LABEL.fullmatch(ns):
         raise BadRequest("malformed-body", "bind.namespace is required (a DNS-1123 label)")
-    if not isinstance(sa, str) or not _DNS_SUBDOMAIN.match(sa):
+    if not isinstance(sa, str) or not _DNS_SUBDOMAIN.fullmatch(sa):
         raise BadRequest("malformed-body", "bind.serviceaccount is required (a DNS-1123 subdomain)")
-    if pod is not None and (not isinstance(pod, str) or not _DNS_SUBDOMAIN.match(pod)):
+    if pod is not None and (not isinstance(pod, str) or not _DNS_SUBDOMAIN.fullmatch(pod)):
         raise BadRequest("malformed-body", "bind.pod, when present, is a DNS-1123 subdomain")
     return Bind(ns, sa, pod)
 
@@ -146,6 +151,18 @@ class Admission:
     prefer: str = "cheapest"  # GW-SESSIONS-ADMIT §The preferred end of the list: `strongest` walks each list strongest first, by the derivation's score
 
 
+def check_task(task: str) -> None:
+    """GW-SESSIONS-ADMIT §A task key's shape: one line of at most TASK_MAX_BYTES bytes of UTF-8, else 400 `malformed-body`."""
+    try:
+        size = len(task.encode())
+    except UnicodeEncodeError:  # a lone surrogate (JSON's \ud800): no UTF-8, so no store can hold it
+        raise BadRequest("malformed-body", "task is not encodable as UTF-8 (a lone surrogate)") from None
+    if size > TASK_MAX_BYTES:
+        raise BadRequest("malformed-body", f"task is at most {TASK_MAX_BYTES} bytes of UTF-8, not {size}")
+    if any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in task):  # NUL, newline, DEL, NEL, U+2028 …
+        raise BadRequest("malformed-body", "task holds a control character or a line separator")
+
+
 def parse_admission(policy: Policy, body: object) -> Admission:
     """Validate the body against `post.input`; every shape miss is 400 `malformed-body` (the
     message says which). The harness × rail dialect question is NOT decided here — a Go cell's
@@ -157,6 +174,7 @@ def parse_admission(policy: Policy, body: object) -> Admission:
         v = body.get(key)
         if not isinstance(v, str) or not v:
             raise BadRequest("malformed-body", f"{key} is required (non-empty string)")
+    check_task(body["task"])
     role_name = body["role"]
     if role_name not in policy.roles:
         raise BadRequest("malformed-body", f"role {role_name!r} is not in the role enum / policy")
@@ -419,7 +437,7 @@ class SessionService:
         if struck_harnesses:
             adm = replace(adm, passed_over=self._passed_over(adm))
         if adm.rail_override:
-            log.info("session: explicit rail override %s for %s/%s (operator)", adm.rail_override, adm.stack.name, adm.task)
+            log.info("session: explicit rail override %s for %s/%r (operator)", adm.rail_override, adm.stack.name, adm.task)
             if adm.rail_override not in adm.role.rails:
                 return self._defer(adm, "role-rail-denied", f"role {adm.role.name} may not ride rail {adm.rail_override}")
             candidates = [adm.rail_override]
@@ -475,7 +493,7 @@ class SessionService:
             supersede.append(dup)
         for dup in supersede:
             self._released(self.store.release(dup, self.clock(), reason="superseded"))
-            log.warning("session: superseded id=%s — the same caller re-admitted %s/%s round %d attempt %d",
+            log.warning("session: superseded id=%s — the same caller re-admitted %s/%r round %d attempt %d",
                         dup, adm.stack.name, adm.task, adm.round, adm.attempt)
         capacity_blocked: list[tuple[str, str, float, str]] = []  # (rail, reason, free_at, detail)
         cred_blocked: list[str] = []
@@ -490,7 +508,7 @@ class SessionService:
         # is the cheaper twin first, which is the other preference; the role's rail order stands.
         strongest = adm.prefer == "strongest"
         if strongest:
-            log.info("session: prefer strongest for %s/%s — each rail's tier %s list is walked strongest first by score, no rail choice",
+            log.info("session: prefer strongest for %s/%r — each rail's tier %s list is walked strongest first by score, no rail choice",
                      adm.stack.name, adm.task, adm.tier)
         choice = None if strongest else self.rail_choice(
             adm, [r for r in candidates
@@ -563,7 +581,7 @@ class SessionService:
                     # excludes no model (a cell another harness speaks stays a candidate), and a mixed
                     # Go rail keeps walking its other-dialect cells (§The harness follows the cell).
                     exhausted.append(f"{rail} {m} (harness {cell_harness})")
-                    log.info("session: rail %s cell %s skipped — harness %s is struck for task %s",
+                    log.info("session: rail %s cell %s skipped — harness %s is struck for task %r",
                              rail, m, cell_harness, adm.task)
                     continue
                 if adm.harness_explicit and not self._cell_speaks(rail, m, adm.harness):
@@ -807,7 +825,7 @@ class SessionService:
         eps = self.providers.endpoints(model)
         if eps is None or provider not in {e.slug for e in eps}:
             cat.canary_admissions["not-in-catalog"] += 1
-            return self._defer(adm, "not-in-catalog", f"({model}, {provider}) is not in the endpoint snapshot",
+            return self._defer(adm, "not-in-catalog", f"({model!r}, {provider!r}) is not in the endpoint snapshot",
                                retry_after_s=max(1, math.ceil(cat.retry_at(now, self.policy.defer_retry_s) - now)))
         cell = cat.cell(model, provider, now)
         if cell.state != "candidate":
@@ -878,7 +896,7 @@ class SessionService:
         cid = model.removeprefix("codex/") if model.startswith("codex/") else None
         row = next((m for m in (snap[1].get("models", []) if snap else []) if m["id"] == cid), None)
         if row is None or row["visibility"] != "list":
-            return self._defer(adm, "not-in-catalog", f"{model} is not a listed id of the codex catalog", retry_after_s=nxt)
+            return self._defer(adm, "not-in-catalog", f"{model!r} is not a listed id of the codex catalog", retry_after_s=nxt)
         state, klass, retry_at = cat.state(cid, now)
         if state != "candidate" or (retry_at is not None and now < retry_at):
             until = (retry_at - now) if retry_at is not None else nxt
@@ -912,11 +930,11 @@ class SessionService:
         self.metrics.session_decision("none", adm.role.name, adm.stack.name, "defer")
         detail += adm.passed_over
         if escalate:  # cells-exhausted: no retry_after_s — waiting does not help, a human / the coordinator decides
-            log.info("session: defer %s (escalate) stack=%s role=%s task=%s attempt=%d — %s",
+            log.info("session: defer %s (escalate) stack=%r role=%s task=%r attempt=%d — %s",
                      reason, adm.stack.name, adm.role.name, adm.task, adm.attempt, detail)
             return JSONResponse({"decision": "defer", "reason": reason})
         retry = retry_after_s if retry_after_s is not None else self.policy.defer_retry_s
-        log.info("session: defer %s retry_after_s=%d stack=%s role=%s task=%s — %s",
+        log.info("session: defer %s retry_after_s=%d stack=%r role=%s task=%r — %s",
                  reason, retry, adm.stack.name, adm.role.name, adm.task, detail)
         return JSONResponse({"decision": "defer", "reason": reason, "retry_after_s": retry})
 
@@ -980,7 +998,7 @@ class SessionService:
             if on_dispatch is not None:
                 on_dispatch()
             self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
-            log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s%s bind=%s/%s pod=%s caller=%s",
+            log.info("session: dispatch id=%s stack=%s role=%s task=%r attempt=%d rail=%s harness=%s model=%s%s bind=%s/%s pod=%s caller=%s",
                      sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
                      f" version={version}" if version else "", adm.bind.namespace, adm.bind.serviceaccount, adm.bind.pod or "(any)", who)
             return JSONResponse({
@@ -1003,7 +1021,7 @@ class SessionService:
         if adm.caller_pod and adm.caller:  # an unbound session lives in its caller's pod (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, adm.caller.split(":")[2], adm.caller_pod, adm.caller_pod_uid)
         self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
-        log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s%s caller=%s",
+        log.info("session: dispatch id=%s stack=%s role=%s task=%r attempt=%d rail=%s harness=%s model=%s%s caller=%s",
                  sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
                  f" version={version}" if version else "", who)
         return JSONResponse({
@@ -1064,6 +1082,7 @@ class SessionService:
             token = new_token()
             if not self.store.rotate_pulled_token(row.id, row.token_hash, token_hash(token), now):
                 return error(409, "token-rotation-conflict", "session changed during token re-read; retry")
+            self.ride.forget(row.token_hash)  # the replaced token stops here during an outage too (GW-STORE-OUTAGE)
             return PlainTextResponse(token, headers={"cache-control": "no-store"})
         if row.env_delivered_at is not None:
             log.warning("session: env pull id=%s refused — env-already-delivered (at %s)", row.id, iso(row.env_delivered_at))
@@ -1088,7 +1107,7 @@ class SessionService:
 
     def _held(self, adm: Admission, row: Session, why: str) -> JSONResponse:
         """GW-SESSIONS-RETRY: a re-admission of a key whose earlier session is being served — nothing released, nothing minted."""
-        log.warning("session: held — %s/%s round %d attempt %d: earlier session %s is %s", adm.stack.name, adm.task,
+        log.warning("session: held — %s/%r round %d attempt %d: earlier session %s is %s", adm.stack.name, adm.task,
                     adm.round, adm.attempt, row.id, why)
         return error(409, "held", f"the earlier session {row.id} of this (stack, task, round, attempt) is still being served: {why}")
 
@@ -1212,12 +1231,12 @@ async def post_session_env(request: Request) -> JSONResponse:
     svc: SessionService = request.app.state.sessions
     sid = request.path_params["id"]
     if svc.ride.down:
-        return store_unavailable(f"env pull id={sid}")
+        return store_unavailable(f"env pull id={sid!r}")
     try:
         return await svc.pull_env(sid, _bearer(request))
     except svc.store.unavailable as e:
         svc.ride.lost(e, "an env pull")
-        return store_unavailable(f"env pull id={sid}")
+        return store_unavailable(f"env pull id={sid!r}")
 
 
 async def _owned_row(request: Request, route: str) -> tuple[SessionService, Session | None, JSONResponse | None]:
@@ -1228,7 +1247,7 @@ async def _owned_row(request: Request, route: str) -> tuple[SessionService, Sess
     if isinstance(caller, JSONResponse):
         return svc, None, caller
     try:
-        row = _through_store(svc, f"{route} id={request.path_params['id']}", svc.store.get_session, request.path_params["id"])
+        row = _through_store(svc, f"{route} id={request.path_params['id']!r}", svc.store.get_session, request.path_params["id"])
     except _StoreGone as e:
         return svc, None, store_unavailable(str(e))
     if row is None:
@@ -1264,14 +1283,18 @@ async def list_sessions(request: Request) -> JSONResponse:
     task = request.query_params.get("task") or ""
     if not task:
         return error(400, "malformed-body", "GET /sessions needs ?task=<exact task key>")
+    try:
+        check_task(task)
+    except BadRequest as e:
+        return error(400, e.code, e.message)
     now = svc.clock()
     try:
-        rows = [r for r in _through_store(svc, f"list task={task}", svc.store.sessions_by_task, task)
+        rows = [r for r in _through_store(svc, f"list task={task!r}", svc.store.sessions_by_task, task)
                 if visible_to(caller, r.caller, r.stack)]
-        out = _through_store(svc, f"list task={task}", lambda: [_public_row(svc, r, now) for r in rows])
+        out = _through_store(svc, f"list task={task!r}", lambda: [_public_row(svc, r, now) for r in rows])
     except _StoreGone as e:
         return store_unavailable(str(e))
-    log.info("session: list task=%s caller=%s rows=%d", task, caller.identity or "(unauthenticated)", len(rows))
+    log.info("session: list task=%r caller=%s rows=%d", task, caller.identity or "(unauthenticated)", len(rows))
     return JSONResponse({"sessions": out})
 
 
@@ -1283,7 +1306,7 @@ async def post_session_outcome(request: Request) -> JSONResponse:
     if isinstance(caller, JSONResponse):
         return caller
     try:
-        row = _through_store(svc, f"outcome id={request.path_params['id']}", svc.store.get_session, request.path_params["id"])
+        row = _through_store(svc, f"outcome id={request.path_params['id']!r}", svc.store.get_session, request.path_params["id"])
     except _StoreGone as e:
         return store_unavailable(str(e))
     if row is None:

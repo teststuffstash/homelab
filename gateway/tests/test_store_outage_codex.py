@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import pytest
 
+from agent_gateway.pull import POD_NAME_EXTRA, POD_UID_EXTRA, Review, StaticTokenReviews
 from agent_gateway.turn_state import HEADER
 
-from ._codex_world import admitted, body
+from ._codex_world import admitted, body, fresh_report
 from ._outage import codex_pgw  # noqa: F401 — the fixture
 from .conftest import attach_json, given, quiet, rule, then, when, world
 from .test_store_outage import _reader
@@ -91,6 +92,23 @@ async def test_a_codex_ride_across_an_outage(codex_pgw, clock, event, expected_s
         assert got == want, r2.text
 
 
+POD_AUTH = {"authorization": "Bearer DUMMY-SECRET-pod"}
+
+
+async def _admitted_bound(pg, clock) -> dict:
+    """A codex session bound to a pod that pulled its env once; `session.token` = the pulled token."""
+    pg.app.state.sessions.reviewer = StaticTokenReviews({"DUMMY-SECRET-pod": Review(
+        True, "system:serviceaccount:platform-agents:agentstack-worker", ("agent-gateway",),
+        {POD_NAME_EXTRA: ("dummy-pod",), POD_UID_EXTRA: ("dummy-uid",)})})
+    pg.app.state.codex.headroom.observe(fresh_report(clock))
+    with quiet():
+        r = await pg.gw.post("/sessions", json={"stack": "platform", "role": "prober", "harness": "codex", "task": "dummy", "bind": {
+            "namespace": "platform-agents", "serviceaccount": "agentstack-worker", "pod": "dummy-pod"}})
+        sid = r.json()["session"]["id"]
+        pulled = await pg.gw.post(f"/sessions/{sid}/env", headers=POD_AUTH)
+    return {"session": {"id": sid, "token": pulled.json()["env"]["OPENAI_API_KEY"]}}
+
+
 # -- Who rides the codex rail during an outage: description | session | credential_left_s | status? | code? | retry_after? | upstream_calls?
 WHO_ROWS = [
     # the cached rotation has 1990 s left, beyond the 30 s margin: it rides without the store
@@ -104,6 +122,9 @@ WHO_ROWS = [
     # the session cache has no row for the token: GW-STORE-OUTAGE's 503 store-unavailable, retry-after 5 (the flush loop's interval)
     pytest.param("admitted, never served here", DASH, 503, "store-unavailable", "5", 0,
                  id="a codex session this pod never served answers 503 store-unavailable"),
+    # the re-read replaced the token through this pod, which dropped the old one's row from its cache: no row, the same 503
+    pytest.param("served here, then its token re-read here", "1990", 503, "store-unavailable", "5", 0,
+                 id="a token replaced through this pod rides no more"),
 ]
 
 
@@ -114,14 +135,19 @@ async def test_who_rides_the_codex_rail_during_an_outage(codex_pgw, clock, codex
     world("policy-codex", "upstream-ok", note="on a Postgres store, the OAuth record on the same database")
     pg = codex_pgw
     t0 = clock()
-    doc = await admitted(pg.app, pg.gw, clock)
+    reread = session == "served here, then its token re-read here"
+    doc = await (_admitted_bound(pg, clock) if reread else admitted(pg.app, pg.gw, clock))
     with given(f"before the outage: {session}; the database refuses connections; credential_left_s = {credential_left_s} "
                "(seconds the cached credential has left)"):
-        if session == "served here":
+        if session.startswith("served here"):
             with quiet():
                 clock.advance(1)
                 assert (await pg.gw.post(ROUTE, json=body(), headers=_auth(doc))).status_code == 200
             clock.advance(t0 + ROTATION_S - int(credential_left_s) - clock())
+        if reread:
+            with quiet():
+                again = await pg.gw.post(f"/sessions/{doc['session']['id']}/env", headers=POD_AUTH)
+            assert again.status_code == 200 and again.text != doc["session"]["token"]
         pg.begin("refused")
         calls = len(codex_upstream.calls)
         attach_json("arranged", {"session": doc["session"]["id"], "credential_left_s": credential_left_s,

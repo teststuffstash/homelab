@@ -75,6 +75,8 @@ LOG_ROWS = [
                  id="a dispatch line names the session id, never the token"),
     pytest.param("policy-default", "a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull with the pod's projected token, reviewing as that identity", "env pulled id=… by system:serviceaccount:platform-agents:agentstack-worker", "eyJ, gws_",
                  id="a pull line names the session and the identity, never either token"),
+    pytest.param("policy-default", "POST /sessions of stack nope⏎forged", "stack='nope\\nforged'", "⏎forged",
+                 id="a caller's unchecked value is written quoted, on the line it belongs to"),
     pytest.param("policy-default", "a pull whose token reviews as another ServiceAccount", "pull-identity-refused", "eyJ",
                  id="a refused pull never logs the presented token"),
 ]
@@ -102,6 +104,10 @@ async def test_what_the_log_holds_and_never_holds(world, path, expected_log_line
         with when(f"path = {path} (platform worker) → dispatch"):
             doc = await open_session(gw)
         session_id = doc["session"]["id"]
+    elif path == "POST /sessions of stack nope⏎forged":
+        with when(f"path = {path} (⏎ = a newline) → defer stack-unknown"):
+            r = await gw.post("/sessions", json={"stack": "nope\nforged", "role": "worker", "task": "issue-1"})
+        assert r.json()["reason"] == "stack-unknown", r.text
     elif path == "a dispatch bound to platform-agents/agentstack-worker/fixer-1, then its pull with the pod's projected token, reviewing as that identity":
         user = "system:serviceaccount:platform-agents:agentstack-worker"
         with given("a session bound to platform-agents/agentstack-worker pod fixer-1; the fake TokenReview answers that identity"):
@@ -124,6 +130,6 @@ async def test_what_the_log_holds_and_never_holds(world, path, expected_log_line
     messages = [rec.getMessage() for rec in caplog.records]
     attach_json("the log lines", messages)
     held = expected_log_line_contains if any(needle in m for m in messages) else f"no line holds {needle!r}"
-    leaked = [f for f in expected_never_logged.split(", ") if any(f in m for m in messages)]
+    leaked = [f for f in expected_never_logged.split(", ") if any(f.replace("⏎", "\n") in m for m in messages)]
     never = expected_never_logged if not leaked else f"logged: {', '.join(leaked)}"
     expect({"log_line_contains": held, "never_logged": never}, log_line_contains=expected_log_line_contains, never_logged=expected_never_logged)
