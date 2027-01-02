@@ -60,7 +60,7 @@ What this island adds, by rule:
   belong to — the ADR-096 ladder past its capacity half, the FU-088 latches the admission rows do
   not cover, the capacity doorbell, `/route`
   compatibility, the Zen rail, the codex rail's upstream profile /
-  report ingress / reservation, the cost ledger, HA (FU-271).
+  report ingress / reservation, the cost ledger.
 - **Worlds:** every row names its world ([worlds/README.md](worlds/README.md)) — a policy state
   plus a fake-upstream behaviour; tests carry it as the `world` label.
 - **Table shape:** the rows brief's checklist is a CANDIDATE under the operator's iteration and
