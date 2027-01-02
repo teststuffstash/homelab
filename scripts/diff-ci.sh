@@ -627,7 +627,7 @@ if $COVERAGE_ONLY; then
   # The --ci-outputs selection's pinned cases ride this invocation: CI already runs it, and its
   # row matches both files, so a selection edit can never skip its own test.
   bash scripts/diff-ci-test.sh
-  bash scripts/ci-wait-job-test.sh   # the wait that puts the `islands` job under the `ci` context (#5610)
+  bash scripts/ci-wait-job-test.sh   # the `islands` job's results inside the `ci` job (#5610)
   exit 0
 fi
 

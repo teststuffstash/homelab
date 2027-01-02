@@ -85,9 +85,12 @@ same-sha runs serialize, different PRs still use both slots.
 ## The `islands` job — a second runner, one required check (2027-01-02)
 
 homelab's `ci.yaml` has two jobs (homelab#5610). `islands` runs the scan, launch and retro suites and
-the scan specs site publish. `ci` runs everything else, then waits for `islands` in its last step
-(`scripts/ci-wait-job.sh`). The ruleset still requires only `ci`, which passes only when the
-selected island suites passed.
+the scan specs site publish. `ci` runs everything else, then waits for `islands` and repeats each
+suite's result in a step of the same name (`scripts/ci-wait-job.sh`). The ruleset still requires only
+`ci`, which passes only when the selected island suites passed. A red suite is still
+`ci/Scan island suite (islands/scan/scripts/ci.sh)`, the `<job>/<step>` the scan's fleet hold
+compares between a PR, master and the `ci-cause:` markers. `ci-wait-job-test.sh` checks that the two
+jobs' suite steps match.
 
 Numbers it stood on, for a master push (every gate runs):
 
@@ -96,15 +99,22 @@ Numbers it stood on, for a master push (every gate runs):
   and a third job for any island would not end the run sooner.
 - A job's own setup is about 12 s (checkout, devbox warm, skip map). Pickup is 3 s at p90 (7 days).
 - `homelab-ephemeral` has 12 runners at most; 4 are up at the median and 6 at p95 (7 days, the 3
-  idle warm ones included). Each CI run
-  now takes two. On a PR that touches no island the second is busy for well under a minute.
+  idle warm ones included). Each CI run now takes two. On a PR that touches no island the second is
+  busy for well under a minute.
 
 | What happens in `islands` | What `ci` does |
 |---|---|
-| a suite is red | its last step fails and names the failed step |
+| one or more suites are red | each suite's step fails and links the log; every suite reports |
 | every suite is skipped by the map | the job still runs and succeeds, so `ci` passes |
-| cancelled, skipped or timed out | its last step fails |
-| the runner dies (`failure`, no failed step) | runs the selected suites itself (not the site publish) |
+| its setup fails; it is cancelled, skipped or timed out | the wait step fails |
+| its runner dies, so a step has no result | that suite runs in `ci`; the site publish does not |
+| an earlier step of `ci` is red | nothing: the wait and the suite steps are skipped |
+
+After a dead `islands` runner, `ci` can be green beside a red, non-required `islands`. GitHub may merge
+a PR that is already approved. The review reflex wants every check green, so it starts no review yet.
+The run counts as dead (no failed step), so the dead-run leg of the scan re-runs the failed job on an
+armed PR after an hour, at most three times per head ([ADR-162](adr.md)), and that clears the check.
+The `ci-red` clause reads any red check, so it can act first, as it can on a dead `ci`.
 
 Rejected:
 
@@ -118,7 +128,11 @@ Rejected:
   ([ADR-162](adr.md)).
 
 The cost of waiting: on a PR that only an island suite gates, the `ci` runner sits idle until the
-suite ends.
+suite ends. The wait reads the jobs API once a minute. If all 12 runners held a waiting `ci`, no
+`islands` job could start, and each would go red when its wait runs out. That takes 12 runs whose
+`islands` job is still queued when their `ci` chain ends; both jobs of a run queue together. The bound
+is 100 min (`islands`' own 90 min timeout plus 10 min to get a runner), not longer: past it the job
+cannot finish in time anyway.
 
 ## Updater reruns — a rerun runs what the base's change can reach (2026-12-23)
 
