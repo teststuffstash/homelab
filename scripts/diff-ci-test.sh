@@ -71,6 +71,7 @@ sel nope;                                                          all empty-lis
 # 5b. what mgmt-kata-probe.sh reads outside mgmt/ selects its fixture
 sel nope islands/launch/src/launch/pod_place.py;     is kata-probe-volume mgmt-policy-test true
 sel nope argocd/components/agent-images/images.env;  is kata-probe-image mgmt-policy-test true
+sel nope islands/scan/src/scan_island/grammar.py;     is exporter-grammar-row exporter-self-test true
 
 # 6. a docs-only change stays narrow (the selection is not "every row" by accident)
 sel nope docs/ci.md

@@ -378,7 +378,9 @@ stack_none() {
 # "scan island: …" title off the agent-loop sitting.
 # intake (homelab#4333) sits with them for the same reason: its title row (`intake island:`) and its
 # prefix (`islands/intake/`) are nobody else's — the gateway row gave the prefix up in that change.
-ISLANDS="gateway intake scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop"
+# review (framed 2027-01-02) sits with them too: `review island:` and `islands/review/`; the OLD reviewers'
+# items (`reviewer: …`, agents/) stay the agent-loop's.
+ISLANDS="gateway intake scan launch retro review router-pair mgmt-box dependency-upgrades substrate agent-loop"
 # The island whose sitting receives the bot-filed issues no island claims (header: ATTRIBUTION
 # inputs) — the loop's own filings, so the loop's island owns their first ruling.
 ATTRIBUTION_ISLAND=agent-loop
@@ -400,7 +402,7 @@ island_pattern() {
   case "$1" in
     gateway)             printf '%s' '(?!)';;
     intake)              printf '%s' 'islands/intake/|IslandIntake|IntakeExperiment';;   # text, not an island_alert_rules row: its alerts sit in the shared pushgateway rule file, whose other alerts are not intake's
-    scan|launch|retro)   printf '%s' "islands/$1/";;   # new islands: no alerts yet; a finding citing their tree
+    scan|launch|retro|review) printf '%s' "islands/$1/";;   # new islands: no alerts yet; a finding citing their tree
     router-pair)         printf '%s' '[Oo][Pp][Nn][Ss]ense|CARP|RouterPair|RouterWan|Unbound|router-move|ansible/opnsense';;
     mgmt-box)            printf '%s' 'mgmt/|Mgmt[A-Z]|UpgradeLease|management box|mgmt-(tf|lease|reconcile|apply)';;
     dependency-upgrades) printf '%s' '[Rr]enovate|VersionSet|version-sets/|DependencyClass|lock-intake';;
@@ -421,7 +423,7 @@ island_members() {
     gateway) printf '%s\n' '^gateway([:/ ]|$)|\bGW-[A-Z]' \
       gateway/;;
     intake) printf '%s\n' '^intake island:' islands/intake/ docs/intake/intake.md;;   # island intake itself — its own sitting since homelab#4333
-    scan|launch|retro) printf '%s\n' "^$1 island:" "islands/$1/";;   # islands/README.md (provisional home)
+    scan|launch|retro|review) printf '%s\n' "^$1 island:" "islands/$1/";;   # islands/README.md (provisional home)
     router-pair) printf '%s\n' '^(opnsense|carp|router[- ]pair|router-move|haproxy|unbound|wireguard|dnsmasq)\b' \
       opnsense/ ansible/opnsense- ansible/roles/opnsense- ansible/group_vars/opnsense.yml ansible/router-nodes/ \
       ansible/test-vm/ ansible/pve-router-killswitch.yml ansible/roles/pve-router-killswitch/ \
@@ -458,7 +460,7 @@ island_members() {
 island_specs_root() {
   case "$1" in
     gateway) printf '%s' 'gateway/specs';;
-    intake|scan|launch|retro) printf '%s' "islands/$1/specs";;
+    intake|scan|launch|retro|review) printf '%s' "islands/$1/specs";;
     *) ;;
   esac
 }
