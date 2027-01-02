@@ -52,6 +52,10 @@ def test_the_gate_is_selected_by_the_old_member_of_a_family(family):
         assert trigger().search(source), f"scripts/diff-ci.sh: the scan island's row does not select {source} (source of {family})"
 
 
+def test_the_gate_is_selected_by_the_manifest_whose_filter_this_suite_runs():
+    assert trigger().search("agents/coordinator/coordinate-argo.yaml")  # test_scan_wake_doorbell.py lifts its script
+
+
 def test_control_the_row_does_not_select_an_unrelated_path():
     assert not trigger().search("agents/replay/fixtures/no-such-family/x/fixture.yaml")
     assert not trigger().search("docs/runbook.md")

@@ -4,7 +4,8 @@ One case per row of `What does the collapse delete?` and of `What does a ring ca
 verbatim, every other header cell a parameter read through tests/page.py and decoded here. The collapse rows run
 `python -m scan_island.scan.wake.collapse` over `kube-workflows` and a `gh` world no row may call; the switchboard rows
 run `python -m scan_island.scan.wake.switchboard` over the stack file the row's `stacks` cell states, its ring a double
-of `POST /coordinate` that records each body. Nothing reaches the EventSource or the cluster.
+of `POST /coordinate` that records each body. Nothing reaches the EventSource or the cluster. The rows of
+`Which ring starts the switchboard?` run the Sensor's own filter, lifted out of `coordinate-argo.yaml`, in Lua 5.1.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -22,7 +24,7 @@ import pytest
 
 from .kube_world import KubeWorld
 from .page import params, tables, ticks
-from .rules import SPECS, rule
+from .rules import ISLAND, SPECS, rule
 from .world import World
 
 TABLES = tables(SPECS / "scan-decision.md")
@@ -227,3 +229,74 @@ def test_what_repo_does_not_decide(args, rung, tmp_path):
 def test_every_ring_row_has_a_case():
     described = {c.id for c in RING_CASES}
     assert described == set(ARGS) | {"collapse"}
+
+
+# ── the Sensor's filter ──────────────────────────────────────────────────────────────────────────────────
+
+MANIFEST = ISLAND.parent.parent / "agents" / "coordinator" / "coordinate-argo.yaml"
+FILTER_Q = "Which ring starts the switchboard?"
+FILTER_NAMES, FILTER_CASES = params(TABLES, FILTER_Q)
+# as argo-events runs it: the script is a chunk with the global `event`, and its last value decides; no boolean, no ring
+LUA = """
+local chunk = assert(loadstring(io.read("*a")))
+local function pack(...) return select("#", ...), {...} end
+local n, values = pack(chunk())
+if n == 0 or type(values[n]) ~= "boolean" then error("the last value is not true or false") end
+io.write(tostring(values[n]))
+"""
+
+
+def filter_script(manifest: str) -> str:
+    """`filters.script` of the Sensor's dependency `coordinate-dep`, read by indentation (the island has no YAML reader)."""
+    [sensor] = [d for d in re.split(r"(?m)^---$", manifest) if re.search(r"(?m)^kind: Sensor$", d)]
+    found = re.search(r"(?m)^    - name: coordinate-dep\n((?:(?:      .*| *#.*|)\n)*)", sensor)
+    assert found, "the Sensor has no dependency `coordinate-dep`"
+    block = re.search(r"(?m)^      filters:\n(?:        .*\n|\n)*?        script: \|\n((?:          .*\n|\n)+)", found[1])
+    assert block, "`coordinate-dep` has no `filters.script`"
+    return textwrap.dedent(block[1])
+
+
+def lua_value(value: object) -> str:
+    """A JSON value as the Lua literal argo-events hands the script: a `null` key is left out of its table."""
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"[{json.dumps(k)}] = {lua_value(v)}" for k, v in value.items() if v is not None) + "}"
+    assert isinstance(value, str), value
+    return json.dumps(value)
+
+
+def run_filter(script: str, event: dict) -> subprocess.CompletedProcess[str]:
+    harness = f"event = {lua_value(event)}\n{LUA}"
+    return subprocess.run(["lua", "-e", harness], input=script, capture_output=True, text=True, check=False)
+
+
+@rule("SCAN-WAKE-DOORBELL")
+@pytest.mark.parametrize(FILTER_NAMES, FILTER_CASES, ids=[c.id for c in FILTER_CASES])
+def test_which_ring_starts_the_switchboard(world, event, expected_starts):
+    assert world == "—"
+    [text] = ticks(event)
+    with allure.step(f"Given the filter of `coordinate-dep` in {MANIFEST.name} and the event {text}"):
+        script = filter_script(MANIFEST.read_text("utf-8"))
+    with allure.step("When the filter runs"):
+        p = run_filter(script, json.loads(text))
+    with allure.step(f"Then the switchboard starts: {expected_starts}"):
+        assert p.returncode == 0, p.stderr
+        assert p.stdout == {"yes": "true", "no": "false"}[expected_starts]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        pytest.param("return event.body.loop_ns ==", id="does-not-parse"),
+        pytest.param("return event.body.loop_ns == nil", id="raises-without-a-body"),
+        pytest.param("local ns = event.body", id="returns-nothing"),
+        pytest.param('return "yes"', id="returns-no-boolean"),
+    ],
+)
+def test_control_a_broken_filter_fails(script):
+    assert run_filter(script, {}).returncode != 0
+
+
+def test_control_a_manifest_without_a_script_fails():
+    bare = re.sub(r"(?m)^        script: \|$", "        other: |", MANIFEST.read_text("utf-8"))
+    with pytest.raises(AssertionError, match="no `filters.script`"):
+        filter_script(bare)
