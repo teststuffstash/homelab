@@ -36,8 +36,8 @@ session's, the worker launcher's or a human's):
 | label | written by (this island) | how |
 |---|---|---|
 | `agent/queued` | the old scan script only (`agents/coordinator-scan.sh`) | restored on a phantom `agent/review` or `agent/in-progress` issue whenever that script runs; for a stack whose scan the island runs, that is its daily run and any scan under `SCAN_ISLAND_FALLBACK` ([SCAN-LANE-WALK](scan-decision.md#scan-lane-walk)). ⚖ The row stays, with the old script as its writer, and the island's pass never writes the label ([SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom)); the alternative, no row, leaves a writer that still runs off this list |
-| `agent/in-progress`, `agent/review` | the scan; `major-handoff.sh` (`agent/in-progress`) | removed on reconcile / on handoff / on an `AGENT_INFEASIBLE:` park; `agent/review` added when an open pull request links an `agent/in-progress` issue |
-| `agent/blocked` | the scan | added on an `AGENT_INFEASIBLE:` park (IL-T26) |
+| `agent/in-progress`, `agent/review` | the scan; `major-handoff.sh` (`agent/in-progress`) | removed on reconcile / on handoff / on an `AGENT_INFEASIBLE:` park; `agent/review` added when an open pull request links an `agent/in-progress` issue; `agent/review` removed when an issue left in review is parked ([SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom)) |
+| `agent/blocked` | the scan | added on an `AGENT_INFEASIBLE:` park (IL-T26), and on the park of an issue left in review for 21 days ([SCAN-CLAUSE-PHANTOM](scan-decision.md#scan-clause-phantom)) |
 | `agent/done` | the scan | added to a closed issue that a merged pull request links |
 | `agent/error` | the scan (fleet latch), the review reflex (impossible verdict state) | added; the scan removes it in two cases only: releasing its own fleet latch, and parking an issue on an `AGENT_INFEASIBLE:` verdict |
 | `agent/arbitrate` | the review reflex; the scan | added at the round cap; the scan adds it when an `unarmed-major` PR's rides are exhausted, and removes it when a ruling answers the arbitration ([SCAN-CLAUSE-PR](scan-decision.md#scan-clause-pr)) |
@@ -120,11 +120,11 @@ before they are posted. A `Depends-on:` line gates nothing (retired 2026-08-07 �
 The machine comments the island writes or reads; each is anchored at the first characters of a
 line, never matched as a substring, so a quote of one is inert — but for the read of an `agent-event`, which is anchored at the first characters of its comment's body (the paragraph on the `agent-event` reader, below):
 
-- writes: `🤖 \`state-fp:<clause>:<hash>\`` on the PR at dispatch ([SCAN-CLAUSE-DEBOUNCE](scan-decision.md#scan-clause-debounce));
+- writes: `🤖 \`state-fp:<clause>:<hash>\`` on the PR at dispatch ([SCAN-CLAUSE-DEBOUNCE](scan-decision.md#scan-clause-debounce)), deleted again by the launch entry when the unit's launch did not start ([SCAN-DISPATCH-ATOMIC](dispatch.md#scan-dispatch-atomic));
   `<!-- agent-event kind=<k> ts=<iso> -->` lines appended to the item's single
   `<!-- agent-summary -->` comment (`mc_event`, `machine-comment.sh:86` — `arbitrate`,
   `noop-rerun`, `repair`, the phantom audits); `AGENT_ERROR:` on a reflex breaker trip;
-- reads: `blocked-on: <human|issue=N|pr=N>` on the newest ruling (brief §Blocked-on marker);
+- reads: `blocked-on: <human|issue=R|pr=R>` on the newest ruling, `R` a number or `<owner>/<repo>#<number>` (brief §Blocked-on marker);
   `AGENT_INFEASIBLE: <path>` (park), `AGENT_STRIKE` with an `error_class` (the fleet reader),
   `ci-cause:` (the ci-red ruling's cause line).
 
@@ -132,7 +132,7 @@ line, never matched as a substring, so a quote of one is inert — but for the r
 redrawn contract is one typed event per ride outcome ([§Interfaces](../../../docs/spikes/context-and-autonomy.md#interfaces-are-redrawn-at-the-cut-operator-2026-10-05)
 "Observability"), unverified — expected to replace `agent-event` and `ci-cause:` first.
 
-The reader (`python -m scan_island.grammar markers <owner/repo> <item>`, one REST read of the item's comments, no GraphQL call, nothing written) returns the marker of the newest comment that carries one — the last `blocked-on: ` line of that comment; a value outside `human`, `issue=<n>`, `pr=<n>` reads as no marker. Whether an item is held on it is the clauses' rule (`changes-requested`, `merge-conflict`, `unarmed-major`, `arbitrate`, `ci-red` hold while it is unresolved). ⚖ The alternative is a reader that answers "held"; it lost because the page gives the hold to the clauses, not to the read.
+The reader (`python -m scan_island.grammar markers <owner/repo> <item>`, one REST read of the item's comments, no GraphQL call, nothing written) returns the marker of the newest comment that carries one — the last `blocked-on: ` line of that comment; a value outside `human`, `issue=<i>` and `pr=<p>` reads as no marker. `<i>` and `<p>` are a number, which names an issue or a pull request of the item's own repository, or `<owner>/<repo>#<number>`, which names one of the repository `<owner>/<repo>`; `<owner>` and `<repo>` are of letters, digits, `.`, `_` and `-`. The reader returns the value as the comment carries it. ⚖ The other repository is spelled `<owner>/<repo>#<number>`: GitHub's own reference, which a comment shows as a link, and the form this island prints for a blocker in another repository (`waiting=…,teststuffstash/agent-runtime#3886`, [SCAN-CLAUSE-QUEUED](scan-decision.md#scan-clause-queued)). The alternatives: `<repo>#<number>` with the owner left out, which a reader takes for a repository of any owner; a URL, which spells an issue and a pull request two ways beside the `issue=` and `pr=` that already say which. Whether an item is held on it is the clauses' rule (`changes-requested`, `merge-conflict`, `unarmed-major`, `arbitrate`, `ci-red` hold while it is unresolved). ⚖ The alternative is a reader that answers "held"; it lost because the page gives the hold to the clauses, not to the read.
 
 The reader returns every `state-fp` marker of the item as `{clause, hash}`, oldest comment first; a marker counts at the first characters of a line.
 
@@ -153,8 +153,14 @@ Legend: every row runs `python -m scan_island.grammar markers teststuffstash/hom
 | marker-read-graphql-drained | goal-checkpoint | #3118 | first line `blocked-on: human` | every `gh api graphql` call would fail (the fake refuses any call the world does not hold) | `human` |
 | mid-line-mention-inert ⚖ | goal-checkpoint | #3118 | one line `the ruling said blocked-on: human yesterday` | — | none |
 | older-marker-under-newer-comment ⚖ | goal-checkpoint | #3118 | no such line; the comment before it has first line `blocked-on: human` | — | `human` |
+| other-repository-issue ⚖ | goal-checkpoint | #3118 | first line `blocked-on: issue=teststuffstash/agent-runtime#181` | — | `issue=teststuffstash/agent-runtime#181` |
+| other-repository-pr | goal-checkpoint | #3118 | first line `blocked-on: pr=teststuffstash/agent-runtime#215` | — | `pr=teststuffstash/agent-runtime#215` |
+| repository-without-owner ⚖ | goal-checkpoint | #3118 | first line `blocked-on: issue=agent-runtime#181` | — | none |
+| url-is-no-marker ⚖ | goal-checkpoint | #3118 | first line `blocked-on: issue=https://github.com/teststuffstash/agent-runtime/issues/181` | — | none |
 
 (was `absent-graphql-drained`)
+
+`other-repository-issue ⚖`, `repository-without-owner ⚖` and `url-is-no-marker ⚖` are the spelling pin of the reader's paragraph: under the alternative `<repo>#<number>` the row `repository-without-owner` returns a marker; under the URL alternative the row `url-is-no-marker` does and the row `other-repository-issue` does not.
 
 `older-marker-under-newer-comment ⚖`: the alternative is "only the newest comment counts"; the reader's choice follows the old read (`agents/coordinator-scan.sh:1012`, the newest comment that has a marker).
 

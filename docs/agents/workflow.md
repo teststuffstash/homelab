@@ -117,18 +117,11 @@ the coordinator cron fires while the subscription window is hot:
    admit the review — a parked review loses nothing, the `*/15` backstop re-lists the PR later.
 5. In-flight sessions are never killed by admission; it holds back the next dispatch.
 
-A ride on the old `/route` path (no stack's loop takes it) also has the **account-credit floor** in
-`agent-session.sh` (FU-088b, `OPENROUTER_MIN_CREDIT`, default $0.25). That floor reads the balance
-from the proxy's `GET /router-status` → `.openrouter_capacity.credit_usd` (unauthenticated,
-in-cluster; sourced operator-gauge → proxy → launcher), **not** from OpenRouter's `/api/v1/credits`,
-which is management-key-only and 403'd every dispatch until homelab#190 — the floor did not exist
-for the whole of 2026-07/08 and nothing said so. It is deliberately **fail-open** when no fresh
-balance is available (unreachable proxy, dead credit leg, or a value held past the proxy's
-`credit_max_age_s`), and since #190 it says so in one line on the dispatch path naming the URL, so
-"no floor right now" is never again indistinguishable from a healthy account. Full mechanism:
-[`model-routing-history.md`](../spikes/model-routing-history.md) §M12. Observability: Grafana
-`claude-subscription` (utilization vs threshold, data age, deferral state) + the
-`SubscriptionDispatchLimited` (deferring >15m) and `SubscriptionWeeklyPoolLow` alerts.
+The old proxy's own gates (the account-credit floor FU-088b, `GET /router-status`, the
+[Go rail](chainless-redesign.md)'s `GET /opencode-limit`, the
+`SubscriptionDispatchLimited` and `SubscriptionWeeklyPoolLow` alerts) went with it (homelab#4822);
+their mechanism is [`model-routing-history.md`](../spikes/model-routing-history.md) §M12. The weekly pool's
+alert is the gateway's `GatewayWeeklyPoolLow`.
 
 **The Argo-native layer (2026-07-17):** the three subscription-holding workflows (review-reflex
 tick, coordinator tick, the Sensor-submitted `review` Workflow — each holds its container for
@@ -143,16 +136,6 @@ semantics, admission decides capacity. ConfigMap semaphores are namespace-scoped
 workflows carry no Argo semaphore (decided with FU-080: per-stack capacity = the gateway's
 admission, no cross-ns semaphore — the Composition's rendered crons rely on it).
 Never suspend a schedule for capacity — `suspend: true` is state that rots.
-**On the old `/route` path the [Go rail](chainless-redesign.md) runs the same pattern (ADR-107/FU-170, 2026-08-17).** Go-rail rides
-(`rail=opencode-go` pods) gate on `GET /opencode-limit`: self-metered usage-value windows
-($12/5h · $30/wk · $60/mo, epoch-anchored grids — gometer, PR#481; drawn at LIST price on raw
-tokens, badge-halved) plus the FU-088-pattern **concurrency semaphore** — the proxy counts
-Running `rail=opencode-go` pods cluster-wide, `OPENCODE_MAX_RUNNING` (explicit 5 in the
-deployment, mirroring the anthropic bound), composed into the endpoint's top-level `limited`
-so every consumer (the worker gate) inherits it with zero launcher changes
-(PR#484). Fail-open on an unreadable count, like every capacity gate here. The jail's shim meters and pushes
-nothing (ADR-108 addendum, homelab#5565), so the window does not include jail usage.
-
 **This section is the ONE home of the FU-088 capacity story** — README/merge-path link here.
 
 ### Triggers: polling first, webhooks as an edge-trigger on top

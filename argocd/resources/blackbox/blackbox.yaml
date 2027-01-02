@@ -243,7 +243,7 @@ spec:
     - name: blackbox
       rules:
         # ── THE #288 RESTART-GAP CLASS, AND THE #349 BOUND THAT SIZES IT (homelab#336) ──────────
-        # The class itself has one home — argocd/resources/openrouter-proxy/prometheusrule.yaml,
+        # The class itself has one home — docs/runbook.md (the restart-gap test),
         # whose test is "DOES THE CONDITION OUTLIVE THE ROLL?" — and its [10m] default is sized at
         # GithubExporterStale in argocd/resources/github-exporter/prometheusrule.yaml. This block
         # records only what applying them to EndpointProbeFailing needed BEYOND the substitution,

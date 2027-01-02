@@ -1,4 +1,4 @@
-# #5040 — which address a ride's GIT_CRED_BROKER_URL gets: the broker's /healthz answers 200 → the broker's /git-token URL.
+# #5040, #4822 — a healthy broker: the ride gets its /git-token URL, and the launcher asks it nothing at dispatch.
 name: cred-inject-unconditional-broker-healthy
 mode: actions
 source: agents/agent-session.sh

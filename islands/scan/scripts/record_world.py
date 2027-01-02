@@ -12,7 +12,7 @@ the items, every read (its `gh` argv and its file), the recording time and the r
 
 `goal-checkpoint` records the reads the trigger (b) hold makes: the Goal issue and its comments, the
 open pull request list, and the assembly pull request's REST read, `gh pr view` (commits, reviews,
-status check rollup) and comments. Its one write, `create-comment`, is declared like any other.
+status check rollup) and comments. Its two writes, `create-comment` and `delete-comment`, are declared like any other.
 
     uv run --frozen python scripts/record_world.py <world> --add pull-commits
 
@@ -173,6 +173,12 @@ pull request `<pr>`, the events of the child `<child>` and the issue read of its
 `--add sub-issues` adds, for each named Goal, the sub-issues read (`gh api repos/<repo>/issues/<goal>/sub_issues`) the harvest stage makes to find
 a Goal's `post-launch:` bucket: one answer file and one `reads` entry per Goal, written through the same path as `--add source-issue`.
 
+    uv run --frozen python scripts/record_world.py pr-board --add marker-targets <marker> [<marker> …]
+
+`--add marker-targets` adds the read each `blocked-on:` marker value of another repository names: for `issue=<owner>/<repo>#<n>`
+the issue read, for `pr=<owner>/<repo>#<n>` the pull read. Each named repository's visibility is read first, as the world's
+own repository's is; the answer file is prefixed with the repository's name (`agent-runtime.api.issues.181.json`).
+
     uv run --frozen python scripts/record_world.py pr-board --add dead-run <head-sha> <run-id>
 
 `--add dead-run` adds the two reads of the updater's dead-run leg (SCAN-UPDATER-DEADRUN): the workflow runs of the head
@@ -304,7 +310,10 @@ def file_for(argv: list[str]) -> str:
         return f"api.graphql.{key}.json"
     if argv[0] == "api":
         path = argv[1].removeprefix(f"repos/{REPO}/")
-        return "api." + path.replace("/", ".").replace("?", "@") + ".json"
+        prefix = ""
+        if m := re.fullmatch(r"repos/[^/]+/([^/]+)/(.+)", path):  # another repository's read: its name first, as `remote-guard`'s files
+            prefix, path = f"{m[1]}.", m[2]
+        return prefix + "api." + path.replace("/", ".").replace("?", "@") + ".json"
     raise ValueError(f"no file rule for read: gh {' '.join(argv)}")
 
 
@@ -357,6 +366,7 @@ def plan_pr_board(prs: list[str]) -> Plan:
             Write("add-labels", "POST", f"repos/{REPO}/issues/{{issue_number}}/labels", "issues/add-labels", ("200",)),
             Write("remove-label", "DELETE", f"repos/{REPO}/issues/{{issue_number}}/labels/{{name}}", "issues/remove-label", ("200", "404")),
             Write("update-pull", "PATCH", f"repos/{REPO}/pulls/{{pull_number}}", "pulls/update", ("200",)),
+            DELETE_COMMENT,
         ],
     )
 
@@ -408,6 +418,15 @@ def issue_comments_read(n: str) -> list[str]:
     return ["api", f"repos/{REPO}/issues/{n}/comments?per_page=100"]
 
 
+# The delete of a `state-fp` marker comment the launch entry takes back (specs/dispatch.md §SCAN-DISPATCH-ATOMIC).
+DELETE_COMMENT = Write("delete-comment", "DELETE", f"repos/{REPO}/issues/comments/{{comment_id}}", "issues/delete-comment", ("204",))
+
+
+def schema_statuses(w: Write) -> list[str]:
+    """The statuses whose answer has a schema: a 204 has no content, so no file under `schemas/` or `writes/`."""
+    return [s for s in w.statuses if s != "204"]
+
+
 # The write declarations `--add writes` appends to an already recorded world (same declarations as goal-checkpoint / pr-handoff).
 ADDED_WRITES = {
     "goal-tree": [
@@ -418,6 +437,7 @@ ADDED_WRITES = {
     "goal-checkpoint": [
         Write("create-issue", "POST", f"repos/{REPO}/issues", "issues/create", ("201",)),
         Write("add-sub-issue", "POST", f"repos/{REPO}/issues/{{issue_number}}/sub_issues", "issues/add-sub-issue", ("201", "403")),
+        DELETE_COMMENT,
     ],
     "closeout": [  # the relabel stage (SCAN-CLAUSE-PHANTOM): add the new label, remove the old ones, comment once the labels read proves the end state
         Write("add-labels", "POST", f"repos/{REPO}/issues/{{issue_number}}/labels", "issues/add-labels", ("200",)),
@@ -428,6 +448,7 @@ ADDED_WRITES = {
         Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")),
         Write("pr-merge-auto", "gh", f"pr merge {{pull_number}} --repo {REPO} --auto --squash", exit=0),
         Write("update-comment", "PATCH", f"repos/{REPO}/issues/comments/{{comment_id}}", "issues/update-comment", ("200",)),
+        DELETE_COMMENT,
         Write("dismiss-review", "PUT", f"repos/{REPO}/pulls/{{pull_number}}/reviews/{{review_id}}/dismissals", "pulls/dismiss-review", ("200", "422")),
     ],
 }
@@ -458,7 +479,7 @@ def plan_goal_checkpoint(prs: list[str]) -> Plan:
         ["pr", "view", pr, "--repo", REPO, "--json", "commits,reviews,statusCheckRollup"],
         ["api", f"repos/{REPO}/issues/{pr}/comments?per_page=100"],
     ]
-    writes = [Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403"))]
+    writes = [Write("create-comment", "POST", f"repos/{REPO}/issues/{{issue_number}}/comments", "issues/create-comment", ("201", "403")), DELETE_COMMENT]
     return Plan([Read(r, file_for(r)) for r in reads], writes)
 
 
@@ -860,7 +881,7 @@ def add_writes(args: argparse.Namespace) -> int:
         desc = description(desc_commit)
     schemas = {}
     for w in new:
-        for status in w.statuses:
+        for status in schema_statuses(w):
             schema = schema_for(desc, w.operation_id, status)
             schema["$comment"] = schema["$comment"].replace("{commit}", desc_commit)
             schemas[f"{w.op}.{status}.json"] = json.dumps(schema, indent=2, ensure_ascii=False) + "\n"
@@ -922,6 +943,20 @@ def add_source_comments(args: argparse.Namespace) -> int:
     if not args.prs:
         raise SystemExit("record_world: --add source-comments names the issues whose comments read to record")
     return _add_reads(args, "source-comments", lambda _items: [issue_comments_read(n) for n in args.prs])
+
+
+MARKER_TARGET = re.compile(r"(issue|pr)=([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)")
+
+
+def add_marker_targets(args: argparse.Namespace) -> int:
+    """`--add marker-targets <marker> …`: for each `issue=<owner>/<repo>#<n>` the issue read and for each `pr=<owner>/<repo>#<n>` the pull read."""
+    named = [MARKER_TARGET.fullmatch(value) for value in args.prs]
+    if not named or not all(named):
+        raise SystemExit("record_world: --add marker-targets names `issue=<owner>/<repo>#<n>` and `pr=<owner>/<repo>#<n>` values")
+    for repo in sorted({m[2] for m in named}):
+        refuse_private(repo)
+    reads = [["api", f"repos/{m[2]}/{'issues' if m[1] == 'issue' else 'pulls'}/{m[3]}"] for m in named]
+    return _add_reads(args, "marker-targets", lambda _items: reads)
 
 
 def sub_issues_read(n: str) -> list[str]:
@@ -1168,12 +1203,12 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("world", choices=sorted(PLANS))
     ap.add_argument("prs", nargs="*")
-    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "head-status", "sub-issues", "goal-child", "merged-heads", "issue-labels", "tree-sub-issues", "pull-reviews", "dead-run"], help="add a read to an already recorded world, for its recorded items")
+    ap.add_argument("--add", choices=["pull-commits", "base-ci", "branch-rules", "issue-comments", "last-edited", "body-edits", "writes", "issue-reads", "source-issue", "source-comments", "pull-files", "pr-list-all", "runs", "pull-events", "head-checks", "head-status", "sub-issues", "goal-child", "merged-heads", "issue-labels", "tree-sub-issues", "pull-reviews", "dead-run", "marker-targets"], help="add a read to an already recorded world, for its recorded items")
     ap.add_argument("--rest-description", default="", help="github/rest-api-description commit (default: main's head)")
     ap.add_argument("--description-file", default="", help="a local copy of the description at that commit (no download)")
     ap.add_argument("--out", default=str(WORLDS), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_goal_child, "merged-heads": add_merged_heads, "issue-labels": add_issue_labels, "tree-sub-issues": add_tree_sub_issues, "pull-reviews": add_pull_reviews, "dead-run": add_dead_run}
+    adders = {"base-ci": add_base_ci, "branch-rules": add_branch_rules, "issue-comments": add_issue_comments, "last-edited": add_last_edited, "body-edits": add_body_edits, "writes": add_writes, "issue-reads": add_issue_reads, "source-issue": add_source_issue, "source-comments": add_source_comments, "pull-files": add_pull_files, "pr-list-all": add_pr_list_all, "runs": add_runs, "pull-events": add_pull_events, "head-checks": add_head_checks, "head-status": add_head_status, "sub-issues": add_sub_issues, "goal-child": add_goal_child, "merged-heads": add_merged_heads, "issue-labels": add_issue_labels, "tree-sub-issues": add_tree_sub_issues, "pull-reviews": add_pull_reviews, "dead-run": add_dead_run, "marker-targets": add_marker_targets}
     if args.add in adders:
         return adders[args.add](args)
     if args.add:
@@ -1220,7 +1255,7 @@ def main(argv: list[str]) -> int:
             desc = description(desc_commit)
         (staging / "schemas").mkdir()
         for w in plan.writes:
-            for status in w.statuses:
+            for status in schema_statuses(w):
                 schema = schema_for(desc, w.operation_id, status)
                 schema["$comment"] = schema["$comment"].replace("{commit}", desc_commit)
                 (staging / "schemas" / f"{w.op}.{status}.json").write_text(json.dumps(schema, indent=2, ensure_ascii=False) + "\n")
@@ -1241,7 +1276,7 @@ def main(argv: list[str]) -> int:
         shutil.copytree(world / "writes", staging / "writes")
     shutil.rmtree(world, ignore_errors=True)
     staging.rename(world)
-    print(f"record_world: {args.world} — {len(plan.reads)} reads, {sum(len(w.statuses) for w in plan.writes)} schemas → {world}")
+    print(f"record_world: {args.world} — {len(plan.reads)} reads, {sum(len(schema_statuses(w)) for w in plan.writes)} schemas → {world}")
     return 0
 
 

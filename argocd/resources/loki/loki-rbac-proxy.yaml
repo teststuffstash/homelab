@@ -54,8 +54,8 @@ metadata:
 ---
 # The proxy's OWN identity needs exactly two cluster-scoped creates, and neither reads anything:
 # TokenReview validates a token, SubjectAccessReview asks a question RBAC already knows the answer
-# to. Same narrowness rationale as the egress proxy's tokenreview grant
-# (argocd/resources/openrouter-proxy/rbac.yaml) — this is the off-the-shelf twin of that pattern.
+# to. Same narrowness rationale as the agent-gateway's tokenreview grant
+# (argocd/resources/agent-gateway/rbac.yaml) — this is the off-the-shelf twin of that pattern.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

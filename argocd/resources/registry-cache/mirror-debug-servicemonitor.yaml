@@ -4,7 +4,6 @@
 # scrapes it.
 #
 # Picked up cluster-wide (serviceMonitorSelectorNilUsesHelmValues=false in tofu/monitoring.tf).
-# The openrouter-proxy pattern (argocd/resources/openrouter-proxy/servicemonitor.yaml).
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:

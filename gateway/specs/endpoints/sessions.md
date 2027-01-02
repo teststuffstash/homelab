@@ -691,7 +691,7 @@ after it.
 | description | input | v0 answer | the gap |
 |---|---|---|---|
 | ⚑ gap: labels, urgency, budget class | body carries no labels, urgency or budget class; none is read | — | the ADR-096 ladder's inputs; `tier` is the only size knob |
-| ⚑ gap: `POST /route` | `POST /route`, any body | 404 | not served by this gateway — consumers move to `/sessions`; the old proxy keeps serving it |
+| ⚑ gap: `POST /route` | `POST /route`, any body | 404 | not served by this gateway — consumers moved to `/sessions`, and the old proxy that served it is deleted |
 
 <details markdown="1"><summary>Evidence — latest run</summary>
 
@@ -868,9 +868,7 @@ No named gap.
 Four per-rail checks and four per-cell checks after the slot count ([model-routing.md §The ladder](../../../docs/agents/model-routing.md#the-ladder--rail--class--tier--cell)'s
 capacity facts, moved from the old proxy's two limit endpoints into the admission answer). Every
 threshold, hold and anchor is policy data under `rails.<rail>.admission` — none is a code literal —
-and each is ⚖ **copied** from the old proxy, which keeps serving its own copy until it retires
-([§Who owns which fact](../../../docs/agents/model-routing.md#who-owns-which-fact): this is a
-duplicate by design for that window, not a second owner). The Go rail's vendor facts — prices,
+and each is ⚖ **copied** from the old proxy, deleted since (homelab#4822), so this is the one copy. The Go rail's vendor facts — prices,
 peak rows and hours, per-model monthly limits, window shares — are not policy: they are the
 [Go catalog](../glossary.md#go-catalog)'s snapshot ([GW-CATALOG-GO](catalog.md#gw-catalog-go),
 operator ruling 5, 2026-10-17). The per-cell checks walk the tier's ordered list: a model a check
@@ -1419,10 +1417,10 @@ reported `harness-gave-up`, a cell-scoped class: it strikes the provider cell th
 
 | description | input | v0 answer | the gap |
 |---|---|---|---|
-| ⚑ gap: FU-109 tier thresholds | a dispatch-unit tier asking past the 5h threshold | deferred at the per-window threshold | the old proxy RAISES a window's threshold per consumer tier (`model-classes.json` `tier_thresholds`); the gateway's `light`/`standard`/`heavy` is not that vocabulary |
+| ⚑ gap: FU-109 tier thresholds | a dispatch-unit tier asking past the 5h threshold | deferred at the per-window threshold | the old proxy RAISED a window's threshold per consumer tier (`model-classes.json` `tier_thresholds`); the gateway's `light`/`standard`/`heavy` is not that vocabulary |
 | ⚑ gap: the OpenRouter account latch | 402s / credit below the floor on a stack key | no latch | the old proxy's `rpd` / `credit` / hard-402 legs (homelab#158) and the key headroom poll ([GW-RAIL-OPENROUTER](openai-chat.md#gw-rail-openrouter)); cross-model 429s are per-cell facts here, not an account signal |
 | ⚑ gap: the free-tier key budget spans every `:free` cell | a 429 whose body says `limit_source: openrouter_free_tier_per_minute` | only the cell that saw it cools; the next `:free` cell 429s once and cools itself | the limit is the key's across `:free` models (20 req/min in the experiment's headers); reading the body's `limit_source` would cool them as one group — not built |
-| ⚑ gap: a Go 402 | an upstream 402 on opencode | no latch | the old proxy latches a Go 402 for `GO_CAPACITY_402_HOLD_S` (1800 s) |
+| ⚑ gap: a Go 402 | an upstream 402 on opencode | no latch | the old proxy latched a Go 402 for `GO_CAPACITY_402_HOLD_S` (1800 s) |
 | ⚑ gap: a capacity doorbell | a rail frees a slot | nothing is pushed | the caller polls `retry_after_s` |
 
 <details markdown="1"><summary>Evidence — latest run</summary>

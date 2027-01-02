@@ -780,7 +780,8 @@ def test_the_entries_get_the_arguments_their_sections_state(tmp_path):
     alone = {SHORT[k] for k in ("arb", "asm", "goal")}
     assert [m for m, _ in got] == [e for e in ENTRIES]
     for module, args in got:
-        assert args == ([REPO] if module in alone else [REPO, "--facts", str(facts)])
+        branch = ["--default-branch", "master"] if module == SHORT["close"] else []
+        assert args == ([REPO] if module in alone else [REPO, "--facts", str(facts), *branch])
 
 
 # --- SCAN-LANE-WALK: which list reads of a pass reach `gh` (every stage but the walk a stand-in, the transport as it is) ---

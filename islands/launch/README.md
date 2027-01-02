@@ -72,7 +72,7 @@ notice the switch-over.
 | claim | the AgentStack read (`repos[].fixer.{docker, rideSize, rideMemory, egress, imageVolumes}`, `repos[].specs`, `repos[].extraSpecs`, `spec.mcp`) and the `stacks.json` mirror row | `argocd/resources/agentstack/xrd.yaml` |
 | GitHub | the issue, its comments, the PR, its reviews and check runs (REST only) | [specs/context.md](specs/context.md) |
 | agent-runtime | the pod's `AGENT_RUN_STATS` line (finalize) | [specs/outcome.md](specs/outcome.md) |
-| old proxy (until it retires) | `/route`, `/router-status`, `/opencode-limit`, `/report`, `/git-token` | ⚑ gap rows on [specs/admission.md](specs/admission.md#launch-admit-no-model) |
+| old proxy (deleted, #4822; the old launcher's calls are left in place) | `/route`, `/router-status`, `/opencode-limit`, `/report` | ⚑ gap rows on [specs/admission.md](specs/admission.md#launch-admit-no-model) |
 
 ## Read set
 
@@ -109,7 +109,7 @@ of the same class.
 
 - The gateway path is opt-in (`AGENT_GATEWAY=sessions`, env-only, no claim field — FU-270) and
   is the `/sessions` set (`GW_SESSIONS_STACKS`: `platform`, `oracle`, `circles`, `sleep` and `idp`
-  since 2026-12-24); a stack outside it rides the old self-routing path, and no stack of
+  since 2026-12-24); a ride outside it is refused since the old proxy was deleted (#4822), and no stack of
   `agents/stacks.json` is outside it today
   ([admission.md](specs/admission.md#launch-admit-no-model)). The new build admits only through
   `POST /sessions`.

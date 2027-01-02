@@ -107,7 +107,7 @@ mission) would drown the check in false positives and stay judgment-lint territo
 
 ## Pending renames (recorded here, each executed by its own FU — below)
 
-- **`openrouter-proxy` → `agent-gateway`** (ADR-139, FU-270 — the NEW service carries the name since 2026-10-16 (#2606, `gateway/`); the old proxy carries no model traffic since 2026-12-25 and goes with #4822): the
+- **`openrouter-proxy` → `agent-gateway`** (ADR-139, FU-270 — the NEW service carries the name since 2026-10-16 (#2606, `gateway/`); executed, the old proxy is deleted, #4822): the
   service outgrew its first job (four rails, the ADR-096 router, report); named by ROLE.
   The git broker left under its own name, `git-broker`. Metric families (`openrouter_*`) keep
   their names — dashboards and alerts read them.

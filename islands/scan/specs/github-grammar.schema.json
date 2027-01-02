@@ -124,7 +124,7 @@
         "state_fp": {"type": "string", "pattern": "^🤖 `state-fp:(arbitrate|ci-red|infra-enrich|merge-conflict|unarmed-major|goal-checkpoint-[bc]|assembly-cr|assembly-ci-red):[0-9a-f]+`"},
         "agent_event": {"type": "string", "pattern": "^<!-- agent-event kind=[^ ]+ ts=[^ ]+ -->$"},
         "agent_summary_head": {"const": "<!-- agent-summary -->"},
-        "blocked_on": {"type": "string", "pattern": "^blocked-on: (human|issue=[0-9]+|pr=[0-9]+)"},
+        "blocked_on": {"type": "string", "pattern": "^blocked-on: (human|issue=([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#)?[0-9]+|pr=([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#)?[0-9]+)"},
         "agent_error": {"type": "string", "pattern": "^AGENT_ERROR: "},
         "agent_infeasible": {"type": "string", "pattern": "^AGENT_INFEASIBLE: "},
         "agent_strike": {"type": "string", "pattern": "^AGENT_STRIKE"}

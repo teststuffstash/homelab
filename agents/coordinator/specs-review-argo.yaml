@@ -219,7 +219,7 @@ spec:
       - { name: rail, value: "" }     # optional POST /sessions override (anthropic | opencode | openrouter)
       - { name: tier, value: "" }     # optional POST /sessions tier (light | standard | heavy)
       - { name: role, value: "reviewer" }
-      - name: prs                     # REQUIRED — space-separated <repo>#<n>[@<judged head sha>]
+      - name: prs                     # REQUIRED — space-separated <repo>#<n>[@<judged head sha>], or a page read <repo>:<path>[@<sha>]
   synchronization:
     mutexes:
       - name: specs-review-shadow

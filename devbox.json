@@ -528,9 +528,6 @@
       "hubble": [
         "bash scripts/hubble-observe.sh \"$@\""
       ],
-      "proxy-self-test": [
-        "python3 argocd/resources/openrouter-proxy/openrouter-proxy.py --self-test"
-      ],
       "gateway-ci": [
         "sh -c '[ -d gateway ] || { echo \"gateway-ci: no gateway/ on this ref — nothing to gate\"; exit 0; }; cd gateway && { devbox run specs-site-prepull || true; } && exec devbox run ci'"
       ],
@@ -552,9 +549,6 @@
       "opnsense-users-self-test": [
         "python3 ansible/roles/opnsense-users/filter_plugins/opn_user_keys.py --self-test",
         "bash scripts/opnsense-api-users-test.sh"
-      ],
-      "router-self-test": [
-        "python3 argocd/resources/openrouter-proxy/router.py --self-test"
       ],
       "shim-self-test": [
         "python3 scripts/claude-model-shim.py --self-test"

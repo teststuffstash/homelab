@@ -86,7 +86,7 @@ def test_provenance_names_every_answer_file(world):
     for read in prov["reads"]:  # a read added after the whole recording carries its own time and recorder commit
         if "recorded_at" in read:
             assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", read["recorded_at"]) and re.fullmatch(r"[0-9a-f]{40}", read["recorder_commit"])
-    declared = {f"{w['op']}.{s}.json" for w in prov["writes"] for s in w.get("statuses", [])}
+    declared = {f"{w['op']}.{s}.json" for w in prov["writes"] for s in w.get("statuses", []) if s != "204"}  # 204: no content, no file
     if prov["writes"]:
         assert re.fullmatch(r"[0-9a-f]{40}", prov["rest_description"]["commit"])
         assert {p.name for p in (d / "schemas").iterdir()} == declared
@@ -353,7 +353,8 @@ def test_add_writes_performs_no_read_and_declares_and_extracts_what_the_world_la
     (recorded / "provenance.yaml").write_text(head)
     ok = {"content": {"application/json": {"schema": {"type": "object"}}}}
     paths = {"/c": {"post": {"operationId": "issues/create-comment", "responses": {"201": ok, "403": ok}}}, "/u": {"patch": {"operationId": "issues/update-comment", "responses": {"200": ok}}},
-             "/d": {"put": {"operationId": "pulls/dismiss-review", "responses": {"200": ok, "422": ok}}}}
+             "/d": {"put": {"operationId": "pulls/dismiss-review", "responses": {"200": ok, "422": ok}}},
+             "/x": {"delete": {"operationId": "issues/delete-comment", "responses": {"204": {"description": "no content"}}}}}
     desc = {"paths": paths, "components": {"schemas": {}, "responses": {}}}
     (tmp_path / "desc.json").write_text(json.dumps(desc))
     import argparse
@@ -363,11 +364,47 @@ def test_add_writes_performs_no_read_and_declares_and_extracts_what_the_world_la
     text = (recorded / "provenance.yaml").read_text()
     assert text.startswith(head)  # nothing existing changes or moves
     ops = [w["op"] for w in parse_provenance(text)["writes"]]
-    assert ops == ["add-labels", "create-comment", "pr-merge-auto", "update-comment", "dismiss-review"]
+    assert ops == ["add-labels", "create-comment", "pr-merge-auto", "update-comment", "delete-comment", "dismiss-review"]
     assert sorted(p.name for p in (recorded / "schemas").iterdir()) == ["create-comment.201.json", "create-comment.403.json", "dismiss-review.200.json", "dismiss-review.422.json", "update-comment.200.json"]
     assert commit in json.loads((recorded / "schemas" / "create-comment.201.json").read_text())["$comment"]
     with pytest.raises(SystemExit, match="already declares"):  # a second run adds nothing
         rw.add_writes(args)
+
+
+@pytest.mark.parametrize("world", ["goal-checkpoint", "pr-board"])
+def test_the_recorder_declares_delete_comment_as_the_world_does_and_extracts_no_schema_for_its_204(world):
+    rw = _recorder_module()
+    plan = rw.PLANS[world](["7", "8"])
+    declared = next(w for w in parse_provenance((WORLDS / world / "provenance.yaml").read_text("utf-8"))["writes"] if w["op"] == "delete-comment")
+    for writes in (plan.writes, rw.ADDED_WRITES[world]):  # a full re-record and `--add writes`
+        write = next(w for w in writes if w.op == "delete-comment")
+        assert parse_provenance("\n".join(["writes:", *rw.write_lines(write)]))["writes"] == [declared]
+        assert rw.schema_statuses(write) == []
+
+
+def test_a_full_record_declares_delete_comment_and_writes_no_schema_for_it(tmp_path):
+    rw = _recorder_module()
+    plan = rw.plan_goal_checkpoint(["7", "8"])
+    src = tmp_path / "gc-src"
+    src.mkdir()
+    reads = [(["api", f"repos/{REPO}"], {"private": False, "visibility": "public"})] + [(r.argv, []) for r in plan.reads]
+    lines = ["reads:"]
+    for i, (argv, body) in enumerate(reads):
+        (src / f"r{i}.json").write_text(json.dumps(body))
+        lines += [f"  - argv: {json.dumps(argv)}", f'    file: "r{i}.json"']
+    (src / "provenance.yaml").write_text("\n".join([*lines, "writes:"]) + "\n")
+    ok = {"content": {"application/json": {"schema": {"type": "object"}}}}
+    paths = {"/c": {"post": {"operationId": "issues/create-comment", "responses": {"201": ok, "403": ok}}},
+             "/x": {"delete": {"operationId": "issues/delete-comment", "responses": {"204": {"description": "no content"}}}}}
+    (tmp_path / "desc.json").write_text(json.dumps({"paths": paths, "components": {"schemas": {}, "responses": {}}}))
+
+    out = tmp_path / "out"
+    run = World("gc-src", root=tmp_path).run([sys.executable, str(RECORDER), "goal-checkpoint", "7", "8", "--out", str(out),
+                                             "--rest-description", "c" * 40, "--description-file", str(tmp_path / "desc.json")])
+    assert run.rc == 0, run.stderr
+    recorded = out / "goal-checkpoint"
+    assert [w["op"] for w in parse_provenance((recorded / "provenance.yaml").read_text("utf-8"))["writes"]] == ["create-comment", "delete-comment"]
+    assert sorted(p.name for p in (recorded / "schemas").iterdir()) == ["create-comment.201.json", "create-comment.403.json"]
 
 
 def test_add_base_ci_issues_the_visibility_read_then_the_one_base_read(tmp_path):
@@ -664,3 +701,18 @@ def test_the_pull_reviews_read_is_one_page_of_the_reviews_with_its_own_file_name
     assert rw.pull_reviews_read("3147") == ["api", f"repos/{rw.REPO}/pulls/3147/reviews?per_page=100"]
     assert rw.file_for(rw.pull_reviews_read("3147")) == "api.pulls.3147.reviews@per_page=100.json"
     assert [w.op for w in rw.ADDED_WRITES["pr-board"]][-1] == "dismiss-review"
+
+
+def test_add_marker_targets_reads_the_visibility_of_each_named_repository_before_its_read(tmp_path):
+    rw = _recorder_module()
+    other = "teststuffstash/agent-runtime"
+    argvs = [["api", f"repos/{other}/issues/181"], ["api", f"repos/{other}/pulls/215"]]
+    public = {"private": False, "visibility": "public"}
+    recorded, head, _src = _add_src(tmp_path, rw, [(["api", f"repos/{other}"], public), (argvs[0], {"state": "closed"}), (argvs[1], {"state": "open"})], [7])
+    markers = [f"issue={other}#181", f"pr={other}#215"]
+    run = World("add-src", root=tmp_path).run([sys.executable, str(RECORDER), "pr-board", "--add", "marker-targets", *markers, "--out", str(tmp_path / "out")])
+    assert run.rc == 0, run.stderr
+    assert run.argvs == [["api", f"repos/{other}"], ["api", f"repos/{REPO}"], *argvs]
+    text = (recorded / "provenance.yaml").read_text()
+    assert text.startswith(head.split("writes:")[0])
+    assert [r["file"] for r in parse_provenance(text)["reads"][1:]] == ["agent-runtime.api.issues.181.json", "agent-runtime.api.pulls.215.json"]

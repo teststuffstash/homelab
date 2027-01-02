@@ -186,6 +186,16 @@ reads:
     auth: "token"
     recorded_at: "2026-12-24T09:14:31Z"
     recorder_commit: "787d398038a414de1738dbf7f562264f8a7b9c14"
+  - argv: ["api", "repos/teststuffstash/agent-runtime/issues/181"]
+    file: "agent-runtime.api.issues.181.json"
+    auth: "token"
+    recorded_at: "2027-01-01T19:41:08Z"
+    recorder_commit: "4d8d33a4eb0205fd86b7835621e1841c811a8587"
+  - argv: ["api", "repos/teststuffstash/agent-runtime/pulls/215"]
+    file: "agent-runtime.api.pulls.215.json"
+    auth: "token"
+    recorded_at: "2027-01-01T19:41:08Z"
+    recorder_commit: "4d8d33a4eb0205fd86b7835621e1841c811a8587"
 writes:
   - op: "update-branch"
     method: "PUT"
@@ -239,3 +249,8 @@ writes:
     method: "gh"
     path: "run rerun {run_id} --repo teststuffstash/homelab --failed"
     exit: 0
+  - op: "delete-comment"
+    method: "DELETE"
+    path: "repos/teststuffstash/homelab/issues/comments/{comment_id}"
+    operation_id: "issues/delete-comment"
+    statuses: ["204"]

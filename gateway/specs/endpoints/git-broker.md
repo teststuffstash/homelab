@@ -7,7 +7,7 @@ schema: git-broker.schema.json
 
 *Which GitHub token a pod may hold for a git operation.* The broker is `python -m agent_gateway git-broker`: a second
 process in the gateway's image ([ADR-139](../../../docs/adr.md) step 1), listening on `GATEWAY_PORT` (8080) as the gateway
-does. A caller moves to it from the old proxy by changing the host in its URL and nothing else. The gateway process itself
+does. Its callers moved to it from the old proxy (deleted, homelab#4822) by changing the host in their URL and nothing else. The gateway process itself
 (`python -m agent_gateway`) serves neither route: both paths answer 404 there.
 
 ## Interface — the machine half
@@ -63,7 +63,7 @@ The checks run in this order, and the first that fails is the answer. (1) The ca
 
 The answers: 200 with the token as stored, 403 `forbidden`, 404 `unresolvable`, 503 `unresolvable (transient)` with `Retry-After: 2`. All four bodies are plain text. The loops fetch with `curl --retry`, which tries a 503 again and gives up on a 403 or 404, so a blip must never be answered as a verdict.
 
-⚖ `/git-token` admits every ServiceAccount of the namespace, as the old proxy does, not `agentstack-worker` alone. The old proxy's log does not say which ServiceAccount asked, so nothing shows who would be cut off; this log names it ⚖ (the alternative is the old log, which names only the namespace). The alternative not taken is to narrow it in the same step that moves the callers.
+⚖ `/git-token` admits every ServiceAccount of the namespace, as the old proxy did, not `agentstack-worker` alone. The old proxy's log does not say which ServiceAccount asked, so nothing shows who would be cut off; this log names it ⚖ (the alternative is the old log, which names only the namespace). The alternative not taken is to narrow it in the same step that moves the callers.
 
 ⚖ A TokenReview the API does not perform is 503, as it is on the gateway's own routes ([GW-SESSIONS-PULL](sessions.md#gw-sessions-pull)). The old proxy answers 403 there, which a loop does not retry. No token is served either way. The alternative not taken is to copy the 403.
 

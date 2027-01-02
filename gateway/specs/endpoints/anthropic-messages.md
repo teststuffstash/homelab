@@ -717,8 +717,9 @@ unchanged) stays ready while the store does not answer: `GET /healthz` answers `
 store: "unavailable"}` ⚖ — readiness means "this pod can serve the rides it admitted", and two pods
 failing it together (each probe failing past the readiness window, 3 × 15 s) would leave the Service no
 endpoint, ending exactly the rides this requirement keeps; the alternative, 503 `db-unavailable` as at
-start, does that for any outage longer than the window. The `store` key is absent while the store answers
-⚖ (the alternative, always present, changes the exact body every other [GW-HEALTH](health.md#gw-health) row
+start, does that for any outage longer than the window. The `store` key is absent while the pod's outage flag
+is clear: it follows the flag, not the store's answer at that moment — once set, it stays until the flush clears
+it, even if the database already answers ⚖ (the alternative, always present, changes the exact body every other [GW-HEALTH](health.md#gw-health) row
 pins). The probe sets the outage flag when its ping finds the store gone, and pings nothing while the flag is
 set. A SQLite store that stops answering keeps GW-HEALTH's 503. A gateway that has not started answers `GET /metrics` 503 as it answers `/healthz` (the start gate), so it has no gauge to read. Because readiness stays green, the outage is
 a gauge: `gateway_store_outage` is `1` while the pod's flag is set, else `0`
@@ -800,7 +801,7 @@ gateway serves; `not started` = it has not answered since the process began — 
 the database at the probes (`answering`; `refusing` = it refuses every new connection, open ones ended;
 `answering again` = a probe found it refusing, then it takes connections again and the outage loop's flush
 ran once); `probes` = `GET /healthz` calls, 15 s apart; `statuses?` = their statuses, in order;
-`store_field?` = the 200 body's `store` key (`—` = absent); `outage_gauge?` = `gateway_store_outage` read from
+`store_field?` = the 200 body's `store` key (`—` = absent, or the answer is not a 200); `outage_gauge?` = `gateway_store_outage` read from
 `GET /metrics` after the probes (`—` = `/metrics` answered 503).
 
 | description | started | store | probes | statuses? | store_field? | outage_gauge? |
@@ -835,7 +836,7 @@ were written; `flag_after?` = the outage flag after the passes; `dropped?` = the
 
 **World: [`policy-codex`](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)** on a Postgres
 store as above — the gateway's store **and** the codex OAuth record on the one database, so the outage takes
-both; the record seeded 1 s from expiry, the exchange rotating it to a credential 2000 s away,
+both (in place of the `MemoryStore` the world's entry describes); the record seeded 1 s from expiry, the exchange rotating it to a credential 2000 s away,
 `refresh_margin_s` 30, `defer_retry_s` 60. The codex backend answers `upstream-ok`. A codex session (prober, harness `codex`) admitted on fresh headroom,
 then three requests one second apart, as in [§A ride across an outage](#a-ride-across-an-outage): request 1
 while the store answers; request 2, the outage beginning after its first byte; request 3 during the outage.

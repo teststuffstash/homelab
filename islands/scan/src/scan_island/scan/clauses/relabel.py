@@ -2,12 +2,13 @@
 
     python -m scan_island.scan.clauses.relabel <owner/repo>
 
-Reads lines on standard input and acts on each that is, whole, one of three for the repository it is called with; every other line gets no write and
+Reads lines on standard input and acts on each that is, whole, one of four for the repository it is called with; every other line gets no write and
 no line:
 
     report c4c5-infeasible <r>#<n> comment=<id> error=<e>   adds agent/blocked, removes agent/in-progress (and agent/error when <e> is not `-`)
     report c4c5-in-review <r>#<n> pr=<m>                    adds agent/review, removes agent/in-progress
     report merged-closeout-done <r>#<n> pr=<m>              adds agent/done, removes agent/in-progress and agent/review
+    report merged-closeout-review-stale <r>#<n> pr=<m|->    adds agent/blocked, removes agent/review
 
 For each line it adds the new label, removes the old ones in that order (a removal that fails, an absent label included, counts as removed), then
 reads the labels again (`gh api repos/<r>/issues/<n>/labels`). When that read shows the new label and none of the old ones it writes one comment and
@@ -40,13 +41,19 @@ MOVES = {
     "c4c5-infeasible": Move("agent/blocked", ("agent/in-progress",), "🤖 **agent/blocked** — the ride's verdict: not possible as written."),
     "c4c5-in-review": Move("agent/review", ("agent/in-progress",), "🤖 **agent/review** — pull request #{pr} is open."),
     "merged-closeout-done": Move("agent/done", ("agent/in-progress", "agent/review"), "🤖 **agent/done** — closed, and pull request #{pr} is merged."),
+    "merged-closeout-review-stale": Move("agent/blocked", ("agent/review",), "🤖 **agent/blocked** — in review for 21 days with no open pull request, and {names} names it."),
 }
 UNKNOWN_LATCH = "no AGENT_ERROR: comment, so likely set by a person"
 
 
+def naming(pr: str) -> str:
+    """Which merged pull request the stale park's comment speaks of; `-` is none of the list the entry read."""
+    return "none of the newest 200 merged pull requests of master" if pr == "-" else f"merged pull request #{pr}"
+
+
 def comment(repo: str, n: str, kind: str, extra: dict[str, str]) -> str:
     move = MOVES[kind]
-    paragraphs = [move.first.format(pr=extra.get("pr", ""))]
+    paragraphs = [move.first.format(pr=extra.get("pr", ""), names=naming(extra.get("pr", "")))]
     if kind == "c4c5-infeasible":
         error = extra["error"]
         if error != "-":
@@ -57,6 +64,8 @@ def comment(repo: str, n: str, kind: str, extra: dict[str, str]) -> str:
         )
     elif kind == "merged-closeout-done":
         paragraphs.append("Reopen the issue if work is left.")
+    elif kind == "merged-closeout-review-stale":
+        paragraphs.append("A person closes the issue, or removes `agent/blocked` and queues what is left.")
     return "\n\n".join(paragraphs)
 
 
@@ -89,6 +98,7 @@ def main(argv: list[str], stdin: str | None = None) -> int:
         "c4c5-infeasible": re.compile(rf"report c4c5-infeasible {r}#([0-9]+) comment=(?P<comment>[0-9]+) error=(?P<error>-|none|[0-9]+)"),
         "c4c5-in-review": re.compile(rf"report c4c5-in-review {r}#([0-9]+) pr=(?P<pr>[0-9]+)"),
         "merged-closeout-done": re.compile(rf"report merged-closeout-done {r}#([0-9]+) pr=(?P<pr>[0-9]+)"),
+        "merged-closeout-review-stale": re.compile(rf"report merged-closeout-review-stale {r}#([0-9]+) pr=(?P<pr>-|[0-9]+)"),
     }
     for line in (sys.stdin.read() if stdin is None else stdin).splitlines():
         for kind, pattern in wanted.items():

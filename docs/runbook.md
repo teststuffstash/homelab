@@ -68,8 +68,8 @@ File-shaped ones (SSH keys, matchbox certs, App PEMs, the `.p12`, esphome `secre
 ### Rotate the OpenCode Go API key
 
 Fired by **`GoRailCredentialRejected`** (`argocd/resources/agent-gateway/prometheusrule.yaml`): the
-Go rail answers 401/403 to the gateway's key with no 2xx. Both consumers of Secret
-`agent-egress/opencode-go-key` (`agent-gateway`, `openrouter-proxy`) read it as an env var at start.
+Go rail answers 401/403 to the gateway's key with no 2xx. The pods of `agent-gateway`, the one consumer of Secret
+`agent-egress/opencode-go-key`, read it as an env var at start.
 First seen 2026-10-17 (`401 api_key_expired`). **Confirm before rotating** (step 0): 401 = the key the
 Secret holds is rejected → rotate; 200 = the key works and the pods are not sending it → check the
 ExternalSecret sync and the pod env instead. Minting is the **third-party console** class
@@ -91,9 +91,9 @@ $W opencode-go-api-key -a Password | devbox run infisical-secret OPENCODE_GO_API
 # 3. Infisical → the k8s Secret now, not at the 1h refresh
 $K annotate externalsecret opencode-go-key force-sync=$(date +%s) --overwrite
 $K get externalsecret opencode-go-key   # SecretSynced / Ready=True
-# 4. both consumers read the key at start
-$K rollout restart deploy/agent-gateway deploy/openrouter-proxy
-$K rollout status deploy/agent-gateway && $K rollout status deploy/openrouter-proxy
+# 4. the gateway reads the key at start
+$K rollout restart deploy/agent-gateway
+$K rollout status deploy/agent-gateway
 ```
 
 Done when the alert resolves: it clears on the first 2xx window on the rail after the burst (a
@@ -107,7 +107,7 @@ The codex rail (`gateway/`, [the spike §Lighting the rail](spikes/codex-subscri
 runs on the operator's ChatGPT subscription through a login that belongs to the **gateway alone**:
 Infisical key `CODEX_SEED_RECORD` → ESO → Secret `agent-egress/codex-seed` (key `record`,
 `argocd/resources/agent-gateway/codex-seed.yaml`) → the gateway imports it **once per content
-hash** into `GATEWAY_DB` (SQLite on its PVC) and owns every rotation from then on. Infisical holds
+hash** into `GATEWAY_DB` (Postgres, `agent-gateway-pg`) and owns every rotation from then on. Infisical holds
 the **seed only** — no write-back; a changed seed (a fresh login) **is** the lost-rotation recovery
 operation (`credential-recovery-required` clears on it). The record is exactly the four
 `Credential` fields of `gateway/src/agent_gateway/oauth.py`: `access_token`, `refresh_token`,
@@ -173,14 +173,13 @@ Why the wrapper exists (the non-obvious bits):
   `scripts/opnsense-api-users.sh` in a window. Root's pair (`OPN_AS_ROOT=1`) is accepted for
   `opnsense-users.yml` only — the user mint. Installing a plugin is root's too: the plays assert
   their plugins (the bootstrap's `PLUGINS` builds them in).
-- `oxlorg.opnsense` needs **`httpx`**, provided by the pinned nix flake `ansible/controller-env/`.
+- `oxlorg.opnsense` needs **`httpx[http2]`** (since 26.7), provided by the pinned nix flake `ansible/controller-env/`.
 - **`devbox run` strips `ANSIBLE_PYTHON_INTERPRETER`**, and that env var is ignored for the implicit
   localhost anyway → the interpreter must be passed as **`-e ansible_python_interpreter=...`**.
 - The collection isn't preinstalled in a fresh jail (`ansible-galaxy collection install -r
   ansible/collections/requirements.yml`).
-- Collection pin must track os-frr / OPNsense version (currently `oxlorg.opnsense==26.1.11`, chosen
-  for OPNsense 26.1.x — the nodes now run 26.7.x and the pin has not moved with them;
-  `ansible/collections/requirements.yml`). ⚠ **26.x flipped the collection's global `reload` module-argument default
+- Collection pin must track os-frr / OPNsense version (`oxlorg.opnsense==26.7.11` since 2027-01, for
+  OPNsense 26.7 with os-frr 2.x; not backward-compatible with a 26.1 router; `ansible/collections/requirements.yml`). ⚠ **26.x flipped the collection's global `reload` module-argument default
   `true` → `false`**: a reload-capable module call without `reload: true` writes *saved* config
   only — it still reports `changed` while the running service never learns the change. Every
   reload-capable call site in `ansible/roles/opnsense-*/` sets it explicitly via a role-scoped
@@ -1560,7 +1559,11 @@ incident detail are TICK-LOG's.
   claiming a condition ended. And **a deploy can silence an alert for its whole `for:`
   window**: restarting the emitting pod ends the old per-pod series and the `for:` timer
   restarts from zero (SubscriptionWeeklyPoolLow sat at 0.92 while "cleared", 2026-08-07).
-  The class is SHIPPED (homelab#332): the restart-gap test — bridged vs deliberately-not-bridged per alert — lives at the head of `argocd/resources/openrouter-proxy/prometheusrule.yaml`, promtool-pinned.
+  **The restart-gap test** (homelab#288/#332; this is its one home, the rule files point here): for a
+  single-replica emitter and a `for:` window, ask *does the condition outlive the roll?* A persisted or
+  externally true condition: bridge the hole with `max by (<a label that does not churn>)` **and**
+  `max_over_time(…[10m])`. An in-memory one: do not bridge, the reset is correct. Changing the expr of a
+  firing alert resolves and restarts it once: read the firing set before the merge (homelab#355).
 - **`severity: info` alerts are SILENTLY SUPPRESSED in this cluster** — kube-prometheus-stack's
   stock `InfoInhibitor` inhibit rule holds them `suppressed` in Alertmanager; they dispatch to
   nothing (not the responder, not the Home Assistant webhook). Use `warning`. Tell:
