@@ -33,7 +33,9 @@ GitHub-outage fallback, not a live read path, so its mostly-idle runner (two rep
   ratchet, `tofu fmt`, the ghcr pre-warm, the changed-paths skip map) that gate the workflow
   rather than the code. Since 2026-08-31 (#518) the heavy suites (`prometheus-rules-lint`,
   `clause-replay`) and the pin-bump pre-warm run **backgrounded ∥ the serial steps** with
-  start/collect step pairs. Since 2026-10-09 **every** gate on a PR run **skips** when the PR's
+  start/collect step pairs. Since 2027-01-02 the island suites run in a
+  [second job](#the-islands-job--a-second-runner-one-required-check-2027-01-02) that `ci` waits for.
+  Since 2026-10-09 **every** gate on a PR run **skips** when the PR's
   changed paths cannot affect it, by the path→task map in `scripts/diff-ci.sh`
   (`diff-ci -- --ci-outputs` → one `steps.diff.outputs.<task>` per row; #518 did this for the
   heavies only, and PR wall crept from ~2 to ~5 min while the always-run serial chain grew).
@@ -79,6 +81,44 @@ two concurrent runs starve each other into timeouts — masked while the runner 
 exposed the day it got two. Repos with such jobs add a JOB-level group keyed by sha
 (`jobs.<heavy>.concurrency: { group: <job>-${{ github.sha }}, cancel-in-progress: false }`):
 same-sha runs serialize, different PRs still use both slots.
+
+## The `islands` job — a second runner, one required check (2027-01-02)
+
+homelab's `ci.yaml` has two jobs (homelab#5610). `islands` runs the scan, launch and retro suites and
+the scan specs site publish. `ci` runs everything else, then waits for `islands` in its last step
+(`scripts/ci-wait-job.sh`). The ruleset still requires only `ci`, which passes only when the
+selected island suites passed.
+
+Numbers it stood on, for a master push (every gate runs):
+
+- The single job took 31–34 min. Scan was 521 s (median), launch 225 s, retro 70 s, the site about
+  45 s: 14–15 min together. The rest, gateway included, is 17–19 min, so it is still the longer half
+  and a third job for any island would not end the run sooner.
+- A job's own setup is about 12 s (checkout, devbox warm, skip map). Pickup is 3 s at p90 (7 days).
+- `homelab-ephemeral` has 12 runners at most; 4 are up at the median and 6 at p95 (7 days, the 3
+  idle warm ones included). Each CI run
+  now takes two. On a PR that touches no island the second is busy for well under a minute.
+
+| What happens in `islands` | What `ci` does |
+|---|---|
+| a suite is red | its last step fails and names the failed step |
+| every suite is skipped by the map | the job still runs and succeeds, so `ci` passes |
+| cancelled, skipped or timed out | its last step fails |
+| the runner dies (`failure`, no failed step) | runs the selected suites itself (not the site publish) |
+
+Rejected:
+
+- **Background the suites inside `ci`** (the #518 pattern): `ci` runners already peak at up to
+  3.0 GiB of their 3 GiB limit, and about 3 in 10 runners land on a node with 4–6 CPUs, which one
+  suite's 4 workers fill.
+- **An aggregating job named `ci`** (`needs:` + `if: always()`): it also runs when the run is
+  cancelled, and would report `failure` where `ci` reports `cancelled` today. Superseded duplicate
+  runs on one head are routine, and the reviewers' green test drops a `cancelled` beside a `success`,
+  not a `failure`. Its failed step would also hide every dead runner from the re-run of dead runs
+  ([ADR-162](adr.md)).
+
+The cost of waiting: on a PR that only an island suite gates, the `ci` runner sits idle until the
+suite ends.
 
 ## Updater reruns — a rerun runs what the base's change can reach (2026-12-23)
 

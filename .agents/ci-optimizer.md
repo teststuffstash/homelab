@@ -12,7 +12,8 @@ file. Where the two disagree, the report contract wins.
 
 ## Why this run exists
 
-homelab's `CI` workflow (`.github/workflows/ci.yaml`) is one job. A row in the path→gate map in
+homelab's `CI` workflow (`.github/workflows/ci.yaml`) is two jobs: the serial `ci`, and `islands`
+(the island suites), which the last step of `ci` waits for. A row in the path→gate map in
 `scripts/diff-ci.sh` decides whether each gate runs on a PR; master pushes run every gate. Gates
 get added, rarely removed, and the serial chain creeps. Twice it crept unnoticed for weeks, once
 while the drift alert was blind. The alert can say "slower"; it cannot say **which step, why, or what
