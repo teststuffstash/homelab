@@ -60,7 +60,7 @@ tests:
               issue: "3807"
             exp_annotations:
               summary: "Worker PR homelab#3841 has had no event from any actor for 3h+"
-              description: "PR homelab#3841 (issue #3807) is an open, undrafted worker PR that nothing has touched for 3h 11m 0s: no push, review, comment or label, and neither the PR nor its issue is parked for a human (no codeowner park, no agent/blocked, agent/error or agent/arbitrate). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3841"
+              description: "PR homelab#3841 (issue #3807) is an open, undrafted worker PR that nothing has touched for 3h 11m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3841"
       # 250m: #3600 was touched at 120m, so it is 130m idle — still quiet; only #3841 rings.
       - eval_time: 250m
         alertname: WorkerPrNoActorStalled
@@ -74,4 +74,168 @@ tests:
               issue: "3807"
             exp_annotations:
               summary: "Worker PR homelab#3841 has had no event from any actor for 3h+"
-              description: "PR homelab#3841 (issue #3807) is an open, undrafted worker PR that nothing has touched for 4h 10m 0s: no push, review, comment or label, and neither the PR nor its issue is parked for a human (no codeowner park, no agent/blocked, agent/error or agent/arbitrate). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3841"
+              description: "PR homelab#3841 (issue #3807) is an open, undrafted worker PR that nothing has touched for 4h 10m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3841"
+
+  - interval: 1m
+    name: "homelab#5812 — a PR parked by a blocked-on marker: quiet while the target is open, and for 1h after"
+    input_series:
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3901",base="master",head="fix/issue-3900-x",ci_state="failure",draft="false",review_decision="review_required"}'
+        values: "0+0x330"
+      - series: 'github_pull_request_blocked_on{owner="teststuffstash",repo="homelab",number="3901",target="open"}'
+        values: "1+0x330"
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3903",base="master",head="fix/issue-3902-x",ci_state="failure",draft="false",review_decision="review_required"}'
+        values: "0+0x330"
+      - series: 'github_pull_request_blocked_on{owner="teststuffstash",repo="homelab",number="3903",target="unreadable"}'
+        values: "1+0x330"
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3905",base="master",head="fix/issue-3904-x",ci_state="failure",draft="false",review_decision="review_required"}'
+        values: "0+0x330"
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3907",base="master",head="fix/issue-3906-x",ci_state="failure",draft="false",review_decision="review_required"}'
+        values: "0+0x330"
+      - series: 'github_pull_request_blocked_on{owner="teststuffstash",repo="homelab",number="3907",target="open"}'
+        values: "1+0x199 stale _x29 1+0x99"
+      - series: 'github_pull_request_blocked_on{owner="teststuffstash",repo="homelab",number="3907",target="unreadable"}'
+        values: "_x200 1+0x29 stale"
+      - series: 'github_pull_request_updated_timestamp{owner="teststuffstash",repo="homelab",number="3909",base="master",head="fix/issue-3908-x",ci_state="failure",draft="false",review_decision="review_required"}'
+        values: "0+0x330"
+      - series: 'github_pull_request_blocked_on{owner="teststuffstash",repo="homelab",number="3909",target="open"}'
+        values: "1+0x200 stale"
+    alert_rule_test:
+      # 3909's last open sample is at 200m: outside the [1h] window from 260m, then `for: 10m`.
+      - eval_time: 190m
+        alertname: WorkerPrNoActorStalled
+        exp_alerts: []
+      - eval_time: 191m
+        alertname: WorkerPrNoActorStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3903"
+              issue: "3902"
+            exp_annotations:
+              summary: "Worker PR homelab#3903 has had no event from any actor for 3h+"
+              description: "PR homelab#3903 (issue #3902) is an open, undrafted worker PR that nothing has touched for 3h 11m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3903"
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3905"
+              issue: "3904"
+            exp_annotations:
+              summary: "Worker PR homelab#3905 has had no event from any actor for 3h+"
+              description: "PR homelab#3905 (issue #3904) is an open, undrafted worker PR that nothing has touched for 3h 11m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3905"
+      - eval_time: 230m
+        alertname: WorkerPrNoActorStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3903"
+              issue: "3902"
+            exp_annotations:
+              summary: "Worker PR homelab#3903 has had no event from any actor for 3h+"
+              description: "PR homelab#3903 (issue #3902) is an open, undrafted worker PR that nothing has touched for 3h 50m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3903"
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3905"
+              issue: "3904"
+            exp_annotations:
+              summary: "Worker PR homelab#3905 has had no event from any actor for 3h+"
+              description: "PR homelab#3905 (issue #3904) is an open, undrafted worker PR that nothing has touched for 3h 50m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3905"
+      - eval_time: 269m
+        alertname: WorkerPrNoActorStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3903"
+              issue: "3902"
+            exp_annotations:
+              summary: "Worker PR homelab#3903 has had no event from any actor for 3h+"
+              description: "PR homelab#3903 (issue #3902) is an open, undrafted worker PR that nothing has touched for 4h 29m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3903"
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3905"
+              issue: "3904"
+            exp_annotations:
+              summary: "Worker PR homelab#3905 has had no event from any actor for 3h+"
+              description: "PR homelab#3905 (issue #3904) is an open, undrafted worker PR that nothing has touched for 4h 29m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3905"
+      - eval_time: 270m
+        alertname: WorkerPrNoActorStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3903"
+              issue: "3902"
+            exp_annotations:
+              summary: "Worker PR homelab#3903 has had no event from any actor for 3h+"
+              description: "PR homelab#3903 (issue #3902) is an open, undrafted worker PR that nothing has touched for 4h 30m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3903"
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3905"
+              issue: "3904"
+            exp_annotations:
+              summary: "Worker PR homelab#3905 has had no event from any actor for 3h+"
+              description: "PR homelab#3905 (issue #3904) is an open, undrafted worker PR that nothing has touched for 4h 30m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3905"
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3909"
+              issue: "3908"
+            exp_annotations:
+              summary: "Worker PR homelab#3909 has had no event from any actor for 3h+"
+              description: "PR homelab#3909 (issue #3908) is an open, undrafted worker PR that nothing has touched for 4h 30m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3909"
+      - eval_time: 320m
+        alertname: WorkerPrNoActorStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3903"
+              issue: "3902"
+            exp_annotations:
+              summary: "Worker PR homelab#3903 has had no event from any actor for 3h+"
+              description: "PR homelab#3903 (issue #3902) is an open, undrafted worker PR that nothing has touched for 5h 20m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3903"
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3905"
+              issue: "3904"
+            exp_annotations:
+              summary: "Worker PR homelab#3905 has had no event from any actor for 3h+"
+              description: "PR homelab#3905 (issue #3904) is an open, undrafted worker PR that nothing has touched for 5h 20m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3905"
+          - exp_labels:
+              severity: warning
+              triage: dig
+              owner: teststuffstash
+              repo: homelab
+              number: "3909"
+              issue: "3908"
+            exp_annotations:
+              summary: "Worker PR homelab#3909 has had no event from any actor for 3h+"
+              description: "PR homelab#3909 (issue #3908) is an open, undrafted worker PR that nothing has touched for 5h 20m 0s: no push, review, comment or label, and neither the PR nor its issue is parked (no codeowner park, no agent/blocked, agent/error or agent/arbitrate, no blocked-on marker naming an open issue or PR; a marker whose target is unreadable is not a park, so it fires). Read the PR's last event and the scan's report line for it to name the lane that should have acted. https://github.com/teststuffstash/homelab/pull/3909"
