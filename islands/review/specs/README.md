@@ -1,7 +1,7 @@
 # review specs — the index
 
-> 🚧 **No page is written.** This is the list of pages the island will have, with the requirement ids proposed for
-> them. An id here is a proposal until its page exists. What the island is, its members and the rulings behind this
+> 🚧 **One page is written** ([own-verdict](own-verdict.md)); no code passes it yet. This is the list of pages the
+> island will have, with the requirement ids proposed for them. An id here is a proposal until its page exists. What the island is, its members and the rulings behind this
 > list: [../README.md](../README.md).
 
 ## Rules
@@ -25,14 +25,14 @@ Replay families per page: [../README.md](../README.md#the-replay-families-it-cla
 
 | Page | What it will pin | Proposed ids (`REVIEW-…`) | Status |
 |---|---|---|---|
-| `own-verdict` | has this reviewer already judged this content, so that no review starts | `VERDICT-CONTENT`, `OWN-LIVE`, `OWN-MOVED`, `OWN-SAMEPATCH`, `OWN-EDIT`, `OWN-ANOMALY`, `OWN-UNREADABLE` | not written |
+| [`own-verdict`](own-verdict.md) | has this reviewer already judged this content, so that no review starts | `VERDICT-CONTENT`, `OWN-LIVE`, `OWN-MOVED`, `OWN-SAMEPATCH`, `OWN-EDIT`, `OWN-ANOMALY`, `OWN-UNREADABLE` | 🚧 WIP → #5823 |
 | `dispatch` | the argv, which end it was, one review per head, the pod's create and labels | `DISPATCH-CLI`, `DISPATCH-OUTCOME` (⚑ gap), `DISPATCH-CURRENCY`, `DISPATCH-ONCE`, `DISPATCH-CREATE`, `DISPATCH-LABELS` | not written |
 | `gates` | the stack's off switch and its burnt error budget | `OPTOUT-OFF`, `OPTOUT-ON`, `OPTOUT-UNCLAIMED`, `OPTOUT-UNREADABLE`, `OPTOUT-FILTER`, `OPTOUT-GATE`, `OPTOUT-ONE-READ`, `OPTOUT-SCOPE`, `SLO-BURNT` (⚑ gap), `SLO-CLEAR`, `SLO-UNREADABLE`, `SLO-FILTER`, `SLO-GATE`, `SLO-NO-WITHDRAW` | not written |
 | `admission` | what a review asks the gateway, and what it reports back; links launch's rows and states only the differences | `ADMIT-STACK`, `ADMIT-REQUEST`, `ADMIT-DISPATCH`, `ADMIT-WAIT`, `ADMIT-HELD`, `ADMIT-RELEASE` (the #3895 ruling), `OUTCOME-CLASS`, `OUTCOME-SILENT`, `OUTCOME-REPORT`, `OUTCOME-RETRY`, `OUTCOME-RETRY-TIME`, `OUTCOME-NO-SECOND-POST` | not written |
 | `session` | what the pod runs with; the harness run itself is launch's page | `POD-TOKEN`, `POD-TOKEN-RENEW`, `POD-MCP`, `RUN-CODEX-PROMPT` | not written |
 | `facts` | what the reviewer is told about the pull request | `FACT-ISSUE`, `FACT-FOOTPRINT`, `FACT-DECLARED`, `FACT-COMPELLED`, `FACT-DEPTH`, `FACT-CONTAINER` | not written |
 | `lenses` | which rubric and lenses are attached, and which of them may block | `RUBRIC-PICK` (the goal rubric and its fallback), `LENS-SELECT`, `LENS-POSTURE`, `LENS-HARVEST` (an advisory finding is kept without a container too) | not written |
-| `verdict` | what ends a session, which commit a verdict files on, the rings after it | `VERDICT-TERMINAL`, `VERDICT-ROUND`, `VERDICT-ASIDE`, `VERDICT-PIN`, `VERDICT-DROP`, `VERDICT-SCOPE`, `VERDICT-DEFER`, `VERDICT-TOOLGAP`, `VERDICT-DOORBELL`, `DOORBELL-COORDINATE` | not written |
+| `verdict` | what ends a session, which commit a verdict files on, the rings after it; what counts as new content is [`REVIEW-VERDICT-CONTENT`](own-verdict.md#review-verdict-content) on `own-verdict` | `VERDICT-TERMINAL`, `VERDICT-ROUND`, `VERDICT-ASIDE`, `VERDICT-PIN`, `VERDICT-DROP`, `VERDICT-SCOPE`, `VERDICT-DEFER`, `VERDICT-TOOLGAP`, `VERDICT-DOORBELL`, `DOORBELL-COORDINATE` | not written |
 
 ### Specs reviewer
 
@@ -68,7 +68,7 @@ says is decided. **Sitting** = it waits on the design sitting, so no row can be 
 |---|---|---|---|
 | `switch-over` | which member runs in production, its shadow run, its report | `SWITCH-SELECT`, `SWITCH-SHADOW`, `SWITCH-REPORT` | not written |
 
-`glossary.md` and `worlds/README.md` come with the first page that needs them.
+Terms the pages share: [glossary.md](glossary.md). The recorded worlds: [worlds/README.md](worlds/README.md).
 
 **No page on purpose:** the re-review tool (retired) and the IAC-G04 sentinel (not a member) —
 [rulings 3 and 2](../README.md#rulings-the-frame-stands-on).
