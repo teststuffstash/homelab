@@ -612,8 +612,7 @@ is read. So is one that is not one line of text ⚖: a control character (a NUL,
 newline, which would split a log line), a line or paragraph separator, or a lone surrogate (no UTF-8 encodes it). No
 caller's key holds one (the alternative, refusing only what the store cannot hold, leaves every reader of the key to
 quote it). The store indexes the key, and a Postgres index row holds 2704 bytes; the bound leaves the rest to the stack's name and
-the row's header (the alternative, 512 characters whatever their bytes, refuses keys the index holds). The schema's
-`maxLength` counts characters, so it is exact for ASCII only.
+the row's header (the alternative, 512 characters whatever their bytes, refuses keys the index holds).
 
 The callers' keys are short (`issue-2588`, `specs-review homelab#1`, a pod name), except one that names every issue
 of a pending set: `fix-debounce-set:` and then `<repo>#<number>` per issue, joined by commas. At 13 bytes per issue

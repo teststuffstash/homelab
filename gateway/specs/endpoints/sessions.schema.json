@@ -145,9 +145,7 @@
         "task": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 2048,
-          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$",
-          "description": "opaque task key (e.g. homelab-2588-r1): one line of at most 2048 BYTES of UTF-8, no control character, no line separator, no lone surrogate; never a metric label. maxLength counts characters, so it states the bound exactly for ASCII only: 512 characters fit whatever they are",
+          "description": "opaque task key (e.g. homelab-2588-r1); never a metric label",
           "x-requirements": [
             "GW-SESSIONS-ADMIT"
           ]
@@ -899,7 +897,7 @@
         "task": {
           "type": "string",
           "minLength": 1,
-          "description": "the query parameter: the exact task key the sessions were admitted with (post.input.task); absent, empty or of a shape post.input.task refuses = 400 malformed-body"
+          "description": "the query parameter: the exact task key the sessions were admitted with (post.input.task); absent or empty = 400 malformed-body"
         }
       },
       "x-requirements": [
@@ -944,7 +942,7 @@
     },
     "malformed-body": {
       "status": 400,
-      "description": "the request body fails this schema's `post.input` (missing field, enum miss, negative round, a task over 2048 bytes, or holding a control character, a line separator or a lone surrogate), or a list whose `task` is absent or has a shape no admission takes (`list.input`)",
+      "description": "the request body fails this schema's `post.input` (missing field, enum miss, negative round), or a list without `task` (`list.input`)",
       "x-requirements": [
         "GW-SESSIONS-ADMIT",
         "GW-SESSIONS-AUTH"
