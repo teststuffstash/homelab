@@ -76,9 +76,11 @@ jobs:
 
       # FU-085: this run may have opened un-armed `major` PRs — the coordinator owns those.
       # Ring the doorbell (in-cluster ARC runner → ClusterIP svc); a false wake costs a scan.
+      # The JSON content type is what lets the receiver read `repo`: without it the ring names no
+      # repository and wakes every stack (as coordinate-doorbell.yaml sends it).
       - name: Ring the coordinator doorbell
         if: always()
         run: |
-          curl -m 5 -s -X POST -d "{\"repo\":\"${{ matrix.repo }}\"}" \
+          curl -m 5 -s -X POST -H "Content-Type: application/json" -d "{\"repo\":\"${{ matrix.repo }}\"}" \
             http://agent-loop-eventsource-svc.agent-coordinator.svc.cluster.local:12000/coordinate \
             >/dev/null || true
