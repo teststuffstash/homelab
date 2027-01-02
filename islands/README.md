@@ -88,7 +88,11 @@ An island is a rebuild, not a port. Four rules bind every item on every island:
    from public repos only. The reader parses it strictly: a missing field is an error, never a
    default. The page renders only the fields a row reads. A hand-written supplier answer validates
    against the supplier's schema. Where no recording exists the row is `⚑ gap`, and the recorder
-   or the world is the item that comes before the component.
+   or the world is the item that comes before the component. **Any island may read any island's
+   world** (operator, 2027-01-02): access is not the boundary. The reader follows the rules the
+   world was made under — how it was recorded, what was removed, which fields are whole and which
+   are overrides — as its owning island states them, and those may differ from its own island's.
+   A world whose making is stated nowhere is a `⚑ gap` for the reader: the statement comes first.
 3. **New components are Python** (ADR-113: logic is Python), with their own test hooks.
 4. **Replay is a comparison, not the gate.** The replay families a page names
    (`agents/replay/fixtures/**`, read-only) run against the old member and the new component;
