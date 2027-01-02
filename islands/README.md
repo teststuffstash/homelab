@@ -30,10 +30,12 @@ section — not on master) measured as separable pieces of the agent loop. They 
 | [scan](scan/README.md) | `SCAN-` | [specs/](scan/specs/README.md) | [scan.md](../docs/intake/scan.md) | the coordinator scan's decision + dispatch, the GitHub grammar, the updater, the review reflex, the major handoff, liveness signals |
 | [launch](launch/README.md) | `LAUNCH-` | [specs/](launch/specs/README.md) | [launch.md](../docs/intake/launch.md) | the ride: dispatch params × recipe × claim → gateway admission → context bundle → pod env → outcome |
 | [retro](retro/README.md) | `RETRO-` | [specs/](retro/specs/README.md) | [retro.md](../docs/intake/retro.md) | the weekly retro series: guard, pipeline, activity, cells, harvest, findings |
+| [review](review/README.md) | `REVIEW-` | [specs/](review/specs/README.md) | [review.md](../docs/intake/review.md) | 🚧 frame only: three reviewer types — the code reviewer, the specs reviewer, and a new security reviewer |
 | [intake](intake/README.md) | `INTAKE-` | [specs/](intake/specs/README.md) | [intake.md](../docs/intake/intake.md) | island intake as it runs today, moved into one directory (#3575): the rules, the selector, the launcher script, the tests |
 
-Not started: `review` (the code and specs reviewers, the IAC-G04 sentinel) and a fresh build of
-`intake` (island intake, the deep dig, the responder) — the spike drafted both; they wait. The
+`review` is **framed, nothing built**: its README, its index of proposed pages and its facts file exist, and every old
+reviewer stays live. The IAC-G04 sentinel is not a member of it (operator, 2027-01-02). Not started: a fresh build of
+`intake` (island intake, the deep dig, the responder) — the spike drafted it; it waits. The
 [`intake/`](intake/README.md) row above is the running island intake in one place, not that build.
 
 ## What every island shares (and what is not built)
