@@ -594,7 +594,7 @@ Legend: `policy` = the `stopgap_first_model` block added to the world's policy, 
 A body the schema refuses is the one 400 `malformed-body`: a missing required field, a value outside an
 enum, a negative `round`, a body that is not JSON. **World: [policy-default](../worlds/README.md#policy-worlds)**.
 Legend: `body` = the one change to a well-formed platform worker body (`k: v` sets the key; `no task`
-drops it; `not JSON` = the raw bytes `not json` under `content-type: application/json`); the enums: `role` ∈ {worker, reviewer, coordinator, responder, retro, prober, researcher}; `tier` ∈ {light, standard, heavy}; `rail` ∈ {anthropic, opencode, openrouter, codex}; the required fields: `stack`, `role`, `task` (non-empty strings).
+drops it; `not JSON` = the raw bytes `not json` under `content-type: application/json`); the enums: `role` ∈ {worker, reviewer, coordinator, responder, retro, prober, researcher}; `tier` ∈ {light, standard, heavy}; `rail` ∈ {anthropic, opencode, openrouter, codex}; the required fields: `stack`, `role`, `task` (non-empty strings; a `task` has a bound, [§A task key's length](#a-task-keys-length)).
 
 | description | world | body | status? | code? |
 |---|---|---|---|---|
@@ -604,6 +604,31 @@ drops it; `not JSON` = the raw bytes `not json` under `content-type: application
 | a rail outside the enum | policy-default | rail: zen | 400 | malformed-body |
 | a negative round | policy-default | round: -1 | 400 | malformed-body |
 | a body that is not JSON | policy-default | not JSON | 400 | malformed-body |
+
+#### A task key's length
+
+A `task` is at most **512 characters** ⚖; a longer one is the 400 `malformed-body`, answered before the store is
+read. The callers' keys are short (`issue-2588`, `specs-review homelab#1`, a pod name); the longest names every pull
+request of a pending set (`fix-debounce-set:homelab#1,homelab#2,…`), about 25 to 35 of them within the bound. The
+bound is in characters, as JSON Schema's `maxLength` counts: at four bytes each that is 2048 bytes, under the 2704 a
+Postgres index row holds, and the store indexes the key (the alternative, 1024 characters, fits only while a key is
+mostly ASCII).
+
+**World: [policy-default](../worlds/README.md#policy-worlds)** on a Postgres store, as in
+[§An admission while the store does not answer](#an-admission-while-the-store-does-not-answer), answering throughout.
+Legend: `task` = the key of a platform worker's body, by its length and kind (`letters` = letters and digits;
+`four-byte characters` = each four bytes in UTF-8), the characters pseudo-random so that Postgres cannot compress them;
+`status?` = the HTTP status; `decision?` = the answer's `decision`; `reason?` = the defer's `reason`, or the error code
+of a non-200; `store_read?` = whether the call reached the store; `flag_after?` = the pod's
+[outage flag](anthropic-messages.md#gw-store-outage) after it (`set` / `clear`); `next_admission?` = the `decision` an
+`oracle` worker's admission gets right after.
+
+| description | task | status? | decision? | reason? | store_read? | flag_after? | next_admission? |
+|---|---|---|---|---|---|---|---|
+| a task key at the bound dispatches ⚖ | 512 letters | 200 | dispatch | — | yes | clear | dispatch |
+| a task key at the bound in four-byte characters is stored too | 512 four-byte characters | 200 | dispatch | — | yes | clear | dispatch |
+| a task key one character over the bound is malformed, the store not read | 513 letters | 400 | — | malformed-body | no | clear | dispatch |
+| a task key longer than an index row holds is malformed the same | 3000 letters | 400 | — | malformed-body | no | clear | dispatch |
 
 #### An explicit harness and rail pair
 

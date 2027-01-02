@@ -626,7 +626,9 @@ gateway pod keeps three things of its own:
 
 - **the session cache** — every session row a data-plane request of this pod read from the store,
   keyed by its token's hash, kept until the row's `expires_at`; a release this pod performs (`DELETE`,
-  superseded, pod-gone) replaces it with the released row. During an outage a request is
+  superseded, pod-gone) replaces it with the released row, and a token this pod replaces
+  ([GW-SESSIONS-PULL §Codex token re-read](sessions.md#codex-token-re-read)) leaves it — a replacement another pod
+  performed is not seen, as a release is not. During an outage a request is
   authorised from it as [GW-CRED-BOUNDARY](#gw-cred-boundary) authorises from the store: a live row
   rides, a released one is 401 `session-released`, an expired one 401 `session-expired`. A release another pod performed during the
   outage is not seen ⚖ (the alternative, refusing every cached row, ends every ride the outage
@@ -653,6 +655,16 @@ gateway pod keeps three things of its own:
   While it is set no data-plane request and no admission calls the store at all ⚖ (the alternative,
   trying the store on every request, stalls every open stream behind each failed connect); a loop of
   the pod's own tries the store every 5 s (unverified — expected to run the flush every 5 s), writing the buffer, and one `INFO` line ends the outage.
+
+<a id="a-refused-statement"></a>**A statement the server refuses is no outage.** An error the Postgres server answers
+with, on a connection that serves on, fails the call that made it and nothing else: the connection is kept, the outage
+flag stays as it was, and an admission that meets it answers 500 and admits nothing
+([§A statement the server refuses](#a-statement-the-server-refuses)). An outage is a connection that cannot be opened, is closed, or
+fails on the client's side, an error of SQLSTATE class 08, or one of severity `FATAL` or `PANIC`, with which the
+server ends the session (class 08 and `PANIC` unverified — no row drives them; expected as `FATAL`). ⚖ The error's own class does not decide, and neither does its cause: a cancelled statement
+and a full disk are answers too (the alternative, reading the server's resource errors — class 53, 58 — as
+an outage, would buffer request rows through a full disk, and would let one statement that exhausts a resource
+defer every stack's admissions).
 
 A session this pod never served — its cache has no row for the token — answers **503
 `store-unavailable`** with `retry-after: 5` (the loop's interval) ⚖: without the store the token may
@@ -832,6 +844,24 @@ were written; `flag_after?` = the outage flag after the passes; `dropped?` = the
 | a row that fails three flushes for a defect is dropped, the rest flows ⚖ | flag set, rows 1 and 2 waiting, row 1 a defect on every flush | 3 | 2 | clear | 1 |
 | a defect that clears before the third pass is written in order | flag set, rows 1 and 2 waiting, row 1 a defect on 2 flushes | 3 | 1, 2 | clear | 0 |
 
+#### A statement the server refuses
+
+The store answers; its database answers one admission's insert as the row says. A platform worker is admitted with
+that task, then an `oracle` worker with another.
+
+Legend: `answer` = the server's answer to the insert, as severity and SQLSTATE (`54000` = a server limit exceeded,
+`57014` = the statement cancelled, `53100` = the disk full, `57P01` = the server ends the connection while the
+statement runs); `status?` = the first admission's HTTP status; `reason?` = its defer's `reason` (`—` = no defer);
+`flag_after?` = the pod's outage flag after it (`set` / `clear`); `connection_after?` = the store's connection after
+it (`kept` = the same one still serves; `dropped`); `next_admission?` = the `decision` of the second admission.
+
+| description | answer | status? | reason? | flag_after? | connection_after? | next_admission? |
+|---|---|---|---|---|---|---|
+| a statement over a server limit fails for its caller alone ⚖ | ERROR 54000 | 500 | — | clear | kept | dispatch |
+| a cancelled statement is no outage | ERROR 57014 | 500 | — | clear | kept | dispatch |
+| a full disk answers, so it is no outage ⚖ | ERROR 53100 | 500 | — | clear | kept | dispatch |
+| a connection the server ends during the statement is an outage | FATAL 57P01 | 200 | store-unavailable | set | dropped | defer |
+
 #### A codex ride across an outage
 
 **World: [`policy-codex`](../worlds/README.md#the-codex-rails-fakes-tests_codex_worldpy)** on a Postgres
@@ -859,7 +889,8 @@ store answers; the database then refuses connections, the clock is set, and one 
 
 Legend: `session` = what this pod did with the session before the outage — `served here` = one request through this
 pod (which refreshed the credential: this pod's last acquired credential is the rotation); `admitted, never served
-here` = admitted, no request; `credential_left_s` = seconds from the request to the expiry of this pod's last acquired
+here` = admitted, no request; `served here, then its token re-read here` = one request, then the bound pod re-read
+its token through this pod, the request being made with the token before it; `credential_left_s` = seconds from the request to the expiry of this pod's last acquired
 credential (`—` = this pod acquired none); the margin is 30, and "beyond the margin" means strictly more than 30;
 `status?`; `code?` = the error envelope's code (`—` on a 200); `retry_after?` = the answer's `retry-after` header (`—`
 = none); `upstream_calls?` = the backend's calls during the outage.
@@ -870,6 +901,7 @@ credential (`—` = this pod acquired none); the margin is 30, and "beyond the m
 | a credential just beyond the refresh margin still rides | served here | 31 | 200 | — | — | 1 |
 | a refresh due during the outage answers the credential store's 503 ⚖ | served here | 30 | 503 | credential-store-unavailable | 60 | 0 |
 | a codex session this pod never served answers 503 store-unavailable | admitted, never served here | — | 503 | store-unavailable | 5 | 0 |
+| a token replaced through this pod rides no more | served here, then its token re-read here | 1990 | 503 | store-unavailable | 5 | 0 |
 
 #### The codex turn state during an outage
 

@@ -145,7 +145,8 @@
         "task": {
           "type": "string",
           "minLength": 1,
-          "description": "opaque task key (e.g. homelab-2588-r1); never a metric label",
+          "maxLength": 512,
+          "description": "opaque task key (e.g. homelab-2588-r1), at most 512 characters; never a metric label",
           "x-requirements": [
             "GW-SESSIONS-ADMIT"
           ]
@@ -942,7 +943,7 @@
     },
     "malformed-body": {
       "status": 400,
-      "description": "the request body fails this schema's `post.input` (missing field, enum miss, negative round), or a list without `task` (`list.input`)",
+      "description": "the request body fails this schema's `post.input` (missing field, enum miss, negative round, a task over 512 characters), or a list without `task` (`list.input`)",
       "x-requirements": [
         "GW-SESSIONS-ADMIT",
         "GW-SESSIONS-AUTH"

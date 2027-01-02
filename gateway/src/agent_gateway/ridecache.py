@@ -109,6 +109,11 @@ class RideCache:
             for th in [th for th, r in self._sessions.items() if r.expires_at <= now]:
                 del self._sessions[th]
 
+    def forget(self, token_hash: str) -> None:
+        """Drop the row of a token this pod replaced (GW-SESSIONS-PULL §Codex token re-read)."""
+        with self._lock:
+            self._sessions.pop(token_hash, None)
+
     def lookup(self, token_hash: str) -> tuple[Session | None, bool]:
         """(row, answered): from the store while it answers — None = no such row — else from the cache;
         `answered` False = the store did not answer and the cache has no row for this token."""

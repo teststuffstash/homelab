@@ -53,11 +53,12 @@ def named_version(family: str, asked: object) -> str | None:
     return prefix + (f"{m.group(1)}-{m.group(2)}" if m.group(2) else m.group(1))
 
 
-_CLI = re.compile(r"claude-cli/(\S+)")
+_CLI = re.compile(r"claude-cli/(\S{1,64})(?!\S)")  # the bound keeps the store's key (`cli_seen`) small
 
 
 def cli_version(user_agent: str | None) -> str | None:
-    """GW-MODEL-REFUSAL: the Claude Code version a request's `User-Agent` names (`claude-cli/<version>`), else None."""
+    """GW-MODEL-REFUSAL: the Claude Code version a request's `User-Agent` names (`claude-cli/<version>`), else None —
+    a version over 64 characters included ⚖."""
     m = _CLI.match(user_agent or "")
     return m.group(1) if m else None
 

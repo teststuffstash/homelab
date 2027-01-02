@@ -71,6 +71,9 @@ TOKEN_PREFIX = "gws_"
 HELD_UNPULLED_S = 300.0
 STORE_RETRY_AFTER = str(int(FLUSH_S))
 TOKEN_CHARS = 32  # url-safe chars after the prefix
+# GW-SESSIONS-ADMIT §A task key's length ⚖ (sessions.schema.json post.input.task maxLength): characters, so at most 2048
+# bytes of UTF-8 — under the 2704 bytes a Postgres btree index row holds (`sessions_task`, `strikes_task`).
+TASK_MAX = 512
 
 
 def new_token() -> str:
@@ -157,6 +160,8 @@ def parse_admission(policy: Policy, body: object) -> Admission:
         v = body.get(key)
         if not isinstance(v, str) or not v:
             raise BadRequest("malformed-body", f"{key} is required (non-empty string)")
+    if len(body["task"]) > TASK_MAX:
+        raise BadRequest("malformed-body", f"task is at most {TASK_MAX} characters, not {len(body['task'])}")
     role_name = body["role"]
     if role_name not in policy.roles:
         raise BadRequest("malformed-body", f"role {role_name!r} is not in the role enum / policy")
@@ -1064,6 +1069,7 @@ class SessionService:
             token = new_token()
             if not self.store.rotate_pulled_token(row.id, row.token_hash, token_hash(token), now):
                 return error(409, "token-rotation-conflict", "session changed during token re-read; retry")
+            self.ride.forget(row.token_hash)  # the replaced token stops here during an outage too (GW-STORE-OUTAGE)
             return PlainTextResponse(token, headers={"cache-control": "no-store"})
         if row.env_delivered_at is not None:
             log.warning("session: env pull id=%s refused — env-already-delivered (at %s)", row.id, iso(row.env_delivered_at))
@@ -1212,12 +1218,12 @@ async def post_session_env(request: Request) -> JSONResponse:
     svc: SessionService = request.app.state.sessions
     sid = request.path_params["id"]
     if svc.ride.down:
-        return store_unavailable(f"env pull id={sid}")
+        return store_unavailable(f"env pull id={sid!r}")
     try:
         return await svc.pull_env(sid, _bearer(request))
     except svc.store.unavailable as e:
         svc.ride.lost(e, "an env pull")
-        return store_unavailable(f"env pull id={sid}")
+        return store_unavailable(f"env pull id={sid!r}")
 
 
 async def _owned_row(request: Request, route: str) -> tuple[SessionService, Session | None, JSONResponse | None]:
@@ -1228,7 +1234,7 @@ async def _owned_row(request: Request, route: str) -> tuple[SessionService, Sess
     if isinstance(caller, JSONResponse):
         return svc, None, caller
     try:
-        row = _through_store(svc, f"{route} id={request.path_params['id']}", svc.store.get_session, request.path_params["id"])
+        row = _through_store(svc, f"{route} id={request.path_params['id']!r}", svc.store.get_session, request.path_params["id"])
     except _StoreGone as e:
         return svc, None, store_unavailable(str(e))
     if row is None:
@@ -1266,12 +1272,12 @@ async def list_sessions(request: Request) -> JSONResponse:
         return error(400, "malformed-body", "GET /sessions needs ?task=<exact task key>")
     now = svc.clock()
     try:
-        rows = [r for r in _through_store(svc, f"list task={task}", svc.store.sessions_by_task, task)
+        rows = [r for r in _through_store(svc, f"list task={task!r}", svc.store.sessions_by_task, task)
                 if visible_to(caller, r.caller, r.stack)]
-        out = _through_store(svc, f"list task={task}", lambda: [_public_row(svc, r, now) for r in rows])
+        out = _through_store(svc, f"list task={task!r}", lambda: [_public_row(svc, r, now) for r in rows])
     except _StoreGone as e:
         return store_unavailable(str(e))
-    log.info("session: list task=%s caller=%s rows=%d", task, caller.identity or "(unauthenticated)", len(rows))
+    log.info("session: list task=%r caller=%s rows=%d", task, caller.identity or "(unauthenticated)", len(rows))
     return JSONResponse({"sessions": out})
 
 
@@ -1283,7 +1289,7 @@ async def post_session_outcome(request: Request) -> JSONResponse:
     if isinstance(caller, JSONResponse):
         return caller
     try:
-        row = _through_store(svc, f"outcome id={request.path_params['id']}", svc.store.get_session, request.path_params["id"])
+        row = _through_store(svc, f"outcome id={request.path_params['id']!r}", svc.store.get_session, request.path_params["id"])
     except _StoreGone as e:
         return store_unavailable(str(e))
     if row is None:

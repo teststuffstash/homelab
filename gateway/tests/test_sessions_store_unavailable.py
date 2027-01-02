@@ -1,14 +1,17 @@
-"""GW-SESSIONS-ADMIT §An admission while the store does not answer (specs/endpoints/sessions.md): one table, header ==
-the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id. World: policy-default on a Postgres
+"""GW-SESSIONS-ADMIT §An admission while the store does not answer and §A task key's length (specs/endpoints/sessions.md):
+header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id. World: policy-default on a Postgres
 store (tests/_outage.py's `pgw` gateway: a fresh database on the throwaway server, its outage real —
 the database refuses every new connection and its open ones are ended)."""
 
 from __future__ import annotations
 
+import random
+import string
+
 import pytest
 
 from ._outage import pgw  # noqa: F401 — the fixture
-from .conftest import given, rule, then, when, world
+from .conftest import given, quiet, rule, then, when, world
 
 pytestmark = rule("GW-SESSIONS-ADMIT")
 
@@ -62,3 +65,54 @@ async def test_an_admission_while_the_store_does_not_answer(pgw, store, body, ex
               expected_retry_after_s={"expected": expected_retry_after_s, "actual": got_retry}):
         assert (r.status_code, got_decision, got_reason, got_retry) == (expected_status, expected_decision, expected_reason,
                                                                          expected_retry_after_s), doc
+
+
+# -- A task key's length: description | task | status? | decision? | reason? | store_read? | flag_after? | next_admission? ----
+def _task(cell: str) -> str:
+    """`<n> letters` / `<n> four-byte characters`: fixed pseudo-random characters, which Postgres cannot compress."""
+    n, _, kind = cell.partition(" ")
+    rnd = random.Random(1)
+    if kind == "letters":
+        return "".join(rnd.choices(string.ascii_letters + string.digits, k=int(n)))
+    return "".join(chr(rnd.randrange(0x20000, 0x2A000)) for _ in range(int(n)))  # CJK extension B: 4 bytes each in UTF-8
+
+
+LENGTH_ROWS = [
+    # sessions.schema.json post.input.task maxLength = 512 characters
+    pytest.param("512 letters", 200, "dispatch", DASH, "yes", "clear", "dispatch", id="a task key at the bound dispatches ⚖"),
+    # 512 × 4 bytes = 2048 bytes, under the 2704 bytes a Postgres btree index row may hold
+    pytest.param("512 four-byte characters", 200, "dispatch", DASH, "yes", "clear", "dispatch",
+                 id="a task key at the bound in four-byte characters is stored too"),
+    pytest.param("513 letters", 400, DASH, "malformed-body", "no", "clear", "dispatch",
+                 id="a task key one character over the bound is malformed, the store not read"),
+    pytest.param("3000 letters", 400, DASH, "malformed-body", "no", "clear", "dispatch",
+                 id="a task key longer than an index row holds is malformed the same"),
+]
+
+
+@pytest.mark.parametrize(("task", "expected_status", "expected_decision", "expected_reason", "expected_store_read",
+                          "expected_flag_after", "expected_next_admission"), LENGTH_ROWS)
+async def test_a_task_keys_length(pgw, monkeypatch, task, expected_status, expected_decision, expected_reason, expected_store_read,  # noqa: F811
+                                  expected_flag_after, expected_next_admission):
+    world(note="on a Postgres store")
+    store, calls = pgw.app.state.sessions.store, []
+    real = store._x
+    monkeypatch.setattr(store, "_x", lambda sql, params=(): (calls.append(sql), real(sql, params))[1])
+    with given(f"task = {task}"):
+        key = _task(task)
+    with when("POST /sessions of a platform worker with that task, then one of an oracle worker"):
+        r = await pgw.gw.post("/sessions", json={**WORKER, "task": key})
+        read = "yes" if calls else "no"
+        flag = "set" if pgw.app.state.ride.down else "clear"
+        with quiet():
+            nxt = (await pgw.gw.post("/sessions", json={**WORKER, "stack": "oracle"})).json()
+    doc = r.json()
+    got = {"status": r.status_code, "decision": doc.get("decision", DASH),
+           "reason": doc["error"]["code"] if "error" in doc else doc.get("reason", DASH),
+           "store_read": read, "flag_after": flag, "next_admission": nxt.get("decision")}
+    want = {"status": expected_status, "decision": expected_decision, "reason": expected_reason, "store_read": expected_store_read,
+            "flag_after": expected_flag_after, "next_admission": expected_next_admission}
+    with then(f"status {expected_status}, decision {expected_decision}, reason {expected_reason}, store read {expected_store_read}, "
+              f"flag {expected_flag_after}, the next stack's admission {expected_next_admission}",
+              **{f"expected_{k}": {"expected": want[k], "actual": got[k]} for k in want}):
+        assert got == want, {k: v for k, v in doc.items() if k != "env"}

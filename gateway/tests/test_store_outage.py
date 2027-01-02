@@ -326,3 +326,52 @@ def _row(session_id: str, ts: float):
     from agent_gateway.store import Usage
 
     return _Row(session_id, 200, 5, Usage(), ts, None, "")
+
+
+# -- A statement the server refuses: description | answer | status? | reason? | flag_after? | connection_after? | next_admission? ----
+REFUSED_ROWS = [
+    # severity ERROR: the statement is refused, the connection serves on — this admission fails alone
+    pytest.param("ERROR 54000", 500, DASH, "clear", "kept", "dispatch", id="a statement over a server limit fails for its caller alone ⚖"),
+    # 57014 query_canceled shares class 57 with the shutdown codes: the severity tells them apart
+    pytest.param("ERROR 57014", 500, DASH, "clear", "kept", "dispatch", id="a cancelled statement is no outage"),
+    pytest.param("ERROR 53100", 500, DASH, "clear", "kept", "dispatch", id="a full disk answers, so it is no outage ⚖"),
+    # 57P01 admin_shutdown, severity FATAL: the server ends the connection under the statement — an outage
+    pytest.param("FATAL 57P01", 200, "store-unavailable", "set", "dropped", "defer",
+                 id="a connection the server ends during the statement is an outage"),
+]
+
+
+@pytest.mark.parametrize(("answer", "expected_status", "expected_reason", "expected_flag_after", "expected_connection_after",
+                          "expected_next_admission"), REFUSED_ROWS)
+async def test_a_statement_the_server_refuses(pgw, answer, expected_status, expected_reason, expected_flag_after,  # noqa: F811
+                                              expected_connection_after, expected_next_admission):
+    import psycopg
+
+    world(note="on a Postgres store")
+    severity, sqlstate = answer.split(" ")
+    act = (f"RAISE EXCEPTION 'refused by the test database' USING ERRCODE = '{sqlstate}'" if severity == "ERROR"
+           else "PERFORM pg_terminate_backend(pg_backend_pid()); PERFORM pg_sleep(5)")
+    be = pgw.app.state.sessions.store._be
+    with given(f"a database that answers the insert of task `refused-statement` with {answer}"):
+        with psycopg.connect(pgw.uri, autocommit=True) as conn:
+            conn.execute(f"CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN {act}; RETURN NEW; END $$")
+            conn.execute("CREATE TRIGGER refuse BEFORE INSERT ON sessions FOR EACH ROW WHEN (NEW.task = 'refused-statement')"
+                         " EXECUTE FUNCTION refuse()")
+        pid = be.conn.info.backend_pid
+    with when("POST /sessions of a platform worker with that task, then one of an oracle worker with another"):
+        # the 500 is read as a caller reads it, not as the exception behind it
+        transport = httpx.ASGITransport(app=pgw.app, raise_app_exceptions=False)
+        async with ObservedAsyncClient(transport=transport, base_url="http://gw") as gw:
+            r = await gw.post("/sessions", json={"stack": "platform", "role": "worker", "task": "refused-statement"})
+            flag = "set" if pgw.app.state.ride.down else "clear"
+            kept = be.conn is not None and not be.conn.closed and be.conn.info.backend_pid == pid
+            with quiet():
+                nxt = (await gw.post("/sessions", json={"stack": "oracle", "role": "worker", "task": "another"})).json()
+    got = {"status": r.status_code, "reason": r.json().get("reason", DASH) if r.status_code == 200 else DASH, "flag_after": flag,
+           "connection_after": "kept" if kept else "dropped", "next_admission": nxt["decision"]}
+    want = {"status": expected_status, "reason": expected_reason, "flag_after": expected_flag_after,
+            "connection_after": expected_connection_after, "next_admission": expected_next_admission}
+    with then(f"status {expected_status}, reason {expected_reason}, flag {expected_flag_after}, connection {expected_connection_after}, "
+              f"the next stack's admission {expected_next_admission}",
+              **{f"expected_{k}": {"expected": want[k], "actual": got[k]} for k in want}):
+        assert got == want, r.text
