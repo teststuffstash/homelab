@@ -18,8 +18,8 @@ go to a separate single-node backup Garage outside Longhorn ([`longhorn-backup.m
 
 ## Layout
 
-A Garage node stores nothing until it has a layout role (zone + capacity). The live layout is 130.4 GiB per
-zone × 3 zones, v7 since 2026-12-09. How a layout is changed: §Target architecture, "Layout ops discipline",
+A Garage node stores nothing until it has a layout role (zone + capacity). The live layout is 173.2 GiB per
+zone × 3 zones, v8 since 2027-01-02, on 200Gi data volumes. How a layout is changed: §Target architecture, "Layout ops discipline",
 and step 6 of the build-out; the CLI is `/garage` inside the pod (`kubectl -n garage exec garage-0 -- /garage status`).
 
 ### Who provisions buckets (app-owned — Crossplane, LIVE)
@@ -262,7 +262,8 @@ field → `topology.kubernetes.io/zone`: physical box = zone, every pve-pool VM 
   from pve's x16 slot (the zone was `wk-metal-01`'s 500G MX500 until then; the affinity ANDs the
   node label `homelab.io/garage-disk` onto the zone, so no other pve VM qualifies).
   Losing any one zone keeps quorum (2/3, reads+writes continue). Capacity 140G/zone at
-  build-out, 130.4 GiB/zone since (layout v7 since 2026-12-09 — [ledger](storage-ledger.md) §2026-12-08/09),
+  build-out (130.4 GiB as `layout show` prints it, through v7), 186G = 173.2 GiB/zone since layout v8
+  (2027-01-02, data volumes 150Gi → 200Gi — [ledger](storage-ledger.md) §2027-01-02),
   balanced (usable = smallest zone); the reclaimed footprint is Garage's own old
   `longhorn-bulk` 150Gi×2 + the 30Gi std meta volume, freed when the last pre-build-out pod
   rotated onto the new class.
@@ -277,6 +278,14 @@ field → `topology.kubernetes.io/zone`: physical box = zone, every pve-pool VM 
   reschedule into another zone, which is what keeps `layout assign -z` true.
 - **Layout ops discipline** (garagehq layout doc): stage assigns, review `layout show`, ONE
   `layout apply --version N` against ONE RPC host; never reuse a version number.
+- **Growing the data volumes** (run 2027-01-02, online, no pod restart — [ledger](storage-ledger.md)
+  §2027-01-02): check the promise on each `garage` disk first, since a volume never shrinks back.
+  `kubectl -n garage patch pvc data-garage-N`, one zone at a time, each at its new size and its
+  Longhorn volume healthy before the next. Then `layout assign <id> -z <zone> -c <capacity>` for all
+  three nodes, equal, at about 87 % of the volume (filesystem slack), in one layout version. Last,
+  `persistence.data.size` in [`garage.yaml`](../argocd/platform/garage.yaml) and, once merged,
+  `kubectl -n garage delete sts garage --cascade=orphan` so ArgoCD re-creates the StatefulSet with the
+  new template. Skip that and the next zone rotation creates its data volume at the old size.
 - **Engine:** LMDB stays — upstream recommends it for rf ≥ 2; metadata corruption on one node
   becomes `delete + garage repair tables` (resync from peers), not an incident. fsync +
   snapshots stay as belts.
@@ -378,10 +387,12 @@ original pod only.
    it early in the window), then `… send garage-N` once the new pod is in `Init`. A `SEED-FAIL`
    changes nothing below: the pod starts empty and the native sync does the whole job, as on every
    rotation before 2026-12. The node identity is gone with the meta volume, so it is a new node id: `layout assign
-   <new> -z <zone> -c 140G`, `layout remove <old>`, `apply --version 2` — **assign and remove in
+   <new> -z <zone> -c 186G`, `layout remove <old>`, `apply --version <live + 1>` (186G is the live
+   capacity since 2027-01-02, printed as 173.2 GiB; check `layout show` first and match the other two
+   zones, because the smallest zone is the usable size) — **assign and remove in
    ONE layout version**, never the remove first (a seeded node outside every storage set would try
    to offload its tables; §The loop as built), then
-   `layout skip-dead-nodes --version 2` and, once the two live peers' own v2 sync is done,
+   `layout skip-dead-nodes --version <the same>` and, once the two live peers' own sync to it is done,
    `--allow-missing-data` for the dead id (its data was verified present on both peers first);
    `layout history` then shows one live version. `repair tables` + `repair blocks` on the new pod
    then verify the seed, reconcile the metadata delta and pull the blocks from its two peers — the
