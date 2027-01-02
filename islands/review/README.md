@@ -1,7 +1,8 @@
 # review — the loop's three reviewers (island)
 
-> 🚧 **Frame only (2027-01-02).** There is no spec page, no code and no test here yet, and **nothing in this directory
-> runs in production**. Every old member below is live and authoritative until a switch-over names it.
+> 🚧 **One component (2027-01-02).** The [own-verdict check](specs/own-verdict.md) exists, with its tests, and
+> **nothing live calls it**: nothing in this directory runs in production. Every old member below is live and
+> authoritative until a switch-over names it.
 
 The review island will be built new under `islands/review/`, beside the old scripts it replaces, against the
 pages listed in [specs/](specs/README.md). The location is **provisional**, as for every island
@@ -152,7 +153,8 @@ member's errors, as [scan](../scan/README.md#revert-class) and [launch](../launc
 
 ## Open
 
-- **No page, world, test or component.** The order of work is in
+- **One page of the list has a component** ([own-verdict](specs/own-verdict.md), in `src/review_island/`, gate
+  `bash islands/review/scripts/ci.sh`); nothing live calls it. The order of work is in
   [the intake facts](../../docs/intake/review.md).
 - **The security reviewer's open questions** are listed in
   [the spike](../../docs/spikes/security-review-in-the-loop.md#what-would-settle-it). Its pages are not written before
