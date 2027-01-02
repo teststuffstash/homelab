@@ -1,0 +1,128 @@
+{
+  "repo": "teststuffstash/homelab",
+  "recorder": "islands/review/scripts/record_world.py",
+  "reads": [
+    {
+      "file": "pr-view.4673.json",
+      "argv": [
+        "gh",
+        "pr",
+        "view",
+        "4673",
+        "--repo",
+        "teststuffstash/homelab",
+        "--json",
+        "baseRefName,commits,reviews"
+      ],
+      "read_at": "2027-01-02T15:29:11Z",
+      "sha256": "9585020a0647a5f9a027ef92413dc13c2c87e24054cb50940c1f42fdbbb9e1f1"
+    },
+    {
+      "file": "pulls.4673.commits.json",
+      "argv": [
+        "gh",
+        "api",
+        "repos/teststuffstash/homelab/pulls/4673/commits?per_page=100"
+      ],
+      "read_at": "2027-01-02T15:29:12Z",
+      "sha256": "dae2281796a7dec78d812b8b87332e0e42c970284e176245518d45e8d639beca"
+    },
+    {
+      "file": "graphql.user-content-edits.4673.json",
+      "argv": [
+        "gh",
+        "api",
+        "graphql",
+        "-f",
+        "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number userContentEdits(first:100){nodes{editedAt}}}}}",
+        "-f",
+        "owner=teststuffstash",
+        "-f",
+        "name=homelab",
+        "-F",
+        "number=4673"
+      ],
+      "read_at": "2027-01-02T15:29:13Z",
+      "sha256": "0ddb23d736c227847ffc4886371803a2c834632526a8e4d108395db018f7db2c"
+    },
+    {
+      "file": "pr-view.4687.json",
+      "argv": [
+        "gh",
+        "pr",
+        "view",
+        "4687",
+        "--repo",
+        "teststuffstash/homelab",
+        "--json",
+        "baseRefName,commits,reviews"
+      ],
+      "read_at": "2027-01-02T15:29:13Z",
+      "sha256": "85a90caf1f2ca591dcec253dacd74955dd064c688dfc3bb818e585604df2acce"
+    },
+    {
+      "file": "pulls.4687.commits.json",
+      "argv": [
+        "gh",
+        "api",
+        "repos/teststuffstash/homelab/pulls/4687/commits?per_page=100"
+      ],
+      "read_at": "2027-01-02T15:29:14Z",
+      "sha256": "fd4b14b3d4165fa5cf055dcec2b51c1dcf4cf14053154068cf856557e4916d74"
+    },
+    {
+      "file": "graphql.user-content-edits.4687.json",
+      "argv": [
+        "gh",
+        "api",
+        "graphql",
+        "-f",
+        "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number userContentEdits(first:100){nodes{editedAt}}}}}",
+        "-f",
+        "owner=teststuffstash",
+        "-f",
+        "name=homelab",
+        "-F",
+        "number=4687"
+      ],
+      "read_at": "2027-01-02T15:29:15Z",
+      "sha256": "d12e99a943141e03829df674815dd6080c8262b67be3b571fbe652bda61afe91"
+    },
+    {
+      "file": "compare.master...fd3da0d0f70ecfb37f47735c3a41c02f8671f4ff.diff",
+      "argv": [
+        "gh",
+        "api",
+        "-H",
+        "Accept: application/vnd.github.diff",
+        "repos/teststuffstash/homelab/compare/master...fd3da0d0f70ecfb37f47735c3a41c02f8671f4ff"
+      ],
+      "read_at": "2027-01-02T15:29:16Z",
+      "sha256": "4bd9e00cf0c92f7370759e2f6e4cc23d4654de6169af92a27ea1e248902a7c50"
+    },
+    {
+      "file": "compare.master...1d860ca4c2f49ccf3c55ba55e4634556c9507333.diff",
+      "argv": [
+        "gh",
+        "api",
+        "-H",
+        "Accept: application/vnd.github.diff",
+        "repos/teststuffstash/homelab/compare/master...1d860ca4c2f49ccf3c55ba55e4634556c9507333"
+      ],
+      "read_at": "2027-01-02T15:29:17Z",
+      "sha256": "4bd9e00cf0c92f7370759e2f6e4cc23d4654de6169af92a27ea1e248902a7c50"
+    },
+    {
+      "file": "compare.master...c3622af9882c3429bbdd7f4cddf133ecbf25ef2f.diff",
+      "argv": [
+        "gh",
+        "api",
+        "-H",
+        "Accept: application/vnd.github.diff",
+        "repos/teststuffstash/homelab/compare/master...c3622af9882c3429bbdd7f4cddf133ecbf25ef2f"
+      ],
+      "read_at": "2027-01-02T15:29:17Z",
+      "sha256": "4bd9e00cf0c92f7370759e2f6e4cc23d4654de6169af92a27ea1e248902a7c50"
+    }
+  ]
+}
