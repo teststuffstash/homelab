@@ -146,7 +146,7 @@ class Outcomes:
                      if st["scope"] == "model" and same_model(row.model, st["model"])}
             refuted = self.store.refute_strikes(row.stack, row.task, row.rail, row.model, now,
                                                 providers=self.store.session_providers(row.id), harness=row.harness, twins=twins)
-            log.info("outcome: session=%s clean — refuted %d strike(s) on task %s", row.id, refuted, row.task)
+            log.info("outcome: session=%s clean — refuted %d strike(s) on task %r", row.id, refuted, row.task)
             if row.canary_provider and self.judge is not None:  # the canary's clean ride: the cell enters
                 self.judge(row.model, row.canary_provider, True, None, now, row.id)
         elif not judge and not row.canary_provider and self.store.session_last_throttled(row.id):

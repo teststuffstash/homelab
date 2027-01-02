@@ -537,7 +537,8 @@ class _Sqlite:
 
 
 class StoreUnavailable(Exception):
-    """GW-STORE-OUTAGE: the Postgres store does not answer — no connection could be opened, or the one in use broke."""
+    """GW-STORE-OUTAGE: the Postgres store does not answer — no connection could be opened, the one in
+    use broke, or the server says it cannot serve."""
 
 
 class _Postgres:
@@ -554,7 +555,7 @@ class _Postgres:
         self.conn: psycopg.Connection | None = None
         self.errors: tuple[type[BaseException], ...] = (psycopg.Error, StoreUnavailable)
         # Every connection failure is one of these two classes, but not every one of them is a connection failure
-        # (psycopg 3.3.6 files SQLSTATE classes 40, 53, 54, 55, 57 … under OperationalError): _is_loss decides.
+        # (psycopg 3.3.6 files SQLSTATE classes 40, 53, 54, 55, 57 … under OperationalError): _is_outage decides.
         self._maybe_lost = (psycopg.OperationalError, psycopg.InterfaceError)
         self.unavailable: tuple[type[BaseException], ...] = (StoreUnavailable,)
         self._last_error: str | None = None
@@ -614,18 +615,19 @@ class _Postgres:
                 raise StoreUnavailable(str(e)) from e
         return self.conn
 
-    def _is_loss(self, e) -> bool:
-        """Whether `e` is a connection failure, not a statement the server refused. A loss: the connection is closed
-        (psycopg's `closed` covers `broken`); the error came from the client side (no SQLSTATE); a connection
-        exception (class 08); or a severity of FATAL or PANIC — the server ends the session with it, which psycopg
-        may not have noticed yet. Any other error is the server's answer to a statement, on a connection that serves on."""
-        if self.conn is None or self.conn.closed or not e.sqlstate or e.sqlstate.startswith("08"):
+    def _is_outage(self, e) -> bool:
+        """Whether `e` means the store does not answer, not that the server refused the statement (the page's table,
+        GW-STORE-OUTAGE §What counts as an outage). An outage: the connection is closed (psycopg's `closed` covers
+        `broken`); the error came from the client side (no SQLSTATE); SQLSTATE class 08 (connection exception), 53
+        (insufficient resources) or 57 (operator intervention); or a severity of FATAL or PANIC — the server ends the
+        session with it, which psycopg may not have noticed yet."""
+        if self.conn is None or self.conn.closed or not e.sqlstate or e.sqlstate[:2] in ("08", "53", "57"):
             return True
         return e.diag.severity_nonlocalized in ("FATAL", "PANIC")
 
     def _raise(self, e):
-        """Re-raise `e`: a loss drops the connection and becomes StoreUnavailable; a refused statement stays what it is."""
-        if not self._is_loss(e):
+        """Re-raise `e`: an outage drops the connection and becomes StoreUnavailable; a refused statement stays what it is."""
+        if not self._is_outage(e):
             raise e
         self._drop(e)
         raise StoreUnavailable(str(e)) from e
@@ -708,7 +710,7 @@ class Store:
     @property
     def unavailable(self) -> tuple[type[BaseException], ...]:
         """GW-STORE-OUTAGE: the exceptions read as "the store does not answer" — Postgres: no connection could be
-        opened, or the one in use broke (a statement the server refuses, whatever its class, is outside the set:
+        opened, the one in use broke, or the server cannot serve (a statement the server refuses is outside the set:
         that call fails, never an outage); SQLite: `sqlite3.OperationalError`, which covers the file being unreadable or unwritable but ALSO
         a bad statement ("no such column") — on SQLite a defect reads as an outage. SQLite is not the production
         backend after ADR-175."""

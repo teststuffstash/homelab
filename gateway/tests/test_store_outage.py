@@ -267,6 +267,8 @@ EDGE_ROWS = [
     # row 1 fails every flush with a defect (not an outage): retried on passes 1 and 2, dropped on pass 3 (HEAD_ATTEMPTS = 3), row 2 then written
     pytest.param("flag set, rows 1 and 2 waiting, row 1 a defect on every flush", "3", "2", "clear", 1,
                  id="a row that fails three flushes for a defect is dropped, the rest flows ⚖"),
+    # 53100 on every write is an outage, not a defect of row 1: past HEAD_ATTEMPTS = 3 passes both rows still wait
+    pytest.param("flag set, rows 1 and 2 waiting, the disk full", "4", "none", "set", 0, id="rows wait through a full disk, none dropped ⚖"),
     # the defect clears before the third pass: row 1 is written on pass 3, nothing dropped
     pytest.param("flag set, rows 1 and 2 waiting, row 1 a defect on 2 flushes", "3", "1, 2", "clear", 0,
                  id="a defect that clears before the third pass is written in order"),
@@ -301,6 +303,10 @@ def test_the_buffers_edges(state, passes, expected_stored, expected_flag_after, 
             return real(session_id, status, upstream_ms, usage, ts=ts, incomplete=incomplete, provider=provider, once=once)
 
         store.record_request = record_request  # type: ignore[method-assign]
+    if "the disk full" in state:
+        store._x("CREATE FUNCTION full_disk() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN"
+                 " RAISE EXCEPTION 'could not extend file' USING ERRCODE = '53100'; END $$")
+        store._x("CREATE TRIGGER full_disk BEFORE INSERT ON requests FOR EACH ROW EXECUTE FUNCTION full_disk()")
     with given(f"state: {state}"):
         ride._buffer(_row("s1", 1.0), force=True)  # row 1 in the buffer, the flag set (the outage that took it)
         if "rows 1 and 2" in state:
@@ -332,9 +338,10 @@ def _row(session_id: str, ts: float):
 REFUSED_ROWS = [
     # severity ERROR: the statement is refused, the connection serves on — this admission fails alone
     pytest.param("ERROR 54000", 500, DASH, "clear", "kept", "dispatch", id="a statement over a server limit fails for its caller alone ⚖"),
-    # 57014 query_canceled shares class 57 with the shutdown codes: the severity tells them apart
-    pytest.param("ERROR 57014", 500, DASH, "clear", "kept", "dispatch", id="a cancelled statement is no outage"),
-    pytest.param("ERROR 53100", 500, DASH, "clear", "kept", "dispatch", id="a full disk answers, so it is no outage ⚖"),
+    # classes 53 and 57: the server cannot serve — an outage, though the severity is ERROR
+    pytest.param("ERROR 53100", 200, "store-unavailable", "set", "dropped", "defer", id="a full disk is an outage ⚖"),
+    pytest.param("ERROR 57014", 200, "store-unavailable", "set", "dropped", "defer",
+                 id="a cancelled statement is an outage, as its whole class ⚖"),
     # 57P01 admin_shutdown, severity FATAL: the server ends the connection under the statement — an outage
     pytest.param("FATAL 57P01", 200, "store-unavailable", "set", "dropped", "defer",
                  id="a connection the server ends during the statement is an outage"),

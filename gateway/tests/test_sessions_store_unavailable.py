@@ -1,10 +1,11 @@
-"""GW-SESSIONS-ADMIT §An admission while the store does not answer and §A task key's length (specs/endpoints/sessions.md):
+"""GW-SESSIONS-ADMIT §An admission while the store does not answer and §A task key's shape (specs/endpoints/sessions.md):
 header == the parametrize argnames (`name?` ⇄ `expected_name`), description == the row id. World: policy-default on a Postgres
 store (tests/_outage.py's `pgw` gateway: a fresh database on the throwaway server, its outage real —
 the database refuses every new connection and its open ones are ended)."""
 
 from __future__ import annotations
 
+import json
 import random
 import string
 
@@ -67,9 +68,11 @@ async def test_an_admission_while_the_store_does_not_answer(pgw, store, body, ex
                                                                          expected_retry_after_s), doc
 
 
-# -- A task key's length: description | task | status? | decision? | reason? | store_read? | flag_after? | next_admission? ----
+# -- A task key's shape: description | task | status? | decision? | reason? | store_read? | flag_after? | next_admission? ----
 def _task(cell: str) -> str:
     """`<n> letters` / `<n> four-byte characters`: fixed pseudo-random characters, which Postgres cannot compress."""
+    if cell in ("a NUL", "a lone surrogate"):
+        return "issue" + {"a NUL": "\0", "a lone surrogate": "\ud800"}[cell] + "-1"
     n, _, kind = cell.partition(" ")
     rnd = random.Random(1)
     if kind == "letters":
@@ -77,22 +80,24 @@ def _task(cell: str) -> str:
     return "".join(chr(rnd.randrange(0x20000, 0x2A000)) for _ in range(int(n)))  # CJK extension B: 4 bytes each in UTF-8
 
 
-LENGTH_ROWS = [
-    # sessions.schema.json post.input.task maxLength = 512 characters
-    pytest.param("512 letters", 200, "dispatch", DASH, "yes", "clear", "dispatch", id="a task key at the bound dispatches ⚖"),
-    # 512 × 4 bytes = 2048 bytes, under the 2704 bytes a Postgres btree index row may hold
-    pytest.param("512 four-byte characters", 200, "dispatch", DASH, "yes", "clear", "dispatch",
-                 id="a task key at the bound in four-byte characters is stored too"),
-    pytest.param("513 letters", 400, DASH, "malformed-body", "no", "clear", "dispatch",
-                 id="a task key one character over the bound is malformed, the store not read"),
-    pytest.param("3000 letters", 400, DASH, "malformed-body", "no", "clear", "dispatch",
-                 id="a task key longer than an index row holds is malformed the same"),
+DISPATCHED = (200, "dispatch", DASH, "yes", "clear", "dispatch")
+MALFORMED = (400, DASH, "malformed-body", "no", "clear", "dispatch")
+SHAPE_ROWS = [  # the bound: 2048 bytes of UTF-8 (sessions.md); a Postgres btree index row holds 2704
+    pytest.param("2000 letters", *DISPATCHED, id="a long task key dispatches"),
+    pytest.param("2048 letters", *DISPATCHED, id="a task key at the byte bound dispatches ⚖"),
+    pytest.param("2049 letters", *MALFORMED, id="a task key one byte over the bound is malformed, the store not read"),
+    # 512 × 4 = 2048 bytes; 513 × 4 = 2052
+    pytest.param("512 four-byte characters", *DISPATCHED, id="the bound counts bytes: 2048 of them in four-byte characters dispatch"),
+    pytest.param("513 four-byte characters", *MALFORMED, id="the bound counts bytes: 2052 of them in four-byte characters are malformed"),
+    pytest.param("3000 letters", *MALFORMED, id="a task key longer than an index row holds is malformed the same"),
+    pytest.param("a NUL", *MALFORMED, id="a NUL character is malformed"),
+    pytest.param("a lone surrogate", *MALFORMED, id="a lone surrogate is malformed"),
 ]
 
 
 @pytest.mark.parametrize(("task", "expected_status", "expected_decision", "expected_reason", "expected_store_read",
-                          "expected_flag_after", "expected_next_admission"), LENGTH_ROWS)
-async def test_a_task_keys_length(pgw, monkeypatch, task, expected_status, expected_decision, expected_reason, expected_store_read,  # noqa: F811
+                          "expected_flag_after", "expected_next_admission"), SHAPE_ROWS)
+async def test_a_task_keys_shape(pgw, monkeypatch, task, expected_status, expected_decision, expected_reason, expected_store_read,  # noqa: F811
                                   expected_flag_after, expected_next_admission):
     world(note="on a Postgres store")
     store, calls = pgw.app.state.sessions.store, []
@@ -101,7 +106,8 @@ async def test_a_task_keys_length(pgw, monkeypatch, task, expected_status, expec
     with given(f"task = {task}"):
         key = _task(task)
     with when("POST /sessions of a platform worker with that task, then one of an oracle worker"):
-        r = await pgw.gw.post("/sessions", json={**WORKER, "task": key})
+        r = await pgw.gw.post("/sessions", content=json.dumps({**WORKER, "task": key}),  # ASCII escapes: \ud800 as a caller sends it
+                              headers={"content-type": "application/json"})
         read = "yes" if calls else "no"
         flag = "set" if pgw.app.state.ride.down else "clear"
         with quiet():

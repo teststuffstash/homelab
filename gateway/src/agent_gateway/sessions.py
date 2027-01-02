@@ -71,9 +71,9 @@ TOKEN_PREFIX = "gws_"
 HELD_UNPULLED_S = 300.0
 STORE_RETRY_AFTER = str(int(FLUSH_S))
 TOKEN_CHARS = 32  # url-safe chars after the prefix
-# GW-SESSIONS-ADMIT §A task key's length ⚖ (sessions.schema.json post.input.task maxLength): characters, so at most 2048
-# bytes of UTF-8 — under the 2704 bytes a Postgres btree index row holds (`sessions_task`, `strikes_task`).
-TASK_MAX = 512
+# GW-SESSIONS-ADMIT §A task key's shape ⚖: bytes of UTF-8, under the 2704 bytes a Postgres btree index row holds
+# (`sessions_task`, `strikes_task` — the latter beside the stack's name).
+TASK_MAX_BYTES = 2048
 
 
 def new_token() -> str:
@@ -160,8 +160,14 @@ def parse_admission(policy: Policy, body: object) -> Admission:
         v = body.get(key)
         if not isinstance(v, str) or not v:
             raise BadRequest("malformed-body", f"{key} is required (non-empty string)")
-    if len(body["task"]) > TASK_MAX:
-        raise BadRequest("malformed-body", f"task is at most {TASK_MAX} characters, not {len(body['task'])}")
+    try:
+        size = len(body["task"].encode())
+    except UnicodeEncodeError:  # a lone surrogate (JSON's \ud800): no UTF-8, so no store can hold it
+        raise BadRequest("malformed-body", "task is not encodable as UTF-8 (a lone surrogate)") from None
+    if "\0" in body["task"]:
+        raise BadRequest("malformed-body", "task holds a NUL character")
+    if size > TASK_MAX_BYTES:
+        raise BadRequest("malformed-body", f"task is at most {TASK_MAX_BYTES} bytes of UTF-8, not {size}")
     role_name = body["role"]
     if role_name not in policy.roles:
         raise BadRequest("malformed-body", f"role {role_name!r} is not in the role enum / policy")
@@ -424,7 +430,7 @@ class SessionService:
         if struck_harnesses:
             adm = replace(adm, passed_over=self._passed_over(adm))
         if adm.rail_override:
-            log.info("session: explicit rail override %s for %s/%s (operator)", adm.rail_override, adm.stack.name, adm.task)
+            log.info("session: explicit rail override %s for %s/%r (operator)", adm.rail_override, adm.stack.name, adm.task)
             if adm.rail_override not in adm.role.rails:
                 return self._defer(adm, "role-rail-denied", f"role {adm.role.name} may not ride rail {adm.rail_override}")
             candidates = [adm.rail_override]
@@ -480,7 +486,7 @@ class SessionService:
             supersede.append(dup)
         for dup in supersede:
             self._released(self.store.release(dup, self.clock(), reason="superseded"))
-            log.warning("session: superseded id=%s — the same caller re-admitted %s/%s round %d attempt %d",
+            log.warning("session: superseded id=%s — the same caller re-admitted %s/%r round %d attempt %d",
                         dup, adm.stack.name, adm.task, adm.round, adm.attempt)
         capacity_blocked: list[tuple[str, str, float, str]] = []  # (rail, reason, free_at, detail)
         cred_blocked: list[str] = []
@@ -495,7 +501,7 @@ class SessionService:
         # is the cheaper twin first, which is the other preference; the role's rail order stands.
         strongest = adm.prefer == "strongest"
         if strongest:
-            log.info("session: prefer strongest for %s/%s — each rail's tier %s list is walked strongest first by score, no rail choice",
+            log.info("session: prefer strongest for %s/%r — each rail's tier %s list is walked strongest first by score, no rail choice",
                      adm.stack.name, adm.task, adm.tier)
         choice = None if strongest else self.rail_choice(
             adm, [r for r in candidates
@@ -568,7 +574,7 @@ class SessionService:
                     # excludes no model (a cell another harness speaks stays a candidate), and a mixed
                     # Go rail keeps walking its other-dialect cells (§The harness follows the cell).
                     exhausted.append(f"{rail} {m} (harness {cell_harness})")
-                    log.info("session: rail %s cell %s skipped — harness %s is struck for task %s",
+                    log.info("session: rail %s cell %s skipped — harness %s is struck for task %r",
                              rail, m, cell_harness, adm.task)
                     continue
                 if adm.harness_explicit and not self._cell_speaks(rail, m, adm.harness):
@@ -917,11 +923,11 @@ class SessionService:
         self.metrics.session_decision("none", adm.role.name, adm.stack.name, "defer")
         detail += adm.passed_over
         if escalate:  # cells-exhausted: no retry_after_s — waiting does not help, a human / the coordinator decides
-            log.info("session: defer %s (escalate) stack=%s role=%s task=%s attempt=%d — %s",
+            log.info("session: defer %s (escalate) stack=%s role=%s task=%r attempt=%d — %s",
                      reason, adm.stack.name, adm.role.name, adm.task, adm.attempt, detail)
             return JSONResponse({"decision": "defer", "reason": reason})
         retry = retry_after_s if retry_after_s is not None else self.policy.defer_retry_s
-        log.info("session: defer %s retry_after_s=%d stack=%s role=%s task=%s — %s",
+        log.info("session: defer %s retry_after_s=%d stack=%s role=%s task=%r — %s",
                  reason, retry, adm.stack.name, adm.role.name, adm.task, detail)
         return JSONResponse({"decision": "defer", "reason": reason, "retry_after_s": retry})
 
@@ -985,7 +991,7 @@ class SessionService:
             if on_dispatch is not None:
                 on_dispatch()
             self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
-            log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s%s bind=%s/%s pod=%s caller=%s",
+            log.info("session: dispatch id=%s stack=%s role=%s task=%r attempt=%d rail=%s harness=%s model=%s%s bind=%s/%s pod=%s caller=%s",
                      sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
                      f" version={version}" if version else "", adm.bind.namespace, adm.bind.serviceaccount, adm.bind.pod or "(any)", who)
             return JSONResponse({
@@ -1008,7 +1014,7 @@ class SessionService:
         if adm.caller_pod and adm.caller:  # an unbound session lives in its caller's pod (GW-SESSIONS-LIVENESS)
             self.store.set_live_pod(row.id, adm.caller.split(":")[2], adm.caller_pod, adm.caller_pod_uid)
         self.metrics.session_decision(rail, adm.role.name, adm.stack.name, "dispatch")
-        log.info("session: dispatch id=%s stack=%s role=%s task=%s attempt=%d rail=%s harness=%s model=%s%s caller=%s",
+        log.info("session: dispatch id=%s stack=%s role=%s task=%r attempt=%d rail=%s harness=%s model=%s%s caller=%s",
                  sid, adm.stack.name, adm.role.name, adm.task, adm.attempt, rail, adm.harness, model,
                  f" version={version}" if version else "", who)
         return JSONResponse({
@@ -1094,7 +1100,7 @@ class SessionService:
 
     def _held(self, adm: Admission, row: Session, why: str) -> JSONResponse:
         """GW-SESSIONS-RETRY: a re-admission of a key whose earlier session is being served — nothing released, nothing minted."""
-        log.warning("session: held — %s/%s round %d attempt %d: earlier session %s is %s", adm.stack.name, adm.task,
+        log.warning("session: held — %s/%r round %d attempt %d: earlier session %s is %s", adm.stack.name, adm.task,
                     adm.round, adm.attempt, row.id, why)
         return error(409, "held", f"the earlier session {row.id} of this (stack, task, round, attempt) is still being served: {why}")
 
