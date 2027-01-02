@@ -286,5 +286,61 @@
     "new": "writes none; parent —; error —",
     "ruling": "old",
     "why": "The page says an issue that is a sub-issue of another issue is not bound, and the act goes on as after a bind (specs/findings.md RETRO-ACCEPT-QUEUE, ⚖ an issue that has a parent). The old member's `apply` looks only at the sub-issues of the parent it takes and sends the bind (agents/retro_queue.py)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ an origin that is a pull request is refused before filing",
+    "old": "writes none; parent —; error expected canonical issue URL",
+    "new": "writes none; parent —; error origin_issue must be a GitHub issue URL",
+    "ruling": "old",
+    "why": "The page says an `origin_issue` a decision names that is no GitHub issue URL is refused with `origin_issue must be a GitHub issue URL` before the marker is looked for and before the issue is filed (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `apply` refuses it with its issue-URL check's own text (agents/retro_queue.py `issue_ref`)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ an origin with a slash after its number is refused",
+    "old": "writes none; parent —; error expected canonical issue URL",
+    "new": "writes none; parent —; error origin_issue must be a GitHub issue URL",
+    "ruling": "old",
+    "why": "The page says an `origin_issue` a decision names that is no GitHub issue URL is refused with `origin_issue must be a GitHub issue URL` before the marker is looked for and before the issue is filed (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `apply` refuses it with its issue-URL check's own text (agents/retro_queue.py `issue_ref`)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ an origin that is a bare number is refused",
+    "old": "writes none; parent —; error expected canonical issue URL",
+    "new": "writes none; parent —; error origin_issue must be a GitHub issue URL",
+    "ruling": "old",
+    "why": "The page says an `origin_issue` a decision names that is no GitHub issue URL is refused with `origin_issue must be a GitHub issue URL` before the marker is looked for and before the issue is filed (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `apply` refuses it with its issue-URL check's own text (agents/retro_queue.py `issue_ref`)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ an origin that is no text is refused",
+    "old": "writes none; parent —; error crash TypeError",
+    "new": "writes none; parent —; error origin_issue must be a GitHub issue URL",
+    "ruling": "old",
+    "why": "The page says an `origin_issue` a decision names that is no GitHub issue URL is refused with `origin_issue must be a GitHub issue URL` before the marker is looked for and before the issue is filed (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `issue_ref` does not check the type and ends in a traceback (TypeError, agents/retro_queue.py)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ an empty origin is refused",
+    "old": "writes create, receipt, bind, labels; parent batch; error —",
+    "new": "writes none; parent —; error origin_issue must be a GitHub issue URL",
+    "ruling": "old",
+    "why": "The page says an `origin_issue` a decision names that is no GitHub issue URL is refused with `origin_issue must be a GitHub issue URL` before the marker is looked for and before the issue is filed (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member reads an empty text as no `origin_issue` and files under the batch (agents/retro_queue.py)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ an unfit origin is not replaced by the batch",
+    "old": "writes none; parent —; error expected canonical issue URL",
+    "new": "writes none; parent —; error origin_issue must be a GitHub issue URL",
+    "ruling": "old",
+    "why": "The page says an `origin_issue` a decision names that is no GitHub issue URL is refused with `origin_issue must be a GitHub issue URL` before the marker is looked for and before the issue is filed (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `apply` refuses it with its issue-URL check's own text (agents/retro_queue.py `issue_ref`)."
+  },
+  {
+    "requirement": "RETRO-ACCEPT-QUEUE",
+    "case": "⚖ a held receipt with an unfit origin is refused",
+    "old": "writes none; parent —; error expected canonical issue URL",
+    "new": "writes none; parent —; error origin_issue must be a GitHub issue URL",
+    "ruling": "old",
+    "why": "The page says an `origin_issue` a decision names that is no GitHub issue URL is refused with `origin_issue must be a GitHub issue URL` before the marker is looked for and before the issue is filed (specs/findings.md RETRO-ACCEPT-QUEUE; an `x-errors` key of `$defs.decision` in findings.schema.json). The old member's `apply` refuses it with its issue-URL check's own text (agents/retro_queue.py `issue_ref`)."
   }
 ]

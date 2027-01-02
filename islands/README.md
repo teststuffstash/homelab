@@ -30,10 +30,12 @@ section — not on master) measured as separable pieces of the agent loop. They 
 | [scan](scan/README.md) | `SCAN-` | [specs/](scan/specs/README.md) | [scan.md](../docs/intake/scan.md) | the coordinator scan's decision + dispatch, the GitHub grammar, the updater, the review reflex, the major handoff, liveness signals |
 | [launch](launch/README.md) | `LAUNCH-` | [specs/](launch/specs/README.md) | [launch.md](../docs/intake/launch.md) | the ride: dispatch params × recipe × claim → gateway admission → context bundle → pod env → outcome |
 | [retro](retro/README.md) | `RETRO-` | [specs/](retro/specs/README.md) | [retro.md](../docs/intake/retro.md) | the weekly retro series: guard, pipeline, activity, cells, harvest, findings |
+| [review](review/README.md) | `REVIEW-` | [specs/](review/specs/README.md) | [review.md](../docs/intake/review.md) | 🚧 frame only: three reviewer types — the code reviewer, the specs reviewer, and a new security reviewer |
 | [intake](intake/README.md) | `INTAKE-` | [specs/](intake/specs/README.md) | [intake.md](../docs/intake/intake.md) | island intake as it runs today, moved into one directory (#3575): the rules, the selector, the launcher script, the tests |
 
-Not started: `review` (the code and specs reviewers, the IAC-G04 sentinel) and a fresh build of
-`intake` (island intake, the deep dig, the responder) — the spike drafted both; they wait. The
+`review` is **framed, nothing built**: its README, its index of proposed pages and its facts file exist, and every old
+reviewer stays live. The IAC-G04 sentinel is not a member of it (operator, 2027-01-02). Not started: a fresh build of
+`intake` (island intake, the deep dig, the responder) — the spike drafted it; it waits. The
 [`intake/`](intake/README.md) row above is the running island intake in one place, not that build.
 
 ## What every island shares (and what is not built)
@@ -86,7 +88,11 @@ An island is a rebuild, not a port. Four rules bind every item on every island:
    from public repos only. The reader parses it strictly: a missing field is an error, never a
    default. The page renders only the fields a row reads. A hand-written supplier answer validates
    against the supplier's schema. Where no recording exists the row is `⚑ gap`, and the recorder
-   or the world is the item that comes before the component.
+   or the world is the item that comes before the component. **Any island may read any island's
+   world** (operator, 2027-01-02): access is not the boundary. The reader follows the rules the
+   world was made under — how it was recorded, what was removed, which fields are whole and which
+   are overrides — as its owning island states them, and those may differ from its own island's.
+   A world whose making is stated nowhere is a `⚑ gap` for the reader: the statement comes first.
 3. **New components are Python** (ADR-113: logic is Python), with their own test hooks.
 4. **Replay is a comparison, not the gate.** The replay families a page names
    (`agents/replay/fixtures/**`, read-only) run against the old member and the new component;

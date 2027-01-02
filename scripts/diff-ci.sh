@@ -107,7 +107,8 @@ MAP=(
   # No ci.yaml step: GitHub's `ci` runs the same lint inside mgmt-policy-test (mgmt-window-test.sh).
   "substrate-window-lint:^(\\.github/renovate-global\\.json$|policy/mgmt/plan-input\\.yaml$|scripts/substrate-window-lint\\.sh$|mgmt/scripts/mgmt-(lib|tools)\\.sh$)"
   "prometheus-rules-lint:$PROM_PATHS"
-  "exporter-self-test:^argocd/resources/github-exporter/"
+  # + the scan's grammar: the self-test holds the exporter's copy of the blocked-on reader to it (#5812)
+  "exporter-self-test:^(argocd/resources/github-exporter/|islands/scan/src/scan_island/grammar\.py$)"
   # the chart-revert receiver's unittest suite (fu-1990 design Parts 4 + 7). Until 2026-12-21 no gate
   # ran it at all. No ci.yaml step yet (ci.yaml is pin-only-guarded; operator-direct).
   "chart-revert-self-test:^argocd/resources/chart-revert/"

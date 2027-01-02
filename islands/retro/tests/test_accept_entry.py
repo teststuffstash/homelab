@@ -6,6 +6,7 @@ import copy
 import allure
 import pytest
 from conftest import rule
+from test_accept_act import page_rows
 
 from retro_island.accept_entry import accept
 
@@ -38,6 +39,14 @@ ROWS = [
     ('a decision the reconciliation refuses is refused', '—', 'a, b', '—', 'a canonical, b no URL', '—', '—', 'yes', '—', 'none', '—', 'decision evidence must be URLs'),
 ]
 
+# The rows on an unfit `origin_issue` take their cells from the page.
+GIVEN_ORIGIN = "new work with origin "
+PAGE_ROWS = [r for r in page_rows("| " + " | ".join(
+    ["description", *(h.removeprefix("expected_") + "?" if h.startswith("expected_") else h for h in HEADERS.split(", "))]) + " |")
+    if GIVEN_ORIGIN in r[4]]
+assert len(PAGE_ROWS) == 2
+ROWS += PAGE_ROWS
+
 KEYS = ("platform/decisions.json", "platform/acceptance-receipts.json", "platform/acceptance.json")
 
 
@@ -46,6 +55,9 @@ def decision(kind, letter):
     if kind == "unaccepted":
         return d
     d.update({"accepted_by": "seat", "accepted_at": NOW})
+    if kind.startswith(GIVEN_ORIGIN):
+        d["origin_issue"] = kind.removeprefix(GIVEN_ORIGIN)
+        kind = "new work"
     if kind == "no URL":
         d.update({"canonical_issue": CANON[letter], "evidence": ["not-a-url"]})
     elif kind == "refused block":

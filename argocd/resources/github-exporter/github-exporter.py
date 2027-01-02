@@ -1333,6 +1333,65 @@ def codeowner_park_verdict(repo, pr, private=False):
     return bool(codeowned_paths(rules, paths))
 
 
+# The `blocked-on:` marker of a worker PR (homelab#5812): a coordinator may park a PR that has changes
+# requested or failed CI on an open issue/PR by comment alone, which no label series shows. A COPY of
+# islands/scan/src/scan_island/grammar.py (this pod has one script, no checkout); `--self-test`
+# imports the original and fails when the pattern or the reader's answers differ.
+_TARGET = r"(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#)?[0-9]+"
+BLOCKED_ON = re.compile(rf"blocked-on: (human|issue={_TARGET}|pr={_TARGET})")
+WORKER_HEAD = re.compile(r"fix/issue-[0-9]+-.+")
+BLOCKED_ON_IDLE_S = 7200
+_blocked_on_cache = {}  # (repo, number) -> (updatedAt, marker) of the last SUCCESSFUL comments read
+
+
+def newest_blocked_on(bodies):
+    """The newest comment body that has a `blocked-on: ` line: its index and the marker of its last
+    such line (None: a value outside the grammar). None when no body has such a line."""
+    for i in range(len(bodies) - 1, -1, -1):
+        found = [line for line in bodies[i].split("\n") if line.startswith("blocked-on: ")]
+        if found:
+            m = BLOCKED_ON.match(found[-1])
+            return i, (m[1] if m else None)
+    return None
+
+
+def blocked_on_lines(lines, repo, pr, *, ci_failed):
+    """Emit github_pull_request_blocked_on for one open PR, when its marker names a target that is
+    open or unreadable. Comments are read only for an idle worker PR with changes requested or failed
+    CI, and again only when `updatedAt` moves; the target is read once per poll. Never raises."""
+    number, updated = pr["number"], pr["updatedAt"]
+    if not (WORKER_HEAD.fullmatch(pr["headRefName"])
+            and (ci_failed or pr["reviewDecision"] == "CHANGES_REQUESTED")
+            and time.time() - epoch(updated) >= BLOCKED_ON_IDLE_S):
+        return
+    cached = _blocked_on_cache.get((repo, number))
+    if cached and cached[0] == updated:
+        marker = cached[1]
+    else:
+        try:
+            bodies = [c.get("body") or "" for c in
+                      gh_paged(f"/repos/{ORG}/{repo}/issues/{number}/comments?per_page=100", None)]
+        except Exception as exc:  # not cached: the next poll reads again
+            print(f"blocked-on: comments of {ORG}/{repo}#{number} unreadable: {exc}", flush=True)
+            return
+        found = newest_blocked_on(bodies)
+        marker = found[1] if found else None
+        _blocked_on_cache[(repo, number)] = (updated, marker)
+    if marker is None or marker == "human":
+        return
+    kind, ref = marker.split("=")
+    slug, _, target_number = ref.rpartition("#")  # a bare number is the PR's own repository
+    try:
+        state = gh(f"/repos/{slug or f'{ORG}/{repo}'}/{'issues' if kind == 'issue' else 'pulls'}/{target_number}")["state"]
+        if state not in ("open", "closed"):
+            raise ValueError(f"unknown state {state!r}")
+    except Exception:
+        state = "unreadable"
+    if state != "closed":
+        lines.append(metric("github_pull_request_blocked_on",
+                            {"owner": ORG, "repo": repo, "number": number, "target": state}, 1))
+
+
 def collect_open_prs(lines):
     """Emit per-open-PR review + CI state — the input the running-agents dashboard's stall detector
     needs (a green, unapproved PR with no reviewer acting on it = the 2.5h silent stall measured
@@ -1358,6 +1417,8 @@ def collect_open_prs(lines):
         "review_required|none) + ci_state (success|failure|pending|error|none) + draft ride as labels.",
         "# TYPE github_pull_request_updated_timestamp gauge",
         "# HELP github_pull_request_updated_timestamp Last-updated epoch of each open PR (age = time()-this).",
+        "# TYPE github_pull_request_blocked_on gauge",
+        "# HELP github_pull_request_blocked_on 1 per idle worker PR (changes requested or failed CI) whose newest blocked-on: marker names an issue/PR that is open (target=\"open\") or cannot be read (target=\"unreadable\").",
         # Agent-loop guards (docs/agents/merge-path.md §Runaway dispatch): this is the detection
         # path INDEPENDENT of the review-reflex's own breaker — different code, different token —
         # born from the 2026-07-12 oracle-fleet#13 loop (12 duplicate reviewer approvals before the
@@ -1439,6 +1500,9 @@ def collect_open_prs(lines):
                 lines.append(metric("github_pull_request_open", labels, 1))
                 lines.append(metric("github_pull_request_updated_timestamp", labels, epoch(pr["updatedAt"])))
                 ident = {"owner": ORG, "repo": repo["name"], "number": pr["number"]}
+                # `error` is a red commit status on the rollup; from runs it is a stale/unknown mix.
+                blocked_on_lines(lines, repo["name"], pr,
+                                 ci_failed=ci_state == "failure" or (bool(rollup) and ci_state == "error"))
                 label_names = {lab["name"] for lab in (pr.get("labels") or {}).get("nodes") or [] if lab}
                 for lab in (pr.get("labels") or {}).get("nodes") or []:
                     if lab:
@@ -1608,6 +1672,8 @@ def collect_open_prs(lines):
                         verdicts[login] = verdicts.get(login, 0) + 1
                 for login, count in verdicts.items():
                     lines.append(metric("github_pull_request_reviews_recent", {**ident, "author": login}, count))
+            for key in [k for k in _blocked_on_cache if k[0] == repo["name"] and k[1] not in open_now]:
+                del _blocked_on_cache[key]
             # ADR-106 (6): PRs that LEFT the open set since last poll — the merge edge.
             # Unresolved numbers (transient read/POST failure) stay in the tracked set so they
             # vanish AGAIN next poll and retry — the prev-set is the only memory this edge has.
@@ -2999,6 +3065,125 @@ def _parse_closing_issue(body):
     return int(m.group(1)) if m else None
 
 
+def _test_blocked_on_grammar():
+    """The copied marker reader against the scan's own (homelab#5812). The bodies are the rows of
+    "Where does a `blocked-on:` marker count?" in islands/scan/specs/github-grammar.md."""
+    src = os.path.join(_HERE, "..", "..", "..", "islands", "scan", "src")
+    sys.path.insert(0, src)
+    try:
+        from scan_island import grammar
+    finally:
+        sys.path.remove(src)
+    assert (BLOCKED_ON.pattern, BLOCKED_ON.flags) == (grammar.BLOCKED_ON.pattern, grammar.BLOCKED_ON.flags), \
+        "the blocked-on pattern differs from islands/scan/src/scan_island/grammar.py"
+    other = "teststuffstash/agent-runtime"
+    url = "https://github.com/teststuffstash/agent-runtime/issues/181"
+    cases = {
+        "line1": ["blocked-on: human"],
+        "mid": ["a\nb\nblocked-on: issue=7"],
+        "absent": ["no marker"],
+        "quoted": ["> blocked-on: human"],
+        "marker-read-graphql-drained": ["blocked-on: human"],
+        "mid-line-mention-inert": ["the ruling said blocked-on: human yesterday"],
+        "older-marker-under-newer-comment": ["blocked-on: human", "no marker"],
+        "other-repository-issue": [f"blocked-on: issue={other}#181"],
+        "other-repository-pr": [f"blocked-on: pr={other}#215"],
+        "repository-without-owner": ["blocked-on: issue=agent-runtime#181"],
+        "url-is-no-marker": [f"blocked-on: issue={url}"],
+        # beyond the table: the last line of a comment wins, a newer comment replaces, CRLF bodies
+        "last-line-wins": ["blocked-on: issue=1\nblocked-on: pr=2"],
+        "newer-replaces": ["blocked-on: issue=1", "blocked-on: human"],
+        "newer-invalid-replaces": ["blocked-on: issue=1", "blocked-on: nobody"],
+        "crlf": ["blocked-on: issue=7\r\nmore"],
+    }
+    for name, tail in cases.items():
+        bodies = ["recorded comment"] + tail
+        ours, theirs = newest_blocked_on(bodies), grammar.newest_blocked_on(bodies)
+        assert ours == theirs, f"blocked-on case {name}: exporter {ours} != scan {theirs}"
+
+
+def _test_blocked_on_series():
+    """github_pull_request_blocked_on through collect_open_prs, against a stubbed GitHub."""
+    stubbed = ("gh", "graphql", "_goal_fields_ok", "_open_prs_prev", "_queued_prev", "_blocked_on_cache")
+    saved = {name: globals()[name] for name in stubbed}
+    old, new = "2026-01-01T00:00:00Z", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    pr = {"number": 7, "isDraft": False, "createdAt": old, "updatedAt": old, "reviewDecision": "CHANGES_REQUESTED",
+          "baseRefName": "master", "headRefName": "fix/issue-1-x", "headRefOid": "",
+          "commits": {"nodes": [{"commit": {"committedDate": old, "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+    world = {"comments": [], "targets": {}}
+    reads = []
+
+    def fake_gh(path, token=None):
+        reads.append(path)
+        if "/issues/7/comments" in path:
+            if world["comments"] is None:
+                raise RuntimeError("502")
+            return [{"id": i, "body": body} for i, body in enumerate(world["comments"])]
+        if "/actions/runs" in path:
+            return {"workflow_runs": []}
+        return {"state": world["targets"][path]}  # unknown path (wrong number, pr= on an issue) raises
+
+    def poll(pull):
+        reads.clear()
+        globals()["graphql"] = lambda q, v: {"organization": {"repositories": {
+            "nodes": [{"name": "r", "pullRequests": {"nodes": [pull] if pull else []}}],
+            "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
+        lines = []
+        collect_open_prs(lines)
+        return [ln for ln in lines if ln.startswith("github_pull_request_blocked_on{")]
+
+    def series(target):
+        return [metric("github_pull_request_blocked_on",
+                       {"owner": ORG, "repo": "r", "number": 7, "target": target}, 1)]
+
+    def comment_reads():
+        return sum("/comments" in path for path in reads)
+
+    def fresh(pull, *comments, **targets):
+        _blocked_on_cache.clear()
+        world["comments"] = list(comments)
+        world["targets"] = {f"/repos/{ORG}/r/{k.replace('_', '/')}": v for k, v in targets.items()}
+        return poll(pull)
+
+    try:
+        globals().update(gh=fake_gh, _goal_fields_ok=False, _open_prs_prev={}, _queued_prev={}, _blocked_on_cache={})
+        # line 2: open / closed, for both kinds and both spellings
+        assert fresh(pr, "blocked-on: issue=3", issues_3="open") == series("open")
+        assert fresh(pr, "blocked-on: pr=4", pulls_4="closed") == []  # closed or merged
+        assert fresh(pr, "blocked-on: issue=3", issues_3="closed") == []
+        _blocked_on_cache.clear()
+        world.update(comments=["blocked-on: pr=o/other#9"], targets={"/repos/o/other/pulls/9": "open"})
+        assert poll(pr) == series("open")
+        # line 3: a target that cannot be read
+        assert fresh(pr, "blocked-on: pr=3", issues_3="open") == series("unreadable")
+        assert fresh(pr, "blocked-on: issue=99") == series("unreadable")
+        # line 4: human, outside the grammar, none; a newer marker replaces the older
+        for comments in (["blocked-on: human"], ["blocked-on: nobody"], [], ["blocked-on: issue=3", "blocked-on: human"]):
+            assert fresh(pr, *comments, issues_3="open") == [], comments
+        # line 1: only an idle worker PR with changes requested or failed CI is read at all
+        red = {"nodes": [{"commit": {"committedDate": old, "statusCheckRollup": {"state": "FAILURE"}}}]}
+        for change, read in (({"reviewDecision": "REVIEW_REQUIRED"}, False), ({"updatedAt": new}, False),
+                             ({"headRefName": "spike/x"}, False),
+                             ({"reviewDecision": "REVIEW_REQUIRED", "commits": red}, True)):
+            got = fresh({**pr, **change}, "blocked-on: issue=3", issues_3="open")
+            assert (got, comment_reads()) == ((series("open"), 1) if read else ([], 0)), (change, got)
+        # line 5: unreadable comments: no series, and the next poll tries again
+        _blocked_on_cache.clear()
+        world["comments"] = None
+        assert poll(pr) == [] and comment_reads() == 1
+        world["comments"] = ["blocked-on: issue=3"]
+        assert poll(pr) == series("open") and comment_reads() == 1
+        # line 6: no second comments read until updatedAt moves; one target read per poll
+        assert poll(pr) == series("open") and comment_reads() == 0
+        assert reads.count(f"/repos/{ORG}/r/issues/3") == 1, reads
+        world["comments"] = ["blocked-on: human"]
+        assert poll({**pr, "updatedAt": "2026-01-02T00:00:00Z"}) == [] and comment_reads() == 1
+        poll(None)
+        assert not _blocked_on_cache, "a PR that left the open set is dropped from the cache"
+    finally:
+        globals().update(saved)
+
+
 def self_test():
     """`python3 github-exporter.py --self-test` — the descendant walk against a recorded tree."""
     assert parse_budget_usd("Budget: $12.50\n") == 12.5
@@ -3006,6 +3191,9 @@ def self_test():
     assert parse_budget_usd("Budget: 16\nBudget: 99\n") == 16.0, "FIRST line wins (ADR-102)"
     assert parse_budget_usd("Budget: to be decided\n") is None, "unreadable ⇒ absent, never 0"
     assert parse_budget_usd(None) is None and parse_budget_usd("") is None
+
+    _test_blocked_on_grammar()
+    _test_blocked_on_series()
 
     # ── #1137: closing-keyword regex coverage ────────────────────────────────────────────────────
     # All 12 closing-keyword forms (3 roots × 4 inflections) must parse.
@@ -4933,7 +5121,7 @@ def self_test():
           "GraphQL partial-data error classification and counter metrics (homelab#1405), "
           "poll_forever incremental-cycle behavior with monotonic _body growth, dedup counter "
           "per cycle, and _last_success-only-on-full-success, dependency coverage gauges + "
-          "Renovate liveness + their alert-copy pins (homelab#1992), per-subject mgmt-apply refusals (FU-252), codeowner-park precision (CODEOWNERS match + every required bot))")
+          "Renovate liveness + their alert-copy pins (homelab#1992), per-subject mgmt-apply refusals (FU-252), codeowner-park precision (CODEOWNERS match + every required bot), blocked-on marker series + grammar parity (homelab#5812))")
     return 0
 
 
