@@ -1,0 +1,293 @@
+# "Teststuff site — the blog promise" (uid teststuff-site-blog-promise): the data behind the two rules in
+# blog-promise.yaml: the newest post's age against the 75-day line, and whether the series is scraped.
+#
+# Embedded inline because teststuff-site is a plain directory-of-manifests ArgoCD app (recurse: false),
+# which would apply a .json as a manifest (the ride-memory dashboard's shape). The Grafana sidecar finds
+# it by the grafana_dashboard label. Folder: teststuff-site. No island owns this directory and no island's
+# specs own the series (docs/patterns/observability.md §2), so it takes the owning namespace's name, as a
+# stack's dashboard does.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-blog-promise
+  namespace: teststuff-site
+  labels:
+    grafana_dashboard: "1"
+    app: teststuff-site
+  annotations:
+    grafana_folder: teststuff-site
+data:
+  teststuff-site-blog-promise.json: |
+    {
+     "uid": "teststuff-site-blog-promise",
+     "title": "Teststuff site — the blog promise",
+     "description": "Age of the newest blog post on the Teststuff site against the 75-day line where `TeststuffSiteBlogPostDue` fires, and whether the site's date is being scraped at all (`TeststuffSiteBlogMetricAbsent`). Rules: argocd/resources/teststuff-site/blog-promise.yaml.",
+     "tags": [
+      "teststuff-site",
+      "blog"
+     ],
+     "editable": true,
+     "graphTooltip": 1,
+     "links": [],
+     "annotations": {
+      "list": []
+     },
+     "schemaVersion": 39,
+     "refresh": "5m",
+     "time": {
+      "from": "now-30d",
+      "to": "now"
+     },
+     "templating": {
+      "list": []
+     },
+     "panels": [
+      {
+       "id": 1,
+       "type": "stat",
+       "title": "Newest post, days old",
+       "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 0
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "description": "Days since the `date:` of the newest post the running site serves. TeststuffSiteBlogPostDue fires at 75 days (held 1 h); the promise on the blog page breaks at about three months.",
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "(time() - max(teststuff_site_latest_post_timestamp_seconds)) / 86400",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true,
+         "range": false
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "d",
+         "decimals": 0,
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "red",
+            "value": 75
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       }
+      },
+      {
+       "id": 2,
+       "type": "stat",
+       "title": "Posts published",
+       "gridPos": {
+        "h": 7,
+        "w": 4,
+        "x": 8,
+        "y": 0
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "description": "Posts on the blog index of the running site.",
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "max(teststuff_site_posts)",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true,
+         "range": false
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "decimals": 0,
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "text",
+            "value": null
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none"
+       }
+      },
+      {
+       "id": 3,
+       "type": "stat",
+       "title": "Date series scraped",
+       "gridPos": {
+        "h": 7,
+        "w": 4,
+        "x": 12,
+        "y": 0
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "description": "1 while Prometheus holds the site's newest-post series, 0 when it does not. TeststuffSiteBlogMetricAbsent fires after 1 h at 0: without the series the age panel and its alert read nothing.",
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "count(teststuff_site_latest_post_timestamp_seconds) or vector(0)",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true,
+         "range": false
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "decimals": 0,
+         "mappings": [
+          {
+           "type": "value",
+           "options": {
+            "0": {
+             "text": "missing"
+            },
+            "1": {
+             "text": "yes"
+            }
+           }
+          }
+         ],
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "red",
+            "value": null
+           },
+           {
+            "color": "green",
+            "value": 1
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ],
+         "fields": "",
+         "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       }
+      },
+      {
+       "id": 4,
+       "type": "timeseries",
+       "title": "Age of the newest post against the 75-day line",
+       "gridPos": {
+        "h": 9,
+        "w": 16,
+        "x": 0,
+        "y": 7
+       },
+       "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+       },
+       "description": "The age climbs one day per day and drops when a newer post is deployed. A gap is a time the series was not scraped.",
+       "targets": [
+        {
+         "refId": "A",
+         "expr": "(time() - max(teststuff_site_latest_post_timestamp_seconds)) / 86400",
+         "legendFormat": "newest post age",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         }
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "d",
+         "min": 0,
+         "custom": {
+          "lineWidth": 2,
+          "fillOpacity": 0,
+          "thresholdsStyle": {
+           "mode": "line"
+          }
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "red",
+            "value": 75
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "list",
+         "placement": "bottom"
+        },
+        "tooltip": {
+         "mode": "single"
+        }
+       }
+      }
+     ]
+    }

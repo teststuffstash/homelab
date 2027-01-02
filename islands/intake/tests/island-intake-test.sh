@@ -944,8 +944,8 @@ cp "$TMP/claude.out.keep" "$TMP/claude.out"; rm -rf "$TS/homelab/intake-gateway-
 fi
 if in_part main stack; then
 section "island-intake-argo.yaml — the island list (homelab#3579)"
-# expected = the selector's ISLANDS row (gateway first) — every one of the ten has a membership row and docs/intake/<island>.md
-ALL_ISLANDS='gateway intake scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop'
+# expected = the selector's ISLANDS row (gateway first) — every one of the eleven has a membership row and docs/intake/<island>.md
+ALL_ISLANDS='gateway intake scan launch retro review router-pair mgmt-box dependency-upgrades substrate agent-loop'
 got="$(env -u GH_TOKEN -u INTAKE_TS_DIR -u INTAKE_ISSUES_JSON bash "$SEL" --list-islands 2>"$TMP/list.err")"; rc=$?
 { [ "$rc" = 0 ] && [ "$(printf '%s' "$got" | tr '\n' ' ')" = "$ALL_ISLANDS" ] && [ ! -s "$TMP/list.err" ]; } \
   && ok "--list-islands: one name per line, the table's order, gateway first — no gh, bucket or issue read" || bad "--list-islands" "rc=$rc got '$(printf '%s' "$got" | tr '\n' ' ')' $(cat "$TMP/list.err")"
@@ -965,19 +965,19 @@ run_list() { # <island> [PATH prefix]
       INTAKE_FULL_WALK_HOUR=05 INTAKE_HOURLY_ISLANDS="${HOURLY-scan}" bash "$TMP/list.sh" ) > "$TMP/list.log" 2>&1
 }
 run_list all; rc=$?
-{ [ "$rc" = 0 ] && [ -n "$LIST_OUT" ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["gateway","intake","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"]' ]; } \
+{ [ "$rc" = 0 ] && [ -n "$LIST_OUT" ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["gateway","intake","scan","launch","retro","review","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"]' ]; } \
   && ok "island=all: the list step clones and writes the selector's list as a JSON array to its output parameter's path" || bad "list step, all" "rc=$rc out=$LIST_OUT $(tail -2 "$TMP/list.log")"
 [ ! -s "$TMP/devbox.calls" ] && [ "$(yqw '.spec.workflowSpec.templates[] | select(.name == "list-islands") | .synchronization // "none"')" = none ] \
   && ok "…with no devbox and no semaphore slot (it starts no session)" || bad "list step cost" "$(cat "$TMP/devbox.calls")"
 # the hourly ticks: a scheduled instant on the hour, other than the full walk's, walks INTAKE_HOURLY_ISLANDS only
 SCHED=2026-12-13T05:00:00Z run_list all; rc=$?
-{ [ "$rc" = 0 ] && [ "$(jq -c 'length' "$LIST_OUT" 2>/dev/null)" = 10 ] && [ -e "$TMP/work/homelab" ]; } \
+{ [ "$rc" = 0 ] && [ "$(jq -c 'length' "$LIST_OUT" 2>/dev/null)" = 11 ] && [ -e "$TMP/work/homelab" ]; } \
   && ok "scheduled at the full walk's hour (05:00:00Z): every island" || bad "list step, 05Z" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
 SCHED=2026-12-13T14:00:00Z run_list all; rc=$?
 { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["scan"]' ] && [ ! -e "$TMP/work/homelab" ] && grep -q 'hourly tick 2026-12-13T14:00:00Z' "$TMP/list.log"; } \
   && ok "scheduled on any other hour: the hourly list only, no clone and no listed push" || bad "list step, hourly" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null) $(tail -2 "$TMP/list.log")"
 SCHED=2026-12-12T20:49:24+02:00 run_list all; rc=$?
-{ [ "$rc" = 0 ] && [ "$(jq -c 'length' "$LIST_OUT" 2>/dev/null)" = 10 ]; } \
+{ [ "$rc" = 0 ] && [ "$(jq -c 'length' "$LIST_OUT" 2>/dev/null)" = 11 ]; } \
   && ok "a hand-submitted island=all (its scheduled time is the submit time, off the hour): every island, as before" || bad "list step, hand all" "rc=$rc $(cat "$LIST_OUT" 2>/dev/null)"
 SCHED=2026-12-13T14:00:00Z run_list retro; rc=$?
 { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = '["retro"]' ]; } \
@@ -1198,7 +1198,7 @@ grep -qF "gateway admission refused rc=3 — not admitted [gateway-http 503" "$T
 # is scan's though agent-loop's title row matches `^scan`; spanning two islands is nobody's.
 fi
 if in_part main; then
-section "selector issues — scan / launch / retro rows"
+section "selector issues — scan / launch / retro / intake / review rows"
 rm -f "$ISS.rows"
 iss 41 "scan island: the doorbell row"           -                                              # scan title (not agent-loop's ^scan)
 iss 42 "no title cue"                            "islands/scan/specs/scan-decision.md, islands/scan/README.md" # scan Touches
@@ -1218,14 +1218,19 @@ iss 50 "no title cue"                            "islands/intake/scripts/intake-
 iss 51 "gateway: intake reads the catalog"       "islands/intake/rules/intake.md"               # gateway title wins (first row)
 iss 52 "no title cue, human"                     "gateway/README.md, islands/intake/README.md" '[]' "" "$HUMAN" # spans two → none
 iss 53 "no title cue, human"                     "docs/intake/gateway.md" '[]' "" "$HUMAN"       # another island's facts file: no row's prefix → none
+# the review row (framed 2027-01-02), the same contract: the title `review island:` or the prefix; `reviewer: …` is the
+# OLD reviewers' title and stays agent-loop's (its `\b` row matches `reviewer`, never `review island`).
+iss 54 "review island: the own-verdict page"     -                                              # review title
+iss 55 "no title cue"                            "islands/review/specs/README.md"               # review Touches
+iss 56 "reviewer: the exit contract"             -                                              # agent-loop title, as before
 jq -s . "$ISS.rows" > "$ISS"
-for row in "scan:41 42" "launch:43" "retro:44" "agent-loop:46" "gateway:51" "intake:49 50"; do
+for row in "scan:41 42" "launch:43" "retro:44" "review:54 55" "agent-loop:46 56" "gateway:51" "intake:49 50"; do
   isl="${row%%:*}"; want="${row#*:}"; got="$(members "$isl")"
   [ "$got" = "$want" ] && ok "--island $isl selects '${want:-nothing}'" || bad "members $isl (new rows)" "want '$want' got '$got'"
 done
-allsel="$(for i in gateway intake scan launch retro router-pair mgmt-box dependency-upgrades substrate agent-loop; do
+allsel="$(for i in gateway intake scan launch retro review router-pair mgmt-box dependency-upgrades substrate agent-loop; do
   INTAKE_ISSUES_JSON="$ISS" bash "$SEL" --island "$i" --json 2>/dev/null | jq -r '.[].number'; done | sort -n | tr '\n' ' ')"
-[ "$allsel" = "41 42 43 44 46 49 50 51 " ] && ok "each issue on at most one island; #45 #47 #52 (span two) and #48 #53 (no row) on none" || bad "new-row exclusivity" "selected: $allsel"
+[ "$allsel" = "41 42 43 44 46 49 50 51 54 55 56 " ] && ok "each issue on at most one island; #45 #47 #52 (span two) and #48 #53 (no row) on none" || bad "new-row exclusivity" "selected: $allsel"
 TS3="$TMP/ts3"; mkdir -p "$TS3/homelab/dig-2026-10-26/r"
 jq -n '{schema:"dig-finding/v1", verdict:"cause-found", cause:"c", evidence:["islands/scan/specs/scan-decision.md:12 (read)", "agents/coordinator-scan.sh:40 (read)"],
   recommendation:"r", pr:"", related:[], alerts:[], members:[]}' > "$TS3/homelab/dig-2026-10-26/r/finding-1.json"
@@ -1769,14 +1774,14 @@ grep -E '^\| A close \|' "$CONTRACT" | grep -qF '`goal`: each input the Goal abs
   && ok "CONTRACT.md tells a stack the same: a \`goal\` closes each input it absorbed" || bad "contract close row" "$(grep -E '^\| A close \|' "$CONTRACT")"
 
 # ── the facts files name their island's body shape (intake.md §A queue-ready body) ────────────────────────
-# Expected from homelab#3576 acceptance 5: `spec` for gateway, scan, launch, retro; `edit` for agent-loop,
+# Expected from homelab#3576 acceptance 5: `spec` for gateway, scan, launch, retro (and review); `edit` for agent-loop,
 # substrate, mgmt-box, router-pair, dependency-upgrades — and every docs/intake/*.md carries exactly ONE
 # such line, so a new facts file without it fails here.
 fi
 if in_part main stack; then
 section "facts files — one \`Body shape:\` line each"
 shape_of() { grep -E '^Body shape: ' "$REPO/docs/intake/$1.md" 2>/dev/null | sed 's/^Body shape: //' | tr '\n' ' '; }
-for row in "gateway:spec" "scan:spec" "launch:spec" "retro:spec" "agent-loop:edit" "substrate:edit" "mgmt-box:edit" "router-pair:edit" "dependency-upgrades:edit"; do
+for row in "gateway:spec" "scan:spec" "launch:spec" "retro:spec" "review:spec" "agent-loop:edit" "substrate:edit" "mgmt-box:edit" "router-pair:edit" "dependency-upgrades:edit"; do
   isl="${row%%:*}"; want="${row#*:}"; got="$(shape_of "$isl")"
   [ "$got" = "$want " ] && ok "docs/intake/$isl.md: Body shape: $want" || bad "body shape $isl" "want '$want' got '$got'"
 done
@@ -1795,9 +1800,9 @@ fi
 if in_part main stack; then
 section "facts files — \`## Sources\` and \`## What a ride can do\` (homelab#3578)"
 FACTS_ISLANDS="$(env -u GH_TOKEN -u INTAKE_TS_DIR -u INTAKE_ISSUES_JSON bash "$SEL" --list-islands 2>/dev/null)"
-# expected = ALL_ISLANDS above (the selector's ISLANDS row): the check walks what the selector knows, all ten
+# expected = ALL_ISLANDS above (the selector's ISLANDS row): the check walks what the selector knows, all eleven
 [ "$(printf '%s' "$FACTS_ISLANDS" | tr '\n' ' ')" = "$ALL_ISLANDS" ] \
-  && ok "the facts files checked are the selector's list (--list-islands), all ten" || bad "facts list" "got '$(printf '%s' "$FACTS_ISLANDS" | tr '\n' ' ')'"
+  && ok "the facts files checked are the selector's list (--list-islands), all eleven" || bad "facts list" "got '$(printf '%s' "$FACTS_ISLANDS" | tr '\n' ' ')'"
 for isl in $FACTS_ISLANDS; do
   miss="$(facts_sections "$REPO/docs/intake/$isl.md" | tr '\n' ';')"
   [ -z "$miss" ] && ok "docs/intake/$isl.md: both sections, a Sources row" || bad "facts sections $isl" "$miss"
@@ -1807,7 +1812,7 @@ done
 # one, and a marked row's read is a Prometheus one; an island with no Prometheus row says so in one line under
 # the table and marks none. Which islands have no Prometheus row, read from the files at the issue's base:
 # launch, retro, scan (their one live-value row names no series an experiment may read). intake (homelab#4333) joins
-# them by its facts file's own statement: its gauges row is no series an experiment may read.
+# them by its facts file's own statement: its gauges row is no series an experiment may read. review: nothing of it is live.
 src_rows() { # <facts file> → the Sources table's data rows as `read<TAB>note`
   awk -F'|' '/^## /{sec=$0} sec=="## Sources" && /^\|/ && NF >= 5 && $2 !~ /^ *(question|-+) *$/ {print $3 "\t" $4}' "$1"; }
 exp_none=""
@@ -1825,7 +1830,7 @@ for isl in $FACTS_ISLANDS; do
       || bad "experiment none-line $isl" "marked=$marked none-line=$line"
   fi
 done
-[ "$(printf '%s' "$exp_none" | tr ' ' '\n' | grep . | sort | tr '\n' ' ')" = "intake launch retro scan " ] && ok "the islands with no series to read are intake, launch, retro, scan" || bad "experiment none islands" "got '$exp_none'"
+[ "$(printf '%s' "$exp_none" | tr ' ' '\n' | grep . | sort | tr '\n' ' ')" = "intake launch retro review scan " ] && ok "the islands with no series to read are intake, launch, retro, review, scan" || bad "experiment none islands" "got '$exp_none'"
 # the check can fail: one file per shortfall, built here (never a copy of a real facts file)
 FX="$TMP/facts-fx"; mkdir -p "$FX"
 printf '# x\n\nBody shape: edit\n\n- a fact\n\n## Sources\n\n| question | read | note |\n|---|---|---|\n| where is the cap | `a.yaml`, `storage:` | — |\n\n## What a ride can do\n\n- **Recipe**: x\n' > "$FX/good.md"
@@ -2459,16 +2464,16 @@ slist() { # [env…]
   rm -rf "$TMP/work" "$TMP/run"/*; rm -f "$TMP/skubectl.calls" "$TMP/pgw.body"; : > "$TMP/curl.calls"; mkdir -p "$TMP/work"
   ( cd "$TMP" && H="$TMP" PATH="$SB:$BIN:$PATH" HOME="$TMP/home" ISLAND=all GH_TOKEN=x PUSHGATEWAY=http://pgw env "$@" bash "$TMP/list.sh" ) > "$TMP/list.log" 2>&1
 }
-TEN='"gateway","intake","scan","launch","retro","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"'
+ELEVEN='"gateway","intake","scan","launch","retro","review","router-pair","mgmt-box","dependency-upgrades","substrate","agent-loop"'
 slist; rc=$?
-{ [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$TEN,\"alpha/alpha-app\",\"beta/beta-svc\",\"beta/beta-web\"]" ]; } \
+{ [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$ELEVEN,\"alpha/alpha-app\",\"beta/beta-svc\",\"beta/beta-web\"]" ]; } \
   && ok "the list step reads the live claims and emits the platform islands, then the stack islands" || bad "list step, claims" "rc=$rc $(cat "$LIST_OUT" 2>&1) $(tail -2 "$TMP/list.log")"
 { grep -qx 'island_intake_claims_read_ok 1' "$TMP/pgw.body" && [ "$(grep -c -- '--data-binary @-' "$TMP/curl.calls")" = 1 ] && grep -q '/metrics/job/island_intake_claims$' "$TMP/curl.calls" \
     && ! grep -q 'claims read FAILED' "$TMP/list.log"; } 2>/dev/null \
   && ok "…and pushes island_intake_claims_read_ok 1 from the list step (its own Pushgateway group — no island's gauges replaced)" || bad "claims gauge ok" "$(cat "$TMP/pgw.body" "$TMP/curl.calls" 2>&1)"
 for mode in fail empty; do
   slist STUB_KUBECTL=$mode; rc=$?
-  { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$TEN]" ] && grep -qx 'island-intake: claims read FAILED — stack islands not walked' "$TMP/list.log" \
+  { [ "$rc" = 0 ] && [ "$(jq -c . "$LIST_OUT" 2>/dev/null)" = "[$ELEVEN]" ] && grep -qx 'island-intake: claims read FAILED — stack islands not walked' "$TMP/list.log" \
       && grep -qx 'island_intake_claims_read_ok 0' "$TMP/pgw.body" && grep -q '/metrics/job/island_intake_claims$' "$TMP/curl.calls"; } 2>/dev/null \
     && ok "a claims read that $( [ $mode = fail ] && echo fails || echo 'answers no items' ): the platform islands are still emitted, the FAILED line printed, island_intake_claims_read_ok 0 pushed" \
     || bad "list step, claims $mode" "rc=$rc $(cat "$LIST_OUT" 2>&1) $(tail -3 "$TMP/list.log")"

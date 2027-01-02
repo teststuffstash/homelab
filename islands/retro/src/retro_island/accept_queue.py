@@ -58,9 +58,18 @@ def plan(finding_id: str, decision: dict | None, reconciliation: dict, block) ->
     return {"id": finding_id, "action": "create-and-queue", "repo": issue["repo"], "title": issue["title"], "body": issue["body"], "labels": list(labels)}
 
 
+def named_origin(decision: dict) -> str | None:
+    """The decision's `origin_issue`; `None` = it names none. A named value that is no issue URL is refused."""
+    origin = decision.get("origin_issue")
+    if origin is not None and not (isinstance(origin, str) and _ISSUE.fullmatch(origin)):
+        raise AcceptRefused("origin_issue must be a GitHub issue URL")
+    return origin
+
+
 def filing_parent(decision: dict, batch_url: str | None, batch: dict | None) -> str:
-    if decision.get("origin_issue"):
-        return decision["origin_issue"]
+    origin = named_origin(decision)
+    if origin is not None:
+        return origin
     if not batch_url:
         raise AcceptRefused("new findings require a --batch or origin_issue before filing")
     if batch is None or batch.get("state") != "open" or not str(batch.get("title") or "").startswith("retro-batch:"):

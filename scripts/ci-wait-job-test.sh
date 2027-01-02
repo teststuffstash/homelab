@@ -53,6 +53,14 @@ waits waits-then-green 0 succeeded
 n=$((n + 1)); [ "$(cat "$W/count")" = 3 ] || { echo "ci-wait-job-test: FAIL [waits-then-green] expected 3 reads" >&2; fail=1; }
 step green-suite 0 "success there" "$S" false
 step skipped-suite 0 "skipped there" "$L" false
+# a step the list does not hold, in a job that succeeded: nothing failed, so it passes (the API left the
+# skipped steps out of a completed job's row once — run 53310989091); in a job that failed it stays an error
+step absent-in-green-job 0 "the job succeeded" "nope (islands/n)" false
+new; job islands 1 completed success | answer >"$W/1"
+waits green-no-steps 0 succeeded
+step green-no-steps-suite 0 "the job succeeded" "$S" false
+new; job islands 1 completed failure setup=success "$S=failure" | answer >"$W/1"
+waits red-unknown 0 "the steps below say where"
 step unknown-step 1 "no step" "nope (islands/n)" true
 # scan red + launch red → the wait passes, both steps are red, and neither runs its command
 new; job islands 1 completed failure setup=success "$S=failure" "$L=failure" "$P=skipped" | answer >"$W/1"

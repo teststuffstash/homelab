@@ -62,6 +62,12 @@ step_result() {
   url="$(jq -r .html_url "$file")"
   c="$(jq -r --arg n "$name" '[.steps[] | select(.name == $n)] | if length == 0 then "absent" else (.[0].conclusion // "none") end' "$file")"
   died="$(jq -r '.conclusion == "failure" and ([.steps[] | select(.conclusion == "failure")] | length) == 0' "$file")"
+  # A job that succeeded failed no step, whatever its step list says: the jobs API can answer a completed job
+  # with its skipped steps missing (run 53310989091: `islands` success, its four skipped suites absent from
+  # the row, and every twin here went red on "no step"). The names are held equal by the pairing test.
+  if [ "$c" = absent ] && [ "$(jq -r '.conclusion // "none"' "$file")" = success ]; then
+    echo "'$name': not in the step list the API gave, and the job succeeded — $url"; return 0
+  fi
   # a job that died in its setup may list no later step at all
   [ "$c" = absent ] && [ "$died" = true ] && c=none
   [ "$c" = skipped ] && [ "$died" = true ] && c=none

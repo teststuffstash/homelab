@@ -1,0 +1,60 @@
+# The site's blog page promises a post "every two or three months". A public promise with no check is
+# kept by memory, so this is its check. The site's build writes the newest post's date into a static
+# /metrics file (teststuff-site scripts/build.py; nginx serves it as text), Prometheus scrapes it from
+# the running site, and the rule below rings when the newest post is 75 days old: about two weeks
+# before the promise breaks at three months.
+#
+# The date ships inside the image, so the alert reads what the site actually serves; a post that is
+# written but not deployed does not quiet it.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: teststuff-site
+  namespace: teststuff-site
+  labels:
+    app: teststuff-site
+spec:
+  selector:
+    matchLabels:
+      app: teststuff-site
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 60s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: teststuff-site-blog-promise
+  namespace: teststuff-site
+  labels:
+    app: teststuff-site
+spec:
+  groups:
+    - name: teststuff-site-blog-promise
+      rules:
+        - alert: TeststuffSiteBlogPostDue
+          expr: time() - max by (namespace) (teststuff_site_latest_post_timestamp_seconds) > 75 * 86400
+          for: 1h
+          # triage none: the only remedy is the operator publishing a post; nothing in the cluster to investigate
+          labels: { severity: warning, triage: none }
+          annotations:
+            summary: "The newest blog post on the Teststuff site is {{ $value | humanizeDuration }} old"
+            description: >-
+              The blog page promises a post every two or three months, and the newest one is past 75
+              days. The alert clears when a post with a newer `date:` is merged to teststuff-site and
+              its image has rolled out; the other way to clear it is to take the promise off the blog
+              page and delete this rule.
+        # The rule above reads nothing when the series is gone, so a broken scrape would look like a
+        # kept promise. Every push restarts the single replica; 1h is well clear of that gap.
+        - alert: TeststuffSiteBlogMetricAbsent
+          expr: absent(teststuff_site_latest_post_timestamp_seconds)
+          for: 1h
+          # triage dig: the ServiceMonitor target and the site's /metrics response are readable in-cluster
+          labels: { severity: warning, triage: dig, platform_machinery: "true", namespace: teststuff-site }
+          annotations:
+            summary: "The Teststuff site's newest-post date is not being scraped"
+            description: >-
+              Prometheus has no teststuff_site_latest_post_timestamp_seconds series, so
+              TeststuffSiteBlogPostDue cannot fire. Check the scrape target
+              (`up{job="teststuff-site"}`) and what the site answers on /metrics.

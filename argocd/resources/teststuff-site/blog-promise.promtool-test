@@ -1,0 +1,57 @@
+# Behaviour fixture for the blog-promise rules (blog-promise.yaml).
+#
+#   devbox run -- promtool test rules argocd/resources/teststuff-site/blog-promise.promtool-test
+#
+# Pinned: a post dated at t=0 is quiet at 74 days and rings after 75 days plus the 1h hold; a newer
+# post clears it; and a missing series rings the second rule instead of reading as a kept promise.
+rule_files:
+  - blog-promise.promtool-rules
+
+evaluation_interval: 1h
+
+tests:
+  # One post, published at t=0, never followed.
+  - interval: 1h
+    input_series:
+      - series: 'teststuff_site_latest_post_timestamp_seconds{namespace="teststuff-site"}'
+        values: '0x2000'
+    alert_rule_test:
+      - eval_time: 74d
+        alertname: TeststuffSiteBlogPostDue
+        exp_alerts: []
+      - eval_time: 75d1h
+        alertname: TeststuffSiteBlogPostDue
+        exp_alerts: []
+      - eval_time: 75d3h
+        alertname: TeststuffSiteBlogPostDue
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, namespace: teststuff-site }
+      - eval_time: 75d3h
+        alertname: TeststuffSiteBlogMetricAbsent
+        exp_alerts: []
+  # A second post on day 70 (6048000 s) resets the clock: quiet on day 80, due again 75 days later.
+  - interval: 1h
+    input_series:
+      - series: 'teststuff_site_latest_post_timestamp_seconds{namespace="teststuff-site"}'
+        values: '0x1679 6048000x2200'
+    alert_rule_test:
+      - eval_time: 80d
+        alertname: TeststuffSiteBlogPostDue
+        exp_alerts: []
+      - eval_time: 146d
+        alertname: TeststuffSiteBlogPostDue
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: none, namespace: teststuff-site }
+  # No series at all: the promise rule is silent, so the absence rule must speak.
+  - interval: 1h
+    input_series:
+      - series: 'up{job="something-else"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: TeststuffSiteBlogPostDue
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: TeststuffSiteBlogMetricAbsent
+        exp_alerts:
+          - exp_labels: { severity: warning, triage: dig, platform_machinery: "true", namespace: teststuff-site }

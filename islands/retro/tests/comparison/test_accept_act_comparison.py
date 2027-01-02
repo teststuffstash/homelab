@@ -85,6 +85,8 @@ def _old_answer(decision, batch, receipt, marked, bound, issue_state, touches):
         q.apply(state, decisions, dict(receipts), save, batch_url, fetch)
     except ValueError as e:
         error = str(e)
+    except TypeError as e:  # the old member's traceback
+        error = f"crash {type(e).__name__}"
     else:
         error = "—"
     return f"writes {', '.join(writes) or 'none'}; parent {', '.join(parents) or '—'}; error {error}"
