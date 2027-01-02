@@ -35,10 +35,11 @@ waits() {
     bash scripts/ci-wait-job.sh wait islands "$W.row" '(islands/' 2>&1) || rc=$?
   verdict "$1" "$2" "$3" "$rc" "$out"
 }
-# step <case> <rc> <text> <step name> [<command> …]: one collecting step over the row just saved
+# step <case> <rc> <text> <step name> [<command> …]: one collecting step over the row just saved,
+# with the skip key `key` against the map $MAP (default: no file)
 step() {
-  local c="$1" want="$2" text="$3" rc=0 out; shift 3
-  out=$(bash scripts/ci-wait-job.sh step "$W.row" "$@" 2>&1) || rc=$?
+  local c="$1" want="$2" text="$3" name="$4" rc=0 out; shift 4
+  out=$(CI_SKIP_MAP="${MAP:-$T/no-map}" bash scripts/ci-wait-job.sh step "$W.row" "$name" key "$@" 2>&1) || rc=$?
   verdict "$c" "$want" "$text" "$rc" "$out"
 }
 S='scan (islands/s)'; L='launch (islands/l)'; P='publish (islands/p)'
@@ -59,6 +60,9 @@ waits two-red 0 "the steps below say where"
 step two-red-scan 1 "'$S' failed" "$S" true
 step two-red-launch 1 "'$L' failed" "$L" true
 step two-red-publish 0 "skipped there" "$P"
+# this job's map skips a suite that ran and failed there (the two maps disagreed) → still red
+printf 'key=false\n' >"$T/map-skip"; printf 'key=true\nother-key=false\n' >"$T/map-run"
+MAP="$T/map-skip"; step two-red-map-skips 1 "'$L' failed" "$L" true; unset MAP
 # one red: the other stays green
 new; job islands 1 completed failure setup=success "$S=success" "$L=failure" | answer >"$W/1"
 waits one-red 0 "the steps below say where"
@@ -77,6 +81,9 @@ step dead-runs-here 0 "ran-it" "$dead" echo ran-it
 step dead-runs-here-red 1 "running it here" "$dead" false
 step dead-keeps-a-result 0 "success there" "$done_" false
 step dead-publish 0 "does not run here" "$dead"
+MAP="$T/map-skip"; step dead-map-skips 0 "skipped by the map" "$dead" false
+step dead-publish-map-skips 0 "skipped by the map" "$dead"
+MAP="$T/map-run"; step dead-map-runs 0 "ran-it" "$dead" echo ran-it; unset MAP
 step dead-no-row 0 "ran-it" "$S" echo ran-it
 # dead with the later steps marked skipped; and dead after a red suite: the red stays, the rest runs here
 new; job islands 1 completed failure setup=null "$S=skipped" | answer >"$W/1"
@@ -97,7 +104,8 @@ new; job islands 1 in_progress null | answer >"$W/1"; MAX_S=0;       waits never
 step no-row-file 1 "no saved job row" "$S" true
 
 # ── pairing: every step of `islands` after its setup has its twin in `ci` and the reverse: same name,
-#    same order, same skip key, the same command as the fallback (none for the publish), last in `ci`.
+#    same order, the skip key and the command as the fallback's (no command for the publish), last in
+#    `ci`. The twin's `if:` has no map term: it reports whatever ran there.
 pairing() {
   yq -o=json . "$1" | jq -r '
     def key: (.if // "") | [scan("steps\\.diff\\.outputs\\.([a-z-]+) != .false.")[0]];
@@ -108,11 +116,11 @@ pairing() {
         | (if ($a | map(.name)) != ($b | map(.name)) then "the step names differ: \($a | map(.name)) vs \($b | map(.name))" else empty end),
           ($a[] | select(.name | contains("(islands/") | not) | "no (islands/ in the name: \(.name)"),
           (range([($a | length), ($b | length)] | min) as $k | $a[$k] as $x | $b[$k] as $y
-            | (if ($x | key) != ($y | key) or ($x | key | length) != 1 then "the skip keys differ: \($x.name)" else empty end),
-              (if ($y.if | contains("!cancelled() && steps.islands.outcome == \u0027success\u0027")) then empty else "the twin does not report after a red one: \($y.name)" end),
+            | (if ($x | key | length) != 1 then "no skip key: \($x.name)" else empty end),
+              (if $y.if == "${{ !cancelled() && steps.islands.outcome == \u0027success\u0027 }}" then empty else "the twin does not always report: \($y.name)" end),
               (($x.run | rtrimstr("\n") | ltrimstr("devbox run -- ")) as $cmd
                 | (if ($x.name | contains("publish")) then "" else " " + $cmd end) as $fb
-                | if ($y.run | rtrimstr("\n") | endswith("ci-wait-job.sh step /tmp/islands-job.json \"\($x.name)\"\($fb)")) then empty else "the twin runs something else: \($y.name)" end))
+                | if ($y.run | rtrimstr("\n") | endswith("ci-wait-job.sh step /tmp/islands-job.json \"\($x.name)\" \($x | key[0])\($fb)")) then empty else "the twin runs something else: \($y.name)" end))
       end'
 }
 Y=.github/workflows/ci.yaml
@@ -122,8 +130,9 @@ teeth() { cp "$Y" "$T/y.yaml"; yq -i "$2" "$T/y.yaml"; local o; o=$(pairing "$T/
 teeth twin-gone 'del(.jobs.ci.steps[] | select(.name == "Launch island suite*"))' "the step names differ"
 teeth suite-gone 'del(.jobs.islands.steps[] | select(.name == "Retro island suite*"))' "the step names differ"
 teeth new-suite '.jobs.islands.steps += [{"name": "New (islands/new/scripts/ci.sh)", "run": "x"}]' "the step names differ"
-teeth key '(.jobs.ci.steps[] | select(.name == "Scan island suite*")).if |= sub("scan-scripts", "retro-scripts")' "the skip keys differ: Scan"
-teeth default-if '(.jobs.ci.steps[] | select(.name == "Retro island suite*")).if |= sub("!cancelled.. && ", "")' "does not report after a red one: Retro"
+teeth key '(.jobs.ci.steps[] | select(.name == "Scan island suite*")).run |= sub("bash-islands-scan-scripts", "bash-islands-retro-scripts")' "runs something else: Scan"
+teeth default-if '(.jobs.ci.steps[] | select(.name == "Retro island suite*")).if |= sub("!cancelled.. && ", "")' "does not always report: Retro"
+teeth map-term '(.jobs.ci.steps[] | select(.name == "Scan specs site publish*")).if |= sub("success. ", "success\u0027 && steps.diff.outputs.x != \u0027false\u0027 ")' "does not always report: Scan specs"
 teeth wrong-command '(.jobs.ci.steps[] | select(.name == "Launch island suite*")).run |= sub("islands/launch/scripts/ci.sh\n", "islands/scan/scripts/ci.sh\n")' "runs something else: Launch"
 
 [ "$fail" -eq 0 ] || exit 1

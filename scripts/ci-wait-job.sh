@@ -7,16 +7,18 @@
 #     Waits for <job> to complete and saves its newest row. Exit 1 only for what no `step` call can
 #     report: the job unreadable or unfinished in time, a conclusion other than success/failure
 #     (cancelled, skipped, timed_out), a failed step whose name does not contain <carried> (setup).
-#   ci-wait-job.sh step <row-file> <step-name> [<command> …]
+#   ci-wait-job.sh step <row-file> <step-name> <skip-key> [<command> …]
 #     That step's result: success or skipped = 0, failure = 1, no such step = 1. Anything else, or a
 #     skip in a job that died (`failure` with no failed step: a lost runner), means no verdict on the
-#     diff: <command> runs here and decides; with no <command> it says so and exits 0.
+#     diff: <command> runs here and decides; with no <command> it says so and exits 0. Only here
+#     does this job's own skip map count: `<skip-key>=false` in it = nothing to run, 0.
 #
 # The newest attempt counts (filter=all): after "re-run failed jobs" a job that had passed keeps its
 # earlier attempt's row. The reads use the workflow's own GITHUB_TOKEN (1000 an hour per repository),
-# not the shared PAT. Seams for scripts/ci-wait-job-test.sh: CI_WAIT_POLL_S, CI_WAIT_MAX_S, `gh`.
+# not the shared PAT. Seams for scripts/ci-wait-job-test.sh: CI_WAIT_POLL_S, CI_WAIT_MAX_S,
+# CI_SKIP_MAP, `gh`.
 set -euo pipefail
-usage() { echo "usage: ci-wait-job.sh wait <job> <row-file> <carried> | step <row-file> <step-name> [<command> …]" >&2; exit 2; }
+usage() { echo "usage: ci-wait-job.sh wait <job> <row-file> <carried> | step <row-file> <step-name> <skip-key> [<command> …]" >&2; exit 2; }
 
 wait_job() {
   local job="$1" out="$2" carried="$3" bad=0 max_bad=10 last="" jobs row status conclusion url other
@@ -55,7 +57,7 @@ wait_job() {
 }
 
 step_result() {
-  local file="$1" name="$2" c url died; shift 2
+  local file="$1" name="$2" key="$3" c url died; shift 3
   [ -s "$file" ] || { echo "::error::ci-wait-job: no saved job row at $file"; exit 1; }
   url="$(jq -r .html_url "$file")"
   c="$(jq -r --arg n "$name" '[.steps[] | select(.name == $n)] | if length == 0 then "absent" else (.[0].conclusion // "none") end' "$file")"
@@ -68,6 +70,10 @@ step_result() {
     failure) echo "::error::'$name' failed — read its log: $url"; exit 1 ;;
     absent) echo "::error::no step '$name' in that job — $url"; exit 1 ;;
   esac
+  # no map file = a push or a dispatch: every suite runs
+  if grep -qxF -- "$key=false" "${CI_SKIP_MAP:-/tmp/ci-skip-map}" 2>/dev/null; then
+    echo "'$name' has no result there (the runner died); skipped by the map — $url"; return 0
+  fi
   if [ "$#" -eq 0 ]; then
     echo "::warning::'$name' has no result there (the runner died) and does not run here — $url"; return 0
   fi
@@ -77,6 +83,6 @@ step_result() {
 
 case "${1:-}" in
   wait) [ "$#" -eq 4 ] || usage; shift; wait_job "$@" ;;
-  step) [ "$#" -ge 3 ] || usage; shift; step_result "$@" ;;
+  step) [ "$#" -ge 4 ] || usage; shift; step_result "$@" ;;
   *) usage ;;
 esac

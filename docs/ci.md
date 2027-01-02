@@ -107,7 +107,8 @@ Numbers it stood on, for a master push (every gate runs):
 | one or more suites are red | each suite's step fails and links the log; every suite reports |
 | every suite is skipped by the map | the job still runs and succeeds, so `ci` passes |
 | its setup fails; it is cancelled, skipped or timed out | the wait step fails |
-| its runner dies, so a step has no result | that suite runs in `ci`; the site publish does not |
+| a suite fails that the map of `ci` skipped | its step fails: the steps in `ci` carry no map condition |
+| its runner dies, so a step has no result | that suite runs in `ci` if the map selects it; the site publish does not |
 | an earlier step of `ci` is red | nothing: the wait and the suite steps are skipped |
 
 After a dead `islands` runner, `ci` can be green beside a red, non-required `islands`. GitHub may merge
@@ -126,6 +127,9 @@ Rejected:
   runs on one head are routine, and the reviewers' green test drops a `cancelled` beside a `success`,
   not a `failure`. Its failed step would also hide every dead runner from the re-run of dead runs
   ([ADR-162](adr.md)).
+
+Known limits: a failed setup, a cancel and a timeout of `islands` all read as the one wait step; the
+site publish is skipped after a red suite, as before the split.
 
 The cost of waiting: on a PR that only an island suite gates, the `ci` runner sits idle until the
 suite ends. The wait reads the jobs API once a minute. If all 12 runners held a waiting `ci`, no

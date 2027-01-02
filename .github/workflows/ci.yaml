@@ -929,7 +929,8 @@ jobs:
       # ── the `islands` job's results (#5610), LAST on purpose. The wait has no `!cancelled()`: a red
       # above skips it, and with it every step below, so an early red never waits. It fails only on
       # what no step below can report (setup failed, cancelled, never finished). Each step below
-      # repeats the step of the same name over there, all of them, also after a red one. If that
+      # repeats the step of the same name over there, all of them, also after a red one. No map condition:
+      # the two jobs read the map apart, and a suite that ran and failed there is red here. If that
       # runner died with no result, a suite runs here: a lost runner is no verdict on the diff, and
       # a failed step here would hide it from the scan's re-run of dead runs (ADR-162).
       - name: Island suites — wait (the `islands` job)
@@ -940,23 +941,23 @@ jobs:
           source /tmp/devbox-env.sh
           bash scripts/ci-wait-job.sh wait islands /tmp/islands-job.json '(islands/'
       - name: Scan island suite (islands/scan/scripts/ci.sh)
-        if: ${{ !cancelled() && steps.islands.outcome == 'success' && steps.diff.outputs.bash-islands-scan-scripts-ci-sh != 'false' }}
+        if: ${{ !cancelled() && steps.islands.outcome == 'success' }}
         run: |
           source /tmp/devbox-env.sh
-          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Scan island suite (islands/scan/scripts/ci.sh)" bash islands/scan/scripts/ci.sh
+          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Scan island suite (islands/scan/scripts/ci.sh)" bash-islands-scan-scripts-ci-sh bash islands/scan/scripts/ci.sh
       - name: Launch island suite (islands/launch/scripts/ci.sh)
-        if: ${{ !cancelled() && steps.islands.outcome == 'success' && steps.diff.outputs.bash-islands-launch-scripts-ci-sh != 'false' }}
+        if: ${{ !cancelled() && steps.islands.outcome == 'success' }}
         run: |
           source /tmp/devbox-env.sh
-          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Launch island suite (islands/launch/scripts/ci.sh)" bash islands/launch/scripts/ci.sh
+          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Launch island suite (islands/launch/scripts/ci.sh)" bash-islands-launch-scripts-ci-sh bash islands/launch/scripts/ci.sh
       - name: Retro island suite (islands/retro/scripts/ci.sh)
-        if: ${{ !cancelled() && steps.islands.outcome == 'success' && steps.diff.outputs.bash-islands-retro-scripts-ci-sh != 'false' }}
+        if: ${{ !cancelled() && steps.islands.outcome == 'success' }}
         run: |
           source /tmp/devbox-env.sh
-          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Retro island suite (islands/retro/scripts/ci.sh)" bash islands/retro/scripts/ci.sh
+          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Retro island suite (islands/retro/scripts/ci.sh)" bash-islands-retro-scripts-ci-sh bash islands/retro/scripts/ci.sh
       # no command: on a dead runner nothing is published here, the next run does it
       - name: Scan specs site publish (islands/scripts/specs-site.sh publish scan)
-        if: ${{ !cancelled() && steps.islands.outcome == 'success' && steps.diff.outputs.bash-islands-scripts-specs-site-sh-publish-scan != 'false' }}
+        if: ${{ !cancelled() && steps.islands.outcome == 'success' }}
         run: |
           source /tmp/devbox-env.sh
-          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Scan specs site publish (islands/scripts/specs-site.sh publish scan)"
+          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Scan specs site publish (islands/scripts/specs-site.sh publish scan)" bash-islands-scripts-specs-site-sh-publish-scan
