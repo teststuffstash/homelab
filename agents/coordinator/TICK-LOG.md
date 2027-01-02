@@ -17266,3 +17266,30 @@ Window 2026-12-22 08:00Z → 2027-01-01 17:00Z. **Watermark for the next board s
 - **codeowner-read-skill** (#5106, #5109, #5111; reads of #5093 #5099 #5105): ADR-110 amended, the reader walks the seams. codeowner-read-G1.
 - **idp-stack-bootstrap** (#5069, #5072, c998de0a5, b83af5ef2): the `idp` stack end to end. Dropped: the kind-sweep prefix (`idp-system-system-test-` is in the janitor's list).
   FU-126 updated; second-jail-G6/G12/G13, maintenance-window-G11/G14.
+
+## 2027-01-02 (~12:30Z → 16:10Z) — primary seat: a research fan-out, the scan drive, the review island framed and started
+
+Drive log: `.claude/skills/island-drive/logs/scan-2027-01-02.jsonl`. Research files (66, not in the repo): `/home/node/.claude/research-2027-01-02/`.
+
+- **Research fan-out** (one workflow, 63 read-only agents, ~11.9M subagent tokens): the review island's carve (17 files + a synthesis), 15 Goal
+  verdict pre-reads, six evidence items, replay retirement, 14 digs, six record searches. → the review frame and two spikes (#5815).
+- **Goals:** nine validated on the operator's word (#5113 #5118 #5124 #5132 #5133 #5134 #5141 #5211 #5463); #5806 filed first for #5463's loose finding
+  (ridden and merged the same afternoon, #5819).
+- **Scan drive:** Goal #5799 cut for the old scan's last callers (#5800 merged into its base, #5801 riding, #5802 next); #5582 re-ruled FLIP and closed into
+  it; #5535 now waits on the Goal. Codeowner read of #5784 (approved, merged).
+- **Scan outage 13:50Z → 14:10Z:** the hourly intake wrote `agent/queued` at 13:21Z onto #5800, which the seat's sitting had created unlabelled and a
+  worker was already riding; at the move to review the item had two lifecycle labels and every platform scan of homelab exited 3
+  (`AgentLoopWorkflowsFailing`). Un-wedged by removing the label. Two class fixes unfiled (meta-state); island-drive-G24.
+- **CI split (#5610 closed):** PR #5798, admin-merged on the operator's order after two seat-review rounds: the island suites run in an `islands` job and
+  `ci` repeats each suite's result under its old step name. First master run: `ci` 25.9 min, `islands` 19.3 (was 31–34). One fault after the merge, fixed
+  direct (`750a9810a`): the jobs API left the skipped steps out of a succeeded job's row and `ci` went red on PR #5816.
+- **Garage:** the three data volumes grown 150Gi → 200Gi online and the layout raised to v8 (173.2 GiB per zone) in window `seat-1798896038-3479`, for
+  oracle's handoff 20270101-1850; PR #5804; the StatefulSet template re-cut by orphan-delete in window `seat-1798898267-1649`. Handoff answered.
+- **Review island:** rulings of 01-02 in `islands/review/README.md` (three reviewer types with a NEW security reviewer; the sentinel out; re-review retired;
+  harness-run to launch; #3895 covers reviewer pods; goal-rubric fallback). Frame #5815. First Goal #5820 (own verdict): #5821 merged into its base, #5822 and
+  #5823 queued. The worlds ruling (any island reads any world, under that world's own rules) is rule 2 of `islands/README.md` (#5824).
+- **Agent-loop sitting** (six reviewer items from the rulings): #5807 → #5808 → #5809 → #5811, #5812 (merged, #5817), #5813; #5810 left to the intake island.
+  Codeowner read of #5818 approved on the operator's word (batch: the five reviewer PRs on the reader's verdict).
+- **Security review:** the idp handoff 20261230-2250 answered; the ASVS lens measured (130 of 463 sessions attach; 10 of 145 matching lines are production
+  code in idp-system; 1 of 6 findings harvested); a hand-run trial on assembly #4525 found one blocking fault, reproduced → gateway PR #5816 (open).
+- Memory: `review-island-rulings`, `islands-read-any-world`.

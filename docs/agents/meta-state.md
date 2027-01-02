@@ -17,6 +17,24 @@ dig for days by being listed). Write the marker only when the cause is known; th
 
 ## Live state (pruned 2027-01-01: every bullet re-verified live; evidence in TICK-LOG; the forward plan is the ROADMAP work map)
 
+- **⚑ PICKUP 2027-01-02 (~16:10Z; the session's arc is in TICK-LOG §2027-01-02 and the drive log `.claude/skills/island-drive/logs/scan-2027-01-02.jsonl`):**
+  1. **Gateway PR #5816** (`task` bounded at admission; only a real store fault is an outage — a security read's finding, reproduced): code reviewer round 2 and the
+     specs reviewer's re-read pending on head `3317b745a`. The specs re-read of the previous head ended PARTIAL READ (22 rules marked; 15 only because
+     `sessions.schema.json` changed). Partial again → split the schema's bound and pattern into a second PR. Until it merges, keep the trial's detail
+     (`/home/node/.claude/research-2027-01-02/security-trial.md`) out of public docs; then add its result to `docs/spikes/security-review-in-the-loop.md`.
+  2. **Codeowner reads, operator's word 01-02:** #5818 approved (it gates #5808 → #5809 → #5811). As they park, #5808, #5809, #5811, #5813: an Opus reader with
+     the named slice in the #5818 record, approve the small, escalate the big. After #5808 lands, `.agents/review.md` needs the lens exception (direct push, `/seat-review` first).
+  3. **Review island, Goal #5820** (`goal/5820-own-verdict`; the MAP row is on the base): #5821 merged into it, #5822 (the page) then #5823 (the component) queued.
+     Seat acts: run `bash islands/review/scripts/ci.sh` at the assembly PR's head; right after the assembly merges, push the two `ci.yaml` steps + the `docs/ci.md` line
+     (text in `/home/node/.claude/research-2027-01-02/sitting-3.md`); next scan same-patch work points at `REVIEW-OWN-SAMEPATCH`. After it: comparison (23 cases), shadow, switch-over — one Goal each.
+     Owed: `harness-run.sh`'s page as a launch-intake input (ruling 4); the security reviewer's design sitting (`docs/spikes/security-review-in-the-loop.md`).
+  4. **CI split (#5610 closed, PR #5798 + quickfix `750a9810a`):** not yet seen in a real run: a red suite, a cancelled `islands` job, the dead-`islands`-runner fallback.
+     `AgentWorkerEgressDropped` fired 3× on 01-02 (homelab → `models.dev`, `api.osv.dev`): tool calls from rides (likely the replay suite reaching a real `opencode`,
+     #5813 guards it; `lock-intake-lint.py` is ci-only) — the alert's benign list is what is stale.
+  5. **Operator rulings owed from the 01-02 research:** #5673 and #5785 merged over 100 files without the `gate-change` lens — read after the fact / accept; specs
+     findings on unchanged rows (#4109: two files recommend opposite answers); evidence publication for island spec roots (one decision for scan, launch, retro, intake);
+     the half-answered parks #2601 #3162 #4030 #4110 (one question each in `/home/node/.claude/research-2027-01-02/record/`); #3772 = fix three stale README lines, close; #2555 = close (its alert is deleted).
+  6. **Garage:** data volumes 200Gi, layout v8 (PR #5804). Oracle opens its quota PR; the 12-06 larger addition still needs bigger drives.
 - **⚑ DO FIRST:**
   1. **#5021:** the launcher's 7-day watch ends 01-01 22:34Z, clean so far → close, after moving its 12-30 comment (a loop session exports its
      broker role for the `gh` wrapper; no `LAUNCH-` rule holds it) into the launch island's next spec leg. Revert = `LAUNCH_ISLAND_RIDE_FALLBACK_DEFAULT=1`.
@@ -57,7 +75,8 @@ dig for days by being listed). Write the marker only when the cause is known; th
   5 GiB envelope are the known finding, the fix is #5739 members 3 and 4. Drop this line when #5739 closes.
 - **⚑ OPERATOR RULINGS OWED (recommendation first):**
   1. Goal verdicts. Waiting: #4305 on a live `noop-rerun --launch`; #3305 on a dashboard and its reader moves; #4714 not ruled; #818, #3586 parked for
-     design sittings. Not yet read: #5046 #5113 #5117 #5118 #5124 #5132 #5133 #5134 #5141 #5204 #5211 #5256 #5463 #5685 #5725.
+     design sittings. Pre-read 01-02 (`/home/node/.claude/research-2027-01-02/goals/`): #5117 needs one answer (does the live launcher switch count as its production read? pre-read: yes);
+     wait — #5256 (the 01-04 retro run), #5685 (01-06 23:42Z), #5725 (01-07 02:31Z), #5204 (one log read before ~01-06), #5046 (two short reads).
   2. `blocked-on: human` with no reply: #2601 #3162 #3772 #4030 #4110 #4109 (a batch ruling sitting).
   3. openrouter-operator#110/#111, security bumps red on `deps-pin-guard`: admin-merge #111 under ADR-154 / `exclude-newer` + `uv lock` / close.
      Unblocks the `ss_stamp_jq` legacy-arm drop.
@@ -74,33 +93,35 @@ dig for days by being listed). Write the marker only when the cause is known; th
   11. One line each: the private security re-review's 84 untracked rows (one pointer FU beside FU-331); a `goal/**` create+delete rule; `lock-intake-lint`
       into stack `ci`; CronJobs without a PriorityClass (one PR); `imageMinimumGCAge` + bigger worker `/var` (FU-328); nx-02 incident lessons (park
       under FU-299); `sensor.plug_opnsense_power` fix / retire.
-  12. From the drive: a Forgejo mirror repo for `tara-reference` (alert firing); each island's CI suite as its own job (#5610); the weekly report
+  12. From the drive: a Forgejo mirror repo for `tara-reference` (alert firing); the weekly report
       pod's two Secrets; #5400 + #5407 as one intake rule; #5437; oracle-fleet#1098; the upstream kata bug behind #5678 (unfiled).
 - **⚑ OPERATOR-DIRECT: `ci.yaml` steps** for chart-revert-self-test, `uv-sync-retry-test.sh`, `meta-rotate-test.sh`, `garage-meta-seed-test.sh`,
   node-recreate-self-test, `registry-auth-test` (FU-330): each runs in diff-ci/pre-push only.
-- **⚑ Old scan removal (#3448, #5535):** every reader is done except the switch: point the Sensor's [switchboard](../glossary.md) at
-  `islands/scan/bin/switchboard.sh`; then `graduated` leaves the claims, Composition, `stacks.json`. No issue or Goal holds it: cut one scan Goal
-  with #5582 (the janitor cron deletes waiting rings).
+- **⚑ Old scan removal = Goal #5799** (base `goal/5799-scan-last-callers`): #5800 merged into the base; #5801 (the Sensor's [switchboard](../glossary.md)) riding, #5802 (janitor
+  cron) after it. Their `agents/**` PRs park for the drive's codeowner read. Then #5535 (`graduated` leaves) once the Goal is in production. Operator's direct push:
+  the stale comment in `agents/coordinator/reflexes-argo.yaml:36-42` (pin-guarded).
 - **Retro switch-overs (#5020), one at a time:** after a clean platform `publish`: `collect`, then `prepare`.
 - **Router (FU-297/FU-298):** NO other router edits until #5769 is in. Unproven live (#3539/#3528): "PASS carried from" on a bot update. 27.1 MAJOR
   trial on the drill VM (report-only) when offered.
-- **idp handoffs:** five in `/workspace/.handoff/idp/inbox/` (12-23 ×2, 12-25 ×2, 12-30); the operator has not ruled on order.
-- **Unfiled, for the next intake:** the review scan does not re-read a PR whose only change since CHANGES_REQUESTED is a merge of master; the specs
-  reviewer blocks on older check-10 gaps in unchanged rows of a touched rule; the scan island's pick lacks the same-patch hold
-  (`islands/scan/tests/comparison/review-pick.rulings:18`); the gateway's dropped per-session OpenRouter budget key has no ruling.
-  `gateway/specs/endpoints/health.md` (16, 33, 82, 286) and `gateway/specs/README.md:63` still list HA as a gap, though #4465 is validated.
-  #3825 stays open for the reads the dig lacks.
+- **idp handoffs:** four in `/workspace/.handoff/idp/inbox/` (12-23 ×2, 12-25 ×2); the operator has not ruled on order. One second-jail wind-down handoff
+  unfiled: `/workspace/.handoff/seat/20270102-0056-specs-reviewer-idp-system.md`.
+- **Unfiled, for the next intake:** a merge of master that clears a CHANGES_REQUESTED finding is still held (`islands/scan/specs/review-reflex.md:120`; draft
+  issue in `/home/node/.claude/research-2027-01-02/digs/review-merge-only-reread.md`); the gateway's dropped per-session OpenRouter budget key has no operator ruling. #3825 stays open.
+  From the 01-02 scan outage (drive log `loopfault` ×2): island intake writes `agent/queued` from a stale read; one item with two lifecycle labels stops a whole
+  repo's scan and the pod log names no item. Old-reviewer faults read in source (`/home/node/.claude/research-2027-01-02/review/_SYNTHESIS.md` §9): the SLO gate never fires on a partly burnt
+  budget (check which stacks are burnt BEFORE fixing: it starts parking), an unreadable file list reads as "no escapes", hand-titled merges give a false NO TERMINAL,
+  `agents/pr-same-patch.sh` ignores whitespace. The sentinel's fail-open path rule is in the same file and is NOT for a public issue until fixed.
 - **Spend attribution:** the operator runs a full design session first, build nothing before it (Goal #4714).
-- **Seen once, a second sighting makes the fix:** the updater's merge started two `pull_request` CI runs for one head and the cancelled one kept `ci`
-  red (`gh run rerun`); `test_comparison[arbitrate/goal-child]` flaked (run 51895795491); the RWX `arc-uv-cache` share-manager stopped
-  and Longhorn deleted six runner pods (12-23).
-- **The scans' GitHub App ran out of calls 12-28 and 12-30** (all five stacks stopped ~1.5 h and ~0.5 h): what drained it is not known and no issue holds it.
-- **nx-02 journald writes ~45 GB/day to both boot SSDs** (AppArmor `DENIED` per `tcpdump` start, 1,145 in 10 min; likely cause, not proven). Next: an
-  AppArmor rule for tcpdump in `ansible/roles/pve-router-killswitch` (PR), applied in a window (it is the live WAN gate's host), then re-read the write rate.
+- **Second sightings 01-02:** `harvest/goal-open-funded` failed 12-30 and 01-01 the way `arbitrate/goal-child` flaked (parallel workers share one `/tmp` file; fix =
+  a private `TMPDIR` in `islands/scan/tests/replay.py`, unfiled); `arc-uv-cache` share-manager again 12-27 00:46Z (an nx-01 drain). The twin CI runs are fixed.
+- **The scans' GitHub App drain, cause read 01-02** (`/home/node/.claude/research-2027-01-02/digs/github-app-drain.md`): 12-30 = a self-ringing loop on `idp-system#56` (24 coordinator
+  creations in an hour); 12-28 = REST refused 05:30–06:30Z, likely the retro's four parallel GitHub-reading subagents. No metric names the caller; no issue holds it.
+- **nx-02 journald, cause confirmed 01-02** (`/home/node/.claude/research-2027-01-02/digs/nx02-journald.md`): 45.7 GB/day per boot SSD, 69–75 on 01-02, from tcpdump denials on every
+  `router-wangate@9170` restart. The `network unix stream,` AppArmor rule is a no-op (identical policy); the file has the alternative. Apply in a window (live WAN gate's host).
 - **First circles or sleep worker ride on the gateway is unobserved:** check that its pod got through the env pull (no exit 97).
-- **Seen, not examined:** gitleaks hits on idp-system `reqs/slice-1-mined`; the dig harness runs on jq ≥ 1.7, the coordinator image ships 1.6;
-  `triage_outcomes.py` ignores a finding's PR field; `responder-behaviour-test.sh` asserts the admitted-stack set; all four platform CNPG primaries
-  sit on hp-01; a plugin restore on CNPG 1.31 is untested; `NodeNetworkReceiveDropStorm` on wk-metal-01; #2555 should name the prober.
+- **Examined 01-02, fix not made** (files in `/home/node/.claude/research-2027-01-02/digs/`): `triage_outcomes.py` drops a `repo#n` PR ref (two lines in `norm_ref`); the dig runs on
+  jq 1.6 in the coordinator image, CI tests it on 1.8.2 (latent); all four platform CNPG primaries sit on hp-01 with one replica each on m70s (lasting fix: a
+  third zone with a `std` disk; a nine-step restore drill is in the file); gitleaks on idp-system `reqs/slice-1-mined` = 4 false positives (a path allowlist, idp's).
 - **Open from the #2977 sitting:** RBAC Layer-1 rulings (CNPG `clusters` read, `workspaces.tf.upbound.io`, `ephemeralrunners`; janitor sweep 6
   script-or-drop); intake spend levers 2–4; FU-102 Read 1 (`/probe-read`, watermark `20261221T064350Z`).
 - **Measurements:** ~01-04 count `uv-sync-retry:` lines in ARC CI logs (#4784; flock on Longhorn NFSv4.1 is impossible); #4783's skip path: read
