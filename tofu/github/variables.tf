@@ -137,7 +137,7 @@ variable "protected_repos" {
     openrouter-operator = { required_checks = ["ci"], require_code_owner_review = true }
     # idp-iac: the oracle-iac shape (private → the push guard can exist). `iac-sentinel` reports only once
     # the repo is in SENTINEL_REPOS and the sentinel token's list; until then a PR there needs the owner.
-    # idp-system: approval by the reviewer bot.
+    # idp-system: approval by the reviewer bot and by the specs reviewer.
     # `system-test` (the spec suite against tara-reference's chart in kind) is required since
     # 2026-12-29: its job runs on every PR into master and `goal/**` with no path filter, no `if:`
     # and no `needs:` (idp-system#53 gave it this name). Cost and safe-to-require test: the
@@ -145,7 +145,7 @@ variable "protected_repos" {
     # No code-owner review on idp-system and tara-reference since 2026-12-29 (the operator: no value in a
     # CODEOWNERS file before production). Neither repo has a CODEOWNERS file now.
     idp-iac    = { required_checks = ["ci", "iac-sentinel"], require_approval = false, restrict_workflow_pushes = true }
-    idp-system = { required_checks = ["ci", "system-test"] }
+    idp-system = { required_checks = ["ci", "system-test"], required_approvals = 2 } # the second = the specs reviewer (ADR-155)
     # tara-reference: `system-test` = TARA installed in kind and logged into with test cards (job id; no path filter, no `if:`;
     # renamed from `e2e` 2026-12-29, the glossary's term). Required because a red one did not stop #7 and #8 of
     # idp-system, and the login was broken on master for a day.
