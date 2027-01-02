@@ -97,7 +97,7 @@ dig for days by being listed). Write the marker only when the cause is known; th
       pod's two Secrets; #5400 + #5407 as one intake rule; #5437; oracle-fleet#1098; the upstream kata bug behind #5678 (unfiled).
 - **⚑ OPERATOR-DIRECT: `ci.yaml` steps** for chart-revert-self-test, `uv-sync-retry-test.sh`, `meta-rotate-test.sh`, `garage-meta-seed-test.sh`,
   node-recreate-self-test, `registry-auth-test` (FU-330): each runs in diff-ci/pre-push only.
-- **⚑ Old scan removal = Goal #5799** (base `goal/5799-scan-last-callers`): #5800 merged into the base; #5801 (the Sensor's switchboard) riding, #5802 (janitor
+- **⚑ Old scan removal = Goal #5799** (base `goal/5799-scan-last-callers`): #5800 merged into the base; #5801 (the Sensor's [switchboard](../glossary.md)) riding, #5802 (janitor
   cron) after it. Their `agents/**` PRs park for the drive's codeowner read. Then #5535 (`graduated` leaves) once the Goal is in production. Operator's direct push:
   the stale comment in `agents/coordinator/reflexes-argo.yaml:36-42` (pin-guarded).
 - **Retro switch-overs (#5020), one at a time:** after a clean platform `publish`: `collect`, then `prepare`.
