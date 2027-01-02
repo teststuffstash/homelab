@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.16.0/.schema/devbox.schema.json",
+  "_comment": "review island toolchain (homelab#5821): python from the same nixpkgs flake ref as the scan island + uv, plus git (`git patch-id`). The gate: `bash islands/review/scripts/ci.sh` from the repo root enters this devbox. The repo-root devbox.json is never touched.",
+  "packages": {
+    "github:NixOS/nixpkgs/f05535a0efcb2134c478d1e88434fadf486d42b5#python315": "",
+    "uv": "latest",
+    "git": "latest"
+  },
+  "env": {
+    "UV_PYTHON_PREFERENCE": "only-system",
+    "UV_PROJECT_ENVIRONMENT": "$HOME/.cache/devbox-venv/review-island$VENV_SUFFIX"
+  },
+  "shell": {
+    "init_hook": [],
+    "scripts": {
+      "ci": ["bash scripts/ci.sh"]
+    }
+  }
+}
