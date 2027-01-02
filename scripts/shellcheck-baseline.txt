@@ -10,7 +10,6 @@ agents/goal-budget.sh SC2148 1
 agents/kube.sh SC2034 1
 agents/machine-comment.sh SC2148 1
 agents/rail-degrade-replay.sh SC2034 1
-agents/re-review.sh SC2034 2
 agents/research-fanout.sh SC2221 1
 agents/research-fanout.sh SC2222 1
 agents/responder-graduation-replay.sh SC2034 1

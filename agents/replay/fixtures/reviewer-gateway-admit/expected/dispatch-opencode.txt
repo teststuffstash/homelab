@@ -2,7 +2,7 @@ CALL curl POST http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions
 CALL curl DELETE http://agent-gateway.agent-egress.svc.cluster.local:8080/sessions/89abcdef [auth: Bearer fake-caller-token-projected]
 OUT → gateway(sessions): dispatch opencode-go/qwen3.7-plus [rail=opencode,harness=opencode,session=89abcdef,context_tokens=null] (task=review-homelab-42, round=1) — bound to platform-agents/agentstack-loop pod reviewer-homelab-42-0a1b2c3d; the pod pulls env OPENCODE_CONFIG_CONTENT; caller the projected token of this pod (AGENT_GATEWAY_CALLER_TOKEN_FILE)
 OUT → gateway(sessions): reviewer served opencode-go/qwen3.7-plus
-OUT GW_SESSIONS='1' MODEL='qwen3.7-plus' MODEL_RAIL='opencode' GO_SERVED=1 REVIEW_HARNESS='opencode'
+OUT GW_SESSIONS='1' MODEL='qwen3.7-plus' MODEL_RAIL='opencode' REVIEW_HARNESS='opencode'
 OUT GW_PULL_PRELUDE set: yes
 OUT LABEL:, "homelab.teststuff.net/gateway-session": "89abcdef"
 OUT POD LLM ENV:

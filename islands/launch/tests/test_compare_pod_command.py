@@ -5,8 +5,7 @@
 Every fixture runs through `agents/replay/run.sh` from a throwaway copy of the harness, once with
 `agents/agent-session.sh` unmodified and once with the test-side adapter (`compare/pod-command-adapter.sh`) at that
 path. One ledger per family, `compare/<family>.rulings.tsv`, rules every differing line; an unruled difference and a
-ruling with no difference both fail. A fixture whose two streams are equal has no ledger line. The six
-`harness-run-cmd/re-review-*` fixtures replay `agents/re-review.sh`, another program, and are not compared.
+ruling with no difference both fail. A fixture whose two streams are equal has no ledger line.
 """
 
 from __future__ import annotations

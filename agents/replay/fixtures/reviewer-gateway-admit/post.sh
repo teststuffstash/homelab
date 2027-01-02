@@ -1,6 +1,6 @@
 # ── observation point ── not launcher code: what the rest of the launcher (the rail label, the pod manifest, ARGS) consumes. Reached by every row the block lets through;
 # the EXIT trap then releases a dispatched session.
-echo "GW_SESSIONS='${GW_SESSIONS}' MODEL='${MODEL}' MODEL_RAIL='${MODEL_RAIL}' GO_SERVED=${GO_SERVED} REVIEW_HARNESS='${REVIEW_HARNESS}'"
+echo "GW_SESSIONS='${GW_SESSIONS}' MODEL='${MODEL}' MODEL_RAIL='${MODEL_RAIL}' REVIEW_HARNESS='${REVIEW_HARNESS}'"
 echo "GW_PULL_PRELUDE set: $([ -n "${GW_PULL_PRELUDE}" ] && echo yes || echo no)"
 echo "LABEL:${REVIEW_GW_LABEL}"
 printf 'POD LLM ENV:\n%s\n' "$REVIEW_LLM_ENV"
