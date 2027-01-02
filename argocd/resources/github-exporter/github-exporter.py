@@ -140,12 +140,13 @@ SENTINEL_REPOS = frozenset({"homelab", "sleep-iac", "oracle-iac", "circles-iac",
 # the bot_approved_head arm of the review edge-trigger, mirroring review-reflex.sh's $bot.
 REVIEWER_BOT = os.environ.get("REVIEWER_BOT", "homelab-reviewer").strip()
 # The SECOND review identity (ADR-155): on the repos the specs reviewer covers, the master ruleset
-# requires 2 approvals and homelab-specs-reviewer approves EVERY PR there (a fixed-body mechanical
+# requires 2 approvals (a newly added repo: 1 until the operator applies the count) and
+# homelab-specs-reviewer approves EVERY PR there (a fixed-body mechanical
 # approval when no specs/rule-test path is touched — agents/specs-reviewer-session.sh header), always
 # AFTER homelab-reviewer. Until it has approved, a PR waits on a bot, not on the human codeowner.
 # Mirrors SPECS_REVIEW_REPOS in agents/coordinator/specs-review-argo.yaml.
 SPECS_REVIEWER_BOT = os.environ.get("SPECS_REVIEWER_BOT", "homelab-specs-reviewer").strip()
-SPECS_REVIEW_REPOS = frozenset(os.environ.get("SPECS_REVIEW_REPOS", "homelab oracle-fleet").split())
+SPECS_REVIEW_REPOS = frozenset(os.environ.get("SPECS_REVIEW_REPOS", "homelab oracle-fleet idp-system").split())
 # CODEOWNERS read for the codeowner-park predicate: public repos raw (rate-limit-free, the STACKS_URL
 # precedent), private ones via the contents API (unreadable under today's PAT → None = legacy verdict).
 RAW_BASE = os.environ.get("RAW_BASE", "https://raw.githubusercontent.com").rstrip("/")
