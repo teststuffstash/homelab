@@ -17241,6 +17241,11 @@ Window 2026-12-22 08:00Z → 2027-01-01 17:00Z. **Watermark for the next board s
 - **docs-cleanup:** four subagents, one partition each in its own clone, one PR. `CLAUDE.md` is ~900 bytes shorter.
 - **After the sweep:** #5767, #5770, #5773 (Renovate tracks the runner version, FU-306) merged; #5769 passed on the test VM; #5771 (docs) merged after two review rounds. The first
   found that the old proxy's pod also serves the OpenCode usage ingest (`.40.30:8081`), which #4822 must move or retire.
+- **Same session, operator orders (01-01 20:30Z → 01-02 01:30Z).** #5769 merged 21:41Z: before it, the two live differences were written by hand in
+  a window (`.183`'s BGP timers on both nodes; the BACKUP's `idp-gw-frontend` certificate, missing since its creation), no session dropped, `.1` never
+  moved, the box found nothing to converge. Unexplained: the BACKUP's API timed out twice ~21:00Z. #5780: the gateway's old SQLite volume deleted.
+  Goals #4638 and #4465 validated. #5785 merged 01-02 01:22Z: the old proxy is deleted (#4822); `192.168.40.30` left both routers, the five claims are
+  Ready, `openrouter-proxy-data` kept. Review took four rounds, each for texts that still described the old proxy. FU-228: archive, not delete (operator).
 - **Gotchas.** `increase()` over `router_decisions_total` reported the quiet old proxy as busy: the series is a row count over a 30-day table, so expiring rows read as
   counter resets. Subagents killed each other's port-forwards by name; give each its own port.
 
