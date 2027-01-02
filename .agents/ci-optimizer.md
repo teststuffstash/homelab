@@ -12,7 +12,8 @@ file. Where the two disagree, the report contract wins.
 
 ## Why this run exists
 
-homelab's `CI` workflow (`.github/workflows/ci.yaml`) is one job. A row in the path→gate map in
+homelab's `CI` workflow (`.github/workflows/ci.yaml`) is two jobs: the serial `ci`, and `islands`
+(the island suites), which the last steps of `ci` wait for. A row in the path→gate map in
 `scripts/diff-ci.sh` decides whether each gate runs on a PR; master pushes run every gate. Gates
 get added, rarely removed, and the serial chain creeps. Twice it crept unnoticed for weeks, once
 while the drift alert was blind. The alert can say "slower"; it cannot say **which step, why, or what
@@ -52,13 +53,15 @@ to cut**. You can. **Your output is measured runtime changes, never a weaker gat
    pickup by burst position**: for each PR job, its queue time (job `created_at` → `started_at`)
    against how many homelab `CI` jobs were created in the 2 minutes before it. A merge starts a
    burst (the push run plus update-pr-branch's re-runs), and `minRunners` is the idle buffer that
-   serves it. Show the trend against the previous run's report. Check that the workflow
-   still has one `ci` job. If it does not, say so and score per job.
+   serves it. Show the trend against the previous run's report. Score `ci` and
+   `islands` apart (`devbox run ci-timing -- -j islands`), and say so if the workflow has other jobs.
 2. **Stage ranking.** Fetch `actions/runs/<id>/jobs` for ~25 green master pushes (every gate runs
    there) and ~40 green PR runs stratified across the week. Rank steps by median and by total
    seconds per week. Name the **growers**: steps whose median rose ≥25% against last week's
    report, and steps that are new. For each grower, find its cause in `git log` on the step's
-   script and on the ci.yaml line. A backgrounded pair (`— start ∥` / `— collect`) hides its real
+   script and on the ci.yaml line. Read an island suite's time from the `islands`
+   job: its twin step in `ci` only repeats the result, and `Island suites — wait` is idle time.
+   A backgrounded pair (`— start ∥` / `— collect`) hides its real
    cost: estimate it from local timing, and say whether it now sets the critical path.
 3. **What ran vs what changed.** For every PR run, take the changed paths from git and replay the
    current MAP (`devbox run diff-ci -- --ci-outputs <changed-files>`, one `<key>=true|false` per
