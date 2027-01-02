@@ -21,7 +21,7 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
-        "repo": {"type": "string", "default": "all", "description": "scopes logging; v1 re-lists everything"},
+        "repo": {"type": "string", "default": "all", "description": "on a full ring (no unit, no loop_ns): missing, empty or 'all' wakes every stack; any other text wakes the stack whose repos list names it, or none when no stack lists it. A capacity ring and a unit ring do not read it"},
         "unit": {"type": "string", "default": "-", "description": "'-' = full scan; else a unit string — the fast path (SCAN-WAKE-FASTPATH)"},
         "loop_ns": {"type": "string", "default": "-", "description": "non-empty = route to that stack's per-stack scan; '-' = the switchboard resolves"},
         "stack": {"type": "string"},
