@@ -7,8 +7,8 @@
 # script and mints a FRESH runner registration token at every boot (self-registering, reproducible
 # from `tofu apply`). The App key is stable, so the cloud-init snippet is stable — no perpetual diff.
 #
-# NOT a Talos node — general Debian + Docker. nix/devbox/k3d come from the workflow at run time
-# (same single-user-nix flow as the ARC runners, see homelab docs/ci.md).
+# NOT a Talos node — general Debian + Docker. The VM's cloud-init installs nix and devbox; k3d comes
+# from the workflow at run time (same single-user-nix flow as the ARC runners, see homelab docs/ci.md).
 #
 # SAFETY: this hits live Proxmox. `devbox run -- tofu -chdir=tofu plan` and review before apply.
 # ⚠ A template edit RE-RENDERS the snippet but no longer REPLACES the runner VM(s) (FU-306 ruling,
@@ -132,6 +132,18 @@ variable "github_runner_version" {
   default = "2.339.1"
 }
 
+# The devbox CLI the runner VMs install, and the one every job step runs (DEVBOX_USE_VERSION in each
+# slot's `.env`). It is the fleet's ONE version (FU-240): an older devbox rewrites a newer lock's
+# plugin versions. RENOVATE-TRACKED in the `devbox CLI` group, which moves it in one PR with
+# `ARG DEVBOX_VERSION` (docker/arc-runner/Dockerfile). A merged bump RECREATES BOTH RUNNERS, as for
+# `github_runner_version` above.
+variable "devbox_version" {
+  description = "devbox CLI release (check github.com/jetify-com/devbox/releases)."
+  type        = string
+  # renovate: datasource=github-releases depName=jetify-com/devbox registryUrl=https://github.com
+  default = "0.23.2"
+}
+
 variable "github_app_id" {
   description = "Numeric App ID of the runner-registrar GitHub App. Not a secret (the .pem is)."
   type        = string
@@ -186,6 +198,7 @@ resource "proxmox_virtual_environment_file" "ci_runner_cloud_init" {
       org             = var.github_runner_org
       labels          = var.github_runner_labels
       runner_version  = var.github_runner_version
+      devbox_version  = var.devbox_version
     })
   }
 }
@@ -294,6 +307,7 @@ resource "proxmox_virtual_environment_file" "ci_runner_02_cloud_init" {
       org             = var.github_runner_org
       labels          = var.github_runner_labels
       runner_version  = var.github_runner_version
+      devbox_version  = var.devbox_version
     })
   }
 }
