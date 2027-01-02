@@ -154,6 +154,8 @@ ARGS = {
     "⚖ switchboard-no-graduated-key": ["--repo", "all"],
     "⚖ switchboard-unit-unrouted": ["--unit", "changes-requested|elsewhere|pr-1"],
     "⚖ switchboard-ring-refused": ["--repo", "all"],
+    "⚖ switchboard-full-ring-names-repo": ["--repo", "snore-recorder"],
+    "⚖ switchboard-full-ring-unrouted": ["--repo", "elsewhere"],
 }
 
 
@@ -204,6 +206,22 @@ def test_ring(world, ring, stacks, expected_expect, request, tmp_path):
     if "no warning" in cell:
         with allure.step("And standard error names no stack"):
             assert not [line for line in p.stderr.splitlines() if any(s["name"] in line for s in file)], p.stderr
+
+
+@pytest.mark.parametrize(
+    ("args", "rung"),
+    [
+        pytest.param([], ["circles", "sleep"], id="missing-repo"),
+        pytest.param(["--repo", ""], ["circles", "sleep"], id="empty-repo"),
+        pytest.param(["--repo", "elsewhere", "--source", "capacity", "--rail", "go"], ["circles", "sleep"], id="capacity-ignores-repo"),
+        pytest.param(["--repo", "circles", "--unit", "changes-requested|snore-recorder|pr-7"], ["sleep"], id="unit-ignores-repo"),
+    ],
+)
+def test_what_repo_does_not_decide(args, rung, tmp_path):
+    stacks = [stack("circles", True, "circles"), stack("sleep", True, "snore-recorder")]
+    p, bodies = run_switchboard(args, stacks, tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert [b["stack"] for b in bodies] == rung
 
 
 def test_every_ring_row_has_a_case():

@@ -11,7 +11,9 @@ GitHub state, reads no wake kind and no latch.
   `rail` rings nothing;
 - a unit ring (a `unit` other than `-`): the repo of the unit resolves to the stack that lists it, rung with the same
   `unit`; a repo no stack lists rings nothing and prints `report switchboard-unrouted <repo>`;
-- a full ring: each stack of the file is rung with `{stack, loop_ns, unit: "-"}`.
+- a full ring whose `repo` is empty or `all`: each stack of the file is rung with `{stack, loop_ns, unit: "-"}`;
+- a full ring whose `repo` is any other text: the stack that lists it is rung with `{stack, loop_ns, unit: "-"}`, and no
+  other; a repo no stack lists rings nothing and prints `report switchboard-unrouted <repo>`.
 
 A stack's `loop_ns` is `<stack>-agents`. A refused ring prints `report switchboard-ring-refused <stack>`; the other
 stacks are still rung. The exit is 0 in every case; an unreadable stacks file exits 4.
@@ -71,13 +73,16 @@ def main(argv: list[str] | None = None) -> int:
             for s in stacks:
                 ring(s["name"], {"source": "capacity", "rail": a.rail, "stack": s["name"], "loop_ns": f"{s['name']}-agents"})
         return 0
-    if a.unit not in ("", "-"):
-        repo = a.unit.split("|")[1] if "|" in a.unit else ""
+    unit_ring = a.unit not in ("", "-")
+    if unit_ring or a.repo not in ("", "all"):
+        repo = a.repo
+        if unit_ring:
+            repo = a.unit.split("|")[1] if "|" in a.unit else ""
         owner = next((s for s in stacks if repo in (s.get("repos") or [])), None)
         if owner is None:
             print(f"report switchboard-unrouted {repo}")
         else:
-            ring(owner["name"], {"stack": owner["name"], "loop_ns": f"{owner['name']}-agents", "unit": a.unit})
+            ring(owner["name"], {"stack": owner["name"], "loop_ns": f"{owner['name']}-agents", "unit": a.unit if unit_ring else "-"})
         return 0
     for s in stacks:
         ring(s["name"], {"stack": s["name"], "loop_ns": f"{s['name']}-agents", "unit": "-"})
