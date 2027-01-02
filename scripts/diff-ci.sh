@@ -250,6 +250,7 @@ MAP=(
   # as rule()-labelled cases + the stub control; enters the island's own devbox). CI runs it as the
   # "Launch island suite" step (#3391). Island-only trigger: an agents/replay/ change does not re-run it.
   "-- bash islands/launch/scripts/ci.sh:^(islands/launch/|scripts/uv-sync-retry\.sh$)"
+  "-- bash islands/review/scripts/ci.sh:^(islands/review/|scripts/uv-sync-retry\.sh$)"
   # island intake's SPEC ROOT gate (islands/intake/scripts/ci.sh: uv sync, ruff, the access page's
   # rule()-labelled cases; enters islands/intake/specs-tests/'s own devbox). Its inputs are the island's
   # spec root + tests root and the declared records the access rows read: the rulesets, the sitting's
