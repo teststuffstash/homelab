@@ -1,0 +1,21 @@
+# A pull request whose rubric file is missing is reviewed with .agents/review.md (#5807).
+#
+# THE CONTRACT. The system file starts with the named rubric; when the checkout lacks it, with
+# .agents/review.md plus one WARN naming both; with neither file it holds the lenses only, plus one
+# WARN. The lenses follow the rubric. With no --rubric the launcher's own default applies.
+#
+# NOTHING IS TRANSCRIBED. The argument parser (default included) and the function are extracted by
+# sentinel; the injection + call lines, the lens loop and the RUBRIC_FLAG lines are read out of the
+# PREP heredoc, expanded as the heredoc expands them, and run in a fresh `bash` under `set -e` —
+# so the function reaches that shell only through `declare -f`, as it reaches the pod.
+#
+# Rows:  1 --rubric goal, only review.md · 2 --rubric goal, both files · 3 no --rubric, review.md
+#        4 --rubric goal, neither file  · 5 no --rubric, neither file
+name: reviewer-rubric-fallback
+mode: actions
+source: agents/reviewer-session.sh
+parts:
+  - file:bridge.sh
+  - block:reviewer-args
+  - block:review-rubric
+  - file:post.sh

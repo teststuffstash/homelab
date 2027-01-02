@@ -143,6 +143,7 @@ reviewer-currency-probe-fail-proceeds	reviewer-currency
 reviewer-mcp-prep-absent	reviewer-mcp-prep
 reviewer-mcp-prep-present	reviewer-mcp-prep
 reviewer-optout	reviewer-optout
+reviewer-rubric-fallback	reviewer-rubric-fallback
 reviewer-touches-escapes-computed	reviewer-touches
 reviewer-touches-escapes-none	reviewer-touches
 reviewer-touches-unavailable	reviewer-touches

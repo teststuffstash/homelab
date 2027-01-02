@@ -1004,7 +1004,7 @@ Rule exactly one of:
   the goal issue by hand, and do not label it `goal/post-launch` yourself — the scan does that
   deterministically (at assembly merge, or at tree-empty for a `Base: master` Goal — ADR-126,
   homelab#1450), and posts the assembly-complete audit comment with it. The armed PR is SAFE by construction:
-  the reviewer bot's approval satisfies the approval rule (rubric `.agents/review-goal.md`,
+  the reviewer bot's approval satisfies the approval rule (rubric `.agents/review-goal.md`, or `.agents/review.md` where the repo has none,
   no model pin — the gateway picks), but master's codeowner gate (/specs/ is always in
   the assembly diff) blocks auto-merge on a human — the operator merges via OrgAdmin override
   (their ruling: codeowners block agents). NEVER open this PR at decompose time: a half-built

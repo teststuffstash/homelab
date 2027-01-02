@@ -623,6 +623,7 @@ is stale, so it cannot drift the way the prose register did.
 | `reviewer-rail-label/gateway-codex` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/gateway-go` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-rail-label/subscription` | actions | - | `agents/reviewer-session.sh` | - |
+| `reviewer-rubric-fallback/reviewer-rubric-fallback` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-sprout-depth` | actions | - | `agents/reviewer-session.sh` | IL-T15 |
 | `reviewer-touches/block-authored` | actions | - | `agents/reviewer-session.sh` | - |
 | `reviewer-touches/block-malformed` | actions | - | `agents/reviewer-session.sh` | - |
