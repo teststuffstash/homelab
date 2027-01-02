@@ -32,7 +32,7 @@ def act(finding_id: str, related_work: list[str], decision: dict | None, receipt
         if first["action"] == "skip":
             return answer
         if d.get("issue"):
-            batch = gh.read(batch_url) if batch_url and not d.get("origin_issue") else None
+            batch = gh.read(batch_url) if batch_url and d.get("origin_issue") is None else None
             parent = filing_parent(d, batch_url, batch)
             if first["action"] == "create-and-queue":
                 found = gh.marked(first["repo"], marker(finding_id))

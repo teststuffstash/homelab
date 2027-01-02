@@ -6,7 +6,7 @@ Reads and writes nothing itself: the store is the `store` the caller gives (`get
 from __future__ import annotations
 
 from retro_island.accept_act import act
-from retro_island.accept_queue import AcceptRefused, plan
+from retro_island.accept_queue import AcceptRefused, named_origin, plan
 from retro_island.findings_reconcile import ReconcileRefused, reconcile
 
 
@@ -64,8 +64,7 @@ def accept(series: str, given: dict, store, gh, block, batch_url: str | None, ap
         if not apply:
             return answer
         for entry, f in zip(answer["plan"], findings):
-            d = decisions.get(f["id"])
-            if entry["action"] == "create-and-queue" and not (d or {}).get("origin_issue") and not batch_url:
+            if entry["action"] == "create-and-queue" and named_origin(decisions[f["id"]]) is None and not batch_url:
                 raise AcceptRefused("new findings require a --batch or origin_issue before filing")
         store.put(series + "/decisions.json", decisions)
         answer["writes"].append("decisions")

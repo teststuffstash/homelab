@@ -113,7 +113,7 @@
             "labels": { "type": "array", "items": { "type": "string" }, "contains": { "pattern": "^task/" } }
           }
         },
-        "origin_issue": { "$ref": "#/$defs/github_issue" },
+        "origin_issue": { "anyOf": [{ "$ref": "#/$defs/github_issue" }, { "type": "null" }], "description": "null names no origin_issue. Any other value that is not the URL of a GitHub issue is refused by the act with `origin_issue must be a GitHub issue URL`. The field is not read on a decision that holds no issue, nor on a finding planned skip, so such a stored decision may hold a value this pattern does not admit." },
         "accepted_by": { "type": "string" },
         "accepted_at": { "type": "string" }
       },
@@ -121,6 +121,7 @@
       "x-errors": {
         "decision IDs must name existing findings": "",
         "new findings require a --batch or origin_issue before filing": "",
+        "origin_issue must be a GitHub issue URL": "",
         "batch must be an open retro-batch container": "",
         "accepted new work requires issue repo/title/body": "",
         "new ordinary work requires machine-block Touches and Base: master": "",

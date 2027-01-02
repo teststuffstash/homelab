@@ -1,9 +1,11 @@
 """RETRO-ACCEPT-QUEUE (specs/findings.md) — no world. One case per row of the page's second table: every input
 is a cell of the row, and the one call of the component is `act`."""
 
+import re
+
 import allure
 import pytest
-from conftest import rule
+from conftest import SPECS, rule
 
 from retro_island.accept_act import act
 
@@ -42,6 +44,34 @@ ROWS = [
     ('⚖ an issue found by its marker that has another parent gets its receipt and no bind', 'accepted new work', 'open', 'none', '1', 'elsewhere', 'open, no agent/*', 'yes', 'receipt, labels', '—', '—'),
     ('⚖ a finished act run again under another batch writes nothing', 'accepted new work', 'open', 'held', '1', 'elsewhere', 'open, agent/queued', 'yes', 'none', '—', '—'),
 ]
+
+
+def page_rows(header):
+    """The rows of the page's table under the header line `header`, each as its cells with backticks removed."""
+    lines = (SPECS / "findings.md").read_text(encoding="utf-8").splitlines()
+    out = []
+    for line in lines[lines.index(header) + 2:]:
+        if not line.startswith("|"):
+            break
+        out.append(tuple(c.strip().replace("`", "") for c in re.split(r"(?<!\\)\|", line)[1:-1]))
+    return out
+
+
+# The rows on the value of `origin_issue` take their cells from the page: (description, the cells after `world`).
+GIVEN_ORIGIN = " with the origin_issue "
+PAGE_ROWS = [(r[0], *r[2:]) for r in page_rows("| " + " | ".join(
+    ["description", *HEADERS.replace("expected_writes", "writes?").replace("expected_parent", "parent?").replace("expected_error", "error?").split(", ")]) + " |")
+    if GIVEN_ORIGIN in r[2]]
+assert len(PAGE_ROWS) == 9
+ROWS += PAGE_ROWS
+UNFIT_ORIGIN = "origin_issue must be a GitHub issue URL"
+
+
+def origin_value(cell):
+    """The `origin_issue` a `decision` cell gives, as the legend reads it."""
+    if cell.startswith("the number "):
+        return int(cell.removeprefix("the number "))
+    return {"null": None, "the empty text": ""}.get(cell, cell)
 
 
 def block(body):
@@ -91,6 +121,9 @@ class Gh:
 def build(decision, batch, receipt, marked, bound, issue_state, touches):
     """(d, receipts, batch_url, gh) for one row's input cells."""
     d = {"disposition": "new_work_needed", "evidence": ["https://github.com/o/r/issues/1"], "accepted_by": "seat", "accepted_at": NOW}
+    decision, given, value = decision.partition(GIVEN_ORIGIN)
+    if given:
+        d["origin_issue"] = origin_value(value)
     if decision == "accepted canonical":
         d["canonical_issue"] = EXISTING
     elif decision in ("accepted new work", "accepted new work with an origin_issue"):
@@ -122,9 +155,15 @@ def build(decision, batch, receipt, marked, bound, issue_state, touches):
     return d, receipts, batch_url, Gh(issues, [EXISTING, SECOND][: int(marked)], bound)
 
 
-def run(decision, batch, receipt, marked, bound, issue_state, touches, block):
+def not_asked(*args):
+    pytest.fail(f"the port was asked {args!r} for a decision with an unfit origin_issue")
+
+
+def run(decision, batch, receipt, marked, bound, issue_state, touches, block, refused_early=False):
     """(writes?, parent?, error?) from the one call of `act`."""
     d, receipts, batch_url, gh = build(decision, batch, receipt, marked, bound, issue_state, touches)
+    if refused_early:
+        gh.marked = gh.create = gh.bind = gh.label = not_asked
     saved = []
 
     def save(values):
@@ -144,4 +183,5 @@ def run(decision, batch, receipt, marked, bound, issue_state, touches, block):
 @pytest.mark.parametrize(HEADERS, [pytest.param("—", *row[1:], id=row[0]) for row in ROWS])
 def test_accept_act(world, decision, batch, receipt, marked, bound, issue_state, touches, expected_writes, expected_parent, expected_error):
     allure.dynamic.parameter("world", world)
-    assert run(decision, batch, receipt, marked, bound, issue_state, touches, block) == (expected_writes, expected_parent, expected_error)
+    got = run(decision, batch, receipt, marked, bound, issue_state, touches, block, expected_error == UNFIT_ORIGIN)
+    assert got == (expected_writes, expected_parent, expected_error)
