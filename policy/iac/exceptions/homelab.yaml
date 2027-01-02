@@ -62,8 +62,6 @@ spec:
           'kps-lease-crds', // ADR-150: the kube-prometheus-stack PostSync hook reads the monitoring.coreos.com CRDs' operator version (get/list only)
           'loki-rbac-proxy-authn',
           'loki-tenant-reader',
-          'openrouter-proxy-semaphore',
-          'openrouter-proxy-tokenreview',
           'pg-backup',
           'specs-review-claims-read', // ADR-156: the specs-review tick's ONE cluster read — agentstacks get/list, so pack_roots reads repos[].specs (agents/coordinator/rbac.yaml, homelab#3025)
           // Kargo (argocd/resources/kargo/rbac-cluster.yaml): the hand-written cluster grants that
@@ -92,8 +90,6 @@ spec:
           'responder-read-infra', // homelab#3628: the responder's own SA (off agent-coordinator) on agent-read-infra (agents/coordinator/rbac.yaml)
           'kps-lease-crds', // ADR-150 (see the ClusterRole above)
           'loki-rbac-proxy-authn',
-          'openrouter-proxy-semaphore',
-          'openrouter-proxy-tokenreview',
           'pg-backup',
           'platform-kargo-api', // Kargo (see the ClusterRoles above)
           'platform-kargo-controller',
