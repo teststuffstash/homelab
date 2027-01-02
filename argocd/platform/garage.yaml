@@ -19,8 +19,10 @@
 # ⚠ The StatefulSet's volumeClaimTemplates are IMMUTABLE. Nothing here may change `persistence`
 # without the orphan-delete dance (docs/garage.md §Target architecture: `delete sts --cascade=orphan`,
 # then let ArgoCD re-create — the pods and PVCs survive, the templates change). A real resize is
-# `kubectl patch pvc` (allowVolumeExpansion — that is how meta went 10Gi -> 30Gi on 2026-08-25);
-# the value here then stays put, docs/garage.md §Durability carries the live numbers.
+# `kubectl patch pvc` (allowVolumeExpansion — how meta went 10Gi -> 30Gi on 2026-08-25 and data
+# 150Gi -> 200Gi on 2027-01-02); the value here then follows through that dance, because a zone
+# rotation creates its new PVCs at the TEMPLATE's size. Recipe: docs/garage.md §Target
+# architecture, "Growing the data volumes".
 #
 # rf=3 across physical zones since 2026-09-07 (ADR-114 + amendment, FU-137): three pods, one per
 # zone (wk-metal-04, m70s, and `proxmox` = wk-02's passed-through Intel 7600p — it was wk-metal-01
@@ -100,7 +102,12 @@ spec:
           # Templates re-cut 2026-09-07 (orphan-delete dance); a pod's PVCs that predate it keep
           # their old class until that pod is rotated (docs/garage.md §Metadata reclamation).
           data:
-            size: 150Gi
+            # 200Gi = the live size: the three PVCs were grown by `kubectl patch pvc` on 2027-01-02
+            # (docs/storage-ledger.md §2027-01-02). The change here reaches the StatefulSet only
+            # through `kubectl -n garage delete sts garage --cascade=orphan` (ArgoCD re-creates it),
+            # run by the seat right after the merge; until then ArgoCD cannot apply the
+            # StatefulSet (immutable volumeClaimTemplates) and its sync fails on it.
+            size: 200Gi
             storageClass: longhorn-local-xfs
           enabled: true
           meta:

@@ -1,0 +1,13 @@
+# The two blog-promise rules lifted out of blog-promise.yaml (annotations stripped; the manifest is
+# their one home) for blog-promise.promtool-test. Not a manifest, hence not *.yaml.
+groups:
+  - name: teststuff-site-blog-promise
+    rules:
+      - alert: TeststuffSiteBlogPostDue
+        expr: time() - max by (namespace) (teststuff_site_latest_post_timestamp_seconds) > 75 * 86400
+        for: 1h
+        labels: { severity: warning, triage: none }
+      - alert: TeststuffSiteBlogMetricAbsent
+        expr: absent(teststuff_site_latest_post_timestamp_seconds)
+        for: 1h
+        labels: { severity: warning, triage: dig, platform_machinery: "true", namespace: teststuff-site }

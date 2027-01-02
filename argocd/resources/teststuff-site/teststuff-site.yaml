@@ -43,6 +43,7 @@ kind: Service
 metadata:
   name: teststuff-site
   namespace: teststuff-site
+  labels: { app: teststuff-site } # the ServiceMonitor in blog-promise.yaml selects on it
 spec:
   selector: { app: teststuff-site }
   ports:

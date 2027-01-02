@@ -83,8 +83,8 @@ three-zone layout replaced the bulk volume). Read from `garage bucket info` (or
 The per-bucket quotas and use are not typed here: `garage_bucket_quota_bytes` and
 `garage_bucket_bytes` in Prometheus; `devbox run storage-ledger` sums the claims, and STOR-GARAGE-* in
 `live/storage.md` has the room per zone. Read 2027-01-01: 29
-buckets, ≈300 GiB promised, ≈129 GiB used (logical), against a layout of 130.4 GiB per zone at rf=3
-(usable = one zone).
+buckets, ≈300 GiB promised, ≈129 GiB used (logical). The layout is 173.2 GiB per zone at rf=3 since
+2027-01-02 (usable = one zone; §2027-01-02).
 
 Two numbers make the sum honest. **Logical vs physical** (read 2026-10-29): the store held 112.6 GiB of objects in
 ≈70 GiB per zone — Garage's block compression on this mix, ~1.6× (1.65× on 2026-09-14; the ERT
@@ -104,8 +104,8 @@ That is under today's 80 GiB free per data volume, with ≈5–19 GiB to spare, 
 grows in the same window. The steady state is far below that: one run keeps ≈9 GiB per arm, and
 every run empties both arms at its start. So the pool honours the 40Gi beside `ert-snapshots`' 120Gi.
 The margin in the joint worst case is the over-commit posture above, not slack. Growing
-`ert-snapshots` or the what-if buckets again first needs the data volumes grown, which is
-the ceilings question below.
+`ert-snapshots` or the what-if buckets again first needed the data volumes grown, which is
+what §2027-01-02 did.
 
 **`agent-transcripts` to 40Gi (2026-12-25).** It stood at 91 % of 20Gi and grew 1–1.5 GB a day, about two
 days from refused uploads. Each data volume had 82 GB (76 GiB) free that day. The joint worst case above
@@ -114,8 +114,8 @@ that; the steady state does. So the raise buys about two weeks for the 30-day re
 not a new standing size.
 
 **Ceilings — the data volume, not the disk.** Each Garage data volume sits alone on a `garage`-tagged
-disk (§2026-12-08/09), so usable is bounded by the 150Gi volume size and the 130.4 GiB layout. Raising
-it means a data volume grow plus a layout bump.
+disk (§2026-12-08/09), so usable is bounded by the 200Gi volume size and the 173.2 GiB layout (§2027-01-02).
+Raising it again means larger drives: the volumes now promise 230 of each disk's 238.4 GiB.
 **Splitting a bucket
 buys no placement** — rf=3 over three zones puts every block on every zone regardless of bucket;
 split only for quota isolation (e.g. the ert-delta step artifacts out of `ert-snapshots`) or
@@ -1342,6 +1342,45 @@ is inferred); island-intake sitting 10.7; reviewer-homelab 8.1. A typical (non-M
 (2) the executor copy on tmpfs or fewer, longer pods (~42–76 on wk-04, same on every worker; an override of Argo's
 own volume is unverified on v4.1.7); (3) oracle-fleet scratch (~24: current arc-runner pin, ert-delta scratch). The
 image-GC leg is ~7–25. Unsure: containerd's daily share (two windows disagree), the prune mechanism, the 76 bound.
+
+## 2027-01-02 — Garage data volumes 150Gi → 200Gi, layout v8
+
+Operator order 2027-01-02, for oracle's handoff 20270101-1850: raise the `ert-snapshots` quota 120 → 160 GiB
+so a second ("fresh") base can be built beside the served one. That is about +60 GiB of new data, a peak of
+~147 GiB in the bucket for a week or two, then ~95–100. The quota edit is oracle's, in oracle-iac.
+Recipe: [garage.md](garage.md) §Target architecture, "Growing the data volumes".
+
+**As run (13:20 → 13:27 UTC, attended window).** `data-garage-0` first as the canary, then the other two.
+Each grew online: `FileSystemResizePending`, then 200Gi after ~40 s, Longhorn volume attached and healthy,
+no pod restarted. Layout v8 assigned 186G to each of the three nodes, the same ~87 % share of the volume
+that 140G was of 150Gi. It moved nothing ("0 new copies of partitions"); the next two `garage-write-probe`
+jobs completed and the window closed with no new alert.
+
+| Per zone | Before | After |
+|---|---|---|
+| Data volume free / size (`garage stats`; garage-0 / -1 / -2) | 75.3 / 75.4 / 75.4 of 149.9 GiB | 124.3 / 124.4 / 124.5 of 199.9 GiB |
+| Layout capacity | 130.4 GiB (v7) | 173.2 GiB (v8) |
+| Partition size | 521.5 MiB | 692.9 MiB |
+| Promised on the zone's disk (data + 30 GiB meta), of 238.4 GiB | 180 GiB | 230 GiB |
+
+**What it buys.** Per zone, counting the new data as uncompressed:
+
+| | 150Gi volume | 200Gi volume |
+|---|---|---|
+| after the run | ~89 % | ~67 % |
+| `ert-snapshots` full at 160 GiB | ~98 % | ~74 % |
+
+`GarageDiskFillingUp` fires above 80 % for 30 minutes.
+
+**What it leaves.** About 8 GiB of each disk (`intel1`, `pm961`, `intel0`) is unpromised, and the growth
+cannot be shrunk back. At caps these disks fall under Longhorn's 25 % free floor
+(`storage-minimal-available-percentage`; over-provisioning is 200 %). Longhorn then marks them unschedulable
+for new replicas and `LonghornDiskBelowSchedulingFloor` fires. Nothing else is meant to land there (tag
+`garage`), and the volumes in place keep working.
+
+**Not verified.** How well oracle's new corpus compresses (the table assumes not at all). The larger addition
+planned 2026-12-06 (two 42 GB zips plus every oracle quota full, STOR-GARAGE-* in `live/storage.md`) still
+does not fit: it needs larger drives.
 
 ## FU-093 tracker history (moved from the tracker item 2026-12-06)
 
