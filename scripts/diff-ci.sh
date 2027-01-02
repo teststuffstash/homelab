@@ -193,7 +193,7 @@ MAP=(
   # the belt's own CI invocation, covered by the belt: ci.yaml's `devbox run diff-ci -- --coverage-only`
   # is extracted below as task `diff-ci` and matches this row's first word. Locally this is one
   # level of recursion (a belt-only run, no git base) that exits in well under a second.
-  "diff-ci -- --coverage-only:^(scripts/diff-ci(-test)?\.sh|\.github/workflows/ci\.yaml)$"
+  "diff-ci -- --coverage-only:^(scripts/(diff-ci|ci-wait-job)(-test)?\.sh|\.github/workflows/ci\.yaml)$"
   "machines-lint:^(machines/|mgmt/nixos/hosts/mgmt/bmc\.json$)"
   # the scan island's gate (homelab#3389, islands/scan/): ruff + pytest incl. the replay-family adapter.
   # The `-- <cmd>` form because the root devbox.json is codeowner-author (no named root task). CI runs it
@@ -596,7 +596,7 @@ done <<EOF_DDBELT
 $(grep -vE '^\s*#' .github/workflows/ci.yaml | grep -oE 'devbox run -- .*' | sed -e 's/^devbox run //' -e 's/[[:space:]]*$//' | sort -u)
 EOF_DDBELT
 # ── skip-if belt (2026-10-09): the diff optimization is the STANDARD, not opt-in — every ci.yaml
-# step that runs a MAP task must gate on that task's own key (`if: steps.diff.outputs.<key> !=
+# step, in every job (#5610), that runs a MAP task must gate on that task's own key (`if: steps.diff.outputs.<key> !=
 # 'false'`, key = ci_key), so a new step cannot silently run on every PR. PR_ONLY gates and the
 # utility invocations (`-- gh …`, `-- true`, the `--ci-outputs` producer itself) are exempt.
 while IFS=$'\t' read -r sname sif srun; do
@@ -619,7 +619,7 @@ while IFS=$'\t' read -r sname sif srun; do
 $(printf '%s\n' "$srun" | grep -oE 'devbox run [^;|&]*' | sed -e 's/^devbox run //' -e 's/[[:space:]]*$//' || true)
 EOF_INV
 done <<EOF_STEPS
-$(yq -o=json '.jobs.ci.steps' .github/workflows/ci.yaml | jq -r '.[] | [(.name // .uses // "?"), ((.if // "") + " "), ((.run // "") | gsub("\n"; " ; "))] | @tsv')
+$(yq -o=json '[.jobs[].steps[]]' .github/workflows/ci.yaml | jq -r '.[] | [(.name // .uses // "?"), ((.if // "") + " "), ((.run // "") | gsub("\n"; " ; "))] | @tsv')
 EOF_STEPS
 belt_n=$(( $(printf '%s\n' $ci_tasks | grep -c .) + $(grep -vE '^\s*#' .github/workflows/ci.yaml | grep -oE 'devbox run -- .*' | sed -e 's/^devbox run //' -e 's/[[:space:]]*$//' | sort -u | grep -c .) ))
 if $COVERAGE_ONLY; then
@@ -627,6 +627,7 @@ if $COVERAGE_ONLY; then
   # The --ci-outputs selection's pinned cases ride this invocation: CI already runs it, and its
   # row matches both files, so a selection edit can never skip its own test.
   bash scripts/diff-ci-test.sh
+  bash scripts/ci-wait-job-test.sh   # the `islands` job's results inside the `ci` job (#5610)
   exit 0
 fi
 

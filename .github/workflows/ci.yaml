@@ -30,6 +30,69 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # ── two jobs, one required context (#5610, 2027-01-02) ───────────────────────────────────────
+  # `islands` runs the island suites on its own runner, beside the serial chain of `ci`. The last
+  # steps of `ci` wait for it and repeat each suite's result under the SAME step name, so `ci` stays
+  # the one required context and a red suite is still `ci/<suite step>` to every reader. A step added
+  # below the setup needs its twin at the end of `ci` (ci-wait-job-test.sh checks). Shape,
+  # numbers and the rejected aggregator: docs/ci.md §The `islands` job.
+  # No job-level `if:` and no `needs:`: the job always runs, and its steps skip by the same map.
+  islands:
+    runs-on: homelab-ephemeral
+    timeout-minutes: 90 # its steps summed to 29 min on a laptop node (wk-metal-03, run 53290227122)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # The same first steps as `ci` (the reasons are there); about 12 s in all.
+      - name: Locked toolchain is downloadable — nothing compiles in the warm (scripts/lock-cache-check.sh)
+        run: bash scripts/lock-cache-check.sh devbox.lock
+      - name: Warm the devbox closure
+        run: devbox run -- true
+      - name: Changed paths (skip map for the island suites)
+        id: diff
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          devbox run -- gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100" \
+            --paginate --jq '.[].filename' > /tmp/ci-changed-files
+          devbox run diff-ci -- --ci-outputs /tmp/ci-changed-files > /tmp/ci-skip-map
+          cat /tmp/ci-skip-map >> "$GITHUB_OUTPUT"
+          echo "island rows:"; grep -- '-islands-' /tmp/ci-skip-map
+      # The suites run after a red one (`!cancelled()`), so each reports its own result; never after
+      # a failed setup, when this step is skipped.
+      - name: Setup done
+        id: ready
+        run: echo ok
+
+      # The islands' own gates (homelab#3391): each runs its island's scripts/ci.sh (uv sync, ruff,
+      # pytest over the rule()-labelled rows) — the same diff-ci MAP rows a ride's pr-gate runs, so
+      # the ride's gates and CI's gates stay one set. Triggers are the MAP rows' (scan also re-runs
+      # on its replay-family inputs under agents/).
+      - name: Scan island suite (islands/scan/scripts/ci.sh)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && steps.diff.outputs.bash-islands-scan-scripts-ci-sh != 'false' }}
+        run: devbox run -- bash islands/scan/scripts/ci.sh
+      - name: Launch island suite (islands/launch/scripts/ci.sh)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && steps.diff.outputs.bash-islands-launch-scripts-ci-sh != 'false' }}
+        run: devbox run -- bash islands/launch/scripts/ci.sh
+      - name: Retro island suite (islands/retro/scripts/ci.sh)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && steps.diff.outputs.bash-islands-retro-scripts-ci-sh != 'false' }}
+        run: devbox run -- bash islands/retro/scripts/ci.sh
+      # The scan island's browsable specs site (islands/scripts/specs-site.sh): the island's suite for
+      # its evidence, the mkdocs build, the mirror to the `scan-specs` bucket → master runs
+      # https://scan-specs.homelab.teststuff.net, PR runs …/pr-<N>/ (purged on close by
+      # gateway-specs-pr-purge.yaml). A red island suite does not fail this step — it publishes
+      # what the suite left; the gate is the "Scan island suite" step above. The writer key is the gateway-specs
+      # pair (granted on the bucket in argocd/resources/agent-gateway/garage-workspace.yaml). A
+      # failed upload fails the step (verify-own-write), deliberately no continue-on-error.
+      - name: Scan specs site publish (islands/scripts/specs-site.sh publish scan)
+        if: steps.diff.outputs.bash-islands-scripts-specs-site-sh-publish-scan != 'false'
+        env:
+          GATEWAY_SPECS_S3_ENDPOINT: http://garage.garage.svc.cluster.local:3900
+          GATEWAY_SPECS_S3_ACCESS_KEY_ID: ${{ secrets.GATEWAY_SPECS_S3_ACCESS_KEY_ID }}
+          GATEWAY_SPECS_S3_SECRET_ACCESS_KEY: ${{ secrets.GATEWAY_SPECS_S3_SECRET_ACCESS_KEY }}
+          SITE_PREFIX: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || '' }}
+        run: devbox run -- bash islands/scripts/specs-site.sh publish scan
+
   ci:
     runs-on: homelab-ephemeral
     steps:
@@ -804,34 +867,6 @@ jobs:
       - name: Gateway specs-site e2e (devbox run gateway-specs-site-e2e)
         if: steps.diff.outputs.gateway-specs-site-e2e != 'false'
         run: devbox run gateway-specs-site-e2e
-      # The islands' own gates (homelab#3391): each runs its island's scripts/ci.sh (uv sync, ruff,
-      # pytest over the rule()-labelled rows) — the same diff-ci MAP rows a ride's pr-gate runs, so
-      # the ride's gates and CI's gates stay one set. Triggers are the MAP rows' (scan also re-runs
-      # on its replay-family inputs under agents/).
-      - name: Scan island suite (islands/scan/scripts/ci.sh)
-        if: steps.diff.outputs.bash-islands-scan-scripts-ci-sh != 'false'
-        run: devbox run -- bash islands/scan/scripts/ci.sh
-      - name: Launch island suite (islands/launch/scripts/ci.sh)
-        if: steps.diff.outputs.bash-islands-launch-scripts-ci-sh != 'false'
-        run: devbox run -- bash islands/launch/scripts/ci.sh
-      - name: Retro island suite (islands/retro/scripts/ci.sh)
-        if: steps.diff.outputs.bash-islands-retro-scripts-ci-sh != 'false'
-        run: devbox run -- bash islands/retro/scripts/ci.sh
-      # The scan island's browsable specs site (islands/scripts/specs-site.sh): the island's suite for
-      # its evidence, the mkdocs build, the mirror to the `scan-specs` bucket → master runs
-      # https://scan-specs.homelab.teststuff.net, PR runs …/pr-<N>/ (purged on close by
-      # gateway-specs-pr-purge.yaml). A red island suite does not fail this step — it publishes
-      # what the suite left; the gate is the "Scan island suite" step above. The writer key is the gateway-specs
-      # pair (granted on the bucket in argocd/resources/agent-gateway/garage-workspace.yaml). A
-      # failed upload fails the step (verify-own-write), deliberately no continue-on-error.
-      - name: Scan specs site publish (islands/scripts/specs-site.sh publish scan)
-        if: steps.diff.outputs.bash-islands-scripts-specs-site-sh-publish-scan != 'false'
-        env:
-          GATEWAY_SPECS_S3_ENDPOINT: http://garage.garage.svc.cluster.local:3900
-          GATEWAY_SPECS_S3_ACCESS_KEY_ID: ${{ secrets.GATEWAY_SPECS_S3_ACCESS_KEY_ID }}
-          GATEWAY_SPECS_S3_SECRET_ACCESS_KEY: ${{ secrets.GATEWAY_SPECS_S3_SECRET_ACCESS_KEY }}
-          SITE_PREFIX: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || '' }}
-        run: devbox run -- bash islands/scripts/specs-site.sh publish scan
       # FU-tracker conventions: dangling ids + broken pointers FAIL; oversize/done-marker WARN.
       # In CI because the 2026-07 tracker bloat (258→1000 lines) happened under convention-only
       # discipline — see docs/follow-ups.md "Conventions".
@@ -890,3 +925,39 @@ jobs:
           [ -f /tmp/mirror-warm.rc ] || { echo "::error::mirror pre-warm never finished"; cat /tmp/mirror-warm.log 2>/dev/null; exit 1; }
           cat /tmp/mirror-warm.log
           exit "$(cat /tmp/mirror-warm.rc)"
+
+      # ── the `islands` job's results (#5610), LAST on purpose. The wait has no `!cancelled()`: a red
+      # above skips it, and with it every step below, so an early red never waits. It fails only on
+      # what no step below can report (setup failed, cancelled, never finished). Each step below
+      # repeats the step of the same name over there, all of them, also after a red one. No map condition:
+      # the two jobs read the map apart, and a suite that ran and failed there is red here. If that
+      # runner died with no result, a suite runs here: a lost runner is no verdict on the diff, and
+      # a failed step here would hide it from the scan's re-run of dead runs (ADR-162).
+      - name: Island suites — wait (the `islands` job)
+        id: islands
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source /tmp/devbox-env.sh
+          bash scripts/ci-wait-job.sh wait islands /tmp/islands-job.json '(islands/'
+      - name: Scan island suite (islands/scan/scripts/ci.sh)
+        if: ${{ !cancelled() && steps.islands.outcome == 'success' }}
+        run: |
+          source /tmp/devbox-env.sh
+          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Scan island suite (islands/scan/scripts/ci.sh)" bash-islands-scan-scripts-ci-sh bash islands/scan/scripts/ci.sh
+      - name: Launch island suite (islands/launch/scripts/ci.sh)
+        if: ${{ !cancelled() && steps.islands.outcome == 'success' }}
+        run: |
+          source /tmp/devbox-env.sh
+          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Launch island suite (islands/launch/scripts/ci.sh)" bash-islands-launch-scripts-ci-sh bash islands/launch/scripts/ci.sh
+      - name: Retro island suite (islands/retro/scripts/ci.sh)
+        if: ${{ !cancelled() && steps.islands.outcome == 'success' }}
+        run: |
+          source /tmp/devbox-env.sh
+          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Retro island suite (islands/retro/scripts/ci.sh)" bash-islands-retro-scripts-ci-sh bash islands/retro/scripts/ci.sh
+      # no command: on a dead runner nothing is published here, the next run does it
+      - name: Scan specs site publish (islands/scripts/specs-site.sh publish scan)
+        if: ${{ !cancelled() && steps.islands.outcome == 'success' }}
+        run: |
+          source /tmp/devbox-env.sh
+          bash scripts/ci-wait-job.sh step /tmp/islands-job.json "Scan specs site publish (islands/scripts/specs-site.sh publish scan)" bash-islands-scripts-specs-site-sh-publish-scan
