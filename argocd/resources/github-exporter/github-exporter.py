@@ -20,12 +20,16 @@ Actions:read + Issues:read + Metadata:read + Pull requests:read, all repos —
 scripts/github-exporter-pat-bootstrap.sh; Pull requests:read feeds collect_open_prs / the stall
 detector (FU-063), Issues:read feeds collect_agent_issues / collect_issue_lifecycle), GITHUB_ORG,
 POLL_INTERVAL_SECONDS (120), RUN_WINDOW_HOURS (24 — also bounds series cardinality: one series per run in window).
+
+One thing is cached in memory, outside the poll cycle: the merged-PR window (collect_merged_window;
+MERGED_WINDOW_DAYS 90, MERGED_REFRESH_SECONDS 21600). A restart re-walks it once.
 """
 
 import base64
 import json
 import os
 import re
+import statistics
 import sys
 import threading
 import time
@@ -189,7 +193,20 @@ COVERAGE_DECLARED = os.environ.get("COVERAGE_DECLARED", "/app/dependency-coverag
 RENOVATE_HEAD_PREFIX = os.environ.get("RENOVATE_HEAD_PREFIX", "renovate/")
 RENOVATE_PR_WINDOW = int(os.environ.get("RENOVATE_PR_WINDOW", "30"))
 
+# The merged-PR window (collect_merged_window): the rolling figures the Teststuff consulting site
+# prints (merged PRs, open-to-merge medians, the dependency bot's share merged without the operator).
+# They live here because this is the one GitHub poller and its PAT already reads pull requests on
+# every repo; the site's CI reads the gauges from Prometheus at build time and holds no GitHub
+# credential. The walk is ~1 GraphQL point per 100 merged PRs (≈40–80 points for 90 days), far too
+# slow for the 120 s cycle, so a thread of its own refreshes a cached result every
+# MERGED_REFRESH_SECONDS and the collector only republishes the cache.
+MERGED_WINDOW_DAYS = int(os.environ.get("MERGED_WINDOW_DAYS", "90"))
+MERGED_REFRESH_S = int(os.environ.get("MERGED_REFRESH_SECONDS", "21600"))
+MERGED_RETRY_S = int(os.environ.get("MERGED_RETRY_SECONDS", "900"))
+OPERATOR_LOGIN = os.environ.get("OPERATOR_LOGIN", "RasmusSoot")
+
 _lock = threading.Lock()
+_merged_lines = []  # the last complete walk's sample lines; empty until the first walk finishes
 _body = "# poller has not completed a cycle yet\n"
 _errors = 0
 _api_5xx = 0  # 5xx answers from api.github.com, counted before the retry (_urlopen_with_retry)
@@ -2701,6 +2718,188 @@ def collect_issue_lifecycle(lines):
             print(f"collect_issue_lifecycle: failed to fetch issues for {ORG}/{repo}: {exc}", flush=True)
 
 
+_MERGED_REPOS_QUERY = """
+query($org:String!, $cursor:String) {
+  organization(login:$org) {
+    repositories(first:100, after:$cursor, orderBy:{field:NAME, direction:ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { name pushedAt }
+    }
+  }
+}
+"""
+_MERGED_QUERY = """
+query($org:String!, $repo:String!, $cursor:String) {
+  repository(owner:$org, name:$repo) {
+    pullRequests(first:100, after:$cursor, states:MERGED, orderBy:{field:UPDATED_AT, direction:DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number createdAt mergedAt updatedAt author { login } mergedBy { login } }
+    }
+  }
+}
+"""
+
+
+def merged_author_kind(login):
+    """Who opened a PR, by login: the operator's interactive sessions (`seat`), the in-cluster agent
+    Apps (`worker`), the dependency bot, the deploy bot, or any other bot."""
+    login = login or "ghost"
+    if login == OPERATOR_LOGIN:
+        return "seat"
+    if "homelab-agent" in login or "homelab-intake" in login:
+        return "worker"
+    if "renovate" in login:
+        return "renovate"
+    if "deploy" in login:
+        return "deploy"
+    return "other-bot"
+
+
+def merged_window_since(now):
+    """First UTC day of the window: MERGED_WINDOW_DAYS before today, whole days."""
+    today = datetime.fromtimestamp(now, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    return int((today - timedelta(days=MERGED_WINDOW_DAYS)).timestamp())
+
+
+def walk_merged_prs(now):
+    """Every PR of the org merged inside the window, as GraphQL nodes. Raises when any repo cannot
+    be read in full: an undercount must never be published as the figure."""
+    since = merged_window_since(now)
+    repos, cursor = [], None
+    for _ in range(20):  # 20 × 100 repos hard cap
+        page = graphql(_MERGED_REPOS_QUERY, {"org": ORG, "cursor": cursor})["organization"]["repositories"]
+        repos += [r for r in page["nodes"] or [] if r]
+        if not page["pageInfo"]["hasNextPage"]:
+            break
+        cursor = page["pageInfo"]["endCursor"]
+    else:
+        raise RuntimeError("merged-window: more than 2000 repos, the repo walk was cut")
+    merged = []
+    for repo in repos:
+        if not repo.get("pushedAt") or epoch(repo["pushedAt"]) < since:
+            continue  # nothing pushed inside the window, so nothing merged inside it
+        cursor = None
+        for _ in range(200):  # 200 × 100 PRs per repo hard cap
+            data = graphql(_MERGED_QUERY, {"org": ORG, "repo": repo["name"], "cursor": cursor})
+            page = ((data or {}).get("repository") or {}).get("pullRequests")
+            if page is None:
+                raise RuntimeError(f"merged-window: {repo['name']} pull requests unreadable")
+            nodes = [n for n in page["nodes"] or [] if n]
+            merged += [n for n in nodes if n.get("mergedAt") and epoch(n["mergedAt"]) >= since]
+            # ordered by last update, newest first: a PR merged inside the window was updated inside it
+            if not page["pageInfo"]["hasNextPage"] or not nodes or epoch(nodes[-1]["updatedAt"]) < since:
+                break
+            cursor = page["pageInfo"]["endCursor"]
+        else:
+            raise RuntimeError(f"merged-window: {repo['name']} walk hit the 200-page cap")
+    return merged
+
+
+def merged_window_lines(prs, now):
+    """The window's sample lines from the merged-PR nodes (pure: the self-test drives it)."""
+    base = {"owner": ORG, "window_days": MERGED_WINDOW_DAYS}
+    by = {}
+    for pr in prs:
+        by.setdefault(merged_author_kind((pr.get("author") or {}).get("login")), []).append(pr)
+    lines = []
+    for author, group in sorted(by.items()):
+        lines.append(metric("github_pull_requests_merged", {**base, "author": author}, len(group)))
+        own = sum(1 for pr in group if (pr.get("mergedBy") or {}).get("login") == OPERATOR_LOGIN)
+        lines.append(metric("github_pull_requests_merged_by_operator", {**base, "author": author}, own))
+    # "code" is what a person or an agent wrote: the gate latency the site quotes. The dependency bot
+    # is its own figure; deploy and other bots have no median anyone reads.
+    for name, authors in (("code", ("seat", "worker")), ("renovate", ("renovate",))):
+        waits = [epoch(pr["mergedAt"]) - epoch(pr["createdAt"]) for a in authors for pr in by.get(a, [])]
+        if waits:
+            lines.append(metric("github_pull_request_open_to_merge_median_seconds",
+                                {**base, "authors": name}, statistics.median(waits)))
+    lines.append(metric("github_pull_requests_merged_window_start_timestamp", base, merged_window_since(now)))
+    lines.append(metric("github_pull_requests_merged_measured_timestamp", base, int(now)))
+    return lines
+
+
+def refresh_merged_window_forever():
+    """The merged-window thread: walk, cache, sleep. A failed walk keeps the previous result (its
+    measured timestamp says how old it is) and retries sooner; it never fails the poll cycle."""
+    global _merged_lines
+    while True:
+        try:
+            now = time.time()
+            lines = merged_window_lines(walk_merged_prs(now), now)
+            with _lock:
+                _merged_lines = lines
+            wait = MERGED_REFRESH_S
+        except Exception as exc:
+            print(f"merged-window: walk failed, keeping the previous result: {exc}", flush=True)
+            wait = MERGED_RETRY_S
+        time.sleep(wait)
+
+
+def collect_merged_window(lines):
+    """Republish the merged-window thread's last complete result. Nothing is emitted before the
+    first walk finishes (absent ≠ zero); the reader judges age by the measured timestamp."""
+    lines += [
+        "# TYPE github_pull_requests_merged gauge",
+        "# HELP github_pull_requests_merged Pull requests merged in the org inside the rolling window (window_days, whole UTC days), by who opened them: seat = the operator's interactive sessions, worker = the in-cluster agent Apps, renovate, deploy, other-bot.",
+        "# TYPE github_pull_requests_merged_by_operator gauge",
+        "# HELP github_pull_requests_merged_by_operator Of github_pull_requests_merged, the ones whose merge the operator's own identity performed. The rest were merged by a bot identity.",
+        "# TYPE github_pull_request_open_to_merge_median_seconds gauge",
+        "# HELP github_pull_request_open_to_merge_median_seconds Median seconds from a PR's creation to its merge inside the window: authors=code is seat + worker PRs (gate latency, not lead time), authors=renovate the dependency bot's.",
+        "# TYPE github_pull_requests_merged_window_start_timestamp gauge",
+        "# HELP github_pull_requests_merged_window_start_timestamp Epoch of the first UTC day the window counts.",
+        "# TYPE github_pull_requests_merged_measured_timestamp gauge",
+        "# HELP github_pull_requests_merged_measured_timestamp Epoch of the walk these figures come from. Refreshed every MERGED_REFRESH_SECONDS; a failed walk keeps the previous figures and this timestamp.",
+    ]
+    with _lock:
+        lines += _merged_lines
+
+
+def _test_merged_window():
+    """The window's figures from a recorded handful of merged PRs."""
+    def pr(author, created, merged, merged_by):
+        return {"author": {"login": author} if author else None, "createdAt": created, "mergedAt": merged,
+                "mergedBy": {"login": merged_by} if merged_by else None}
+    now = epoch("2027-01-02T15:00:00Z")
+    assert merged_window_since(now) == epoch("2026-10-04T00:00:00Z"), "90 whole UTC days before today"
+    prs = [
+        pr(OPERATOR_LOGIN, "2026-12-01T10:00:00Z", "2026-12-01T10:10:00Z", OPERATOR_LOGIN),      # seat, 600 s
+        pr("homelab-agents", "2026-12-01T10:00:00Z", "2026-12-01T10:30:00Z", "homelab-merge"),  # worker, 1800 s
+        pr("homelab-intake", "2026-12-02T10:00:00Z", "2026-12-02T11:00:00Z", "homelab-merge"),  # worker, 3600 s
+        pr("homelab-renovate", "2026-12-03T10:00:00Z", "2026-12-03T10:05:00Z", "homelab-merge"),   # 300 s
+        pr("homelab-renovate", "2026-12-03T10:00:00Z", "2026-12-03T10:09:00Z", OPERATOR_LOGIN),    # 540 s
+        pr("homelab-deploy", "2026-12-03T10:00:00Z", "2026-12-03T10:01:00Z", "homelab-deploy"),
+        pr(None, "2026-12-03T10:00:00Z", "2026-12-03T10:01:00Z", None),                          # deleted account
+    ]
+    got = dict(line.rsplit(" ", 1) for line in merged_window_lines(prs, now))
+    def series(name, **labels):
+        return metric(name, {"owner": ORG, "window_days": MERGED_WINDOW_DAYS, **labels}, "").rstrip()
+    assert got[series("github_pull_requests_merged", author="seat")] == "1"
+    assert got[series("github_pull_requests_merged", author="worker")] == "2", "both agent Apps are workers"
+    assert got[series("github_pull_requests_merged", author="renovate")] == "2"
+    assert got[series("github_pull_requests_merged", author="deploy")] == "1"
+    assert got[series("github_pull_requests_merged", author="other-bot")] == "1", "a deleted author is counted, not dropped"
+    assert got[series("github_pull_requests_merged_by_operator", author="renovate")] == "1"
+    assert got[series("github_pull_requests_merged_by_operator", author="worker")] == "0"
+    assert float(got[series("github_pull_request_open_to_merge_median_seconds", authors="code")]) == 1800, \
+        "code = seat + worker: median of 600, 1800, 3600"
+    assert float(got[series("github_pull_request_open_to_merge_median_seconds", authors="renovate")]) == 420
+    assert got[series("github_pull_requests_merged_measured_timestamp")] == str(now)
+    # no seat or worker PR in the window: the code median is absent, never zero
+    only_bot = merged_window_lines(prs[3:5], now)
+    assert not any('authors="code"' in line for line in only_bot)
+    # before the first walk the collector publishes no sample
+    global _merged_lines
+    saved, _merged_lines = _merged_lines, []
+    out = []
+    collect_merged_window(out)
+    assert all(line.startswith("#") for line in out), "absent until measured"
+    _merged_lines = ["x 1"]
+    out = []
+    collect_merged_window(out)
+    assert out[-1] == "x 1"
+    _merged_lines = saved
+
+
 def _publish_with_self_metrics(published):
     global _body
     self_metrics = [
@@ -2780,7 +2979,7 @@ def poll_forever():
                   collect_issue_lifecycle, collect_billing, collect_rate_limits,
                   collect_app_permission_drift, collect_vendor_status, collect_anthropic_status,
                   collect_mgmt_apply, collect_dependency_coverage, collect_renovate_liveness,
-                  collect_graphql_partial_stats)
+                  collect_merged_window, collect_graphql_partial_stats)
     while True:
         _run_poll_cycle(collectors)
         time.sleep(INTERVAL)
@@ -3194,6 +3393,7 @@ def self_test():
 
     _test_blocked_on_grammar()
     _test_blocked_on_series()
+    _test_merged_window()
 
     # ── #1137: closing-keyword regex coverage ────────────────────────────────────────────────────
     # All 12 closing-keyword forms (3 roots × 4 inflections) must parse.
@@ -5131,4 +5331,5 @@ if __name__ == "__main__":
     if not TOKEN:
         sys.exit("github-exporter: GITHUB_TOKEN is empty/unset — refusing to start")
     threading.Thread(target=poll_forever, daemon=True).start()
+    threading.Thread(target=refresh_merged_window_forever, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 9504), Handler).serve_forever()
