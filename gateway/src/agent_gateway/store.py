@@ -554,9 +554,10 @@ class _Postgres:
         self.where = _where(uri)
         self.conn: psycopg.Connection | None = None
         self.errors: tuple[type[BaseException], ...] = (psycopg.Error, StoreUnavailable)
-        # Every connection failure is one of these two classes, but not every one of them is a connection failure
-        # (psycopg 3.3.6 files SQLSTATE classes 40, 53, 54, 55, 57 … under OperationalError): _is_outage decides.
-        self._maybe_lost = (psycopg.OperationalError, psycopg.InterfaceError)
+        # psycopg's class does not say whether the store answers (3.3.6 files SQLSTATE class 54 under OperationalError,
+        # the session-ending 25P03 / 25P04 under InternalError): _is_outage decides, for every psycopg.Error.
+        self._pg_error = psycopg.Error
+        self._connection_error = (psycopg.OperationalError, psycopg.InterfaceError)
         self.unavailable: tuple[type[BaseException], ...] = (StoreUnavailable,)
         self._last_error: str | None = None
 
@@ -611,17 +612,22 @@ class _Postgres:
             self.conn = None
             try:
                 self.connect()
-            except self._maybe_lost as e:
+            except self._pg_error as e:
                 raise StoreUnavailable(str(e)) from e
         return self.conn
 
     def _is_outage(self, e) -> bool:
         """Whether `e` means the store does not answer, not that the server refused the statement (the page's table,
         GW-STORE-OUTAGE §What counts as an outage). An outage: the connection is closed (psycopg's `closed` covers
-        `broken`); the error came from the client side (no SQLSTATE); SQLSTATE class 08 (connection exception), 53
-        (insufficient resources) or 57 (operator intervention); or a severity of FATAL or PANIC — the server ends the
-        session with it, which psycopg may not have noticed yet."""
-        if self.conn is None or self.conn.closed or not e.sqlstate or e.sqlstate[:2] in ("08", "53", "57"):
+        `broken`); an OperationalError or InterfaceError with no SQLSTATE — libpq's or psycopg's own word on the
+        connection (a DataError with none is a parameter psycopg could not send); SQLSTATE class 08 (connection
+        exception), 53 (insufficient resources) or 57 (operator intervention); or a severity of FATAL or PANIC,
+        whatever the class — the server ends the session with it, which psycopg may not have noticed yet."""
+        if self.conn is None or self.conn.closed:
+            return True
+        if not e.sqlstate:
+            return isinstance(e, self._connection_error)
+        if e.sqlstate[:2] in ("08", "53", "57"):
             return True
         return e.diag.severity_nonlocalized in ("FATAL", "PANIC")
 
@@ -646,7 +652,7 @@ class _Postgres:
         conn = self._conn()
         try:
             return conn.execute(_pg_sql(sql), params)
-        except self._maybe_lost as e:
+        except self._pg_error as e:
             self._raise(e)
 
     @contextlib.contextmanager
@@ -660,7 +666,7 @@ class _Postgres:
                 if name is not None:
                     conn.execute("SELECT pg_advisory_xact_lock(%s)", (lock_key(name),))
                 yield
-        except self._maybe_lost as e:
+        except self._pg_error as e:
             self._raise(e)
 
     def close(self) -> None:

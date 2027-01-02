@@ -129,7 +129,7 @@ class GitBroker:
         ns = request.query_params.get("ns", "")
         role_sent = request.query_params.get("role", "") or "coordinator"
         role = role_sent if role_sent in ROLE_SECRETS else "unknown"
-        shown = "none" if not ns else (ns if DNS_LABEL.match(ns) else "invalid")
+        shown = "none" if not ns else (ns if DNS_LABEL.fullmatch(ns) else "invalid")
         head = f"GET /{route} ns={shown}" + (f" role={role}" if route == "loop-git-token" else "")
         answer = await self._decide(request, route, ns, role_sent)
         by = _printable(answer.username) if answer.username else "nobody"

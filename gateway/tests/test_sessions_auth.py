@@ -298,6 +298,7 @@ LIST_ROWS = [
     pytest.param("policy-default", "the platform loop", NO_BEARER, "T", 200, "(the platform loop, active)", "list/absent +1",
                  id="a list without a bearer, under observe, is served and counted ⚖"),
     pytest.param("policy-enforce", DASH, "the judge", "(none)", 400, "malformed-body", "none", id="no task is 400 malformed-body"),
+    pytest.param("policy-enforce", DASH, "the judge", "(a NUL)", 400, "malformed-body", "none", id="a task no admission takes is 400 malformed-body"),
     pytest.param("policy-enforce", DASH, NO_BEARER, "T", 401, "caller-unauthenticated", "list/absent +1", id="a list without a bearer, under enforce"),
 ]
 NAMES = {LOOP: "the platform loop", SPECS: "the specs reviewer", JUDGE: "the judge", ORACLE_LOOP: "an oracle dispatcher"}
@@ -334,7 +335,7 @@ async def test_a_judge_finds_a_tasks_sessions(gws, store, clock, world, admitted
         if admitted_by != DASH:
             await _task_sessions(gw, store, clock, admitted_by)
         before = {r: await unauth(gw, "list", r) for r in REASONS}
-    query = {} if task == "(none)" else {"task": TASK if task == "T" else task}
+    query = {} if task == "(none)" else {"task": {"T": TASK, "(a NUL)": "issue\0-1"}.get(task, task)}
     with when(f"GET /sessions with query {query} presenting {presented}"):
         r = await gw.get("/sessions", params=query, headers=as_(presented))
     if r.status_code == 200:

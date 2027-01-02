@@ -165,7 +165,7 @@ class Outcomes:
             strike = self._strike(row, klass, scope, "outcome", now, rode[0] if rode else "")
             for p in rode[1:]:
                 self._strike(row, klass, scope, "outcome", now, p)
-        log.info("outcome: session=%s class=%s subclass=%s reporter=%s", row.id, klass, sub or "-", reporter or "(unauthenticated)")
+        log.info("outcome: session=%s class=%s subclass=%r reporter=%s", row.id, klass, sub or "-", reporter or "(unauthenticated)")
         return self._answer(row, rec, strike, refuted)
 
     def transport(self, row: Session, klass: str, provider: str = "") -> None:
@@ -189,7 +189,7 @@ class Outcomes:
         if self.store.add_strike(row.stack, row.task, row.rail, row.model, provider, klass, scope, source, row.id, now,
                                  harness=row.harness):
             self.metrics.strike(klass, source)
-            log.warning("strike: %s/%s %s on %s %s%s harness %s (scope %s, source %s, session %s)",
+            log.warning("strike: %s/%r %s on %s %s%s harness %s (scope %s, source %s, session %s)",
                         row.stack, row.task, klass, row.rail, row.model, f" @{provider}" if provider else "",
                         row.harness, scope, source, row.id)
         return {"class": klass, "scope": scope}  # the wire's strike; the provider is the store row's (GET shows none)

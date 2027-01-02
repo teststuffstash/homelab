@@ -68,11 +68,14 @@ async def test_an_admission_while_the_store_does_not_answer(pgw, store, body, ex
                                                                          expected_retry_after_s), doc
 
 
+NAMED = {"a NUL": "\0", "a lone surrogate": "\ud800", "a newline": "\n", "a line separator": "\u2028"}
+
+
 # -- A task key's shape: description | task | status? | decision? | reason? | store_read? | flag_after? | next_admission? ----
 def _task(cell: str) -> str:
     """`<n> letters` / `<n> four-byte characters`: fixed pseudo-random characters, which Postgres cannot compress."""
-    if cell in ("a NUL", "a lone surrogate"):
-        return "issue" + {"a NUL": "\0", "a lone surrogate": "\ud800"}[cell] + "-1"
+    if cell in NAMED:
+        return "issue" + NAMED[cell] + "-1"
     n, _, kind = cell.partition(" ")
     rnd = random.Random(1)
     if kind == "letters":
@@ -92,6 +95,8 @@ SHAPE_ROWS = [  # the bound: 2048 bytes of UTF-8 (sessions.md); a Postgres btree
     pytest.param("3000 letters", *MALFORMED, id="a task key longer than an index row holds is malformed the same"),
     pytest.param("a NUL", *MALFORMED, id="a NUL character is malformed"),
     pytest.param("a lone surrogate", *MALFORMED, id="a lone surrogate is malformed"),
+    pytest.param("a newline", *MALFORMED, id="a newline is malformed: a key is one line ⚖"),
+    pytest.param("a line separator", *MALFORMED, id="a Unicode line separator is malformed the same"),
 ]
 
 

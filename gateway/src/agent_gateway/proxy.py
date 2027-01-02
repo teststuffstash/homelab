@@ -207,13 +207,13 @@ class Proxy:
         if code == "store-unavailable":
             # GW-STORE-OUTAGE: the store does not answer and this pod never served the token — a retryable 503 ⚖
             self.metrics.request("none", dialect, 503)
-            log.warning("%s %s → 503 store-unavailable (a session this pod has not served, the store does not answer)",
+            log.warning("%s %r → 503 store-unavailable (a session this pod has not served, the store does not answer)",
                         request.method, request.url.path)
             return error(503, code, "the store does not answer and this gateway has not served this session — retry",
                          headers={"retry-after": STORE_RETRY_AFTER})
         if code:
             self.metrics.request("none", dialect, 401)
-            log.info("%s %s → 401 %s", request.method, request.url.path, code)
+            log.info("%s %r → 401 %s", request.method, request.url.path, code)
             return error(401, code, "session token unknown, expired or released")
         assert row is not None
         if not rails.serves(row.rail, dialect):
@@ -242,7 +242,7 @@ class Proxy:
             elif not isinstance(asked, str) or (relayed_as := matched_model(
                 row.rail, row.model, asked, self.sessions.policy.rails[row.rail].side_models
             )) is None:
-                log.warning("model-not-session: session=%s asked=%s session_model=%s", row.id, asked, row.model)
+                log.warning("model-not-session: session=%s asked=%r session_model=%s", row.id, asked, row.model)
                 self.metrics.request(row.rail, dialect, 403, role=row.role, stack=row.stack)
                 return error(403, "model-not-session", f"this session rides {row.model}")
             else:

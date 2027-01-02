@@ -661,12 +661,13 @@ cannot serve, never when it refuses one statement:
 
 | the error | read as |
 |---|---|
-| no connection can be opened, or the one in use is closed or broken | an outage |
-| it came from the client's side: it has no SQLSTATE | an outage |
+| no connection can be opened (its schema step included), or the one in use is closed or broken | an outage |
+| no SQLSTATE, and psycopg raises it as an `OperationalError` or an `InterfaceError`: its own word on the connection | an outage |
+| no SQLSTATE, and any other class — a `DataError`: a parameter psycopg cannot send, such as a text with a NUL | a refused statement |
 | SQLSTATE class 08, connection exception (unverified — no row drives it) | an outage |
 | class 53, insufficient resources: the disk full, out of memory, too many connections | an outage ⚖ |
 | class 57, operator intervention: a shutdown, a server not accepting connections yet, a cancelled statement | an outage ⚖ |
-| severity `FATAL` or `PANIC`, whatever its class: the server ends the session with it | an outage |
+| severity `FATAL` or `PANIC`, whatever its SQLSTATE and whatever exception psycopg files it under (`PANIC` unverified — no row drives it): the server ends the session with it | an outage |
 | any other class — 22 (data), 23 (constraint), 42 (syntax or access), 54 (a limit exceeded by the statement) … | a refused statement |
 
 An outage drops the connection; the next call opens a new one. A refused statement fails the call that made it and
@@ -863,7 +864,8 @@ that task, then an `oracle` worker with another.
 
 Legend: `answer` = the server's answer to the insert, as severity and SQLSTATE (`54000` = a server limit exceeded,
 `53100` = the disk full, `57014` = the statement cancelled, `57P01` = the server ends the connection while the
-statement runs); `status?` = the first admission's HTTP status; `reason?` = its defer's `reason` (`—` = no defer);
+statement runs, `25P04` = it ends it for a transaction timeout, which psycopg files under `InternalError`), or `client DataError` = psycopg
+refuses a parameter of the insert (a text with a NUL) and sends nothing; `status?` = the first admission's HTTP status; `reason?` = its defer's `reason` (`—` = no defer);
 `flag_after?` = the pod's outage flag after it (`set` / `clear`); `connection_after?` = the store's connection after
 it (`kept` = the same one still serves; `dropped`); `next_admission?` = the `decision` of the second admission.
 
@@ -871,6 +873,8 @@ it (`kept` = the same one still serves; `dropped`); `next_admission?` = the `dec
 |---|---|---|---|---|---|---|
 | a statement over a server limit fails for its caller alone ⚖ | ERROR 54000 | 500 | — | clear | kept | dispatch |
 | a full disk is an outage ⚖ | ERROR 53100 | 200 | store-unavailable | set | dropped | defer |
+| a parameter psycopg cannot send fails for its caller alone | client DataError | 500 | — | clear | kept | dispatch |
+| a session the server ends is an outage, whatever psycopg files it under | FATAL 25P04 | 200 | store-unavailable | set | dropped | defer |
 | a cancelled statement is an outage, as its whole class ⚖ | ERROR 57014 | 200 | store-unavailable | set | dropped | defer |
 | a connection the server ends during the statement is an outage | FATAL 57P01 | 200 | store-unavailable | set | dropped | defer |
 

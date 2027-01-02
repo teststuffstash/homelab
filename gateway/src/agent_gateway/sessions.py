@@ -19,6 +19,7 @@ import math
 import re
 import secrets
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -99,6 +100,7 @@ class BadRequest(Exception):
 
 # Kubernetes object-name shapes: a namespace is a DNS-1123 label, a ServiceAccount and a Pod name
 # a DNS-1123 subdomain (the bind is compared verbatim with a TokenReview's username / pod extra).
+# Read with fullmatch: `$` alone also matches before a trailing newline.
 _DNS_LABEL = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
 _DNS_SUBDOMAIN = re.compile(r"^(?=.{1,253}$)[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
 
@@ -119,11 +121,11 @@ def parse_bind(raw: object) -> Bind:
     if extra:
         raise BadRequest("malformed-body", f"bind carries unknown keys: {', '.join(sorted(extra))}")
     ns, sa, pod = raw.get("namespace"), raw.get("serviceaccount"), raw.get("pod")
-    if not isinstance(ns, str) or not _DNS_LABEL.match(ns):
+    if not isinstance(ns, str) or not _DNS_LABEL.fullmatch(ns):
         raise BadRequest("malformed-body", "bind.namespace is required (a DNS-1123 label)")
-    if not isinstance(sa, str) or not _DNS_SUBDOMAIN.match(sa):
+    if not isinstance(sa, str) or not _DNS_SUBDOMAIN.fullmatch(sa):
         raise BadRequest("malformed-body", "bind.serviceaccount is required (a DNS-1123 subdomain)")
-    if pod is not None and (not isinstance(pod, str) or not _DNS_SUBDOMAIN.match(pod)):
+    if pod is not None and (not isinstance(pod, str) or not _DNS_SUBDOMAIN.fullmatch(pod)):
         raise BadRequest("malformed-body", "bind.pod, when present, is a DNS-1123 subdomain")
     return Bind(ns, sa, pod)
 
@@ -149,6 +151,18 @@ class Admission:
     prefer: str = "cheapest"  # GW-SESSIONS-ADMIT §The preferred end of the list: `strongest` walks each list strongest first, by the derivation's score
 
 
+def check_task(task: str) -> None:
+    """GW-SESSIONS-ADMIT §A task key's shape: one line of at most TASK_MAX_BYTES bytes of UTF-8, else 400 `malformed-body`."""
+    try:
+        size = len(task.encode())
+    except UnicodeEncodeError:  # a lone surrogate (JSON's \ud800): no UTF-8, so no store can hold it
+        raise BadRequest("malformed-body", "task is not encodable as UTF-8 (a lone surrogate)") from None
+    if size > TASK_MAX_BYTES:
+        raise BadRequest("malformed-body", f"task is at most {TASK_MAX_BYTES} bytes of UTF-8, not {size}")
+    if any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in task):  # NUL, newline, DEL, NEL, U+2028 …
+        raise BadRequest("malformed-body", "task holds a control character or a line separator")
+
+
 def parse_admission(policy: Policy, body: object) -> Admission:
     """Validate the body against `post.input`; every shape miss is 400 `malformed-body` (the
     message says which). The harness × rail dialect question is NOT decided here — a Go cell's
@@ -160,14 +174,7 @@ def parse_admission(policy: Policy, body: object) -> Admission:
         v = body.get(key)
         if not isinstance(v, str) or not v:
             raise BadRequest("malformed-body", f"{key} is required (non-empty string)")
-    try:
-        size = len(body["task"].encode())
-    except UnicodeEncodeError:  # a lone surrogate (JSON's \ud800): no UTF-8, so no store can hold it
-        raise BadRequest("malformed-body", "task is not encodable as UTF-8 (a lone surrogate)") from None
-    if "\0" in body["task"]:
-        raise BadRequest("malformed-body", "task holds a NUL character")
-    if size > TASK_MAX_BYTES:
-        raise BadRequest("malformed-body", f"task is at most {TASK_MAX_BYTES} bytes of UTF-8, not {size}")
+    check_task(body["task"])
     role_name = body["role"]
     if role_name not in policy.roles:
         raise BadRequest("malformed-body", f"role {role_name!r} is not in the role enum / policy")
@@ -818,7 +825,7 @@ class SessionService:
         eps = self.providers.endpoints(model)
         if eps is None or provider not in {e.slug for e in eps}:
             cat.canary_admissions["not-in-catalog"] += 1
-            return self._defer(adm, "not-in-catalog", f"({model}, {provider}) is not in the endpoint snapshot",
+            return self._defer(adm, "not-in-catalog", f"({model!r}, {provider!r}) is not in the endpoint snapshot",
                                retry_after_s=max(1, math.ceil(cat.retry_at(now, self.policy.defer_retry_s) - now)))
         cell = cat.cell(model, provider, now)
         if cell.state != "candidate":
@@ -889,7 +896,7 @@ class SessionService:
         cid = model.removeprefix("codex/") if model.startswith("codex/") else None
         row = next((m for m in (snap[1].get("models", []) if snap else []) if m["id"] == cid), None)
         if row is None or row["visibility"] != "list":
-            return self._defer(adm, "not-in-catalog", f"{model} is not a listed id of the codex catalog", retry_after_s=nxt)
+            return self._defer(adm, "not-in-catalog", f"{model!r} is not a listed id of the codex catalog", retry_after_s=nxt)
         state, klass, retry_at = cat.state(cid, now)
         if state != "candidate" or (retry_at is not None and now < retry_at):
             until = (retry_at - now) if retry_at is not None else nxt
@@ -923,11 +930,11 @@ class SessionService:
         self.metrics.session_decision("none", adm.role.name, adm.stack.name, "defer")
         detail += adm.passed_over
         if escalate:  # cells-exhausted: no retry_after_s — waiting does not help, a human / the coordinator decides
-            log.info("session: defer %s (escalate) stack=%s role=%s task=%r attempt=%d — %s",
+            log.info("session: defer %s (escalate) stack=%r role=%s task=%r attempt=%d — %s",
                      reason, adm.stack.name, adm.role.name, adm.task, adm.attempt, detail)
             return JSONResponse({"decision": "defer", "reason": reason})
         retry = retry_after_s if retry_after_s is not None else self.policy.defer_retry_s
-        log.info("session: defer %s retry_after_s=%d stack=%s role=%s task=%r — %s",
+        log.info("session: defer %s retry_after_s=%d stack=%r role=%s task=%r — %s",
                  reason, retry, adm.stack.name, adm.role.name, adm.task, detail)
         return JSONResponse({"decision": "defer", "reason": reason, "retry_after_s": retry})
 
@@ -1276,6 +1283,10 @@ async def list_sessions(request: Request) -> JSONResponse:
     task = request.query_params.get("task") or ""
     if not task:
         return error(400, "malformed-body", "GET /sessions needs ?task=<exact task key>")
+    try:
+        check_task(task)
+    except BadRequest as e:
+        return error(400, e.code, e.message)
     now = svc.clock()
     try:
         rows = [r for r in _through_store(svc, f"list task={task!r}", svc.store.sessions_by_task, task)

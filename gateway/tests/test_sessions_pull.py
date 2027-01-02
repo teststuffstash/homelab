@@ -100,8 +100,11 @@ MALFORMED_ROWS = [
     pytest.param("policy-default", "{namespace: platform-agents}", 400, "malformed-body", id="a bind without a serviceaccount is malformed"),
     pytest.param("policy-default", "{namespace: Platform_Agents, serviceaccount: agentstack-worker}", 400, "malformed-body",
                  id="a bind namespace that is not a DNS label is malformed"),
+    pytest.param("policy-default", "{namespace: platform-agents⏎, serviceaccount: agentstack-worker}", 400, "malformed-body",
+                 id="a bind namespace that ends in a newline is malformed"),
 ]
-BINDS = {"{namespace: platform-agents}": {"namespace": NS}, "{namespace: Platform_Agents, serviceaccount: agentstack-worker}": {"namespace": "Platform_Agents", "serviceaccount": SA}}
+BINDS = {"{namespace: platform-agents}": {"namespace": NS}, "{namespace: Platform_Agents, serviceaccount: agentstack-worker}": {"namespace": "Platform_Agents", "serviceaccount": SA},
+         "{namespace: platform-agents⏎, serviceaccount: agentstack-worker}": {"namespace": NS + "\n", "serviceaccount": SA}}
 
 
 @pytest.mark.parametrize(("world", "bind", "expected_status", "expected_code"), MALFORMED_ROWS)

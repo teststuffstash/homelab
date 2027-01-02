@@ -170,12 +170,12 @@ class CodexProxy:
         row, code = self.sessions.authenticate(inbound_token(request), cached=True)
         if code == "store-unavailable":
             # GW-STORE-OUTAGE: the store does not answer and this pod never served the token — a retryable 503 ⚖
-            log.warning("%s %s → 503 store-unavailable (a session this pod has not served, the store does not answer)",
+            log.warning("%s %r → 503 store-unavailable (a session this pod has not served, the store does not answer)",
                         request.method, request.url.path)
             return self._refuse("none", None, 503, code, "the store does not answer and this gateway has not served this session — retry",
                                 headers={"retry-after": STORE_RETRY_AFTER})
         if code:
-            log.info("%s %s → 401 %s", request.method, request.url.path, code)
+            log.info("%s %r → 401 %s", request.method, request.url.path, code)
             return self._refuse("none", None, 401, code, "session token unknown, expired or released")
         assert row is not None
         if row.rail != "codex":
@@ -198,7 +198,7 @@ class CodexProxy:
             doc["model"] = wire
             raw = json.dumps(doc, separators=(",", ":")).encode()
         elif not isinstance(asked, str) or not model_matches(row.rail, row.model, asked):
-            log.warning("model-not-session: session=%s asked=%s session_model=%s", row.id, asked, row.model)
+            log.warning("model-not-session: session=%s asked=%r session_model=%s", row.id, asked, row.model)
             return self._refuse(row.rail, row, 403, "model-not-session", f"this session rides {row.model}")
         try:
             responses.check_body(doc)

@@ -239,7 +239,7 @@ class Recorder:
                 for rec in cap.records:
                     self.store.record_capture(cap.session_id, seq, rec["boundary"], ts, json.dumps(rec, separators=(",", ":"), sort_keys=True))
                     seq += 1
-            log.info("capture: session=%s task=%s request=%d records=%d bytes=%d complete=%s", cap.session_id, cap.task,
+            log.info("capture: session=%s task=%r request=%d records=%d bytes=%d complete=%s", cap.session_id, cap.task,
                      cap.request_no, len(cap.records), cap.bytes, cap.complete)
         except Exception as e:  # noqa: BLE001 — a recorder fault never reaches the ride
             log.warning("capture: persist failed session=%s: %s", cap.session_id, type(e).__name__)
