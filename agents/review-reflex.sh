@@ -528,7 +528,7 @@ for pair in "${dispatch[@]}"; do
   # A pick whose HEAD is goal/** is the ASSEMBLY PR (goal -> master, the review-goal.md shape) —
   # the one review the whole goal rests on, cumulative over several separately-reviewed slices.
   # It differs from any other review only in its RUBRIC (.agents/review-goal.md; reviewer-session
-  # falls back to the generic prompt when a repo does not ship that file — per-repo opt-in). It
+  # uses .agents/review.md when a repo does not ship that file — per-repo opt-in). It
   # pins NO model: it takes what every review takes — the gateway's pick where reviews admit
   # through it (FU-270) — and no decorrelation from the decomposing session is enforced (the
   # gateway takes no exclusion input).

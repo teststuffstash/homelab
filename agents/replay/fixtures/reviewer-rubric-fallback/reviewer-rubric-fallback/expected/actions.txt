@@ -1,0 +1,87 @@
+OUT == 1 goal rubric absent
+OUT WARN: rubric .agents/review-goal.md missing, using .agents/review.md
+OUT rubric after: .agents/review.md
+OUT → lens attached: helm (advisory — FU-101)
+OUT → lens attached: k8s-prod (advisory — FU-101)
+OUT flag: --append-system-prompt-file system.md
+OUT -- system file
+OUT CONTENT OF review.md
+OUT 
+OUT 
+OUT ---
+OUT 
+OUT LENS lens/helm.md
+OUT 
+OUT 
+OUT ---
+OUT 
+OUT LENS lens/k8s-prod.md
+OUT == 2 goal rubric present
+OUT rubric after: .agents/review-goal.md
+OUT → lens attached: helm (advisory — FU-101)
+OUT → lens attached: k8s-prod (advisory — FU-101)
+OUT flag: --append-system-prompt-file system.md
+OUT -- system file
+OUT CONTENT OF review-goal.md
+OUT 
+OUT 
+OUT ---
+OUT 
+OUT LENS lens/helm.md
+OUT 
+OUT 
+OUT ---
+OUT 
+OUT LENS lens/k8s-prod.md
+OUT == 3 no --rubric
+OUT rubric after: .agents/review.md
+OUT → lens attached: helm (advisory — FU-101)
+OUT → lens attached: k8s-prod (advisory — FU-101)
+OUT flag: --append-system-prompt-file system.md
+OUT -- system file
+OUT CONTENT OF review.md
+OUT 
+OUT 
+OUT ---
+OUT 
+OUT LENS lens/helm.md
+OUT 
+OUT 
+OUT ---
+OUT 
+OUT LENS lens/k8s-prod.md
+OUT == 4 neither file
+OUT WARN: no rubric found (.agents/review-goal.md)
+OUT rubric after: .agents/review-goal.md
+OUT → lens attached: helm (advisory — FU-101)
+OUT → lens attached: k8s-prod (advisory — FU-101)
+OUT flag: --append-system-prompt-file system.md
+OUT -- system file
+OUT 
+OUT 
+OUT ---
+OUT 
+OUT LENS lens/helm.md
+OUT 
+OUT 
+OUT ---
+OUT 
+OUT LENS lens/k8s-prod.md
+OUT == 5 no --rubric, no file
+OUT WARN: no rubric found (.agents/review.md)
+OUT rubric after: .agents/review.md
+OUT → lens attached: helm (advisory — FU-101)
+OUT → lens attached: k8s-prod (advisory — FU-101)
+OUT flag: --append-system-prompt-file system.md
+OUT -- system file
+OUT 
+OUT 
+OUT ---
+OUT 
+OUT LENS lens/helm.md
+OUT 
+OUT 
+OUT ---
+OUT 
+OUT LENS lens/k8s-prod.md
+RC 0

@@ -90,6 +90,7 @@ STACK_LABEL="${STACK_LABEL:-none}"
 
 # The model is the gateway's (set at admission); --model is parsed only to be refused there.
 # Rubric path is relative to the project repo root.
+# >>>REPLAY:reviewer-args>>>
 REPO_SLUG=""; MODEL=""; RUBRIC=".agents/review.md"; PERM_MODE="bypassPermissions"; ROUND="1"; GO_SERVED=0; MODEL_RAIL=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -102,6 +103,7 @@ while [ $# -gt 0 ]; do
     *) echo "unknown arg: $1" >&2; exit 2;;
   esac
 done
+# <<<REPLAY:reviewer-args<<<
 
 # ── THE OPT-OUT GATE (homelab#204) ──────────────────────────────────────────────────────────────
 # Honor the stack's `reviewer.enabled` knob HERE, at the one point ALL THREE dispatch sites pass
@@ -786,6 +788,17 @@ Failure signatures:
 ────────────────────────────────────────────────────────────────────────────────"
 fi
 
+# A rubric the checkout lacks falls back to the repo's ordinary one (#5807).
+# >>>REPLAY:review-rubric>>>
+review-rubric() {   # <rubric> <sysfile>
+  local r="$1"
+  [ -f "$r" ] || r=.agents/review.md
+  if [ ! -f "$r" ]; then echo "WARN: no rubric found ($1)"; : > "$2"; return 0; fi
+  [ "$r" = "$1" ] || echo "WARN: rubric $1 missing, using $r"
+  cp "$r" "$2"
+  RUBRIC="$r"   # record_review_state hashes the rubric actually used
+}
+# <<<REPLAY:review-rubric<<<
 PREP=$(cat <<PREP
 set -e
 ${LOOP_FETCH}gh repo clone ${REPO_SLUG} /work/repo -- --quiet
@@ -927,7 +940,8 @@ if gh pr diff ${PR} 2>/dev/null | grep -qE \
 fi
 # <<<REPLAY:asvs-predicate<<<
 SYSFILE=/tmp/review-system.md
-if [ -f "${RUBRIC}" ]; then cp "${RUBRIC}" "\$SYSFILE"; else : > "\$SYSFILE"; fi
+$(declare -f review-rubric)
+review-rubric "${RUBRIC}" "\$SYSFILE"
 # Lens posture map from the single claim read (FU-101): absent lenses → advisory
 LENS_MAP='$LENS_MAP'
 # migration and gate-change are blocking by construction (agents/lenses/{migration,gate-change}.md)
