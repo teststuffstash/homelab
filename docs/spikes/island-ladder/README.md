@@ -18,6 +18,7 @@ today: [`islands/intake/rules/intake.md`](../../../islands/intake/rules/intake.m
 | [gateway](gateway.md) | the agent gateway — live, the furthest platform island |
 | [scan](scan.md) | the coordinator scan rebuild — source of world mining |
 | [launch](launch.md) · [retro](retro.md) | the ride rebuild · the weekly retro rebuild |
+| [review](review.md) | the reviewers' rebuild, framed 2027-01-02 — read six weeks after the rest, so the tables below do not have it |
 | [intake](intake.md) | island intake itself, and what it needs from every other island |
 | [oracle-fleet](oracle-fleet.md) | the stack island, read from outside (its facts stay in its repo, ADR-160) |
 | [facts-only islands](facts-only-islands.md) | agent-loop, dependency-upgrades, mgmt-box, router-pair, substrate |
